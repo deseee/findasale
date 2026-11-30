@@ -94,6 +94,20 @@ const JUNK_FULL_ADDRESSES: ReadonlySet<string> = new Set([
 const PLACEHOLDER_LOCAL_PARTS: ReadonlySet<string> = new Set([
   'example', 'youremail', 'your.email', 'your_email', 'yourname', 'your.name',
   'username', 'user.name', 'sample', 'someone', 'emailaddress', 'email.address',
+  // Spanish template placeholders ("your email", "your name").
+  'tuemail', 'tucorreo', 'tu.correo', 'tunombre', 'sucorreo', 'correo.electronico',
+]);
+
+/**
+ * Template addresses on catch-all demo domains, e.g. tu@email.com (Spanish "your@email.com",
+ * hard bounce Nov 2026). Only these short placeholder words are blocked, and only on these
+ * domains, so real mail.com users are unaffected.
+ */
+const GENERIC_PLACEHOLDER_DOMAINS: ReadonlySet<string> = new Set([
+  'email.com', 'mail.com', 'domain.com', 'correo.com',
+]);
+const GENERIC_PLACEHOLDER_LOCALS: ReadonlySet<string> = new Set([
+  'tu', 'su', 'you', 'your', 'me', 'name', 'nombre', 'correo', 'email', 'mail', 'user', 'test',
 ]);
 
 /**
@@ -226,6 +240,7 @@ export function isEmailDomainBlocked(email: string): boolean {
   if (PLACEHOLDER_LOCAL_PARTS.has(e.slice(0, atIndex))) return true;
   if (hasGluedLabelPrefix(e.slice(0, atIndex))) return true;
   if (isMisspelledPlaceholder(e.slice(0, atIndex))) return true;
+  if (GENERIC_PLACEHOLDER_DOMAINS.has(e.slice(atIndex + 1)) && GENERIC_PLACEHOLDER_LOCALS.has(e.slice(0, atIndex))) return true;
   const domain = e.slice(atIndex + 1);
   // Reserved TLDs (.test/.invalid/...), example.*, and dotless domains never deliver.
   if (isNonDeliverableEmail(e)) return true;
