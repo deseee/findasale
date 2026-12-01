@@ -57,6 +57,7 @@ import {
   confirmDigestSignup,
   isReservedSearchQuery,
   requestDigestSignup,
+  sendDigestConfirmReminders,
   signDigestConfirmToken,
   signDigestUnsubToken,
   unsubscribeDigest,
@@ -295,5 +296,68 @@ describe('guest Friday email', () => {
     const out = await sendGuestWeeklyDigest(new Date('2026-12-04T09:00:00Z'), 'weekly_digest:2026-12-04', 'https://finda.sale');
     expect(out.sent).toBe(0);
     expect(mockGmailSend).not.toHaveBeenCalled();
+  });
+});
+
+describe('one reminder for unconfirmed signups', () => {
+  const now = new Date('2026-12-02T18:00:00Z');
+
+  it('only looks at unconfirmed, never-reminded, active rows between 1 and 7 days old', async () => {
+    mockSearch.findMany.mockResolvedValue([]);
+    const r = await sendDigestConfirmReminders(now);
+    expect(r.sent).toBe(0);
+    const where = mockSearch.findMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ searchQuery: WEEKEND_DIGEST_QUERY, isActive: true, confirmedAt: null, notifiedAt: null });
+    expect(where.createdAt.lte.toISOString()).toBe('2026-12-01T18:00:00.000Z');
+    expect(where.createdAt.gte.toISOString()).toBe('2026-11-25T18:00:00.000Z');
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('claims the row while still unconfirmed, then sends one reminder with a fresh confirm link', async () => {
+    mockSearch.findMany.mockResolvedValue([{ id: 'r1', email: 'Wait@Example.com', city: '49079' }]);
+    mockSearch.updateMany.mockResolvedValue({ count: 1 });
+    mockIsSuppressed.mockResolvedValue(false);
+    mockSend.mockResolvedValue({ sent: true });
+    const r = await sendDigestConfirmReminders(now);
+    expect(r).toEqual({ candidates: 1, sent: 1, skipped: 0, failed: 0 });
+    expect(mockSearch.updateMany).toHaveBeenCalledWith({
+      where: { id: 'r1', isActive: true, confirmedAt: null, notifiedAt: null },
+      data: { notifiedAt: now },
+    });
+    expect(mockSearch.updateMany.mock.invocationCallOrder[0]).toBeLessThan(mockSend.mock.invocationCallOrder[0]);
+    const msg = mockSend.mock.calls[0][0];
+    expect(msg.to).toBe('wait@example.com');
+    expect(msg.subject).toBe('Reminder: confirm your weekend sales email');
+    expect(msg.jobName).toBe('weekendDigestReminder');
+    expect(msg.text).toContain('only reminder');
+    const token = decodeURIComponent(/\/api\/digest\/confirm\?token=([^\s"]+)/.exec(msg.text)![1]);
+    expect(verifyDigestConfirmToken(token, now.getTime())).toEqual({ email: 'wait@example.com', zip: '49079' });
+  });
+
+  it('sends nothing when the signup confirmed (or was reminded) before the claim', async () => {
+    mockSearch.findMany.mockResolvedValue([{ id: 'r1', email: 'done@example.com', city: '49079' }]);
+    mockSearch.updateMany.mockResolvedValue({ count: 0 });
+    const r = await sendDigestConfirmReminders(now);
+    expect(r).toMatchObject({ sent: 0, skipped: 1 });
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('keeps the claim when a send fails, so there is never a second reminder', async () => {
+    mockSearch.findMany.mockResolvedValue([{ id: 'r1', email: 'x@example.com', city: '49079' }]);
+    mockSearch.updateMany.mockResolvedValue({ count: 1 });
+    mockIsSuppressed.mockResolvedValue(false);
+    mockSend.mockRejectedValue(new Error('resend down'));
+    const r = await sendDigestConfirmReminders(now);
+    expect(r).toMatchObject({ sent: 0, failed: 1 });
+    expect(mockSearch.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips suppressed addresses', async () => {
+    mockSearch.findMany.mockResolvedValue([{ id: 'r1', email: 'bounced@example.com', city: '49079' }]);
+    mockSearch.updateMany.mockResolvedValue({ count: 1 });
+    mockIsSuppressed.mockResolvedValue(true);
+    const r = await sendDigestConfirmReminders(now);
+    expect(r).toMatchObject({ sent: 0, skipped: 1 });
+    expect(mockSend).not.toHaveBeenCalled();
   });
 });

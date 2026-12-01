@@ -154,6 +154,7 @@ import wishlistAlertRoutes from './routes/wishlistAlerts';     // Feature #32: W
 import smartFollowRoutes from './routes/smartFollows';         // Feature #32: Smart Follow
 import shopperWaitlistRoutes from './routes/shopperWaitlist';   // Feature #455: Shopper Notify Me waitlist (logged-in) + public unsubscribe link
 import weekendDigestRoutes from './routes/weekendDigest';          // 2026-11-26: guest weekend sales email (email + ZIP signup)
+import { scheduleWeekendDigestReminderCron } from './jobs/weekendDigestReminderJob'; // Weekend sales email: one reminder to unconfirmed signups after a day
 import { scheduleNotifyMeSenderCron } from './jobs/notifyMeSenderJob'; // Feature #455: Notify Me sender (inert unless NOTIFY_ME_SENDER_ENABLED=true)
 import loyaltyRoutes from './routes/loyalty';                 // Feature #29: Loyalty Passport
 import flipReportRoutes from './routes/flipReport';           // Feature #41: Flip Report
@@ -1172,6 +1173,9 @@ httpServer.listen(PORT, '0.0.0.0', () => {
 
   // Feature #455: Shopper Notify Me sender (every 2h). No-op unless NOTIFY_ME_SENDER_ENABLED=true; per-run fuse + dry-run flag.
   scheduleNotifyMeSenderCron();
+
+  // Weekend sales email: one reminder to signups still unconfirmed a day later (hourly at :41).
+  scheduleWeekendDigestReminderCron();
 
   // ADR shipping-resync Phase 3 / Part C: Register daily carrier-rate drift re-pin sweep (4 AM UTC)
   scheduleResyncShippingDriftCron();

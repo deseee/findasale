@@ -10,6 +10,7 @@
  *   - confirmedAt   set when the confirmation link is clicked (double opt-in; unconfirmed rows never get mail)
  *   - isActive      false after an unsubscribe (expiredAt stays null, so it reads as an opt-out)
  *   - lastCheckedAt time of the last digest sent to this guest (the per-edition "already sent" marker)
+ *   - notifiedAt    time the one reminder was sent to a still-unconfirmed signup (never a second one)
  * Every SearchNotification reader that handles Notify Me alerts excludes this reserved query
  * (notifyMeSenderService.loadTargets / expireOldEntries, searchNotificationController, admin counts), and
  * POST /api/search/notify refuses any query starting with "__" so nobody can create one through that route.
@@ -44,6 +45,12 @@ export const WEEKEND_DIGEST_CONFIRM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_DIGEST_CONFIRMATIONS_PER_EMAIL_PER_DAY = 3;
 /** Radius (same unit as the sale feed's near-me filter) around the guest's ZIP. */
 export const GUEST_DIGEST_RADIUS = 40;
+/** One reminder goes to a signup still unconfirmed this long after signing up. */
+export const DIGEST_REMINDER_DELAY_MS = 24 * 60 * 60 * 1000;
+/** Signups older than this get no reminder (a stale ask is not worth an email). */
+export const DIGEST_REMINDER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** Per-run fuse on reminder emails. */
+export const MAX_DIGEST_REMINDERS_PER_RUN = 200;
 
 export const PENDING_DIGEST_MESSAGE =
   'Check your email and tap the link to confirm. It comes from noreply@finda.sale, so look in Updates or Spam if it is not in your inbox. Your first weekend email comes the Friday after you confirm.';
@@ -144,13 +151,19 @@ export function digestUnsubUrl(email: string): string | null {
 const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-export function buildDigestConfirmEmail(opts: { zip: string; confirmUrl: string; unsubUrl: string }): {
+export function buildDigestConfirmEmail(opts: { zip: string; confirmUrl: string; unsubUrl: string; reminder?: boolean }): {
   subject: string;
   html: string;
   text: string;
 } {
-  const { zip, confirmUrl, unsubUrl } = opts;
-  const subject = 'Confirm your weekend sales email';
+  const { zip, confirmUrl, unsubUrl, reminder = false } = opts;
+  const subject = reminder ? 'Reminder: confirm your weekend sales email' : 'Confirm your weekend sales email';
+  const askedLine = reminder
+    ? 'A day ago someone asked us to send this address a short email every Friday with the garage sales, estate sales and flea markets near ZIP code'
+    : 'Someone asked us to send this address a short email every Friday with the garage sales, estate sales and flea markets near ZIP code';
+  const ignoreLine = reminder
+    ? 'This is the only reminder we will send. If you did not ask for this, ignore this email and nothing will be sent. The link works for 7 days.'
+    : 'If you did not ask for this, ignore this email and nothing will be sent. The link works for 7 days.';
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"></head>
 <body style="margin:0;padding:0;background:#fafaf9;font-family:Arial,Helvetica,sans-serif;">
@@ -158,21 +171,21 @@ export function buildDigestConfirmEmail(opts: { zip: string; confirmUrl: string;
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e7e5e4;">
 <tr><td style="background:#d97706;padding:20px 28px;"><span style="font-size:22px;font-weight:700;color:#ffffff;">FindA.Sale</span></td></tr>
 <tr><td style="padding:24px 28px;">
-<p style="margin:0 0 12px;font-size:15px;color:#292524;">Someone asked us to send this address a short email every Friday with the garage sales, estate sales and flea markets near ZIP code <strong>${esc(zip)}</strong>.</p>
+<p style="margin:0 0 12px;font-size:15px;color:#292524;">${askedLine} <strong>${esc(zip)}</strong>.</p>
 <p style="margin:0 0 20px;font-size:15px;color:#292524;">If that was you, confirm below. We will not send you anything until you do.</p>
 <p style="margin:0 0 20px;text-align:center;"><a href="${esc(confirmUrl)}" style="display:inline-block;background:#d97706;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Yes, send me weekend sales</a></p>
-<p style="margin:0;font-size:13px;color:#78716c;line-height:1.6;">If you did not ask for this, ignore this email and nothing will be sent. The link works for 7 days.</p>
+<p style="margin:0;font-size:13px;color:#78716c;line-height:1.6;">${ignoreLine}</p>
 </td></tr>
 <tr><td style="padding:14px 28px;background:#f5f5f4;border-top:1px solid #e7e5e4;text-align:center;">
 <p style="margin:0;font-size:12px;color:#78716c;"><a href="${esc(unsubUrl)}" style="color:#78716c;">Never send me the weekend sales email</a></p>
 </td></tr></table></td></tr></table></body></html>`;
   const text = [
-    `Someone asked us to send this address a short email every Friday with the garage sales, estate sales and flea markets near ZIP code ${zip}.`,
+    `${askedLine} ${zip}.`,
     '',
     'If that was you, confirm here. We will not send you anything until you do:',
     confirmUrl,
     '',
-    'If you did not ask for this, ignore this email and nothing will be sent. The link works for 7 days.',
+    ignoreLine,
     '',
     `Never send me the weekend sales email: ${unsubUrl}`,
   ].join('\n');
@@ -240,6 +253,96 @@ async function sendConfirmationEmail(email: string, zip: string): Promise<void> 
   } catch (err) {
     console.error('[weekendDigest] confirmation email failed:', err instanceof Error ? err.message : err);
   }
+}
+
+// ---------------------------------------------------------------------------
+// One reminder for unconfirmed signups (2026-12-01)
+// ---------------------------------------------------------------------------
+
+/**
+ * Sends ONE reminder confirmation email to each signup that is still unconfirmed a day after signing up
+ * (and at most DIGEST_REMINDER_MAX_AGE_MS old). The row is claimed (notifiedAt = now) with a conditional
+ * update that also requires confirmedAt to still be null, BEFORE the send: a signup that confirmed in the
+ * meantime gets nothing, and overlapping runs or a failed send can never produce a second reminder.
+ * Sent on the Resend transactional rail from the default finda.sale sender.
+ */
+export async function sendDigestConfirmReminders(
+  now: Date = new Date()
+): Promise<{ candidates: number; sent: number; skipped: number; failed: number }> {
+  const summary = { candidates: 0, sent: 0, skipped: 0, failed: 0 };
+  if (!secret()) {
+    console.error('[weekendDigest] No HMAC secret configured; cannot send reminders.');
+    return summary;
+  }
+  const rows = await prisma.searchNotification.findMany({
+    where: {
+      searchQuery: WEEKEND_DIGEST_QUERY,
+      isActive: true,
+      confirmedAt: null,
+      notifiedAt: null,
+      createdAt: {
+        lte: new Date(now.getTime() - DIGEST_REMINDER_DELAY_MS),
+        gte: new Date(now.getTime() - DIGEST_REMINDER_MAX_AGE_MS),
+      },
+    },
+    select: { id: true, email: true, city: true },
+    orderBy: { createdAt: 'asc' },
+    take: MAX_DIGEST_REMINDERS_PER_RUN,
+  });
+  summary.candidates = rows.length;
+  if (rows.length === 0) return summary;
+
+  const { transactionalEmailService } = await import('../lib/transactionalEmailService');
+  for (const row of rows) {
+    const claim = await prisma.searchNotification.updateMany({
+      where: { id: row.id, isActive: true, confirmedAt: null, notifiedAt: null },
+      data: { notifiedAt: now },
+    });
+    if (claim.count !== 1) {
+      summary.skipped++; // confirmed, unsubscribed or claimed by another run since the query
+      continue;
+    }
+    const email = normalizeEmail(row.email);
+    const zip = normalizeZip(row.city);
+    if (!email || !zip || isEmailDomainBlocked(email) || (await suppressionService.isSuppressed(email))) {
+      summary.skipped++;
+      continue;
+    }
+    const confirmToken = signDigestConfirmToken(email, zip, now.getTime());
+    const unsubUrl = digestUnsubUrl(email);
+    if (!confirmToken || !unsubUrl) {
+      summary.skipped++;
+      continue;
+    }
+    const content = buildDigestConfirmEmail({
+      zip,
+      confirmUrl: `${frontendUrl()}/api/digest/confirm?token=${encodeURIComponent(confirmToken)}`,
+      unsubUrl,
+      reminder: true,
+    });
+    try {
+      const result = await transactionalEmailService.emails.send({
+        to: email,
+        subject: content.subject,
+        html: content.html,
+        text: content.text,
+        jobName: 'weekendDigestReminder',
+      });
+      if (result && !result.sent) {
+        summary.failed++;
+        console.warn('[weekendDigest] reminder not sent:', result.reason ?? 'unknown');
+      } else {
+        summary.sent++;
+      }
+    } catch (err) {
+      summary.failed++;
+      console.error('[weekendDigest] reminder failed:', err instanceof Error ? err.message : err);
+    }
+  }
+  console.log(
+    `[weekendDigest] Reminder run: ${summary.candidates} due, ${summary.sent} sent, ${summary.skipped} skipped, ${summary.failed} failed`
+  );
+  return summary;
 }
 
 // ---------------------------------------------------------------------------

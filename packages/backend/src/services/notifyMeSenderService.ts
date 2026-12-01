@@ -564,7 +564,7 @@ async function stampChecked(targets: NotifyTarget[], at: Date): Promise<void> {
 async function recentlyNotifiedEmails(now: Date): Promise<Set<string>> {
   const since = new Date(now.getTime() - PER_PERSON_COOLDOWN_MS);
   const [s, w] = await Promise.all([
-    prisma.searchNotification.findMany({ where: { notifiedAt: { gte: since } }, select: { email: true } }),
+    prisma.searchNotification.findMany({ where: { notifiedAt: { gte: since }, ...NOT_RESERVED_SEARCH_QUERY }, select: { email: true } }),
     prisma.shopperWaitlistEntry.findMany({
       where: { notifiedAt: { gte: since } },
       select: { user: { select: { email: true } } },
