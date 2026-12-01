@@ -211,8 +211,14 @@ async function sendConfirmationEmail(email: string, zip: string): Promise<void> 
     console.error('[weekendDigest] No HMAC secret configured (NOTIFY_ME_UNSUB_SECRET / JWT_SECRET); cannot send confirmation.');
     return;
   }
-  if (await suppressionService.isSuppressed(email)) return;
-  if (!(await allowConfirmationEmail(email))) return;
+  if (await suppressionService.isSuppressed(email)) {
+    console.log('[weekendDigest] confirmation skipped: address is suppressed');
+    return;
+  }
+  if (!(await allowConfirmationEmail(email))) {
+    console.log('[weekendDigest] confirmation skipped: daily confirmation limit or throttle unavailable');
+    return;
+  }
   const content = buildDigestConfirmEmail({
     zip,
     confirmUrl: `${frontendUrl()}/api/digest/confirm?token=${encodeURIComponent(confirmToken)}`,
@@ -221,7 +227,16 @@ async function sendConfirmationEmail(email: string, zip: string): Promise<void> 
   try {
     // Lazy import: the Friday digest job imports this module and never needs the transactional rail.
     const { transactionalEmailService } = await import('../lib/transactionalEmailService');
-    await transactionalEmailService.emails.send({ to: email, subject: content.subject, html: content.html, text: content.text });
+    const result = await transactionalEmailService.emails.send({
+      to: email,
+      subject: content.subject,
+      html: content.html,
+      text: content.text,
+      jobName: 'weekendDigestConfirm',
+    });
+    if (result && !result.sent) {
+      console.warn('[weekendDigest] confirmation email not sent:', result.reason ?? 'unknown');
+    }
   } catch (err) {
     console.error('[weekendDigest] confirmation email failed:', err instanceof Error ? err.message : err);
   }
