@@ -57,7 +57,7 @@ export default function WeekendEmailSignup({ source, defaultZip, placeName, clas
     setMessage('');
     try {
       const res = await api.post('/digest/subscribe', { email: cleanEmail, zip: cleanZip });
-      setMessage(res.data?.message || 'Check your email and tap the link to confirm.');
+      setMessage(res.data?.message || 'Check your email and tap the link to confirm. Look in Updates or Spam if it is not in your inbox.');
       setStatus('success');
       track('weekend_email_signup', { source });
     } catch (err: any) {

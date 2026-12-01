@@ -46,7 +46,7 @@ export const MAX_DIGEST_CONFIRMATIONS_PER_EMAIL_PER_DAY = 3;
 export const GUEST_DIGEST_RADIUS = 40;
 
 export const PENDING_DIGEST_MESSAGE =
-  'Check your email and tap the link to confirm. Your first weekend email comes the Friday after you confirm.';
+  'Check your email and tap the link to confirm. It comes from noreply@finda.sale, so look in Updates or Spam if it is not in your inbox. Your first weekend email comes the Friday after you confirm.';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ZIP_RE = /^\d{5}$/;
