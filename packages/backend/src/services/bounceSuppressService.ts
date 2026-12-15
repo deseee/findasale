@@ -383,7 +383,7 @@ export function classifyDiagnosticKeywords(text: string): 'POLICY_BLOCK' | 'COMP
  * while recoverable Google policy blocks (5.7.1 "Message rejected") get a
  * time-boxed retryAfter cooldown instead of a permanent hard suppression.
  */
-function classifyBounce(
+export function classifyBounce(
   headers: Array<{ name?: string | null; value?: string | null }>,
   bodyText: string
 ): BounceClassification {
