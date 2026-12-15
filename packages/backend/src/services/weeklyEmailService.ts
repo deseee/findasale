@@ -4,11 +4,17 @@
 import { prisma } from '../lib/prisma';
 import { regionConfig } from '../config/regionConfig';
 import { buildEmail } from './emailTemplateService';
-import { emailService } from '../lib/emailService';
+import { emailService, QuotaExceededError } from '../lib/emailService';
 import { suppressionService } from './suppressionService';
 import { publicItemWhere } from '../lib/publicSaleGate';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
+// Gap between consecutive weekly-picks sends. The Sunday run mails every active shopper back to back;
+// Gmail's per-user per-minute quota (Sentry FINDASALE-NODEJS-9S, 86 events since 2026-10-25) dropped ~40
+// recipients a week. 600 ms keeps the run well under the per-minute cost limit (1,000 recipients ~ 10 min).
+export const WEEKLY_PICKS_SEND_INTERVAL_MS = 600;
+export const weeklySendPacing = { sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
+
 const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 
 interface WeeklyPickItem {
@@ -160,6 +166,9 @@ const sendWeeklyPicksEmail = async (email: string, userId: string, name: string,
       // RFC 8058 header previously had no listUnsubscribe passed at all here,
       // so it fell back to emailService's generic, non-functional default.
       listUnsubscribe: `<mailto:unsubscribe@finda.sale?subject=unsubscribe>, <${FRONTEND_URL}/api/unsubscribe?token=${unsubToken}>`,
+      // Paced bulk job opt-in: on Gmail's per-minute 429, emailService waits and retries the same
+      // recipient (15s/30s/60s/60s) instead of silently dropping them.
+      retryOnRateLimit: true,
     });
     console.log(`✓ Weekly picks email sent to ${email}`);
   } catch (err) {
@@ -272,9 +281,18 @@ export const sendWeeklyEmails = async (): Promise<void> => {
         // Send email
         await sendWeeklyPicksEmail(user.email, user.id, user.name || 'Shopper', picks);
         sent++;
+        // Pace the run: one send every WEEKLY_PICKS_SEND_INTERVAL_MS, not a burst.
+        await weeklySendPacing.sleep(WEEKLY_PICKS_SEND_INTERVAL_MS);
       } catch (err) {
         console.error(`[WeeklyEmail] Failed to send to ${user.email}:`, err);
         errors++;
+        // The daily sending quota is gone: every remaining recipient would fail the same way, so stop
+        // instead of grinding through the rest of the list.
+        const msg = err instanceof Error ? err.message : String(err);
+        if (err instanceof QuotaExceededError || /daily user sending|sending limit exceeded/i.test(msg)) {
+          console.error(`[WeeklyEmail] Sending quota exhausted — stopping the run after ${sent} sent (${activeUsers.length - sent - errors} not attempted).`);
+          break;
+        }
       }
     }
 
