@@ -422,8 +422,14 @@ function classifyBounce(
 
   // --- Classify (order matters: most specific / most recoverable first) ---
 
-  // TRANSIENT — 4.x.x soft failures and "will retry" language. Never suppress.
-  if (/^4\./.test(code) || /delivery incomplete|will retry|temporary|try again/i.test(hay)) {
+  // TRANSIENT — 4.x.x soft failures. Only fall back to "will retry"-style
+  // keyword language when NO enhanced status code was found at all — a
+  // present 5.x.x code is a permanent RFC 3463 failure and must never be
+  // downgraded to TRANSIENT by generic retry/boilerplate wording in the DSN
+  // body (observed 2026-10-15/16: 5.1.2 "bad destination system address"
+  // bounces were misclassified TRANSIENT this way and silently went
+  // unsuppressed). A 4.x.x code is still always TRANSIENT regardless of text.
+  if (/^4\./.test(code) || (!code && /delivery incomplete|will retry|temporary|try again/i.test(hay))) {
     return { category: 'TRANSIENT', statusCode, diagnostic };
   }
 
