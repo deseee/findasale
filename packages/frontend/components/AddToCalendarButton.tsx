@@ -13,6 +13,8 @@ interface AddToCalendarButtonProps {
   city: string;
   state: string;
   description?: string;
+  /** Per-day open/close windows from GET /sales/:id (saleDays). Two or more => one event per day. */
+  days?: { startsAt: string; endsAt: string }[];
 }
 
 const AddToCalendarButton: React.FC<AddToCalendarButtonProps> = ({
@@ -24,6 +26,7 @@ const AddToCalendarButton: React.FC<AddToCalendarButtonProps> = ({
   city,
   state,
   description,
+  days,
 }) => {
   const { showToast } = useToast();
   const [isDownloading, setIsDownloading] = useState(false);
@@ -63,22 +66,32 @@ const AddToCalendarButton: React.FC<AddToCalendarButtonProps> = ({
     // only the offline fallback).
     const esc = (v: string) =>
       (v || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+    // One event per sale day when the sale has per-day hours (same rule as the server route).
+    const dayWindows = (days ?? [])
+      .map((d) => ({ start: parseISO(d.startsAt), end: parseISO(d.endsAt) }))
+      .filter((w) => !isNaN(w.start.getTime()) && !isNaN(w.end.getTime()) && w.end > w.start);
+    const windows = dayWindows.length >= 2 ? dayWindows : [{ start, end }];
+    const multiDay = windows.length >= 2;
+    const events = windows.flatMap((w, i) => [
+      'BEGIN:VEVENT',
+      i === 0 ? `UID:sale-${saleId}@finda.sale` : `UID:sale-${saleId}-${formatDate(w.start).slice(0, 8)}@finda.sale`,
+      `DTSTAMP:${formatDate(new Date())}`,
+      `DTSTART:${formatDate(w.start)}`,
+      `DTEND:${formatDate(w.end)}`,
+      ...(multiDay ? ['SEQUENCE:1'] : []),
+      `SUMMARY:${esc(title)}`,
+      `DESCRIPTION:${esc(eventDescription)}`,
+      `LOCATION:${esc(location)}`,
+      `URL:${siteUrl}/sales/${saleId}`,
+      'END:VEVENT',
+    ]);
     const ics = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'PRODID:-//FindA.Sale//Sales//EN',
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
-      'BEGIN:VEVENT',
-      `UID:sale-${saleId}@finda.sale`,
-      `DTSTAMP:${formatDate(new Date())}`,
-      `DTSTART:${formatDate(start)}`,
-      `DTEND:${formatDate(end)}`,
-      `SUMMARY:${esc(title)}`,
-      `DESCRIPTION:${esc(eventDescription)}`,
-      `LOCATION:${esc(location)}`,
-      `URL:${siteUrl}/sales/${saleId}`,
-      'END:VEVENT',
+      ...events,
       'END:VCALENDAR',
       '',
     ].join('\r\n');

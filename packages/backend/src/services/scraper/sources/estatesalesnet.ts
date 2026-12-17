@@ -49,6 +49,8 @@ interface EstatesalesNetApiRecord {
   firstUtcStartDate?: { _type: string; _value: string };
   lastUtcEndDate?: { _type: string; _value: string };
   saleSchedule?: number;
+  /** Per-day schedule (include=dates). One entry per sale day with its own open/close time. */
+  dates?: { utcStartDate?: { _type: string; _value: string }; utcEndDate?: { _type: string; _value: string } }[];
 }
 
 /**
@@ -87,9 +89,10 @@ export async function scrapeEstateSalesNetItems(
       'firstUtcStartDate',
       'lastUtcEndDate',
       'saleSchedule',
+      'dates', // per-day open/close times (2026-12-17); needs include=dates below
     ].join(',');
 
-    const apiUrl = `${ESTATESALES_API_URL}?bypass=bycoordinatesanddistance:${latLngRadius}&include=saleschedule&select=${fields}&explicitTypes=DateTime`;
+    const apiUrl = `${ESTATESALES_API_URL}?bypass=bycoordinatesanddistance:${latLngRadius}&include=saleschedule,dates&select=${fields}&explicitTypes=DateTime`;
 
     console.log(
       `[EstateSalesNet] Querying API for ${label}: lat=${lat}, lng=${lng}, radius=${radiusMiles}mi`
@@ -192,6 +195,17 @@ function parseApiRecordToScrapedItem(record: EstatesalesNetApiRecord): ScrapedIt
       return null;
     }
 
+    // Per-day windows (Fri 9-1, Sat 9-4, Sun 10-2...). Only real UTC instants are kept; the
+    // shared ingest path sanitizes again before storing them in SaleDay.
+    const saleDays = (Array.isArray(record.dates) ? record.dates : [])
+      .map((d) => ({
+        startsAt: d?.utcStartDate?._value ? new Date(d.utcStartDate._value) : null,
+        endsAt: d?.utcEndDate?._value ? new Date(d.utcEndDate._value) : null,
+      }))
+      .filter((d): d is { startsAt: Date; endsAt: Date } =>
+        !!d.startsAt && !!d.endsAt && !Number.isNaN(d.startsAt.getTime()) && !Number.isNaN(d.endsAt.getTime())
+      );
+
     // Verified URL pattern: /{STATE}/{City-Slug}/{POSTAL_CODE}/{SALE_ID}
     // Examples observed: /MI/Grand-Rapids/49525/4899135, /IN/Elkhart/46514/4889307
     const citySlug = record.cityName
@@ -217,6 +231,7 @@ function parseApiRecordToScrapedItem(record: EstatesalesNetApiRecord): ScrapedIt
       sourceName: 'EstateSalesNet',
       sourceItemId: `estatesales.net:${record.id}`,
       esnOrgId: record.orgId ?? undefined,
+      ...(saleDays.length > 0 ? { saleDays } : {}),
       scrapedMetadata: {
         apiResponse: record,
         lat: record.latitude,

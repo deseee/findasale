@@ -140,6 +140,10 @@ interface Sale {
   description: string;
   startDate: string;
   endDate: string;
+  /** Per-day open/close windows from GET /sales/:id ('explicit' = organizer/importer set them, 'derived' = same hours each day). */
+  saleDays?: { startsAt: string; endsAt: string }[];
+  saleDaysSource?: 'explicit' | 'derived' | 'single';
+  saleTimeZone?: string;
   address: string;
   // Server-side street address gate (GET /sales/:id): address is '' unless the viewer is signed in and
   // it is the day before the sale or later (sale local time). Organizer + admin always get it.
@@ -1630,7 +1634,40 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                         </p>
                       )}
                       <div className="flex flex-col gap-1 text-sm">
-                        {[{ date: sale.startDate, label: format(parseISO(sale.startDate), 'EEEE, MMMM d') },
+                        {(sale.saleDays && sale.saleDays.length >= 2 && sale.saleDaysSource === 'explicit') ? (() => {
+                          // One row per sale day, shown in the sale's own time zone (each day can have its own hours).
+                          const days = sale.saleDays ?? [];
+                          const tz = sale.saleTimeZone || 'America/Detroit';
+                          const dayKey = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+                          const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
+                          const labelFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric' });
+                          const zoneName = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' })
+                            .formatToParts(parseISO(days[0].startsAt)).find((p) => p.type === 'timeZoneName')?.value;
+                          const todayKey = mounted ? dayKey(new Date()) : null;
+                          return (
+                            <>
+                              {days.map((day) => {
+                                const start = parseISO(day.startsAt);
+                                const end = parseISO(day.endsAt);
+                                const isToday = todayKey !== null && dayKey(start) === todayKey;
+                                return (
+                                  <div key={day.startsAt} className="flex items-center justify-between px-2.5 py-1.5 rounded-md" style={{ background: isToday ? 'rgba(200,85,43,0.10)' : 'transparent', border: isToday ? '1px solid rgba(200,85,43,0.18)' : '1px solid transparent' }}>
+                                    <span className="flex items-center gap-2" style={{ color: isToday ? accent : 'inherit', fontWeight: isToday ? 500 : 400 }}>
+                                      {isToday && <span className="w-1.5 h-1.5 rounded-full bg-[#C2410C] dark:bg-[#E97C4D] inline-block" />}
+                                      {labelFmt.format(start)}
+                                    </span>
+                                    <span className={`text-xs ${isToday ? 'text-[#C2410C] dark:text-[#E97C4D]' : 'text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]'}`} style={{ fontFamily: 'ui-monospace, monospace' }}>
+                                      {timeFmt.format(start)} – {timeFmt.format(end)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                              {zoneName && (
+                                <p className="text-xs px-2.5 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]">Times shown in {zoneName}</p>
+                              )}
+                            </>
+                          );
+                        })() : [{ date: sale.startDate, label: format(parseISO(sale.startDate), 'EEEE, MMMM d') },
                           ...(sale.startDate !== sale.endDate ? [{ date: sale.endDate, label: format(parseISO(sale.endDate), 'EEEE, MMMM d') }] : [])
                         ].map((day, i) => {
                           const dayDate = parseISO(day.date);
@@ -1658,7 +1695,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                           {user && <div className="flex-1 min-w-0"><RemindMeButton saleId={sale.id} saleName={sale.title} disabled={saleHasEnded} /></div>}
                           <div className="flex-1 min-w-0"><SaleShareButton saleId={sale.id} saleTitle={sale.title} saleLocation={`${sale.city}, ${sale.state}`} saleDate={sale.startDate} userId={user?.id} /></div>
                           {!saleHasEnded && (
-                            <div className="flex-1 min-w-0"><AddToCalendarButton saleId={sale.id} title={sale.title} startDate={sale.startDate} endDate={sale.endDate} address={sale.address} city={sale.city} state={sale.state} description={sale.description} /></div>
+                            <div className="flex-1 min-w-0"><AddToCalendarButton saleId={sale.id} title={sale.title} startDate={sale.startDate} endDate={sale.endDate} address={sale.address} city={sale.city} state={sale.state} description={sale.description} days={sale.saleDays} /></div>
                           )}
                         </div>
                         {/* Primary CTA: Going */}

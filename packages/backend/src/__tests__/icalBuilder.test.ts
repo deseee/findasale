@@ -155,3 +155,39 @@ describe('CR/LF and parameter injection (P2, 2026-09-29)', () => {
     expect(icsEscapeText('a\tb')).toBe('a b');
   });
 });
+
+describe('buildSaleIcs with per-day hours', () => {
+  const days = [
+    { startsAt: '2026-12-18T14:00:00.000Z', endsAt: '2026-12-18T18:00:00.000Z' },
+    { startsAt: '2026-12-19T14:00:00.000Z', endsAt: '2026-12-19T21:00:00.000Z' },
+    { startsAt: '2026-12-20T15:00:00.000Z', endsAt: '2026-12-20T19:00:00.000Z' },
+  ];
+  const multi = unfold(
+    buildSaleIcs(
+      { ...base, startDate: new Date(days[0].startsAt), endDate: new Date(days[2].endsAt), days },
+      opts
+    )
+  );
+
+  it('writes one event per sale day with that day\'s own hours', () => {
+    expect(multi.match(/BEGIN:VEVENT/g)).toHaveLength(3);
+    expect(multi).toContain('DTSTART:20261218T140000Z\r\nDTEND:20261218T180000Z');
+    expect(multi).toContain('DTSTART:20261219T140000Z\r\nDTEND:20261219T210000Z');
+    expect(multi).toContain('DTSTART:20261220T150000Z\r\nDTEND:20261220T190000Z');
+  });
+
+  it('keeps the first day on the old UID so an earlier download is replaced, and gives later days their own', () => {
+    expect(multi).toContain('UID:sale-sale123@finda.sale');
+    expect(multi).toContain('UID:sale-sale123-20261219@finda.sale');
+    expect(multi).toContain('UID:sale-sale123-20261220@finda.sale');
+    expect(multi.match(/SEQUENCE:1/g)).toHaveLength(3);
+  });
+
+  it('falls back to one event when fewer than two days are given', () => {
+    const one = unfold(buildSaleIcs({ ...base, days: [days[0]] }, opts));
+    expect(one.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+    expect(one).toContain('DTSTART:20261003T130000Z');
+    expect(one).not.toContain('SEQUENCE:');
+    expect(unfold(buildSaleIcs({ ...base, days: null }, opts))).toBe(unfold(buildSaleIcs(base, opts)));
+  });
+});

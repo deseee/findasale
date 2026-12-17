@@ -1,0 +1,56 @@
+/**
+ * Per-day sale hours (utils/saleDays.ts): time zone choice, deriving daily windows, input clean-up.
+ */
+jest.mock('../lib/prisma', () => ({ prisma: { saleDay: { findMany: jest.fn().mockResolvedValue([]) } } }));
+
+import { saleTimeZone, deriveDailyWindows, sanitizeSaleDays, zonedWallTimeToUtc, resolveSaleDays } from '../utils/saleDays';
+
+describe('saleDays', () => {
+  it('picks the organizer time zone, then the state, then Michigan', () => {
+    expect(saleTimeZone('NJ', null)).toBe('America/New_York');
+    expect(saleTimeZone('CA', 'America/Chicago')).toBe('America/Chicago');
+    expect(saleTimeZone('CA', 'Not/AZone')).toBe('America/Los_Angeles');
+    expect(saleTimeZone(null, null)).toBe('America/Detroit');
+  });
+
+  it('converts a local wall time across a DST change', () => {
+    expect(zonedWallTimeToUtc(2026, 3, 7, 9, 0, 'America/Detroit').toISOString()).toBe('2026-03-07T14:00:00.000Z');
+    expect(zonedWallTimeToUtc(2026, 3, 9, 9, 0, 'America/Detroit').toISOString()).toBe('2026-03-09T13:00:00.000Z');
+  });
+
+  it('derives one window per day from the opening and closing times', () => {
+    const w = deriveDailyWindows(new Date('2026-12-18T14:00:00Z'), new Date('2026-12-20T19:00:00Z'), 'America/New_York');
+    expect(w?.map((d) => [d.startsAt.toISOString(), d.endsAt.toISOString()])).toEqual([
+      ['2026-12-18T14:00:00.000Z', '2026-12-18T19:00:00.000Z'],
+      ['2026-12-19T14:00:00.000Z', '2026-12-19T19:00:00.000Z'],
+      ['2026-12-20T14:00:00.000Z', '2026-12-20T19:00:00.000Z'],
+    ]);
+  });
+
+  it('does not derive days for one-day, date-only or very long sales', () => {
+    expect(deriveDailyWindows(new Date('2026-12-18T14:00:00Z'), new Date('2026-12-18T19:00:00Z'), 'America/New_York')).toBeNull();
+    expect(deriveDailyWindows(new Date('2026-12-18T00:00:00Z'), new Date('2026-12-20T00:00:00Z'), 'America/New_York')).toBeNull();
+    expect(deriveDailyWindows(new Date('2026-12-01T14:00:00Z'), new Date('2026-12-30T19:00:00Z'), 'America/New_York')).toBeNull();
+  });
+
+  it('cleans input: sorts, drops bad, overlapping and over-24h windows', () => {
+    const out = sanitizeSaleDays([
+      { startsAt: '2026-12-19T14:00:00Z', endsAt: '2026-12-19T21:00:00Z' },
+      { startsAt: '2026-12-18T14:00:00Z', endsAt: '2026-12-18T18:00:00Z' },
+      { startsAt: 'nope', endsAt: '2026-12-18T18:00:00Z' },
+      { startsAt: '2026-12-19T15:00:00Z', endsAt: '2026-12-19T16:00:00Z' },
+      { startsAt: '2026-12-21T10:00:00Z', endsAt: '2026-12-22T12:00:00Z' },
+    ]);
+    expect(out.map((d) => d.startsAt.toISOString())).toEqual(['2026-12-18T14:00:00.000Z', '2026-12-19T14:00:00.000Z']);
+    expect(sanitizeSaleDays('x')).toEqual([]);
+  });
+
+  it('resolves to derived days when none are stored, and single for an ongoing sale', async () => {
+    const sale = { id: 's1', startDate: new Date('2026-12-18T14:00:00Z'), endDate: new Date('2026-12-20T19:00:00Z'), state: 'NJ' };
+    const r = await resolveSaleDays(sale, null);
+    expect(r.source).toBe('derived');
+    expect(r.days).toHaveLength(3);
+    expect(r.timeZone).toBe('America/New_York');
+    expect((await resolveSaleDays({ ...sale, isOngoing: true }, null)).source).toBe('single');
+  });
+});

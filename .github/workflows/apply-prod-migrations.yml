@@ -1,0 +1,67 @@
+name: Apply production migrations
+
+# Runs `prisma migrate deploy` against the production database (Railway does not run
+# migrations on deploy). Manual only. It refuses to run if any pending migration is not
+# in the `expected` list, so it can never apply something nobody meant to ship.
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected:
+        description: 'Comma-separated migration folder names allowed to be applied (e.g. z20261217120000_sale_days)'
+        required: true
+
+concurrency:
+  group: apply-prod-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --filter database
+
+      - name: Check pending migrations
+        working-directory: packages/database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EXPECTED: ${{ inputs.expected }}
+        run: |
+          set +e
+          npx prisma migrate status > status.txt 2>&1
+          set -e
+          cat status.txt
+          # Prisma lists pending migration names one per line after the "...not yet been applied:" header, ending at a blank line.
+          pending=$(awk '/not yet been applied/{f=1;next} f && NF==0 {exit} f {gsub(/[[:space:]]/,""); print}' status.txt | sort -u)
+          echo "Pending: ${pending:-none}"
+          for m in $pending; do
+            case ",${EXPECTED// /}," in
+              *",$m,"*) ;;
+              *) echo "::error::Pending migration $m is not in the expected list; refusing to apply."; exit 1 ;;
+            esac
+          done
+
+      - name: Apply migrations
+        working-directory: packages/database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npx prisma migrate deploy
+
+      - name: Show final status
+        working-directory: packages/database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npx prisma migrate status

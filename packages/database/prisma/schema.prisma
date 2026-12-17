@@ -1169,6 +1169,7 @@ model Sale {
   organizerId                 String
   organizer                   Organizer                  @relation(fields: [organizerId], references: [id], onDelete: Restrict)
   items                       Item[]
+  saleDays                    SaleDay[] // Per-day open/close windows (2026-12-17). Read through utils/saleDays.ts.
   favorites                   Favorite[]
   subscribers                 SaleSubscriber[]
   affiliateLinks              AffiliateLink[]
@@ -1357,6 +1358,21 @@ model Sale {
   @@index([status, isInventoryContainer, endDate]) // Sentry NODEJS-3E: search.ts COUNT WHERE status=PUBLISHED AND isInventoryContainer=false AND endDate >= now (missing covering index)
   @@index([sourceName, sourceUrlFetchFailedAt]) // Enrichment re-selection: exclude permanently-failed source URLs per source
   @@index([saleType, city, state]) // Sentry NODEJS-3F/2T/10: RETAIL dedup findFirst WHERE saleType+city+state — 138-row bitmap scan becomes index seek
+}
+
+/// One open/close window of a multi-day sale (2026-12-17, Brenda Devereux calendar report).
+/// A sale with no rows keeps the old behaviour: one window from Sale.startDate to Sale.endDate,
+/// split into same-hours daily windows by utils/saleDays.ts. Written by the EstateSales.NET
+/// importer (its API "dates" array) and by organizers who set different hours per day.
+model SaleDay {
+  id        String   @id @default(cuid())
+  saleId    String
+  sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  startsAt  DateTime
+  endsAt    DateTime
+  createdAt DateTime @default(now())
+
+  @@index([saleId, startsAt])
 }
 
 // Feature #106: Crowdsourced Sourcebook — expert notes and appraisals on items/sales

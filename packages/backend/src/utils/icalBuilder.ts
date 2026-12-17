@@ -9,6 +9,9 @@
  *   - DTSTART/DTEND/DTSTAMP/LAST-MODIFIED are UTC ("Z" form), so no VTIMEZONE is needed and every
  *     calendar app converts to the viewer's local zone; DTEND is always after DTSTART
  *   - Stable UID (sale-<id>@finda.sale) so re-downloading updates the same event
+ *   - Multi-day sales (2026-12-17): when `days` holds two or more windows, one VEVENT per day. The first
+ *     day keeps the original UID (so re-importing replaces an old single long event); later days use
+ *     sale-<id>-<YYYYMMDD>@finda.sale. SEQUENCE:1 marks these as newer than the old single event.
  *   - TEAMS "remove watermark" policy (#27b): the "Shared via FindA.Sale" footer is included unless the
  *     caller passes includeWatermark=false (decided with utils/watermarkPolicy.canRemoveWatermark)
  */
@@ -27,6 +30,8 @@ export interface SaleIcsInput {
   endDate: Date;
   updatedAt?: Date | null;
   organizerName?: string | null;
+  /** Per-day open/close windows (utils/saleDays.resolveSaleDays). Two or more => one event per day. */
+  days?: { startsAt: Date | string; endsAt: Date | string }[] | null;
 }
 
 export interface BuildSaleIcsOptions {
@@ -110,16 +115,23 @@ export function foldIcsLine(line: string): string {
   return out.join('\r\n ');
 }
 
+/** YYYYMMDD of a UTC instant, for per-day UIDs. */
+function icsUidDate(d: Date): string {
+  return d.toISOString().slice(0, 10).replace(/-/g, '');
+}
+
 export function buildSaleIcs(sale: SaleIcsInput, opts: BuildSaleIcsOptions): string {
   const now = opts.now ?? new Date();
   const safeId = icsSingleLineToken(sale.id);
   const saleUrl = `${icsSingleLineToken(opts.frontendUrl)}/sales/${safeId}`;
 
-  const start = new Date(sale.startDate);
-  let end = new Date(sale.endDate);
-  if (!(end.getTime() > start.getTime())) {
-    end = new Date(start.getTime() + 60 * 60 * 1000); // DTEND must be after DTSTART
-  }
+  // Windows to emit: per-day windows when the sale has two or more, otherwise the single start/end.
+  const dayWindows = (sale.days ?? [])
+    .map((w) => ({ start: new Date(w.startsAt), end: new Date(w.endsAt) }))
+    .filter((w) => !Number.isNaN(w.start.getTime()) && !Number.isNaN(w.end.getTime()) && w.end.getTime() > w.start.getTime())
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
+  const multiDay = dayWindows.length >= 2;
+  const windows = multiDay ? dayWindows : [{ start: new Date(sale.startDate), end: new Date(sale.endDate) }];
 
   const cityStateZip = [sale.city, [sale.state, sale.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const location = [sale.address, cityStateZip].filter(Boolean).join(', ');
@@ -139,34 +151,46 @@ export function buildSaleIcs(sale: SaleIcsInput, opts: BuildSaleIcsOptions): str
     'PRODID:-//FindA.Sale//FindA.Sale Sales//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'BEGIN:VEVENT',
-    `UID:sale-${safeId}@finda.sale`,
-    `DTSTAMP:${icsDateTime(now)}`,
-    `DTSTART:${icsDateTime(start)}`,
-    `DTEND:${icsDateTime(end)}`,
   ];
-  if (sale.updatedAt) lines.push(`LAST-MODIFIED:${icsDateTime(new Date(sale.updatedAt))}`);
-  lines.push(
-    `SUMMARY:${icsEscapeText(sale.title)}`,
-    `DESCRIPTION:${description}`,
-  );
-  if (location) lines.push(`LOCATION:${icsEscapeText(location)}`);
-  if (typeof sale.lat === 'number' && typeof sale.lng === 'number' && Number.isFinite(sale.lat) && Number.isFinite(sale.lng)) {
-    lines.push(`GEO:${sale.lat.toFixed(6)};${sale.lng.toFixed(6)}`); // GEO uses a literal semicolon separator
-  }
-  lines.push(
-    `URL:${saleUrl}`,
-    `ORGANIZER;CN="${cn}":mailto:noreply@finda.sale`,
-    'STATUS:CONFIRMED',
-    'TRANSP:OPAQUE',
-    'BEGIN:VALARM',
-    'ACTION:DISPLAY',
-    `DESCRIPTION:${icsEscapeText(`${sale.title} starts in 1 hour`)}`,
-    'TRIGGER:-PT1H',
-    'END:VALARM',
-    'END:VEVENT',
-    'END:VCALENDAR',
-  );
 
+  windows.forEach((w, index) => {
+    const start = w.start;
+    let end = w.end;
+    if (!(end.getTime() > start.getTime())) {
+      end = new Date(start.getTime() + 60 * 60 * 1000); // DTEND must be after DTSTART
+    }
+    const uid = index === 0 ? `sale-${safeId}@finda.sale` : `sale-${safeId}-${icsUidDate(start)}@finda.sale`;
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${uid}`,
+      `DTSTAMP:${icsDateTime(now)}`,
+      `DTSTART:${icsDateTime(start)}`,
+      `DTEND:${icsDateTime(end)}`,
+    );
+    if (multiDay) lines.push('SEQUENCE:1');
+    if (sale.updatedAt) lines.push(`LAST-MODIFIED:${icsDateTime(new Date(sale.updatedAt))}`);
+    lines.push(
+      `SUMMARY:${icsEscapeText(sale.title)}`,
+      `DESCRIPTION:${description}`,
+    );
+    if (location) lines.push(`LOCATION:${icsEscapeText(location)}`);
+    if (typeof sale.lat === 'number' && typeof sale.lng === 'number' && Number.isFinite(sale.lat) && Number.isFinite(sale.lng)) {
+      lines.push(`GEO:${sale.lat.toFixed(6)};${sale.lng.toFixed(6)}`); // GEO uses a literal semicolon separator
+    }
+    lines.push(
+      `URL:${saleUrl}`,
+      `ORGANIZER;CN="${cn}":mailto:noreply@finda.sale`,
+      'STATUS:CONFIRMED',
+      'TRANSP:OPAQUE',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${icsEscapeText(`${sale.title} starts in 1 hour`)}`,
+      'TRIGGER:-PT1H',
+      'END:VALARM',
+      'END:VEVENT',
+    );
+  });
+
+  lines.push('END:VCALENDAR');
   return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }

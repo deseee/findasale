@@ -20,6 +20,7 @@ import { generateSaleDescription, isAnthropicAvailable } from '../services/cloud
 import { PUBLIC_ITEM_FILTER, isPublicItem } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { canRemoveWatermark } from '../utils/watermarkPolicy'; // #27b: iCal watermark footer
 import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET /sales/:id/calendar.ics
+import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
 import { isTrustedServerRequest } from '../middleware/rateLimitShared'; // 2026-10-23: getSale tells our ISR renderer a 404 is 'not public yet'
@@ -178,9 +179,38 @@ export const saleCreateSchema = z.object({
   // Feature #411: Dorm Dash Phase 2 — dorm-specific fields
   dormBuilding: z.string().max(200).optional().nullable(),
   moveOutDate: z.string().datetime({ offset: true }).optional().nullable(),
+  // 2026-12-17: different hours on different days. Each entry is one day's open/close instant (ISO).
+  // Stored in the SaleDay table, never on Sale itself: createSale/updateSale destructure it out of the
+  // parsed body before spreading the body into prisma.sale.create/update.
+  saleDays: z
+    .array(z.object({ startsAt: z.string().datetime({ offset: true }), endsAt: z.string().datetime({ offset: true }) }))
+    .max(31)
+    .optional()
+    .nullable(),
 });
 
 export const saleUpdateSchema = saleCreateSchema.partial();
+
+/**
+ * The `saleDays` value of a parsed create/update body (it is not a Sale column, so callers destructure it
+ * out before spreading the body into Prisma): undefined = not sent (leave stored days alone), null or [] =
+ * clear them, otherwise the cleaned windows.
+ */
+function normalizeRequestedSaleDays(raw: unknown): SaleDayWindow[] | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return [];
+  return sanitizeSaleDays(raw);
+}
+
+/** Keeps Sale.startDate/endDate equal to the first opening and last closing of its stored days. */
+async function alignSaleWindowToDays(saleId: string, days: SaleDayWindow[], current: { startDate: Date; endDate: Date }) {
+  if (days.length === 0) return current;
+  const first = days[0].startsAt;
+  const last = days[days.length - 1].endsAt;
+  if (current.startDate.getTime() === first.getTime() && current.endDate.getTime() === last.getTime()) return current;
+  await prisma.sale.update({ where: { id: saleId }, data: { startDate: first, endDate: last } });
+  return { startDate: first, endDate: last };
+}
 
 // ADR 2026-08-10 (Vercel Hobby-cap cost pass, see revalidationService.ts /
 // updateSale below): fields on Sale that are actually rendered on the public
@@ -721,9 +751,15 @@ export const getSale = async (req: Request, res: Response) => {
             return publicItem;
           });
 
+    // Per-day open/close windows (2026-12-17) for the sale page's day list and the calendar fallback.
+    const resolvedDays = await resolveSaleDays(sale as any, (organizer as any).timezone);
+
     const responseSale: any = {
       ...sale,
       items: visibleItems,
+      saleDays: serializeSaleDays(resolvedDays.days),
+      saleDaysSource: resolvedDays.source,
+      saleTimeZone: resolvedDays.timeZone,
       // Raw scraper payload (source street address, exact pin) is for owner/admin only.
       scrapedMetadata: isPrivilegedViewer ? (sale as any).scrapedMetadata : publicScrapedMetadata((sale as any).scrapedMetadata),
       ...(addressGate.visible ? {} : {
@@ -837,7 +873,8 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     // organizers can set up a sale and add items; updateSaleStatus refuses the publish (lib/publishGate.ts).
     // A new sale is always a DRAFT (the schema never accepts a client status).
 
-    const saleData = saleCreateSchema.parse(req.body);
+    const { saleDays: rawSaleDays, ...saleData } = saleCreateSchema.parse(req.body);
+    const requestedSaleDays = normalizeRequestedSaleDays(rawSaleDays);
 
     // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
     if (saleData.saleType === 'BOOTH') {
@@ -966,6 +1003,16 @@ export const createSale = async (req: AuthRequest, res: Response) => {
       }
     });
 
+    // 2026-12-17: per-day hours, when the organizer set different hours for different days.
+    if (requestedSaleDays && requestedSaleDays.length > 0) {
+      const stored = await replaceSaleDays(sale.id, requestedSaleDays);
+      if (stored === 'replaced') {
+        const aligned = await alignSaleWindowToDays(sale.id, requestedSaleDays, sale);
+        sale.startDate = aligned.startDate;
+        sale.endDate = aligned.endDate;
+      }
+    }
+
     // Check achievements and award XP (first sale creation)
     let newlyUnlockedAchievements: Array<{ id: string; key: string; name: string; icon?: string }> = [];
     if (req.user?.id) {
@@ -1006,7 +1053,8 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
     }
 
     const { id } = req.params;
-    const saleData = saleUpdateSchema.parse(req.body);
+    const { saleDays: rawSaleDays, ...saleData } = saleUpdateSchema.parse(req.body);
+    const requestedSaleDays = normalizeRequestedSaleDays(rawSaleDays);
 
     const existingSale = await prisma.sale.findUnique({ where: { id } });
     if (!existingSale) return res.status(404).json({ message: 'Sale not found' });
@@ -1051,6 +1099,27 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
 
     const sale = await prisma.sale.update({ where: { id }, data: saleData });
 
+    // 2026-12-17: per-day hours. Sent => store exactly these (empty clears). Not sent but the overall
+    // dates moved => stored days no longer match the sale, so clear them (same hours each day again).
+    let saleDaysChanged = false;
+    if (requestedSaleDays !== undefined) {
+      const stored = await replaceSaleDays(id, requestedSaleDays);
+      saleDaysChanged = stored === 'replaced' || stored === 'cleared';
+      if (stored === 'replaced') {
+        const aligned = await alignSaleWindowToDays(id, requestedSaleDays, sale);
+        sale.startDate = aligned.startDate;
+        sale.endDate = aligned.endDate;
+      }
+    } else if (
+      (saleData.startDate !== undefined && new Date(saleData.startDate as any).getTime() !== existingSale.startDate.getTime()) ||
+      (saleData.endDate !== undefined && new Date(saleData.endDate as any).getTime() !== existingSale.endDate.getTime())
+    ) {
+      if ((await loadSaleDays(id)).length > 0) {
+        const stored = await replaceSaleDays(id, []);
+        saleDaysChanged = stored === 'cleared';
+      }
+    }
+
     // ADR 2026-07-11: on-demand ISR revalidation — only PUBLISHED sales are on
     // /sales/[id] or /city/[slug] today, so a DRAFT edit has nothing to revalidate.
     // ADR 2026-07-23: debounced (not immediate) here specifically — autosave-per-blur
@@ -1085,7 +1154,7 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
         return before !== after;
       });
 
-      if (changedPubliclyVisibleField) {
+      if (changedPubliclyVisibleField || saleDaysChanged) {
         const citySlug = citySlugFromCityState(sale.city, sale.state);
         debouncedTriggerSaleAndCityRevalidation(sale.id, citySlug);
       }
@@ -1843,6 +1912,8 @@ export const generateIcal = async (req: Request, res: Response) => {
     if (!icalGate.visible && icalViewer?.id) {
       if (await isOrganizerStaff(icalViewer.id, sale.organizerId)) icalGate = { visible: true };
     }
+    // One calendar event per sale day (2026-12-17): stored per-day hours, else same hours each day.
+    const icalDays = await resolveSaleDays(sale, sale.organizer?.timezone);
     const ical = buildSaleIcs(
       {
         id,
@@ -1858,6 +1929,7 @@ export const generateIcal = async (req: Request, res: Response) => {
         endDate: new Date(sale.endDate),
         updatedAt: sale.updatedAt,
         organizerName: sale.organizer?.businessName,
+        days: icalDays.days,
       },
       { frontendUrl, includeWatermark: !canRemoveWatermark(sale.organizer) }
     );

@@ -24,6 +24,7 @@ import {
   isNonIdentityHost,
 } from '../../config/domainBlocklist';
 import { triggerSaleAndCityRevalidation, citySlugFromCityState } from '../revalidationService';
+import { replaceSaleDays, sanitizeSaleDays } from '../../utils/saleDays';
 
 export interface ScrapeJob {
   source: string;
@@ -36,6 +37,8 @@ export interface ScrapedItem extends ParsedListing {
   sourceName: string;
   sourceItemId?: string;
   scrapedMetadata?: Record<string, any>;
+  /** Per-day open/close windows when the source gives them (EstateSales.NET "dates"). ISO strings over HTTP. */
+  saleDays?: { startsAt: Date | string; endsAt: Date | string }[];
 }
 
 /** Singleton system organizer ID (cached after first lookup) */
@@ -1930,6 +1933,38 @@ export async function flushScraperRevalidation(): Promise<void> {
  * Ingest a single scraped listing into the database.
  * Handles dedup, validation, and DB insertion.
  */
+/**
+ * Store the per-day windows a source gave for a listing (2026-12-17). No-op when the listing has none.
+ * For a sale that already existed, only touches it when it is still this source's own listing and the
+ * organizer has not claimed it, so a claimed sale's own hours are never overwritten by a rescrape.
+ * When the stored days change, the sale's overall start/end follow the first and last day.
+ */
+async function syncScrapedSaleDays(saleId: string, listing: ScrapedItem, existingSale: boolean): Promise<void> {
+  const days = sanitizeSaleDays(listing.saleDays);
+  if (days.length === 0) return;
+  try {
+    let current: { startDate: Date; endDate: Date } | null = null;
+    if (existingSale) {
+      const sale = await prisma.sale.findUnique({
+        where: { id: saleId },
+        select: { sourceName: true, startDate: true, endDate: true, organizer: { select: { isClaimed: true } } },
+      });
+      if (!sale || sale.sourceName !== listing.sourceName || sale.organizer?.isClaimed) return;
+      current = { startDate: sale.startDate, endDate: sale.endDate };
+    }
+    const result = await replaceSaleDays(saleId, days);
+    if (result === 'replaced' && current) {
+      const first = days[0].startsAt;
+      const last = days[days.length - 1].endsAt;
+      if (current.startDate.getTime() !== first.getTime() || current.endDate.getTime() !== last.getTime()) {
+        await prisma.sale.update({ where: { id: saleId }, data: { startDate: first, endDate: last } });
+      }
+    }
+  } catch (err) {
+    console.error(`[scraper] sale day sync failed for sale ${saleId}:`, err instanceof Error ? err.message : err);
+  }
+}
+
 export async function ingestScrapedListing(
   listing: ScrapedItem,
   organizerId?: string
@@ -1989,6 +2024,7 @@ export async function ingestScrapedListing(
                 : {}),
             },
           });
+          await syncScrapedSaleDays(dupeResult.existingSaleId, listing, true);
           return {
             saleId: dupeResult.existingSaleId,
             status: 'updated',
@@ -2003,6 +2039,7 @@ export async function ingestScrapedListing(
       // Buffer the lastScrapedAt touch — flushed in bulk via updateMany (Sentry fix 2026-06-18)
       if (dupeResult.existingSaleId) {
         await enqueueFreshnessTouch(dupeResult.existingSaleId);
+        await syncScrapedSaleDays(dupeResult.existingSaleId, listing, true);
       }
       return {
         saleId: dupeResult.existingSaleId,
@@ -2203,6 +2240,7 @@ export async function ingestScrapedListing(
       throw createErr;
     }
 
+    await syncScrapedSaleDays(sale.id, listing, false);
     enqueueRevalidationTouch(sale.id, listing.city, listing.state);
     return { saleId: sale.id, status: 'created' };
   } catch (error) {
