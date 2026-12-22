@@ -5163,6 +5163,10 @@
     const body = json && typeof json === 'object' ? json : null;
     const notFound = httpStatus === 404 || httpStatus === 410 || (body && (body.code === 104 || String(body.message_code || '') === 'not_found'));
     if (notFound) return me ? { kind: 'removed', detail: 'http_' + httpStatus + (body && body.code != null ? '_code_' + body.code : '') } : { kind: 'unknown', detail: 'not_found_signed_in_unverified' };
+    // 1.0.92 (2026-12-22): /details now answers 403 { code: 106, message_code: 'access_denied' } for deleted listings AND for live,
+    // own ones (read live in Patrick's signed-in Chrome: 3 ids present in his wardrobe and 2 deleted ids all got it). So it proves
+    // nothing by itself and is never 'removed' here; the caller settles it from the member's own wardrobe list instead.
+    if (httpStatus === 403 && body && (body.code === 106 || String(body.message_code || '') === 'access_denied')) return { kind: 'unknown', detail: 'access_denied' };
     if (!(httpStatus >= 200 && httpStatus < 300)) return { kind: 'unknown', detail: 'http_' + httpStatus };
     const it = body && body.item && typeof body.item === 'object' ? body.item : null;
     if (!it || it.id == null) return { kind: 'unknown', detail: 'no_item' };
@@ -5201,7 +5205,7 @@
 
   // Returns 'handled' (reported, or navigated to the listing), 'delete_here' (this page is the live, owned listing: run the existing
   // delete flow without a title match), or false (fall back to the existing flow). RESYNC_VERIFY items never get 'delete_here'.
-  const VINT_REM_ID_NAV_MS = 10 * 60 * 1000;
+  const VINT_REM_ID_NAV_MS = 10 * 60 * 1000; // (1.0.92: access_denied on /details is settled by the wardrobe list, see vintClassifyItemLookup)
   async function vintRemoveByListingId(item) {
     const id = vintRemovalListingId(item);
     if (!id) return false;
@@ -5211,8 +5215,16 @@
       console.log('[FAS Vinted] removal: listing id check failed (' + look.error + ') -- falling back to the title lookup.');
       return false;
     }
-    const verdict = vintClassifyItemLookup(look.status, look.json, look.meId);
+    let verdict = vintClassifyItemLookup(look.status, look.json, look.meId);
     console.log('[FAS Vinted] removal: listing id ' + id + ' -> ' + verdict.kind + ' (' + verdict.detail + ')');
+    if (verdict.detail === 'access_denied' && look.meId != null && /^\d+$/.test(String(look.meId))) {
+      // 1.0.92: absence from a COMPLETE read of the signed-in member's own wardrobe is the proof the listing is gone. Presence, or any
+      // unusable/partial read, leaves the verdict 'unknown' so the existing title flow decides (a live listing is never reported gone).
+      let wr;
+      try { wr = await vintRemWardrobeHasListingId(id, look.meId); } catch (e) { wr = { ok: false, why: 'exception' }; }
+      console.log('[FAS Vinted] removal: access_denied for ' + id + ' -> wardrobe ' + (wr && wr.ok ? (wr.present ? 'PRESENT' : 'absent (complete read)') : 'unusable (' + (wr && wr.why) + ')'));
+      if (wr && wr.ok && wr.present === false) verdict = { kind: 'removed', detail: 'access_denied_absent_from_wardrobe' };
+    }
     const prev = await vintRemStorageGet(VINTED_REMOVAL_TARGET_STORAGE_KEY);
     const prevMine = !!(prev && prev.itemId === item.id);
     if (verdict.kind === 'removed') {
