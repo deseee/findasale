@@ -61,6 +61,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { createRateLimitStore, resilientLimiter, isWhitelistedIP, isTrustedServerRequest, createBurstAlerter, getVerifiedSessionUserId } from './middleware/rateLimitShared'; // rate-limit hardening (2026-08-27): Redis store/whitelist/burst-alert helpers extracted here so routes/auth.ts and middleware/rateLimiter.ts can reach them without a circular import back to this file. getVerifiedSessionUserId added 2026-09-05 -- see its definition for the globalLimiter cookie-session recognition fix.
 import { csrfTokenCookie, validateCsrfToken } from './middleware/csrf';
+import { isCrawlerLogAuthorized } from './utils/crawlerLogAuth';
 import { isExtensionBearerRequest } from './middleware/extensionBearerOnly';
 import authRoutes from './routes/auth';
 import passkeyRoutes from './routes/passkey';
@@ -520,8 +521,8 @@ const globalLimiter = rateLimit({
   // POST started tripping the same 500/15min anonymous budget from Vercel's shared egress
   // IPs, and 429s were silently swallowed by middleware.ts's `.catch(() => {})` — ClaudeBot
   // logging collapsed from ~450-1200 rows/day to near-zero starting 8/11, GoogleBot the same
-  // starting 8/19. Exempt this path by the same shared secret crawlerLog.ts already requires
-  // for auth (INTERNAL_SCRAPER_KEY) — this loosens rate limiting only, not the 403 auth check
+  // starting 8/19. Exempt this path by the same check crawlerLog.ts uses for auth
+  // (utils/crawlerLogAuth.ts) — this loosens rate limiting only, not the 403 auth check
   // in crawlerLog.ts, which still stands.
   skip: (req) =>
     req.path.startsWith('/api/viewers') ||
@@ -530,9 +531,7 @@ const globalLimiter = rateLimit({
     // 2026-09-24: our own frontend's server-side page generation (see isTrustedServerRequest).
     isTrustedServerRequest(req) ||
     (req.method === 'GET' && detectCrawler((req.headers['user-agent'] as string) || '') !== null) ||
-    (req.path === '/api/crawler-log' &&
-      !!process.env.INTERNAL_SCRAPER_KEY &&
-      req.headers['x-scraper-key'] === process.env.INTERNAL_SCRAPER_KEY) ||
+    (req.path === '/api/crawler-log' && isCrawlerLogAuthorized(req)) ||
     // 2026-09-17: same shape as the crawler-log exemption directly above -- this is a
     // server-to-server POST from our own frontend's Vercel-hosted getStaticProps code
     // (ADR-2026-09-16-isr-regeneration-logging), not end-user traffic, and it was tripping
