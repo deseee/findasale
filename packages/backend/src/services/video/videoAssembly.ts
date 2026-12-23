@@ -218,7 +218,8 @@ export async function buildTitleCardImage(headlineText: string, destPath: string
 
 export function uploadFileToCloudinary(filePath: string, folder: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    cloudinary.uploader.upload(filePath, { resource_type: 'video', folder }, (error, result) => {
+    const resource_type = /\.(jpe?g|png)$/i.test(filePath) ? 'image' : 'video';
+    cloudinary.uploader.upload(filePath, { resource_type, folder }, (error, result) => {
       if (error || !result) return reject(error ?? new Error('No result from Cloudinary'));
       resolve(result.secure_url);
     });
