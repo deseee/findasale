@@ -193,11 +193,21 @@ export async function getValidToken(
   }
 
   // Stale or unknown expiry — attempt refresh.
+  const updated = await refreshAccount(account, refreshFn);
+  return { account: updated, accessToken: decryptToken(updated.accessToken) };
+}
+
+/**
+ * Run a platform refresh, persist the result, and record failures on the account.
+ */
+async function refreshAccount(
+  account: SocialAccount,
+  refreshFn: PlatformRefreshFn
+): Promise<SocialAccount> {
   const plaintextRefresh = readRefreshToken(account);
   try {
     const refreshed = await refreshFn(account, plaintextRefresh);
-    const updated = await persistRefresh(account.id, refreshed);
-    return { account: updated, accessToken: decryptToken(updated.accessToken) };
+    return await persistRefresh(account.id, refreshed);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     // Scrub anything token-shaped defensively before storing.
@@ -216,8 +226,46 @@ export async function getValidToken(
     const shouldDeactivate = hadPriorUnresolvedError && graceElapsed;
 
     await recordAccountError(account.id, `Token refresh failed: ${scrubbed}`, shouldDeactivate);
-    throw new Error(`[tokenStore] ${platform} token refresh failed: ${scrubbed}`);
+    throw new Error(`[tokenStore] ${account.platform} token refresh failed: ${scrubbed}`);
   }
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Instagram/Threads long-lived tokens (60 days) can only be renewed while still valid.
+const RENEW_BEFORE_EXPIRY_MS = 30 * DAY_MS;
+// Bluesky's refresh token lapses if the session is left unused; renew it weekly.
+const BLUESKY_RENEW_AFTER_MS = 7 * DAY_MS;
+
+/** True when an idle account's credentials must be renewed now or they will lapse. */
+export function isDueForKeepAlive(account: SocialAccount, now: Date = new Date()): boolean {
+  if (!account.isActive) return false;
+  if (account.platform === 'BLUESKY') {
+    return (
+      !account.lastRefreshedAt ||
+      now.getTime() - account.lastRefreshedAt.getTime() >= BLUESKY_RENEW_AFTER_MS
+    );
+  }
+  if (account.platform === 'INSTAGRAM' || account.platform === 'THREADS') {
+    if (!account.tokenExpiresAt) return false;
+    const remaining = account.tokenExpiresAt.getTime() - now.getTime();
+    // Already expired tokens cannot be renewed; only a reconnect fixes those.
+    return remaining > 0 && remaining <= RENEW_BEFORE_EXPIRY_MS;
+  }
+  return false;
+}
+
+/**
+ * Renew one platform's credentials if due. Publishing only refreshes lazily, so a
+ * quiet stretch used to let tokens expire unnoticed. Returns true if renewed.
+ */
+export async function keepAlive(
+  platform: SocialPlatform,
+  refreshFn: PlatformRefreshFn
+): Promise<boolean> {
+  const account = await getAccount(platform);
+  if (!account || !isDueForKeepAlive(account)) return false;
+  await refreshAccount(account, refreshFn);
+  return true;
 }
 
 /**
