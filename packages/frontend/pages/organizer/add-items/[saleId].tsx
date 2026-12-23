@@ -650,6 +650,8 @@ const AddItemsDetailPage = () => {
   // sibling photo's item-creation call can finish and delete the pending-promise
   // entry first. Confirmed via Sentry FINDASALE-NEXTJS-Q, 2026-07-14.
   const resolvedTempIds = useRef<Record<string, string>>({});
+  // Temp ids the organizer deleted before their upload finished (see handleDeleteDraft).
+  const discardedTempIds = useRef<Set<string>>(new Set());
 
   const registerTempItem = (tempId: string) => {
     let resolveFn!: (id: string) => void;
@@ -665,6 +667,8 @@ const AddItemsDetailPage = () => {
 
   const resolveTempItem = (tempId: string, realId: string) => {
     resolvedTempIds.current[tempId] = realId;
+    // An open preview follows the item to its real id.
+    setPreviewItemId((prev) => (prev === tempId ? realId : prev));
     tempItemResolvers.current[tempId]?.resolve(realId);
     delete tempItemResolvers.current[tempId];
   };
@@ -924,7 +928,13 @@ const AddItemsDetailPage = () => {
 
   // CRITICAL: All hooks must be called unconditionally at top of component (before any early returns)
   // React hooks rule: call hooks in the same order on every render
-  const { data: sale, isLoading: saleLoading } = useQuery({
+  const {
+    data: sale,
+    isLoading: saleLoading,
+    isError: saleError,
+    isFetching: saleFetching,
+    refetch: refetchSale,
+  } = useQuery({
     queryKey: ['sale', saleId],
     queryFn: async () => {
       if (!saleId) return null;
@@ -1399,7 +1409,8 @@ const AddItemsDetailPage = () => {
       return await api.delete(`/items/${itemId}`);
     },
     onMutate: () => { inMutationFlight.current = true; },
-    onSuccess: () => {
+    onSuccess: (_response, itemId) => {
+      removeFromCarousel([itemId]);
       showToast('Item deleted', 'success');
       queryClient.invalidateQueries({ queryKey: ['items', saleId] });
       setDeleteConfirmId(null);
@@ -1486,6 +1497,16 @@ const AddItemsDetailPage = () => {
       } else if (failed.length === 0 && skipped.length === 0) {
         // Never finish silently: the server answered OK but reported no per-item results.
         showToast(response?.data?.message || 'No items were changed', 'info');
+      }
+
+      if (operation === 'delete') {
+        const failedIds = new Set(failed.map((f: any) => f?.itemId ?? f?.id));
+        const skippedIds = new Set(skipped.map((s: any) => s?.itemId ?? s?.id));
+        removeFromCarousel(
+          succeeded.length > 0
+            ? succeeded.map((s: any) => (typeof s === 'string' ? s : s?.itemId ?? s?.id))
+            : variables.itemIds.filter((id) => !failedIds.has(id) && !skippedIds.has(id))
+        );
       }
 
       queryClient.invalidateQueries({ queryKey: ['items', saleId] });
@@ -1921,6 +1942,7 @@ const AddItemsDetailPage = () => {
 
       // 3. Check quality with tiered system
       const quality = await checkImageQuality(processedBlob);
+      if (discardedTempIds.current.has(tempId)) return; // deleted while processing
 
       // Handle tiered quality response. Tier 2 and 3 wait for the organizer's decision; the
       // capture's own blob and target are queued under its temp id (never shared page state).
@@ -1938,6 +1960,7 @@ const AddItemsDetailPage = () => {
 
       // 4. Face detection
       const hasFace = await detectFace(processedBlob);
+      if (discardedTempIds.current.has(tempId)) return; // deleted while processing
       if (hasFace) {
         // Face detected: show modal overlay inside camera
         setPendingFaceBlob(processedBlob);
@@ -1952,6 +1975,7 @@ const AddItemsDetailPage = () => {
         // Bug fix (2026-07-03): wait for the target item's real id if it's still a
         // temp- placeholder instead of racing it (see tempItemResolvers doc above).
         const resolvedAppendId = await resolveAppendTargetId(appendToItemId);
+        if (discardedTempIds.current.has(tempId)) return;
         // Append photo to existing item
         const fd = new FormData();
         fd.append('photos', processedBlob, 'rapidfire.jpg');
@@ -1991,6 +2015,7 @@ const AddItemsDetailPage = () => {
         });
 
         const { itemId, photoUrl } = res.data;
+        if (await removeDiscardedUpload(tempId, itemId, photoUrl)) return;
 
         // Swap temp id for real DB item id
         setRapidItems((prev) =>
@@ -2046,6 +2071,7 @@ const AddItemsDetailPage = () => {
       // (with replaysOnErrorSampleRate already at 1.0 in sentry.client.config.ts) means
       // the next occurrence comes with a full session replay + real error details
       // instead of another generic toast with no evidence behind it.
+      if (discardedTempIds.current.has(tempId)) return; // nothing to report for a deleted capture
       console.error('[rapidfire] Background upload failed:', err);
       Sentry.captureException(err, {
         tags: { feature: 'rapidfire-upload' },
@@ -2190,6 +2216,7 @@ const AddItemsDetailPage = () => {
         });
 
         const { itemId, photoUrl } = res.data;
+        if (await removeDiscardedUpload(pendingQualityTempId, itemId, photoUrl)) return;
 
         // Swap temp id for real DB item id
         setRapidItems((prev) =>
@@ -2296,6 +2323,7 @@ const AddItemsDetailPage = () => {
         });
 
         const { itemId, photoUrl } = res.data;
+        if (await removeDiscardedUpload(pendingFaceTempId, itemId, photoUrl)) return;
 
         // Swap temp id for real DB item id
         setRapidItems((prev) =>
@@ -2406,7 +2434,12 @@ const AddItemsDetailPage = () => {
           );
           return;
         }
-      } catch (e) {
+      } catch (e: any) {
+        // Deleted item (404) or persistent failure: stop polling.
+        if (e?.response?.status === 404 || attempts >= maxAttempts) {
+          clearInterval(poll);
+          return;
+        }
         // Network error during poll: continue polling, don't fail
         console.warn('[pollForAI] Network error, continuing:', e);
       }
@@ -2471,8 +2504,47 @@ const AddItemsDetailPage = () => {
     }
   };
 
+  // Drops deleted items from the camera carousel and leaves add-mode if it targeted one of them.
+  const removeFromCarousel = (ids: string[]) => {
+    const gone = new Set(ids);
+    setRapidItems((prev) => prev.filter((i) => !gone.has(i.id)));
+    if (addingToItemIdRef.current && gone.has(addingToItemIdRef.current)) {
+      addingToItemIdRef.current = null;
+      setAddingToItemId(null);
+    }
+  };
+
+  // An upload finished for a capture the organizer already deleted: remove the item it created.
+  // If that fails, put the item back in the carousel so it is not left behind unseen.
+  const removeDiscardedUpload = async (tempId: string, itemId: string, photoUrl?: string): Promise<boolean> => {
+    if (!discardedTempIds.current.has(tempId)) return false;
+    try {
+      await api.delete(`/items/${itemId}`);
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Failed to delete item', 'error');
+      setRapidItems((prev) => [
+        ...prev,
+        { id: itemId, draftStatus: 'DRAFT', thumbnailUrl: photoUrl, photoUrls: photoUrl ? [photoUrl] : [] },
+      ]);
+    }
+    queryClient.invalidateQueries({ queryKey: ['items', saleId] });
+    return true;
+  };
+
+  // PreviewModal delete. Saved items are deleted on the server (rejects on failure, so the modal
+  // stays open and the item stays listed; deleteMutation shows the toast). A capture with no server
+  // item yet is discarded locally, and any upload still in flight for it is cleaned up.
   const handleDeleteDraft = async (itemId: string) => {
-    setRapidItems((prev) => prev.filter((i) => i.id !== itemId));
+    const serverId = itemId.startsWith('temp-') ? resolvedTempIds.current[itemId] : itemId;
+    if (serverId) {
+      await deleteMutation.mutateAsync(serverId);
+      return;
+    }
+    discardedTempIds.current.add(itemId);
+    rejectTempItem(itemId, 'The item this photo was for was deleted.');
+    setQualityQueue((q) => removeQualityReview(q, itemId));
+    if (pendingFaceTempId === itemId) handleFaceDetectionRetake();
+    removeFromCarousel([itemId]);
   };
 
   /**
@@ -2545,6 +2617,48 @@ const AddItemsDetailPage = () => {
           </div>
         </div>
       </div>
+    );
+  }
+
+  // Only when there is nothing to show: a failed background refetch keeps the loaded page.
+  if (saleError && !sale) {
+    return (
+      <>
+        <Head>
+          <title>Add Items - FindA.Sale</title>
+        </Head>
+        <main className="min-h-screen bg-warm-50 dark:bg-gray-900 py-8">
+          <div className="max-w-6xl mx-auto px-4">
+            <div
+              role="alert"
+              className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-6"
+            >
+              <h1 className="text-xl font-bold text-red-800 dark:text-red-100 mb-2">
+                Couldn&apos;t load this sale
+              </h1>
+              <p className="text-red-700 dark:text-red-200 text-sm mb-4">
+                Check your connection and try again.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <button
+                  type="button"
+                  onClick={() => refetchSale()}
+                  disabled={saleFetching}
+                  className="min-h-[44px] bg-red-600 hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-lg transition-colors text-sm disabled:opacity-50"
+                >
+                  {saleFetching ? 'Retrying...' : 'Retry'}
+                </button>
+                <Link
+                  href="/organizer/dashboard"
+                  className="inline-flex items-center justify-center min-h-[44px] py-2 px-4 rounded-lg border border-warm-300 dark:border-gray-600 text-warm-700 dark:text-warm-300 font-semibold text-sm"
+                >
+                  Back to dashboard
+                </Link>
+              </div>
+            </div>
+          </div>
+        </main>
+      </>
     );
   }
 
@@ -4801,11 +4915,8 @@ const AddItemsDetailPage = () => {
         confirmLabel="Delete"
         variant="danger"
         onConfirm={() => {
-          // Persisted (saved) items must hit the API: handleDeleteDraft only
-          // mutates local rapidItems state, so saved items never actually deleted.
-          if (deleteConfirmId) deleteMutation.mutate(deleteConfirmId);
-          // deleteMutation.onSuccess clears deleteConfirmId; keep modal open until then.
-          setDeleteConfirmTitle('');
+          // deleteMutation.onSuccess clears deleteConfirmId; the dialog (and its title) stays until then.
+          if (deleteConfirmId && !deleteMutation.isPending) deleteMutation.mutate(deleteConfirmId);
         }}
         onCancel={() => {
           setDeleteConfirmId(null);
