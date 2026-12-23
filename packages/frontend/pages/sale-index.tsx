@@ -111,7 +111,7 @@ export default function SaleIndexPage({
               The Weekend Sale Index
             </h1>
             <p className="mt-3 text-lg text-warm-600 dark:text-warm-300 max-w-3xl">
-              A live ranking of U.S. metro areas by the number of upcoming estate
+              A live ranking of U.S. metro areas by the number of current and upcoming estate
               sales, yard sales, auctions, and flea markets. The secondary-sale
               market, counted in one place and updated continuously.
             </p>
@@ -123,7 +123,7 @@ export default function SaleIndexPage({
                     {totalSales.toLocaleString()}
                   </div>
                   <div className="text-warm-500 dark:text-warm-400">
-                    upcoming sales tracked
+                    current and upcoming sales tracked
                   </div>
                 </div>
                 <div>
@@ -170,10 +170,10 @@ export default function SaleIndexPage({
               Methodology
             </h2>
             <p className="text-sm text-warm-600 dark:text-warm-300 leading-relaxed">
-              The Weekend Sale Index counts <strong>published, upcoming sales</strong>{' '}
+              The Weekend Sale Index counts <strong>published sales that are upcoming or in progress</strong>{' '}
               listed on FindA.Sale. Yard and garage sales, auctions,
               and flea markets. Grouped by the metro area where each sale takes
-              place. Each sale is counted once, on its start date. We exclude
+              place. Each sale is counted once, until it ends. We exclude
               permanent retail storefronts and consignment shops, since those are
               ongoing businesses rather than time-boxed sales. Rankings update
               continuously as organizers publish new sales; the &ldquo;Last
