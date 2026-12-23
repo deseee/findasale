@@ -137,9 +137,9 @@ RUN mkdir -p /opt/piper && \
     tar -xz -C /opt -f /tmp/piper.tar.gz && rm -f /tmp/piper.tar.gz && \
     mkdir -p /opt/piper/voices && \
     curl -fSL --http1.1 --retry 5 --retry-all-errors --retry-delay 3 -o /opt/piper/voices/en_US-amy-medium.onnx \
-      https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx && \
+      https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/amy/medium/en_US-amy-medium.onnx && \
     curl -fSL --http1.1 --retry 5 --retry-all-errors --retry-delay 3 -o /opt/piper/voices/en_US-amy-medium.onnx.json \
-      https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx.json
+      https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/amy/medium/en_US-amy-medium.onnx.json
 
 ENV PIPER_BIN_PATH=/opt/piper/piper
 ENV PIPER_MODEL_PATH=/opt/piper/voices/en_US-amy-medium.onnx
