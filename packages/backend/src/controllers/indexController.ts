@@ -8,7 +8,7 @@ import { canonicalCitySlug } from '../utils/citySlug';
  *
  * GET /api/index/metros
  *
- * Returns a ranked list of U.S. metros by the count of upcoming, published
+ * Returns a ranked list of U.S. metros by the count of current and upcoming, published
  * secondary sales (estate sales, yard sales, auctions, flea markets), with a
  * per-saleType breakdown. Built for the public /sale-index PR/backlink asset.
  *
@@ -21,7 +21,7 @@ import { canonicalCitySlug } from '../utils/citySlug';
  *  - No migration; all referenced fields exist on the Sale model.
  */
 
-const CACHE_KEY = 'index:metros:v1';
+const CACHE_KEY = 'index:metros:v2';
 const CACHE_TTL = 21600; // 6 hours, in seconds
 
 // Canadian province codes — dropped so this stays a US-only asset.
@@ -74,6 +74,29 @@ function bucketForSaleType(saleType: string): Bucket | null {
 }
 
 
+/**
+ * Which sales the index counts: published, not finished yet, not a permanent venue.
+ *
+ * Must filter on endDate, not startDate. `startDate >= now` dropped every sale that was
+ * already in progress (GarageSaleFinder start dates are UTC midnight, so every yard sale
+ * starting today vanished), which made the totals swing with the weekday of the request:
+ * the Saturday 2026-12-05 PR pack read 2,143 sales / 1,247 metros where the same data
+ * counted this way held about 5,300 / 2,300.
+ *
+ * isOngoing excludes venue records (permanent storefronts and the Foursquare / HERE flea
+ * market venues), which carry a rolling one-year date window and are not sales.
+ */
+export function buildIndexSaleWhere(now: Date) {
+  return {
+    status: 'PUBLISHED',
+    endDate: { gte: now },
+    isOngoing: false,
+    deletedAt: null, // soft-delete exclude
+    saleType: { notIn: ['RETAIL'] }, // exclude permanent retail storefronts
+    city: { not: '' },
+  };
+}
+
 export const getMetroIndex = async (req: Request, res: Response) => {
   try {
     // Serve from cache when available (graceful — any cache error falls through).
@@ -96,13 +119,7 @@ export const getMetroIndex = async (req: Request, res: Response) => {
 
     const groups = await prisma.sale.groupBy({
       by: ['city', 'state', 'saleType'],
-      where: {
-        status: 'PUBLISHED',
-        startDate: { gte: now },
-        deletedAt: null, // soft-delete exclude
-        saleType: { notIn: ['RETAIL'] }, // exclude permanent retail storefronts
-        city: { not: '' },
-      },
+      where: buildIndexSaleWhere(now),
       _count: { _all: true },
     });
 

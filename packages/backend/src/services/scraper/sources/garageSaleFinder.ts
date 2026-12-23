@@ -18,6 +18,17 @@ import { getRandomUserAgent } from '../userAgents';
 import { safeFetch, getHostCapPerHour } from '../safeFetch';
 import { prisma } from '../../../lib/prisma';
 
+/**
+ * GSF dates are date-only and parse to UTC midnight. As an end date that means "the start of
+ * the last day", so saleAutoCloseCron marked one-day sales ENDED before they happened.
+ * Move a midnight end date to the end of that day; anything with a real time is left alone.
+ */
+export function gsfEndOfSaleDay(end: Date): Date {
+  const isMidnight =
+    end.getUTCHours() === 0 && end.getUTCMinutes() === 0 && end.getUTCSeconds() === 0;
+  return isMidnight ? new Date(end.getTime() + 24 * 60 * 60 * 1000 - 1000) : end;
+}
+
 const GARAGE_SALES_BASE_URL = 'https://www.garagesalefinder.com';
 
 // Sentry egress-rate-limit fix (host garagesalefinder.com exceeded 300 req/hr, 23+
@@ -425,7 +436,7 @@ export async function parseGarageSalesFinderSale(
       state: parsed.state,
       zip: parsed.zip,
       startDate: parsed.startDate,
-      endDate: parsed.endDate,
+      endDate: gsfEndOfSaleDay(parsed.endDate),
       description: parsed.description,
       saleType: parsed.saleType ?? 'YARD',
       organizerName: parsed.organizerName,
