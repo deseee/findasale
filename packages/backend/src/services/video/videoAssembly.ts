@@ -403,7 +403,9 @@ export async function assembleVideo(input: VideoAssemblyInput): Promise<VideoAss
     const chainOutputLabel = n === 1 ? 's0' : accLabel;
 
     if (logoPath) {
-      filters.push(`[${chainOutputLabel}][${logoInputIndex}:v]overlay=W-w-40:H-h-160:format=auto,format=yuv420p[vout]`);
+      // The source icon is 512px, about half the frame width; unscaled it covered the card text.
+      filters.push(`[${logoInputIndex}:v]scale=180:-1[logo]`);
+      filters.push(`[${chainOutputLabel}][logo]overlay=W-w-40:H-h-160:format=auto,format=yuv420p[vout]`);
     } else {
       filters.push(`[${chainOutputLabel}]format=yuv420p[vout]`);
     }
