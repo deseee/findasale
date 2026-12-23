@@ -73,6 +73,8 @@ async function fetchHEREPage(
     const url = new URL(HERE_API_BASE);
     url.searchParams.set('q', query);
     url.searchParams.set('at', `${lat},${lng}`);
+    // Without this HERE returns places abroad (Zaragoza, Tijuana, Helsinki, ...).
+    url.searchParams.set('in', 'countryCode:USA,CAN');
     url.searchParams.set('limit', '100');
     url.searchParams.set('offset', String(offset));
     url.searchParams.set('apiKey', apiKey);
@@ -125,7 +127,7 @@ async function geocodeWithHERE(location: string, apiKey: string): Promise<{ lat:
     return geocodeCache.get(location)!;
   }
   try {
-    const url = `https://geocode.search.hereapi.com/v1/geocode?q=${encodeURIComponent(location)}&apiKey=${apiKey}`;
+    const url = `https://geocode.search.hereapi.com/v1/geocode?q=${encodeURIComponent(location)}&in=countryCode:USA,CAN&apiKey=${apiKey}`;
     const response = await fetch(url, {
       signal: AbortSignal.timeout(8000),
       headers: { 'User-Agent': getRandomUserAgent() },
@@ -339,6 +341,7 @@ export async function scrapeHEREQuery(
         address: place.address?.label ?? '',
         city,
         state,
+        countryCode: place.address?.countryCode,
         zip: place.address?.postalCode ?? '',
         startDate: now,
         endDate,

@@ -287,6 +287,7 @@ export async function scrapeFoursquareQuery(
       address: place.location?.address ?? '',
       city: placeCity,
       state: placeState,
+      countryCode: place.location?.country,
       zip: place.location?.postcode ?? '',
       startDate: now,
       endDate,

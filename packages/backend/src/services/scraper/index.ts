@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { ParsedListing } from './htmlParser';
 import { checkDuplicate } from './dedupe';
+import { nonUsCaReason } from './countryGuard';
 import { RateLimiter, defaultRateLimiter } from './rateLimiter';
 import { enrichOrganizer } from './enrichment';
 import { getSourceById, ScrapeStats } from './sourceRegistry';
@@ -36,6 +37,8 @@ export interface ScrapedItem extends ParsedListing {
   sourceUrl: string;
   sourceName: string;
   sourceItemId?: string;
+  /** ISO alpha-2/alpha-3 country code when the source gives one; checked by countryGuard. */
+  countryCode?: string;
   scrapedMetadata?: Record<string, any>;
   /** Per-day open/close windows when the source gives them (EstateSales.NET "dates"). ISO strings over HTTP. */
   saleDays?: { startsAt: Date | string; endsAt: Date | string }[];
@@ -2000,6 +2003,20 @@ export async function ingestScrapedListing(
     // listing.endDate (dedupe, Prisma create/update payloads) are type-correct too.
     listing.startDate = startDate;
     listing.endDate = endDate;
+
+    // US and Canada only (countryGuard.ts). Before dedup, so a foreign listing never creates,
+    // updates or rolls forward a Sale or an Organizer.
+    const outside = nonUsCaReason({
+      countryCode: listing.countryCode,
+      address: listing.address,
+      city: listing.city,
+      state: listing.state,
+      lat: (listing as any).lat ?? (listing.scrapedMetadata?.lat as number | undefined),
+      lng: (listing as any).lng ?? (listing.scrapedMetadata?.lng as number | undefined),
+    });
+    if (outside) {
+      return { status: 'skipped', reason: `Outside US/Canada: ${outside}` };
+    }
 
     // Dedup check
     const dupeResult = await checkDuplicate(

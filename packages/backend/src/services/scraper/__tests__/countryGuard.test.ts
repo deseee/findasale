@@ -1,0 +1,37 @@
+import { nonUsCaReason } from '../countryGuard';
+
+describe('nonUsCaReason', () => {
+  it.each([
+    [{ state: 'AR', city: 'Zaragoza', address: 'Calle Princesa, 12, 50005 Zaragoza (Zaragoza), España', lat: 41.6, lng: -0.9 }],
+    [{ state: 'BC', city: 'Tijuana', address: 'Calle Puebla, Guillén, 22106 Tijuana, BC, México', lat: 32.5, lng: -117.0 }],
+    [{ state: 'CA', city: 'San Francisco', address: 'Market Place, Romford, RM4 1, United Kingdom' }],
+    [{ state: 'FL', city: 'Miami', address: 'ถนน ข้าวสาร, กรุงเทพมหานคร, 10200 ประเทศไทย' }],
+    [{ state: 'FL', city: 'Miami', address: 'شارع الأمير طلال, 34427 الخبر, السعودية\u2069' }],
+    [{ state: 'NCR', city: 'Pasig', address: 'Narra, 1609 Pasig, Philippines' }],
+    [{ state: 'BC', city: 'Tijuana', countryCode: 'MEX' }],
+    [{ state: 'BC', city: 'Tijuana', countryCode: 'MX' }],
+    [{ state: 'AR', city: 'Somewhere', lat: 41.6, lng: -0.9 }],
+  ])('rejects %o', (listing) => {
+    expect(nonUsCaReason(listing)).not.toBeNull();
+  });
+
+  it.each([
+    [{ state: 'NM', city: 'Santa Fe', address: '1 Plaza, Santa Fe, New Mexico' }],
+    [{ state: 'New Mexico', city: 'Santa Fe', address: '1 Plaza' }],
+    [{ state: 'MO', city: 'Mexico', address: '100 W Jackson St, Mexico, MO 65265' }],
+    [{ state: 'MO', city: 'Mexico', address: '100 W Jackson St, Mexico' }],
+    [{ state: 'TX', city: 'Austin', address: '123 Calle España' }],
+    [{ state: 'CA', city: 'San Diego', address: '500 Camino, España' , countryCode: 'USA' }],
+    [{ state: 'CA', city: 'Los Angeles', address: 'Bazaar of Mexico, 19 Olvera St, Los Angeles, CA 90012, United States' }],
+    [{ state: 'NY', city: 'Jamaica', address: '168-01 Jamaica Ave, Jamaica' }],
+    [{ state: 'GA', city: 'Atlanta', address: '5 Peachtree St, Atlanta, Georgia' }],
+    [{ state: 'D.C.', city: 'Washington', address: '' }],
+    [{ state: 'ON', city: 'Toronto', address: '1444 Queen Street East, Toronto, ON M4L 1E1, Canada', countryCode: 'CAN', lat: 43.7, lng: -79.3 }],
+    [{ state: 'AK', city: 'Anchorage', lat: 61.2, lng: -149.9 }],
+    [{ state: 'HI', city: 'Honolulu', lat: 21.3, lng: -157.8 }],
+    [{ state: 'PR', city: 'San Juan', lat: 18.4, lng: -66.1, countryCode: 'PRI' }],
+    [{ state: 'TX', city: 'El Paso', lat: 31.76, lng: -106.49 }],
+  ])('accepts %o', (listing) => {
+    expect(nonUsCaReason(listing)).toBeNull();
+  });
+});
