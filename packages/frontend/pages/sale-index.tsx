@@ -201,13 +201,13 @@ export const getStaticProps: GetStaticProps<SaleIndexProps> = async () => {
         totalSales: data.totalSales ?? 0,
         metros: Array.isArray(data.metros) ? data.metros : [],
       },
-      revalidate: 86400, // ISR: 24h outer bound; backend cache refreshes every 6h
+      revalidate: 21600, // ISR: 6h, matching the backend cache, so press figures stay current
     };
   } catch (err) {
     console.error('[sale-index] getStaticProps fetch error:', err);
     return {
       props: { metros: [], generatedAt: null, metroCount: 0, totalSales: 0 },
-      revalidate: 86400,
+      revalidate: 3600,
     };
   }
 };
