@@ -338,6 +338,12 @@ const AdminSocialAccounts = () => {
   };
 
   const connectedPlatforms = new Set(accounts.map((a) => a.platform));
+  // Still linked, but its credentials no longer work until someone signs in again.
+  const needsReconnect = new Set(
+    accounts
+      .filter((a) => !a.isActive || a.lastErrorMessage?.startsWith('Token refresh failed'))
+      .map((a) => a.platform)
+  );
 
   if (isLoading || (loading && accounts.length === 0 && posts.length === 0)) {
     return (
@@ -386,15 +392,17 @@ const AdminSocialAccounts = () => {
                   <span className="font-medium text-warm-900 dark:text-warm-100">{label}</span>
                   <span
                     className={`ml-3 inline-block px-2 py-0.5 rounded-full text-xs font-semibold ${
-                      isConnected
+                      needsReconnect.has(value)
+                        ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300'
+                        : isConnected
                         ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300'
                         : 'bg-warm-200 dark:bg-gray-700 text-warm-600 dark:text-gray-400'
                     }`}
                   >
-                    {isConnected ? 'Connected' : 'Not connected'}
+                    {needsReconnect.has(value) ? 'Needs reconnect' : isConnected ? 'Connected' : 'Not connected'}
                   </span>
                 </div>
-                {isConnected ? (
+                {isConnected && !needsReconnect.has(value) ? (
                   <button
                     onClick={() => handleDisconnect(value)}
                     disabled={busyPlatform === value}
@@ -408,7 +416,9 @@ const AdminSocialAccounts = () => {
                     disabled={busyPlatform === value}
                     className="px-4 py-2 bg-amber-600 text-white rounded-md hover:bg-amber-700 transition disabled:opacity-50"
                   >
-                    {busyPlatform === value ? 'Redirecting…' : `Connect ${label}`}
+                    {busyPlatform === value
+                      ? 'Redirecting…'
+                      : `${needsReconnect.has(value) ? 'Reconnect' : 'Connect'} ${label}`}
                   </button>
                 )}
               </div>
@@ -432,7 +442,12 @@ const AdminSocialAccounts = () => {
           </a>
           , not the redirect flow above — no review process required.
         </p>
-        {connectedPlatforms.has('BLUESKY') ? (
+        {needsReconnect.has('BLUESKY') && (
+          <p className="text-sm font-medium text-amber-700 dark:text-amber-300 mb-3">
+            Needs reconnect. Enter the handle and a new app password.
+          </p>
+        )}
+        {connectedPlatforms.has('BLUESKY') && !needsReconnect.has('BLUESKY') ? (
           <div className="flex items-center justify-between border border-warm-200 dark:border-gray-700 rounded-md px-4 py-3">
             <div>
               <span className="font-medium text-warm-900 dark:text-warm-100">Bluesky</span>
