@@ -1717,8 +1717,13 @@ const FB_DRINK_WORDS: readonly string[] = ['alcohol', 'alcoholic', 'liquor', 'wi
 const FB_DRINK_COLLECTIBLE = /\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia|stein|lamp|light)s?\b/i;
 const FB_EMPTY_CONTAINER = /\b(cigar|cigarette|tobacco)[ -](box|tin|case|humidor)(es|s)?\b/i;
 const FB_HAS_CONTENTS = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\b(bottle|case) of\b|\b\d+[ -]?packs?\b/i;
-function facebookNamedAfterProduct(haystack: string): readonly string[] {
+// A pouch normally holds tobacco, so the word alone stays blocked. These exact listings were confirmed empty by the seller.
+const FB_CONFIRMED_EMPTY_TITLES: readonly string[] = [
+  'yankee girl union worker made chewing tobacco 3 oz pouch scotten dillon co. vtg',
+];
+function facebookNamedAfterProduct(haystack: string, title?: string | null): readonly string[] {
   if (FB_HAS_CONTENTS.test(haystack)) return [];
+  if (FB_CONFIRMED_EMPTY_TITLES.includes((title || '').trim().toLowerCase())) return PRODUCT_WORDS;
   return [...(FB_DRINK_COLLECTIBLE.test(haystack) ? FB_DRINK_WORDS : []), ...(FB_EMPTY_CONTAINER.test(haystack) ? PRODUCT_WORDS : [])];
 }
 
@@ -1740,7 +1745,7 @@ export function checkEligibility(platform: EligibilityPlatform, item: Eligibilit
       // S-ELIGIBILITY-BOUNDARY-MATCH-2026-10-08: boundary-aware (was haystack.includes(kw), which
       // matched 'wine' inside "Winelight") -- see matchesBlocklistKeyword.
       const carveOut = (platform === 'FACEBOOK' || item.forNewListing !== true) && isMemorabiliaOnly(haystack);
-      const notTheProduct = platform === 'FACEBOOK' ? facebookNamedAfterProduct(haystack) : [];
+      const notTheProduct = platform === 'FACEBOOK' ? facebookNamedAfterProduct(haystack, item.title) : [];
       const isBlocked = rule.nameKeywords.some((kw) => !(carveOut && PRODUCT_WORDS.includes(kw)) && !notTheProduct.includes(kw) && matchesBlocklistKeyword(haystack, kw));
       if (!isBlocked) continue;
       // 2026-11-04: whole-word (was haystack.includes(kw), so 'ring' inside "spring" or "string" and

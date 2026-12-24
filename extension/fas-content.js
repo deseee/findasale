@@ -192,7 +192,10 @@
     const fbMemorabilia = ((fasKeywordMatch(haystack, 'tin') && fasKeywordMatch(haystack, 'empty')) || FB_MEMORABILIA_WORDS.some((w) => fasKeywordMatch(haystack, w))) && !FB_STILL_THE_PRODUCT_WORDS.some((w) => fasKeywordMatch(haystack, w));
     // 2026-12-24, mirrors the backend: empty containers and decor named after the product are not the product.
     const fbHasContents = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\b(bottle|case) of\b|\b\d+[ -]?packs?\b/i.test(haystack);
+    // Exact listings the seller confirmed are empty (mirrors the backend).
+    const fbConfirmedEmpty = ['yankee girl union worker made chewing tobacco 3 oz pouch scotten dillon co. vtg'].includes(String(title || '').trim().toLowerCase());
     const fbNamedAfter = fbHasContents ? [] : [
+      ...(fbConfirmedEmpty ? FB_PRODUCT_WORDS : []),
       ...(/\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia|stein|lamp|light)s?\b/i.test(haystack) ? ['alcohol', 'alcoholic', 'liquor', 'wine', 'winery', 'beer'] : []),
       ...(/\b(cigar|cigarette|tobacco)[ -](box|tin|case|humidor)(es|s)?\b/i.test(haystack) ? FB_PRODUCT_WORDS : [])
     ];
