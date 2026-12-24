@@ -2508,6 +2508,15 @@
   }
 
   // On /listings/<id>: verify, delete, verify gone. Returns a result string (see grReportDeleteResult). Clicks only when every check passes.
+  // 2026-12-23: ask the background right before every remove click (same account, not paused). A refusal
+  // halts this run here: nothing is clicked, reported or advanced.
+  async function fasMayRemove(platform, item) {
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'fasConfirmRemoval', platform: platform, itemId: item && item.id }); } catch (e) { r = null; }
+    if (r && r.ok === true) return;
+    console.log('[FAS] removal stopped before the click: ' + ((r && r.error) || 'no answer'));
+    await new Promise(() => {});
+  }
   async function grDeleteOnListingPage(item, id, source) {
     const look = await grLookupListingById(id);
     if (!look.ok) return 'listing_lookup_failed';
@@ -2525,6 +2534,7 @@
     if (!del) return 'no_delete_button';
     await humanPause(500, 900);
     grWriteMark(GR_DEL_CLICKED_KEY, { id: String(id), itemId: String(item.id), at: Date.now() });
+    await fasMayRemove('GRAILED', item);
     syntheticClick(del);
     let confirm = await grPoll(() => grFindConfirmButton(del), 5000, 300);
     if (!confirm) {
@@ -2533,16 +2543,19 @@
       // An open dialog without one clear confirm control is left alone.
       const again = grFindDeleteButton();
       if (again === del && grOpenDialogs().length === 0) {
+        await fasMayRemove('GRAILED', item);
         await trustedClick(del);
         confirm = await grPoll(() => grFindConfirmButton(del), 5000, 300);
       }
       if (!confirm) return (await grWaitListingGone(id, 3000)) ? 'deleted' : 'no_confirm_dialog';
     }
     await humanPause(400, 800);
+    await fasMayRemove('GRAILED', item);
     syntheticClick(confirm);
     if (await grWaitListingGone(id, 9000)) return 'deleted';
     // Confirm still on screen: the synthetic click was ignored -- one trusted click on it.
     if (grFindConfirmButton(del) === confirm) {
+      await fasMayRemove('GRAILED', item);
       await trustedClick(confirm);
       if (await grWaitListingGone(id, 9000)) return 'deleted';
     }
