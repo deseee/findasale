@@ -12,3 +12,12 @@ describe('Facebook rules: titles found passing in the 2026-12-24 review', () => 
   it.each(['Whiskey decanter', 'Champagne flutes set', 'Cotton gin print', 'Sex Pistols vinyl LP', 'Kitchen knife set', 'Coin holder tubes', 'Rum raisin recipe book'])(
     'still allows %s', (title) => expect(allowed(title)).toBe(true));
 });
+
+describe('Facebook rules: things named after a product are not the product', () => {
+  it.each([
+    'Oberon Ale Beer Bottle Table Lamp with Orange Shade, 2008', 'Vintage Ben Bay Tin Litho Cigar Box for 50 Cigars',
+    'Hofnar Senoritas Special Cigar Tin, Dutch Vintage Tobacciana', 'Empty tobacco tin',
+  ])('allows %s', (title) => expect(allowed(title)).toBe(true));
+  it.each(['Sealed cigar box', 'Cigar box with 25 cigars', 'Box of cigars', 'Beer bottle lamp with bottle of wine', 'Craft beer 6 pack', 'Cigarette carton'])(
+    'still blocks %s', (title) => expect(allowed(title)).toBe(false));
+});

@@ -1711,6 +1711,16 @@ function isMemorabiliaOnly(haystack: string): boolean {
     && !STILL_THE_PRODUCT_WORDS.some((w) => matchesExcludeKeyword(haystack, w));
 }
 
+// 2026-12-24: empty containers and decor named after the product are not the product (Facebook only).
+const FB_DRINK_WORDS: readonly string[] = ['alcohol', 'liquor', 'wine', 'beer'];
+const FB_DRINK_DECOR = /\b(alcohol|liquor|wine|beer)([ -]bottle)?([ -](table|floor))?[ -](lamp|light)s?\b/i;
+const FB_EMPTY_CONTAINER = /\b(cigar|cigarette|tobacco)[ -](box|tin|case|humidor)(es|s)?\b/i;
+const FB_HAS_CONTENTS = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\bbottle of\b/i;
+function facebookNamedAfterProduct(haystack: string): readonly string[] {
+  if (FB_HAS_CONTENTS.test(haystack)) return [];
+  return [...(FB_DRINK_DECOR.test(haystack) ? FB_DRINK_WORDS : []), ...(FB_EMPTY_CONTAINER.test(haystack) ? PRODUCT_WORDS : [])];
+}
+
 export function checkEligibility(platform: EligibilityPlatform, item: EligibilityCheckItem): EligibilityResult {
   if (item.isBulkLot === true) return { eligible: false, reason: BULK_LOT_ELIGIBILITY_REASON };
   if (isPickupOnlyBlocked(platform, item.ebayShippingOverride)) return { eligible: false, reason: pickupOnlyEligibilityReason(platform) };
@@ -1729,7 +1739,8 @@ export function checkEligibility(platform: EligibilityPlatform, item: Eligibilit
       // S-ELIGIBILITY-BOUNDARY-MATCH-2026-10-08: boundary-aware (was haystack.includes(kw), which
       // matched 'wine' inside "Winelight") -- see matchesBlocklistKeyword.
       const carveOut = (platform === 'FACEBOOK' || item.forNewListing !== true) && isMemorabiliaOnly(haystack);
-      const isBlocked = rule.nameKeywords.some((kw) => !(carveOut && PRODUCT_WORDS.includes(kw)) && matchesBlocklistKeyword(haystack, kw));
+      const notTheProduct = platform === 'FACEBOOK' ? facebookNamedAfterProduct(haystack) : [];
+      const isBlocked = rule.nameKeywords.some((kw) => !(carveOut && PRODUCT_WORDS.includes(kw)) && !notTheProduct.includes(kw) && matchesBlocklistKeyword(haystack, kw));
       if (!isBlocked) continue;
       // 2026-11-04: whole-word (was haystack.includes(kw), so 'ring' inside "spring" or "string" and
       // 'gunmetal' anywhere vetoed the whole weapons rule). See matchesExcludeKeyword.

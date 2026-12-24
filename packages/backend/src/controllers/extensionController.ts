@@ -1808,8 +1808,10 @@ export const getPendingRemovals = async (req: AuthRequest, res: Response): Promi
       const unpublished = it.draftStatus !== 'PUBLISHED';
       const nowIneligiblePlatforms = unpublished
         ? livePlatforms
+        // 2026-12-24: our word filter never takes down a live, unsold Facebook listing; it only stops new posts and renewals.
+        // Facebook removals are for items that sold, were deleted or were unpublished.
         : livePlatforms.filter(
-            (p) => !checkEligibility(p as MarketplaceListingPlatform, eligibilityItem).eligible
+            (p) => p !== 'FACEBOOK' && !checkEligibility(p as MarketplaceListingPlatform, eligibilityItem).eligible
           );
       if (nowIneligiblePlatforms.length === 0) continue;
       // Surface anything past the fast-fail cap for organizer visibility, same as the SOLD path.

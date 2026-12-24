@@ -190,7 +190,13 @@
       return 'Facebook Marketplace does not allow listing weapons, ammunition, or explosives (Commerce Policy).';
     }
     const fbMemorabilia = ((fasKeywordMatch(haystack, 'tin') && fasKeywordMatch(haystack, 'empty')) || FB_MEMORABILIA_WORDS.some((w) => fasKeywordMatch(haystack, w))) && !FB_STILL_THE_PRODUCT_WORDS.some((w) => fasKeywordMatch(haystack, w));
-    if (FB_ALCOHOL_ANIMAL_NAME_KEYWORDS.some((kw) => !(fbMemorabilia && FB_PRODUCT_WORDS.includes(kw)) && fasKeywordMatch(haystack, kw))) {
+    // 2026-12-24, mirrors the backend: empty containers and decor named after the product are not the product.
+    const fbHasContents = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\bbottle of\b/i.test(haystack);
+    const fbNamedAfter = fbHasContents ? [] : [
+      ...(/\b(alcohol|liquor|wine|beer)([ -]bottle)?([ -](table|floor))?[ -](lamp|light)s?\b/i.test(haystack) ? ['alcohol', 'liquor', 'wine', 'beer'] : []),
+      ...(/\b(cigar|cigarette|tobacco)[ -](box|tin|case|humidor)(es|s)?\b/i.test(haystack) ? FB_PRODUCT_WORDS : [])
+    ];
+    if (FB_ALCOHOL_ANIMAL_NAME_KEYWORDS.some((kw) => !(fbMemorabilia && FB_PRODUCT_WORDS.includes(kw)) && !fbNamedAfter.includes(kw) && fasKeywordMatch(haystack, kw))) {
       return 'Facebook Marketplace does not allow listing alcohol, tobacco, drugs, adult content, or certain animal products (Commerce Policy).';
     }
     if (FB_SUPPLEMENT_NAME_KEYWORDS.some((kw) => fasKeywordMatch(haystack, kw))) {
