@@ -93,3 +93,13 @@ test('a renewal list with no time on it, or older than 2 hours, is not served', 
     assert.strictEqual((await h.send({ type: 'getRenewalQueueItem' })).item, null);
   }
 });
+test('no more than 20 removals and renewals in 24 hours', async () => {
+  const h = load();
+  h.store.fasRemovalQueue = [{ id: 'i1' }];
+  const click = () => h.send({ type: 'fasConfirmRemoval', platform: 'FACEBOOK', itemId: 'i1' });
+  assert.strictEqual((await click()).ok, true);
+  assert.strictEqual(h.store.fasFbRemoveLog.length, 1);
+  h.store.fasFbRemoveLog = Array.from({ length: 20 }, () => Date.now() - 1000);
+  assert.strictEqual((await click()).error, 'daily_cap');
+  assert.strictEqual(await h.sb.fasFbRemoveRoom(), 0);
+});
