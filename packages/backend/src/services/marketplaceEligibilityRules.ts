@@ -1677,6 +1677,21 @@ export function buildListingEligibilityItem(
  * Now evaluates EVERY rule for the platform: any blocking CATEGORY_BLOCKLIST match, or any failed
  * CATEGORY_ALLOWLIST match, makes the item ineligible (first blocking rule's reason wins).
  */
+/**
+ * 2026-12-23: a sign, poster, advert or empty tin that names tobacco is not the product. Live incident: a
+ * framed tobacco sign, a cigarette advertising poster and an empty tobacco tin were closed on Facebook on one title word.
+ * Meta's policy bans buying/selling the products and paraphernalia. Applied to FACEBOOK always, and on every other
+ * marketplace to the takedown sweep only (new listings there are unchanged: their policies were not re-read).
+ */
+const PRODUCT_WORDS: readonly string[] = ['tobacco', 'cigarette', 'cigar'];
+const MEMORABILIA_WORDS: readonly string[] = ['sign', 'signage', 'poster', 'banner', 'advertisement', 'advertising', 'advert', 'memorabilia'];
+const STILL_THE_PRODUCT_WORDS: readonly string[] = ['sealed', 'unopened', 'unsmoked', 'full', 'bottle', 'pouch', 'pack', 'carton', 'vape', 'e-cigarette'];
+function isMemorabiliaOnly(haystack: string): boolean {
+  const emptyTin = matchesExcludeKeyword(haystack, 'tin') && matchesExcludeKeyword(haystack, 'empty');
+  return (emptyTin || MEMORABILIA_WORDS.some((w) => matchesExcludeKeyword(haystack, w)))
+    && !STILL_THE_PRODUCT_WORDS.some((w) => matchesExcludeKeyword(haystack, w));
+}
+
 export function checkEligibility(platform: EligibilityPlatform, item: EligibilityCheckItem): EligibilityResult {
   if (item.isBulkLot === true) return { eligible: false, reason: BULK_LOT_ELIGIBILITY_REASON };
   if (isPickupOnlyBlocked(platform, item.ebayShippingOverride)) return { eligible: false, reason: pickupOnlyEligibilityReason(platform) };
@@ -1694,7 +1709,8 @@ export function checkEligibility(platform: EligibilityPlatform, item: Eligibilit
       if (!haystack) continue; // no data -> no reason to block on this rule, see file header
       // S-ELIGIBILITY-BOUNDARY-MATCH-2026-10-08: boundary-aware (was haystack.includes(kw), which
       // matched 'wine' inside "Winelight") -- see matchesBlocklistKeyword.
-      const isBlocked = rule.nameKeywords.some((kw) => matchesBlocklistKeyword(haystack, kw));
+      const carveOut = (platform === 'FACEBOOK' || item.forNewListing !== true) && isMemorabiliaOnly(haystack);
+      const isBlocked = rule.nameKeywords.some((kw) => !(carveOut && PRODUCT_WORDS.includes(kw)) && matchesBlocklistKeyword(haystack, kw));
       if (!isBlocked) continue;
       // 2026-11-04: whole-word (was haystack.includes(kw), so 'ring' inside "spring" or "string" and
       // 'gunmetal' anywhere vetoed the whole weapons rule). See matchesExcludeKeyword.

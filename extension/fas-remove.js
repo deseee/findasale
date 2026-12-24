@@ -133,6 +133,15 @@
     const refs = (item && item.listingRefs) || {};
     return SEL.fbSavedListingId(refs.FACEBOOK || (item && (item.remoteListingId || item.remoteListingUrl)) || '');
   }
+  // 2026-12-23: ask the background right before every remove click (same account, not paused). A refusal
+  // halts this run here: nothing is clicked, reported or advanced.
+  async function fasMayRemove(platform, item) {
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'fasConfirmRemoval', platform: platform, itemId: item && item.id }); } catch (e) { r = null; }
+    if (r && r.ok === true) return;
+    console.log('[FAS] removal stopped before the click: ' + ((r && r.error) || 'no answer'));
+    await new Promise(() => {});
+  }
   async function removeOne(item) {
     T('step', 'Finding this listing on your selling page', 'Looking for exactly one active card titled "' + item.title + '". If there is not exactly one, nothing is touched, so the wrong listing is never marked sold.');
     const savedId = fbItemSavedId(item);
@@ -164,6 +173,7 @@
     const fbWhy = window.FAS_REMOVAL_REASON ? window.FAS_REMOVAL_REASON.label(item) : 'sold elsewhere';
     const fbPolicy = window.FAS_REMOVAL_REASON ? window.FAS_REMOVAL_REASON.policyReason(item, 'FACEBOOK') : '';
     T('step', 'Clicking "Mark as sold"', (fbWhy === 'sold elsewhere' ? 'This item sold on FindA.Sale, so the Facebook listing has to be closed to avoid selling it twice.' : 'This listing has to come down (' + fbWhy + (fbPolicy ? ': ' + fbPolicy : '') + '). Facebook only offers "Mark as sold" to close it.'), { itemId: item.id, reason: item.reason || 'SOLD_ELSEWHERE', policyReason: fbPolicy || undefined });
+    await fasMayRemove('FACEBOOK', item);
     await realClick(match.button);
 
     // Facebook's "Mark as sold" opens a multi-step SURVEY modal (DOM-verified live 2026-07-16),
@@ -201,6 +211,7 @@
         if (!nextBtn) T('warn', 'fb_remove_next_missing', 'The survey Next button never became available after choosing an answer.');
         if (nextBtn) {
           await humanPause(300, 600);
+          await fasMayRemove('FACEBOOK', item);
           await realClick(nextBtn);
           await humanPause(500, 900); // let the survey advance before scanning for a final step
         }
@@ -222,6 +233,7 @@
     if (dialogConfirm) {
       T('step', 'Confirming in Facebook\'s dialog', 'Clicking the final confirm button so the change is saved.');
       await humanPause(300, 600);
+      await fasMayRemove('FACEBOOK', item);
       await realClick(dialogConfirm);
     }
     T('step', 'Checking that it really flipped to Sold', 'Waiting for the listing to leave the active list and stay gone for about a second, so a page refresh flicker is not mistaken for success.');
@@ -464,6 +476,7 @@
     T('ok', 'Found the Renew listing button.');
     T('step', 'Clicking "Renew listing"', 'Facebook\'s own free renew keeps the listing fresh without reposting it.');
     await humanPause(300, 600);
+    await fasMayRemove('RENEWAL', item);
     await realClick(match.button);
     const toast = await waitFor(findRenewedToast, 6000).catch(() => null);
     if (!toast) {

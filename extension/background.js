@@ -932,6 +932,124 @@ function fasStripPausedFromItems(items, paused) {
   return out;
 }
 
+// ---- Saved lists belong to one finda.sale account (2026-12-23) -------------------------------------
+// Live report: the browser was switched to another finda.sale account and a Facebook removal list saved weeks
+// earlier under the first account ran, closing listings (the server answered 404 "Item not found" to every report).
+// Every saved queue (publish, removal, renewal, price, edit) is now owned by the account that was signed in when
+// it was written: when the signed-in account differs, or the owner of an old list is unknown, all of them are
+// dropped. The server re-offers anything still needed.
+const FAS_QUEUE_OWNER_KEY = 'fasQueueOwner';
+const FAS_REMOVAL_LIST_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+const FAS_OWNED_QUEUE_KEYS = [
+  'fasQueue', 'fasIndex', 'fasCraigslistQueue', 'fasCraigslistIndex', 'fasGumtreeAuQueue', 'fasGumtreeAuIndex',
+  'fasPoshmarkQueue', 'fasPoshmarkIndex', 'fasMercariQueue', 'fasMercariIndex', 'fasVintedQueue', 'fasVintedIndex',
+  'fasGrailedQueue', 'fasGrailedIndex', 'fasRemovalQueue', 'fasRemovalIndex', 'fasRemovalFetchedAt_FACEBOOK',
+  'fasRenewalQueue', 'fasRenewalIndex', 'fasPoshmarkRemovalQueue', 'fasPoshmarkRemovalIndex',
+  'fasMercariRemovalQueue', 'fasMercariRemovalIndex', 'fasVintedRemovalQueue', 'fasVintedRemovalIndex',
+  'fasGrailedRemovalQueue', 'fasGrailedRemovalIndex', 'fasGumtreeAuRemovalQueue', 'fasGumtreeAuRemovalIndex',
+  'fasCraigslistRemovalQueue', 'fasCraigslistRemovalIndex', 'fasRemovalFetchedAt_POSHMARK', 'fasRemovalFetchedAt_MERCARI',
+  'fasRemovalFetchedAt_VINTED', 'fasRemovalFetchedAt_GRAILED', 'fasRemovalFetchedAt_GUMTREE_AU',
+  'fasRemovalFetchedAt_CRAIGSLIST', 'fasClRemovalPending', 'fasMercariPricePushQueue', 'fasMercariPricePushIndex',
+  'fasEditPending', 'fasAutoQueued', 'fasQueueTouchedAt', 'fasVintedPendingUpload'
+];
+function fasAccountFromToken(token) {
+  try {
+    const part = String(token || '').split('.')[1];
+    if (!part) return null;
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const data = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)));
+    return data && data.id ? String(data.id) : null;
+  } catch (e) { return null; }
+}
+let fasRefreshedAccount = null; // { cookie, id }: the access cookie expires hourly, so remember what the refresh cookie maps to
+async function fasCurrentAccount() {
+  try {
+    const direct = fasAccountFromToken(await getToken());
+    if (direct) return direct;
+    const c = await chrome.cookies.get({ url: CFG.COOKIE_URL, name: CFG.REFRESH_COOKIE_NAME });
+    if (!c || !c.value) return null;
+    if (fasRefreshedAccount && fasRefreshedAccount.cookie === c.value) return fasRefreshedAccount.id;
+    const id = fasAccountFromToken(await refreshAccessToken());
+    if (id) fasRefreshedAccount = { cookie: c.value, id: id };
+    return id;
+  } catch (e) { return null; }
+}
+let fasOwnerChain = Promise.resolve();
+// Returns the signed-in account id (null when it cannot be told; then nothing is changed here).
+function fasGuardQueueOwner() {
+  const run = fasOwnerChain.then(async () => {
+    const account = await fasCurrentAccount();
+    if (!account) return null;
+    const st = await chrome.storage.local.get([FAS_QUEUE_OWNER_KEY]);
+    if (st[FAS_QUEUE_OWNER_KEY] !== account) {
+      await chrome.storage.local.remove(FAS_OWNED_QUEUE_KEYS);
+      await chrome.storage.local.set({ [FAS_QUEUE_OWNER_KEY]: account });
+      console.log('[FAS] Saved lists from another (or unknown) account were dropped.');
+    }
+    return account;
+  });
+  fasOwnerChain = run.catch(() => null);
+  return run.catch(() => null);
+}
+function fasRemovalKeys(platform) {
+  if (platform === 'FACEBOOK') return { queueKey: 'fasRemovalQueue', indexKey: 'fasRemovalIndex' };
+  if (platform === 'RENEWAL') return { queueKey: 'fasRenewalQueue', indexKey: 'fasRenewalIndex' };
+  return FAS_CROSS_PLATFORM_REMOVAL_CONFIG[platform] || null;
+}
+async function fasDropRemovalList(platform) {
+  const k = fasRemovalKeys(platform);
+  if (!k) return;
+  await chrome.storage.local.remove([k.queueKey, k.indexKey, 'fasRemovalFetchedAt_' + platform]);
+}
+async function fasDropIfOldRemovalList(platform) {
+  const key = 'fasRemovalFetchedAt_' + platform;
+  const at = Number((await chrome.storage.local.get([key]))[key]) || 0;
+  if (at && Date.now() - at > FAS_REMOVAL_LIST_MAX_AGE_MS) await fasDropRemovalList(platform);
+}
+async function fasCloseRemovalRun(platform) {
+  if (platform === 'FACEBOOK' || platform === 'RENEWAL') await finishSilentRemoval();
+  else await finishSilentCrossPlatformRemoval(platform);
+}
+// Asked by a content script right before it clicks remove/renew: same account, still wanted, not paused NOW.
+async function fasConfirmRemovalClick(platform, itemId) {
+  const pausePlatform = platform === 'RENEWAL' ? 'FACEBOOK' : platform;
+  const k = fasRemovalKeys(platform);
+  if (!k) return { ok: false, error: 'unknown_platform' };
+  let error = null;
+  if (!(await fasGuardQueueOwner())) error = 'account_unknown';
+  else {
+    const askedAt = Date.now();
+    const paused = await fasGetPausedPlatforms({ force: true });
+    const cache = await fasReadPausedCache();
+    if (paused.indexOf(pausePlatform) !== -1) error = 'platform_paused';
+    else if (cache.dirty || cache.at < askedAt) error = 'pause_unverified';
+    else {
+      const queue = (await chrome.storage.local.get([k.queueKey]))[k.queueKey] || [];
+      if (!queue.some((q) => q && q.id === itemId)) error = 'not_in_list';
+    }
+  }
+  if (!error) return { ok: true };
+  fasLog('warn', 'removal_click_refused', platform + ' removal stopped before the click: ' + error, { platform: platform, itemId: itemId });
+  if (error !== 'pause_unverified') await fasDropRemovalList(platform);
+  await fasCloseRemovalRun(platform);
+  return { ok: false, error: error };
+}
+// A "removed" report answered 404 means this list is not this account's: stop after the first one.
+async function fasStopListIfNotFound(platform, resp) {
+  if (!resp || resp.status !== 404) return false;
+  fasLog('warn', 'removal_list_dropped', platform + ': FindA.Sale does not know this item, so the saved removal list was dropped', { platform: platform });
+  await fasDropRemovalList(platform);
+  await fasCloseRemovalRun(platform);
+  return true;
+}
+try {
+  chrome.cookies.onChanged.addListener((chg) => {
+    if (chg && !chg.removed && chg.cookie && (chg.cookie.name === CFG.COOKIE_NAME || chg.cookie.name === CFG.REFRESH_COOKIE_NAME)) fasGuardQueueOwner();
+  });
+  chrome.runtime.onStartup.addListener(() => { fasGuardQueueOwner(); });
+  chrome.runtime.onInstalled.addListener(() => { fasGuardQueueOwner(); });
+} catch (e) { /* tests */ }
+
 // Posting-pace hint (2026-10-01): records when each item of a queue was handed on, per marketplace, so the
 // popup can SUGGEST slowing down after a long run. Purely informational: nothing here waits or blocks.
 async function fasRecordPostTime(platform) {
@@ -2384,7 +2502,7 @@ async function checkCrossPlatformRemovals(pendingItems, opts) {
       outcomes.push(platform + ':stalled_backoff');
       continue;
     }
-    await chrome.storage.local.set({ [cfg.queueKey]: itemsForPlatform, [cfg.indexKey]: 0 });
+    await chrome.storage.local.set({ [cfg.queueKey]: itemsForPlatform, [cfg.indexKey]: 0, ['fasRemovalFetchedAt_' + platform]: Date.now() });
     if (fasAutoRemoveMode === 'silent') {
       // SAFETY FIX 2026-09-04 (S-EXT-CROSSPLATFORM-REMOVAL-TAB-BURST, precautionary -- Patrick
       // live report of a runaway burst of background.js console activity, several messages/sec,
@@ -2592,6 +2710,7 @@ async function checkPendingRemovals(opts) {
   await chrome.storage.local.set({
     fasRemovalQueue: facebookItems,
     fasRemovalIndex: 0,
+    fasRemovalFetchedAt_FACEBOOK: Date.now(),
     ...(soldCheckCount > 0 ? { fasLastSoldCheckActionAt: Date.now() } : {})
   });
 
@@ -3416,6 +3535,7 @@ async function checkRenewals() {
 }
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  await fasGuardQueueOwner();
   if (alarm.name === FAS_CL_RESUME_ALARM) {
     await fasClResumeDue(false);
     return;
@@ -4010,6 +4130,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (msg.type === 'setPausedMarketplaces') {
         sendResponse(await fasSetPausedPlatforms(msg.paused));
+        return;
+      }
+      await fasGuardQueueOwner();
+      if (msg.type === 'fasConfirmRemoval') {
+        sendResponse(await fasConfirmRemovalClick(String(msg.platform || ''), msg.itemId));
         return;
       }
       // Central pause gate: a paused platform can neither start a publish/removal run nor be handed
@@ -4905,6 +5030,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: true, item, index: next, total: queue.length });
         }
       } else if (msg.type === 'getRemovalQueueItem') {
+        await fasDropIfOldRemovalList('FACEBOOK');
         const { fasRemovalQueue = [], fasRemovalIndex = 0 } = await chrome.storage.local.get(['fasRemovalQueue', 'fasRemovalIndex']);
         sendResponse({ ok: true, item: fasRemovalQueue[fasRemovalIndex] || null, index: fasRemovalIndex, total: fasRemovalQueue.length });
       } else if (msg.type === 'advanceRemovalQueue') {
@@ -4932,6 +5058,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const cfg = FAS_CROSS_PLATFORM_REMOVAL_CONFIG[msg.platform];
         if (!cfg) { sendResponse({ ok: false, error: 'unknown_platform' }); }
         else {
+          await fasDropIfOldRemovalList(msg.platform);
           const st = await chrome.storage.local.get([cfg.queueKey, cfg.indexKey, cfg.tabIdKey]);
           const queue = st[cfg.queueKey] || [];
           const index = st[cfg.indexKey] || 0;
@@ -5191,6 +5318,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (removed && removed.ok) flushPendingRemovedReports();
         else await queuePendingRemovedReport(msg.itemId, msg.platform);
         await clearRemovalAttempt(msg.platform, msg.itemId);
+        if (await fasStopListIfNotFound(msg.platform, removed)) { sendResponse({ ok: true, removed: false, next: false }); return; }
         const cont = await advanceAndContinueCrossPlatformRemoval(msg.platform, tabId, msg.continueUrl || null);
         sendResponse({ ok: true, removed: !!(removed && removed.ok), next: cont.next });
       } else if (msg.type === 'crossPlatformRemovalSkipped') {
@@ -5267,8 +5395,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // why an unset platform silently corrupted per-platform LISTED tracking for any non-
         // Facebook caller.
         await clearStalledRemovalRuns(msg.platform || 'FACEBOOK');
-        sendResponse(await apiFetch('/extension/items/' + encodeURIComponent(msg.itemId) + '/removed',
-          { method: 'POST', body: { platform: msg.platform || 'FACEBOOK' } }));
+        const byRemoval = await apiFetch('/extension/items/' + encodeURIComponent(msg.itemId) + '/removed',
+          { method: 'POST', body: { platform: msg.platform || 'FACEBOOK' } });
+        await fasStopListIfNotFound(msg.platform || 'FACEBOOK', byRemoval);
+        sendResponse(byRemoval);
       } else if (msg.type === 'markItemRemovalSkipped') {
         // (2026-07-26 fix) Report a genuine removal skip (zero/ambiguous title match) so the
         // backend can eventually stop re-serving an item that keeps failing the same way --

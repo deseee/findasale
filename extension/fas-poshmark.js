@@ -3978,6 +3978,15 @@
     return true;
   }
 
+  // 2026-12-23: ask the background right before every remove click (same account, not paused). A refusal
+  // halts this run here: nothing is clicked, reported or advanced.
+  async function fasMayRemove(platform, item) {
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'fasConfirmRemoval', platform: platform, itemId: item && item.id }); } catch (e) { r = null; }
+    if (r && r.ok === true) return;
+    console.log('[FAS] removal stopped before the click: ' + ((r && r.error) || 'no answer'));
+    await new Promise(() => {});
+  }
   async function deletePoshmarkListingOnEditPage(item, targetId, continueUrl, allowOfferWorkaround) {
     if (allowOfferWorkaround === undefined) allowOfferWorkaround = true;
     const deleteLink = await waitForSelector(() => document.querySelector('a[data-et-name="delete"]'), 8000);
@@ -3988,6 +3997,7 @@
     // stale target can never delete a different listing.
     const linkListingId = deleteLink.getAttribute('data-et-prop-listing_id');
     if (targetId && linkListingId && linkListingId !== targetId) return 'listing_id_mismatch';
+    await fasMayRemove('POSHMARK', item);
     realClick(deleteLink);
     const modal = await waitForSelector(() => findVisiblePoshmarkDeleteConfirmModal(), 6000);
     if (!modal) return 'no_confirm_modal';
@@ -3996,6 +4006,7 @@
       3000
     );
     if (!yesBtn) return 'no_confirm_button';
+    await fasMayRemove('POSHMARK', item);
     realClick(yesBtn);
     // BUG FIX 2026-09-04 (S-EXT-POSHMARK-REMOVAL-TRANSITION-RACE): Poshmark navigates away from
     // the edit page immediately after a successful delete, tearing down this content script. Every

@@ -314,6 +314,15 @@
 
   // Server-side proof: fresh GETs of the dashboard must show this posting id with status "deleted".
   // Polls up to ~20s (the delete XHR is fire-and-forget on Craigslist's side).
+  // 2026-12-23: ask the background right before every remove click (same account, not paused). A refusal
+  // halts this run here: nothing is clicked, reported or advanced.
+  async function fasMayRemove(platform, item) {
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'fasConfirmRemoval', platform: platform, itemId: item && item.id }); } catch (e) { r = null; }
+    if (r && r.ok === true) return;
+    console.log('[FAS] removal stopped before the click: ' + ((r && r.error) || 'no answer'));
+    await new Promise(() => {});
+  }
   async function crRemVerifyDeleted(postingId, pageHint) {
     const deadline = Date.now() + 20000;
     let last = 'not_checked';
@@ -487,6 +496,7 @@
     await setPending({ itemId: item.id, postingId: target.postingId, page: target.page, submittedAt: Date.now(), doneIds: done });
     FTA('step', 'Deleting the Craigslist posting', 'Pressing that one posting\'s own delete button; Craigslist then sends the delete in the background.', { page: target.page });
     overlayInfo('Deleting the Craigslist posting for <b>' + escapeHtml(item.title) + '</b>...');
+    await fasMayRemove('CRAIGSLIST', item);
     submit[0].click(); // Craigslist intercepts this and sends one XHR delete (live-confirmed 2026-09-23)
 
     FTA('step', 'Confirming the delete with a fresh read', 'Craigslist\'s page shows "deleted" before the server confirms, so the extension re-reads your postings (up to about 20 seconds) and only trusts that.');

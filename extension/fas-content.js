@@ -82,6 +82,10 @@
     'taxidermy', 'ivory', 'mounted head', 'rhino horn', 'scrimshaw', 'whalebone', 'baleen',
     'pornographic', 'sex toy',
   ];
+  // 2026-12-23, mirrors the backend's tobacco sign/poster/advert/empty-tin carve-out (marketplaceEligibilityRules.ts isMemorabiliaOnly).
+  const FB_PRODUCT_WORDS = ['tobacco', 'cigarette', 'cigar'];
+  const FB_MEMORABILIA_WORDS = ['sign', 'signage', 'poster', 'banner', 'advertisement', 'advertising', 'advert', 'memorabilia'];
+  const FB_STILL_THE_PRODUCT_WORDS = ['sealed', 'unopened', 'unsmoked', 'full', 'bottle', 'pouch', 'pack', 'carton', 'vape', 'e-cigarette'];
   // 2026-09-25-ROUND2, mirrors the new FACEBOOK HISTORICAL ARTIFACTS / CULTURAL HERITAGE rule.
   const FB_ARTIFACT_NAME_KEYWORDS = ['historical artifact', 'ancient artifact', 'archaeological artifact', 'cultural heritage artifact', 'arrowhead'];
   // 2026-09-25-ROUND2, mirrors the new FACEBOOK HUMAN REMAINS rule.
@@ -185,7 +189,8 @@
         && !FB_WEAPON_EXCLUDE_KEYWORDS.some((kw) => fasKeywordMatch(haystack, kw))) {
       return 'Facebook Marketplace does not allow listing weapons, ammunition, or explosives (Commerce Policy).';
     }
-    if (FB_ALCOHOL_ANIMAL_NAME_KEYWORDS.some((kw) => fasKeywordMatch(haystack, kw))) {
+    const fbMemorabilia = ((fasKeywordMatch(haystack, 'tin') && fasKeywordMatch(haystack, 'empty')) || FB_MEMORABILIA_WORDS.some((w) => fasKeywordMatch(haystack, w))) && !FB_STILL_THE_PRODUCT_WORDS.some((w) => fasKeywordMatch(haystack, w));
+    if (FB_ALCOHOL_ANIMAL_NAME_KEYWORDS.some((kw) => !(fbMemorabilia && FB_PRODUCT_WORDS.includes(kw)) && fasKeywordMatch(haystack, kw))) {
       return 'Facebook Marketplace does not allow listing alcohol, tobacco, drugs, adult content, or certain animal products (Commerce Policy).';
     }
     if (FB_SUPPLEMENT_NAME_KEYWORDS.some((kw) => fasKeywordMatch(haystack, kw))) {

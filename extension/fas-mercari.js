@@ -3430,6 +3430,15 @@
     }
   }
 
+  // 2026-12-23: ask the background right before every remove click (same account, not paused). A refusal
+  // halts this run here: nothing is clicked, reported or advanced.
+  async function fasMayRemove(platform, item) {
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'fasConfirmRemoval', platform: platform, itemId: item && item.id }); } catch (e) { r = null; }
+    if (r && r.ok === true) return;
+    console.log('[FAS] removal stopped before the click: ' + ((r && r.error) || 'no answer'));
+    await new Promise(() => {});
+  }
   async function deleteMercariListingOnEditPage(item, editId) {
     const marker = mercRemReadMarker();
     // Reloaded on the edit page of the same item after a Delete click: it was not deleted.
@@ -3459,6 +3468,7 @@
       // Persisted BEFORE the click so that, if Mercari reloads/navigates the tab and kills this
       // script, the next page can tell a delete was attempted (mercRemResumeAfterDeleteClick).
       mercRemWriteMarker({ mercId: marker.mercId, fasItemId: marker.fasItemId, title: marker.title, at: Date.now(), phase: 'delete_clicked', idVerified: marker.idVerified === true });
+      await fasMayRemove('MERCARI', item);
       await realClick(deleteBtn);
 
       let roots = [];
@@ -3474,6 +3484,7 @@
       const candidates = mercRemConfirmCandidates(mercRemNewModalRoots(snap), deleteBtn, snap);
       if (candidates.length === 0) return 'no_confirm_button';
       if (candidates.length > 1) return 'ambiguous_confirm_button';
+      await fasMayRemove('MERCARI', item);
       await realClick(candidates[0]);
       return (await mercRemConfirmEditPageGone(editId, 15000)) ? 'deleted' : 'delete_not_confirmed';
     } finally {
