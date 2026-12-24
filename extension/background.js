@@ -928,6 +928,16 @@ async function fasSetPausedPlatforms(list) {
 // ---- Facebook safety stops (2026-12-24) ------------------------------------------------------------
 const FAS_FB_LIST_KEYS = ['fasQueue', 'fasIndex', 'fasQueueSetAt', 'fasRemovalQueue', 'fasRemovalIndex', 'fasRemovalFetchedAt_FACEBOOK',
   'fasRenewalQueue', 'fasRenewalIndex', 'fasRemovalFetchedAt_RENEWAL'];
+const FAS_FB_CLOSED_KEY = 'fasFbClosedByUs';     // { itemId: when this extension clicked "Mark as sold" }
+const FAS_FB_BROWSER_KEY = 'fasBrowserId';
+async function fasFbClosedMap() {
+  return (await chrome.storage.local.get([FAS_FB_CLOSED_KEY]))[FAS_FB_CLOSED_KEY] || {};
+}
+async function fasBrowserId() {
+  let id = (await chrome.storage.local.get([FAS_FB_BROWSER_KEY]))[FAS_FB_BROWSER_KEY];
+  if (!id) { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10); await chrome.storage.local.set({ [FAS_FB_BROWSER_KEY]: id }); }
+  return id;
+}
 const FAS_FB_RUN_MAX = 5;                        // removals or renewals taken in one visit; the rest come on later checks
 const FAS_FB_DAILY_REMOVE_CAP = 20;              // remove and renew clicks together, in any 24 hours
 const FAS_FB_REMOVE_LOG_KEY = 'fasFbRemoveLog';
@@ -995,6 +1005,9 @@ async function fasConfirmFacebookAction(kind, itemId) {
   if (log.length >= FAS_FB_DAILY_PUBLISH_CAP) return { ok: false, error: 'daily_cap' };
   const waitMs = log.length ? Math.max(...log) + FAS_FB_PUBLISH_GAP_MS - now : 0;
   if (waitMs > 0) return { ok: false, error: 'too_soon', waitMs: waitMs };
+  const claim = await apiFetch('/extension/items/' + encodeURIComponent(itemId) + '/publish-claim', { method: 'POST', body: { browserId: await fasBrowserId() } });
+  if (!claim || !claim.ok || !claim.data) return { ok: false, error: 'item_unverified' };
+  if (claim.data.claimed !== true) return { ok: false, error: 'other_browser' };
   await chrome.storage.local.set({ [FAS_FB_PUBLISH_LOG_KEY]: log.concat([now]) });
   return { ok: true };
 }
@@ -1117,6 +1130,8 @@ async function fasConfirmRemovalClick(platform, itemId) {
     if (clicks.length >= FAS_FB_DAILY_REMOVE_CAP) error = 'daily_cap';
     else await chrome.storage.local.set({ [FAS_FB_REMOVE_LOG_KEY]: clicks.concat(Date.now()) });
   }
+  // Remembered so a listing we closed ourselves is never read back as a sale.
+  if (!error && platform === 'FACEBOOK') await chrome.storage.local.set({ [FAS_FB_CLOSED_KEY]: Object.assign(await fasFbClosedMap(), { [itemId]: Date.now() }) });
   if (!error) return { ok: true };
   fasLog('warn', 'removal_click_refused', platform + ' removal stopped before the click: ' + error, { platform: platform, itemId: itemId });
   if (error !== 'pause_unverified') await fasDropRemovalList(platform);
@@ -4319,7 +4334,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // 1.0.66 (2026-10-26 retest): an item Poshmark flagged earlier and that is now listed there (live: a marquee
         // flagged at 12:25 and published at 18:52 the same day) is no longer held back, so it stops being reported as held.
         if (msg.platform === 'POSHMARK' && (markListedResp.ok || markListedResp.deduped)) await fasPoshUnflag(msg.itemId);
-        if ((msg.platform || 'FACEBOOK') === 'FACEBOOK' && (markListedResp.ok || markListedResp.deduped)) { await fasFbClearAttempt(msg.itemId); await fasFbSetUnconfirmed(msg.itemId, 0); }
+        if ((msg.platform || 'FACEBOOK') === 'FACEBOOK' && (markListedResp.ok || markListedResp.deduped)) { await fasFbClearAttempt(msg.itemId); await fasFbSetUnconfirmed(msg.itemId, 0); const closed = await fasFbClosedMap(); if (closed[msg.itemId]) { delete closed[msg.itemId]; await chrome.storage.local.set({ [FAS_FB_CLOSED_KEY]: closed }); } }
         sendResponse(markListedResp);
       } else if (msg.type === 'setRemoteListingId') {
         // S-EXT-VINTED-REMOTE-LISTING-ID (2026-09-23), generalized ADR-mercari-remote-listing-id-
@@ -4536,6 +4551,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               publishAttempt: fbPending ? { at: fbUnconfirmedAt || fbAttempt.at } : null });
           }
         }
+      } else if (msg.type === 'fbStop') {
+        await fasStopFacebook(String(msg.reason || 'stopped'));
+        sendResponse({ ok: true });
+      } else if (msg.type === 'fbListingRejected') {
+        sendResponse(await apiFetch('/extension/items/' + encodeURIComponent(msg.itemId) + '/listing-rejected', { method: 'POST', body: {} }));
+        await fasStopFacebook('listing_rejected');
       } else if (msg.type === 'fbPublishAttempt') {
         // 1.0.90: fas-content.js reports the Publish click it is about to make (see FAS_FB_PUBLISH_ATTEMPT_KEY).
         if (msg.itemId != null && typeof msg.itemId === 'string') {
@@ -5520,14 +5541,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // FACEBOOK is paused (Patrick's Facebook account is suspended/paused), so the backend's
         // vintedSoldCheckRequested flag never arrived and the bundle items were never checked. This type is
         // gated on VINTED (FAS_PAUSE_READ_MSGS) instead. Same passthrough, same backend endpoint.
-        sendResponse(await apiFetch('/extension/pending-sold-checks'));
+        const checks = await apiFetch('/extension/pending-sold-checks');
+        if (checks && checks.data && Array.isArray(checks.data.items)) {
+          const closed = await fasFbClosedMap();
+          checks.data.items = checks.data.items.filter((i) => !closed[i.id]);
+        }
+        sendResponse(checks);
       } else if (msg.type === 'getFacebookSoldChecks') {
         // (2026-08-05) Reverse-direction cross-channel sync (ADR-084 amendment, Part D):
         // fas-remove.js's sold-detection scan asks for the candidate titles to check against
         // this page's currently-Sold cards. Straight passthrough to the backend -- no local
         // queue/index needed the way removal has one, since the content script checks every
         // candidate in a single DOM pass, not sequentially across separate tab lifecycles.
-        sendResponse(await apiFetch('/extension/pending-sold-checks'));
+        const checks = await apiFetch('/extension/pending-sold-checks');
+        if (checks && checks.data && Array.isArray(checks.data.items)) {
+          const closed = await fasFbClosedMap();
+          checks.data.items = checks.data.items.filter((i) => !closed[i.id]);
+        }
+        sendResponse(checks);
       } else if (msg.type === 'getMessageAutosendDecision') {
         // Feature #602 (2026-08-05): fas-messages.js (advisory-only, see its file header --
         // PENDING LIVE VERIFICATION, never auto-clicks Send) asks the backend how to handle a
@@ -5542,6 +5573,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // own "Your listings" page -- report it so the backend can commit the SOLD transition
         // and cascade the eBay/Shopify withdrawal (see markItemSoldOnFacebook in
         // extensionController.ts). Mirrors markItemRemovedByRemoval's passthrough shape exactly.
+        if ((await fasFbClosedMap())[msg.itemId]) { sendResponse({ ok: false, error: 'closed_by_extension' }); return; }
         sendResponse(await apiFetch('/extension/items/' + encodeURIComponent(msg.itemId) + '/sold-on-facebook',
           { method: 'POST', body: {} }));
       } else if (msg.type === 'markAlreadyPosted') {

@@ -1711,14 +1711,15 @@ function isMemorabiliaOnly(haystack: string): boolean {
     && !STILL_THE_PRODUCT_WORDS.some((w) => matchesExcludeKeyword(haystack, w));
 }
 
-// 2026-12-24: empty containers and decor named after the product are not the product (Facebook only).
-const FB_DRINK_WORDS: readonly string[] = ['alcohol', 'liquor', 'wine', 'beer'];
-const FB_DRINK_DECOR = /\b(alcohol|liquor|wine|beer)([ -]bottle)?([ -](table|floor))?[ -](lamp|light)s?\b/i;
+// 2026-12-24: collectibles named after a product are not the product (Facebook only): beer signs, steins, old ads, lamps,
+// empty cigar boxes and tins.
+const FB_DRINK_WORDS: readonly string[] = ['alcohol', 'alcoholic', 'liquor', 'wine', 'winery', 'beer'];
+const FB_DRINK_COLLECTIBLE = /\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia|stein|lamp|light)s?\b/i;
 const FB_EMPTY_CONTAINER = /\b(cigar|cigarette|tobacco)[ -](box|tin|case|humidor)(es|s)?\b/i;
-const FB_HAS_CONTENTS = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\bbottle of\b/i;
+const FB_HAS_CONTENTS = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\b(bottle|case) of\b|\b\d+[ -]?packs?\b/i;
 function facebookNamedAfterProduct(haystack: string): readonly string[] {
   if (FB_HAS_CONTENTS.test(haystack)) return [];
-  return [...(FB_DRINK_DECOR.test(haystack) ? FB_DRINK_WORDS : []), ...(FB_EMPTY_CONTAINER.test(haystack) ? PRODUCT_WORDS : [])];
+  return [...(FB_DRINK_COLLECTIBLE.test(haystack) ? FB_DRINK_WORDS : []), ...(FB_EMPTY_CONTAINER.test(haystack) ? PRODUCT_WORDS : [])];
 }
 
 export function checkEligibility(platform: EligibilityPlatform, item: EligibilityCheckItem): EligibilityResult {

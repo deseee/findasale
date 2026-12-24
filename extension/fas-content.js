@@ -191,9 +191,9 @@
     }
     const fbMemorabilia = ((fasKeywordMatch(haystack, 'tin') && fasKeywordMatch(haystack, 'empty')) || FB_MEMORABILIA_WORDS.some((w) => fasKeywordMatch(haystack, w))) && !FB_STILL_THE_PRODUCT_WORDS.some((w) => fasKeywordMatch(haystack, w));
     // 2026-12-24, mirrors the backend: empty containers and decor named after the product are not the product.
-    const fbHasContents = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\bbottle of\b/i.test(haystack);
+    const fbHasContents = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\b(bottle|case) of\b|\b\d+[ -]?packs?\b/i.test(haystack);
     const fbNamedAfter = fbHasContents ? [] : [
-      ...(/\b(alcohol|liquor|wine|beer)([ -]bottle)?([ -](table|floor))?[ -](lamp|light)s?\b/i.test(haystack) ? ['alcohol', 'liquor', 'wine', 'beer'] : []),
+      ...(/\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia|stein|lamp|light)s?\b/i.test(haystack) ? ['alcohol', 'alcoholic', 'liquor', 'wine', 'winery', 'beer'] : []),
       ...(/\b(cigar|cigarette|tobacco)[ -](box|tin|case|humidor)(es|s)?\b/i.test(haystack) ? FB_PRODUCT_WORDS : [])
     ];
     if (FB_ALCOHOL_ANIMAL_NAME_KEYWORDS.some((kw) => !(fbMemorabilia && FB_PRODUCT_WORDS.includes(kw)) && !fbNamedAfter.includes(kw) && fasKeywordMatch(haystack, kw))) {
@@ -945,8 +945,10 @@
     const results = {};
     results.title = await fillText(LABELS.title, item.title);
     if (results.title) T('ok', 'Title typed.'); else T('error', 'fb_title_field_missing', 'Facebook\'s Title field was not found.');
+    await humanPause(900, 1800);
     results.price = await fillText(LABELS.price, filledPriceValue != null ? String(filledPriceValue) : item.price);
     if (results.price) T('ok', 'Price typed.'); else T('error', 'fb_price_field_missing', 'Facebook\'s Price field was not found.');
+    await humanPause(900, 1800);
     results.description = await fillText(LABELS.description, item.descriptionWithBacklink || item.description);
     if (!results.description) T('warn', 'fb_description_field_missing', 'Facebook\'s Description field was not found, so no description was typed (not required to continue).');
     if (!results.title) throw hardError('Item details', 'Couldn\'t find the Title field.');
@@ -954,9 +956,11 @@
     try { if (self.FAS_QTY) self.FAS_QTY.fillQuantity(item); } catch (e) { T('warn', 'fb_quantity_failed', 'Could not fill the optional Quantity field: ' + ((e && e.message) || e)); /* kits: best-effort Quantity field, never blocks */ }
 
     T('step', 'Setting the condition', 'Facebook requires a condition ("' + (mapCondition(item.condition) || 'none set') + '") before it lets the listing move on.', { raw: item.condition });
+    await humanPause(900, 1800);
     await selectConditionRequired(item.condition); // REQUIRED field: retries + verifies, hard-errors if unset (2026-07-16 flaky-stall fix)
     T('ok', 'Condition set.');
     T('step', 'Choosing the category', 'Facebook requires a category; picking the closest of its own suggestions to "' + (item.category || 'this item') + '".', { category: item.category || null });
+    await humanPause(900, 1800);
     const catResult = await selectCategory(item.category); // auto-resolves to FB's top suggestion when ambiguous
     if (catResult.ok) T('ok', 'Category chosen.');
     else T('warn', 'fb_category_guess', 'No confident category match; used Facebook\'s own top suggestion. Worth a glance.', { wanted: item.category || null, suggestions: catResult.suggestions || [] });
@@ -1136,7 +1140,7 @@
     // original design intent is unchanged; only the window is longer.
     const publishedOk = await waitFor(() => (location.href.indexOf('/marketplace/create/') === -1 ? true : null), 20000)
       .catch(() => false);
-    if (!publishedOk) { await reportFacebookBlock(); throw hardError('Publish', 'Clicked Publish but couldn\'t confirm it went through -- check this listing manually.'); }
+    if (!publishedOk) { await reportFacebookBlock(); await stopFacebook('publish_not_accepted'); throw hardError('Publish', 'Clicked Publish but couldn\'t confirm it went through -- check this listing manually.'); }
     // 1.0.90: leaving the create form is not enough on its own. A redirect to a login or checkpoint page (or anywhere outside
     // Marketplace) is not a publish; it stays unconfirmed and the organizer settles it.
     if (onLoginWall() || !/^\/marketplace\//.test(location.pathname || '')) {
@@ -1154,6 +1158,16 @@
     // eligible for price-sync later).
     // 1.0.90: only a real listing page URL is a listing reference; anything else is stored as null (never a wrong id).
     const remoteListingId = /^\/marketplace\/item\/\d+/.test(location.pathname || '') ? location.href : null;
+    // Leaving the form is not proof. Proof is a listing page address, or an active card for this item on the selling page that
+    // is not waiting for review. Without it nothing is recorded as listed; the item stays held for the organizer.
+    if (!remoteListingId) {
+      const seen = await waitFor(() => {
+        if (SEL.fbTitleRejected(item.title)) return 'rejected';
+        return SEL.listingCardsByTitle(item.title).some((c) => !SEL.fbCardIsPending(c)) ? 'live' : null;
+      }, 30000).catch(() => null);
+      if (seen === 'rejected') { await stopFacebook('listing_rejected'); throw hardError('Publish', 'Facebook rejected this listing. Facebook is now paused in FindA.Sale.'); }
+      if (seen !== 'live') throw hardError('Publish', 'Clicked Publish, but the listing is not showing as live yet, so it is not recorded as listed.');
+    }
     T('ok', 'Facebook accepted the listing.', { landedOn: location.pathname });
 
     return { catResult, photosOk, autoPublished: true, remoteListingId, hideFromFriendsOk };
@@ -1289,7 +1303,8 @@
     account_unavailable: 'Your Facebook account is flagged as unavailable.',
     item_unavailable: 'This item is no longer for sale on FindA.Sale.',
     item_restricted: 'This item is not allowed on Facebook.',
-    already_listed: 'This item is already listed on Facebook.'
+    already_listed: 'This item is already listed on Facebook.',
+    other_browser: 'Another browser is already publishing this item.'
   };
   async function confirmFacebookPublish(item) {
     for (;;) {
@@ -1303,6 +1318,10 @@
       }
       throw hardError('Safety check', FAS_PUBLISH_REFUSALS[r && r.error] || 'FindA.Sale could not confirm it is safe to publish.');
     }
+  }
+  // A rejection stops everything on Facebook until the organizer unpauses it.
+  async function stopFacebook(reason) {
+    try { await chrome.runtime.sendMessage({ type: 'fbStop', reason: reason }); } catch (e) { /* worker unreachable */ }
   }
   // A checkpoint or restriction after Publish pauses Facebook. Being signed out does not.
   async function reportFacebookBlock() {

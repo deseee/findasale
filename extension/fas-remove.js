@@ -574,6 +574,10 @@
     const candidates = (resp && resp.ok && resp.data && resp.data.items) || [];
     if (!candidates.length) return; // nothing to check this cycle -- stay silent
 
+    for (const candidate of candidates) {
+      if (!SEL.fbTitleRejected(candidate.title)) continue;
+      try { await chrome.runtime.sendMessage({ type: 'fbListingRejected', itemId: candidate.id }); } catch (e) { /* seen again next visit */ }
+    }
     const soldCards = SEL.allSoldListingCards();
     T('info', 'fb_sold_scan', 'Checked Facebook\'s sold listings against items still available on FindA.Sale.', { candidates: candidates.length, soldCards: soldCards.length });
     if (!soldCards.length) return; // nothing currently Sold on this page at all

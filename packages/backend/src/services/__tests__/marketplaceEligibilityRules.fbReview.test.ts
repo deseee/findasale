@@ -21,3 +21,8 @@ describe('Facebook rules: things named after a product are not the product', () 
   it.each(['Sealed cigar box', 'Cigar box with 25 cigars', 'Box of cigars', 'Beer bottle lamp with bottle of wine', 'Craft beer 6 pack', 'Cigarette carton'])(
     'still blocks %s', (title) => expect(allowed(title)).toBe(false));
 });
+
+describe('Facebook rules: beer signs, steins and old ads are collectibles', () => {
+  it.each(['Vintage Beer Sign', 'Antique beer steins', '1950s Schlitz beer advertisement', 'Old wine poster'])('allows %s', (title) => expect(allowed(title)).toBe(true));
+  it.each(['Beer sign with a case of beer', 'Sealed beer stein gift set', 'Bottle of wine', 'Tobacco pipe'])('still blocks %s', (title) => expect(allowed(title)).toBe(false));
+});

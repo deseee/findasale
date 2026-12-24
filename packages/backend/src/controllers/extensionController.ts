@@ -26,6 +26,8 @@ import { postCapRetryEligible } from '../utils/removalRetryGate'; // 2026-10-25:
 import { removalSkipStatsByItemPlatform } from '../utils/removalSkipStats'; // 2026-10-30: skips count only since the newest POST/POSTED (a repost resets them)
 import { facebookMarketplaceCondition as toFacebookCondition } from '../utils/marketplaceCondition'; // U4: one condition vocabulary (same strings as exportController mapConditionForFacebook)
 import { poshmarkLabelInfo } from '../services/poshmarkLabelSurcharge'; // 2026-10-27: Poshmark label deduction (never blocks)
+import { closedByOurExtension } from '../services/facebookOwnClosures';
+import { redis } from '../lib/redis';
 import { listingStateForAutoQueue, blocksAutoQueue, unitsLeftOnQuantityListing, isSoldOnPlatformRow, QUANTITY_LISTING_PLATFORMS, type ListingJobRow } from '../services/singleUnitRepost'; // 2026-10-27: repost after a sale on one-unit marketplaces
 import { liveListingsByItemPlatform, livePlatformsByItem, liveListingAfterUnitSale, loadListingRows, unitSalesSinceNewestPost, syncedQuantityToStore, isQuantityListingPlatform } from '../services/liveListingState'; // 2026-10-27: one live-listing rule (a Poshmark Multi Item listing stays live after a unit sale)
 import { loadMercariCapacity, applyMercariCap, type MercariCapacity } from '../services/mercariListingCap'; // 2026-10-27: Mercari active-listing cap
@@ -291,6 +293,34 @@ async function recordFacebookListedPrice(itemId: string): Promise<void> {
     if (item?.price != null) await prisma.item.update({ where: { id: itemId }, data: { marketplaceListedPrice: Math.round(item.price) } });
   } catch { /* getPendingUpdates records it on a later check */ }
 }
+
+// POST /api/extension/items/:id/publish-claim — one browser at a time may press Publish for an item (30 minutes).
+export const claimFacebookPublish = async (req: AuthRequest, res: Response): Promise<void> => {
+  const userId = req.user?.id;
+  const itemId = req.params.id;
+  const browserId = typeof req.body?.browserId === 'string' ? req.body.browserId.slice(0, 64) : '';
+  if (!userId) { res.status(401).json({ message: 'Authentication required' }); return; }
+  if (!browserId) { res.status(400).json({ message: 'browserId required' }); return; }
+  if (!(await assertItemOwned(userId, itemId))) { res.status(404).json({ message: 'Item not found' }); return; }
+  const owner = `fbpublish:owner:${itemId}`;
+  if ((await redis.incrBy(`fbpublish:claim:${itemId}`, 1, 1800)) === 1) await redis.setex(owner, 1800, browserId);
+  res.json({ claimed: (await redis.get(owner)) === browserId });
+};
+
+// POST /api/extension/items/:id/listing-rejected — the extension saw Facebook's rejected/removed label on this listing.
+export const markFacebookListingRejected = async (req: AuthRequest, res: Response): Promise<void> => {
+  const userId = req.user?.id;
+  const itemId = req.params.id;
+  if (!userId) { res.status(401).json({ message: 'Authentication required' }); return; }
+  if (!(await assertItemOwned(userId, itemId))) { res.status(404).json({ message: 'Item not found' }); return; }
+  const latest = await prisma.marketplaceListingJob.findFirst({
+    where: { itemId, platform: 'FACEBOOK' }, orderBy: { createdAt: 'desc' }, select: { action: true, status: true },
+  });
+  if (latest && latest.action === 'POST' && latest.status === 'POSTED') {
+    await prisma.marketplaceListingJob.create({ data: { itemId, action: 'REMOVE', status: 'REMOVED', platform: 'FACEBOOK', lastErrorMessage: 'rejected_by_facebook' } });
+  }
+  res.json({ ok: true });
+};
 
 // GET /api/extension/items — the organizer's listable items + Marketplace status.
 export const getExtensionItems = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -2329,7 +2359,8 @@ export const getPendingSoldChecks = async (req: AuthRequest, res: Response): Pro
   // It used to be item-level (any POST anywhere, no REMOVE anywhere), so a removal or unit sale on another market hid it.
   const liveFacebook = livePlatformsByItem(liveListingsByItemPlatform(jobs.filter((j) => j.platform === 'FACEBOOK')));
 
-  const liveItems = availableItems.filter((i) => liveFacebook.has(i.id));
+  const liveItems = availableItems.filter((i) => liveFacebook.has(i.id)
+    && !closedByOurExtension(i.id, jobs.filter((j) => j.itemId === i.id && j.platform === 'FACEBOOK' && j.action === 'POST').map((j) => j.createdAt).sort((a, b) => b.getTime() - a.getTime())[0]));
   const soldCheckExtras = await loadListingExtras(liveItems.map((i) => i.id));
   const items = liveItems.map((i) => ({ id: i.id, title: i.title, ...listingExtraFields(soldCheckExtras.get(i.id)) }));
 
@@ -2407,6 +2438,7 @@ export const getPendingRenewals = async (req: AuthRequest, res: Response): Promi
     // Craigslist or Gumtree AU is unaffected.
     .filter((i) => {
       if (i.platform !== 'FACEBOOK') return true;
+      if (closedByOurExtension(i.id, jobs.filter((j) => j.itemId === i.id && j.platform === 'FACEBOOK' && j.action === 'POST').map((j) => j.createdAt).sort((a, b) => b.getTime() - a.getTime())[0])) return false;
       const full = availableItemById.get(i.id);
       return !full || !isFacebookRestrictedItem(full.ebayCategoryName || full.category, full.ebayCategoryId, full.title);
     })
@@ -2444,6 +2476,8 @@ export const markItemSoldOnFacebook = async (req: AuthRequest, res: Response): P
   // 2026-10-13 (S-SINGLE-INVENTORY-NUMBER): name the platform so a MULTI-unit item takes exactly one unit (the Facebook row is consumed
   // as the idempotency key, so the content script re-reporting the same Sold card cannot take a second one) instead of going fully SOLD
   // and being pulled from every market. Single-unit items fall through to the legacy whole-item SOLD cascade unchanged.
+  const lastPost = await prisma.marketplaceListingJob.findFirst({ where: { itemId, platform: 'FACEBOOK', action: 'POST' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+  if (closedByOurExtension(itemId, lastPost?.createdAt)) { res.json({ ok: true, ignored: 'closed_by_extension' }); return; }
   const sale = await commitFacebookNativeSale(itemId, 'FB_NATIVE', { soldOnPlatform: { platform: 'FACEBOOK', remoteListingId: null } });
   res.json({ ok: true, ...(sale?.partial ? { partial: true, remainingStock: sale.remainingStock } : {}) });
 };

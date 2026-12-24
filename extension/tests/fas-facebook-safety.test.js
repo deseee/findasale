@@ -34,6 +34,7 @@ function load() {
       if (o && o.method === 'PUT') acct.paused = copy(o.body.paused);
       return { ok: true, status: 200, data: { paused: acct.paused } };
     }
+    if (u.endsWith('/publish-claim')) return { ok: true, status: 200, data: { claimed: acct.claimed !== false } };
     if (u === '/extension/items') return { ok: true, status: 200, data: { items: acct.items } };
     return { ok: true, status: 200, data: {} };
   };
@@ -102,4 +103,10 @@ test('no more than 20 removals and renewals in 24 hours', async () => {
   h.store.fasFbRemoveLog = Array.from({ length: 20 }, () => Date.now() - 1000);
   assert.strictEqual((await click()).error, 'daily_cap');
   assert.strictEqual(await h.sb.fasFbRemoveRoom(), 0);
+});
+
+test('a second browser cannot publish an item another browser has claimed', async () => {
+  const h = load();
+  h.acct.claimed = false; h.acct.items = [{ id: 'x' }];
+  assert.strictEqual((await h.sb.fasConfirmFacebookAction('publish', 'x')).error, 'other_browser');
 });
