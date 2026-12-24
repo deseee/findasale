@@ -1,0 +1,95 @@
+const mockPrisma: any = {
+  user: { findUnique: jest.fn().mockResolvedValue({ emailVerified: true, role: 'ORGANIZER', roles: ['ORGANIZER'] }) },
+  organizer: { findUnique: jest.fn() },
+  item: { findMany: jest.fn(), findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+  itemKitComponent: { findMany: jest.fn() },
+  marketplaceListingJob: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+  pendingListingRemoval: { findMany: jest.fn() },
+};
+jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
+jest.mock('../lib/notificationService', () => ({ createNotification: jest.fn() }));
+jest.mock('../utils/cloudinaryWatermark', () => ({
+  getWatermarkedUrlWithQR: (u: string) => u,
+  ensureQrCodeAsset: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('../utils/watermarkPolicy', () => ({ canRemoveWatermark: () => true }));
+jest.mock('../controllers/ebayController', () => ({
+  applyNeverShippableOverride: jest.fn().mockResolvedValue(null),
+  computeEffectivePackageWeight: jest.fn().mockResolvedValue(null),
+}));
+jest.mock('../services/facebookNativeSaleService', () => ({ commitFacebookNativeSale: jest.fn() }));
+jest.mock('../services/vintedSoldDetectionService', () => ({
+  processVintedSoldReport: jest.fn(),
+  sanitizeVintedSoldEntries: jest.fn(),
+  VINTED_SOLD_MAX_ENTRIES: 100,
+  normalizeListingTitle: (t: string) => String(t || '').toLowerCase().trim(),
+}));
+jest.mock('../services/vintedBundleOrderService', () => ({ reportVintedBundleOrder: jest.fn() }));
+jest.mock('../services/messageAutosendService', () => ({ decideMessageAutosend: jest.fn() }));
+jest.mock('../services/ebayRateEstimateService', () => ({
+  ...jest.requireActual('../services/ebayRateEstimateService'),
+  computeCheapestForOrigin: jest.fn(),
+}));
+jest.mock('../services/poshmarkCategoryResolver', () => ({ resolvePoshmarkCategory: jest.fn() }));
+jest.mock('../services/mercariCategoryResolver', () => ({ resolveMercariCategory: jest.fn() }));
+jest.mock('../services/grailedCategoryResolver', () => ({ resolveGrailedCategory: jest.fn() }));
+jest.mock('../services/craigslistCategoryResolver', () => ({ resolveCraigslistCategory: jest.fn() }));
+
+const mockRedis = { store: new Map<string, any>(), async incrBy(k: string, by: number) { const v = (this.store.get(k) || 0) + by; this.store.set(k, v); return v; }, async setex(k: string, _ttl: number, v: string) { this.store.set(k, v); }, async get(k: string) { return this.store.get(k) ?? null; } };
+jest.mock('../lib/redis', () => ({ redis: mockRedis }));
+
+import { claimFacebookPublish, markFacebookListingRejected } from '../controllers/extensionController';
+
+const res = () => { const r: any = {}; r.status = jest.fn(() => r); r.json = jest.fn(() => r); return r; };
+const req = (body: any = {}, user: any = { id: 'u1' }) => ({ user, params: { id: 'i1' }, body }) as any;
+const owned = { id: 'i1', sale: { organizerId: 'o1', organizer: { id: 'o1', userId: 'u1' } } };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockRedis.store.clear();
+  mockPrisma.organizer.findUnique.mockResolvedValue({ id: 'o1', userId: 'u1' });
+  mockPrisma.item.findUnique.mockResolvedValue(owned);
+  mockPrisma.item.findFirst.mockResolvedValue(owned);
+});
+
+describe('publish claim', () => {
+  const claim = async (browserId: string) => { const r = res(); await claimFacebookPublish(req({ browserId }), r); return r.json.mock.calls[0][0]; };
+  it('lets the first browser publish, again on retry, and refuses a second browser', async () => {
+    expect(await claim('a')).toEqual({ claimed: true });
+    expect(await claim('b')).toEqual({ claimed: false });
+    expect(await claim('a')).toEqual({ claimed: true });
+  });
+  it('needs a signed-in user and a browser id', async () => {
+    const anon = res(); await claimFacebookPublish(req({ browserId: 'a' }, null), anon);
+    expect(anon.status).toHaveBeenCalledWith(401);
+    const blank = res(); await claimFacebookPublish(req({}), blank);
+    expect(blank.status).toHaveBeenCalledWith(400);
+  });
+  it("refuses another organizer's item", async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(null);
+    mockPrisma.item.findFirst.mockResolvedValue(null);
+    const r = res(); await claimFacebookPublish(req({ browserId: 'a' }), r);
+    expect(r.status).toHaveBeenCalledWith(404);
+    expect(mockRedis.store.size).toBe(0);
+  });
+});
+
+describe('rejection report', () => {
+  it('records a live listing as removed by Facebook', async () => {
+    mockPrisma.marketplaceListingJob.findFirst.mockResolvedValue({ action: 'POST', status: 'POSTED' });
+    await markFacebookListingRejected(req(), res());
+    expect(mockPrisma.marketplaceListingJob.create).toHaveBeenCalledWith({ data: { itemId: 'i1', action: 'REMOVE', status: 'REMOVED', platform: 'FACEBOOK', lastErrorMessage: 'rejected_by_facebook' } });
+  });
+  it.each([null, { action: 'REMOVE', status: 'REMOVED' }])('writes nothing when there is no live listing (%o)', async (latest) => {
+    mockPrisma.marketplaceListingJob.findFirst.mockResolvedValue(latest);
+    await markFacebookListingRejected(req(), res());
+    expect(mockPrisma.marketplaceListingJob.create).not.toHaveBeenCalled();
+  });
+  it("refuses another organizer's item", async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(null);
+    mockPrisma.item.findFirst.mockResolvedValue(null);
+    const r = res(); await markFacebookListingRejected(req(), r);
+    expect(r.status).toHaveBeenCalledWith(404);
+    expect(mockPrisma.marketplaceListingJob.create).not.toHaveBeenCalled();
+  });
+});
