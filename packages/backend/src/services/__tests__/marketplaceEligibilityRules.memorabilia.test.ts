@@ -22,7 +22,7 @@ describe('a sign, poster, advert or empty tin naming tobacco is not the product'
     'Cigarette Pack Collection with Display Sign',
     'Cuban Cigar',
     'Cigarillos tin',
-    'Vintage Beer Sign',
+    'Craft Beer 6 pack',
   ])('stays blocked: %s', (title) => {
     expect(checkEligibility('FACEBOOK', item(title)).eligible).toBe(false);
   });

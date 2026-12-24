@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { authenticate, requireOrganizer } from '../middleware/auth';
 import { requireTier } from '../middleware/requireTier';
 import { extensionBearerOnly } from '../middleware/extensionBearerOnly';
-import { getExtensionItems, markItemListed, markItemRemoved, markItemRemovalSkipped, getPendingRemovals, getPendingUpdates, markItemPriceSynced, getPendingSoldChecks, markItemSoldOnFacebook, markItemAlreadyPostedManually, getSyncHealth, decideMessageAutosendForItem, getPendingRenewals, getAutolistQueue, getPriceSyncQueue, markItemPriceSyncedForPlatform, setItemRemoteListingId, reportVintedSold, reportVintedBundleOrderItems, postExtensionLogs, getPausedMarketplaces, setPausedMarketplaces } from '../controllers/extensionController';
+import { getExtensionItems, markItemListed, markItemRemoved, markItemRemovalSkipped, getPendingRemovals, getPendingUpdates, markItemPriceSynced, getPendingSoldChecks, markItemSoldOnFacebook, markItemAlreadyPostedManually, getSyncHealth, decideMessageAutosendForItem, getPendingRenewals, getAutolistQueue, getPriceSyncQueue, markItemPriceSyncedForPlatform, setItemRemoteListingId, reportVintedSold, reportVintedBundleOrderItems, postExtensionLogs, getPausedMarketplaces, setPausedMarketplaces, claimFacebookPublish, markFacebookListingRejected } from '../controllers/extensionController';
 
 // Endpoints for the FindA.Sale Marketplace Autofill browser extension (ADR-084).
 // Auth is via Bearer token (the organizer's accessToken, read from the finda.sale
@@ -16,6 +16,8 @@ router.use(extensionBearerOnly);
 
 router.get('/items', authenticate, requireOrganizer, requireTier('PRO'), getExtensionItems);
 router.post('/items/:id/listed', authenticate, requireOrganizer, requireTier('PRO'), markItemListed);
+router.post('/items/:id/publish-claim', authenticate, requireOrganizer, requireTier('PRO'), claimFacebookPublish);
+router.post('/items/:id/listing-rejected', authenticate, requireOrganizer, requireTier('PRO'), markFacebookListingRejected);
 // S-EXT-VINTED-REMOTE-LISTING-ID (2026-09-23): set-once numeric marketplace listing id on the item's
 // live POST/POSTED job (Vinted only today) -- see extensionController.ts setItemRemoteListingId.
 router.post('/items/:id/remote-listing-id', authenticate, requireOrganizer, requireTier('PRO'), setItemRemoteListingId);

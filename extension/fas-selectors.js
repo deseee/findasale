@@ -319,6 +319,21 @@
     }
     return candidates;
   }
+  // Facebook's own "rejected / removed" label next to a listing with exactly this title.
+  function fbTitleRejected(title) {
+    const want = norm(title);
+    if (!want) return false;
+    return Array.from(document.querySelectorAll('span')).some((s) => {
+      if (norm(s.textContent) !== want) return false;
+      let el = s;
+      for (let hops = 0; el && hops < 8; hops += 1, el = el.parentElement) {
+        const t = String(el.textContent || '');
+        if (t.length > 600) return false;
+        if (/\b(rejected|not approved|listing (was )?removed|goes against (our )?(commerce )?(policies|standards))\b/i.test(t.replace(title, ''))) return true;
+      }
+      return false;
+    });
+  }
   function listingCardByTitle(title, savedId) {
     const c = listingCardsByTitle(title, savedId);
     if (c.length === 1) return c[0];
@@ -668,7 +683,7 @@
   function isSwitchOn(el) { return !!(el && el.getAttribute('aria-checked') === 'true'); }
 
   window.__FAS_SEL__ = { norm, fieldByLabel, comboByLabel, optionByText, photoInput, chipsAfter, categoryChips, persistentCategoryChips, bestTextMatch,
-    elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
+    fbTitleRejected, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
     switchByLabel, isSwitchOn, isRadioChecked, weightExactLink, weightExactInputs,
     LABELS: { title: 'Title', price: 'Price', description: 'Description', condition: 'Condition', category: 'Category', offerToggle: 'negotiate', offerMinimum: 'Minimum price', hideFromFriendsToggle: 'friend' } };
 })();

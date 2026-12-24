@@ -49,6 +49,8 @@ export type ListingState =
   | 'sold_no_stock'
   /** The listing sold on a platform this rule does not repost on. */
   | 'sold_not_reposted'
+  /** A Facebook listing taken down (by the organizer, the removal engine or Facebook): never auto-reposted. */
+  | 'removed_hold'
   /** No live listing for another reason (never posted, removed by the organizer or the removal engine). */
   | 'not_listed';
 
@@ -91,7 +93,7 @@ export function listingStateForAutoQueue(rows: ListingJobRow[], platform: string
   // 2026-10-27 (Patrick: "mercari has a 100 listing threshhold"): a listing deactivated "to free listing slots" still exists on
   // Mercari as inactive; offering it again would refill the slot the organizer just freed (and duplicate the inactive copy).
   if (String(latest.lastErrorMessage ?? '').startsWith('Deactivated on Mercari')) return 'deactivated_hold';
-  if (!isSoldOnPlatformRow(latest, platform)) return 'not_listed';
+  if (!isSoldOnPlatformRow(latest, platform)) return platform === 'FACEBOOK' ? 'removed_hold' : 'not_listed';
   if (QUANTITY_LISTING_PLATFORMS.includes(platform) && unitsLeftOnQuantityListing(live, platform) > 0) return 'multi_unit_listing_live';
   if (!(stockRemaining >= 1)) return 'sold_no_stock';
   return SINGLE_UNIT_REPOST_PLATFORMS.includes(platform) || QUANTITY_LISTING_PLATFORMS.includes(platform)
@@ -101,5 +103,5 @@ export function listingStateForAutoQueue(rows: ListingJobRow[], platform: string
 
 /** States in which the auto queue must NOT offer a new listing (one live listing per platform, holds respected). */
 export function blocksAutoQueue(state: ListingState): boolean {
-  return state === 'listed' || state === 'resync_hold' || state === 'deactivated_hold' || state === 'multi_unit_listing_live' || state === 'sold_no_stock' || state === 'sold_not_reposted';
+  return state === 'listed' || state === 'removed_hold' || state === 'resync_hold' || state === 'deactivated_hold' || state === 'multi_unit_listing_live' || state === 'sold_no_stock' || state === 'sold_not_reposted';
 }

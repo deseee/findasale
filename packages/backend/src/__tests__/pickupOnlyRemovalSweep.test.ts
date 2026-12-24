@@ -120,3 +120,27 @@ describe('GET pending-removals: pickup-only items come off shipping-only marketp
     expect(call![0].select.ebayShippingOverride).toBe(true);
   });
 });
+
+describe('GET pending-removals: the word filter never takes down a live, unsold Facebook listing', () => {
+  const dagger = { ...speaker, id: 'd1', title: 'Antique Brass Dagger', category: 'Collectibles', ebayShippingOverride: null };
+  const run = async () => {
+    const res = mockRes();
+    await getPendingRemovals(req(), res);
+    return res.json.mock.calls[0][0].items.find((i: any) => i.id === 'd1');
+  };
+  it('a restricted title live on Facebook is left up', async () => {
+    candidateRows = [dagger];
+    jobRows = [posted('d1', 'FACEBOOK')];
+    expect(await run()).toBeUndefined();
+  });
+  it('the same title is still pulled from other marketplaces', async () => {
+    candidateRows = [dagger];
+    jobRows = [posted('d1', 'FACEBOOK'), posted('d1', 'POSHMARK')];
+    expect((await run()).platforms).toEqual(['POSHMARK']);
+  });
+  it('an unpublished item still comes off Facebook', async () => {
+    candidateRows = [{ ...dagger, draftStatus: 'DRAFT' }];
+    jobRows = [posted('d1', 'FACEBOOK')];
+    expect((await run()).reason).toBe('UNPUBLISHED');
+  });
+});
