@@ -53,6 +53,8 @@ describe('every existing blocklist keyword still blocks (no silent compliance we
     'sex toy': 'Adult sex toys',
     'narcotic': 'Narcotics paraphernalia',
     'lighters': 'Zippo lighters lot',
+    // Facebook judges tobacco by what the thing is, so the word on a collectible no longer blocks.
+    'tobacco': 'Pipe tobacco lot',
   };
   const phraseFor = (kw: string) => REALISTIC[kw] || `Vintage ${kw}`;
 
