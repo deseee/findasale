@@ -1110,6 +1110,7 @@
     overlay('<b>FindA.Sale</b> — publishing <b>' + escapeHtml(item.title) + '</b>…');
     T('step', 'Publishing the listing', 'Clicking Facebook\'s Publish button; this is the one step that makes the listing live.');
     await humanPause(600, 1200);
+    await confirmFacebookPublish(item); // pause, account and pacing, checked right before the click
     // 1.0.90: publish-attempt marker (like Poshmark's). Written before the click so a reload, a second tab or a restart inside the
     // window never publishes this item again; the worker clears it once the item is recorded listed or the queue moves on.
     try { await chrome.runtime.sendMessage({ type: 'fbPublishAttempt', itemId: item.id }); } catch (e) { /* worker unreachable: the click below is still single */ }
@@ -1129,10 +1130,11 @@
     // original design intent is unchanged; only the window is longer.
     const publishedOk = await waitFor(() => (location.href.indexOf('/marketplace/create/') === -1 ? true : null), 20000)
       .catch(() => false);
-    if (!publishedOk) throw hardError('Publish', 'Clicked Publish but couldn\'t confirm it went through -- check this listing manually.');
+    if (!publishedOk) { await reportFacebookBlock(); throw hardError('Publish', 'Clicked Publish but couldn\'t confirm it went through -- check this listing manually.'); }
     // 1.0.90: leaving the create form is not enough on its own. A redirect to a login or checkpoint page (or anywhere outside
     // Marketplace) is not a publish; it stays unconfirmed and the organizer settles it.
     if (onLoginWall() || !/^\/marketplace\//.test(location.pathname || '')) {
+      await reportFacebookBlock();
       throw hardError('Publish', 'Clicked Publish, but Facebook went to ' + (location.pathname || 'another page') + ' instead of your listing, so the publish is not confirmed.');
     }
 
@@ -1271,6 +1273,45 @@
       location.reload();
     });
     if (skip) skip.onclick = once(async () => { await advanceAuto(item.id); });
+  }
+
+  // Ask the worker right before Publish. A pacing wait is sat out here; anything else stops the queue with nothing published.
+  const FAS_PUBLISH_REFUSALS = {
+    platform_paused: 'Facebook is paused in FindA.Sale.',
+    daily_cap: 'The daily limit for new Facebook listings is reached. Try again tomorrow.',
+    already_clicked: 'Publish was already clicked for this item and not confirmed. Check your Facebook listings first.',
+    account_unavailable: 'Your Facebook account is flagged as unavailable.',
+    item_unavailable: 'This item is no longer for sale on FindA.Sale.',
+    item_restricted: 'This item is not allowed on Facebook.',
+    already_listed: 'This item is already listed on Facebook.'
+  };
+  async function confirmFacebookPublish(item) {
+    for (;;) {
+      let r = null;
+      try { r = await chrome.runtime.sendMessage({ type: 'fbConfirmAction', kind: 'publish', itemId: item.id }); } catch (e) { r = null; }
+      if (r && r.ok === true) return;
+      if (r && r.waitMs > 0) {
+        overlay('<b>FindA.Sale</b> — waiting ' + Math.ceil(r.waitMs / 1000) + 's before publishing, to keep listings spaced out.');
+        await sleep(Math.min(r.waitMs, 20000));
+        continue;
+      }
+      throw hardError('Safety check', FAS_PUBLISH_REFUSALS[r && r.error] || 'FindA.Sale could not confirm it is safe to publish.');
+    }
+  }
+  // A checkpoint or restriction after Publish pauses Facebook. Being signed out does not.
+  async function reportFacebookBlock() {
+    let reason = null;
+    try {
+      if (/^\/(checkpoint|disabled|accountquality)(\/|$)/i.test(location.pathname || '')) reason = 'checkpoint';
+      else {
+        const t = String((document.body && document.body.innerText) || '').slice(0, 30000).replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\s+/g, ' ').toLowerCase();
+        const hit = ["you can't use marketplace", "you can't buy or sell on facebook", "marketplace isn't available to you", "marketplace is not available to you",
+          "you're restricted from buying and selling", "your account has been disabled", "your account has been suspended", "we suspended your account",
+          'suspect automated behavior', 'goes against our commerce policies', 'violates our commerce policies'].find((p) => t.indexOf(p) !== -1);
+        if (hit) reason = 'marketplace_unavailable: ' + hit;
+      }
+    } catch (e) { reason = null; }
+    if (reason) { try { await chrome.runtime.sendMessage({ type: 'facebookAccountUnavailable', reason: reason }); } catch (e) { /* worker unreachable */ } }
   }
 
   function escapeHtml(s) { return String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }

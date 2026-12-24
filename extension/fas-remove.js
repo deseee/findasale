@@ -361,7 +361,7 @@
       T('end', 'Skipped: ' + result.reason);
       await sleep(2500); // keep the explanation readable before the next navigation
     }
-    await humanPause(1000, 1800);
+    await humanPause(20000, 40000); // spaced out: Facebook restricts bursts
     let next = null;
     // chrome.runtime.sendMessage throws SYNCHRONOUSLY when the extension context is invalidated
     // (extension reloaded mid-run), so a trailing .catch() never fires. Mirror the try/catch used
@@ -515,7 +515,7 @@
         '</b>: ' + escapeHtml(result.reason) + '</div>' +
         '<div style="margin-top:8px;font-size:11px;color:#9fb6a8">' + (index + 1) + ' of ' + total + '</div>');
     }
-    await humanPause(1000, 1800);
+    await humanPause(20000, 40000); // spaced out: Facebook restricts bursts
     let next = null;
     try { next = await chrome.runtime.sendMessage({ type: 'advanceRenewalQueue' }); } catch (e) { next = null; }
     if (next && next.ok && next.item) {
@@ -735,6 +735,13 @@
     //      lands in case 2 above.
     const onTitleSearchPage = !!currentTitleSearchParam();
     const onSoldFilterPage = pageOnSoldFilterView();
+    // Paused (or the pause list cannot be read): leave the organizer's own page where it is and do nothing on it.
+    let fbPaused = true;
+    try {
+      const p = await chrome.runtime.sendMessage({ type: 'getPausedMarketplaces' });
+      fbPaused = !p || !Array.isArray(p.paused) || p.paused.indexOf('FACEBOOK') !== -1;
+    } catch (e) { /* stays paused */ }
+    if (fbPaused) return;
     if (!onTitleSearchPage && !onSoldFilterPage) {
       window.location.href = SOLD_STATUS_FILTER_URL;
       return;

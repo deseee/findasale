@@ -164,6 +164,12 @@
       console.warn('[FindA.Sale][fas-messages] send control not found after insert -- aborting autosend, leaving suggestion as advisory only.');
       return false;
     }
+    let go = null;
+    try { go = await chrome.runtime.sendMessage({ type: 'fbConfirmAction', kind: 'reply' }); } catch (e) { go = null; }
+    if (!go || go.ok !== true) {
+      T('info', 'fb_msg_send_held', 'Not sent automatically: Facebook is paused or unavailable. The reply is left as a suggestion.');
+      return false;
+    }
     sendBtn.click();
     T('info', 'fb_msg_sent', 'Clicked Facebook\'s Send control for the automatic reply.');
     return true;

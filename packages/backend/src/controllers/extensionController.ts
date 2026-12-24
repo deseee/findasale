@@ -284,6 +284,14 @@ function facebookRestrictionReason(
   return checkEligibility('FACEBOOK', { category, ebayCategoryId, title }).reason;
 }
 
+// The price on a new Facebook listing, so a later price change can be told apart from "never recorded".
+async function recordFacebookListedPrice(itemId: string): Promise<void> {
+  try {
+    const item = await prisma.item.findUnique({ where: { id: itemId }, select: { price: true } });
+    if (item?.price != null) await prisma.item.update({ where: { id: itemId }, data: { marketplaceListedPrice: Math.round(item.price) } });
+  } catch { /* getPendingUpdates records it on a later check */ }
+}
+
 // GET /api/extension/items — the organizer's listable items + Marketplace status.
 export const getExtensionItems = async (req: AuthRequest, res: Response): Promise<void> => {
   const userId = req.user?.id;
@@ -749,8 +757,8 @@ export const getExtensionItems = async (req: AuthRequest, res: Response): Promis
     // specifically while leaving it selectable for every other channel. Reason now comes directly
     // from the registry's own per-rule reason string instead of a hardcoded coin/currency-only
     // message, so a blocked weapon shows the correct weapons reason, not a misleading coins one.
-    facebookRestricted: isFacebookRestrictedItem(it.category, it.ebayCategoryId, it.title),
-    facebookRestrictedReason: facebookRestrictionReason(it.category, it.ebayCategoryId, it.title),
+    facebookRestricted: isFacebookRestrictedItem(it.ebayCategoryName || it.category, it.ebayCategoryId, it.title),
+    facebookRestrictedReason: facebookRestrictionReason(it.ebayCategoryName || it.category, it.ebayCategoryId, it.title),
     // Per-marketplace category eligibility (S-EXT-BATCH-2026-08-19, marketplaceEligibilityRules.ts)
     // -- Grailed/Poshmark/Mercari/Vinted only; Craigslist/Gumtree AU/Facebook have no entry here
     // (Facebook keeps its own dedicated facebookRestricted/-Reason fields above for backward
@@ -1132,7 +1140,7 @@ export const markItemListed = async (req: AuthRequest, res: Response): Promise<v
   if (platform === 'FACEBOOK') {
     const fbItem = await prisma.item.findUnique({
       where: { id: itemId },
-      select: { category: true, ebayCategoryId: true, title: true },
+      select: { category: true, ebayCategoryName: true, ebayCategoryId: true, title: true },
     });
     // S-FB-WEAPON-COIN-FIX-2026-09-03: message now comes from the registry's own reason string
     // (covers weapons/ammunition/explosives, not just coins/currency) instead of a hardcoded
@@ -1140,7 +1148,7 @@ export const markItemListed = async (req: AuthRequest, res: Response): Promise<v
     // (no weapons rule existed), and would have shown a misleading "coins and currency" message
     // even after the rule existed, if the message string hadn't been generalized too.
     if (fbItem) {
-      const reason = facebookRestrictionReason(fbItem.category, fbItem.ebayCategoryId, fbItem.title);
+      const reason = facebookRestrictionReason(fbItem.ebayCategoryName || fbItem.category, fbItem.ebayCategoryId, fbItem.title);
       if (reason) {
         res.status(400).json({ message: reason });
         return;
@@ -1169,9 +1177,15 @@ export const markItemListed = async (req: AuthRequest, res: Response): Promise<v
   const latestForPlatform = await prisma.marketplaceListingJob.findFirst({
     where: { itemId, platform },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, action: true, status: true, remoteListingId: true, lastErrorMessage: true },
+    select: { id: true, action: true, status: true, remoteListingId: true, lastErrorMessage: true, renewDueAt: true },
   });
   if (latestForPlatform && latestForPlatform.action === 'POST' && latestForPlatform.status === 'POSTED') {
+    // A "listed" report for a listing already due for renewal is the extension saying it renewed it: move the date forward,
+    // or the same listing is clicked again every day.
+    if (renewDueAt && latestForPlatform.id && latestForPlatform.renewDueAt
+      && latestForPlatform.renewDueAt.getTime() <= Date.now() + RENEWAL_NOTIFY_LEAD_TIME_DAYS * 24 * 60 * 60 * 1000) {
+      await prisma.marketplaceListingJob.updateMany({ where: { id: latestForPlatform.id }, data: { renewDueAt } });
+    }
     // 2026-10-18: a duplicate/replayed report that now carries the listing id fills a still-empty one (set-once, conditional write).
     if (remoteListingId && latestForPlatform.id && !latestForPlatform.remoteListingId) {
       try { await prisma.marketplaceListingJob.updateMany({ where: { id: latestForPlatform.id, remoteListingId: null }, data: { remoteListingId } }); } catch { /* best effort */ }
@@ -1200,6 +1214,7 @@ export const markItemListed = async (req: AuthRequest, res: Response): Promise<v
   await prisma.marketplaceListingJob.create({
     data: { itemId, action: 'POST', status: 'POSTED', remoteListingId, platform, renewDueAt, ...(postedQuantity !== null ? { syncedQuantity: postedQuantity } : {}) },
   });
+  if (platform === 'FACEBOOK') await recordFacebookListedPrice(itemId);
   res.json({ ok: true });
 };
 
@@ -2204,8 +2219,16 @@ export const getPendingUpdates = async (req: AuthRequest, res: Response): Promis
   // Facebook listing (a component sale that only shrank a kit, a sale elsewhere of a multi-unit item). markItemPriceSynced clears both.
   const quantityDrifted = (it: { id: string; stockTotal: number | null; stockSold: number }): boolean =>
     syncedQtyByItem.has(it.id) && (syncedQtyByItem.get(it.id) ?? 1) !== stockRemainingOf(it);
+  // No recorded price is not a price change (it would queue an edit for every listing at once). Record today's price as the
+  // starting point so the next real change is picked up.
   const priceDrifted = (it: { price: number | null; marketplaceListedPrice: number | null }): boolean =>
-    it.price != null && Math.round(it.price) !== it.marketplaceListedPrice;
+    it.price != null && it.marketplaceListedPrice != null && Math.round(it.price) !== it.marketplaceListedPrice;
+  for (const it of items) {
+    if (!liveFacebookItemIds.has(it.id) || it.price == null || it.marketplaceListedPrice != null) continue;
+    try {
+      await prisma.item.updateMany({ where: { id: it.id, marketplaceListedPrice: null }, data: { marketplaceListedPrice: Math.round(it.price) } });
+    } catch { /* recorded on a later check */ }
+  }
 
   const dueItems = items
     .filter((it) => liveFacebookItemIds.has(it.id))
@@ -2340,7 +2363,7 @@ export const getPendingRenewals = async (req: AuthRequest, res: Response): Promi
   // Facebook coin listing forever.
   const availableItems = await prisma.item.findMany({
     where: { OR: organizerListableScope(organizer.id), status: 'AVAILABLE', draftStatus: 'PUBLISHED' }, // 2026-10-11: unpublished items are never re-renewed / re-checked on a marketplace
-    select: { id: true, title: true, saleId: true, category: true, ebayCategoryId: true },
+    select: { id: true, title: true, saleId: true, category: true, ebayCategoryName: true, ebayCategoryId: true },
   });
   if (!availableItems.length) { res.json({ items: [] }); return; }
   const availableItemById = new Map(availableItems.map((i) => [i.id, i]));
@@ -2383,7 +2406,7 @@ export const getPendingRenewals = async (req: AuthRequest, res: Response): Promi
     .filter((i) => {
       if (i.platform !== 'FACEBOOK') return true;
       const full = availableItemById.get(i.id);
-      return !full || !isFacebookRestrictedItem(full.category, full.ebayCategoryId, full.title);
+      return !full || !isFacebookRestrictedItem(full.ebayCategoryName || full.category, full.ebayCategoryId, full.title);
     })
     .map((i) => ({ id: i.id, title: i.title, saleId: i.saleId, platform: i.platform, renewDueAt: (i.renewDueAt as Date).toISOString() }));
 
@@ -2478,12 +2501,12 @@ export const markItemAlreadyPostedManually = async (req: AuthRequest, res: Respo
   if (platform === 'FACEBOOK') {
     const fbItem = await prisma.item.findUnique({
       where: { id: itemId },
-      select: { category: true, ebayCategoryId: true, title: true },
+      select: { category: true, ebayCategoryName: true, ebayCategoryId: true, title: true },
     });
     // See markItemListed's identical gate above for why this reads the registry's own reason
     // string now instead of a hardcoded coin/currency-only message (S-FB-WEAPON-COIN-FIX-2026-09-03).
     if (fbItem) {
-      const reason = facebookRestrictionReason(fbItem.category, fbItem.ebayCategoryId, fbItem.title);
+      const reason = facebookRestrictionReason(fbItem.ebayCategoryName || fbItem.category, fbItem.ebayCategoryId, fbItem.title);
       if (reason) {
         res.status(400).json({ message: reason });
         return;
@@ -2526,6 +2549,7 @@ export const markItemAlreadyPostedManually = async (req: AuthRequest, res: Respo
   await prisma.marketplaceListingJob.create({
     data: { itemId, action: 'POST', status: 'POSTED', platform, renewDueAt, ...(manualRemoteListingId ? { remoteListingId: manualRemoteListingId } : {}) },
   });
+  if (platform === 'FACEBOOK') await recordFacebookListedPrice(itemId);
   res.json({ ok: true, status: 'POSTED' });
 };
 

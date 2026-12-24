@@ -510,7 +510,10 @@ async function flushPendingListedReports() {
         resp = await apiFetch('/extension/items/' + encodeURIComponent(r.itemId) + '/listed',
           { method: 'POST', body: fasListedBody(r.platform, r.remoteListingId, r.remoteListingUrl) });
       } catch (e) { resp = { ok: false }; }
-      if (resp && (resp.ok || resp.deduped)) { console.log('[FAS] queued listed report recorded:', r.platform, r.itemId); continue; }
+      if (resp && (resp.ok || resp.deduped)) {
+        if ((r.platform || 'FACEBOOK') === 'FACEBOOK') await fasFbSetUnconfirmed(r.itemId, 0);
+        console.log('[FAS] queued listed report recorded:', r.platform, r.itemId); continue;
+      }
       if (!resp || resp.status === 401 || resp.status == null || resp.status >= 500) { blocked = true; keep.push(r); continue; }
       // 4xx other than 401 (item deleted / not owned): will never succeed, drop it.
     }
@@ -878,6 +881,10 @@ async function fasReadPausedCache() {
 async function fasWritePausedCache(list, dirty) {
   const entry = { list: fasSanitizePaused(list), at: Date.now(), dirty: !!dirty };
   try { await chrome.storage.local.set({ [FAS_PAUSED_KEY]: entry }); } catch (e) { /* best-effort */ }
+  // A list saved before a pause is never run after it: the server re-offers whatever is still wanted.
+  if (entry.list.indexOf('FACEBOOK') !== -1) {
+    try { await chrome.storage.local.remove(FAS_FB_LIST_KEYS); } catch (e) { /* best-effort */ }
+  }
   return entry.list;
 }
 async function fasGetPausedPlatforms(opts) {
@@ -918,6 +925,70 @@ async function fasSetPausedPlatforms(list) {
   const cache = await fasReadPausedCache();
   return { ok: true, paused: out, synced: !cache.dirty };
 }
+// ---- Facebook safety stops (2026-12-24) ------------------------------------------------------------
+const FAS_FB_LIST_KEYS = ['fasQueue', 'fasIndex', 'fasQueueSetAt', 'fasRemovalQueue', 'fasRemovalIndex', 'fasRemovalFetchedAt_FACEBOOK',
+  'fasRenewalQueue', 'fasRenewalIndex', 'fasRemovalFetchedAt_RENEWAL'];
+const FAS_FB_RUN_MAX = 5;                        // removals or renewals taken in one visit; the rest come on later checks
+const FAS_FB_PUBLISH_GAP_MS = 150 * 1000;        // minimum time between two Publish clicks, whatever tab or queue they come from
+const FAS_FB_DAILY_PUBLISH_CAP = 12;             // Publish clicks in any 24 hours
+const FAS_FB_PUBLISH_LOG_KEY = 'fasFbPublishLog';
+const FAS_FB_UNCONFIRMED_KEY = 'fasFbUnconfirmed'; // { itemId: clickedAt } until the listing is recorded or the organizer says it is not live
+const FAS_FB_UNCONFIRMED_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+async function fasFbUnconfirmedMap() {
+  const all = (await chrome.storage.local.get([FAS_FB_UNCONFIRMED_KEY]))[FAS_FB_UNCONFIRMED_KEY] || {};
+  const out = {};
+  for (const id of Object.keys(all)) if (Date.now() - all[id] < FAS_FB_UNCONFIRMED_TTL_MS) out[id] = all[id];
+  return out;
+}
+async function fasFbSetUnconfirmed(itemId, at) {
+  if (!itemId) return;
+  const all = await fasFbUnconfirmedMap();
+  if (at) all[itemId] = at; else delete all[itemId];
+  await chrome.storage.local.set({ [FAS_FB_UNCONFIRMED_KEY]: all });
+}
+// Items the automatic queue must not offer again: publish clicked but unconfirmed, or listed but not yet recorded on FindA.Sale.
+async function fasFbHeldIds() {
+  const pending = (await chrome.storage.local.get([FAS_PENDING_LISTED_KEY]))[FAS_PENDING_LISTED_KEY] || [];
+  return Object.keys(await fasFbUnconfirmedMap()).concat(pending.filter((r) => (r.platform || 'FACEBOOK') === 'FACEBOOK').map((r) => r.itemId));
+}
+// Facebook showed a block, checkpoint or restriction: pause Facebook. Only the organizer can lift it.
+async function fasStopFacebook(reason) {
+  if ((await fasGetPausedPlatforms()).indexOf('FACEBOOK') !== -1) return;
+  await fasSetPausedPlatforms((await fasGetPausedPlatforms()).concat(['FACEBOOK']));
+  fasLog('warn', 'facebook_stopped', 'Facebook paused: ' + String(reason || 'unknown').slice(0, 120), { platform: 'FACEBOOK' });
+  chrome.notifications.create('fasFacebookStopped', {
+    type: 'basic', iconUrl: 'icon128.png', title: 'FindA.Sale', priority: 1,
+    message: 'Facebook showed a block or account check, so FindA.Sale paused Facebook. Check your account there, then un-pause it in the FindA.Sale popup.'
+  });
+}
+// Asked by a content script right before it clicks Publish or Send: same account, not paused NOW, account usable, and (publish) paced.
+async function fasConfirmFacebookAction(kind, itemId) {
+  if (!(await fasGuardQueueOwner())) return { ok: false, error: 'account_unknown' };
+  const askedAt = Date.now();
+  const paused = await fasGetPausedPlatforms({ force: true });
+  const cache = await fasReadPausedCache();
+  if (paused.indexOf('FACEBOOK') !== -1) return { ok: false, error: 'platform_paused' };
+  if (cache.dirty || cache.at < askedAt) return { ok: false, error: 'pause_unverified' };
+  if (await getPlatformUnavailable('FACEBOOK')) return { ok: false, error: 'account_unavailable' };
+  if (kind !== 'publish') return { ok: true };
+  if (!itemId) return { ok: false, error: 'not_in_list' };
+  if ((await fasFbHeldIds()).indexOf(itemId) !== -1) return { ok: false, error: 'already_clicked' };
+  // The server has the last word, read now: still for sale, allowed on Facebook, not already listed there.
+  const r = await apiFetch('/extension/items');
+  const list = r && r.ok && r.data && Array.isArray(r.data.items) ? r.data.items : null;
+  if (!list) return { ok: false, error: 'item_unverified' };
+  const fresh = list.find((x) => x && x.id === itemId);
+  if (!fresh) return { ok: false, error: 'item_unavailable' };
+  if (fresh.facebookRestricted === true) return { ok: false, error: 'item_restricted' };
+  if (fresh.marketplaceListedFacebook === true) return { ok: false, error: 'already_listed' };
+  const now = Date.now();
+  const log = ((await chrome.storage.local.get([FAS_FB_PUBLISH_LOG_KEY]))[FAS_FB_PUBLISH_LOG_KEY] || []).filter((t) => now - t < 24 * 60 * 60 * 1000);
+  if (log.length >= FAS_FB_DAILY_PUBLISH_CAP) return { ok: false, error: 'daily_cap' };
+  const waitMs = log.length ? Math.max(...log) + FAS_FB_PUBLISH_GAP_MS - now : 0;
+  if (waitMs > 0) return { ok: false, error: 'too_soon', waitMs: waitMs };
+  await chrome.storage.local.set({ [FAS_FB_PUBLISH_LOG_KEY]: log.concat([now]) });
+  return { ok: true };
+}
 // Drops paused platforms from a pending-removals style list (items carrying a `platforms` array).
 // An entry with no `platforms` array is a legacy Facebook-only entry.
 function fasStripPausedFromItems(items, paused) {
@@ -944,7 +1015,7 @@ const FAS_OWNED_QUEUE_KEYS = [
   'fasQueue', 'fasIndex', 'fasCraigslistQueue', 'fasCraigslistIndex', 'fasGumtreeAuQueue', 'fasGumtreeAuIndex',
   'fasPoshmarkQueue', 'fasPoshmarkIndex', 'fasMercariQueue', 'fasMercariIndex', 'fasVintedQueue', 'fasVintedIndex',
   'fasGrailedQueue', 'fasGrailedIndex', 'fasRemovalQueue', 'fasRemovalIndex', 'fasRemovalFetchedAt_FACEBOOK',
-  'fasRenewalQueue', 'fasRenewalIndex', 'fasPoshmarkRemovalQueue', 'fasPoshmarkRemovalIndex',
+  'fasRenewalQueue', 'fasRenewalIndex', 'fasRemovalFetchedAt_RENEWAL', 'fasPoshmarkRemovalQueue', 'fasPoshmarkRemovalIndex',
   'fasMercariRemovalQueue', 'fasMercariRemovalIndex', 'fasVintedRemovalQueue', 'fasVintedRemovalIndex',
   'fasGrailedRemovalQueue', 'fasGrailedRemovalIndex', 'fasGumtreeAuRemovalQueue', 'fasGumtreeAuRemovalIndex',
   'fasCraigslistRemovalQueue', 'fasCraigslistRemovalIndex', 'fasRemovalFetchedAt_POSHMARK', 'fasRemovalFetchedAt_MERCARI',
@@ -983,6 +1054,10 @@ function fasGuardQueueOwner() {
     const st = await chrome.storage.local.get([FAS_QUEUE_OWNER_KEY]);
     if (st[FAS_QUEUE_OWNER_KEY] !== account) {
       await chrome.storage.local.remove(FAS_OWNED_QUEUE_KEYS);
+      // The cached pause list stays until the server answers for this account (never "nothing paused"), but an unsent change
+      // made under the other account is never written to this one.
+      const pause = await fasReadPausedCache();
+      if (pause.at || pause.list.length) await chrome.storage.local.set({ [FAS_PAUSED_KEY]: { list: pause.list, at: 0, dirty: false } });
       await chrome.storage.local.set({ [FAS_QUEUE_OWNER_KEY]: account });
       console.log('[FAS] Saved lists from another (or unknown) account were dropped.');
     }
@@ -1221,6 +1296,7 @@ async function removalRunBackoffUntil(platform) {
 // Shared entry point for every Facebook account-unavailable signal (tab URL or page text).
 async function handleFacebookUnavailable(reason, url, tabId) {
   const { isNew } = await markPlatformUnavailable('FACEBOOK', reason, url);
+  if (reason !== 'login_wall') await fasStopFacebook(reason);
   // The cause is known now, so the generic stall backoff is not needed on top of the pause.
   await clearStalledRemovalRuns('FACEBOOK');
   const { fasRemovalTabId = null } = await chrome.storage.local.get(['fasRemovalTabId']);
@@ -2668,7 +2744,7 @@ async function checkPendingRemovals(opts) {
   // pre-existing behaviour rather than silently dropping them.
   // Per-marketplace pause: no Facebook sold-check fetch, no tab, no "Retry Facebook" probe while paused.
   if (facebookPaused) { console.log('[FAS] Facebook is paused -- skipping Facebook removal and sold checks.'); return 'facebook_paused'; }
-  const facebookItems = items.filter((i) => !Array.isArray(i.platforms) || i.platforms.indexOf('FACEBOOK') !== -1);
+  const facebookItems = items.filter((i) => !Array.isArray(i.platforms) || i.platforms.indexOf('FACEBOOK') !== -1).slice(0, FAS_FB_RUN_MAX);
 
   // Sold-checks failure is non-fatal to the removal flow above -- a broken/unreachable
   // pending-sold-checks call must never block a genuine pending removal from being processed.
@@ -3130,6 +3206,7 @@ async function checkAutoListQueue() {
     const ack = (await chrome.storage.local.get('fasPoshReleaseAck')).fasPoshReleaseAck;
     if (Array.isArray(ack) && ack.length) pollPath += '&released=' + encodeURIComponent(ack.slice(0, 50).join(','));
   } catch (e) { /* the report is informational only */ }
+  await flushPendingListedReports(); // record anything already live before asking what still needs posting
   const resp = await apiFetch(pollPath);
   if (!resp.ok) return 'error:' + (resp.error || resp.status);
   // 1.0.67: apply released / stale holds BEFORE the Poshmark filter below, so a released item is offered in this same poll.
@@ -3163,6 +3240,10 @@ async function checkAutoListQueue() {
     // Mercari and Poshmark have no local pickup option, so a pickup-only item is never queued there.
     if (Array.isArray(items) && FAS_AUTOLIST_PICKUP_BLOCKED.indexOf(platform) !== -1) {
       items = items.filter((q) => !(q && q.localPickupOnly === true));
+    }
+    if (platform === 'FACEBOOK' && Array.isArray(items) && items.length) {
+      const fbHeld = await fasFbHeldIds();
+      items = items.filter((q) => !(q && fbHeld.indexOf(q.id) !== -1));
     }
     // 1.0.53: items Poshmark's validator already refused (oversized / prohibited) within the last 30 days are not re-offered.
     if (platform === 'POSHMARK' && Array.isArray(items) && items.length) {
@@ -3461,9 +3542,10 @@ async function autoRenewDueItems(dueItems) {
   // against opening a second tab if a removal (or a prior renewal) is already using it; the
   // renewal queue stays stored and gets picked up on the NEXT poll/tab-open instead.
   if (fbRenewQueue.length && !(await silentRemovalInProgress())) {
-    await chrome.storage.local.set({ fasRenewalQueue: fbRenewQueue, fasRenewalIndex: 0 });
+    const fbRenewBatch = fbRenewQueue.slice(0, FAS_FB_RUN_MAX);
+    await chrome.storage.local.set({ fasRenewalQueue: fbRenewBatch, fasRenewalIndex: 0, fasRemovalFetchedAt_RENEWAL: Date.now() });
     await openSilentRemovalTab();
-    started += fbRenewQueue.length;
+    started += fbRenewBatch.length;
   }
   fasT(started ? 'info' : 'info', 'renew_result', started ? 'Auto-renew started for ' + started + ' item(s)' : 'Auto-renew started nothing (a queue is already active or everything was skipped)', { flow: 'renew', ctx: { started: started } });
   return started ? 'auto_renew_started:' + started : 'skipped_active_queue';
@@ -4222,7 +4304,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // 1.0.66 (2026-10-26 retest): an item Poshmark flagged earlier and that is now listed there (live: a marquee
         // flagged at 12:25 and published at 18:52 the same day) is no longer held back, so it stops being reported as held.
         if (msg.platform === 'POSHMARK' && (markListedResp.ok || markListedResp.deduped)) await fasPoshUnflag(msg.itemId);
-        if ((msg.platform || 'FACEBOOK') === 'FACEBOOK' && (markListedResp.ok || markListedResp.deduped)) await fasFbClearAttempt(msg.itemId);
+        if ((msg.platform || 'FACEBOOK') === 'FACEBOOK' && (markListedResp.ok || markListedResp.deduped)) { await fasFbClearAttempt(msg.itemId); await fasFbSetUnconfirmed(msg.itemId, 0); }
         sendResponse(markListedResp);
       } else if (msg.type === 'setRemoteListingId') {
         // S-EXT-VINTED-REMOTE-LISTING-ID (2026-09-23), generalized ADR-mercari-remote-listing-id-
@@ -4432,22 +4514,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           } else {
             const fbCur = fasQueue[fasIndex];
             const fbAttempt = (await chrome.storage.local.get([FAS_FB_PUBLISH_ATTEMPT_KEY]))[FAS_FB_PUBLISH_ATTEMPT_KEY];
-            const fbPending = fasFbAttemptFor(fbAttempt, fbCur && fbCur.id, Date.now());
+            const fbUnconfirmedAt = fbCur ? (await fasFbUnconfirmedMap())[fbCur.id] : null;
+            const fbPending = fasFbAttemptFor(fbAttempt, fbCur && fbCur.id, Date.now()) || !!fbUnconfirmedAt;
             sendResponse({ ok: true, item: await freshenQueueItem(fasQueue[fasIndex]), index: fasIndex, total: fasQueue.length,
               autoPublish: fasAutoPublish && !fbOwner.adopted && !fbPending,
-              publishAttempt: fbPending ? { at: fbAttempt.at } : null });
+              publishAttempt: fbPending ? { at: fbUnconfirmedAt || fbAttempt.at } : null });
           }
         }
       } else if (msg.type === 'fbPublishAttempt') {
         // 1.0.90: fas-content.js reports the Publish click it is about to make (see FAS_FB_PUBLISH_ATTEMPT_KEY).
         if (msg.itemId != null && typeof msg.itemId === 'string') {
           await chrome.storage.local.set({ [FAS_FB_PUBLISH_ATTEMPT_KEY]: { itemId: msg.itemId, at: Date.now(), tabId: sender && sender.tab ? sender.tab.id : null } });
+          await fasFbSetUnconfirmed(msg.itemId, Date.now());
         }
         sendResponse({ ok: true });
       } else if (msg.type === 'fbPublishAttemptResolved') {
         // The organizer settled an unconfirmed publish ("not live, fill it again"): the marker goes, nothing is recorded.
         await fasFbClearAttempt(msg.itemId || null);
+        await fasFbSetUnconfirmed(msg.itemId, 0);
         sendResponse({ ok: true });
+      } else if (msg.type === 'fbConfirmAction') {
+        sendResponse(await fasConfirmFacebookAction(msg.kind, msg.itemId));
       } else if (msg.type === 'advanceQueue') {
         const st = await chrome.storage.local.get(['fasQueue', 'fasIndex']);
         // 1.0.90: only the queue's own tab advances it, and only past the item it was given (itemId compare-and-swap, same as
@@ -5044,6 +5131,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // getRemovalQueueItem above, deliberately separate storage keys (fasRenewalQueue/
         // fasRenewalIndex) since it holds different, lighter entries ({id, title, saleId}, no
         // full item data needed for a Renew click) even though both share one tab lifecycle.
+        // A renewal list with no time on it, or an old one, is dropped (same 2 hour limit as removals).
+        if (!(await chrome.storage.local.get(['fasRemovalFetchedAt_RENEWAL'])).fasRemovalFetchedAt_RENEWAL) await fasDropRemovalList('RENEWAL');
+        else await fasDropIfOldRemovalList('RENEWAL');
         const { fasRenewalQueue = [], fasRenewalIndex = 0 } = await chrome.storage.local.get(['fasRenewalQueue', 'fasRenewalIndex']);
         sendResponse({ ok: true, item: fasRenewalQueue[fasRenewalIndex] || null, index: fasRenewalIndex, total: fasRenewalQueue.length });
       } else if (msg.type === 'advanceRenewalQueue') {
