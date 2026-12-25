@@ -1140,6 +1140,19 @@ export const markItemListed = async (req: AuthRequest, res: Response): Promise<v
     remoteListingUrl: req.body?.remoteListingUrl ?? req.body?.listingUrl ?? req.body?.url,
   });
 
+  // A Craigslist posting id already saved on another item means the extension read the wrong page: record nothing.
+  const craigslistId = platform === 'CRAIGSLIST' && remoteListingId ? extractRemoteId('CRAIGSLIST', remoteListingId) || remoteListingId : '';
+  if (/^\d{9,12}$/.test(craigslistId)) {
+    const clash = await prisma.marketplaceListingJob.findFirst({
+      where: { platform, action: 'POST', status: 'POSTED', itemId: { not: itemId }, remoteListingId: { contains: craigslistId } },
+      select: { id: true },
+    });
+    if (clash) {
+      res.status(409).json({ message: 'That listing id is already recorded on another item', reason: 'id_in_use' });
+      return;
+    }
+  }
+
   // Facebook Commerce Policy gate (coins/currency) -- this is the AUTHORITATIVE reject, run
   // regardless of whatever the extension's own client-side checks (popup.js/background.js/
   // fas-content.js) already decided. Only blocks platform === 'FACEBOOK' -- eBay, native

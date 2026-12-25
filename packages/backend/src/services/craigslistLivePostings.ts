@@ -80,12 +80,11 @@ export function planRevivals(postings: readonly SeenPosting[], items: readonly P
   for (const posting of postings) {
     const id = postingIdOf(posting.postingId);
     if (!id) continue;
+    // The title must agree; a saved id only decides between items that share it.
+    const wanted = foldPostingTitle(posting.title);
+    let owners = titles.filter((t) => titleMatches(wanted, t.title)).map((t) => t.item);
     const recorded = byPostingId.get(id);
-    let owners = recorded ? Array.from(recorded) : [];
-    if (!owners.length) {
-      const wanted = foldPostingTitle(posting.title);
-      owners = titles.filter((t) => titleMatches(wanted, t.title)).map((t) => t.item);
-    }
+    if (owners.length > 1 && recorded) owners = owners.filter((o) => recorded.has(o));
     if (!owners.length) plan.unmatched.push(id);
     // Two possible owners: acting could take down the wrong listing.
     if (owners.length !== 1) continue;

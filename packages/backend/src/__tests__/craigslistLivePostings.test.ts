@@ -13,9 +13,13 @@ describe('planRevivals', () => {
   it('puts a still-live posting of a removed sold item back, matched by title without the price', () => {
     expect(planRevivals([seen()], [item()]).revive).toEqual([{ itemId: 'a', postingId: '7000000001', href: '' }]);
   });
-  it('matches by saved posting id even after a retitle', () => {
-    const it0 = item({ rows: [row('POST', 1, 'https://x.craigslist.org/d/y/7000000001.html'), row('REMOVE', 2)] });
-    expect(planRevivals([seen('7000000001', 'Old name')], [it0]).revive).toHaveLength(1);
+  it('does not trust a saved posting id when the title disagrees', () => {
+    const chandelier = item({ rows: [row('POST', 1, '7000000001'), row('REMOVE', 2)] });
+    expect(planRevivals([seen('7000000001', 'Brass Chandelier')], [chandelier])).toEqual({ revive: [], stockLeft: [], unmatched: ['7000000001'] });
+  });
+  it('uses the saved id to choose between items with the same title', () => {
+    const b = item({ id: 'b', rows: [row('POST', 1, '7000000001'), row('REMOVE', 2)] });
+    expect(planRevivals([seen()], [item(), b]).revive.map((r) => r.itemId)).toEqual(['b']);
   });
   it('matches a title Craigslist cut at 70 characters', () => {
     const title = 'Titleist Pro 98 Plus Golf Hat, Signed by Chi Chi Rodriguez and Billy Casper';

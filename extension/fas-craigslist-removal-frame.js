@@ -95,6 +95,7 @@
       dashboard_table_missing: ['Could not find your Craigslist postings list', 'This page did not show the postings table the extension needs (you may be signed out, or Craigslist changed the page).', 'Nothing was deleted. FindA.Sale will try again later; sign in to Craigslist if you are signed out.'],
       title_too_short_for_safe_match: ['Title too short to match safely', 'The item title is too short to be sure which Craigslist posting is the right one, so the extension will not guess.', 'Nothing was deleted. Please delete this posting yourself on Craigslist.'],
       ambiguous_duplicate_title: ['More than one Craigslist posting has this title', 'Several active postings share this exact title, and the extension will not delete one without being certain it is the right one.', 'Nothing was deleted. Please delete the right posting yourself.'],
+      saved_id_title_mismatch: ['The saved posting is for something else', 'The posting with the id FindA.Sale saved has a different title.', 'Nothing was deleted. Please check the posting yourself.'],
       listing_not_found: ['No active Craigslist posting with this title', 'Every page of your postings was read and none is an active posting with this exact title, so it is probably already gone.', 'Nothing was deleted. FindA.Sale records this item as not found on Craigslist.'],
       delete_control_not_found: ['Found the posting but not its delete button', 'The posting row is there, but its delete control did not look the way the extension expects, so it did not click anything.', 'Nothing was deleted. Please delete it yourself.'],
       row_revalidation_failed: ['The posting changed before it could be deleted', 'Right before deleting, the row no longer matched (title or status changed), so the extension stopped.', 'Nothing was deleted. FindA.Sale will try again later.'],
@@ -435,6 +436,14 @@
       const idRows = savedId ? all.rows.filter((r) => r.postingId === savedId) : [];
       let matches = idRows.filter((r) => r.active);
       let goneRows = idRows.filter((r) => !r.active);
+      // The saved id and the posting's title must agree. A wrong saved id names someone else's posting: touch nothing.
+      if (idRows.length && !idRows.some((r) => crTitleMatches(r, wanted))) {
+        FTA('warn', 'saved_id_title_mismatch', 'The posting with the saved id has a different title, so nothing was deleted', { postingId: savedId, postingTitle: String(idRows[0].title || '').slice(0, 80) });
+        overlayWarn('The saved Craigslist posting for "' + escapeHtml(item.title) + '" has a different title. Nothing was deleted.');
+        await setPending(null);
+        await report('crossPlatformRemovalSkipped', item, 'saved_id_title_mismatch');
+        return;
+      }
       if (!idRows.length) {
         // 1.0.90: the cut-title rule only when nothing better is known: never when FindA.Sale saved a posting id for this item
         // (that id is the identity; an exact title is still accepted), never in duplicate cleanup, never under deleteAllMatches.
@@ -475,9 +484,8 @@
     FTA('step', 'Double-checking the posting before deleting', 'Title and active status are re-checked on the live page right before the delete button is used.', { page: target.page });
     const rows = crRemParseRows(document) || [];
     const row = rows.find((r) => r.postingId === target.postingId);
-    // An id-matched posting may have been retitled on Craigslist; the id itself is the identity there (same standard as
-    // Poshmark/Mercari/Vinted/Grailed). A title-matched posting must still match the title.
-    if (!row || !row.active || !(target.viaId || crTitleMatches(row, wanted, { exactOnly: done.length > 0 || item.deleteAllMatches === true }))) {
+    // The title must still match, however the posting was found.
+    if (!row || !row.active || !crTitleMatches(row, wanted, { exactOnly: !target.viaId && (done.length > 0 || item.deleteAllMatches === true) })) {
       await setPending(null);
       overlayWarn('The matching Craigslist posting changed before it could be deleted. Will try again.');
       await report('crossPlatformRemovalAttemptFailed', item, row ? 'row_revalidation_failed' : 'row_not_on_page');

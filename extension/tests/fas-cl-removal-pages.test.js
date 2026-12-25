@@ -195,7 +195,11 @@ test('removal keeps the exactly-one rule and passes the saved id to the read; th
   assert.ok(/matches = all\.rows\.filter\(\(r\) => r\.active && done\.indexOf\(r\.postingId\) === -1 && crTitleMatches\(r, wanted, \{ exactOnly: exactOnly \}\)\);/.test(src));
   assert.ok(/const exactOnly = !!savedRef \|\| done\.length > 0 \|\| item\.deleteAllMatches === true;/.test(src));
   assert.strictEqual((src.match(/submit\[0\]\.click\(\)/g) || []).length, 1);
-  assert.ok(/!\(target\.viaId \|\| crTitleMatches\(row, wanted, \{ exactOnly: done\.length > 0 \|\| item\.deleteAllMatches === true \}\)\)/.test(src), 'live row re-check before delete');
+  assert.ok(/!crTitleMatches\(row, wanted, \{ exactOnly: !target\.viaId && \(done\.length > 0 \|\| item\.deleteAllMatches === true\) \}\)/.test(src), 'live row re-check before delete');
+  // A saved id whose posting has another title stops before any delete.
+  const guard = src.indexOf("report('crossPlatformRemovalSkipped', item, 'saved_id_title_mismatch')");
+  assert.ok(/if \(idRows\.length && !idRows\.some\(\(r\) => crTitleMatches\(r, wanted\)\)\)/.test(src));
+  assert.ok(guard > 0 && guard < src.indexOf('submit[0].click()'));
 });
 
 // ---- Renew All ----

@@ -606,6 +606,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
       // matching the pattern before storage catches up).
       const reportKey = platform + ':' + item.id + ':' + index;
       if (st.fasAutoPublishReportedKey === reportKey) continue;
+      // The queue tab showing some other posting is not this item being published: record nothing and do not advance.
+      if (platform === 'CRAIGSLIST' && !FAS_LISTING_REF.craigslistUrlMatchesTitle(changeInfo.url, item.title)) {
+        fasLog('warn', 'cl_not_this_item', 'The posting tab shows a different Craigslist posting, so "' + String(item.title || '').slice(0, 60) + '" was not recorded as posted', { url: String(changeInfo.url).slice(0, 200) }, { platform: platform, itemId: item.id });
+        continue;
+      }
       await chrome.storage.local.set({ fasAutoPublishReportedKey: reportKey });
       // FIX (S-EXT-AUTOPUBLISH-DEDUP): routed through the shared reportItemListedOnce() guard
       // above instead of calling apiFetch directly, so this net and a content script's own
