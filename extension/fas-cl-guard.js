@@ -206,7 +206,17 @@
     var act = hits.filter(function (r) { return r.status === 'active'; });
     if (act.length === 1) return { kind: 'found', row: act[0] };
     if (act.length > 1) return { kind: 'ambiguous', ids: act.map(function (r) { return r.postingId; }) };
-    return { kind: 'gone', status: hits[0].status || 'deleted', ids: hits.map(function (r) { return r.postingId; }) };
+    return { kind: 'gone', status: hits[0].status || 'deleted', ids: hits.map(function (r) { return r.postingId; }), titles: hits.map(function (r) { return r.titleRaw; }) };
+  }
+
+  // May an edit that found its posting Deleted record the item as no longer listed? Only when the dashboard says deleted, the
+  // saved id (if there is one) is among those postings, and every one of them carries the item's title. A wrong saved id
+  // naming someone else's deleted posting must change nothing.
+  function deletedConfirmsRemoval(details, savedId, itemTitle) {
+    var d = details || {}, ids = (d.ids || []).map(String), titles = d.titles || [];
+    if (d.status !== 'deleted' || !ids.length || titles.length !== ids.length) return false;
+    if (savedId && ids.indexOf(String(savedId)) === -1) return false;
+    return titles.every(function (t) { return titlesCompatible(t, itemTitle) === 'match'; });
   }
 
   // ---- guarded reconcile (1.0.19) -----------------------------------------------------------------------------------------
@@ -263,7 +273,7 @@
   var api = {
     LOCK_TTL_MS: LOCK_TTL_MS, CLAIM_MS: CLAIM_MS, decideLock: decideLock, queueTabVerdict: queueTabVerdict,
     cleanTitle: cleanTitle, titlesCompatible: titlesCompatible, pagePostingTitle: pagePostingTitle, previewHeadingTitle: previewHeadingTitle, isPostingConfirmation: isPostingConfirmation, editOutcome: editOutcome,
-    pickSearchWord: pickSearchWord, parseTotal: parseTotal, rowStatus: rowStatus, parseDashboardRows: parseDashboardRows, isNoPostings: isNoPostings, classifyLookup: classifyLookup,
+    pickSearchWord: pickSearchWord, parseTotal: parseTotal, rowStatus: rowStatus, parseDashboardRows: parseDashboardRows, isNoPostings: isNoPostings, classifyLookup: classifyLookup, deletedConfirmsRemoval: deletedConfirmsRemoval,
     RECON_MIN_GAP_MS: RECON_MIN_GAP_MS, RECON_CAP: RECON_CAP, reconcileDecide: reconcileDecide, accountConfirmed: accountConfirmed
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

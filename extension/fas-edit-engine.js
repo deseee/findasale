@@ -1218,7 +1218,7 @@
         tLog('warn', 'ambiguous_title', c.ids.length + ' active Craigslist postings share this title; nothing was edited', { candidates: clIdList(c.ids) });
         return { fail: fail('ambiguous_title', c.ids.length + ' active postings share this title', 'locate', 'td.title a', {}, { details: Object.assign(diag, { candidates: clIdList(c.ids) }) }) };
       }
-      if (c.kind === 'gone') return { fail: fail('listing_gone_on_dashboard', 'The posting is ' + c.status + ' on the Craigslist dashboard (' + clIdList(c.ids).join(', ') + ')', 'locate', 'td.status', {}, { details: Object.assign(diag, { status: c.status, ids: clIdList(c.ids) }) }) };
+      if (c.kind === 'gone') return { fail: fail('listing_gone_on_dashboard', 'The posting is ' + c.status + ' on the Craigslist dashboard (' + clIdList(c.ids).join(', ') + ')', 'locate', 'td.status', {}, { details: Object.assign(diag, { status: c.status, ids: clIdList(c.ids), titles: (c.titles || []).slice(0, 10) }) }) };
       return null;
     }
     var matcher = clTitleMatches;
@@ -1292,7 +1292,7 @@
         // Second hop: the lookup found the posting; its row is on this page now. Only the row with that exact id is used.
         chosen = rows.filter(function (r) { return r.postingId === S.targetId; })[0] || null;
         if (!chosen) return fail('listing_not_found_on_dashboard', 'Posting ' + S.targetId + ' was found by the lookup but is not on this dashboard page', 'locate', 'td.status[data-postingid]', {}, { details: { targetId: S.targetId, page: page } });
-        if (!chosen.active) return fail('listing_gone_on_dashboard', 'The posting is ' + (chosen.deleted ? 'deleted' : 'not active') + ' on the Craigslist dashboard (' + chosen.postingId + ')', 'locate', 'td.status', {}, { details: { ids: [chosen.postingId] } });
+        if (!chosen.active) return fail('listing_gone_on_dashboard', 'The posting is ' + (chosen.deleted ? 'deleted' : 'not active') + ' on the Craigslist dashboard (' + chosen.postingId + ')', 'locate', 'td.status', {}, { details: { status: chosen.deleted ? 'deleted' : 'not_active', ids: [chosen.postingId], titles: [chosen.titleRaw] } });
       } else if (CLG) {
         var lk = await clLookup(it, phase);
         if (lk.blocked) return lk.blocked;

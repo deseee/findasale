@@ -1,0 +1,17 @@
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const G = require('../fas-cl-guard.js');
+const d = (over) => Object.assign({ status: 'deleted', ids: ['7985077776'], titles: ['Mouse Trap Board Game - $5'] }, over);
+const ok = (details, id, title) => G.deletedConfirmsRemoval(details, id, title || 'Mouse Trap Board Game');
+assert.strictEqual(ok(d(), '7985077776'), true);
+assert.strictEqual(ok(d(), ''), true);
+assert.strictEqual(ok(d(), '7000000000'), false, 'another posting was found');
+assert.strictEqual(ok(d({ titles: ['Jim Dunlop Pick Holder - $5'] }), '7985077776'), false, 'wrong saved id changes nothing');
+assert.strictEqual(ok(d({ status: 'expired' }), '7985077776'), false);
+assert.strictEqual(ok(d({ titles: [] }), '7985077776'), false);
+assert.strictEqual(ok(undefined, '7985077776'), false);
+const bg = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
+assert.ok(/res\.code === 'listing_gone_on_dashboard' && self\.FAS_CL_GUARD\.deletedConfirmsRemoval\(res\.details, entry\.remoteListingId, entry\.title\)/.test(bg));
+console.log('ok');
