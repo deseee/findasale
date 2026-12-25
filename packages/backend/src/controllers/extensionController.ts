@@ -2503,24 +2503,25 @@ async function computeRenewals(organizerId: string, pausedMarketplaces: string[]
   // jobs is ordered createdAt desc, so the first POST/POSTED row seen per item is the most
   // recent one -- only set it once so an older renewal job can't overwrite a newer renewDueAt
   // (same "first-seen wins under desc order" idiom getPendingUpdates uses for remoteListingId).
-  // 2026-10-27 (services/liveListingState.ts): per item, its LIVE listings on a renewal platform (Facebook, Craigslist, Gumtree AU),
-  // the one due first. It used to take the newest POST row of ANY platform and drop the item when any platform had a REMOVE row,
-  // so a later Poshmark post (no renewDueAt) or a Poshmark unit sale's REMOVE row silently stopped a live Facebook listing's renewal.
-  const renewalInfoByItem = new Map<string, { platform: MarketplaceRenewalPlatform; renewDueAt: Date | null }>();
+  // 2026-10-27 (services/liveListingState.ts): one entry per LIVE listing on a renewal platform (Facebook, Craigslist, Gumtree AU).
+  // An item due on two platforms is returned once for each. Keeping only the earliest per item let a due Craigslist listing
+  // hide the same item's Facebook renewal for good.
+  const renewals: Array<{ itemId: string; platform: MarketplaceRenewalPlatform; renewDueAt: Date | null }> = [];
   for (const [key, live] of liveListingsByItemPlatform(jobs)) {
     const sep = key.lastIndexOf(':');
     const itemId = key.slice(0, sep);
     const platform = key.slice(sep + 1) as MarketplaceListingPlatform;
     if (!isRenewalEligiblePlatform(platform)) continue;
-    const due = live.postRow.renewDueAt ?? null;
-    const cur = renewalInfoByItem.get(itemId);
-    if (!cur || (due && (!cur.renewDueAt || due < cur.renewDueAt))) renewalInfoByItem.set(itemId, { platform, renewDueAt: due });
+    renewals.push({ itemId, platform, renewDueAt: live.postRow.renewDueAt ?? null });
   }
 
   const dueThreshold = Date.now() + RENEWAL_NOTIFY_LEAD_TIME_DAYS * 24 * 60 * 60 * 1000;
-  const items = availableItems
-    .filter((i) => renewalInfoByItem.has(i.id))
-    .map((i) => ({ id: i.id, title: i.title, saleId: i.saleId, ...renewalInfoByItem.get(i.id)! }))
+  const items = renewals
+    .filter((r) => availableItemById.has(r.itemId))
+    .map((r) => {
+      const i = availableItemById.get(r.itemId)!;
+      return { id: i.id, title: i.title, saleId: i.saleId, platform: r.platform, renewDueAt: r.renewDueAt };
+    })
     // renewDueAt is null for every pre-ADR-100 row (no backfill, ADR-100 §7 Q4) -- such items
     // simply never surface a renewal nudge until a fresh POST row is written for them.
     .filter((i) => i.renewDueAt != null && i.renewDueAt.getTime() <= dueThreshold)
@@ -2552,7 +2553,8 @@ async function computeRenewals(organizerId: string, pausedMarketplaces: string[]
     }
     return !state.lastFailedAt || Date.now() - state.lastFailedAt.getTime() >= RENEW_RETRY_MS;
   });
-  due.sort((a, b) => (failed.get(a.id) || 0) - (failed.get(b.id) || 0) || a.renewDueAt.localeCompare(b.renewDueAt));
+  const failuresOf = (i: { id: string; platform: string }) => (i.platform === 'FACEBOOK' ? failed.get(i.id) || 0 : 0);
+  due.sort((a, b) => failuresOf(a) - failuresOf(b) || a.renewDueAt.localeCompare(b.renewDueAt));
   return { items: due, needsManualReview };
 }
 
