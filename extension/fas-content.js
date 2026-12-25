@@ -1278,6 +1278,8 @@
       // action: a button that calls mark() only when the organizer confirms they personally
       // checked Facebook and the listing is really live. All other step failures (title/price/
       // condition/category/delivery/etc.) keep the original Close-only behavior unchanged.
+      // Likely already live under an older title: the organizer can say it is a different item; otherwise the queue moves on.
+      if (e && e.fasSimilar) { showSimilarListing(item, e.message); return; }
       const isPublishConfirmGap = step === 'Publish';
       overlay('<b>FindA.Sale</b><div style="color:#ffcf7a;margin-top:6px;font-size:12px">Stopped on the <b>' + escapeHtml(step) +
         '</b> step: ' + escapeHtml((e && e.message) || 'something didn\'t match.') +
@@ -1298,6 +1300,22 @@
         if (c) c.onclick = async () => { if (c.disabled) return; c.disabled = true; T('info', 'fb_publish_confirmed_by_user', 'Organizer confirmed the listing is live on Facebook.'); await mark(item, null); T('end', 'Marked done by you.'); await advanceAuto(item.id); };
       }
     }
+  }
+
+  function showSimilarListing(item, message) {
+    overlay('<b>FindA.Sale</b><div style="color:#ffcf7a;margin-top:6px;font-size:12px">' + escapeHtml(message) +
+      ' It is skipped in 60 seconds.</div>' + btn('fas-similar-diff', 'Different item, list it', false) + btn('fas-similar-skip', 'Skip now', true));
+    let settled = false;
+    const once = (fn) => async () => { if (settled) return; settled = true; await fn(); };
+    const skip = once(async () => { await advanceAuto(item.id); });
+    const diff = document.getElementById('fas-similar-diff');
+    const now = document.getElementById('fas-similar-skip');
+    if (diff) diff.onclick = once(async () => {
+      try { await chrome.runtime.sendMessage({ type: 'fbNotSameListing', itemId: item.id }); } catch (e) { /* asked again after the reload */ }
+      location.reload();
+    });
+    if (now) now.onclick = skip;
+    setTimeout(skip, 60000);
   }
 
   async function mark(item, remoteListingId) {
@@ -1371,6 +1389,11 @@
         overlay('<b>FindA.Sale</b> — waiting ' + Math.ceil(r.waitMs / 1000) + 's before publishing, to keep listings spaced out.');
         await sleep(Math.min(r.waitMs, 20000));
         continue;
+      }
+      if (r && r.error === 'similar_listing') {
+        const err = hardError('Safety check', 'This looks like your live Facebook listing "' + r.liveTitle + '". Publishing could make a second listing.');
+        err.fasSimilar = true;
+        throw err;
       }
       throw hardError('Safety check', FAS_PUBLISH_REFUSALS[r && r.error] || 'FindA.Sale could not confirm it is safe to publish.');
     }

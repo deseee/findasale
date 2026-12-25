@@ -22,12 +22,13 @@ const mockMatches = (row: Row, where: Row = {}): boolean => Object.entries(where
   if ('lt' in v) return x < v.lt;
   return true;
 });
-const mockBlank = (organizerId: string): Row => ({ organizerId, dailyActionCap: null, dailyReplyCap: null, nextAllowedAt: null, groupLeft: 0, replyDay: null, replyCount: 0, removalsPendingAt: null });
+const mockBlank = (organizerId: string): Row => ({ organizerId, dailyActionCap: null, dailyReplyCap: null, dailyPublishCap: null, nextAllowedAt: null, groupLeft: 0, replyDay: null, replyCount: 0, removalsPendingAt: null });
 const mockApply = (row: Row, data: Row) => Object.entries(data).forEach(([k, v]: [string, any]) => { row[k] = v && typeof v === 'object' && 'increment' in v ? row[k] + v.increment : v; });
 
 jest.mock('../lib/prisma', () => ({
   prisma: {
     organizerFacebookPacing: {
+      findUnique: async ({ where }: any) => mockPacing.get(where.organizerId) ?? null,
       upsert: async ({ where, create, update }: any) => {
         const have = mockPacing.get(where.organizerId);
         if (have) { mockApply(have, update); return { ...have }; }
@@ -240,5 +241,35 @@ describe('settings input', () => {
     for (const bad of [{ dailyActionCap: 0 }, { dailyActionCap: 5000 }, { dailyActionCap: '9' }, { organizerId: 'o2' }, {}, null]) {
       expect(pacing.parsePacingPatch(bad).ok).toBe(false);
     }
+  });
+});
+
+describe('new listings per day', () => {
+  const tz = 'America/Detroit';
+  const list = async (itemId: string, now: Date, browserId = 'b1') => {
+    if (!(await pacing.publishAllowed('o1', tz, itemId, now))) return false;
+    await pacing.recordPublish('o1', itemId, browserId, now);
+    return true;
+  };
+
+  it('allows 160 in a day across browsers, then stops until the next day, without using up removals or renewals', async () => {
+    mockLog = [];
+    mockPacing.clear();
+    for (let i = 0; i < 160; i++) expect(await list('pub' + i, later(i * 1000), i % 2 ? 'b1' : 'b2')).toBe(true);
+    expect(await list('one-more', later(200000))).toBe(false);
+    expect(await list('pub0', later(200000))).toBe(true); // a retry of a granted item is not a new listing
+    expect(await pacing.publishesToday('o1', later(200000), tz)).toBe(160);
+    expect(await pacing.permitsToday('o1', later(200000), tz)).toBe(0);
+    expect(await list('one-more', later(24 * 60 * 60 * 1000))).toBe(true);
+  });
+
+  it("follows the organizer's own number and validates it", async () => {
+    mockLog = [];
+    mockPacing.clear();
+    await pacing.savePacingSettings('o1', { dailyPublishCap: 2 });
+    expect([await list('a', MORNING), await list('b', MORNING), await list('c', MORNING)]).toEqual([true, true, false]);
+    expect(pacing.parsePacingPatch({ dailyPublishCap: 200 }).ok).toBe(true);
+    expect(pacing.parsePacingPatch({ dailyPublishCap: 201 }).ok).toBe(false);
+    expect(pacing.parsePacingPatch({ dailyPublishCap: 0 }).ok).toBe(false);
   });
 });

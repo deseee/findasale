@@ -7329,6 +7329,7 @@ model OrganizerFacebookPacing {
   organizerId       String    @id
   dailyActionCap    Int?
   dailyReplyCap     Int?
+  dailyPublishCap   Int?
   nextAllowedAt     DateTime?
   groupLeft         Int       @default(0)
   replyDay          String?

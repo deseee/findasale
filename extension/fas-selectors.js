@@ -325,6 +325,29 @@
     }
     return candidates;
   }
+  // The text lines of every active card, used to notice an item that is already live under an older title.
+  function activeCardLines() {
+    const out = [];
+    const seen = new Set();
+    const soldButtons = Array.from(document.querySelectorAll('div[role="button"], button, span[role="button"], a[role="button"]'))
+      .filter((b) => norm(b.textContent) === 'mark as sold');
+    for (const btn of soldButtons) {
+      let el = btn, hops = 0, cardEl = null;
+      while (el && hops < 16) {
+        el = el.parentElement;
+        hops++;
+        if (!el) break;
+        const t = norm(el.textContent);
+        if (t.indexOf('$') !== -1 && t.length > 40) { cardEl = el; break; }
+      }
+      if (!cardEl || seen.has(cardEl) || countMarkAsSold(cardEl) > 1) continue;
+      seen.add(cardEl);
+      const lines = String(cardEl.innerText || '').split(/\n+/).map((l) => l.trim())
+        .filter((l) => l.length >= 8 && l.indexOf('$') !== 0 && !/^(mark as|renew|share|boost|listed|active|pending)\b/i.test(l));
+      if (lines.length) out.push(Array.from(new Set(lines)).slice(0, 6));
+    }
+    return out;
+  }
   // Facebook's own "rejected / removed" label next to a listing with exactly this title.
   function fbTitleRejected(title) {
     const want = norm(title);
@@ -689,7 +712,7 @@
   function isSwitchOn(el) { return !!(el && el.getAttribute('aria-checked') === 'true'); }
 
   window.__FAS_SEL__ = { titleIs, norm, fieldByLabel, comboByLabel, optionByText, photoInput, chipsAfter, categoryChips, persistentCategoryChips, bestTextMatch,
-    fbTitleRejected, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, cardListingIds, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
+    fbTitleRejected, activeCardLines, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, cardListingIds, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
     switchByLabel, isSwitchOn, isRadioChecked, weightExactLink, weightExactInputs,
     LABELS: { title: 'Title', price: 'Price', description: 'Description', condition: 'Condition', category: 'Category', offerToggle: 'negotiate', offerMinimum: 'Minimum price', hideFromFriendsToggle: 'friend' } };
 })();

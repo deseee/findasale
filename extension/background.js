@@ -3,7 +3,7 @@
  * Bearer token; (2) fetch item photos cross-origin (Cloudinary + eBay hosts) and
  * hand them to the content script as data URLs; (3) hold the listing queue.
  */
-importScripts('config.js', 'fas-trace.js', 'fas-edit-core.js', 'fas-cl-guard.js', 'fas-listing-ref.js', 'fas-removal-reason.js');
+importScripts('config.js', 'fas-trace.js', 'fas-edit-core.js', 'fas-cl-guard.js', 'fas-listing-ref.js', 'fas-removal-reason.js', 'fas-fb-live.js');
 const CFG = self.FAS_CONFIG;
 
 // 1.0.90: the Vinted page-to-extension debug bridge (S-EXT-VINTED-DEBUG-BRIDGE) is removed. Its shared token was in the shipped
@@ -987,7 +987,11 @@ async function fasFbPermit(action, itemId) {
   return { ok: false, error: d.reason || 'refused' };
 }
 const FAS_FB_PUBLISH_GAP_MS = 150 * 1000;        // minimum time between two Publish clicks, whatever tab or queue they come from
-const FAS_FB_DAILY_PUBLISH_CAP = 12;             // Publish clicks in any 24 hours
+// The organizer's new-listings-per-day number (default 160) is enforced by the server's publish claim, across browsers.
+// This is only this browser's backstop, at the highest number the setting allows, counted since local midnight.
+const FAS_FB_DAILY_PUBLISH_MAX = 200;
+const FAS_FB_CAP_HIT_KEY = 'fasFbDailyCapAt';    // when the server last said the number is used up
+const FAS_FB_CAP_RETRY_MS = 60 * 60 * 1000;      // the auto queue offers Facebook again after this
 const FAS_FB_PUBLISH_LOG_KEY = 'fasFbPublishLog';
 const FAS_FB_UNCONFIRMED_KEY = 'fasFbUnconfirmed'; // { itemId: clickedAt } until the listing is recorded or the organizer says it is not live
 const FAS_FB_UNCONFIRMED_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -1018,6 +1022,54 @@ async function fasStopFacebook(reason) {
     message: 'Facebook showed a block or account check, so FindA.Sale paused Facebook. Check your account there, then un-pause it in the FindA.Sale popup.'
   });
 }
+// ---- Older-title detection: the titles live on the selling page, read now and then, checked before a new listing --------
+const FAS_FB_INVENTORY_URL = 'https://www.facebook.com/marketplace/you/selling/?fas_inventory=1';
+const FAS_FB_LIVE_KEY = 'fasFbLiveSnapshot';        // { at: last full read, cards: [{ l: [text lines], t: seen }] }
+const FAS_FB_INVENTORY_KEY = 'fasFbInventory';      // { at: when the read tab was opened, tabId }
+const FAS_FB_DIFFERENT_KEY = 'fasFbDifferent';      // item ids the organizer says are not that live listing
+const FAS_FB_LIVE_FRESH_MS = 12 * 60 * 60 * 1000;
+const FAS_FB_LIVE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+async function fasRefreshFbLiveTitles() {
+  const st = await chrome.storage.local.get([FAS_FB_LIVE_KEY, FAS_FB_INVENTORY_KEY]);
+  const now = Date.now();
+  if (st[FAS_FB_LIVE_KEY] && now - (st[FAS_FB_LIVE_KEY].at || 0) < FAS_FB_LIVE_FRESH_MS) return;
+  if (st[FAS_FB_INVENTORY_KEY] && now - st[FAS_FB_INVENTORY_KEY].at < 10 * 60 * 1000) return;
+  if ((await fasIsPlatformPaused('FACEBOOK')) || (await getPlatformUnavailable('FACEBOOK'))) return;
+  const tab = await chrome.tabs.create({ url: FAS_FB_INVENTORY_URL, active: false });
+  await chrome.storage.local.set({ [FAS_FB_INVENTORY_KEY]: { at: now, tabId: tab && tab.id != null ? tab.id : null } });
+}
+async function fasSaveFbLiveTitles(cards, senderTabId) {
+  const st = await chrome.storage.local.get([FAS_FB_LIVE_KEY, FAS_FB_INVENTORY_KEY]);
+  const now = Date.now();
+  const pending = st[FAS_FB_INVENTORY_KEY];
+  const full = !!(pending && senderTabId != null && pending.tabId === senderTabId);
+  const seen = (Array.isArray(cards) ? cards : []).filter((l) => Array.isArray(l) && l.length).slice(0, 1000).map((l) => ({ l: l.slice(0, 6), t: now }));
+  if (seen.length) {
+    const old = (st[FAS_FB_LIVE_KEY] && st[FAS_FB_LIVE_KEY].cards) || [];
+    const keys = new Set(seen.map((c) => c.l.join('|')));
+    // The extension's own full read replaces the list; a visit that may be partial only adds to it.
+    const kept = full ? [] : old.filter((c) => now - c.t < FAS_FB_LIVE_KEEP_MS && !keys.has(c.l.join('|')));
+    await chrome.storage.local.set({ [FAS_FB_LIVE_KEY]: { at: full ? now : ((st[FAS_FB_LIVE_KEY] && st[FAS_FB_LIVE_KEY].at) || 0), cards: kept.concat(seen) } });
+  }
+  if (full) {
+    await chrome.storage.local.set({ [FAS_FB_INVENTORY_KEY]: { at: pending.at, tabId: null } });
+    try { await chrome.tabs.remove(senderTabId); } catch (e) { /* already closed */ }
+  }
+}
+// A removed listing is no longer live: drop its card so relisting the item is not held by it.
+async function fasForgetFbLiveTitle(title) {
+  const snap = (await chrome.storage.local.get([FAS_FB_LIVE_KEY]))[FAS_FB_LIVE_KEY];
+  const want = String(title || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!snap || !want) return;
+  const cards = snap.cards.filter((c) => !c.l.some((l) => String(l).replace(/\s+/g, ' ').trim().toLowerCase() === want));
+  await chrome.storage.local.set({ [FAS_FB_LIVE_KEY]: { at: snap.at, cards: cards } });
+}
+// The live title that looks like this item, or null. items is the server's current list.
+async function fasSimilarFbListing(item, items) {
+  const st = await chrome.storage.local.get([FAS_FB_LIVE_KEY, FAS_FB_DIFFERENT_KEY]);
+  if (!st[FAS_FB_LIVE_KEY] || (st[FAS_FB_DIFFERENT_KEY] || []).indexOf(item.id) !== -1) return null;
+  return self.FAS_FB_LIVE.liveListingFor(item, items, st[FAS_FB_LIVE_KEY].cards.map((c) => c.l));
+}
 // Asked by a content script right before it clicks Publish or Send: same account, not paused NOW, account usable, and (publish) paced.
 async function fasConfirmFacebookAction(kind, itemId) {
   if (!(await fasGuardQueueOwner())) return { ok: false, error: 'account_unknown' };
@@ -1038,13 +1090,25 @@ async function fasConfirmFacebookAction(kind, itemId) {
   if (!fresh) return { ok: false, error: 'item_unavailable' };
   if (fresh.facebookRestricted === true) return { ok: false, error: 'item_restricted' };
   if (fresh.marketplaceListedFacebook === true) return { ok: false, error: 'already_listed' };
+  const reading = (await chrome.storage.local.get([FAS_FB_LIVE_KEY, FAS_FB_INVENTORY_KEY]));
+  // A first read of the selling page is under way: wait for it rather than publish blind.
+  if (!reading[FAS_FB_LIVE_KEY] && reading[FAS_FB_INVENTORY_KEY] && reading[FAS_FB_INVENTORY_KEY].tabId != null &&
+      Date.now() - reading[FAS_FB_INVENTORY_KEY].at < 2 * 60 * 1000) return { ok: false, error: 'too_soon', waitMs: 10000 };
+  const liveTitle = await fasSimilarFbListing(fresh, list);
+  if (liveTitle) return { ok: false, error: 'similar_listing', liveTitle: liveTitle };
   const now = Date.now();
   const log = ((await chrome.storage.local.get([FAS_FB_PUBLISH_LOG_KEY]))[FAS_FB_PUBLISH_LOG_KEY] || []).filter((t) => now - t < 24 * 60 * 60 * 1000);
-  if (log.length >= FAS_FB_DAILY_PUBLISH_CAP) return { ok: false, error: 'daily_cap' };
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  if (log.filter((t) => t >= midnight.getTime()).length >= FAS_FB_DAILY_PUBLISH_MAX) return { ok: false, error: 'daily_cap' };
   const waitMs = log.length ? Math.max(...log) + FAS_FB_PUBLISH_GAP_MS - now : 0;
   if (waitMs > 0) return { ok: false, error: 'too_soon', waitMs: waitMs };
   const claim = await apiFetch('/extension/items/' + encodeURIComponent(itemId) + '/publish-claim', { method: 'POST', body: { browserId: await fasBrowserId() } });
   if (!claim || !claim.ok || !claim.data) return { ok: false, error: 'item_unverified' };
+  if (claim.data.claimed !== true && claim.data.reason === 'daily_cap') {
+    await chrome.storage.local.set({ [FAS_FB_CAP_HIT_KEY]: now });
+    return { ok: false, error: 'daily_cap' };
+  }
   if (claim.data.claimed !== true) return { ok: false, error: 'other_browser' };
   await chrome.storage.local.set({ [FAS_FB_PUBLISH_LOG_KEY]: log.concat([now]) });
   return { ok: true };
@@ -1076,6 +1140,7 @@ const FAS_OWNED_QUEUE_KEYS = [
   'fasPoshmarkQueue', 'fasPoshmarkIndex', 'fasMercariQueue', 'fasMercariIndex', 'fasVintedQueue', 'fasVintedIndex',
   'fasGrailedQueue', 'fasGrailedIndex', 'fasRemovalQueue', 'fasRemovalIndex', 'fasRemovalFetchedAt_FACEBOOK',
   'fasRenewalQueue', 'fasRenewalIndex', 'fasRemovalFetchedAt_RENEWAL', 'fasPoshmarkRemovalQueue', 'fasPoshmarkRemovalIndex',
+  'fasFbLiveSnapshot', 'fasFbDifferent',
   'fasMercariRemovalQueue', 'fasMercariRemovalIndex', 'fasVintedRemovalQueue', 'fasVintedRemovalIndex',
   'fasGrailedRemovalQueue', 'fasGrailedRemovalIndex', 'fasGumtreeAuRemovalQueue', 'fasGumtreeAuRemovalIndex',
   'fasCraigslistRemovalQueue', 'fasCraigslistRemovalIndex', 'fasRemovalFetchedAt_POSHMARK', 'fasRemovalFetchedAt_MERCARI',
@@ -3030,21 +3095,10 @@ chrome.runtime.onStartup.addListener(ensureRenewAlarm);
 // hasn't opted into (organizer.<platform>AutoListEnabled) -- each item already shaped like a
 // normal /extension/items record, i.e. already a valid queue entry.
 //
-// Deliberately STORAGE-ONLY: setQueue/setCraigslistQueue/setGumtreeAuQueue/setPoshmarkQueue/
-// setMercariQueue/setGrailedQueue (see those handlers above) don't just write
-// chrome.storage.local -- Craigslist/Gumtree AU/Poshmark/Mercari/Grailed ALSO call
-// chrome.tabs.create to open a real posting tab as a side effect of the organizer's own click
-// (only Facebook's setQueue doesn't -- popup.js opens that tab itself). This poller merges into
-// the SAME storage keys/shape those handlers use but never calls chrome.tabs.create. Per the
-// ADR's Finding #1 ("do not resurrect" the zero-human/server-side posting path that was
-// deliberately killed) and Finding #3 (the intended increment is the extension "poll... and
-// self-populate its own queue... while the organizer's Chrome happens to be open", collapsing
-// "approve in the app" and "already queued next time your Chrome is open" into one step -- not a
-// new unattended-launch path), auto-opening 5-6 browser tabs from a background alarm the
-// organizer never triggered would change this feature's whole risk posture. So a platform whose
-// queue this poller fills just sits there, already loaded, for whenever the organizer next opens
-// (or is already sitting on) that platform's own tab -- exactly as if they'd clicked the popup's
-// queue button themselves moments earlier.
+// The queue is written to the same storage keys those popup handlers use. A tab is opened (fasAutoOpenQueueTab) only when
+// the organizer has both the auto queue on in the app and "Publish automatically" on for that marketplace; otherwise
+// the loaded queue waits for them. Paused marketplaces are never served, and marketplaces that only fill and stop
+// (Mercari, Vinted, Gumtree AU) never get a tab.
 const FAS_AUTOLIST_QUEUE_ALARM = 'fasAutoListQueuePoll';
 const FAS_AUTOLIST_QUEUE_ALARM_PERIOD_MINUTES = 20;
 // Platforms with no local pickup option (mirrors popup.js PICKUP_INCOMPATIBLE_PLATFORMS minus Vinted, which has no auto queue).
@@ -3342,6 +3396,10 @@ async function checkAutoListQueue() {
     if (!Array.isArray(items) || !items.length) { outcomes.push(await fasAutoQueueSweepStale(platform, 'empty')); continue; }
     // S-EXT-FB-ACCOUNT-UNAVAILABLE: never queue auto-posts for an unavailable account.
     if (await getPlatformUnavailable(platform)) { outcomes.push(platform + ':account_unavailable'); continue; }
+    if (platform === 'FACEBOOK') {
+      const capAt = (await chrome.storage.local.get([FAS_FB_CAP_HIT_KEY]))[FAS_FB_CAP_HIT_KEY];
+      if (capAt && Date.now() - capAt < FAS_FB_CAP_RETRY_MS) { outcomes.push(platform + ':daily_cap'); continue; }
+    }
     const cfg = FAS_AUTOLIST_QUEUE_CFG[platform];
     const readKeys = [cfg.queue, cfg.index];
     if (cfg.autoPublish) readKeys.push(cfg.autoPublish);
@@ -3350,6 +3408,7 @@ async function checkAutoListQueue() {
     if (limitPlan.budget <= 0) { outcomes.push(await fasAutoQueueSweepStale(platform, 'limit_reached')); continue; }
     if (cfg.setAt) readKeys.push(cfg.setAt);
     readKeys.push(FAS_QUEUE_TOUCHED_KEY, 'fasAutoQueued');
+    if (cfg.tabId) readKeys.push(cfg.tabId);
     const st = await chrome.storage.local.get(readKeys);
     const curQueue = st[cfg.queue] || [];
     const curIndex = st[cfg.index] || 0;
@@ -3389,9 +3448,16 @@ async function checkAutoListQueue() {
     const writeObj = { [cfg.queue]: items.map((q) => Object.assign({}, q, self.FAS_KIT.queueFields(q))), [cfg.index]: 0 };
     if (cfg.autoPublish) writeObj[cfg.autoPublish] = st[cfg.autoPublish] !== false;
     if (cfg.setAt) writeObj[cfg.setAt] = Date.now();
-    // 1.0.90: a fresh auto queue has no tab yet; the popup's "Open the tab" (openQueueTab) records one.
+    // The tab is cleared here and recorded again by fasAutoOpenQueueTab below (auto-publish on), or by the popup.
     if (cfg.tabId) { writeObj[cfg.tabId] = null; writeObj[cfg.tabId + 'Adopted'] = false; }
     await chrome.storage.local.set(writeObj);
+    if (platform === 'FACEBOOK' && items.length) { try { await fasRefreshFbLiveTitles(); } catch (e) { /* checked again at the next refill */ } }
+    // Auto queue switched on for this marketplace (the server only sends those) and "Publish automatically" on: the run
+    // opens its own tab and works through it. Anything else stays loaded for the organizer to start.
+    if (items.length && cfg.autoPublish && writeObj[cfg.autoPublish] === true) {
+      try { await fasAutoOpenQueueTab(platform, cfg, cfg.tabId ? st[cfg.tabId] : null); }
+      catch (e) { fasT('warn', 'autoqueue_tab', 'Could not open the ' + platform + ' tab: ' + ((e && e.message) || e), { platform: platform, flow: 'autoqueue' }); }
+    }
     // 2026-10-21: remember what the auto queue loaded so the popup can say "N items queued" (cleared by the
     // popup's own check once the run moves on: it only shows while index is 0 and the first item id matches).
     try {
@@ -3406,6 +3472,33 @@ async function checkAutoListQueue() {
     outcomes.push(platform + ':queued_' + items.length + (reposts.length ? '_reposts_' + reposts.length : ''));
   }
   return outcomes.join(',') || 'no_platforms_configured';
+}
+
+// Opens (or reuses) the posting tab for a queue the auto queue just loaded, and records it as that queue's own tab.
+async function fasAutoOpenQueueTab(platform, cfg, previousTabId) {
+  if (platform === 'CRAIGSLIST') {
+    // Same single-flight rule as a popup start: wait behind a running edit or removal.
+    await chrome.storage.local.set({ fasCraigslistQueueTabId: null, fasCraigslistPostWaiting: false, fasCraigslistPostBeat: Date.now() });
+    if (!(await fasClTryClaim('post')).ok) {
+      await chrome.storage.local.set({ fasCraigslistPostWaiting: true });
+      fasClWatchWaitingPost();
+      return;
+    }
+    const clTab = await chrome.tabs.create({ url: CFG.CL_POST_URL });
+    await chrome.storage.local.set({ fasCraigslistQueueTabId: clTab && clTab.id != null ? clTab.id : null, fasCraigslistPostBeat: Date.now() });
+    return;
+  }
+  const url = { FACEBOOK: CFG.FB_CREATE_URL, GRAILED: CFG.GRAILED_POST_URL, POSHMARK: CFG.POSH_POST_URL }[platform];
+  if (!url) return;
+  const tabKey = cfg.tabId || 'fasPoshmarkQueueTabId';
+  const prevId = previousTabId != null ? previousTabId : (await chrome.storage.local.get([tabKey]))[tabKey];
+  // Reuse the last run's tab while it is still on that marketplace, so refills do not pile up tabs.
+  const prev = prevId != null ? await tabsGet(prevId) : null;
+  const host = new URL(url).hostname.replace(/^www\./, '');
+  let tab = null;
+  if (prev && typeof prev.url === 'string' && prev.url.indexOf(host) !== -1) tab = await chrome.tabs.update(prevId, { url: url });
+  if (!tab) tab = await chrome.tabs.create({ url: url });
+  await fasRecordQueueTab(tabKey, tab);
 }
 
 // True when a posting queue for this platform is already mid-run (organizer manually posting,
@@ -4570,6 +4663,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (msg.openTab === true) {
           const fbQueueTab = await chrome.tabs.create({ url: CFG.FB_CREATE_URL });
           await fasRecordQueueTab('fasQueueTabId', fbQueueTab);
+          await fasRefreshFbLiveTitles().catch(() => {});
         }
         sendResponse({ ok: true });
       } else if (msg.type === 'openQueueTab') {
@@ -4618,6 +4712,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               publishAttempt: fbPending ? { at: fbUnconfirmedAt || fbAttempt.at } : null });
           }
         }
+      } else if (msg.type === 'fbLiveTitles') {
+        await fasSaveFbLiveTitles(msg.cards, sender && sender.tab ? sender.tab.id : null);
+        sendResponse({ ok: true });
+      } else if (msg.type === 'fbLiveRemoved') {
+        await fasForgetFbLiveTitle(msg.title);
+        sendResponse({ ok: true });
+      } else if (msg.type === 'fbNotSameListing') {
+        const diff = (await chrome.storage.local.get([FAS_FB_DIFFERENT_KEY]))[FAS_FB_DIFFERENT_KEY] || [];
+        if (typeof msg.itemId === 'string' && diff.indexOf(msg.itemId) === -1) await chrome.storage.local.set({ [FAS_FB_DIFFERENT_KEY]: diff.concat([msg.itemId]).slice(-500) });
+        sendResponse({ ok: true });
       } else if (msg.type === 'fbStop') {
         await fasStopFacebook(String(msg.reason || 'stopped'));
         sendResponse({ ok: true });

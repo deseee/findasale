@@ -28,7 +28,7 @@ import { removalSkipStatsByItemPlatform } from '../utils/removalSkipStats'; // 2
 import { facebookMarketplaceCondition as toFacebookCondition } from '../utils/marketplaceCondition'; // U4: one condition vocabulary (same strings as exportController mapConditionForFacebook)
 import { poshmarkLabelInfo } from '../services/poshmarkLabelSurcharge'; // 2026-10-27: Poshmark label deduction (never blocks)
 import { closedByOurExtension } from '../services/facebookOwnClosures';
-import { requestPermit, paceStatus, noteRemovalsPending, renewalRows, renewalFailureState, recordRenewalFailure, recordRenewalSuccess, clearRenewalFailures, claimReplySlot, loadPacing, permitsToday, savePacingSettings, parsePacingPatch, actionCapOf, replyCapOf, validTimezone, RENEW_MAX_FAILURES, RENEW_RETRY_MS, DEFAULT_DAILY_ACTION_CAP, DEFAULT_DAILY_REPLY_CAP } from '../services/facebookPacing';
+import { requestPermit, paceStatus, noteRemovalsPending, renewalRows, renewalFailureState, recordRenewalFailure, recordRenewalSuccess, clearRenewalFailures, claimReplySlot, loadPacing, permitsToday, savePacingSettings, parsePacingPatch, actionCapOf, replyCapOf, validTimezone, RENEW_MAX_FAILURES, RENEW_RETRY_MS, DEFAULT_DAILY_ACTION_CAP, DEFAULT_DAILY_REPLY_CAP, DEFAULT_DAILY_PUBLISH_CAP, publishAllowed, recordPublish, publishCapOf, publishesToday } from '../services/facebookPacing';
 import { redis } from '../lib/redis';
 import { listingStateForAutoQueue, blocksAutoQueue, unitsLeftOnQuantityListing, isSoldOnPlatformRow, QUANTITY_LISTING_PLATFORMS, type ListingJobRow, RELIST_ALLOWED } from '../services/singleUnitRepost'; // 2026-10-27: repost after a sale on one-unit marketplaces
 import { liveListingsByItemPlatform, livePlatformsByItem, liveListingAfterUnitSale, loadListingRows, unitSalesSinceNewestPost, syncedQuantityToStore, isQuantityListingPlatform } from '../services/liveListingState'; // 2026-10-27: one live-listing rule (a Poshmark Multi Item listing stays live after a unit sale)
@@ -306,10 +306,16 @@ export const claimFacebookPublish = async (req: AuthRequest, res: Response): Pro
   if (!userId) { res.status(401).json({ message: 'Authentication required' }); return; }
   if (!browserId) { res.status(400).json({ message: 'browserId required' }); return; }
   if (!(await assertItemOwned(userId, itemId))) { res.status(404).json({ message: 'Item not found' }); return; }
+  const organizer = await prisma.organizer.findUnique({ where: { userId }, select: { id: true, timezone: true } });
+  if (!organizer) { res.status(404).json({ message: 'Organizer profile not found' }); return; }
+  // The daily number for new listings is enforced here, across all browsers.
+  if (!(await publishAllowed(organizer.id, organizer.timezone, itemId))) { res.json({ claimed: false, reason: 'daily_cap' }); return; }
   const owner = `fbpublish:owner:${itemId}`;
   // Held for a day: a "listed" report that is slow to arrive must not let a second browser publish the same item again.
   if ((await redis.incrBy(`fbpublish:claim:${itemId}`, 1, FB_PUBLISH_CLAIM_SECONDS)) === 1) await redis.setex(owner, FB_PUBLISH_CLAIM_SECONDS, browserId);
-  res.json({ claimed: (await redis.get(owner)) === browserId });
+  const claimed = (await redis.get(owner)) === browserId;
+  if (claimed) await recordPublish(organizer.id, itemId, browserId);
+  res.json({ claimed });
 };
 
 // POST /api/extension/items/:id/listing-rejected — the extension saw Facebook's rejected/removed label on this listing.
@@ -2627,8 +2633,9 @@ async function facebookPacingView(organizer: { id: string; timezone: string | nu
   const review = await computeRenewals(organizer.id, []);
   return {
     ok: true,
-    settings: { dailyActionCap: actionCapOf(row), dailyReplyCap: replyCapOf(row) },
-    defaults: { dailyActionCap: DEFAULT_DAILY_ACTION_CAP, dailyReplyCap: DEFAULT_DAILY_REPLY_CAP },
+    settings: { dailyActionCap: actionCapOf(row), dailyReplyCap: replyCapOf(row), dailyPublishCap: await publishCapOf(organizer.id) },
+    defaults: { dailyActionCap: DEFAULT_DAILY_ACTION_CAP, dailyReplyCap: DEFAULT_DAILY_REPLY_CAP, dailyPublishCap: DEFAULT_DAILY_PUBLISH_CAP },
+    listedToday: await publishesToday(organizer.id, new Date(), validTimezone(organizer.timezone)),
     usedToday: await permitsToday(organizer.id, new Date(), validTimezone(organizer.timezone)),
     paused: isPlatformPaused(organizer.pausedMarketplaces, 'FACEBOOK'),
     renewalReview: review.needsManualReview,

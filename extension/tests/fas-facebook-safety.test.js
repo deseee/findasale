@@ -36,7 +36,11 @@ function load() {
     }
     if (u.endsWith('/facebook-permit')) { acct.asked.push(copy(o.body)); return acct.permit ? { ok: true, status: 200, data: acct.permit } : { ok: false, status: 0 }; }
     if (u.startsWith('/extension/facebook-pace')) return acct.pace ? { ok: true, status: 200, data: acct.pace } : { ok: false, status: 0 };
-    if (u.endsWith('/publish-claim')) return { ok: true, status: 200, data: { claimed: acct.claimed !== false } };
+    if (u.endsWith('/publish-claim')) {
+      if (acct.serverCap != null && (acct.claims = (acct.claims || 0) + 1) > acct.serverCap) return { ok: true, status: 200, data: { claimed: false, reason: 'daily_cap' } };
+      return { ok: true, status: 200, data: { claimed: acct.claimed !== false } };
+    }
+    if (u.startsWith('/extension/autolist-queue')) return { ok: true, status: 200, data: { queues: acct.queues || {} } };
     if (u === '/extension/items') return { ok: true, status: 200, data: { items: acct.items } };
     return { ok: true, status: 200, data: {} };
   };
@@ -66,10 +70,72 @@ test('publish is refused for an item that is sold, restricted or already listed'
   assert.strictEqual((await publish(h, 'l')).error, 'already_listed');
   assert.strictEqual((await publish(h, 'sold')).error, 'item_unavailable');
 });
-test('no more than 12 publishes in 24 hours', async () => {
+// A clock the test moves, so a whole day of listing runs at once.
+function clocked() {
   const h = load();
-  h.store.fasFbPublishLog = Array.from({ length: 12 }, (_, i) => Date.now() - (i + 1) * 600000);
+  const clock = { now: new Date(2026, 11, 28, 0, 5).getTime() };
+  h.sb.Date = class extends Date {
+    constructor(...a) { if (a.length) super(...a); else super(clock.now); }
+    static now() { return clock.now; }
+  };
+  return { h, clock };
+}
+test('160 new listings go out in one day at the queue pace; the server refuses the next and the browser says why', async () => {
+  const { h, clock } = clocked();
+  h.acct.items = Array.from({ length: 161 }, (_, i) => ({ id: 'n' + i }));
+  h.acct.serverCap = 160;
+  for (let i = 0; i < 160; i++) {
+    assert.strictEqual((await publish(h, 'n' + i)).ok, true, 'listing ' + (i + 1));
+    clock.now += 150 * 1000;
+  }
+  assert.strictEqual((await publish(h, 'n160')).error, 'daily_cap');
+  assert.ok(h.store.fasFbDailyCapAt);
+});
+test('the browser backstop is 200 since midnight, and yesterday does not count', async () => {
+  const { h, clock } = clocked();
+  clock.now = new Date(2026, 11, 28, 20, 0).getTime();
+  h.store.fasFbPublishLog = Array.from({ length: 200 }, (_, i) => clock.now - (i + 1) * 180000);
   assert.strictEqual((await publish(h, 'i1')).error, 'daily_cap');
+  clock.now = new Date(2026, 11, 29, 0, 30).getTime();
+  assert.strictEqual((await publish(h, 'i1')).ok, true);
+});
+function withTabs(h) {
+  const tabs = { made: [], updated: [], open: {} };
+  const real = h.sb.chrome;
+  const api = {
+    create: async (o) => { const t = { id: 100 + tabs.made.length, url: o.url }; tabs.made.push(t); tabs.open[t.id] = t; return t; },
+    update: async (id, o) => { tabs.updated.push([id, o.url]); return Object.assign(tabs.open[id], o); },
+    get: (id, cb) => (cb ? cb(tabs.open[id]) : Promise.resolve(tabs.open[id])),
+    sendMessage: async () => {}
+  };
+  h.sb.chrome = new Proxy(function () {}, { get: (t, k) => (k === 'tabs' ? api : real[k]) });
+  h.sb.tabsGet = async (id) => tabs.open[id] || null;
+  return tabs;
+}
+const posting = (tabs) => tabs.made.filter((t) => !/fas_inventory/.test(t.url));
+const queued = [{ id: 'q1', title: 'One', price: 5 }, { id: 'q2', title: 'Two', price: 6 }];
+test('a filled auto queue opens its own tab when publishing automatically, and reuses it on the next refill', async () => {
+  const h = load();
+  const tabs = withTabs(h);
+  h.acct.queues = { FACEBOOK: queued };
+  assert.ok(String(await h.sb.checkAutoListQueue()).includes('FACEBOOK:queued_2'));
+  assert.strictEqual(posting(tabs).length, 1);
+  assert.strictEqual(h.store.fasQueueTabId, posting(tabs)[0].id);
+  assert.strictEqual(h.store.fasQueueTabIdAdopted, false); // the run's own tab may publish
+  h.store.fasIndex = 2;
+  await h.sb.checkAutoListQueue();
+  assert.strictEqual(posting(tabs).length, 1);
+  assert.strictEqual(tabs.updated.length, 1);
+});
+test('no tab is opened with "Publish automatically" off, while paused, or for a fill-and-stop marketplace', async () => {
+  for (const setup of [(h) => { h.store.fasAutoPublish = false; }, (h) => { h.acct.paused = ['FACEBOOK']; }]) {
+    const h = load();
+    const tabs = withTabs(h);
+    setup(h);
+    h.acct.queues = { FACEBOOK: queued, MERCARI: queued };
+    await h.sb.checkAutoListQueue();
+    assert.strictEqual(posting(tabs).length, 0);
+  }
 });
 test('a clicked, unconfirmed publish stays held after the queue moves on, until the organizer says it is not live', async () => {
   const h = load();
@@ -169,4 +235,14 @@ test('a second browser cannot publish an item another browser has claimed', asyn
   const h = load();
   h.acct.claimed = false; h.acct.items = [{ id: 'x' }];
   assert.strictEqual((await h.sb.fasConfirmFacebookAction('publish', 'x')).error, 'other_browser');
+});
+test('a likely older-title listing stops the publish until the organizer says it is a different item', async () => {
+  const h = load();
+  h.acct.items = [{ id: 'lamp', title: 'Oberon Ale Mini Keg Table Lamp with Orange Shade, 2008' }];
+  h.store.fasFbLiveSnapshot = { at: Date.now(), cards: [{ l: ['Oberon Ale Beer Bottle Table Lamp with Orange Shade, 2008', '$43'], t: Date.now() }] };
+  const r = await publish(h, 'lamp');
+  assert.strictEqual(r.error, 'similar_listing');
+  assert.strictEqual(r.liveTitle, 'Oberon Ale Beer Bottle Table Lamp with Orange Shade, 2008');
+  h.store.fasFbDifferent = ['lamp'];
+  assert.strictEqual((await publish(h, 'lamp')).ok, true);
 });

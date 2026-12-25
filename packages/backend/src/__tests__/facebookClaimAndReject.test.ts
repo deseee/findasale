@@ -5,6 +5,8 @@ const mockPrisma: any = {
   itemKitComponent: { findMany: jest.fn() },
   marketplaceListingJob: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   pendingListingRemoval: { findMany: jest.fn() },
+  organizerFacebookPacing: { findUnique: jest.fn() },
+  facebookActionLog: { findFirst: jest.fn(), count: jest.fn(), create: jest.fn() },
 };
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('../lib/notificationService', () => ({ createNotification: jest.fn() }));
@@ -50,6 +52,9 @@ beforeEach(() => {
   mockPrisma.organizer.findUnique.mockResolvedValue({ id: 'o1', userId: 'u1' });
   mockPrisma.item.findUnique.mockResolvedValue(owned);
   mockPrisma.item.findFirst.mockResolvedValue(owned);
+  mockPrisma.organizerFacebookPacing.findUnique.mockResolvedValue(null);
+  mockPrisma.facebookActionLog.findFirst.mockResolvedValue(null);
+  mockPrisma.facebookActionLog.count.mockResolvedValue(0);
 });
 
 describe('publish claim', () => {
@@ -58,6 +63,12 @@ describe('publish claim', () => {
     expect(await claim('a')).toEqual({ claimed: true });
     expect(await claim('b')).toEqual({ claimed: false });
     expect(await claim('a')).toEqual({ claimed: true });
+  });
+  it("refuses once today's new listings are used up", async () => {
+    mockPrisma.facebookActionLog.count.mockResolvedValue(160);
+    expect(await claim('a')).toEqual({ claimed: false, reason: 'daily_cap' });
+    expect(mockPrisma.facebookActionLog.create).not.toHaveBeenCalled();
+    expect(mockRedis.store.size).toBe(0);
   });
   it('needs a signed-in user and a browser id', async () => {
     const anon = res(); await claimFacebookPublish(req({ browserId: 'a' }, null), anon);
