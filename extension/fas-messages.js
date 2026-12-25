@@ -299,6 +299,11 @@
       return;
     }
 
+    // While Facebook is paused (or the pause list cannot be read) nothing is suggested, typed or sent.
+    let pause = null;
+    try { pause = await send({ type: 'getPausedMarketplaces' }); } catch (e) { pause = null; }
+    if (!pause || !Array.isArray(pause.paused) || pause.paused.indexOf('FACEBOOK') !== -1) return;
+
     // PRIMARY: exact title match via the compose box's own aria-label (live-verified).
     // FALLBACK: fuzzy body-text scan, only if the primary parse fails for any reason.
     const composeTitle = threadItemTitleFromComposeBox();

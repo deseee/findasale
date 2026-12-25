@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "FindA.Sale \u2014 Marketplace Autofill",
   "short_name": "FindA.Sale",
-  "version": "1.0.95",
+  "version": "1.0.96",
   "description": "Fill your Facebook Marketplace listings from your FindA.Sale inventory \u2014 title, price, condition, description, and photos. You review and publish. Price and stock changes made on FindA.Sale are applied to your live listings automatically.",
   "permissions": [
     "storage",
@@ -52,6 +52,7 @@
       ],
       "js": [
         "fas-trace.js",
+        "fas-fb-safety.js",
         "fas-selectors.js",
         "fas-quantity.js",
         "fas-content.js"
@@ -64,9 +65,22 @@
       ],
       "js": [
         "fas-trace.js",
+        "fas-fb-safety.js",
         "fas-removal-reason.js",
         "fas-selectors.js",
         "fas-remove.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.facebook.com/marketplace/selling/renew_listings*"
+      ],
+      "js": [
+        "fas-trace.js",
+        "fas-fb-safety.js",
+        "fas-selectors.js",
+        "fas-renew-dialog.js"
       ],
       "run_at": "document_idle"
     },
@@ -113,6 +127,7 @@
       ],
       "js": [
         "fas-trace.js",
+        "fas-fb-safety.js",
         "fas-selectors.js",
         "fas-tracking.js",
         "fas-messages.js"

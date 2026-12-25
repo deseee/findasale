@@ -10,7 +10,7 @@ const jwt = (id) => 'h.' + Buffer.from(JSON.stringify({ id })).toString('base64u
 
 function load() {
   const store = { fasQueueOwner: 'A' };
-  const acct = { paused: [], pauseOk: true, items: [{ id: 'i1' }, { id: 'i2' }] };
+  const acct = { paused: [], pauseOk: true, items: [{ id: 'i1' }, { id: 'i2' }], permit: { granted: true }, asked: [], pace: { allowedNow: true } };
   const deep = () => new Proxy(function () {}, { get: (t, k) => (k === 'then' ? undefined : deep()), apply: () => undefined });
   const copy = (v) => JSON.parse(JSON.stringify(v));
   let listener = null;
@@ -34,13 +34,15 @@ function load() {
       if (o && o.method === 'PUT') acct.paused = copy(o.body.paused);
       return { ok: true, status: 200, data: { paused: acct.paused } };
     }
+    if (u.endsWith('/facebook-permit')) { acct.asked.push(copy(o.body)); return acct.permit ? { ok: true, status: 200, data: acct.permit } : { ok: false, status: 0 }; }
+    if (u.startsWith('/extension/facebook-pace')) return acct.pace ? { ok: true, status: 200, data: acct.pace } : { ok: false, status: 0 };
     if (u.endsWith('/publish-claim')) return { ok: true, status: 200, data: { claimed: acct.claimed !== false } };
     if (u === '/extension/items') return { ok: true, status: 200, data: { items: acct.items } };
     return { ok: true, status: 200, data: {} };
   };
   sb.fasLog = () => {}; sb.fasT = () => {};
   sb.finishSilentRemoval = async () => {};
-  const send = (msg) => new Promise((resolve) => listener(msg, {}, resolve));
+  const send = (msg, sender) => new Promise((resolve) => listener(msg, sender || {}, resolve));
   return { sb, store, acct, send };
 }
 const publish = (h, id) => h.send({ type: 'fbConfirmAction', kind: 'publish', itemId: id });
@@ -77,13 +79,20 @@ test('a clicked, unconfirmed publish stays held after the queue moves on, until 
   await h.send({ type: 'fbPublishAttemptResolved', itemId: 'i1' });
   assert.strictEqual((await publish(h, 'i1')).ok, true);
 });
-test('a checkpoint pauses Facebook and drops the saved lists; being signed out does not pause', async () => {
-  for (const [reason, pauses] of [['checkpoint', true], ['login_wall', false]]) {
+test('a checkpoint, a warning or being signed out pauses Facebook and drops the saved lists', async () => {
+  for (const reason of ['checkpoint', 'login_wall', 'facebook_notice: your account has been restricted']) {
     const h = load();
     Object.assign(h.store, { fasQueue: [{ id: 'a' }], fasRenewalQueue: [{ id: 'b' }], fasRemovalQueue: [{ id: 'c' }] });
     await h.send({ type: 'facebookAccountUnavailable', reason });
-    assert.strictEqual(h.acct.paused.includes('FACEBOOK'), pauses);
-    for (const k of ['fasQueue', 'fasRenewalQueue', 'fasRemovalQueue']) assert.strictEqual(k in h.store, !pauses, k);
+    assert.strictEqual(h.acct.paused.includes('FACEBOOK'), true, reason);
+    for (const k of ['fasQueue', 'fasRenewalQueue', 'fasRemovalQueue']) assert.strictEqual(k in h.store, false, k);
+    assert.ok(h.store.fasPlatformUnavailable.FACEBOOK);
+    // It stays paused until the organizer lifts it; lifting it clears the local notice.
+    await h.sb.fasGetPausedPlatforms({ force: true });
+    assert.ok(h.store.fasPlatformUnavailable.FACEBOOK);
+    h.acct.paused = [];
+    await h.sb.fasGetPausedPlatforms({ force: true });
+    assert.ok(!h.store.fasPlatformUnavailable.FACEBOOK);
   }
 });
 test('a renewal list with no time on it, or older than 2 hours, is not served', async () => {
@@ -94,15 +103,66 @@ test('a renewal list with no time on it, or older than 2 hours, is not served', 
     assert.strictEqual((await h.send({ type: 'getRenewalQueueItem' })).item, null);
   }
 });
-test('no more than 20 removals and renewals in 24 hours', async () => {
+const click = (h, platform = 'FACEBOOK', id = 'i1') => h.send({ type: 'fasConfirmRemoval', platform, itemId: id });
+const listed = () => { const h = load(); h.store.fasRemovalQueue = [{ id: 'i1' }]; h.store.fasRenewalQueue = [{ id: 'i1' }]; return h; };
+
+test('no server permit, no click: each remove or renew click asks the server', async () => {
+  const h = listed();
+  h.acct.permit = { granted: true };
+  assert.strictEqual((await click(h)).ok, true);
+  assert.strictEqual((await click(h)).ok, true); // later clicks of the same removal
+  assert.strictEqual((await click(h, 'RENEWAL')).ok, true);
+  assert.deepStrictEqual(h.acct.asked.map((b) => [b.action, b.step]), [['REMOVE', 'begin'], ['REMOVE', 'continue'], ['RENEW', 'begin']]);
+  assert.ok(h.acct.asked.every((b) => b.browserId));
+});
+test('an unreachable server stops the run without a click', async () => {
+  const h = listed();
+  h.acct.permit = null;
+  assert.strictEqual((await click(h)).error, 'server_unreachable');
+  assert.strictEqual('fasRemovalQueue' in h.store, false);
+  assert.ok(!(h.store.fasFbClosedByUs || {}).i1);
+});
+test('a short gap waits and a claimed item is skipped, keeping the list; night or the daily number ends the run', async () => {
+  for (const [permit, error, kept] of [
+    [{ granted: false, reason: 'gap', retryAfterMs: 30000 }, 'wait', true],
+    [{ granted: false, reason: 'claimed_elsewhere', retryAfterMs: 0 }, 'skip', true],
+    [{ granted: false, reason: 'gap', retryAfterMs: 3600000 }, 'gap', false],
+    [{ granted: false, reason: 'night', retryAfterMs: 3600000 }, 'night', false],
+    [{ granted: false, reason: 'daily_cap', retryAfterMs: 3600000 }, 'daily_cap', false]
+  ]) {
+    const h = listed();
+    h.acct.permit = permit;
+    assert.strictEqual((await click(h)).error, error);
+    assert.strictEqual('fasRemovalQueue' in h.store, kept, error);
+  }
+});
+test('other marketplaces do not ask for a Facebook permit', async () => {
   const h = load();
-  h.store.fasRemovalQueue = [{ id: 'i1' }];
-  const click = () => h.send({ type: 'fasConfirmRemoval', platform: 'FACEBOOK', itemId: 'i1' });
-  assert.strictEqual((await click()).ok, true);
-  assert.strictEqual(h.store.fasFbRemoveLog.length, 1);
-  h.store.fasFbRemoveLog = Array.from({ length: 20 }, () => Date.now() - 1000);
-  assert.strictEqual((await click()).error, 'daily_cap');
-  assert.strictEqual(await h.sb.fasFbRemoveRoom(), 0);
+  h.store.fasPoshmarkRemovalQueue = [{ id: 'i1' }];
+  assert.strictEqual((await click(h, 'POSHMARK')).ok, true);
+  assert.strictEqual(h.acct.asked.length, 0);
+});
+test('no tab is opened when the server says not now, or cannot be asked', async () => {
+  for (const pace of [null, { allowedNow: false, reason: 'night', retryAfterMs: 3600000 }]) {
+    const h = load();
+    h.acct.pace = pace;
+    assert.strictEqual((await h.sb.fasFbPaceOpen('REMOVE')).ok, false);
+  }
+});
+test('a sold report from Facebook is not sent while paused', async () => {
+  const h = load();
+  h.acct.paused = ['FACEBOOK'];
+  assert.strictEqual((await h.send({ type: 'markItemSoldFromFacebook', itemId: 'i1' })).error, 'platform_paused');
+  assert.strictEqual((await h.send({ type: 'getFacebookSoldChecks' })).data.items.length, 0);
+});
+test('the renew screen list goes only to the tab the extension opened', async () => {
+  const h = load();
+  Object.assign(h.store, { fasRenewalQueue: [{ id: 'a', title: 'A' }], fasRemovalFetchedAt_RENEWAL: Date.now(), fasRemovalTabId: 7 });
+  const ask = (tab) => h.send({ type: 'getRenewalDialogList' }, { tab: { id: tab } });
+  assert.strictEqual((await ask(8)).items.length, 0);
+  assert.strictEqual((await ask(7)).items.length, 1);
+  await h.send({ type: 'renewDialogItemDone', itemId: 'a' });
+  assert.strictEqual((await ask(7)).items.length, 0);
 });
 
 test('a second browser cannot publish an item another browser has claimed', async () => {

@@ -29,6 +29,7 @@ function load() {
   vm.runInContext(read('background.js'), sb);
   sb.apiFetch = async (u) => {
     if (u === '/extension/paused-marketplaces') return acct.pauseOk ? { ok: true, status: 200, data: { paused: acct.paused } } : { ok: false, status: 500 };
+    if (/\/facebook-permit$/.test(u)) return { ok: true, status: 200, data: { granted: true } };
     if (/\/removed$/.test(u)) return { ok: acct.removedStatus === 200, status: acct.removedStatus, data: {} };
     return { ok: true, status: 200, data: {} };
   };

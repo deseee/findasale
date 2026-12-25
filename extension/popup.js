@@ -82,7 +82,7 @@ function setStatus(html) { const s = $('status'); s.hidden = false; s.innerHTML 
 // S-EXT-FB-ACCOUNT-UNAVAILABLE (2026-09-23): background.js pauses every Facebook attempt once it
 // sees a suspended / checkpointed / logged-out account (fasPlatformUnavailable in storage). Shown
 // before anything else loads so the organizer sees it even when signed out of FindA.Sale.
-const FB_UNAVAILABLE_TEXT = 'Facebook account unavailable, Facebook removals paused. Remove sold Facebook listings manually or restore access.';
+const FB_UNAVAILABLE_TEXT = 'Facebook is paused after a login or account check. Remove sold Facebook listings by hand for now.';
 let fbAccountUnavailable = null;
 async function renderFacebookAccountBanner() {
   const el = $('fbUnavailableBanner');
@@ -92,23 +92,8 @@ async function renderFacebookAccountBanner() {
   if (!fbAccountUnavailable) { el.hidden = true; el.innerHTML = ''; return; }
   const since = fbAccountUnavailable.since ? new Date(fbAccountUnavailable.since).toLocaleString() : 'recently';
   el.innerHTML = '<div><b>' + esc(FB_UNAVAILABLE_TEXT) + '</b></div>' +
-    '<div class="dim">Paused since ' + esc(since) + '. FindA.Sale checks Facebook again once a day.</div>' +
-    '<button type="button" class="linkbtn" id="retryFacebookBtn">Retry Facebook now</button>' +
-    '<div class="dim" id="retryFacebookResult"></div>';
+    '<div class="dim">Paused since ' + esc(since) + '. Check your account on Facebook, then un-pause Facebook below.</div>';
   el.hidden = false;
-  $('retryFacebookBtn').onclick = async () => {
-    const btn = $('retryFacebookBtn');
-    btn.disabled = true;
-    $('retryFacebookResult').textContent = 'Opening Facebook to check your account…';
-    const res = await send({ type: 'retryFacebookAccess' });
-    const outcome = (res && res.outcome) || 'no response';
-    $('retryFacebookResult').textContent = outcome === 'off'
-      ? 'Keep listings in sync is Off, so nothing was checked.'
-      : outcome.indexOf('skipped_in_progress') !== -1
-        ? 'A Facebook check is already running. Try again in a few minutes.'
-        : 'Checking now. This notice clears on its own once Facebook loads normally.';
-    btn.disabled = false;
-  };
 }
 
 // Per-marketplace pause (2026-09-30). The list is owned by background.js (server-backed, cached);
