@@ -279,6 +279,12 @@
     } catch (e) { /* detached */ }
     return lines;
   }
+  // FindA.Sale titles stop at 80 characters while the listing may show a longer one, so a title that long also matches
+  // the start of the listing's title. Shorter titles must match exactly.
+  function titleIs(text, title) {
+    const have = norm(text), want = norm(title);
+    return !!want && (have === want || (want.length >= 75 && have.indexOf(want) === 0));
+  }
   function cardMatchesItem(cardEl, title, savedId) {
     const want = norm(title);
     if (!cardEl || !want) return false;
@@ -287,7 +293,7 @@
       const ids = cardListingIds(cardEl);
       if (ids.length) return ids.indexOf(sid) !== -1;   // the saved id decides whenever the card shows its own id
     }
-    return cardTitleLines(cardEl).indexOf(want) !== -1;
+    return cardTitleLines(cardEl).some((line) => titleIs(line, want));
   }
   function countMarkAsSold(cardEl) {
     try {
@@ -682,7 +688,7 @@
   }
   function isSwitchOn(el) { return !!(el && el.getAttribute('aria-checked') === 'true'); }
 
-  window.__FAS_SEL__ = { norm, fieldByLabel, comboByLabel, optionByText, photoInput, chipsAfter, categoryChips, persistentCategoryChips, bestTextMatch,
+  window.__FAS_SEL__ = { titleIs, norm, fieldByLabel, comboByLabel, optionByText, photoInput, chipsAfter, categoryChips, persistentCategoryChips, bestTextMatch,
     fbTitleRejected, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
     switchByLabel, isSwitchOn, isRadioChecked, weightExactLink, weightExactInputs,
     LABELS: { title: 'Title', price: 'Price', description: 'Description', condition: 'Condition', category: 'Category', offerToggle: 'negotiate', offerMinimum: 'Minimum price', hideFromFriendsToggle: 'friend' } };

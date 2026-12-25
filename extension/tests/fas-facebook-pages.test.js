@@ -58,7 +58,7 @@ async function renewScreen(rowTitles, due, opts = {}) {
     return { ok: true };
   } } };
   const window = { location: { pathname: '/marketplace/selling/renew_listings' }, __FAS_SEL__: {
-    norm, realClick: async (b) => { clicked.push(b.parentElement.children[0].textContent); b.textContent = 'Renewed'; } } };
+    norm, titleIs: (a, b) => norm(a) === norm(b) || (norm(b).length >= 75 && norm(a).indexOf(norm(b)) === 0), realClick: async (b) => { clicked.push(b.parentElement.children[0].textContent); b.textContent = 'Renewed'; } } };
   vm.runInNewContext(read('fas-renew-dialog.js'), { window, document, chrome, console: { log() {} }, Date, Math, Map, setTimeout: (f) => setImmediate(f) });
   await Promise.race([done, new Promise((r) => setTimeout(r, opts.wait || 2000))]);
   return { sent, clicked, types: sent.map((m) => m.type) };
@@ -71,6 +71,12 @@ test('only the due row with exactly that title is pressed, after a permit; rows 
   assert.deepStrictEqual(r.sent.filter((m) => m.type === 'reportRenewalFailed').map((m) => m.itemId), ['v']);
   assert.deepStrictEqual(r.sent.filter((m) => m.type === 'renewDialogItemDone').map((m) => m.itemId), ['a', 'v']);
   assert.ok(r.types.includes('renewDialogFinished')); // "Missing" stays queued for the selling page
+});
+test('a title cut at 80 characters matches the longer title on the screen; a short one does not', async () => {
+  const cut = 'Peace on Earth, Loy Norrix High School Choirs & Orchestra Vinyl Records, Delta R';
+  const full = cut + 'ecords';
+  const r = await renewScreen([full, 'Lamp shade'], [{ id: 'p', title: cut }, { id: 'l', title: 'Lamp' }]);
+  assert.deepStrictEqual(r.clicked, [full]);
 });
 test('nothing is pressed without a permit, while paused, or when the screen is not there', async () => {
   const due = [{ id: 'a', title: 'Lamp' }];

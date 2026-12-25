@@ -145,7 +145,7 @@ function el(text, opts) {
       : (sel.indexOf('role="button"') !== -1 ? (o.buttons || []) : [])),
   };
 }
-const selFns = build(SEL, ['norm', 'fbSavedListingId', 'cardListingIds', 'cardTitleLines', 'cardMatchesItem', 'fbCardIsPending', 'fbCardShowsSoldStatus'], {},
+const selFns = build(SEL, ['norm', 'fbSavedListingId', 'cardListingIds', 'cardTitleLines', 'titleIs', 'cardMatchesItem', 'fbCardIsPending', 'fbCardShowsSoldStatus'], {},
   ['cardMatchesItem', 'fbSavedListingId', 'fbCardIsPending', 'fbCardShowsSoldStatus']);
 test('Facebook card match: a title line must equal the item title; "Lamp" is not "Brass Lamp Shade"', () => {
   const card = el('Brass Lamp Shade\n$25\nListed 3 days ago\nMark as sold');
