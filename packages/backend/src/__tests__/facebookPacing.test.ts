@@ -194,6 +194,12 @@ describe('failed renewals', () => {
     expect((await due()).items.map((i: any) => i.id)).toContain('a');
   });
 
+  it('returns an item due on Craigslist and Facebook once for each, even when Craigslist is due first', async () => {
+    listed('a');
+    mockJobs.push({ ...mockJobs[0], platform: 'CRAIGSLIST', renewDueAt: new Date(Date.now() - 2 * 86400000) });
+    expect((await due()).items.map((i: any) => i.platform)).toEqual(['CRAIGSLIST', 'FACEBOOK']);
+  });
+
   it('counts a permit that never reported a result, and a success resets the count', () => {
     const row = (outcome: string, ago: number) => ({ id: outcome + ago, itemId: 'a', action: 'RENEW', browserId: 'b1', permitted: true, outcome, reason: null, createdAt: new Date(Date.now() - ago) });
     expect(pacing.renewalFailureState([row('PERMITTED', 3600000)], null)).toMatchObject({ failures: 1, reason: 'no_result' });
