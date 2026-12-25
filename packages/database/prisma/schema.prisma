@@ -7330,6 +7330,11 @@ model OrganizerFacebookPacing {
   dailyActionCap    Int?
   dailyReplyCap     Int?
   dailyPublishCap   Int?
+  publishBatchSize      Int?
+  publishBatchLeft      Int       @default(0)
+  publishBatchStartedAt DateTime?
+  publishLastAt         DateTime?
+  publishNextAt         DateTime?
   nextAllowedAt     DateTime?
   groupLeft         Int       @default(0)
   replyDay          String?

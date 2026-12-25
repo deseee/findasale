@@ -1248,6 +1248,7 @@
       await humanPause(1200, 2000);
       await advanceAuto(item.id);
     } catch (e) {
+      if (e && e.fasBreakUntil) { showBatchBreak(e.fasBreakUntil); return; } // not a problem: this item goes in the next batch
       const step = (e && e.fasStep) || 'unknown';
       T('problem', {
         code: 'fb_post_stopped_' + String(step).toLowerCase().replace(/[^a-z0-9]+/g, '_'),
@@ -1302,6 +1303,12 @@
     }
   }
 
+  function showBatchBreak(until) {
+    const at = new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    T('end', 'Batch done. The next batch starts about ' + at + '.');
+    overlay('<b>FindA.Sale</b><div style="margin-top:6px">Batch done. The next one starts about <b>' + escapeHtml(at) + '</b>. It resumes by itself while Chrome is open.</div>');
+  }
+
   function showSimilarListing(item, message) {
     overlay('<b>FindA.Sale</b><div style="color:#ffcf7a;margin-top:6px;font-size:12px">' + escapeHtml(message) +
       ' It is skipped in 60 seconds.</div>' + btn('fas-similar-diff', 'Different item, list it', false) + btn('fas-similar-skip', 'Skip now', true));
@@ -1333,6 +1340,7 @@
     advancing = true;
     overlay('<b>FindA.Sale</b> — loading the next listing…');
     const r = await chrome.runtime.sendMessage({ type: 'advanceQueue', itemId: itemId || null });
+    if (r && r.ok && r.breakUntil) { showBatchBreak(r.breakUntil); advancing = false; return; }
     if (r && r.ok && r.item) { T('info', 'fb_queue_advance', 'Moving to the next queued item.', { index: r.index, total: r.total }); location.href = 'https://www.facebook.com/marketplace/create/item'; }
     else { T('info', 'fb_queue_done', 'Queue finished; no more items for Facebook.'); overlay('<b>FindA.Sale</b> — all done. Happy selling!'); setTimeout(() => bar && bar.remove(), 4000); }
   }
@@ -1390,6 +1398,11 @@
         await sleep(Math.min(r.waitMs, 20000));
         continue;
       }
+      if (r && r.error === 'batch_break') {
+        const rest = hardError('Safety check', 'Between batches.');
+        rest.fasBreakUntil = r.until;
+        throw rest;
+      }
       if (r && r.error === 'similar_listing') {
         const err = hardError('Safety check', 'This looks like your live Facebook listing "' + r.liveTitle + '". Publishing could make a second listing.');
         err.fasSimilar = true;
@@ -1423,6 +1436,7 @@
   async function start() {
     let q;
     try { q = await chrome.runtime.sendMessage({ type: 'getQueueItem' }); } catch (e) { return; }
+    if (q && q.ok && q.breakUntil) { showBatchBreak(q.breakUntil); return; }
     if (!q || !q.ok || !q.item) return; // nothing queued -- stay silent
     T('begin', { platform: 'FACEBOOK', flow: 'post', item: { id: q.item.id, title: q.item.title }, itemPos: (q.index + 1) + ' of ' + q.total });
     T('step', 'Checking Facebook\'s selling rules', 'Making sure this item is allowed on Facebook Marketplace before touching the form.', { category: q.item.category || null });

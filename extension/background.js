@@ -935,7 +935,7 @@ async function fasSetPausedPlatforms(list) {
 }
 // ---- Facebook safety stops (2026-12-24) ------------------------------------------------------------
 const FAS_FB_LIST_KEYS = ['fasQueue', 'fasIndex', 'fasQueueSetAt', 'fasRemovalQueue', 'fasRemovalIndex', 'fasRemovalFetchedAt_FACEBOOK',
-  'fasRenewalQueue', 'fasRenewalIndex', 'fasRemovalFetchedAt_RENEWAL'];
+  'fasRenewalQueue', 'fasRenewalIndex', 'fasRemovalFetchedAt_RENEWAL', 'fasFbBatchUntil'];
 const FAS_FB_CLOSED_KEY = 'fasFbClosedByUs';     // { itemId: when this extension clicked "Mark as sold" }
 const FAS_FB_BROWSER_KEY = 'fasBrowserId';
 async function fasFbClosedMap() {
@@ -990,6 +990,8 @@ const FAS_FB_PUBLISH_GAP_MS = 150 * 1000;        // minimum time between two Pub
 // The organizer's new-listings-per-day number (default 160) is enforced by the server's publish claim, across browsers.
 // This is only this browser's backstop, at the highest number the setting allows, counted since local midnight.
 const FAS_FB_DAILY_PUBLISH_MAX = 200;
+const FAS_FB_BATCH_KEY = 'fasFbBatchUntil';     // the server's next batch start; the queue waits for it
+const FAS_FB_BATCH_ALARM = 'fasFbNextBatch';
 const FAS_FB_CAP_HIT_KEY = 'fasFbDailyCapAt';    // when the server last said the number is used up
 const FAS_FB_CAP_RETRY_MS = 60 * 60 * 1000;      // the auto queue offers Facebook again after this
 const FAS_FB_PUBLISH_LOG_KEY = 'fasFbPublishLog';
@@ -1070,6 +1072,31 @@ async function fasSimilarFbListing(item, items) {
   if (!st[FAS_FB_LIVE_KEY] || (st[FAS_FB_DIFFERENT_KEY] || []).indexOf(item.id) !== -1) return null;
   return self.FAS_FB_LIVE.liveListingFor(item, items, st[FAS_FB_LIVE_KEY].cards.map((c) => c.l));
 }
+// ---- Batches: between two batches the queue is kept and resumes at the server's time (or as soon as Chrome is back) ------
+async function fasFbStartBreak(untilIso) {
+  const until = Date.parse(untilIso);
+  if (!Number.isFinite(until)) return;
+  await chrome.storage.local.set({ [FAS_FB_BATCH_KEY]: until });
+  chrome.alarms.create(FAS_FB_BATCH_ALARM, { when: until });
+}
+// The time the current break ends, or 0.
+async function fasFbBreakUntil() {
+  const until = (await chrome.storage.local.get([FAS_FB_BATCH_KEY]))[FAS_FB_BATCH_KEY] || 0;
+  return until > Date.now() ? until : 0;
+}
+async function fasFbResumeBatch() {
+  const st = await chrome.storage.local.get([FAS_FB_BATCH_KEY, 'fasQueue', 'fasIndex', 'fasQueueTabId']);
+  if (!st[FAS_FB_BATCH_KEY] || st[FAS_FB_BATCH_KEY] > Date.now()) return;
+  if ((await fasIsPlatformPaused('FACEBOOK')) || (await getPlatformUnavailable('FACEBOOK'))) return;
+  await chrome.storage.local.remove([FAS_FB_BATCH_KEY]);
+  if ((st.fasIndex || 0) >= (st.fasQueue || []).length) return;
+  await chrome.storage.local.set({ fasQueueSetAt: Date.now() });
+  const prev = st.fasQueueTabId != null ? await tabsGet(st.fasQueueTabId) : null;
+  let tab = null;
+  if (prev && typeof prev.url === 'string' && prev.url.indexOf('facebook.com') !== -1) tab = await chrome.tabs.update(prev.id, { url: CFG.FB_CREATE_URL });
+  if (!tab) tab = await chrome.tabs.create({ url: CFG.FB_CREATE_URL });
+  await fasRecordQueueTab('fasQueueTabId', tab);
+}
 // Asked by a content script right before it clicks Publish or Send: same account, not paused NOW, account usable, and (publish) paced.
 async function fasConfirmFacebookAction(kind, itemId) {
   if (!(await fasGuardQueueOwner())) return { ok: false, error: 'account_unknown' };
@@ -1105,12 +1132,17 @@ async function fasConfirmFacebookAction(kind, itemId) {
   if (waitMs > 0) return { ok: false, error: 'too_soon', waitMs: waitMs };
   const claim = await apiFetch('/extension/items/' + encodeURIComponent(itemId) + '/publish-claim', { method: 'POST', body: { browserId: await fasBrowserId() } });
   if (!claim || !claim.ok || !claim.data) return { ok: false, error: 'item_unverified' };
+  if (claim.data.claimed !== true && claim.data.reason === 'batch_break') {
+    await fasFbStartBreak(claim.data.waitUntil);
+    return { ok: false, error: 'batch_break', until: Date.parse(claim.data.waitUntil) || 0 };
+  }
   if (claim.data.claimed !== true && claim.data.reason === 'daily_cap') {
     await chrome.storage.local.set({ [FAS_FB_CAP_HIT_KEY]: now });
     return { ok: false, error: 'daily_cap' };
   }
   if (claim.data.claimed !== true) return { ok: false, error: 'other_browser' };
   await chrome.storage.local.set({ [FAS_FB_PUBLISH_LOG_KEY]: log.concat([now]) });
+  if (claim.data.breakUntil) await fasFbStartBreak(claim.data.breakUntil); // this was the last listing of the batch
   return { ok: true };
 }
 // Drops paused platforms from a pending-removals style list (items carrying a `platforms` array).
@@ -1140,7 +1172,7 @@ const FAS_OWNED_QUEUE_KEYS = [
   'fasPoshmarkQueue', 'fasPoshmarkIndex', 'fasMercariQueue', 'fasMercariIndex', 'fasVintedQueue', 'fasVintedIndex',
   'fasGrailedQueue', 'fasGrailedIndex', 'fasRemovalQueue', 'fasRemovalIndex', 'fasRemovalFetchedAt_FACEBOOK',
   'fasRenewalQueue', 'fasRenewalIndex', 'fasRemovalFetchedAt_RENEWAL', 'fasPoshmarkRemovalQueue', 'fasPoshmarkRemovalIndex',
-  'fasFbLiveSnapshot', 'fasFbDifferent',
+  'fasFbLiveSnapshot', 'fasFbDifferent', 'fasFbBatchUntil',
   'fasMercariRemovalQueue', 'fasMercariRemovalIndex', 'fasVintedRemovalQueue', 'fasVintedRemovalIndex',
   'fasGrailedRemovalQueue', 'fasGrailedRemovalIndex', 'fasGumtreeAuRemovalQueue', 'fasGumtreeAuRemovalIndex',
   'fasCraigslistRemovalQueue', 'fasCraigslistRemovalIndex', 'fasRemovalFetchedAt_POSHMARK', 'fasRemovalFetchedAt_MERCARI',
@@ -3397,6 +3429,8 @@ async function checkAutoListQueue() {
     // S-EXT-FB-ACCOUNT-UNAVAILABLE: never queue auto-posts for an unavailable account.
     if (await getPlatformUnavailable(platform)) { outcomes.push(platform + ':account_unavailable'); continue; }
     if (platform === 'FACEBOOK') {
+      await fasFbResumeBatch();
+      if (await fasFbBreakUntil()) { outcomes.push(platform + ':batch_break'); continue; }
       const capAt = (await chrome.storage.local.get([FAS_FB_CAP_HIT_KEY]))[FAS_FB_CAP_HIT_KEY];
       if (capAt && Date.now() - capAt < FAS_FB_CAP_RETRY_MS) { outcomes.push(platform + ':daily_cap'); continue; }
     }
@@ -3800,8 +3834,14 @@ async function checkRenewals(opts) {
   return await autoRenewDueItems(dueItems);
 }
 
+// A batch that came due while Chrome was closed runs once, now; its own break follows.
+chrome.runtime.onStartup.addListener(() => { fasGuardQueueOwner().then(fasFbResumeBatch).catch(() => {}); });
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   await fasGuardQueueOwner();
+  if (alarm.name === FAS_FB_BATCH_ALARM) {
+    await fasFbResumeBatch();
+    return;
+  }
   if (alarm.name === FAS_CL_RESUME_ALARM) {
     await fasClResumeDue(false);
     return;
@@ -4690,9 +4730,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // multi-item run (each item normally fills in well under a minute) while still self-healing a
         // leftover from a run abandoned days earlier.
         const FAS_QUEUE_STALE_MS = 30 * 60 * 1000;
+        const fbBreak = await fasFbBreakUntil();
+        if (fbBreak) { sendResponse({ ok: true, item: null, breakUntil: fbBreak }); return; }
+        await fasFbResumeBatch(); // a break that ended while this tab was opened by hand
         const { fasQueue = [], fasIndex = 0, fasAutoPublish = true, fasQueueSetAt = 0 } =
           await chrome.storage.local.get(['fasQueue', 'fasIndex', 'fasAutoPublish', 'fasQueueSetAt']);
-        if (fasQueue.length && Date.now() - fasQueueSetAt > FAS_QUEUE_STALE_MS) {
+        const fbHeldForBatch = !!(await chrome.storage.local.get([FAS_FB_BATCH_KEY]))[FAS_FB_BATCH_KEY];
+        if (fasQueue.length && !fbHeldForBatch && Date.now() - fasQueueSetAt > FAS_QUEUE_STALE_MS) {
           await chrome.storage.local.set({ fasQueue: [], fasIndex: 0 });
           sendResponse({ ok: true, item: null, index: 0, total: 0, autoPublish: fasAutoPublish });
         } else if (!fasQueue[fasIndex]) {
@@ -4758,6 +4802,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // never gets treated as abandoned mid-way through.
         await chrome.storage.local.set({ fasIndex: next, fasQueueSetAt: Date.now() });
         const item = (st.fasQueue || [])[next] || null;
+        const fbAdvBreak = item ? await fasFbBreakUntil() : 0;
+        if (fbAdvBreak) { sendResponse({ ok: true, item: null, breakUntil: fbAdvBreak, index: next, total: (st.fasQueue || []).length }); return; }
         // 2026-08-30: pass the originating tab id so humanQueueDelay can show a live countdown --
         // see that function's own comment. sender.tab is present here because 'advanceQueue' is
         // always sent from the FB content script's own tab context, never the popup.

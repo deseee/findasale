@@ -22,7 +22,7 @@ const mockMatches = (row: Row, where: Row = {}): boolean => Object.entries(where
   if ('lt' in v) return x < v.lt;
   return true;
 });
-const mockBlank = (organizerId: string): Row => ({ organizerId, dailyActionCap: null, dailyReplyCap: null, dailyPublishCap: null, nextAllowedAt: null, groupLeft: 0, replyDay: null, replyCount: 0, removalsPendingAt: null });
+const mockBlank = (organizerId: string): Row => ({ organizerId, dailyActionCap: null, dailyReplyCap: null, dailyPublishCap: null, publishBatchSize: null, publishBatchLeft: 0, publishBatchStartedAt: null, publishLastAt: null, publishNextAt: null, nextAllowedAt: null, groupLeft: 0, replyDay: null, replyCount: 0, removalsPendingAt: null });
 const mockApply = (row: Row, data: Row) => Object.entries(data).forEach(([k, v]: [string, any]) => { row[k] = v && typeof v === 'object' && 'increment' in v ? row[k] + v.increment : v; });
 
 jest.mock('../lib/prisma', () => ({
@@ -247,28 +247,38 @@ describe('settings input', () => {
 describe('new listings per day', () => {
   const tz = 'America/Detroit';
   const list = async (itemId: string, now: Date, browserId = 'b1') => {
-    if (!(await pacing.publishAllowed('o1', tz, itemId, now))) return false;
-    await pacing.recordPublish('o1', itemId, browserId, now);
-    return true;
+    const slot = await pacing.takePublishSlot('o1', tz, itemId, now);
+    if (slot.ok) await pacing.recordPublish('o1', itemId, browserId, now);
+    return slot;
   };
 
   it('allows 160 in a day across browsers, then stops until the next day, without using up removals or renewals', async () => {
     mockLog = [];
     mockPacing.clear();
-    for (let i = 0; i < 160; i++) expect(await list('pub' + i, later(i * 1000), i % 2 ? 'b1' : 'b2')).toBe(true);
-    expect(await list('one-more', later(200000))).toBe(false);
-    expect(await list('pub0', later(200000))).toBe(true); // a retry of a granted item is not a new listing
-    expect(await pacing.publishesToday('o1', later(200000), tz)).toBe(160);
-    expect(await pacing.permitsToday('o1', later(200000), tz)).toBe(0);
-    expect(await list('one-more', later(24 * 60 * 60 * 1000))).toBe(true);
+    let now = MORNING, count = 0;
+    while (count < 160) {
+      const slot = await list('pub' + count, now, count % 2 ? 'b1' : 'b2');
+      if (slot.ok) { count += 1; now = later(1000, now); } else now = slot.waitUntil ?? later(60000, now);
+      if (now.getTime() > later(48 * 60 * 60 * 1000).getTime()) throw new Error('stalled');
+    }
+    const day = new Date(now.getTime());
+    mockLog.forEach((r) => { r.createdAt = day; }); // count them all on one local day
+    expect((await list('one-more', day)).ok).toBe(false);
+    expect((await list('pub0', day)).ok).toBe(true); // a retry of a granted item is not a new listing
+    expect(await pacing.publishesToday('o1', day, tz)).toBe(160);
+    expect(await pacing.permitsToday('o1', day, tz)).toBe(0);
   });
 
-  it("follows the organizer's own number and validates it", async () => {
+  it("follows the organizer's own numbers, holds between batches and validates the settings", async () => {
     mockLog = [];
     mockPacing.clear();
-    await pacing.savePacingSettings('o1', { dailyPublishCap: 2 });
-    expect([await list('a', MORNING), await list('b', MORNING), await list('c', MORNING)]).toEqual([true, true, false]);
-    expect(pacing.parsePacingPatch({ dailyPublishCap: 200 }).ok).toBe(true);
+    await pacing.savePacingSettings('o1', { dailyPublishCap: 4, publishBatchSize: 2 });
+    expect((await list('a', MORNING)).ok).toBe(true);
+    const second = await list('b', later(180000));
+    expect(second.ok && !!second.breakUntil).toBe(true);
+    expect(await list('c', later(360000))).toMatchObject({ ok: false, reason: 'batch_break' });
+    expect(pacing.parsePacingPatch({ publishBatchSize: 50 }).ok).toBe(true);
+    expect(pacing.parsePacingPatch({ publishBatchSize: 51 }).ok).toBe(false);
     expect(pacing.parsePacingPatch({ dailyPublishCap: 201 }).ok).toBe(false);
     expect(pacing.parsePacingPatch({ dailyPublishCap: 0 }).ok).toBe(false);
   });

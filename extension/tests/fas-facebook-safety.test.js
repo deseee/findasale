@@ -38,6 +38,7 @@ function load() {
     if (u.startsWith('/extension/facebook-pace')) return acct.pace ? { ok: true, status: 200, data: acct.pace } : { ok: false, status: 0 };
     if (u.endsWith('/publish-claim')) {
       if (acct.serverCap != null && (acct.claims = (acct.claims || 0) + 1) > acct.serverCap) return { ok: true, status: 200, data: { claimed: false, reason: 'daily_cap' } };
+      if (acct.claimReply) return { ok: true, status: 200, data: acct.claimReply };
       return { ok: true, status: 200, data: { claimed: acct.claimed !== false } };
     }
     if (u.startsWith('/extension/autolist-queue')) return { ok: true, status: 200, data: { queues: acct.queues || {} } };
@@ -245,4 +246,29 @@ test('a likely older-title listing stops the publish until the organizer says it
   assert.strictEqual(r.liveTitle, 'Oberon Ale Beer Bottle Table Lamp with Orange Shade, 2008');
   h.store.fasFbDifferent = ['lamp'];
   assert.strictEqual((await publish(h, 'lamp')).ok, true);
+});
+test('the queue waits out a batch break, keeps its items and resumes when the break is over', async () => {
+  const { h, clock } = clocked();
+  const tabs = withTabs(h);
+  const alarms = [];
+  const real = h.sb.chrome;
+  h.sb.chrome = new Proxy(function () {}, { get: (t, k) => (k === 'alarms' ? { create: (name, o) => alarms.push([name, o]) } : real[k]) });
+  h.acct.items = [{ id: 'a' }, { id: 'b' }];
+  h.store.fasQueue = [{ id: 'a' }, { id: 'b' }]; h.store.fasIndex = 1; h.store.fasQueueSetAt = clock.now;
+  const until = clock.now + 2 * 3600000;
+  h.acct.claimReply = { claimed: false, reason: 'batch_break', waitUntil: new Date(until).toISOString() };
+  const r = await publish(h, 'b');
+  assert.strictEqual(r.error, 'batch_break');
+  assert.strictEqual(JSON.stringify(alarms), JSON.stringify([['fasFbNextBatch', { when: until }]]));
+  clock.now += 3600000; // longer than the 30 minute stale limit
+  const waiting = await h.send({ type: 'getQueueItem' }, { tab: { id: 1 } });
+  assert.strictEqual(waiting.breakUntil, until);
+  assert.strictEqual(h.store.fasQueue.length, 2);
+  await h.sb.fasFbResumeBatch();
+  assert.strictEqual(tabs.made.length, 0); // not yet
+  clock.now = until + 5 * 3600000; // the computer was off well past the time
+  await h.sb.fasFbResumeBatch();
+  assert.strictEqual(tabs.made.length, 1);
+  assert.strictEqual(h.store.fasQueueSetAt, clock.now);
+  assert.strictEqual(h.store.fasFbBatchUntil, undefined);
 });
