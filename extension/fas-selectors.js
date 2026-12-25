@@ -234,18 +234,42 @@
   // inventory can never hang a single ~20-min poll cycle indefinitely). Callers: fas-remove.js
   // start() runs this once per page load, before either the sold-detection scan or the removal
   // queue touches the DOM, so every card-lookup function below sees the FULL listing set.
-  async function loadAllListingCards(maxScrolls) {
-    const cap = typeof maxScrolls === 'number' ? maxScrolls : 30;
-    let lastLen = document.body.innerText.length;
-    let stableCount = 0;
-    for (let i = 0; i < cap && stableCount < 2; i++) {
-      document.documentElement.scrollTop += 1000;
+  // 1.0.102: two unchanged 500ms steps gave up after ~50 of 521 cards (seen live 2026-12-25) because Facebook lazy-loads more
+  // slowly than that. Now: jump to the bottom, wait 1.5s, and stop only after 8 unchanged steps made while the page is VISIBLE.
+  // A hidden page (window covered) stops lazy-loading, so its steps prove nothing about the end. With opts.onHiddenStall the
+  // caller is asked once to get the page on screen and the read goes on until the deadline; without it the read gives up after
+  // as many stalled hidden steps. Returns { complete }.
+  async function loadAllListingCards(maxScrolls, opts) {
+    const cap = typeof maxScrolls === 'number' ? maxScrolls : 400;
+    const needStable = (opts && opts.stableSteps) || 8;
+    const deadline = Date.now() + 6 * 60 * 1000;
+    const page = () => document.scrollingElement || document.documentElement;
+    const state = () => document.body.innerText.length + ':' + (page().scrollHeight || 0);
+    const onHiddenStall = opts && opts.onHiddenStall;
+    let hiddenStalls = 0;
+    let asked = false;
+    let last = state();
+    let stable = 0;
+    for (let i = 0; i < cap && stable < needStable && Date.now() < deadline; i++) {
+      page().scrollTop = page().scrollHeight || (page().scrollTop + 1000);
       window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1000, bubbles: true, cancelable: true }));
       document.dispatchEvent(new Event('scroll', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 500));
-      const len = document.body.innerText.length;
-      if (len === lastLen) { stableCount++; } else { stableCount = 0; lastLen = len; }
+      await new Promise((r) => setTimeout(r, 1500));
+      const now = state();
+      const grew = now !== last;
+      last = now;
+      if (document.visibilityState === 'hidden') {
+        stable = 0;
+        hiddenStalls = grew ? 0 : hiddenStalls + 1;
+        if (onHiddenStall) {
+          if (!asked && hiddenStalls >= 3) { asked = true; await onHiddenStall(); }
+        } else if (hiddenStalls >= needStable) { break; }
+      } else {
+        hiddenStalls = 0;
+        stable = grew ? 0 : stable + 1;
+      }
     }
+    return { complete: stable >= needStable };
   }
 
   // 1.0.90 (wrong-listing fix): a card belongs to an item only when one of the card's own text lines is EXACTLY the item title

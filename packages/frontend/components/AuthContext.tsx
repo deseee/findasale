@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import api, { setSessionMarker, clearSessionMarker } from '../lib/api';
+import api, { setSessionMarker, clearSessionMarker, refreshSession } from '../lib/api';
+import { TransientRefreshError, classifyRefreshError } from '../lib/authRefresh';
 
 /**
  * S-TIER-RECONCILE: SINGLE SOURCE OF TRUTH for the organizer subscription tier.
@@ -148,18 +149,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // if the refresh itself fails. Without this, any tab idle longer than the access-token
           // TTL appears signed out even though the user has a valid 30-day refresh cookie.
           try {
-            await api.post('/auth/refresh');
+            await refreshSession();
             const retryMe = await api.get('/auth/me');
             if (retryMe.data?.user) {
               hydrateFromMeResponse(retryMe.data.user);
               setIsLoading(false);
               return;
             }
-          } catch {
-            // Refresh failed — user is genuinely logged out. Clear the session marker so
-            // the api.ts 401 interceptor treats this browser as anonymous (no redirect
+          } catch (refreshError) {
+            // Refresh failed. Unless it was only a transient server/network problem, the user is genuinely logged out:
+            // clear the session marker so the api.ts 401 interceptor treats this browser as anonymous (no redirect
             // from public pages). Fall through to setIsLoading(false).
-            clearSessionMarker();
+            const transient = refreshError instanceof TransientRefreshError || classifyRefreshError(refreshError as any) === 'TRANSIENT';
+            if (!transient) clearSessionMarker();
           }
           setIsLoading(false);
           return;

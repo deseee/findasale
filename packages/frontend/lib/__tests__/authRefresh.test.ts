@@ -13,6 +13,7 @@ import {
   readableSuspensionReason,
   refreshWithTransientRetry,
 } from '../authRefresh';
+import { skipIfJustRefreshed } from '../authRefresh';
 
 const httpError = (status: number, data: Record<string, unknown> = {}) => ({ response: { status, data } });
 const noSleep = async () => undefined;
@@ -145,4 +146,27 @@ test('user-facing auth copy has no em or en dashes and no banned words', () => {
     assert.doesNotMatch(v, /estate sale/i);
     assert.doesNotMatch(v, /\bAI\b/);
   }
+});
+
+test('skipIfJustRefreshed: a second caller right after a successful refresh does not rotate again', async () => {
+  let last = 0;
+  let clock = 1_000_000;
+  let calls = 0;
+  const run = skipIfJustRefreshed(async () => { calls++; return 'ok'; }, { now: () => clock, read: () => last, write: (at) => { last = at; } });
+  assert.equal(await run(), 'ok');
+  clock += 600;
+  assert.equal(await run(), undefined);
+  assert.equal(calls, 1);
+  clock += 60_000;
+  await run();
+  assert.equal(calls, 2);
+});
+
+test('skipIfJustRefreshed: a failed refresh is not remembered', async () => {
+  let last = 0;
+  let calls = 0;
+  const run = skipIfJustRefreshed(async () => { calls++; throw new Error('401'); }, { read: () => last, write: (at) => { last = at; } });
+  await assert.rejects(run());
+  await assert.rejects(run());
+  assert.equal(calls, 2);
 });
