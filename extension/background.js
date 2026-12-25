@@ -17,6 +17,7 @@ const CFG = self.FAS_CONFIG;
 // needs no extra in-tab navigation before the scan can run. See fas-remove.js's matching
 // SOLD_STATUS_FILTER_URL constant and start() -- both must point at the same URL.
 const FAS_YOU_SELLING_SOLD_FILTER_URL = 'https://www.facebook.com/marketplace/you/selling/?referral_surface=seller_hub&status[0]=OUT_OF_STOCK';
+const FAS_FB_RENEW_DIALOG_URL = 'https://www.facebook.com/marketplace/selling/renew_listings';
 
 async function getToken() {
   const cookie = await chrome.cookies.get({ url: CFG.COOKIE_URL, name: CFG.COOKIE_NAME });
@@ -881,6 +882,8 @@ async function fasReadPausedCache() {
 async function fasWritePausedCache(list, dirty) {
   const entry = { list: fasSanitizePaused(list), at: Date.now(), dirty: !!dirty };
   try { await chrome.storage.local.set({ [FAS_PAUSED_KEY]: entry }); } catch (e) { /* best-effort */ }
+  // The pause list is the authority: once Facebook is not on it, the local "account unavailable" notice is stale.
+  if (entry.list.indexOf('FACEBOOK') === -1) { try { await clearPlatformUnavailable('FACEBOOK'); } catch (e) { /* best-effort */ } }
   // A list saved before a pause is never run after it: the server re-offers whatever is still wanted.
   if (entry.list.indexOf('FACEBOOK') !== -1) {
     try { await chrome.storage.local.remove(FAS_FB_LIST_KEYS); } catch (e) { /* best-effort */ }
@@ -938,15 +941,45 @@ async function fasBrowserId() {
   if (!id) { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10); await chrome.storage.local.set({ [FAS_FB_BROWSER_KEY]: id }); }
   return id;
 }
-const FAS_FB_RUN_MAX = 5;                        // removals or renewals taken in one visit; the rest come on later checks
-const FAS_FB_DAILY_REMOVE_CAP = 20;              // remove and renew clicks together, in any 24 hours
-const FAS_FB_REMOVE_LOG_KEY = 'fasFbRemoveLog';
-async function fasFbRemoveClicks() {
-  const log = (await chrome.storage.local.get([FAS_FB_REMOVE_LOG_KEY]))[FAS_FB_REMOVE_LOG_KEY];
-  return (Array.isArray(log) ? log : []).filter((t) => Date.now() - t < 24 * 60 * 60 * 1000);
+const FAS_FB_RUN_MAX = 30;                       // removals or renewals loaded for one visit; the server paces the clicks
+// Remove and renew clicks are paced by the server, per organizer across all browsers: one permit per click, no permit
+// (or no answer) means no click.
+const FAS_FB_PERMIT_KEY = 'fasFbPermit';          // { key, at } of the last permitted removal, for its later clicks
+const FAS_FB_CONTINUE_MS = 5 * 60 * 1000;
+const FAS_FB_MAX_WAIT_MS = 4 * 60 * 1000;         // longer waits end the visit; a later check picks the work up
+const FAS_FB_SITTING_ALARM = 'fasFacebookNextSitting';
+function fasFbScheduleNextSitting(retryAfterMs) {
+  try { chrome.alarms.create(FAS_FB_SITTING_ALARM, { when: Date.now() + retryAfterMs + 30000 }); } catch (e) { /* the regular tick covers it */ }
 }
-async function fasFbRemoveRoom() {
-  return Math.max(0, Math.min(FAS_FB_RUN_MAX, FAS_FB_DAILY_REMOVE_CAP - (await fasFbRemoveClicks()).length));
+// Whether it is worth opening a Facebook tab at all. Asking consumes nothing.
+async function fasFbPaceOpen(action) {
+  const r = await apiFetch('/extension/facebook-pace' + (action ? '?action=' + action : ''));
+  if (!r || !r.ok || !r.data) return { ok: false, reason: 'server_unreachable' };
+  const d = r.data;
+  if (d.allowedNow === true || (d.reason === 'gap' && d.retryAfterMs <= FAS_FB_MAX_WAIT_MS)) return { ok: true };
+  if (d.reason === 'gap' && d.retryAfterMs > 0) fasFbScheduleNextSitting(d.retryAfterMs);
+  return { ok: false, reason: d.reason || 'not_allowed' };
+}
+// Returns { ok: true } or { ok: false, error: 'wait' | 'skip' | <why the visit ends>, waitMs }.
+async function fasFbPermit(action, itemId) {
+  const key = action + ':' + itemId;
+  const last = (await chrome.storage.local.get([FAS_FB_PERMIT_KEY]))[FAS_FB_PERMIT_KEY];
+  const step = action === 'REMOVE' && last && last.key === key && Date.now() - last.at < FAS_FB_CONTINUE_MS ? 'continue' : 'begin';
+  const r = await apiFetch('/extension/items/' + encodeURIComponent(itemId) + '/facebook-permit',
+    { method: 'POST', body: { action: action, step: step, browserId: await fasBrowserId() } });
+  if (r && r.status === 404) return { ok: false, error: 'skip' }; // the server does not know this one item
+  if (!r || !r.ok || !r.data) return { ok: false, error: 'server_unreachable' };
+  // A visit that is still asking is alive, however long its sitting runs.
+  if ((await chrome.storage.local.get(['fasRemovalTabId'])).fasRemovalTabId != null) await chrome.storage.local.set({ fasRemovalStartedAt: Date.now() });
+  const d = r.data;
+  if (d.granted === true) {
+    if (step === 'begin') await chrome.storage.local.set({ [FAS_FB_PERMIT_KEY]: { key: key, at: Date.now() } });
+    return { ok: true };
+  }
+  if (d.reason === 'gap' && d.retryAfterMs <= FAS_FB_MAX_WAIT_MS) return { ok: false, error: 'wait', waitMs: d.retryAfterMs };
+  if (d.reason === 'recently_tried' || d.reason === 'claimed_elsewhere' || d.reason === 'not_due') return { ok: false, error: 'skip' };
+  if (d.reason === 'gap') fasFbScheduleNextSitting(d.retryAfterMs);
+  return { ok: false, error: d.reason || 'refused' };
 }
 const FAS_FB_PUBLISH_GAP_MS = 150 * 1000;        // minimum time between two Publish clicks, whatever tab or queue they come from
 const FAS_FB_DAILY_PUBLISH_CAP = 12;             // Publish clicks in any 24 hours
@@ -1126,9 +1159,10 @@ async function fasConfirmRemovalClick(platform, itemId) {
     }
   }
   if (!error && pausePlatform === 'FACEBOOK') {
-    const clicks = await fasFbRemoveClicks();
-    if (clicks.length >= FAS_FB_DAILY_REMOVE_CAP) error = 'daily_cap';
-    else await chrome.storage.local.set({ [FAS_FB_REMOVE_LOG_KEY]: clicks.concat(Date.now()) });
+    const permit = await fasFbPermit(platform === 'RENEWAL' ? 'RENEW' : 'REMOVE', itemId);
+    // Not yet, or not this item: the visit stays open and nothing is dropped.
+    if (!permit.ok && (permit.error === 'wait' || permit.error === 'skip')) return permit;
+    if (!permit.ok) error = permit.error;
   }
   // Remembered so a listing we closed ourselves is never read back as a sale.
   if (!error && platform === 'FACEBOOK') await chrome.storage.local.set({ [FAS_FB_CLOSED_KEY]: Object.assign(await fasFbClosedMap(), { [itemId]: Date.now() }) });
@@ -1168,9 +1202,9 @@ async function fasRecordPostTime(platform) {
 }
 // Message types that start or continue a publish/removal/sold-check for ONE platform's content script.
 const FAS_PAUSE_START_MSGS = { setQueue: 'FACEBOOK', setCraigslistQueue: 'CRAIGSLIST', setGumtreeAuQueue: 'GUMTREE_AU', setPoshmarkQueue: 'POSHMARK', setMercariQueue: 'MERCARI', setVintedQueue: 'VINTED', setGrailedQueue: 'GRAILED', reopenGrailedTab: 'GRAILED' };
-const FAS_PAUSE_READ_MSGS = { getQueueItem: 'FACEBOOK', getCraigslistQueueItem: 'CRAIGSLIST', getGumtreeAuQueueItem: 'GUMTREE_AU', getPoshmarkQueueItem: 'POSHMARK', getMercariQueueItem: 'MERCARI', getVintedQueueItem: 'VINTED', getGrailedQueueItem: 'GRAILED', getRemovalQueueItem: 'FACEBOOK', getRenewalQueueItem: 'FACEBOOK', getFacebookSoldChecks: 'FACEBOOK', getVintedSoldCheckRequested: 'VINTED' };
+const FAS_PAUSE_READ_MSGS = { getQueueItem: 'FACEBOOK', getCraigslistQueueItem: 'CRAIGSLIST', getGumtreeAuQueueItem: 'GUMTREE_AU', getPoshmarkQueueItem: 'POSHMARK', getMercariQueueItem: 'MERCARI', getVintedQueueItem: 'VINTED', getGrailedQueueItem: 'GRAILED', getRemovalQueueItem: 'FACEBOOK', getRenewalQueueItem: 'FACEBOOK', getRenewalDialogList: 'FACEBOOK', getFacebookSoldChecks: 'FACEBOOK', getVintedSoldCheckRequested: 'VINTED' };
 
-async function openSilentRemovalTab() {
+async function openSilentRemovalTab(url) {
   // Per-marketplace pause: never open a Facebook tab while paused (covers every caller).
   if (await fasIsPlatformPaused('FACEBOOK')) { console.log('[FAS] Facebook is paused -- not opening a Facebook tab.'); return; }
   // Remember the organizer's current tab so focus can be restored after the (brief) removal.
@@ -1185,7 +1219,7 @@ async function openSilentRemovalTab() {
   // setting for both the removal survey modal AND the renewal click. The sold-detection scan
   // (pure DOM read, no rAF dependency) was separately confirmed to work fine hidden -- but since
   // this one shared tab now also carries renewal, it must stay foregrounded regardless.
-  const tab = await chrome.tabs.create({ url: FAS_YOU_SELLING_SOLD_FILTER_URL, active: true });
+  const tab = await chrome.tabs.create({ url: url || FAS_YOU_SELLING_SOLD_FILTER_URL, active: true });
   await chrome.storage.local.set({ fasRemovalTabId: tab.id, fasRemovalPrevTabId: prevTabId, fasRemovalStartedAt: Date.now() });
 }
 
@@ -1225,8 +1259,7 @@ async function finishSilentRemoval() {
 // No backend endpoint exists for per-platform account state (it would need a schema field), so
 // the flag is local to chrome.storage.local only.
 const FAS_PLATFORM_UNAVAILABLE_KEY = 'fasPlatformUnavailable';
-const FAS_UNAVAILABLE_REPROBE_MS = 24 * 60 * 60 * 1000;
-const FAS_FACEBOOK_UNAVAILABLE_MESSAGE = 'Facebook account unavailable, Facebook removals paused. Remove sold Facebook listings manually or restore access.';
+const FAS_FACEBOOK_UNAVAILABLE_MESSAGE = 'Facebook showed a login or account check, so FindA.Sale paused Facebook. Check your account there, then un-pause it in the FindA.Sale popup.';
 // Conservative URL signals only: paths Facebook uses for account checkpoints, disabled/suspended
 // accounts and its login wall. Anything else (an unknown redirect) is left to the stall backoff.
 const FAS_FB_UNAVAILABLE_URL_RE = /^https?:\/\/(?:[a-z0-9-]+\.)?facebook\.com\/(checkpoint|disabled|login|accountquality)(?:[/.?#]|$)/i;
@@ -1249,8 +1282,7 @@ async function getPlatformUnavailableMap() {
 async function getPlatformUnavailable(platform) {
   return (await getPlatformUnavailableMap())[platform] || null;
 }
-// Returns { entry, isNew }. `since` is kept from the first detection; lastProbeAt restarts the
-// 24h re-probe clock on every confirmed detection.
+// Returns { entry, isNew }. `since` is kept from the first detection.
 async function markPlatformUnavailable(platform, reason, url) {
   const all = await getPlatformUnavailableMap();
   const prev = all[platform] || null;
@@ -1259,7 +1291,6 @@ async function markPlatformUnavailable(platform, reason, url) {
   try { const u = new URL(String(url || '')); safeUrl = u.origin + u.pathname; } catch (e) { safeUrl = null; }
   all[platform] = {
     since: (prev && prev.since) || now,
-    lastProbeAt: now,
     reason: String(reason || 'unknown').slice(0, 200),
     url: safeUrl,
   };
@@ -1275,21 +1306,6 @@ async function clearPlatformUnavailable(platform) {
   console.log('[FAS] ' + platform + ' account reachable again -- ' + platform + ' automation resumed.');
   return true;
 }
-// Stamps a probe attempt so a probe that itself stalls (no signal either way) still waits a full
-// FAS_UNAVAILABLE_REPROBE_MS before the next one, instead of retrying on every alarm.
-async function stampPlatformProbe(platform, at) {
-  const all = await getPlatformUnavailableMap();
-  if (!all[platform]) return;
-  all[platform].lastProbeAt = at;
-  await chrome.storage.local.set({ [FAS_PLATFORM_UNAVAILABLE_KEY]: all });
-}
-// True while the platform is flagged AND its last probe was under FAS_UNAVAILABLE_REPROBE_MS ago.
-async function platformPausedForUnavailable(platform) {
-  const e = await getPlatformUnavailable(platform);
-  if (!e) return false;
-  return Date.now() - (Number(e.lastProbeAt) || 0) < FAS_UNAVAILABLE_REPROBE_MS;
-}
-
 const FAS_RUN_BACKOFF_KEY = 'fasRemovalRunBackoff';
 const FAS_RUN_STALL_FREE_TRIES = 2; // mirrors MAX_REMOVAL_SKIP_ATTEMPTS=3: two free retries, the third stall backs off
 const FAS_RUN_BACKOFF_BASE_MS = 60 * 60 * 1000; // same 1h as the backend's RETRY_COOLDOWN_MS
@@ -1324,8 +1340,9 @@ async function removalRunBackoffUntil(platform) {
 
 // Shared entry point for every Facebook account-unavailable signal (tab URL or page text).
 async function handleFacebookUnavailable(reason, url, tabId) {
+  // Pause first (writing the pause list clears stale local notices), then note why. Only the organizer lifts it.
+  await fasStopFacebook(reason);
   const { isNew } = await markPlatformUnavailable('FACEBOOK', reason, url);
-  if (reason !== 'login_wall') await fasStopFacebook(reason);
   // The cause is known now, so the generic stall backoff is not needed on top of the pause.
   await clearStalledRemovalRuns('FACEBOOK');
   const { fasRemovalTabId = null } = await chrome.storage.local.get(['fasRemovalTabId']);
@@ -1348,8 +1365,8 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   const reason = changeInfo && changeInfo.url ? fasFacebookUnavailableReasonFromUrl(changeInfo.url) : null;
   if (!reason) return;
   (async () => {
-    const st = await chrome.storage.local.get(['fasRemovalTabId', 'fasFacebookProbeTabId']);
-    if (tabId !== st.fasRemovalTabId && tabId !== st.fasFacebookProbeTabId) return;
+    const st = await chrome.storage.local.get(['fasRemovalTabId', 'fasFacebookProbeTabId', 'fasQueueTabId']);
+    if (tabId !== st.fasRemovalTabId && tabId !== st.fasFacebookProbeTabId && tabId !== st.fasQueueTabId) return;
     await handleFacebookUnavailable(reason, changeInfo.url, tabId);
   })().catch((e) => console.log('[FAS facebook-unavailable check FAILED]', e && e.message));
 });
@@ -1756,7 +1773,7 @@ async function fasEditWaitComplete(tabId, timeoutMs) {
 }
 // fas-trace.js is injected first so FAS_TRACE (step narration panel + diagnostics) exists before the engine runs; the engine works without it.
 async function fasEditExec(tabId, ctx) {
-  await chrome.scripting.executeScript({ target: { tabId: tabId }, files: ['fas-trace.js', 'fas-edit-core.js', 'fas-cl-guard.js', 'fas-quantity.js', 'fas-edit-engine.js'] });
+  await chrome.scripting.executeScript({ target: { tabId: tabId }, files: ['fas-trace.js', 'fas-edit-core.js', 'fas-cl-guard.js', 'fas-fb-safety.js', 'fas-quantity.js', 'fas-edit-engine.js'] });
   const out = await chrome.scripting.executeScript({ target: { tabId: tabId }, func: (c) => self.FAS_EDIT_ENGINE.step(c), args: [ctx] });
   return out && out[0] ? out[0].result : null;
 }
@@ -2745,7 +2762,7 @@ async function checkPendingRemovals(opts) {
   // Skipped while paused: silentRemovalInProgress records stalled runs (backoff), and pausing makes that moot.
   const facebookRunInProgress = facebookPaused ? false : await silentRemovalInProgress();
 
-  const resp = await apiFetch('/extension/pending-removals' + (resync ? '?resync=1' : ''));
+  const resp = await apiFetch('/extension/pending-removals?pace=1' + (resync ? '&resync=1' : '') + (fasAutoRemoveMode === 'silent' ? '&auto=1' : ''));
   if (!resp.ok) return 'error:' + (resp.error || resp.status);
   const items = fasStripPausedFromItems((resp.data && resp.data.items) || [], pausedNow);
   await notifyManualReviewIfNew(fasStripPausedFromItems(resp.data && resp.data.needsManualReview, pausedNow));
@@ -2773,7 +2790,7 @@ async function checkPendingRemovals(opts) {
   // pre-existing behaviour rather than silently dropping them.
   // Per-marketplace pause: no Facebook sold-check fetch, no tab, no "Retry Facebook" probe while paused.
   if (facebookPaused) { console.log('[FAS] Facebook is paused -- skipping Facebook removal and sold checks.'); return 'facebook_paused'; }
-  const facebookItems = items.filter((i) => !Array.isArray(i.platforms) || i.platforms.indexOf('FACEBOOK') !== -1).slice(0, await fasFbRemoveRoom());
+  const facebookItems = items.filter((i) => !Array.isArray(i.platforms) || i.platforms.indexOf('FACEBOOK') !== -1).slice(0, FAS_FB_RUN_MAX);
 
   // Sold-checks failure is non-fatal to the removal flow above -- a broken/unreachable
   // pending-sold-checks call must never block a genuine pending removal from being processed.
@@ -2795,16 +2812,13 @@ async function checkPendingRemovals(opts) {
   if (!facebookItems.length && !forceFacebook) return 'no_items';
   if (facebookRunInProgress) return 'skipped_in_progress';
 
-  // S-EXT-FB-ACCOUNT-UNAVAILABLE: while the account is flagged unavailable, make no Facebook
-  // attempt at all until the 24h re-probe is due (or the organizer forces one). Other platforms
-  // were already handled above, so a paused Facebook never holds up their removals.
-  if (!forceFacebook) {
-    if (await platformPausedForUnavailable('FACEBOOK')) return 'facebook_account_unavailable_paused';
-    if (await removalRunBackoffUntil('FACEBOOK')) return 'facebook_stalled_backoff';
+  // A flagged account means no Facebook attempt until the organizer lifts the pause (which clears the flag).
+  if (await getPlatformUnavailable('FACEBOOK')) return 'facebook_account_unavailable_paused';
+  if (!forceFacebook && (await removalRunBackoffUntil('FACEBOOK'))) return 'facebook_stalled_backoff';
+  if (fasAutoRemoveMode === 'silent' && !forceFacebook) {
+    const pace = await fasFbPaceOpen('REMOVE');
+    if (!pace.ok) return 'facebook_pacing:' + pace.reason;
   }
-  // Flagged but the re-probe is due (or forced): stamp it so this probe counts as the one for the
-  // next 24h whatever happens to it.
-  if (await getPlatformUnavailable('FACEBOOK')) await stampPlatformProbe('FACEBOOK', Date.now());
 
   // fasRemovalQueue only ever carries removal-processing candidates -- sold-check candidates
   // are fetched fresh by fas-remove.js itself (getFacebookSoldChecks) once the tab loads there;
@@ -3570,11 +3584,11 @@ async function autoRenewDueItems(dueItems) {
   // start() already checks removal-then-renewal in one visit (see its 2026-08-09 comment). Guard
   // against opening a second tab if a removal (or a prior renewal) is already using it; the
   // renewal queue stays stored and gets picked up on the NEXT poll/tab-open instead.
-  const fbRenewRoom = await fasFbRemoveRoom();
-  if (fbRenewQueue.length && fbRenewRoom > 0 && !(await silentRemovalInProgress())) {
-    const fbRenewBatch = fbRenewQueue.slice(0, fbRenewRoom);
+  if (fbRenewQueue.length && !(await silentRemovalInProgress()) && (await fasFbPaceOpen('RENEW')).ok) {
+    const fbRenewBatch = fbRenewQueue.slice(0, FAS_FB_RUN_MAX);
     await chrome.storage.local.set({ fasRenewalQueue: fbRenewBatch, fasRenewalIndex: 0, fasRemovalFetchedAt_RENEWAL: Date.now() });
-    await openSilentRemovalTab();
+    // Facebook's own renew screen first (one page for many listings); what it cannot handle falls back to the selling page.
+    await openSilentRemovalTab(FAS_FB_RENEW_DIALOG_URL);
     started += fbRenewBatch.length;
   }
   fasT(started ? 'info' : 'info', 'renew_result', started ? 'Auto-renew started for ' + started + ' item(s)' : 'Auto-renew started nothing (a queue is already active or everything was skipped)', { flow: 'renew', ctx: { started: started } });
@@ -3602,11 +3616,17 @@ async function notifyDueRenewals(dueItems) {
   return 'notified:' + dueItems.length;
 }
 
-async function checkRenewals() {
-  const resp = await apiFetch('/extension/pending-renewals');
+// opts.facebookOnly: the regular tick renews Facebook through the day; the daily alarm covers every marketplace.
+async function checkRenewals(opts) {
+  const facebookOnly = !!(opts && opts.facebookOnly);
+  if (facebookOnly) {
+    const { fasAutoRenew: autoOn = true } = await chrome.storage.local.get(['fasAutoRenew']);
+    if (!autoOn || (await fasIsPlatformPaused('FACEBOOK'))) return 'no_items';
+  }
+  const resp = await apiFetch('/extension/pending-renewals?pace=1');
   if (!resp.ok) return 'error:' + (resp.error || resp.status);
   const pausedForRenew = await fasGetPausedPlatforms();
-  const dueItems = ((resp.data && resp.data.items) || []).filter((d) => pausedForRenew.indexOf(d.platform) === -1);
+  const dueItems = ((resp.data && resp.data.items) || []).filter((d) => pausedForRenew.indexOf(d.platform) === -1 && (!facebookOnly || d.platform === 'FACEBOOK'));
   if (!dueItems.length) return 'no_items';
 
   // 2026-08-09 (Patrick): default flipped true -- "renews should be automated not nudged".
@@ -3684,6 +3704,11 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       // Self-reschedule with jitter -- see fasJitteredMinutes() above.
       .then(() => chrome.alarms.create(FAS_SAVED_SEARCH_ALARM, { delayInMinutes: fasJitteredMinutes(FAS_SAVED_SEARCH_ALARM_PERIOD_MINUTES) }));
   }
+  if (alarm.name === FAS_FB_SITTING_ALARM) {
+    await checkPendingRemovals().catch(() => {});
+    await checkRenewals({ facebookOnly: true }).catch(() => {});
+    return;
+  }
   if (alarm.name === FAS_RENEW_ALARM) {
     return checkRenewals()
       .catch((e) => 'error:' + String((e && e.message) || e))
@@ -3710,6 +3735,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   // and checkPendingUpdates/checkPriceSyncQueue below are unchanged.
   await fasClStartWaitingPost().catch(() => {});   // 2026-10-17: a post run that waited behind other Craigslist work (a worker restart loses the in-memory waiter)
   const removalOutcome = await checkPendingRemovals().catch((e) => 'error:' + String((e && e.message) || e));
+  await checkRenewals({ facebookOnly: true }).catch(() => {}); // after removals, which go first
   const updateOutcome = await checkPendingUpdates().catch((e) => 'error:' + String((e && e.message) || e));
   const priceSyncOutcome = await checkPriceSyncQueue().catch((e) => 'error:' + String((e && e.message) || e));
   await maybeOpenVintedForBundleOrders(); // 2026-10-12: never throws
@@ -5161,6 +5187,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const next = (st.fasRemovalIndex || 0) + 1;
         await chrome.storage.local.set({ fasRemovalIndex: next });
         const item = (st.fasRemovalQueue || [])[next] || null;
+        await chrome.storage.local.remove([FAS_FB_PERMIT_KEY]);
         sendResponse({ ok: true, item, index: next, total: (st.fasRemovalQueue || []).length });
       } else if (msg.type === 'getRenewalQueueItem') {
         // (2026-08-09, ADR-100 §10/§11/§12) Native-renew queue -- same shape as
@@ -5172,6 +5199,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         else await fasDropIfOldRemovalList('RENEWAL');
         const { fasRenewalQueue = [], fasRenewalIndex = 0 } = await chrome.storage.local.get(['fasRenewalQueue', 'fasRenewalIndex']);
         sendResponse({ ok: true, item: fasRenewalQueue[fasRenewalIndex] || null, index: fasRenewalIndex, total: fasRenewalQueue.length });
+      } else if (msg.type === 'getRenewalDialogList') {
+        // Facebook's renew screen: the due list, only for the tab this worker opened for it.
+        const st = await chrome.storage.local.get(['fasRemovalTabId', 'fasRemovalFetchedAt_RENEWAL']);
+        const own = !!(sender && sender.tab && sender.tab.id === st.fasRemovalTabId);
+        if (!st.fasRemovalFetchedAt_RENEWAL) await fasDropRemovalList('RENEWAL');
+        else await fasDropIfOldRemovalList('RENEWAL');
+        const { fasRenewalQueue = [], fasRenewalIndex = 0 } = await chrome.storage.local.get(['fasRenewalQueue', 'fasRenewalIndex']);
+        sendResponse({ ok: true, own, items: own ? fasRenewalQueue.slice(fasRenewalIndex) : [] });
+      } else if (msg.type === 'renewDialogItemDone') {
+        const { fasRenewalQueue = [], fasRenewalIndex = 0 } = await chrome.storage.local.get(['fasRenewalQueue', 'fasRenewalIndex']);
+        await chrome.storage.local.set({ fasRenewalQueue: fasRenewalQueue.slice(fasRenewalIndex).filter((q) => q.id !== msg.itemId), fasRenewalIndex: 0 });
+        sendResponse({ ok: true });
+      } else if (msg.type === 'renewDialogFinished') {
+        // On to the selling page: it runs the sold check, renews what the renew screen could not, and closes the tab.
+        const { fasRemovalTabId = null } = await chrome.storage.local.get(['fasRemovalTabId']);
+        if (sender && sender.tab && sender.tab.id === fasRemovalTabId) {
+          await chrome.storage.local.set({ fasRemovalStartedAt: Date.now() });
+          await chrome.tabs.update(fasRemovalTabId, { url: FAS_YOU_SELLING_SOLD_FILTER_URL });
+        }
+        sendResponse({ ok: true });
+      } else if (msg.type === 'reportRenewalFailed') {
+        sendResponse(await apiFetch('/extension/items/' + encodeURIComponent(msg.itemId) + '/renewal-failed',
+          { method: 'POST', body: { reason: String(msg.reason || 'unknown').slice(0, 300) } }));
       } else if (msg.type === 'advanceRenewalQueue') {
         const st = await chrome.storage.local.get(['fasRenewalQueue', 'fasRenewalIndex']);
         const next = (st.fasRenewalIndex || 0) + 1;
@@ -5346,15 +5396,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           (sender && sender.tab && sender.tab.id != null) ? sender.tab.id : null);
         sendResponse({ ok: true });
       } else if (msg.type === 'facebookAccountHealthy') {
-        // fas-remove.js loaded a normal you/selling page -- access works, so lift any pause.
+        // fas-remove.js loaded a normal you/selling page -- clear the local notice. The pause itself is the organizer's to lift.
         const wasFlagged = await clearPlatformUnavailable('FACEBOOK');
         await clearStalledRemovalRuns('FACEBOOK');
         sendResponse({ ok: true, cleared: wasFlagged });
       } else if (msg.type === 'getPlatformAccountState') {
         // Popup status banner.
-        sendResponse({ ok: true, unavailable: await getPlatformUnavailableMap(), reprobeMs: FAS_UNAVAILABLE_REPROBE_MS });
+        sendResponse({ ok: true, unavailable: await getPlatformUnavailableMap() });
       } else if (msg.type === 'retryFacebookAccess') {
-        // Popup "Retry Facebook": skip the 24h wait and any stall backoff, probe immediately.
+        // Check Facebook now, skipping any stall backoff (refused while Facebook is paused).
         await clearStalledRemovalRuns('FACEBOOK');
         const outcome = await checkPendingRemovals({ forceFacebook: true }).catch((e) => 'error:' + String((e && e.message) || e));
         sendResponse({ ok: true, outcome });
@@ -5574,6 +5624,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // and cascade the eBay/Shopify withdrawal (see markItemSoldOnFacebook in
         // extensionController.ts). Mirrors markItemRemovedByRemoval's passthrough shape exactly.
         if ((await fasFbClosedMap())[msg.itemId]) { sendResponse({ ok: false, error: 'closed_by_extension' }); return; }
+        if (await fasIsPlatformPaused('FACEBOOK')) { sendResponse({ ok: false, error: 'platform_paused' }); return; }
         sendResponse(await apiFetch('/extension/items/' + encodeURIComponent(msg.itemId) + '/sold-on-facebook',
           { method: 'POST', body: {} }));
       } else if (msg.type === 'markAlreadyPosted') {

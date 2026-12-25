@@ -27,6 +27,7 @@ import { removalSkipStatsByItemPlatform } from '../utils/removalSkipStats'; // 2
 import { facebookMarketplaceCondition as toFacebookCondition } from '../utils/marketplaceCondition'; // U4: one condition vocabulary (same strings as exportController mapConditionForFacebook)
 import { poshmarkLabelInfo } from '../services/poshmarkLabelSurcharge'; // 2026-10-27: Poshmark label deduction (never blocks)
 import { closedByOurExtension } from '../services/facebookOwnClosures';
+import { requestPermit, paceStatus, noteRemovalsPending, renewalRows, renewalFailureState, recordRenewalFailure, recordRenewalSuccess, clearRenewalFailures, claimReplySlot, loadPacing, permitsToday, savePacingSettings, parsePacingPatch, actionCapOf, replyCapOf, validTimezone, RENEW_MAX_FAILURES, RENEW_RETRY_MS, DEFAULT_DAILY_ACTION_CAP, DEFAULT_DAILY_REPLY_CAP } from '../services/facebookPacing';
 import { redis } from '../lib/redis';
 import { listingStateForAutoQueue, blocksAutoQueue, unitsLeftOnQuantityListing, isSoldOnPlatformRow, QUANTITY_LISTING_PLATFORMS, type ListingJobRow } from '../services/singleUnitRepost'; // 2026-10-27: repost after a sale on one-unit marketplaces
 import { liveListingsByItemPlatform, livePlatformsByItem, liveListingAfterUnitSale, loadListingRows, unitSalesSinceNewestPost, syncedQuantityToStore, isQuantityListingPlatform } from '../services/liveListingState'; // 2026-10-27: one live-listing rule (a Poshmark Multi Item listing stays live after a unit sale)
@@ -1105,6 +1106,15 @@ function isRenewalEligiblePlatform(p: MarketplaceListingPlatform): p is Marketpl
   return (VALID_RENEWAL_PLATFORMS as string[]).includes(p);
 }
 
+async function noteRenewalSucceeded(userId: string, itemId: string): Promise<void> {
+  try {
+    const organizer = await prisma.organizer.findUnique({ where: { userId }, select: { id: true } });
+    if (organizer) await recordRenewalSuccess(organizer.id, itemId);
+  } catch (err) {
+    console.warn('[facebookPacing] could not record a renewal:', (err as Error)?.message || err);
+  }
+}
+
 // POST /api/extension/items/:id/listed — record that the organizer listed this item to Marketplace.
 // ADR-100: now accepts an optional `platform` (defaults 'FACEBOOK' -- the only caller that
 // omitted it before this change was the existing FB flow, so default preserves today's
@@ -1215,6 +1225,7 @@ export const markItemListed = async (req: AuthRequest, res: Response): Promise<v
     if (renewDueAt && latestForPlatform.id && latestForPlatform.renewDueAt
       && latestForPlatform.renewDueAt.getTime() <= Date.now() + RENEWAL_NOTIFY_LEAD_TIME_DAYS * 24 * 60 * 60 * 1000) {
       await prisma.marketplaceListingJob.updateMany({ where: { id: latestForPlatform.id }, data: { renewDueAt } });
+      if (platform === 'FACEBOOK') await noteRenewalSucceeded(userId, itemId);
     }
     // 2026-10-18: a duplicate/replayed report that now carries the listing id fills a still-empty one (set-once, conditional write).
     if (remoteListingId && latestForPlatform.id && !latestForPlatform.remoteListingId) {
@@ -1974,6 +1985,8 @@ export const getPendingRemovals = async (req: AuthRequest, res: Response): Promi
   // made and no REMOVE/SKIPPED row is written (nothing is counted as a skip). They stay pending server-side
   // and are served again on the first poll after the organizer resumes. `pausedHeldBack` is informational.
   const paused = sanitizePausedPlatforms((organizer as any).pausedMarketplaces);
+  // A build that does not ask for click permits is not handed Facebook work (routes/extension.ts marks it).
+  const held = (req as any).fasNoFacebookPacing ? [...paused, 'FACEBOOK' as const] : paused;
   const allEntries = [
     ...items.map((i) => ({ ...i, reason: 'SOLD_ELSEWHERE' as const, deleteAllMatches: noOtherLiveItemWithTitle(i.title, i.id) })),
     ...complianceItems.map((c) => ({ ...c, deleteAllMatches: noOtherLiveItemWithTitle(c.title, c.id) })),
@@ -1987,7 +2000,7 @@ export const getPendingRemovals = async (req: AuthRequest, res: Response): Promi
     })),
     ...verifyItems,
   ];
-  const pendingOut = applyPauseToRemovalEntries(allEntries, paused);
+  const pendingOut = applyPauseToRemovalEntries(allEntries, held);
   const reviewOut = applyPauseToRemovalEntries(
     [
       ...needsManualReview,
@@ -1999,8 +2012,17 @@ export const getPendingRemovals = async (req: AuthRequest, res: Response): Promi
         platforms: [row.platform] as string[],
       })),
     ],
-    paused,
+    held,
   );
+
+  // Removals go before renewals: the extension sends auto=1 when it removes on its own.
+  if ((req as any).query?.auto === '1' && !held.includes('FACEBOOK')) {
+    try {
+      await noteRemovalsPending(organizer.id, pendingOut.kept.some((e: any) => e.platforms.includes('FACEBOOK')));
+    } catch (err) {
+      console.warn('[facebookPacing] could not note pending removals:', (err as Error)?.message || err);
+    }
+  }
 
   res.json({
     items: pendingOut.kept,
@@ -2394,11 +2416,23 @@ export const getPendingRenewals = async (req: AuthRequest, res: Response): Promi
   // create new ones, but pre-existing rows are untouched data, not retroactively cleaned up
   // here). Without this filter, auto-renew would keep refreshing/reposting an already-live
   // Facebook coin listing forever.
+  const computed = await computeRenewals(organizer.id, (organizer as any).pausedMarketplaces);
+  const noFacebook = (req as any).fasNoFacebookPacing === true;
+  res.json({
+    items: noFacebook ? computed.items.filter((i) => i.platform !== 'FACEBOOK') : computed.items,
+    needsManualReview: computed.needsManualReview,
+  });
+};
+
+// Listings due for renewal. Facebook items whose renewal failed wait 7 days, stop after 3 failures (listed for manual
+// review) and sort behind items that have not failed, so one bad item never holds up the rest.
+async function computeRenewals(organizerId: string, pausedMarketplaces: string[] | null | undefined) {
+  const none = { items: [] as Array<{ id: string; title: string; saleId: string | null; platform: MarketplaceRenewalPlatform; renewDueAt: string }>, needsManualReview: [] as Array<{ id: string; title: string; failures: number; reason: string | null }> };
   const availableItems = await prisma.item.findMany({
-    where: { OR: organizerListableScope(organizer.id), status: 'AVAILABLE', draftStatus: 'PUBLISHED' }, // 2026-10-11: unpublished items are never re-renewed / re-checked on a marketplace
+    where: { OR: organizerListableScope(organizerId), status: 'AVAILABLE', draftStatus: 'PUBLISHED' }, // 2026-10-11: unpublished items are never re-renewed / re-checked on a marketplace
     select: { id: true, title: true, saleId: true, category: true, ebayCategoryName: true, ebayCategoryId: true },
   });
-  if (!availableItems.length) { res.json({ items: [] }); return; }
+  if (!availableItems.length) return none;
   const availableItemById = new Map(availableItems.map((i) => [i.id, i]));
 
   const itemIds = availableItems.map((i) => i.id);
@@ -2432,7 +2466,7 @@ export const getPendingRenewals = async (req: AuthRequest, res: Response): Promi
     // simply never surface a renewal nudge until a fresh POST row is written for them.
     .filter((i) => i.renewDueAt != null && i.renewDueAt.getTime() <= dueThreshold)
     // 2026-09-30 per-marketplace pause: never nudge/auto-renew a paused platform's listing.
-    .filter((i) => !isPlatformPaused((organizer as any).pausedMarketplaces, i.platform))
+    .filter((i) => !isPlatformPaused(pausedMarketplaces, i.platform))
     // Facebook Commerce Policy gate (coins/currency) -- see comment on availableItems' select
     // above. Only excludes platform === 'FACEBOOK'; a coin/currency item due for renewal on
     // Craigslist or Gumtree AU is unaffected.
@@ -2444,7 +2478,116 @@ export const getPendingRenewals = async (req: AuthRequest, res: Response): Promi
     })
     .map((i) => ({ id: i.id, title: i.title, saleId: i.saleId, platform: i.platform, renewDueAt: (i.renewDueAt as Date).toISOString() }));
 
-  res.json({ items });
+  const rows = await renewalRows(organizerId, items.filter((i) => i.platform === 'FACEBOOK').map((i) => i.id));
+  const failed = new Map<string, number>();
+  const needsManualReview: typeof none.needsManualReview = [];
+  const due = items.filter((i) => {
+    if (i.platform !== 'FACEBOOK') return true;
+    const postedAt = jobs.filter((j) => j.itemId === i.id && j.platform === 'FACEBOOK' && j.action === 'POST').map((j) => j.createdAt).sort((a, b) => b.getTime() - a.getTime())[0];
+    const state = renewalFailureState(rows.filter((r) => r.itemId === i.id), postedAt ?? null);
+    if (!state.failures) return true;
+    failed.set(i.id, state.failures);
+    if (state.failures >= RENEW_MAX_FAILURES) {
+      needsManualReview.push({ id: i.id, title: i.title, failures: state.failures, reason: state.reason });
+      return false;
+    }
+    return !state.lastFailedAt || Date.now() - state.lastFailedAt.getTime() >= RENEW_RETRY_MS;
+  });
+  due.sort((a, b) => (failed.get(a.id) || 0) - (failed.get(b.id) || 0) || a.renewDueAt.localeCompare(b.renewDueAt));
+  return { items: due, needsManualReview };
+}
+
+async function pacingOrganizer(req: AuthRequest, res: Response) {
+  const userId = req.user?.id;
+  if (!userId) { res.status(401).json({ message: 'Authentication required' }); return null; }
+  const organizer = await prisma.organizer.findUnique({ where: { userId }, select: { id: true, timezone: true, pausedMarketplaces: true } });
+  if (!organizer) { res.status(404).json({ message: 'Organizer profile not found' }); return null; }
+  return { ...organizer, userId };
+}
+
+// GET /api/extension/facebook-pace -- may an action be permitted now? Consumes nothing.
+export const getFacebookPace = async (req: AuthRequest, res: Response): Promise<void> => {
+  const organizer = await pacingOrganizer(req, res);
+  if (!organizer) return;
+  if (isPlatformPaused(organizer.pausedMarketplaces, 'FACEBOOK')) { res.json({ allowedNow: false, reason: 'paused', retryAfterMs: 0, remainingToday: 0 }); return; }
+  const action = req.query?.action === 'RENEW' ? 'RENEW' : req.query?.action === 'REMOVE' ? 'REMOVE' : undefined;
+  res.json(await paceStatus(organizer.id, organizer.timezone, new Date(), action));
+};
+
+// POST /api/extension/items/:id/facebook-permit  body: { action: 'REMOVE'|'RENEW', step?: 'continue', browserId }
+export const requestFacebookPermit = async (req: AuthRequest, res: Response): Promise<void> => {
+  const organizer = await pacingOrganizer(req, res);
+  if (!organizer) return;
+  const itemId = req.params.id;
+  const action = req.body?.action;
+  const browserId = typeof req.body?.browserId === 'string' ? req.body.browserId.slice(0, 64) : '';
+  if ((action !== 'REMOVE' && action !== 'RENEW') || !browserId) { res.status(400).json({ message: 'action and browserId required' }); return; }
+  // Same reach as the removal list: any item of this organizer, with or without a sale.
+  let owned = !!(await prisma.item.findFirst({
+    where: { id: itemId, OR: [{ sale: { organizerId: organizer.id } }, { saleId: null, organizerId: organizer.id }] },
+    select: { id: true },
+  }));
+  // A removal can also name a deleted item's pending-removal row.
+  if (!owned && action === 'REMOVE') {
+    owned = !!(await prisma.pendingListingRemoval.findFirst({ where: { id: itemId, organizerId: organizer.id }, select: { id: true } }));
+  }
+  if (!owned) { res.status(404).json({ message: 'Item not found' }); return; }
+  const refuse = (reason: string) => { res.json({ granted: false, reason, retryAfterMs: 0 }); };
+  if (isPlatformPaused(organizer.pausedMarketplaces, 'FACEBOOK')) { refuse('paused'); return; }
+  const step = req.body?.step === 'continue' ? 'continue' : 'begin';
+  if (action === 'RENEW' && step === 'begin') {
+    const due = await computeRenewals(organizer.id, organizer.pausedMarketplaces);
+    if (!due.items.some((i) => i.id === itemId && i.platform === 'FACEBOOK')) { refuse('not_due'); return; }
+  }
+  res.json(await requestPermit({ organizerId: organizer.id, timezone: organizer.timezone, itemId, action, browserId, step }));
+};
+
+// POST /api/extension/items/:id/renewal-failed  body: { reason }
+export const reportRenewalFailed = async (req: AuthRequest, res: Response): Promise<void> => {
+  const organizer = await pacingOrganizer(req, res);
+  if (!organizer) return;
+  if (!(await assertItemOwned(organizer.userId, req.params.id))) { res.status(404).json({ message: 'Item not found' }); return; }
+  const reason = typeof req.body?.reason === 'string' && req.body.reason.trim() ? req.body.reason.trim() : 'unknown';
+  await recordRenewalFailure(organizer.id, req.params.id, reason);
+  res.json({ ok: true });
+};
+
+// GET/PATCH /api/organizers/me/facebook-pacing and POST .../retry-renewal (cookie session + CSRF, routes/organizers.ts).
+async function facebookPacingView(organizer: { id: string; timezone: string | null; pausedMarketplaces: string[] }) {
+  const row = await loadPacing(organizer.id);
+  const review = await computeRenewals(organizer.id, []);
+  return {
+    ok: true,
+    settings: { dailyActionCap: actionCapOf(row), dailyReplyCap: replyCapOf(row) },
+    defaults: { dailyActionCap: DEFAULT_DAILY_ACTION_CAP, dailyReplyCap: DEFAULT_DAILY_REPLY_CAP },
+    usedToday: await permitsToday(organizer.id, new Date(), validTimezone(organizer.timezone)),
+    paused: isPlatformPaused(organizer.pausedMarketplaces, 'FACEBOOK'),
+    renewalReview: review.needsManualReview,
+  };
+}
+
+export const getFacebookPacingSettings = async (req: AuthRequest, res: Response): Promise<void> => {
+  const organizer = await pacingOrganizer(req, res);
+  if (!organizer) return;
+  res.json(await facebookPacingView(organizer));
+};
+
+export const patchFacebookPacingSettings = async (req: AuthRequest, res: Response): Promise<void> => {
+  const parsed = parsePacingPatch(req.body);
+  if (parsed.ok === false) { res.status(400).json({ message: parsed.message }); return; }
+  const organizer = await pacingOrganizer(req, res);
+  if (!organizer) return;
+  await savePacingSettings(organizer.id, parsed.data);
+  res.json(await facebookPacingView(organizer));
+};
+
+export const retryFacebookRenewal = async (req: AuthRequest, res: Response): Promise<void> => {
+  const organizer = await pacingOrganizer(req, res);
+  if (!organizer) return;
+  const itemId = typeof req.body?.itemId === 'string' ? req.body.itemId : '';
+  if (!itemId || !(await assertItemOwned(organizer.userId, itemId))) { res.status(404).json({ message: 'Item not found' }); return; }
+  await clearRenewalFailures(organizer.id, itemId);
+  res.json(await facebookPacingView(organizer));
 };
 
 // POST /api/extension/items/:id/sold-on-facebook — the reverse-direction cascade: the content
@@ -2472,6 +2615,9 @@ export const markItemSoldOnFacebook = async (req: AuthRequest, res: Response): P
   const itemId = req.params.id;
   if (!userId) { res.status(401).json({ message: 'Authentication required' }); return; }
   if (!(await assertItemOwned(userId, itemId))) { res.status(404).json({ message: 'Item not found' }); return; }
+
+  const pauseRow = await prisma.organizer.findUnique({ where: { userId }, select: { pausedMarketplaces: true } });
+  if (isPlatformPaused((pauseRow as any)?.pausedMarketplaces, 'FACEBOOK')) { res.json({ ok: true, ignored: 'paused' }); return; }
 
   // 2026-10-13 (S-SINGLE-INVENTORY-NUMBER): name the platform so a MULTI-unit item takes exactly one unit (the Facebook row is consumed
   // as the idempotency key, so the content script re-reporting the same Sold card cannot take a second one) instead of going fully SOLD
@@ -2777,9 +2923,16 @@ export const decideMessageAutosendForItem = async (req: AuthRequest, res: Respon
       autosendPriceAvailabilityEnabled: true,
       defaultBestOfferAcceptPct: true,
       defaultBestOfferDeclinePct: true,
+      pausedMarketplaces: true,
+      timezone: true,
     },
   });
   if (!organizer) { res.status(404).json({ message: 'Organizer profile not found' }); return; }
+  // Facebook is paused: no suggestion and nothing to send.
+  if (isPlatformPaused(organizer.pausedMarketplaces, 'FACEBOOK')) {
+    res.json({ category: null, decision: null, autosend: false, replyText: null, paused: true });
+    return;
+  }
 
   const item = await prisma.item.findFirst({
     where: { id: itemId, OR: [{ sale: { organizerId: organizer.id } }, { saleId: null, organizerId: organizer.id, listingType: 'KIT' }] },
@@ -2803,6 +2956,14 @@ export const decideMessageAutosendForItem = async (req: AuthRequest, res: Respon
     },
   });
 
+  if (result.autosend) {
+    // Daily cap on automatic sends. If it cannot be counted, the reply stays a suggestion.
+    let slot = false;
+    try { slot = await claimReplySlot(organizer.id, organizer.timezone); } catch (err) {
+      console.warn('[facebookPacing] could not count the reply:', (err as Error)?.message || err);
+    }
+    if (!slot) { res.json({ ...result, autosend: false, capped: true }); return; }
+  }
   res.json(result);
 };
 

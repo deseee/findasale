@@ -1344,7 +1344,7 @@
   async function stopFacebook(reason) {
     try { await chrome.runtime.sendMessage({ type: 'fbStop', reason: reason }); } catch (e) { /* worker unreachable */ }
   }
-  // A checkpoint or restriction after Publish pauses Facebook. Being signed out does not.
+  // A checkpoint or restriction after Publish pauses Facebook.
   async function reportFacebookBlock() {
     let reason = null;
     try {
@@ -1403,6 +1403,7 @@
       await runQueue(q.item, q.index, q.total, q.autoPublish !== false);
     } catch (e) {
       const wall = onLoginWall();
+      if (wall) { try { await chrome.runtime.sendMessage({ type: 'facebookAccountUnavailable', reason: 'login_wall' }); } catch (e2) { /* worker unreachable */ } }
       T('problem', {
         code: wall ? 'fb_post_login_wall' : 'fb_post_form_missing',
         title: wall ? 'Facebook needs you to log in or verify your account' : 'Facebook\'s listing form did not load',

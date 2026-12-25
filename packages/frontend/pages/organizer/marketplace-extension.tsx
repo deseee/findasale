@@ -19,6 +19,7 @@ import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import MarketplaceSyncHealthCard from '../../components/MarketplaceSyncHealthCard';
 import FacebookSoldAlertsCard from '../../components/FacebookSoldAlertsCard';
 import AutoQueueCard, { HeldBackNotice } from '../../components/AutoQueueCard';
+import FacebookPacingCard from '../../components/FacebookPacingCard';
 
 const MarketplaceExtensionPage = () => {
   const router = useRouter();
@@ -260,6 +261,8 @@ const MarketplaceExtensionPage = () => {
 
           {/* Auto queue (2026-10-21): per-marketplace opt-in; see components/AutoQueueCard.tsx. */}
           <AutoQueueCard />
+
+          <FacebookPacingCard />
 
           {/* Facebook sold alerts (ADR-131): per-organizer forwarding address + Gmail steps.
               See components/FacebookSoldAlertsCard.tsx. */}

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { authenticate, requireOrganizer } from '../middleware/auth';
 import { requireTier } from '../middleware/requireTier';
 import { extensionBearerOnly } from '../middleware/extensionBearerOnly';
-import { getExtensionItems, markItemListed, markItemRemoved, markItemRemovalSkipped, getPendingRemovals, getPendingUpdates, markItemPriceSynced, getPendingSoldChecks, markItemSoldOnFacebook, markItemAlreadyPostedManually, getSyncHealth, decideMessageAutosendForItem, getPendingRenewals, getAutolistQueue, getPriceSyncQueue, markItemPriceSyncedForPlatform, setItemRemoteListingId, reportVintedSold, reportVintedBundleOrderItems, postExtensionLogs, getPausedMarketplaces, setPausedMarketplaces, claimFacebookPublish, markFacebookListingRejected } from '../controllers/extensionController';
+import { getExtensionItems, markItemListed, markItemRemoved, markItemRemovalSkipped, getPendingRemovals, getPendingUpdates, markItemPriceSynced, getPendingSoldChecks, markItemSoldOnFacebook, markItemAlreadyPostedManually, getSyncHealth, decideMessageAutosendForItem, getPendingRenewals, getAutolistQueue, getPriceSyncQueue, markItemPriceSyncedForPlatform, setItemRemoteListingId, reportVintedSold, reportVintedBundleOrderItems, postExtensionLogs, getPausedMarketplaces, setPausedMarketplaces, claimFacebookPublish, markFacebookListingRejected, getFacebookPace, requestFacebookPermit, reportRenewalFailed } from '../controllers/extensionController';
 
 // Endpoints for the FindA.Sale Marketplace Autofill browser extension (ADR-084).
 // Auth is via Bearer token (the organizer's accessToken, read from the finda.sale
@@ -13,6 +13,12 @@ const router = Router();
 // 2026-09-30: index.ts skips CSRF for Bearer requests on this path, so every state-changing request here must be
 // authenticated by the Bearer token ALONE (never by the session cookie that authenticate() would otherwise prefer).
 router.use(extensionBearerOnly);
+
+// Builds that do not ask for Facebook click permits (no pace=1) are not handed Facebook removals or renewals.
+const markPacing = (req: any, _res: any, next: () => void) => { if (req.query?.pace !== '1') req.fasNoFacebookPacing = true; next(); };
+router.get('/facebook-pace', authenticate, requireOrganizer, requireTier('PRO'), getFacebookPace);
+router.post('/items/:id/facebook-permit', authenticate, requireOrganizer, requireTier('PRO'), requestFacebookPermit);
+router.post('/items/:id/renewal-failed', authenticate, requireOrganizer, requireTier('PRO'), reportRenewalFailed);
 
 router.get('/items', authenticate, requireOrganizer, requireTier('PRO'), getExtensionItems);
 router.post('/items/:id/listed', authenticate, requireOrganizer, requireTier('PRO'), markItemListed);
@@ -29,7 +35,7 @@ router.post('/vinted-sold', authenticate, requireOrganizer, requireTier('PRO'), 
 router.post('/vinted-bundle-orders/report', authenticate, requireOrganizer, requireTier('PRO'), reportVintedBundleOrderItems);
 router.post('/items/:id/removed', authenticate, requireOrganizer, requireTier('PRO'), markItemRemoved);
 router.post('/items/:id/removal-skipped', authenticate, requireOrganizer, requireTier('PRO'), markItemRemovalSkipped);
-router.get('/pending-removals', authenticate, requireOrganizer, requireTier('PRO'), getPendingRemovals);
+router.get('/pending-removals', authenticate, requireOrganizer, requireTier('PRO'), markPacing, getPendingRemovals);
 router.get('/pending-updates', authenticate, requireOrganizer, requireTier('PRO'), getPendingUpdates);
 router.post('/items/:id/price-synced', authenticate, requireOrganizer, requireTier('PRO'), markItemPriceSynced);
 // Reverse-direction cross-channel sync: item sold NATIVELY on Facebook -> cascade into FindA.Sale.
@@ -50,7 +56,7 @@ router.get('/sync-health', authenticate, requireOrganizer, requireTier('PRO'), g
 router.post('/items/:id/message-autosend-decision', authenticate, requireOrganizer, requireTier('PRO'), decideMessageAutosendForItem);
 // ADR-100 (2026-08-06/07): Marketplace Listing Auto-Renew -- items posted via the extension
 // whose per-platform renewDueAt has arrived. Same auth/tier gating as every other route here.
-router.get('/pending-renewals', authenticate, requireOrganizer, requireTier('PRO'), getPendingRenewals);
+router.get('/pending-renewals', authenticate, requireOrganizer, requireTier('PRO'), markPacing, getPendingRenewals);
 // ADR-DRAFT approve-to-autolist-fanout (Architect Handoff 2026-09-17, section D): content-script
 // tier (Craigslist, Facebook, Gumtree AU, Grailed, Poshmark, Mercari) auto-fan-out queue -- computed
 // live on every call, no job rows, no claim/lock semantics. Same auth/tier gating as every other

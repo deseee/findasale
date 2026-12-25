@@ -133,12 +133,17 @@
     const refs = (item && item.listingRefs) || {};
     return SEL.fbSavedListingId(refs.FACEBOOK || (item && (item.remoteListingId || item.remoteListingUrl)) || '');
   }
-  // 2026-12-23: ask the background right before every remove click (same account, not paused). A refusal
-  // halts this run here: nothing is clicked, reported or advanced.
+  // Ask the background right before every remove/renew click (same account, not paused, server permit). "wait" sleeps
+  // and asks again; "skip" (false) leaves this item alone; any other refusal halts the run here.
   async function fasMayRemove(platform, item) {
     let r = null;
-    try { r = await chrome.runtime.sendMessage({ type: 'fasConfirmRemoval', platform: platform, itemId: item && item.id }); } catch (e) { r = null; }
-    if (r && r.ok === true) return;
+    for (let i = 0; i < 20; i++) {
+      try { r = await chrome.runtime.sendMessage({ type: 'fasConfirmRemoval', platform: platform, itemId: item && item.id }); } catch (e) { r = null; }
+      if (!r || r.error !== 'wait') break;
+      await sleep(Math.max(1000, r.waitMs || 0) + Math.random() * 2000);
+    }
+    if (r && r.ok === true) return true;
+    if (r && r.error === 'skip') return false;
     console.log('[FAS] removal stopped before the click: ' + ((r && r.error) || 'no answer'));
     await new Promise(() => {});
   }
@@ -173,7 +178,7 @@
     const fbWhy = window.FAS_REMOVAL_REASON ? window.FAS_REMOVAL_REASON.label(item) : 'sold elsewhere';
     const fbPolicy = window.FAS_REMOVAL_REASON ? window.FAS_REMOVAL_REASON.policyReason(item, 'FACEBOOK') : '';
     T('step', 'Clicking "Mark as sold"', (fbWhy === 'sold elsewhere' ? 'This item sold on FindA.Sale, so the Facebook listing has to be closed to avoid selling it twice.' : 'This listing has to come down (' + fbWhy + (fbPolicy ? ': ' + fbPolicy : '') + '). Facebook only offers "Mark as sold" to close it.'), { itemId: item.id, reason: item.reason || 'SOLD_ELSEWHERE', policyReason: fbPolicy || undefined });
-    await fasMayRemove('FACEBOOK', item);
+    if (!(await fasMayRemove('FACEBOOK', item))) return { ok: false, held: true };
     await realClick(match.button);
 
     // Facebook's "Mark as sold" opens a multi-step SURVEY modal (DOM-verified live 2026-07-16),
@@ -211,7 +216,7 @@
         if (!nextBtn) T('warn', 'fb_remove_next_missing', 'The survey Next button never became available after choosing an answer.');
         if (nextBtn) {
           await humanPause(300, 600);
-          await fasMayRemove('FACEBOOK', item);
+          if (!(await fasMayRemove('FACEBOOK', item))) return { ok: false, held: true };
           await realClick(nextBtn);
           await humanPause(500, 900); // let the survey advance before scanning for a final step
         }
@@ -233,7 +238,7 @@
     if (dialogConfirm) {
       T('step', 'Confirming in Facebook\'s dialog', 'Clicking the final confirm button so the change is saved.');
       await humanPause(300, 600);
-      await fasMayRemove('FACEBOOK', item);
+      if (!(await fasMayRemove('FACEBOOK', item))) return { ok: false, held: true };
       await realClick(dialogConfirm);
     }
     T('step', 'Checking that it really flipped to Sold', 'Waiting for the listing to leave the active list and stay gone for about a second, so a page refresh flicker is not mistaken for success.');
@@ -336,7 +341,9 @@
     let result;
     try { result = await removeOne(item); }
     catch (e) { result = { ok: false, reason: 'Unexpected error while removing: ' + ((e && e.message) || e) }; T('error', 'fb_remove_exception', result.reason); }
-    if (result.ok) {
+    if (result.held) {
+      T('end', 'Left for later: not permitted for this item right now.');
+    } else if (result.ok) {
       T('step', 'Telling FindA.Sale it is done', 'Recording the removal so this item is not queued for removal again.');
       await mark(item);
       T('end', result.alreadyDone ? 'Already sold on Facebook; FindA.Sale synced.' : 'Removed from Facebook.');
@@ -361,7 +368,7 @@
       T('end', 'Skipped: ' + result.reason);
       await sleep(2500); // keep the explanation readable before the next navigation
     }
-    await humanPause(20000, 40000); // spaced out: Facebook restricts bursts
+    if (!result.held) await humanPause(20000, 40000); // spaced out
     let next = null;
     // chrome.runtime.sendMessage throws SYNCHRONOUSLY when the extension context is invalidated
     // (extension reloaded mid-run), so a trailing .catch() never fires. Mirror the try/catch used
@@ -428,15 +435,11 @@
     } catch (e) { T('error', 'fb_renew_report_failed', 'Could not tell FindA.Sale the listing was renewed: ' + ((e && e.message) || e), { itemId: item.id }); }
   }
 
-  // (Scope note, 2026-08-09) Unlike markSkipped() for removal, this deliberately does NOT round-
-  // trip to the backend -- there's no server-side "renewal skipped" state to record: leaving
-  // markRenewed() uncalled is sufficient, since renewDueAt simply stays in the past and
-  // getPendingRenewals will re-serve this item next cycle automatically, no new endpoint needed.
-  // Console-only for now; a Chrome notification for items that skip repeatedly (e.g. permanently
-  // capped at Facebook's 5-renewal limit) would be a reasonable follow-up but isn't built this
-  // pass -- flagged in the dev handoff, not silently omitted.
-  function markRenewalSkipped(item, reason) {
+  // A failed renewal is recorded on FindA.Sale with its reason, which backs the item off instead of retrying it at once.
+  async function markRenewalSkipped(item, reason) {
     console.log('[FindA.Sale] Renewal skipped for "' + item.title + '": ' + reason);
+    try { await chrome.runtime.sendMessage({ type: 'reportRenewalFailed', itemId: item.id, reason: reason }); }
+    catch (e) { T('error', 'fb_renew_failure_report_failed', 'Could not record the failed renewal: ' + ((e && e.message) || e), { itemId: item.id }); }
   }
 
   // Renews one item: finds its "Renew listing" button by title (single-confident-match only,
@@ -476,7 +479,7 @@
     T('ok', 'Found the Renew listing button.');
     T('step', 'Clicking "Renew listing"', 'Facebook\'s own free renew keeps the listing fresh without reposting it.');
     await humanPause(300, 600);
-    await fasMayRemove('RENEWAL', item);
+    if (!(await fasMayRemove('RENEWAL', item))) return { ok: false, held: true };
     await realClick(match.button);
     const toast = await waitFor(findRenewedToast, 6000).catch(() => null);
     if (!toast) {
@@ -493,7 +496,9 @@
     let result;
     try { result = await renewOne(item); }
     catch (e) { result = { ok: false, reason: 'Unexpected error while renewing: ' + ((e && e.message) || e) }; T('error', 'fb_renew_exception', result.reason); }
-    if (result.ok) {
+    if (result.held) {
+      T('end', 'Left for later: not permitted for this item right now.');
+    } else if (result.ok) {
       T('step', 'Telling FindA.Sale it was renewed', 'Pushing the next renewal date forward.');
       await markRenewed(item);
       T('end', 'Renewed on Facebook.');
@@ -506,7 +511,7 @@
         title: 'Facebook listing not renewed',
         what: result.reason,
         why: 'The extension only renews when it can match exactly one listing and see Facebook confirm it. If the listing hit Facebook\'s renewal cap, it needs Delete & relist, which is not automated.',
-        next: 'Nothing was changed. The renewal is tried again on the next check.',
+        next: 'Nothing was changed. It is tried again in 7 days, and after 3 failures it is listed on FindA.Sale for a manual check.',
         ctx: { itemId: item.id, position: (index + 1) + '/' + total }
       });
       T('end', 'Renewal skipped: ' + result.reason);
@@ -515,7 +520,7 @@
         '</b>: ' + escapeHtml(result.reason) + '</div>' +
         '<div style="margin-top:8px;font-size:11px;color:#9fb6a8">' + (index + 1) + ' of ' + total + '</div>');
     }
-    await humanPause(20000, 40000); // spaced out: Facebook restricts bursts
+    if (!result.held) await humanPause(20000, 40000); // spaced out
     let next = null;
     try { next = await chrome.runtime.sendMessage({ type: 'advanceRenewalQueue' }); } catch (e) { next = null; }
     if (next && next.ok && next.item) {
@@ -705,7 +710,7 @@
         title: 'Facebook account is not available',
         what: 'Facebook showed a login, checkpoint or "Marketplace not available" page instead of your selling page (' + account.bad + ').',
         why: 'You may be logged out, or Facebook has restricted or checked the account. The extension never tries to get past these.',
-        next: 'Facebook removals and renewals are paused so nothing keeps failing. Remove sold Facebook listings by hand, or log in / restore access and the extension resumes.',
+        next: 'Facebook is paused. Remove sold Facebook listings by hand, or restore access and then un-pause Facebook in the FindA.Sale popup.',
         ctx: { reason: account.bad }
       });
       T('end', 'Paused: Facebook account unavailable.');

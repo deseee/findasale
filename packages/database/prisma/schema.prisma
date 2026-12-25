@@ -7323,6 +7323,37 @@ model MessageAutosendLog {
 // an explicit list of the organizer's own item ids (onlyItemIds), so a supervised few-item live test is possible.
 // Deliberately a separate table with no relation field on Organizer: every full Organizer read stays unaffected
 // if this table is missing, and the code treats a missing table as "no limits" (services/autoQueueSettings.ts).
+// Pacing for the extension's Facebook actions (services/facebookPacing.ts). No relation fields on purpose: every
+// Organizer read is unaffected by these tables.
+model OrganizerFacebookPacing {
+  organizerId       String    @id
+  dailyActionCap    Int?
+  dailyReplyCap     Int?
+  nextAllowedAt     DateTime?
+  groupLeft         Int       @default(0)
+  replyDay          String?
+  replyCount        Int       @default(0)
+  removalsPendingAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+model FacebookActionLog {
+  id          String   @id @default(cuid())
+  organizerId String
+  itemId      String
+  action      String // REMOVE | RENEW
+  browserId   String?
+  permitted   Boolean  @default(false)
+  outcome     String // PERMITTED | OK | FAILED | CLEARED
+  reason      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([organizerId, createdAt])
+  @@index([organizerId, itemId, action])
+}
+
 model OrganizerAutoQueueLimit {
   organizerId  String   @id
   maxNewPerRun Int?
