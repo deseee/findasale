@@ -20,6 +20,7 @@
  * headers, proxy secrets, URLs, long opaque strings and raw JSON payloads are never stored or returned.
  */
 
+import { BOX_REFUSED_MESSAGE, composeEbayDescription, isCalculatedShippingPolicy, putInventoryWithBoxFallback } from '../utils/ebayReviseFixes';
 import { isInformationalPushCode } from '../lib/ebayPushInformational';
 import { loadKitComponentLines, withKitIncludes } from './itemKitListing'; // 2026-10-13: a kit's live eBay description keeps its Includes list
 import { prisma } from '../lib/prisma';
@@ -673,15 +674,7 @@ export async function pushItemToEbay(params: PushItemToEbayParams): Promise<Ebay
       let raw = item.description ?? '';
       // Kits: the live eBay description is the kit's description plus the Includes list (built now, never stored).
       if (item.listingType === 'KIT') raw = withKitIncludes(raw, (await loadKitComponentLines([item.id])).get(item.id) ?? []);
-      finalDescription = raw;
-      if (templateHtml) {
-        // Bug #424: split/join replaces ALL occurrences of {{DESCRIPTION}}.
-        finalDescription = templateHtml.includes('{{DESCRIPTION}}')
-          ? templateHtml.split('{{DESCRIPTION}}').join(raw)
-          : raw
-            ? `${raw}\n\n${templateHtml}`
-            : templateHtml;
-      }
+      finalDescription = composeEbayDescription(templateHtml, raw);
     }
 
     const attempted: EbayPushField[] = requested.filter((f) => {
@@ -920,14 +913,26 @@ export async function pushItemToEbay(params: PushItemToEbayParams): Promise<Ebay
             const putFields = inventoryFields.filter((f) => (f !== 'fccId' || fccApplied) && !idSkipPut.has(f));
             if (putFields.length > 0) {
               try {
-                const invRes = await fetch(proxyUrl(invPath), {
-                  method: 'PUT',
-                  headers: authHeaders,
-                  body: JSON.stringify(invObject),
-                });
+                const policyId = (offerObject?.listingPolicies as Record<string, unknown> | undefined)?.fulfillmentPolicyId;
+                const { res: invRes, boxRefused } = await putInventoryWithBoxFallback(
+                  invObject,
+                  (body) => fetch(proxyUrl(invPath), { method: 'PUT', headers: authHeaders, body: JSON.stringify(body) }),
+                  () => isCalculatedShippingPolicy(() => fetch(proxyUrl(`/sell/account/v1/fulfillment_policy/${policyId}`), { method: 'GET', headers: authHeaders }))
+                );
                 if (invRes.ok || invRes.status === 204) {
                   pendingAfterRepublish.push(...putFields);
                   republishNeeded = true;
+                  // Shoppers see the offer's listingDescription, not the inventory item's description.
+                  if (putFields.includes('description') && offerObject) {
+                    offerObject.listingDescription = finalDescription;
+                    const descRes = await fetch(proxyUrl(offerPath), { method: 'PUT', headers: authHeaders, body: JSON.stringify(offerObject) });
+                    if (!descRes.ok && descRes.status !== 204) {
+                      pendingAfterRepublish.splice(pendingAfterRepublish.indexOf('description'), 1);
+                      fail('OFFER_DESCRIPTION_PUT_FAILED', `eBay did not accept the new description (${httpCode(descRes.status)}).`);
+                    }
+                  }
+                } else if (boxRefused) {
+                  fail('BOX_REFUSED', BOX_REFUSED_MESSAGE);
                 } else {
                   fail('INVENTORY_PUT_FAILED', `eBay did not accept the listing changes (${httpCode(invRes.status)}).`);
                 }

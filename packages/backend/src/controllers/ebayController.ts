@@ -1,3 +1,4 @@
+import { BOX_REFUSED_MESSAGE, handednessFromTitle, isCalculatedShippingPolicy, putInventoryWithBoxFallback } from '../utils/ebayReviseFixes';
 import crypto from 'crypto';
 import https from 'https';
 import express, { Request, Response } from 'express';
@@ -3200,14 +3201,24 @@ export const pushSaleToEbay = async (req: AuthRequest, res: Response) => {
           } : {}),
         };
 
-        const inventoryResponse = await fetch(inventoryUrl, {
-          method: 'PUT',
-          headers: {
-            ...ebayUserHeaders(accessToken),
-            ...ebayProxyHeaders(),
-          },
-          body: JSON.stringify(inventoryPayload),
-        });
+        const { res: inventoryResponse, boxRefused } = await putInventoryWithBoxFallback(
+          inventoryPayload,
+          (body) =>
+            fetch(inventoryUrl, {
+              method: 'PUT',
+              headers: {
+                ...ebayUserHeaders(accessToken),
+                ...ebayProxyHeaders(),
+              },
+              body: JSON.stringify(body),
+            }),
+          () =>
+            isCalculatedShippingPolicy(() =>
+              fetch(ebayProxyUrl(`/sell/account/v1/fulfillment_policy/${routing.fulfillmentPolicyId}`), {
+                headers: { ...ebayUserHeaders(accessToken), ...ebayProxyHeaders() },
+              })
+            )
+        );
 
         if (!inventoryResponse.ok && inventoryResponse.status !== 204) {
           const errorData = await inventoryResponse.text();
@@ -3221,7 +3232,9 @@ export const pushSaleToEbay = async (req: AuthRequest, res: Response) => {
             error: 'INVENTORY_CREATION_FAILED',
             // Root-cause fix (S1184): include eBay's real error text instead of a
             // bare HTTP status code.
-            message: invErrMsg
+            message: boxRefused
+              ? BOX_REFUSED_MESSAGE
+              : invErrMsg
               ? `eBay rejected this listing: ${invErrMsg}`
               : `Failed to create inventory item: ${inventoryResponse.status}`,
           });
@@ -6087,6 +6100,11 @@ async function fillRequiredAspects(
   const result: Record<string, string[]> = { ...(existing || {}) };
   const titleLower = item.title.toLowerCase();
   const descLower = (item.description || '').toLowerCase();
+
+  // Handedness is optional in eBay's eyes, so without this a title that says LH still lists as "Unspecified".
+  const hand = handednessFromTitle(item.title);
+  const handAspect = hand ? spec.find((a) => /^handedness$/i.test(a.name)) : undefined;
+  if (hand && handAspect && !result[handAspect.name]?.length) result[handAspect.name] = [hand];
 
   for (const aspect of spec) {
     if (!aspect.required) continue;
