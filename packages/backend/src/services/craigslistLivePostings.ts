@@ -33,6 +33,8 @@ export interface RevivalPlan {
   revive: Array<{ itemId: string; postingId: string; href: string }>;
   /** Sold items with units left: reported, never queued for removal automatically. */
   stockLeft: string[];
+  /** Active postings no item can be named for (often an older copy under an earlier title). */
+  unmatched: string[];
 }
 
 export function postingIdOf(ref: string | null | undefined): string {
@@ -72,7 +74,7 @@ export function planRevivals(postings: readonly SeenPosting[], items: readonly P
     }
   }
   const titles = items.map((item) => ({ item, title: foldPostingTitle(item.title) }));
-  const plan: RevivalPlan = { revive: [], stockLeft: [] };
+  const plan: RevivalPlan = { revive: [], stockLeft: [], unmatched: [] };
   const taken = new Set<string>();
 
   for (const posting of postings) {
@@ -84,6 +86,7 @@ export function planRevivals(postings: readonly SeenPosting[], items: readonly P
       const wanted = foldPostingTitle(posting.title);
       owners = titles.filter((t) => titleMatches(wanted, t.title)).map((t) => t.item);
     }
+    if (!owners.length) plan.unmatched.push(id);
     // Two possible owners: acting could take down the wrong listing.
     if (owners.length !== 1) continue;
     const item = owners[0];

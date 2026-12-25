@@ -2145,7 +2145,7 @@ export const reportCraigslistLivePostings = async (req: AuthRequest, res: Respon
     .slice(0, 500)
     .filter((p: any) => p && typeof p.postingId === 'string' && typeof p.title === 'string')
     .map((p: any) => ({ postingId: p.postingId, title: String(p.title).slice(0, 200), href: typeof p.href === 'string' ? p.href.slice(0, 400) : '' }));
-  if (!postings.length) { res.json({ ok: true, revived: [], stockLeft: [] }); return; }
+  if (!postings.length) { res.json({ ok: true, revived: [], stockLeft: [], unmatched: [] }); return; }
 
   const items = await prisma.item.findMany({
     where: { OR: [{ sale: { organizerId: organizer.id } }, { saleId: null, organizerId: organizer.id, listingType: 'KIT' }] },
@@ -2165,7 +2165,7 @@ export const reportCraigslistLivePostings = async (req: AuthRequest, res: Respon
       data: { itemId: r.itemId, action: 'POST', status: 'POSTED', platform: 'CRAIGSLIST', remoteListingId, lastErrorMessage: SEEN_LIVE_MARKER },
     });
   }
-  res.json({ ok: true, revived: plan.revive.map((r) => r.itemId), stockLeft: plan.stockLeft });
+  res.json({ ok: true, revived: plan.revive.map((r) => r.itemId), stockLeft: plan.stockLeft, unmatched: plan.unmatched });
 };
 
 // POST /api/extension/vinted-sold -- S-EXT-VINTED-SOLD-DETECT (2026-09-23). fas-vinted.js reads the

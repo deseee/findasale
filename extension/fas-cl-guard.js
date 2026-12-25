@@ -227,6 +227,14 @@
     else if (sc.total == null || rows.length !== sc.total) skip = 'row_count_mismatch';
     if (skip) return { ok: false, skip: skip, toReport: [], state: state, absent: [], present: [], capped: false };
     var items = inp.items || [], ids = {}, absent = [], present = [], toReport = [], capped = false;
+    // An Active posting no listed item accounts for may be an older copy of one under an earlier title, so an item with
+    // no saved posting id cannot be proven gone while such a posting exists: clearing it would get it posted twice.
+    var unclaimed = rows.filter(function (r) {
+      return r.status === 'active' && !items.some(function (it) {
+        return (it.remoteId && String(r.postingId) === String(it.remoteId)) || titlesCompatible(r.titleRaw, it.title) === 'match';
+      });
+    }).length;
+    var held = [];
     items.forEach(function (it) {
       ids[it.id] = 1;
       var isThere = rows.some(function (r) {
@@ -234,6 +242,7 @@
         return titlesCompatible(r.titleRaw, it.title) === 'match';
       });
       if (isThere) { present.push(it.id); delete state[it.id]; return; }
+      if (!it.remoteId && unclaimed > 0) { held.push(it.id); delete state[it.id]; return; }
       absent.push(it.id);
       var s = state[it.id];
       if (!s) state[it.id] = { firstAt: now, lastAt: now, count: 1 };
@@ -244,7 +253,7 @@
       }
     });
     Object.keys(state).forEach(function (k) { if (!ids[k]) delete state[k]; });
-    return { ok: true, skip: null, toReport: toReport, state: state, absent: absent, present: present, capped: capped };
+    return { ok: true, skip: null, toReport: toReport, state: state, absent: absent, present: present, capped: capped, held: held, unclaimed: unclaimed };
   }
   function accountConfirmed(pageText, expectedEmail) {
     var e = String(expectedEmail || '').trim().toLowerCase();

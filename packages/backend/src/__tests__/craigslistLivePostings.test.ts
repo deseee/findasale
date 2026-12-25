@@ -29,12 +29,15 @@ describe('planRevivals', () => {
     expect(planRevivals([seen()], [item({ rows: [] })]).revive).toEqual([]);
   });
   it('never queues a sold item that still has units', () => {
-    expect(planRevivals([seen()], [item({ stockTotal: 6 })])).toEqual({ revive: [], stockLeft: ['a'] });
+    expect(planRevivals([seen()], [item({ stockTotal: 6 })])).toEqual({ revive: [], stockLeft: ['a'], unmatched: [] });
   });
   it('stops after two revivals of the same posting', () => {
     const rows = [row('POST', 1), row('REMOVE', 2), row('POST', 3, '7000000001', SEEN_LIVE_MARKER), row('REMOVE', 4),
       row('POST', 5, '7000000001', SEEN_LIVE_MARKER), row('REMOVE', 6)];
     expect(planRevivals([seen()], [item({ rows })]).revive).toEqual([]);
+  });
+  it('reports a posting no item can be named for', () => {
+    expect(planRevivals([seen('7000000009', 'Old retitled name')], [item()]).unmatched).toEqual(['7000000009']);
   });
   it('folds curly quotes, dashes and the price suffix', () => {
     expect(foldPostingTitle('Kid\u2019s  Toy \u2013 Red - $1,200.50')).toBe("kid's toy - red");

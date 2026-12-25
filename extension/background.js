@@ -1644,13 +1644,16 @@ async function fasClMaybeStartReconcile() {
 async function fasClReportLivePostings(scan) {
   const active = (scan.rows || []).filter((r) => r.status === 'active' && r.postingId);
   let revived = 0;
+  const unmatched = [];
   for (let i = 0; i < active.length; i += 150) {
     const postings = active.slice(i, i + 150).map((r) => ({ postingId: r.postingId, title: r.titleRaw, href: r.href }));
     const r = await apiFetch('/extension/craigslist/live-postings', { method: 'POST', body: { postings: postings } });
     if (!r || !r.ok) break;
     revived += ((r.data && r.data.revived) || []).length;
+    unmatched.push.apply(unmatched, (r.data && r.data.unmatched) || []);
   }
   if (revived) fasT('info', 'cl_live_revived', revived + ' Craigslist posting(s) recorded as removed are still live; put back on record', { platform: 'CRAIGSLIST', flow: 'reconcile' });
+  if (unmatched.length) fasLog('warn', 'cl_live_unmatched', unmatched.length + ' live Craigslist posting(s) match no item; they may be older copies: ' + unmatched.slice(0, 40).join(', '), { ids: unmatched.slice(0, 100) }, { platform: 'CRAIGSLIST' });
   return revived;
 }
 // Applies one complete-or-not scan. Returns the decision plus which items were cleared on the server.
