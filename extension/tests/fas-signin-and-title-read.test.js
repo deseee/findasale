@@ -57,14 +57,15 @@ test('manifest is at least 1.0.102', () => assert.ok(atLeast(JSON.parse(read('ma
 
 // A selling page that adds 10 cards every 5th step (7.5s), slower than the old two-step give-up. Like Facebook it loads
 // nothing while hidden. hiddenAt(step) says when the window is covered.
-function loader(total, hiddenAt) {
+function loader(total, hiddenAt, stallAt) {
+  let nudged = false;
   const page = { scrollTop: 0, scrollHeight: 1000 };
   let cards = 26, steps = 0, loads = 0, raised = false;
   const doc = { scrollingElement: page, documentElement: page, dispatchEvent() {},
     get visibilityState() { return !raised && hiddenAt && hiddenAt(steps) ? 'hidden' : 'visible'; },
     body: { get innerText() { return 'x'.repeat(cards); } } };
   const sb = { document: doc, window: { dispatchEvent() {} }, WheelEvent: class {}, Event: class {}, Date, Math, Promise,
-    setTimeout: (f) => { steps++; if (doc.visibilityState === 'visible' && ++loads % 5 === 0) cards = Math.min(total, cards + 10); f(); } };
+    setTimeout: (f, ms) => { if (ms < 1000) { if (page.scrollTop < page.scrollHeight) nudged = true; return f(); } steps++; if (stallAt && cards >= stallAt && !nudged) return f(); if (doc.visibilityState === 'visible' && ++loads % 5 === 0) cards = Math.min(total, cards + 10); f(); } };
   vm.createContext(sb);
   const src = read('fas-selectors.js');
   const from = src.indexOf('async function loadAllListingCards');
@@ -86,6 +87,11 @@ test('a covered window asks to be shown once, then finishes', async () => {
   let asked = 0;
   const r = await p.run(400, { onHiddenStall: async () => { asked++; p.raise(); } });
   assert.deepStrictEqual([asked, r.complete, p.count()], [1, true, 521]);
+});
+test('a list stuck near the bottom is nudged and read to the end (live: 491 of 521)', async () => {
+  const p = loader(521, null, 491);
+  assert.strictEqual((await p.run()).complete, true);
+  assert.strictEqual(p.count(), 521);
 });
 test('never visible: not complete; a caller that cannot raise the window gives up quickly', async () => {
   const stuck = loader(100, () => true);
