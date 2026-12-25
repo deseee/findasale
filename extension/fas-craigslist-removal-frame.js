@@ -695,6 +695,12 @@
     if (sum.stale === 0 && sum.recent > 0) return { ok: true, verified: 'nothing_due_recently_renewed', renewedOn: sum.latest ? crFmtDay(sum.latest) : '' };
     return { ok: false, reason: 'reloaded_not_renewed:' + sum.stale };
   }
+  // Pure. No "renew all" button: nothing to do (and not a failure) only when every active posting is dated in the last two days,
+  // e.g. renewed by hand or by a run whose report was lost. Anything older or unreadable stays a failure.
+  function crRenewNoButtonVerdict(sum) {
+    if (!sum || !sum.active || sum.readable !== sum.active || sum.stale !== 0) return { ok: false, reason: 'renew_all_control_not_found' };
+    return { ok: true, verified: 'nothing_due_recently_renewed', renewedOn: sum.latest ? crFmtDay(sum.latest) : '' };
+  }
   // Fresh read of every dashboard page: the dates cell of each active posting. null when any page could not be read or a row
   // has no dates cell (the layout changed).
   async function crReadActiveRenewDates() {
@@ -751,7 +757,13 @@
       // may render differently than what was live-verified (see comment above). Distinguish "the
       // control never existed at all" (report so a real regression is visible) from a page that
       // simply hasn't finished loading (already handled by the wait above).
-      return { ok: false, reason: 'renew_all_control_not_found' };
+      let cells = null;
+      if (document.querySelector('table.accthp_postings')) {
+        try { cells = await crReadActiveRenewDates(); } catch (e) { cells = null; }
+      }
+      const noButton = crRenewNoButtonVerdict(cells ? crRenewDatesSummary(cells, new Date()) : null);
+      if (noButton.ok) overlayInfo('Nothing was due for renewal on Craigslist. Craigslist renews a posting at most once every 48 hours.');
+      return noButton;
     }
     // Baseline for verification and for the wait: how many postings offer "renew" right now (all pages, all statuses).
     FTA('step', 'Counting postings that can be renewed', 'This sets how long to wait for Craigslist and lets the result be checked afterwards by re-reading your postings.');
