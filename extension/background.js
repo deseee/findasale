@@ -3004,9 +3004,18 @@ async function checkSavedSearchAlerts() {
 const FAS_RENEW_ALARM = 'fasRenewNudge';
 const FAS_RENEW_PERIOD_MINUTES = 1440; // Confirmed 2026-08-16: once/day
 
+// An extension update or reload clears alarms. A new alarm that waits a full day is pushed back again by every reload, so the
+// daily renewal may never run: schedule it from the last run instead, a few minutes out when that is already a day old or unknown.
+const FAS_RENEW_SOONEST_MINUTES = 10;
 async function ensureRenewAlarm() {
   const existing = await chrome.alarms.get(FAS_RENEW_ALARM);
-  if (!existing) chrome.alarms.create(FAS_RENEW_ALARM, { periodInMinutes: FAS_RENEW_PERIOD_MINUTES });
+  if (existing) return;
+  const { fasLastRenewAlarmFiredAt = 0 } = await chrome.storage.local.get(['fasLastRenewAlarmFiredAt']);
+  const now = Date.now();
+  const period = FAS_RENEW_PERIOD_MINUTES * 60 * 1000;
+  const nextDue = (Number(fasLastRenewAlarmFiredAt) || 0) + period;
+  const when = Math.min(Math.max(nextDue, now + FAS_RENEW_SOONEST_MINUTES * 60 * 1000), now + period);
+  chrome.alarms.create(FAS_RENEW_ALARM, { when: when, periodInMinutes: FAS_RENEW_PERIOD_MINUTES });
 }
 chrome.runtime.onInstalled.addListener(ensureRenewAlarm);
 chrome.runtime.onStartup.addListener(ensureRenewAlarm);
