@@ -19,6 +19,7 @@ import { suggestNativeShippingPrice, ShippingHardBlockError } from '../services/
 import { loadListingExtras, listingExtraFields, organizerListableScope, stockRemainingOf } from '../services/itemKitListing'; // 2026-10-13: kits listable everywhere + the one stock number on every queue entry
 import { actorCanPublish } from '../lib/publishGate'; // 2026-10-23: an account that cannot publish gets empty listing queues
 import { pickStoredRemoteRef, extractRemoteId, resolveListingRef, listingRefFields } from '../services/marketplaceListingRef'; // 2026-10-18: best remote id + URL on every sync queue entry
+import { planRevivals, SEEN_LIVE_MARKER, SeenPosting } from '../services/craigslistLivePostings';
 import { AUTO_QUEUE_FLAG_SELECT, toAutoQueueSettings, parseAutoQueuePatch, isPickupOnlyBlockedForAutoQueue, toAutoQueueLimits, parseAutoQueueLimitsPatch, applyAutoQueueLimits, isMissingTableError, NO_AUTO_QUEUE_LIMITS, AutoQueueLimits } from '../services/autoQueueSettings';
 import { loadExtensionHeartbeat, parseHeldParam, parseVersionParam, heartbeatStatus, heldStillUnlisted, parseIdListParam, staleFlagHoldIds, loadHeldItemState, addHeldReleases, recordExtensionPoll, parseReleaseHoldsBody } from '../services/extensionHeartbeat'; // 2026-10-26: extension heartbeat + held-back items (+ 1.0.67 release / stale-hold drop)
 import { PAUSABLE_PLATFORMS, sanitizePausedPlatforms, isPlatformPaused, filterPausedPlatforms, applyPauseToRemovalEntries } from '../services/pausedMarketplaces';
@@ -2130,6 +2131,41 @@ export const setItemRemoteListingId = async (req: AuthRequest, res: Response): P
     return;
   }
   res.json({ ok: true });
+};
+
+// POST /api/extension/craigslist/live-postings  body: { postings: [{ postingId, title, href }] }
+// The postings a complete, account-checked dashboard scan saw ACTIVE. See services/craigslistLivePostings.ts.
+export const reportCraigslistLivePostings = async (req: AuthRequest, res: Response): Promise<void> => {
+  const userId = req.user?.id;
+  if (!userId) { res.status(401).json({ message: 'Authentication required' }); return; }
+  const organizer = await prisma.organizer.findUnique({ where: { userId }, select: { id: true } });
+  if (!organizer) { res.status(404).json({ message: 'Organizer not found' }); return; }
+
+  const postings: SeenPosting[] = (Array.isArray(req.body?.postings) ? req.body.postings : [])
+    .slice(0, 500)
+    .filter((p: any) => p && typeof p.postingId === 'string' && typeof p.title === 'string')
+    .map((p: any) => ({ postingId: p.postingId, title: String(p.title).slice(0, 200), href: typeof p.href === 'string' ? p.href.slice(0, 400) : '' }));
+  if (!postings.length) { res.json({ ok: true, revived: [], stockLeft: [] }); return; }
+
+  const items = await prisma.item.findMany({
+    where: { OR: [{ sale: { organizerId: organizer.id } }, { saleId: null, organizerId: organizer.id, listingType: 'KIT' }] },
+    select: {
+      id: true, title: true, status: true, stockTotal: true, stockSold: true,
+      marketplaceJobs: {
+        where: { platform: 'CRAIGSLIST' },
+        select: { action: true, status: true, remoteListingId: true, lastErrorMessage: true, createdAt: true },
+      },
+    },
+  });
+  const plan = planRevivals(postings, items.map((i) => ({ ...i, rows: i.marketplaceJobs })));
+
+  for (const r of plan.revive) {
+    const remoteListingId = pickStoredRemoteRef('CRAIGSLIST', { remoteListingId: r.postingId, remoteListingUrl: r.href }) || r.postingId;
+    await prisma.marketplaceListingJob.create({
+      data: { itemId: r.itemId, action: 'POST', status: 'POSTED', platform: 'CRAIGSLIST', remoteListingId, lastErrorMessage: SEEN_LIVE_MARKER },
+    });
+  }
+  res.json({ ok: true, revived: plan.revive.map((r) => r.itemId), stockLeft: plan.stockLeft });
 };
 
 // POST /api/extension/vinted-sold -- S-EXT-VINTED-SOLD-DETECT (2026-09-23). fas-vinted.js reads the

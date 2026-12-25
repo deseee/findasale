@@ -1641,6 +1641,18 @@ async function fasClMaybeStartReconcile() {
     return 'started';
   } catch (e) { return 'error:' + String((e && e.message) || e); }
 }
+async function fasClReportLivePostings(scan) {
+  const active = (scan.rows || []).filter((r) => r.status === 'active' && r.postingId);
+  let revived = 0;
+  for (let i = 0; i < active.length; i += 150) {
+    const postings = active.slice(i, i + 150).map((r) => ({ postingId: r.postingId, title: r.titleRaw, href: r.href }));
+    const r = await apiFetch('/extension/craigslist/live-postings', { method: 'POST', body: { postings: postings } });
+    if (!r || !r.ok) break;
+    revived += ((r.data && r.data.revived) || []).length;
+  }
+  if (revived) fasT('info', 'cl_live_revived', revived + ' Craigslist posting(s) recorded as removed are still live; put back on record', { platform: 'CRAIGSLIST', flow: 'reconcile' });
+  return revived;
+}
 // Applies one complete-or-not scan. Returns the decision plus which items were cleared on the server.
 async function fasClApplyReconcile(req, msg) {
   const G = FAS_CL_GUARD_BG;
@@ -1657,6 +1669,8 @@ async function fasClApplyReconcile(req, msg) {
   }
   // 2026-11-01: the scan is complete and verified, so also fill in missing Craigslist posting ids (fasClBackfillIds). Never blocks the reconcile.
   try { await fasClBackfillIds(req, scan); } catch (e) { fasT('warn', 'cl_id_backfill_error', 'Craigslist posting-id backfill stopped: ' + String((e && e.message) || e).slice(0, 120), { platform: 'CRAIGSLIST', flow: 'reconcile' }); }
+  // A posting that is still Active although FindA.Sale recorded it as removed goes back on record (a sold one is then removed).
+  try { await fasClReportLivePostings(scan); } catch (e) { fasT('warn', 'cl_live_report_error', 'Could not report live Craigslist postings: ' + String((e && e.message) || e).slice(0, 120), { platform: 'CRAIGSLIST', flow: 'reconcile' }); }
   const cleared = [];
   for (const it of d.toReport) {
     const r = await apiFetch('/extension/items/' + encodeURIComponent(it.id) + '/removed', { method: 'POST', body: { platform: 'CRAIGSLIST' } });
