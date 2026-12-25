@@ -1,4 +1,4 @@
-import { handednessFromTitle, putInventoryWithBoxFallback } from '../utils/ebayReviseFixes';
+import { BOX_REFUSED_MESSAGE, handednessFromTitle, isCalculatedShippingPolicy, putInventoryWithBoxFallback } from '../utils/ebayReviseFixes';
 import crypto from 'crypto';
 import https from 'https';
 import express, { Request, Response } from 'express';
@@ -3201,15 +3201,23 @@ export const pushSaleToEbay = async (req: AuthRequest, res: Response) => {
           } : {}),
         };
 
-        const inventoryResponse = await putInventoryWithBoxFallback(inventoryPayload, (body) =>
-          fetch(inventoryUrl, {
-            method: 'PUT',
-            headers: {
-              ...ebayUserHeaders(accessToken),
-              ...ebayProxyHeaders(),
-            },
-            body: JSON.stringify(body),
-          })
+        const { res: inventoryResponse, boxRefused } = await putInventoryWithBoxFallback(
+          inventoryPayload,
+          (body) =>
+            fetch(inventoryUrl, {
+              method: 'PUT',
+              headers: {
+                ...ebayUserHeaders(accessToken),
+                ...ebayProxyHeaders(),
+              },
+              body: JSON.stringify(body),
+            }),
+          () =>
+            isCalculatedShippingPolicy(() =>
+              fetch(ebayProxyUrl(`/sell/account/v1/fulfillment_policy/${routing.fulfillmentPolicyId}`), {
+                headers: { ...ebayUserHeaders(accessToken), ...ebayProxyHeaders() },
+              })
+            )
         );
 
         if (!inventoryResponse.ok && inventoryResponse.status !== 204) {
@@ -3224,7 +3232,9 @@ export const pushSaleToEbay = async (req: AuthRequest, res: Response) => {
             error: 'INVENTORY_CREATION_FAILED',
             // Root-cause fix (S1184): include eBay's real error text instead of a
             // bare HTTP status code.
-            message: invErrMsg
+            message: boxRefused
+              ? BOX_REFUSED_MESSAGE
+              : invErrMsg
               ? `eBay rejected this listing: ${invErrMsg}`
               : `Failed to create inventory item: ${inventoryResponse.status}`,
           });
