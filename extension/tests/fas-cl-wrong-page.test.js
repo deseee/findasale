@@ -1,0 +1,15 @@
+'use strict';
+const assert = require('assert');
+const R = require('../fas-listing-ref.js');
+const u = (slug) => 'https://kalamazoo.craigslist.org/bks/d/' + slug + '/7967538207.html';
+const ok = (slug, title) => assert.strictEqual(R.craigslistUrlMatchesTitle(u(slug), title), true, slug);
+const no = (slug, title) => assert.strictEqual(R.craigslistUrlMatchesTitle(u(slug), title), false, slug);
+ok('paw-paw-titleist-pro-98-plus-golf-hat', 'Titleist Pro 98 Plus Golf Hat, Signed by Chi Chi Rodriguez');
+ok('paw-paw-brigade-blood-brothers-part', 'Brigade #1 Blood Brothers Part 2');
+ok('paw-paw-bankers-lamp-brass', "Banker's Lamp, Brass Brass with Green Glass Shade");
+ok('mouse-trap-board-game', 'Mouse Trap Board Game, Milton Bradley');
+no('paw-paw-brass-chandelier-enamel-floral', 'DragONPad Microphone Pop Filter, USA');
+no('paw-paw-job-rolling-papers-single', 'JOB Rolling Papers Small Sign Metal');
+no('paw-paw-superman-75-2nd-printing-the', 'Marlboro Sign Plastic');
+assert.strictEqual(R.craigslistUrlMatchesTitle('https://accounts.craigslist.org/manage/7967538207', 'Anything'), true);
+console.log('ok');

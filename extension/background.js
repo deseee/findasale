@@ -606,6 +606,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
       // matching the pattern before storage catches up).
       const reportKey = platform + ':' + item.id + ':' + index;
       if (st.fasAutoPublishReportedKey === reportKey) continue;
+      // The queue tab showing some other posting is not this item being published: record nothing and do not advance.
+      if (platform === 'CRAIGSLIST' && !FAS_LISTING_REF.craigslistUrlMatchesTitle(changeInfo.url, item.title)) {
+        fasLog('warn', 'cl_not_this_item', 'The posting tab shows a different Craigslist posting, so "' + String(item.title || '').slice(0, 60) + '" was not recorded as posted', { url: String(changeInfo.url).slice(0, 200) }, { platform: platform, itemId: item.id });
+        continue;
+      }
       await chrome.storage.local.set({ fasAutoPublishReportedKey: reportKey });
       // FIX (S-EXT-AUTOPUBLISH-DEDUP): routed through the shared reportItemListedOnce() guard
       // above instead of calling apiFetch directly, so this net and a content script's own
@@ -1641,6 +1646,21 @@ async function fasClMaybeStartReconcile() {
     return 'started';
   } catch (e) { return 'error:' + String((e && e.message) || e); }
 }
+async function fasClReportLivePostings(scan) {
+  const active = (scan.rows || []).filter((r) => r.status === 'active' && r.postingId);
+  let revived = 0;
+  const unmatched = [];
+  for (let i = 0; i < active.length; i += 150) {
+    const postings = active.slice(i, i + 150).map((r) => ({ postingId: r.postingId, title: r.titleRaw, href: r.href }));
+    const r = await apiFetch('/extension/craigslist/live-postings', { method: 'POST', body: { postings: postings } });
+    if (!r || !r.ok) break;
+    revived += ((r.data && r.data.revived) || []).length;
+    unmatched.push.apply(unmatched, (r.data && r.data.unmatched) || []);
+  }
+  if (revived) fasT('info', 'cl_live_revived', revived + ' Craigslist posting(s) recorded as removed are still live; put back on record', { platform: 'CRAIGSLIST', flow: 'reconcile' });
+  if (unmatched.length) fasLog('warn', 'cl_live_unmatched', unmatched.length + ' live Craigslist posting(s) match no item; they may be older copies: ' + unmatched.slice(0, 40).join(', '), { ids: unmatched.slice(0, 100) }, { platform: 'CRAIGSLIST' });
+  return revived;
+}
 // Applies one complete-or-not scan. Returns the decision plus which items were cleared on the server.
 async function fasClApplyReconcile(req, msg) {
   const G = FAS_CL_GUARD_BG;
@@ -1657,6 +1677,8 @@ async function fasClApplyReconcile(req, msg) {
   }
   // 2026-11-01: the scan is complete and verified, so also fill in missing Craigslist posting ids (fasClBackfillIds). Never blocks the reconcile.
   try { await fasClBackfillIds(req, scan); } catch (e) { fasT('warn', 'cl_id_backfill_error', 'Craigslist posting-id backfill stopped: ' + String((e && e.message) || e).slice(0, 120), { platform: 'CRAIGSLIST', flow: 'reconcile' }); }
+  // A posting that is still Active although FindA.Sale recorded it as removed goes back on record (a sold one is then removed).
+  try { await fasClReportLivePostings(scan); } catch (e) { fasT('warn', 'cl_live_report_error', 'Could not report live Craigslist postings: ' + String((e && e.message) || e).slice(0, 120), { platform: 'CRAIGSLIST', flow: 'reconcile' }); }
   const cleared = [];
   for (const it of d.toReport) {
     const r = await apiFetch('/extension/items/' + encodeURIComponent(it.id) + '/removed', { method: 'POST', body: { platform: 'CRAIGSLIST' } });

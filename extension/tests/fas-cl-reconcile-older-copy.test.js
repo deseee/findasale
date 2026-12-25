@@ -1,0 +1,12 @@
+'use strict';
+const assert = require('assert');
+const G = require('../fas-cl-guard.js');
+const scan = (rows) => ({ loggedIn: true, accountOk: true, complete: true, total: rows.length, rows: rows });
+const items = [{ id: 'a', title: '1972 Eisenhower Dollar Coin, Silver', remoteId: '' }, { id: 'b', title: 'Gone Item With Saved Id', remoteId: '7000000002' }];
+const old = [{ postingId: '7000000001', status: 'active', titleRaw: '1972 D Eisenhower IKE Dollar Coin - $5' }];
+const d = G.reconcileDecide({ scan: scan(old), items: items, state: {}, now: 1 });
+assert.deepStrictEqual(d.held, ['a'], 'no saved id + unaccounted live posting: never counted as gone');
+assert.deepStrictEqual(d.absent, ['b'], 'a saved id that is on no row is still counted');
+const clean = G.reconcileDecide({ scan: scan([]), items: items, state: {}, now: 1 });
+assert.deepStrictEqual(clean.absent, ['a', 'b'], 'with every posting accounted for, behaviour is unchanged');
+console.log('ok');

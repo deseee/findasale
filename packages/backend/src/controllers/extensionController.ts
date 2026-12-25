@@ -18,7 +18,8 @@ import { resolveCraigslistCategory } from '../services/craigslistCategoryResolve
 import { suggestNativeShippingPrice, ShippingHardBlockError } from '../services/nativeShippingSuggestionService'; // S-VINTED-SHIPPING-FALLBACK-PRICE: same buyer-facing shipping number FindA.Sale itself suggests (ShippingHardBlockError is the same class re-exported from ebayRateEstimateService)
 import { loadListingExtras, listingExtraFields, organizerListableScope, stockRemainingOf } from '../services/itemKitListing'; // 2026-10-13: kits listable everywhere + the one stock number on every queue entry
 import { actorCanPublish } from '../lib/publishGate'; // 2026-10-23: an account that cannot publish gets empty listing queues
-import { pickStoredRemoteRef, extractRemoteId, resolveListingRef, listingRefFields } from '../services/marketplaceListingRef'; // 2026-10-18: best remote id + URL on every sync queue entry
+import { pickStoredRemoteRef, extractRemoteId, resolveListingRef, listingRefFields, postingTitleOf } from '../services/marketplaceListingRef'; // 2026-10-18: best remote id + URL on every sync queue entry
+import { planRevivals, SEEN_LIVE_MARKER, SeenPosting } from '../services/craigslistLivePostings';
 import { AUTO_QUEUE_FLAG_SELECT, toAutoQueueSettings, parseAutoQueuePatch, isPickupOnlyBlockedForAutoQueue, toAutoQueueLimits, parseAutoQueueLimitsPatch, applyAutoQueueLimits, isMissingTableError, NO_AUTO_QUEUE_LIMITS, AutoQueueLimits } from '../services/autoQueueSettings';
 import { loadExtensionHeartbeat, parseHeldParam, parseVersionParam, heartbeatStatus, heldStillUnlisted, parseIdListParam, staleFlagHoldIds, loadHeldItemState, addHeldReleases, recordExtensionPoll, parseReleaseHoldsBody } from '../services/extensionHeartbeat'; // 2026-10-26: extension heartbeat + held-back items (+ 1.0.67 release / stale-hold drop)
 import { PAUSABLE_PLATFORMS, sanitizePausedPlatforms, isPlatformPaused, filterPausedPlatforms, applyPauseToRemovalEntries } from '../services/pausedMarketplaces';
@@ -1139,6 +1140,19 @@ export const markItemListed = async (req: AuthRequest, res: Response): Promise<v
     remoteListingUrl: req.body?.remoteListingUrl ?? req.body?.listingUrl ?? req.body?.url,
   });
 
+  // A Craigslist posting id already saved on another item means the extension read the wrong page: record nothing.
+  const craigslistId = platform === 'CRAIGSLIST' && remoteListingId ? extractRemoteId('CRAIGSLIST', remoteListingId) || remoteListingId : '';
+  if (/^\d{9,12}$/.test(craigslistId)) {
+    const clash = await prisma.marketplaceListingJob.findFirst({
+      where: { platform, action: 'POST', status: 'POSTED', itemId: { not: itemId }, remoteListingId: { contains: craigslistId } },
+      select: { id: true },
+    });
+    if (clash) {
+      res.status(409).json({ message: 'That listing id is already recorded on another item', reason: 'id_in_use' });
+      return;
+    }
+  }
+
   // Facebook Commerce Policy gate (coins/currency) -- this is the AUTHORITATIVE reject, run
   // regardless of whatever the extension's own client-side checks (popup.js/background.js/
   // fas-content.js) already decided. Only blocks platform === 'FACEBOOK' -- eBay, native
@@ -2000,6 +2014,16 @@ export const getPendingRemovals = async (req: AuthRequest, res: Response): Promi
     })),
     ...verifyItems,
   ];
+  // Postings saved under a title of their own: send that title too, so removal can check it.
+  const titled = (await prisma.marketplaceListingJob.findMany({
+    where: { itemId: { in: allEntries.map((e) => e.id) }, platform: 'CRAIGSLIST', action: 'POST', remoteListingId: { contains: '#title=' } },
+    select: { itemId: true, remoteListingId: true },
+  })) ?? [];
+  for (const e of allEntries as Array<{ id: string; listingRefs?: Record<string, string>; listingTitles?: Record<string, string> }>) {
+    const row = titled.find((t) => t.itemId === e.id && extractRemoteId('CRAIGSLIST', t.remoteListingId) === e.listingRefs?.CRAIGSLIST);
+    if (row) e.listingTitles = { CRAIGSLIST: postingTitleOf(row.remoteListingId) };
+  }
+
   const pendingOut = applyPauseToRemovalEntries(allEntries, held);
   const reviewOut = applyPauseToRemovalEntries(
     [
@@ -2130,6 +2154,41 @@ export const setItemRemoteListingId = async (req: AuthRequest, res: Response): P
     return;
   }
   res.json({ ok: true });
+};
+
+// POST /api/extension/craigslist/live-postings  body: { postings: [{ postingId, title, href }] }
+// The postings a complete, account-checked dashboard scan saw ACTIVE. See services/craigslistLivePostings.ts.
+export const reportCraigslistLivePostings = async (req: AuthRequest, res: Response): Promise<void> => {
+  const userId = req.user?.id;
+  if (!userId) { res.status(401).json({ message: 'Authentication required' }); return; }
+  const organizer = await prisma.organizer.findUnique({ where: { userId }, select: { id: true } });
+  if (!organizer) { res.status(404).json({ message: 'Organizer not found' }); return; }
+
+  const postings: SeenPosting[] = (Array.isArray(req.body?.postings) ? req.body.postings : [])
+    .slice(0, 500)
+    .filter((p: any) => p && typeof p.postingId === 'string' && typeof p.title === 'string')
+    .map((p: any) => ({ postingId: p.postingId, title: String(p.title).slice(0, 200), href: typeof p.href === 'string' ? p.href.slice(0, 400) : '' }));
+  if (!postings.length) { res.json({ ok: true, revived: [], stockLeft: [], unmatched: [] }); return; }
+
+  const items = await prisma.item.findMany({
+    where: { OR: [{ sale: { organizerId: organizer.id } }, { saleId: null, organizerId: organizer.id, listingType: 'KIT' }] },
+    select: {
+      id: true, title: true, status: true, stockTotal: true, stockSold: true,
+      marketplaceJobs: {
+        where: { platform: 'CRAIGSLIST' },
+        select: { action: true, status: true, remoteListingId: true, lastErrorMessage: true, createdAt: true },
+      },
+    },
+  });
+  const plan = planRevivals(postings, items.map((i) => ({ ...i, rows: i.marketplaceJobs })));
+
+  for (const r of plan.revive) {
+    const remoteListingId = r.storedRef || pickStoredRemoteRef('CRAIGSLIST', { remoteListingId: r.postingId, remoteListingUrl: r.href }) || r.postingId;
+    await prisma.marketplaceListingJob.create({
+      data: { itemId: r.itemId, action: 'POST', status: 'POSTED', platform: 'CRAIGSLIST', remoteListingId, lastErrorMessage: SEEN_LIVE_MARKER },
+    });
+  }
+  res.json({ ok: true, revived: plan.revive.map((r) => r.itemId), stockLeft: plan.stockLeft, unmatched: plan.unmatched });
 };
 
 // POST /api/extension/vinted-sold -- S-EXT-VINTED-SOLD-DETECT (2026-09-23). fas-vinted.js reads the
