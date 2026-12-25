@@ -20,6 +20,7 @@
  * headers, proxy secrets, URLs, long opaque strings and raw JSON payloads are never stored or returned.
  */
 
+import { putInventoryWithBoxFallback } from '../utils/ebayReviseFixes';
 import { isInformationalPushCode } from '../lib/ebayPushInformational';
 import { loadKitComponentLines, withKitIncludes } from './itemKitListing'; // 2026-10-13: a kit's live eBay description keeps its Includes list
 import { prisma } from '../lib/prisma';
@@ -920,14 +921,21 @@ export async function pushItemToEbay(params: PushItemToEbayParams): Promise<Ebay
             const putFields = inventoryFields.filter((f) => (f !== 'fccId' || fccApplied) && !idSkipPut.has(f));
             if (putFields.length > 0) {
               try {
-                const invRes = await fetch(proxyUrl(invPath), {
-                  method: 'PUT',
-                  headers: authHeaders,
-                  body: JSON.stringify(invObject),
-                });
+                const invRes = await putInventoryWithBoxFallback(invObject, (body) =>
+                  fetch(proxyUrl(invPath), { method: 'PUT', headers: authHeaders, body: JSON.stringify(body) })
+                );
                 if (invRes.ok || invRes.status === 204) {
                   pendingAfterRepublish.push(...putFields);
                   republishNeeded = true;
+                  // Shoppers see the offer's listingDescription, not the inventory item's description.
+                  if (putFields.includes('description') && offerObject) {
+                    offerObject.listingDescription = finalDescription;
+                    const descRes = await fetch(proxyUrl(offerPath), { method: 'PUT', headers: authHeaders, body: JSON.stringify(offerObject) });
+                    if (!descRes.ok && descRes.status !== 204) {
+                      pendingAfterRepublish.splice(pendingAfterRepublish.indexOf('description'), 1);
+                      fail('OFFER_DESCRIPTION_PUT_FAILED', `eBay did not accept the new description (${httpCode(descRes.status)}).`);
+                    }
+                  }
                 } else {
                   fail('INVENTORY_PUT_FAILED', `eBay did not accept the listing changes (${httpCode(invRes.status)}).`);
                 }
