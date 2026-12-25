@@ -30,6 +30,10 @@ describe('planRevivals', () => {
     expect(planRevivals([seen('7000000001', 'T-Shirt, Rebecca Stone Hand - $95')], [tee]).revive)
       .toEqual([{ itemId: 'a', postingId: '7000000001', href: '', storedRef: ref }]);
   });
+  it('matches a title Craigslist cut at 80 characters', () => {
+    const title = 'The Smoker You Drink, The Player You Get, Vinyl LP, Joe Walsh, ABC/Dunhill Records, 1973';
+    expect(planRevivals([seen('7000000001', title.slice(0, 80))], [item({ title })]).revive).toHaveLength(1);
+  });
   it('matches a title Craigslist cut at 70 characters', () => {
     const title = 'Titleist Pro 98 Plus Golf Hat, Signed by Chi Chi Rodriguez and Billy Casper';
     expect(planRevivals([seen('7000000001', title.slice(0, 70))], [item({ title })]).revive).toHaveLength(1);

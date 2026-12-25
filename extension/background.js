@@ -2192,6 +2192,16 @@ async function fasEditRunPlatform(platform, rawEntries) {
       }
 
       // 1.0.66: Poshmark flagged the API save (certify) and the Edit Listing form path failed too -> hold this item+change (see FAS_POSH_EDIT_HOLD_KEY).
+      // An edit that found the Craigslist posting deleted records it, so the item does not stay "listed" forever.
+      if (platform === 'CRAIGSLIST' && res.code === 'listing_gone_on_dashboard' && self.FAS_CL_GUARD.deletedConfirmsRemoval(res.details, entry.remoteListingId, entry.title)) {
+        const r = await apiFetch('/extension/items/' + encodeURIComponent(entry.id) + '/removed', { method: 'POST', body: { platform: 'CRAIGSLIST' } });
+        if (r && r.ok) {
+          delete state.items[key];
+          fasT('info', 'edit_posting_deleted_recorded', 'Craigslist shows the posting for "' + String(entry.title || '').slice(0, 60) + '" as deleted, so FindA.Sale marked it as not listed there', { platform: platform, flow: 'edit', itemId: entry.id, title: entry.title, ctx: { ids: res.details.ids } });
+          await fasEditAddDiag(platform, diagRecord);
+          continue;
+        }
+      }
       let poshHoldNew = false;
       const poshHeld = FAS_EDIT_CORE.poshHoldEligible(platform, res);
       if (poshHeld) { try { poshHoldNew = await fasPoshEditHoldRecord(entry, res); delete state.items[key]; } catch (e) { /* best-effort */ } }

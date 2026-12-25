@@ -167,10 +167,10 @@
     if (!row || !wanted) return false;
     if (row.title === wanted || row.rawTitle === wanted) return true;
     if (opts && opts.exactOnly) return false;
-    const CUT = 70; // CR_TITLE_CUT
+    const CUTS = [70, 80]; // Craigslist has been seen cutting titles at either length
     const c = String(row.title || '').replace(/\s*\.{3,}\s*$/, '').trim();
     const w = String(wanted).replace(/\s*\.{3,}\s*$/, '').trim();
-    return !!(c && w.length > CUT && c === w.slice(0, CUT).trim());
+    return !!c && CUTS.some((n) => w.length > n && c === w.slice(0, n).trim());
   }
   // A saved Craigslist reference may be the bare posting id or the posting URL (".../d/<slug>/7986095940.html").
   function crPostingIdFromRef(ref) {

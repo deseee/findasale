@@ -7,7 +7,7 @@
 export const SEEN_LIVE_MARKER = 'seen_live_on_craigslist';
 /** One posting is put back at most this many times, so a bad report can never loop removals. */
 export const MAX_REVIVALS_PER_POSTING = 2;
-const CRAIGSLIST_TITLE_CUT = 70;
+const CRAIGSLIST_TITLE_CUTS = [70, 80];
 
 import { postingTitleOf } from './marketplaceListingRef';
 
@@ -62,7 +62,7 @@ export function foldPostingTitle(value: string): string {
 function titleMatches(postingTitle: string, itemTitle: string): boolean {
   if (!postingTitle || !itemTitle) return false;
   if (postingTitle === itemTitle) return true;
-  return itemTitle.length > CRAIGSLIST_TITLE_CUT && postingTitle === itemTitle.slice(0, CRAIGSLIST_TITLE_CUT).trim();
+  return CRAIGSLIST_TITLE_CUTS.some((n) => itemTitle.length > n && postingTitle === itemTitle.slice(0, n).trim());
 }
 
 export function planRevivals(postings: readonly SeenPosting[], items: readonly PostingItem[]): RevivalPlan {

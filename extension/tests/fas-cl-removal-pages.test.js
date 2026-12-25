@@ -174,6 +174,17 @@ test('saved Craigslist reference: posting URL or bare id -> posting id', () => {
   assert.strictEqual(f(''), '');
 });
 
+test('a title Craigslist cut at 80 characters is still accepted, a shorter arbitrary cut is not', () => {
+  const f = harness(server(1)).fns;
+  const saved = 'The Smoker You After, The Player You Get, Vinyl LP, Joe Walsh, ABC/Dunhill Records, 1973';
+  const wanted = f.fasFoldTitle(saved);
+  const cut = f.crRemTitleFromCell(saved.slice(0, 80) + ' - $10');
+  assert.ok(/dunhill recor$/i.test(cut), cut);
+  assert.strictEqual(f.crTitleMatches({ title: cut, rawTitle: cut }, wanted), true);
+  const odd = f.crRemTitleFromCell(saved.slice(0, 75) + ' - $10');
+  assert.strictEqual(f.crTitleMatches({ title: odd, rawTitle: odd }, wanted), false);
+});
+
 test('title match tolerates Craigslist cutting a 72-character title at 70, but stays strict otherwise', () => {
   const f = harness(server(1)).fns;
   const wanted = f.fasFoldTitle('Jefferson Airplane Thirty Seconds Over Winterland Vinyl LP Record, 1970s');
