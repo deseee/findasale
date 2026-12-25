@@ -17,6 +17,7 @@ import Skeleton from './Skeleton';
  */
 
 interface SyncHealthResponse {
+  facebookPriceManual?: Array<{ itemId: string; title: string; listedPrice: number; newPrice: number }>;
   lastSyncActivity: {
     lastPostAt: string | null;
     lastRemoveAt: string | null;
@@ -95,7 +96,7 @@ const MarketplaceSyncHealthCard: React.FC = () => {
       )}
 
       {!isLoading && !isError && data && (() => {
-        const { lastSyncActivity, manualReviewBacklog, recentFbNativeSold } = data;
+        const { lastSyncActivity, manualReviewBacklog, recentFbNativeSold, facebookPriceManual = [] } = data;
         const isEmpty =
           lastSyncActivity.activePostedCount === 0 &&
           !lastSyncActivity.lastPostAt &&
@@ -145,6 +146,25 @@ const MarketplaceSyncHealthCard: React.FC = () => {
                 </div>
               </dl>
             </SectionCard>
+
+            {facebookPriceManual.length > 0 && (
+              <SectionCard>
+                <h4 className="font-semibold text-warm-900 dark:text-warm-100 mb-1">
+                  Change these prices on Facebook ({facebookPriceManual.length})
+                </h4>
+                <p className="text-sm text-warm-500 dark:text-gray-400 mb-3">
+                  We do not have a listing link for these, so the price on Facebook is not updated automatically.
+                </p>
+                <ul className="space-y-2 max-h-72 overflow-y-auto">
+                  {facebookPriceManual.map((it) => (
+                    <li key={it.itemId} className="text-sm text-warm-900 dark:text-warm-100 break-words">
+                      {it.title}
+                      <span className="text-warm-500 dark:text-gray-400"> (Facebook ${it.listedPrice}, now ${it.newPrice})</span>
+                    </li>
+                  ))}
+                </ul>
+              </SectionCard>
+            )}
 
             {/* Manual review backlog */}
             <SectionCard>

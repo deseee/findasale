@@ -11,15 +11,18 @@ import Skeleton from './Skeleton';
  */
 type Review = { id: string; title: string; failures: number; reason: string | null };
 type Data = {
-  settings: { dailyActionCap: number; dailyReplyCap: number };
+  settings: { dailyActionCap: number; dailyReplyCap: number; dailyPublishCap?: number; publishBatchSize?: number };
   usedToday: number;
+  listedToday?: number;
   paused: boolean;
   renewalReview: Review[];
 };
 
 const QUERY_KEY = ['facebook-pacing'];
 const ENDPOINT = '/organizers/me/facebook-pacing';
-const FIELDS: { key: 'dailyActionCap' | 'dailyReplyCap'; label: string; min: number; max: number }[] = [
+const FIELDS: { key: 'dailyPublishCap' | 'publishBatchSize' | 'dailyActionCap' | 'dailyReplyCap'; label: string; min: number; max: number }[] = [
+  { key: 'dailyPublishCap', label: 'New listings per day', min: 1, max: 200 },
+  { key: 'publishBatchSize', label: 'New listings per batch', min: 1, max: 50 },
   { key: 'dailyActionCap', label: 'Removals and renewals per day', min: 1, max: 200 },
   { key: 'dailyReplyCap', label: 'Automatic replies per day (0 turns sending off)', min: 0, max: 100 },
 ];
@@ -74,7 +77,7 @@ const FacebookPacingCard: React.FC = () => {
       <h2 className="text-lg font-semibold text-warm-900 dark:text-gray-100">Facebook daily limits</h2>
       <p className="mt-1 text-sm text-warm-600 dark:text-gray-300">
         The extension removes and renews Facebook listings between 9am and 9pm, in a few sittings with breaks between
-        them. Removals go first.
+        them. Removals go first. New listings go out in batches with breaks, day or night, and stop at the daily number.
       </p>
       {isLoading && <Skeleton className="mt-4 h-24 w-full" />}
       {isError && (
@@ -92,7 +95,7 @@ const FacebookPacingCard: React.FC = () => {
               Facebook is paused. Nothing is done on Facebook until you un-pause it in the FindA.Sale extension.
             </p>
           )}
-          <p className="mt-3 text-sm text-warm-700 dark:text-gray-200">Done today: {data.usedToday}</p>
+          <p className="mt-3 text-sm text-warm-700 dark:text-gray-200">New listings today: {data.listedToday ?? 0}. Removals and renewals today: {data.usedToday}</p>
           <form onSubmit={submit} className="mt-3 space-y-3">
             {FIELDS.map((f) => (
               <label key={f.key} className="block text-sm text-warm-800 dark:text-gray-200">
@@ -102,7 +105,7 @@ const FacebookPacingCard: React.FC = () => {
                   inputMode="numeric"
                   min={f.min}
                   max={f.max}
-                  value={draft[f.key] ?? String(data.settings[f.key])}
+                  value={draft[f.key] ?? String(data.settings[f.key] ?? '')}
                   onChange={(e) => {
                     setMessage('');
                     setDraft({ ...draft, [f.key]: e.target.value });

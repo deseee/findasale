@@ -100,6 +100,7 @@
   async function mark(item) {
     try {
       const r = await chrome.runtime.sendMessage({ type: 'markItemRemovedByRemoval', itemId: item.id });
+      try { await chrome.runtime.sendMessage({ type: 'fbLiveRemoved', title: item.title }); } catch (e) { /* replaced by the next read */ }
       if (r && r.ok === false) T('warn', 'fb_remove_report_rejected', 'FindA.Sale did not accept the "removed" update.', { itemId: item.id, response: r });
       else T('info', 'fb_remove_reported', 'Told FindA.Sale the Facebook listing is removed.', { itemId: item.id });
     } catch (e) { T('error', 'fb_remove_report_failed', 'Could not tell FindA.Sale the listing was removed: ' + ((e && e.message) || e), { itemId: item.id }); }
@@ -751,6 +752,12 @@
       fbPaused = !p || !Array.isArray(p.paused) || p.paused.indexOf('FACEBOOK') !== -1;
     } catch (e) { /* stays paused */ }
     if (fbPaused) return;
+    // The extension's own read of every live title (background tab it opened): look only, click nothing.
+    if (/[?&]fas_inventory=1\b/.test(location.search || '')) {
+      await SEL.loadAllListingCards(80);
+      try { await chrome.runtime.sendMessage({ type: 'fbLiveTitles', cards: SEL.activeCardLines() }); } catch (e) { /* read again later */ }
+      return;
+    }
     if (!onTitleSearchPage && !onSoldFilterPage) {
       window.location.href = SOLD_STATUS_FILTER_URL;
       return;

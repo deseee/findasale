@@ -344,6 +344,16 @@ async function loadAutoRenewSetting() {
 // in the popup, same as fasAutoRenew's own cross-channel-but-conditionally-relevant pattern.
 // Read directly by fas-content.js at fill-time -- no background.js alarm/message plumbing needed
 // here, unlike fasAutoRenew, since this isn't tied to a background-scheduled check.
+// "Publish automatically" is remembered per marketplace: the auto queue only opens and works its own tab while it is on.
+const AUTOPUBLISH_KEYS = { facebook: 'fasAutoPublish', craigslist: 'fasCraigslistAutoPublish', poshmark: 'fasPoshmarkAutoPublish', grailed: 'fasGrailedAutoPublish' };
+async function loadAutoPublishSetting(channel) {
+  const el = $('autoPublish');
+  const key = AUTOPUBLISH_KEYS[channel];
+  if (!el || !key) return;
+  el.checked = (await chrome.storage.local.get([key]))[key] !== false;
+  el.onchange = async () => { await chrome.storage.local.set({ [key]: el.checked }); };
+}
+
 async function loadHideFromFriendsSetting() {
   const el = $('hideFromFriends');
   if (!el) return;
@@ -519,6 +529,7 @@ function onChannelChange() {
   // now -- Poshmark/Grailed still show it same as FB/Craigslist. Mercari added 2026-09-22
   // (S-EXT-MERCARI-NO-AUTOPUBLISH).
   const autoPublishRow = $('autoPublishRow'); if (autoPublishRow) autoPublishRow.hidden = gt || vinted || merc;
+  loadAutoPublishSetting(ch);
   const removeSetting = document.querySelector('.removeSetting'); if (removeSetting) removeSetting.hidden = !fb;
   // (2026-08-08 fix) The item list's LISTED badges/hide-filter are channel-specific (see
   // currentListedFlag above) but this handler never used to re-render on channel switch, so

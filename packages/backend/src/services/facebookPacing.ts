@@ -3,8 +3,13 @@
 // Tables: OrganizerFacebookPacing (settings and the next slot) and FacebookActionLog (permits and results).
 import { prisma } from '../lib/prisma';
 
+import { takeBatchSlot, DEFAULT_PUBLISH_BATCH_SIZE, MAX_PUBLISH_BATCH_SIZE, BatchState } from './facebookPublishBatch';
+
 export const DEFAULT_DAILY_ACTION_CAP = 160;
 export const MAX_DAILY_ACTION_CAP = 200;
+export const DEFAULT_DAILY_PUBLISH_CAP = 160; // new listings, counted apart from removals and renewals
+export const MAX_DAILY_PUBLISH_CAP = 200;
+const PUBLISH_REPEAT_MS = 24 * 60 * 60 * 1000; // same window as the publish claim: a retry is not counted twice
 export const DEFAULT_DAILY_REPLY_CAP = 20;
 export const MAX_DAILY_REPLY_CAP = 100;
 export const DEFAULT_PACING_TIMEZONE = 'America/Detroit';
@@ -91,8 +96,86 @@ export function nextSlot(groupLeft: number, rand: () => number = Math.random): {
   return { groupLeft: left, gapMs: between(left === 0 ? BREAK_MS : GAP_MS, rand) };
 }
 
+// Named columns on purpose: removals and renewals keep working while the dailyPublishCap column is not migrated yet.
+const PACING_SELECT = {
+  organizerId: true, dailyActionCap: true, dailyReplyCap: true, nextAllowedAt: true, groupLeft: true, replyDay: true,
+  replyCount: true, removalsPendingAt: true,
+};
+
 export async function loadPacing(organizerId: string): Promise<PacingRow> {
-  return db().organizerFacebookPacing.upsert({ where: { organizerId }, create: { organizerId }, update: {} });
+  return db().organizerFacebookPacing.upsert({ where: { organizerId }, create: { organizerId }, update: {}, select: PACING_SELECT });
+}
+
+/** The organizer's new-listings-per-day number; the default when unset (or the column does not exist yet). */
+export async function publishCapOf(organizerId: string): Promise<number> {
+  try {
+    const row = await db().organizerFacebookPacing.findUnique({ where: { organizerId }, select: { dailyPublishCap: true } });
+    return row?.dailyPublishCap ?? DEFAULT_DAILY_PUBLISH_CAP;
+  } catch {
+    return DEFAULT_DAILY_PUBLISH_CAP;
+  }
+}
+
+export async function publishesToday(organizerId: string, now: Date, tz: string): Promise<number> {
+  const since = new Date(now.getTime() - localClock(now, tz).msIntoDay);
+  return db().facebookActionLog.count({ where: { organizerId, action: 'PUBLISH', permitted: true, createdAt: { gte: since } } });
+}
+
+const recentPublish = (organizerId: string, itemId: string, now: Date): Promise<ActionRow | null> =>
+  db().facebookActionLog.findFirst({
+    where: { organizerId, itemId, action: 'PUBLISH', permitted: true, createdAt: { gte: new Date(now.getTime() - PUBLISH_REPEAT_MS) } },
+    orderBy: { createdAt: 'desc' },
+  });
+
+const BATCH_SELECT = { publishBatchSize: true, publishBatchLeft: true, publishBatchStartedAt: true, publishLastAt: true, publishNextAt: true };
+
+export async function publishBatchSizeOf(organizerId: string): Promise<number> {
+  try {
+    const row = await db().organizerFacebookPacing.findUnique({ where: { organizerId }, select: { publishBatchSize: true } });
+    return row?.publishBatchSize ?? DEFAULT_PUBLISH_BATCH_SIZE;
+  } catch {
+    return DEFAULT_PUBLISH_BATCH_SIZE;
+  }
+}
+
+export type PublishSlot = { ok: true; breakUntil?: Date } | { ok: false; reason: 'daily_cap' | 'batch_break'; waitUntil?: Date };
+
+/**
+ * Ask for one new listing, across all of the organizer's browsers: the daily number first, then the current batch. New
+ * listings have no daytime window. A retry of an item already granted costs nothing.
+ */
+export async function takePublishSlot(organizerId: string, timezone: string | null | undefined, itemId: string, now: Date = new Date(), random: () => number = Math.random): Promise<PublishSlot> {
+  if (await recentPublish(organizerId, itemId, now)) return { ok: true };
+  const cap = await publishCapOf(organizerId);
+  if ((await publishesToday(organizerId, now, validTimezone(timezone))) >= cap) return { ok: false, reason: 'daily_cap' };
+  let row: any;
+  try {
+    await loadPacing(organizerId);
+    row = await db().organizerFacebookPacing.findUnique({ where: { organizerId }, select: BATCH_SELECT });
+  } catch {
+    return { ok: true }; // batch columns not migrated yet: the daily number and the extension's own gap still hold
+  }
+  if (!row) return { ok: true };
+  const state: BatchState = {
+    publishBatchLeft: row.publishBatchLeft ?? 0, publishBatchStartedAt: row.publishBatchStartedAt ?? null,
+    publishLastAt: row.publishLastAt ?? null, publishNextAt: row.publishNextAt ?? null,
+  };
+  const slot = takeBatchSlot(state, now, row.publishBatchSize ?? DEFAULT_PUBLISH_BATCH_SIZE, cap, random);
+  if (!slot.ok) return { ok: false, reason: 'batch_break', waitUntil: slot.waitUntil };
+  // Compare-and-swap: two browsers asking at once never take the same slot.
+  const saved = await db().organizerFacebookPacing.updateMany({
+    where: { organizerId, publishBatchLeft: state.publishBatchLeft, publishLastAt: state.publishLastAt }, data: slot.state,
+  });
+  if (saved.count !== 1) return { ok: false, reason: 'batch_break', waitUntil: new Date(now.getTime() + 60 * 1000) };
+  return slot.breakUntil ? { ok: true, breakUntil: slot.breakUntil } : { ok: true };
+}
+
+/** Count a granted publish claim, once per item. */
+export async function recordPublish(organizerId: string, itemId: string, browserId: string, now: Date = new Date()): Promise<void> {
+  if (await recentPublish(organizerId, itemId, now)) return;
+  await db().facebookActionLog.create({
+    data: { organizerId, itemId, action: 'PUBLISH', browserId, permitted: true, outcome: 'PERMITTED', createdAt: now },
+  });
 }
 
 export const actionCapOf = (row: { dailyActionCap?: number | null } | null): number =>
@@ -102,7 +185,7 @@ export const replyCapOf = (row: { dailyReplyCap?: number | null } | null): numbe
 
 export async function permitsToday(organizerId: string, now: Date, tz: string): Promise<number> {
   const since = new Date(now.getTime() - localClock(now, tz).msIntoDay);
-  return db().facebookActionLog.count({ where: { organizerId, permitted: true, createdAt: { gte: since } } });
+  return db().facebookActionLog.count({ where: { organizerId, action: { in: ['REMOVE', 'RENEW'] }, permitted: true, createdAt: { gte: since } } });
 }
 
 const removalsWaiting = (row: PacingRow, now: Date): boolean =>
@@ -272,13 +355,16 @@ export async function claimReplySlot(organizerId: string, timezone: string | nul
   return taken.count > 0;
 }
 
-export type PacingPatch = { ok: true; data: { dailyActionCap?: number; dailyReplyCap?: number } } | { ok: false; message: string };
+export type PacingSettings = { dailyActionCap?: number; dailyReplyCap?: number; dailyPublishCap?: number; publishBatchSize?: number };
+export type PacingPatch = { ok: true; data: PacingSettings } | { ok: false; message: string };
 
 export function parsePacingPatch(body: unknown): PacingPatch {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, message: 'Body must be an object' };
   const limits: Record<string, [number, number]> = {
     dailyActionCap: [1, MAX_DAILY_ACTION_CAP],
     dailyReplyCap: [0, MAX_DAILY_REPLY_CAP],
+    dailyPublishCap: [1, MAX_DAILY_PUBLISH_CAP],
+    publishBatchSize: [1, MAX_PUBLISH_BATCH_SIZE],
   };
   const data: Record<string, number> = {};
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
@@ -293,6 +379,6 @@ export function parsePacingPatch(body: unknown): PacingPatch {
   return { ok: true, data };
 }
 
-export async function savePacingSettings(organizerId: string, data: { dailyActionCap?: number; dailyReplyCap?: number }): Promise<void> {
-  await db().organizerFacebookPacing.upsert({ where: { organizerId }, create: { organizerId, ...data }, update: data });
+export async function savePacingSettings(organizerId: string, data: PacingSettings): Promise<void> {
+  await db().organizerFacebookPacing.upsert({ where: { organizerId }, create: { organizerId, ...data }, update: data, select: { organizerId: true } });
 }

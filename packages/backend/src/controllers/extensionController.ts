@@ -28,9 +28,10 @@ import { removalSkipStatsByItemPlatform } from '../utils/removalSkipStats'; // 2
 import { facebookMarketplaceCondition as toFacebookCondition } from '../utils/marketplaceCondition'; // U4: one condition vocabulary (same strings as exportController mapConditionForFacebook)
 import { poshmarkLabelInfo } from '../services/poshmarkLabelSurcharge'; // 2026-10-27: Poshmark label deduction (never blocks)
 import { closedByOurExtension } from '../services/facebookOwnClosures';
-import { requestPermit, paceStatus, noteRemovalsPending, renewalRows, renewalFailureState, recordRenewalFailure, recordRenewalSuccess, clearRenewalFailures, claimReplySlot, loadPacing, permitsToday, savePacingSettings, parsePacingPatch, actionCapOf, replyCapOf, validTimezone, RENEW_MAX_FAILURES, RENEW_RETRY_MS, DEFAULT_DAILY_ACTION_CAP, DEFAULT_DAILY_REPLY_CAP } from '../services/facebookPacing';
+import { DEFAULT_PUBLISH_BATCH_SIZE } from '../services/facebookPublishBatch';
+import { requestPermit, paceStatus, noteRemovalsPending, renewalRows, renewalFailureState, recordRenewalFailure, recordRenewalSuccess, clearRenewalFailures, claimReplySlot, loadPacing, permitsToday, savePacingSettings, parsePacingPatch, actionCapOf, replyCapOf, validTimezone, RENEW_MAX_FAILURES, RENEW_RETRY_MS, DEFAULT_DAILY_ACTION_CAP, DEFAULT_DAILY_REPLY_CAP, DEFAULT_DAILY_PUBLISH_CAP, takePublishSlot, recordPublish, publishCapOf, publishesToday, publishBatchSizeOf } from '../services/facebookPacing';
 import { redis } from '../lib/redis';
-import { listingStateForAutoQueue, blocksAutoQueue, unitsLeftOnQuantityListing, isSoldOnPlatformRow, QUANTITY_LISTING_PLATFORMS, type ListingJobRow } from '../services/singleUnitRepost'; // 2026-10-27: repost after a sale on one-unit marketplaces
+import { listingStateForAutoQueue, blocksAutoQueue, unitsLeftOnQuantityListing, isSoldOnPlatformRow, QUANTITY_LISTING_PLATFORMS, type ListingJobRow, RELIST_ALLOWED } from '../services/singleUnitRepost'; // 2026-10-27: repost after a sale on one-unit marketplaces
 import { liveListingsByItemPlatform, livePlatformsByItem, liveListingAfterUnitSale, loadListingRows, unitSalesSinceNewestPost, syncedQuantityToStore, isQuantityListingPlatform } from '../services/liveListingState'; // 2026-10-27: one live-listing rule (a Poshmark Multi Item listing stays live after a unit sale)
 import { loadMercariCapacity, applyMercariCap, type MercariCapacity } from '../services/mercariListingCap'; // 2026-10-27: Mercari active-listing cap
 
@@ -296,7 +297,9 @@ async function recordFacebookListedPrice(itemId: string): Promise<void> {
   } catch { /* getPendingUpdates records it on a later check */ }
 }
 
-// POST /api/extension/items/:id/publish-claim — one browser at a time may press Publish for an item (30 minutes).
+// POST /api/extension/items/:id/publish-claim — one browser at a time may press Publish for an item (24 hours, released
+// when the listing is reported removed).
+const FB_PUBLISH_CLAIM_SECONDS = 24 * 60 * 60;
 export const claimFacebookPublish = async (req: AuthRequest, res: Response): Promise<void> => {
   const userId = req.user?.id;
   const itemId = req.params.id;
@@ -304,9 +307,17 @@ export const claimFacebookPublish = async (req: AuthRequest, res: Response): Pro
   if (!userId) { res.status(401).json({ message: 'Authentication required' }); return; }
   if (!browserId) { res.status(400).json({ message: 'browserId required' }); return; }
   if (!(await assertItemOwned(userId, itemId))) { res.status(404).json({ message: 'Item not found' }); return; }
+  const organizer = await prisma.organizer.findUnique({ where: { userId }, select: { id: true, timezone: true } });
+  if (!organizer) { res.status(404).json({ message: 'Organizer profile not found' }); return; }
+  // The daily number and the batches for new listings are enforced here, across all browsers.
+  const slot = await takePublishSlot(organizer.id, organizer.timezone, itemId);
+  if (!slot.ok) { res.json({ claimed: false, reason: slot.reason, waitUntil: slot.waitUntil?.toISOString() }); return; }
   const owner = `fbpublish:owner:${itemId}`;
-  if ((await redis.incrBy(`fbpublish:claim:${itemId}`, 1, 1800)) === 1) await redis.setex(owner, 1800, browserId);
-  res.json({ claimed: (await redis.get(owner)) === browserId });
+  // Held for a day: a "listed" report that is slow to arrive must not let a second browser publish the same item again.
+  if ((await redis.incrBy(`fbpublish:claim:${itemId}`, 1, FB_PUBLISH_CLAIM_SECONDS)) === 1) await redis.setex(owner, FB_PUBLISH_CLAIM_SECONDS, browserId);
+  const claimed = (await redis.get(owner)) === browserId;
+  if (claimed) await recordPublish(organizer.id, itemId, browserId);
+  res.json({ claimed, breakUntil: claimed ? slot.breakUntil?.toISOString() : undefined });
 };
 
 // POST /api/extension/items/:id/listing-rejected — the extension saw Facebook's rejected/removed label on this listing.
@@ -316,9 +327,11 @@ export const markFacebookListingRejected = async (req: AuthRequest, res: Respons
   if (!userId) { res.status(401).json({ message: 'Authentication required' }); return; }
   if (!(await assertItemOwned(userId, itemId))) { res.status(404).json({ message: 'Item not found' }); return; }
   const latest = await prisma.marketplaceListingJob.findFirst({
-    where: { itemId, platform: 'FACEBOOK' }, orderBy: { createdAt: 'desc' }, select: { action: true, status: true },
+    where: { itemId, platform: 'FACEBOOK' }, orderBy: { createdAt: 'desc' }, select: { action: true, status: true, lastErrorMessage: true },
   });
-  if (latest && latest.action === 'POST' && latest.status === 'POSTED') {
+  // A rejection seen right after Publish arrives before anything is recorded as listed; it is recorded too, so the item is
+  // not offered again.
+  if (!latest || (latest.action === 'POST' && latest.status === 'POSTED') || latest.lastErrorMessage === 'sold_on_facebook' || latest.lastErrorMessage === RELIST_ALLOWED) {
     await prisma.marketplaceListingJob.create({ data: { itemId, action: 'REMOVE', status: 'REMOVED', platform: 'FACEBOOK', lastErrorMessage: 'rejected_by_facebook' } });
   }
   res.json({ ok: true });
@@ -1340,6 +1353,9 @@ export const markItemRemoved = async (req: AuthRequest, res: Response): Promise<
   await prisma.marketplaceListingJob.create({
     data: { itemId, action: 'REMOVE', status: 'REMOVED', platform },
   });
+  if (platform === 'FACEBOOK') {
+    try { await redis.del(`fbpublish:claim:${itemId}`); await redis.del(`fbpublish:owner:${itemId}`); } catch { /* the claim expires by itself */ }
+  }
   res.json({ ok: true });
 };
 
@@ -2619,8 +2635,9 @@ async function facebookPacingView(organizer: { id: string; timezone: string | nu
   const review = await computeRenewals(organizer.id, []);
   return {
     ok: true,
-    settings: { dailyActionCap: actionCapOf(row), dailyReplyCap: replyCapOf(row) },
-    defaults: { dailyActionCap: DEFAULT_DAILY_ACTION_CAP, dailyReplyCap: DEFAULT_DAILY_REPLY_CAP },
+    settings: { dailyActionCap: actionCapOf(row), dailyReplyCap: replyCapOf(row), dailyPublishCap: await publishCapOf(organizer.id), publishBatchSize: await publishBatchSizeOf(organizer.id) },
+    defaults: { dailyActionCap: DEFAULT_DAILY_ACTION_CAP, dailyReplyCap: DEFAULT_DAILY_REPLY_CAP, dailyPublishCap: DEFAULT_DAILY_PUBLISH_CAP, publishBatchSize: DEFAULT_PUBLISH_BATCH_SIZE },
+    listedToday: await publishesToday(organizer.id, new Date(), validTimezone(organizer.timezone)),
     usedToday: await permitsToday(organizer.id, new Date(), validTimezone(organizer.timezone)),
     paused: isPlatformPaused(organizer.pausedMarketplaces, 'FACEBOOK'),
     renewalReview: review.needsManualReview,
@@ -2940,7 +2957,29 @@ export const getSyncHealth = async (req: AuthRequest, res: Response): Promise<vo
     soldAt: i.updatedAt.toISOString(),
   }));
 
+  // --- facebookPriceManual ---
+  // Price changes the automatic Facebook price sync cannot apply: the listing has no saved listing id, and the sync only
+  // edits a listing it can identify by id (ADR-086). Listed here so the organizer can change them on Facebook.
+  const priceCandidates = await prisma.item.findMany({
+    where: { OR: organizerListableScope(organizer.id), status: 'AVAILABLE', draftStatus: 'PUBLISHED' },
+    select: { id: true, title: true, price: true, marketplaceListedPrice: true },
+  });
+  const liveOnFacebook = liveListingsByItemPlatform(activityJobs.filter((j) => j.platform === 'FACEBOOK'));
+  const drifted = priceCandidates.filter((i) => i.price != null && i.marketplaceListedPrice != null
+    && Math.round(i.price) !== i.marketplaceListedPrice && liveOnFacebook.has(`${i.id}:FACEBOOK`));
+  const refRows = drifted.length
+    ? await prisma.marketplaceListingJob.findMany({
+        where: { itemId: { in: drifted.map((i) => i.id) }, platform: 'FACEBOOK', action: 'POST', status: 'POSTED' },
+        select: { itemId: true, remoteListingId: true },
+        orderBy: { createdAt: 'desc' },
+      })
+    : [];
+  const facebookPriceManual = drifted
+    .filter((i) => !resolveListingRef('FACEBOOK', refRows.find((r) => r.itemId === i.id)?.remoteListingId).remoteListingId)
+    .map((i) => ({ itemId: i.id, title: i.title, listedPrice: i.marketplaceListedPrice as number, newPrice: Math.round(i.price as number) }));
+
   res.json({
+    facebookPriceManual,
     lastSyncActivity: {
       lastPostAt: lastPostAt ? lastPostAt.toISOString() : null,
       lastRemoveAt: lastRemoveAt ? lastRemoveAt.toISOString() : null,

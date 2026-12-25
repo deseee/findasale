@@ -513,3 +513,21 @@ test('parity: byte-identical JSON and identical object shape versus the old clos
   }
   assert.equal(cases, formGrid.length * 8 * textGrid.length);
 });
+
+test('saved best offer amounts are kept when the price changes and the percents were not edited', () => {
+  const form = baseForm({ price: '3399.99', allowBestOffer: true, bestOfferAcceptPct: -13, bestOfferDeclinePct: 6 });
+  const storedBestOffer = { acceptAmt: '3059.99', minimumAmt: 2549.99, acceptEdited: false, declineEdited: false };
+  const body = wire(buildItemSavePayload({ ...stateOf(form), storedBestOffer }, NONE));
+  assert.equal('bestOfferAutoAcceptAmt' in body, false);
+  assert.equal('bestOfferMinimumAmt' in body, false);
+});
+
+test('an edited best offer percent is converted from the price; turning offers off still clears', () => {
+  const stored = { acceptAmt: 90, minimumAmt: 70, acceptEdited: true, declineEdited: false };
+  const edited = wire(buildItemSavePayload({ ...stateOf(baseForm({ price: '200', allowBestOffer: true, bestOfferAcceptPct: 10, bestOfferDeclinePct: 30 })), storedBestOffer: stored }, NONE));
+  assert.equal(edited.bestOfferAutoAcceptAmt, 180);
+  assert.equal('bestOfferMinimumAmt' in edited, false);
+  const off = wire(buildItemSavePayload({ ...stateOf(baseForm({ price: '200', allowBestOffer: false })), storedBestOffer: stored }, NONE));
+  assert.equal(off.bestOfferAutoAcceptAmt, null);
+  assert.equal(off.bestOfferMinimumAmt, null);
+});
