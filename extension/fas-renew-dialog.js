@@ -35,9 +35,8 @@
     return row;
   }
   function rowsFor(dialog, title) {
-    const want = SEL.norm(title);
     return renewButtons(dialog).map((button) => ({ button, row: rowOf(button, dialog) })).filter((r) =>
-      Array.from(r.row.querySelectorAll('*')).some((el) => !el.children.length && SEL.norm(el.textContent) === want));
+      Array.from(r.row.querySelectorAll('*')).some((el) => !el.children.length && SEL.titleIs(el.textContent, title)));
   }
   // The list loads more rows as it scrolls.
   async function loadAllRows(dialog) {
