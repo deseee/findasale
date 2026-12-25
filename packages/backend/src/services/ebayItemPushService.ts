@@ -22,6 +22,7 @@
 
 import { BOX_REFUSED_MESSAGE, composeEbayDescription, isCalculatedShippingPolicy, putInventoryWithBoxFallback } from '../utils/ebayReviseFixes';
 import { isInformationalPushCode } from '../lib/ebayPushInformational';
+import { SHIPPING_NOT_LIVE_MESSAGE, SHIPPING_UNCONFIRMED_MESSAGE } from '../lib/ebayLiveShippingMessages';
 import { loadKitComponentLines, withKitIncludes } from './itemKitListing'; // 2026-10-13: a kit's live eBay description keeps its Includes list
 import { prisma } from '../lib/prisma';
 import { ebayPublishWithSelfHeal, ensureConditionValidForCategory, getRequiredAspectsForCategory } from './ebayPublishService';
@@ -431,9 +432,13 @@ export const SHIPPING_BLOCK_MESSAGES: Readonly<Record<string, string>> = {
   SHIPPING_RATE_LIMITED: 'eBay is limiting requests right now. Wait a minute, then update eBay again.',
   NO_TOKEN: 'Could not reach your eBay account. Reconnect eBay and try again.',
   SHIPPING_RESYNC_FAILED: 'The shipping update could not be sent to eBay. Try again in a minute.',
+  SHIPPING_NOT_LIVE: SHIPPING_NOT_LIVE_MESSAGE,
+  SHIPPING_UNCONFIRMED: SHIPPING_UNCONFIRMED_MESSAGE,
 };
 
-export function classifyShippingResync(resync: { changed?: boolean; reason?: string } | null | undefined): ShippingResyncResult {
+export function classifyShippingResync(
+  resync: { changed?: boolean; reason?: string; detail?: string } | null | undefined
+): ShippingResyncResult {
   if (!resync) return { kind: 'fail', code: 'SHIPPING_RESYNC_FAILED', message: SHIPPING_BLOCK_MESSAGES.SHIPPING_RESYNC_FAILED };
   if (resync.changed) return { kind: 'pushed' };
   const reason = String(resync.reason ?? '');
@@ -449,6 +454,11 @@ export function classifyShippingResync(resync: { changed?: boolean; reason?: str
       return { kind: 'fail', code: 'NEEDS_PACKAGE_DETAILS', message: SHIPPING_BLOCK_MESSAGES.NEEDS_PACKAGE_DETAILS };
     case 'rate-limited':
       return { kind: 'fail', code: 'SHIPPING_RATE_LIMITED', message: SHIPPING_BLOCK_MESSAGES.SHIPPING_RATE_LIMITED };
+    case 'OFFER_PUT_FAILED':
+      return { kind: 'fail', code: reason, message: `eBay rejected the shipping change. eBay said: ${resync.detail ?? 'no reason given'}` };
+    case 'SHIPPING_NOT_LIVE':
+    case 'SHIPPING_UNCONFIRMED':
+      return { kind: 'fail', code: reason, message: SHIPPING_BLOCK_MESSAGES[reason] };
     case 'no-token':
       return { kind: 'fail', code: 'NO_TOKEN', message: SHIPPING_BLOCK_MESSAGES.NO_TOKEN };
     case 'SHIPPING_POLICY_UNAVAILABLE':
