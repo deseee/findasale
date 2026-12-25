@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
+import { isCrawlerLogAuthorized } from '../utils/crawlerLogAuth';
 
 const router = Router();
 
@@ -46,10 +47,9 @@ function extractSaleId(path: string): string | null {
 router.post('/', async (req: Request, res: Response): Promise<void> => {
   // Server-to-server call from Vercel edge middleware (Vercel serves the page,
   // detects the bot, then POSTs here). CSRF is bypassed for this path in
-  // validateCsrfToken, so we authenticate with the same x-scraper-key shared
-  // secret used by /api/internal/* routes.
-  const scraperKey = req.headers['x-scraper-key'];
-  if (!process.env.INTERNAL_SCRAPER_KEY || scraperKey !== process.env.INTERNAL_SCRAPER_KEY) {
+  // validateCsrfToken, so we authenticate here: x-scraper-key, or the purpose-bound
+  // x-crawler-log-token derived from REVALIDATE_SECRET (see utils/crawlerLogAuth.ts).
+  if (!isCrawlerLogAuthorized(req)) {
     res.status(403).json({ error: 'forbidden' });
     return;
   }
