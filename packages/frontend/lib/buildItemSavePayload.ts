@@ -85,7 +85,23 @@ export interface ItemSaveState {
    * Anything other than a strict false sends inStock.
    */
   inStockTouched?: boolean;
+  /**
+   * The best-offer dollar amounts already saved on the item, and whether each percent field was edited. A saved amount
+   * whose percent was not edited is left alone (the key is omitted), so changing the price never rescales it.
+   */
+  storedBestOffer?: StoredBestOffer;
 }
+
+export interface StoredBestOffer {
+  acceptAmt: unknown;
+  minimumAmt: unknown;
+  acceptEdited: boolean;
+  declineEdited: boolean;
+}
+
+/** True when the saved dollar amount should stay as it is. */
+export const keepsStoredAmount = (amt: unknown, edited: boolean): boolean =>
+  !edited && amt !== null && amt !== undefined && amt !== '' && Number.isFinite(Number(amt));
 
 /** "Real edit vs incidental re-save" flags. Untouched means the gated keys are omitted. */
 export interface ItemSaveTouched {
@@ -136,8 +152,9 @@ export type ItemSavePayload = Omit<
   /** Present only when weight was touched and a positive weight is set. */
   packageConfirmedByOrganizer?: true;
   packageEstimateSource?: 'ORGANIZER';
-  bestOfferAutoAcceptAmt: number | null;
-  bestOfferMinimumAmt: number | null;
+  /** undefined (omitted) keeps the saved amount. */
+  bestOfferAutoAcceptAmt: number | null | undefined;
+  bestOfferMinimumAmt: number | null | undefined;
   ebayShippingOverride: string | null;
   ebayFulfillmentPolicyOverrideId: string | null;
   /** boolean when shipping touched, otherwise undefined (omitted). */
@@ -201,6 +218,10 @@ export function buildItemSavePayload(
   const acceptPct = typeof formData.bestOfferAcceptPct === 'number' ? formData.bestOfferAcceptPct : null;
   const declinePct = typeof formData.bestOfferDeclinePct === 'number' ? formData.bestOfferDeclinePct : null;
 
+  const stored = state.storedBestOffer;
+  const keepAccept = !!formData.allowBestOffer && !!stored && keepsStoredAmount(stored.acceptAmt, stored.acceptEdited);
+  const keepMinimum = !!formData.allowBestOffer && !!stored && keepsStoredAmount(stored.minimumAmt, stored.declineEdited);
+
   const payload: ItemSavePayload = {
     ...formData,
     // A value typed but not yet blurred must still be saved, so clamp the raw text here.
@@ -220,10 +241,10 @@ export function buildItemSavePayload(
     packageWidthIn: weightTouched ? toIntOrNull(formData.packageWidthIn) : undefined,
     packageHeightIn: weightTouched ? toIntOrNull(formData.packageHeightIn) : undefined,
     allowBestOffer: formData.allowBestOffer,
-    bestOfferAutoAcceptAmt: formData.allowBestOffer && acceptPct !== null && price > 0
+    bestOfferAutoAcceptAmt: keepAccept ? undefined : formData.allowBestOffer && acceptPct !== null && price > 0
       ? parseFloat((price * (1 - acceptPct / 100)).toFixed(2))
       : null,
-    bestOfferMinimumAmt: formData.allowBestOffer && declinePct !== null && price > 0
+    bestOfferMinimumAmt: keepMinimum ? undefined : formData.allowBestOffer && declinePct !== null && price > 0
       ? parseFloat((price * (1 - declinePct / 100)).toFixed(2))
       : null,
     excludeFromMarkdown: formData.excludeFromMarkdown,

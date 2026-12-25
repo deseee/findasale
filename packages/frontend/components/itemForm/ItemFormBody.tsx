@@ -50,7 +50,7 @@ import CardRecordPanel from '../CardRecordPanel'; // ADR-134 card details
 import CardConditionConfirm from '../cardRecord/CardConditionConfirm'; // trading card condition (NM/LP/MP/HP/DMG), one-tap confirm
 import ItemPriceLock from '../priceBook/ItemPriceLock'; // ADR-140 (B8): "Keep my price", only for card items when the price book is on
 import { showCardCondition } from '../../lib/cardConditionVisibility';
-import { inStockFromItem, parseInStockText, remainingFromTotal } from '../../lib/buildItemSavePayload';
+import { inStockFromItem, keepsStoredAmount, parseInStockText, remainingFromTotal } from '../../lib/buildItemSavePayload';
 import EtsyListingStatus from '../etsy/EtsyListingStatus'; // ADR-135 Etsy listing section
 import { useEtsyConnection } from '../../lib/useEtsyConnection';
 import {
@@ -624,6 +624,12 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
       quantityText,
       inStockText,
       inStockTouched,
+      storedBestOffer: {
+        acceptAmt: item?.bestOfferAutoAcceptAmt,
+        minimumAmt: item?.bestOfferMinimumAmt,
+        acceptEdited: bestOfferAcceptEdited,
+        declineEdited: bestOfferDeclineEdited,
+      },
       touched: { weightTouched, shippingTouched, consignorTouched },
       conditionTouched,
       loadedCondition: item?.condition,
@@ -1122,6 +1128,22 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
       setBaselinePending(true);
     }
   }, [item]);
+
+  // A saved best-offer amount stays the same when the price changes, so the percent shown for an unedited field follows
+  // the new price.
+  useEffect(() => {
+    if (!item) return;
+    setFormData(prev => {
+      const price = parseFloat(String(prev.price));
+      if (!(price > 0)) return prev;
+      const pctOf = (amt: unknown, edited: boolean, current: number | '') =>
+        keepsStoredAmount(amt, edited) ? Math.round((1 - Number(amt) / price) * 100) : current;
+      const accept = pctOf(item.bestOfferAutoAcceptAmt, bestOfferAcceptEdited, prev.bestOfferAcceptPct);
+      const decline = pctOf(item.bestOfferMinimumAmt, bestOfferDeclineEdited, prev.bestOfferDeclinePct);
+      if (accept === prev.bestOfferAcceptPct && decline === prev.bestOfferDeclinePct) return prev;
+      return { ...prev, bestOfferAcceptPct: accept, bestOfferDeclinePct: decline };
+    });
+  }, [formData.price]);
 
   // Feature #603 (2026-08-05): pre-fill this item's Best Offer accept/decline % fields
   // from the organizer's platform-wide defaults, the FIRST time both fields have no prior
@@ -2362,12 +2384,16 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                       const currentPrice = parseFloat(String(formData.price)) || 0;
                       const acceptPct = typeof formData.bestOfferAcceptPct === 'number' ? formData.bestOfferAcceptPct : null;
                       const declinePct = typeof formData.bestOfferDeclinePct === 'number' ? formData.bestOfferDeclinePct : null;
-                      const acceptDollar = acceptPct !== null && currentPrice > 0
-                        ? (currentPrice * (1 - acceptPct / 100)).toFixed(2)
-                        : null;
-                      const declineDollar = declinePct !== null && currentPrice > 0
-                        ? (currentPrice * (1 - declinePct / 100)).toFixed(2)
-                        : null;
+                      const acceptDollar = keepsStoredAmount(item?.bestOfferAutoAcceptAmt, bestOfferAcceptEdited)
+                        ? Number(item?.bestOfferAutoAcceptAmt).toFixed(2)
+                        : acceptPct !== null && currentPrice > 0
+                          ? (currentPrice * (1 - acceptPct / 100)).toFixed(2)
+                          : null;
+                      const declineDollar = keepsStoredAmount(item?.bestOfferMinimumAmt, bestOfferDeclineEdited)
+                        ? Number(item?.bestOfferMinimumAmt).toFixed(2)
+                        : declinePct !== null && currentPrice > 0
+                          ? (currentPrice * (1 - declinePct / 100)).toFixed(2)
+                          : null;
                       const thresholdError = acceptPct !== null && declinePct !== null && declinePct <= acceptPct
                         ? 'Auto-decline threshold must be higher than auto-accept threshold.'
                         : null;

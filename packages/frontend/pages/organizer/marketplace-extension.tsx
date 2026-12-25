@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { useAuth } from '../../components/AuthContext';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import MarketplaceSyncHealthCard from '../../components/MarketplaceSyncHealthCard';
+import FacebookRelistHoldsCard from '../../components/FacebookRelistHoldsCard';
 import FacebookSoldAlertsCard from '../../components/FacebookSoldAlertsCard';
 import AutoQueueCard, { HeldBackNotice } from '../../components/AutoQueueCard';
 import FacebookPacingCard from '../../components/FacebookPacingCard';
@@ -258,6 +259,7 @@ const MarketplaceExtensionPage = () => {
           {/* Marketplace Sync Health -- last post/remove activity, manual-review backlog,
               recently sold natively on Facebook. See components/MarketplaceSyncHealthCard.tsx. */}
           <MarketplaceSyncHealthCard />
+          <FacebookRelistHoldsCard />
 
           {/* Auto queue (2026-10-21): per-marketplace opt-in; see components/AutoQueueCard.tsx. */}
           <AutoQueueCard />

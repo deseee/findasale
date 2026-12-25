@@ -390,6 +390,10 @@
           qtyNote = 'no_quantity_control';   // single-unit composer: nothing to write; reported, not failed
         }
       }
+      // Agreeing to Facebook's Shipping Terms is the organizer's decision: nothing is pressed on a page that says so.
+      if (/agree to [^.]{0,80}shipping terms/i.test(String((document.body && document.body.innerText) || '').replace(/\s+/g, ' '))) {
+        return fail('shipping_terms_needs_you', 'Facebook wants your answer on its Shipping Terms for this listing. Edit it on Facebook yourself if you accept them.', 'form', 'page text', {});
+      }
       // Save: prefer an explicit Save/Update/Publish, else step through Next.
       var save = findButton(/^(save|update|publish|save changes|update listing|done)$/, root) || findButton(/^(save|update|publish|save changes|update listing|done)$/, document);
       if (!save) {

@@ -559,9 +559,14 @@
     return { ok: !!match, suggestions: match ? [] : chips.map((c) => SEL.norm(c.textContent)).filter(Boolean) };
   }
 
-  async function injectPhotos(urls) {
-    if (!urls || !urls.length) { T('warn', 'fb_photos_none', 'This item has no photo URLs, so no photos were attached.'); return false; }
-    const resp = await chrome.runtime.sendMessage({ type: 'fetchPhotos', urls });
+  // Facebook takes 10 photos per listing. They are attached in the item's own order.
+  const FB_PHOTO_LIMIT = 10;
+  async function injectPhotos(allUrls) {
+    const urls = (allUrls || []).slice(0, FB_PHOTO_LIMIT);
+    if (!urls.length) { T('warn', 'fb_photos_none', 'This item has no photo URLs, so no photos were attached.'); return false; }
+    let resp = await chrome.runtime.sendMessage({ type: 'fetchPhotos', urls });
+    // One more try when some photos did not download.
+    if (!resp || !resp.ok || !resp.dataUrls || resp.dataUrls.length < urls.length) resp = await chrome.runtime.sendMessage({ type: 'fetchPhotos', urls });
     if (!resp || !resp.ok || !resp.dataUrls.length) { T('warn', 'fb_photos_fetch_failed', 'Could not download the item photos from FindA.Sale.', { requested: urls.length, ok: !!(resp && resp.ok), got: resp && resp.dataUrls ? resp.dataUrls.length : 0 }); return false; }
     const input = SEL.photoInput();
     if (!input) { T('warn', 'fb_photo_input_missing', 'Photos downloaded, but Facebook\'s photo upload control was not found on the page.', { photos: resp.dataUrls.length }); return false; }
@@ -577,7 +582,7 @@
     input.files = dt.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
     T('info', 'fb_photos_attached', 'Handed ' + resp.dataUrls.length + ' of ' + urls.length + ' photo(s) to Facebook\'s upload control.', { requested: urls.length, attached: resp.dataUrls.length });
-    return true;
+    return resp.dataUrls.length === urls.length;
   }
 
   // ---- overlay UI ----
@@ -690,6 +695,22 @@
   // there is no safe way to keep going if Facebook's own navigation control isn't where expected.
   function clickButton(text, step, timeout) {
     return waitThenClick(() => SEL.elementByText(text), step, 'Couldn\'t find the "' + text + '" button.', timeout);
+  }
+
+  // Agreeing to Facebook's Shipping Terms is the organizer's decision. When the page says a button press means agreeing,
+  // the extension does not press it: the organizer does, and the run carries on once Facebook has moved on.
+  const SHIPPING_TERMS_TEXT = /agree to [^.]{0,80}shipping terms/i;
+  const TERMS_WAIT_MS = 10 * 60 * 1000;
+  function shippingTermsShown() {
+    return SHIPPING_TERMS_TEXT.test(String((document.body && document.body.innerText) || '').replace(/\s+/g, ' '));
+  }
+  async function clickNext(step) {
+    if (!shippingTermsShown()) { await clickButton('Next', step); return; }
+    const before = location.href;
+    T('warn', 'fb_shipping_terms', 'Facebook asks for agreement to its Shipping Terms here. Waiting for the organizer to read them and press Next.');
+    overlay('<b>FindA.Sale</b><div style="color:#ffcf7a;margin-top:6px;font-size:13px">Facebook says pressing <b>Next</b> here agrees to its Shipping Terms. FindA.Sale never accepts terms for you. Read them, then press Facebook\'s Next button yourself and the listing carries on.</div>');
+    await waitFor(() => (location.href !== before ? true : null), TERMS_WAIT_MS)
+      .catch(() => { throw hardError(step, 'Facebook is waiting on your answer to its Shipping Terms. Press Next on Facebook yourself if you accept them.'); });
   }
 
   // Confirm Facebook's own URL actually carries the expected ?step=... param -- the real
@@ -988,6 +1009,8 @@
     T('step', 'Uploading photos', 'Downloading the item photos from FindA.Sale and handing them to Facebook\'s upload control.', { count: (item.photoUrls || []).length });
     const photosOk = await injectPhotos(item.photoUrls);
     if (photosOk) T('ok', 'Photos handed to Facebook.'); else T('warn', 'fb_photos_not_attached', 'Photos may not have attached; check this listing.');
+    // Never publish a listing with photos missing.
+    if (!photosOk && autoPublish) throw hardError('Photos', 'Not all of this item\'s photos could be attached, so it was not published.');
 
     overlay('<b>FindA.Sale</b><div style="margin-top:6px">Filled <b>' + escapeHtml(item.title) + '</b>' +
       (!photosOk ? ' — photos may not have attached' : '') +
@@ -1040,7 +1063,7 @@
 
     if (hideFromFriendsOk) T('ok', 'Privacy setting handled.');
     T('step', 'Moving on to Delivery', 'Clicking Next; Facebook only advances if the required fields (title, price, condition, category) are all set.');
-    await clickButton('Next', 'Item details'); // -> Delivery
+    await clickNext('Item details'); // -> Delivery
 
     // Verify the click actually advanced Facebook's own step (its URL carries ?step=... --
     // confirmed live 2026-07-15) rather than just checking for a "Next" button, which exists
@@ -1056,7 +1079,7 @@
     const deliveryMode = await fillDeliveryStep(item);
     T('ok', 'Delivery set (' + deliveryMode.mode + ').');
     T('step', 'Moving past Delivery', 'Clicking Next to reach the offer or audience step.');
-    await clickButton('Next', 'Delivery'); // -> Offer
+    await clickNext('Delivery'); // -> Offer
 
     // After Delivery's Next, Facebook lands on EITHER the Offer step OR jumps straight to the
     // Audience/Publish step -- for some listings (e.g. Local-pickup items) FB skips Offer entirely
@@ -1103,7 +1126,7 @@
       overlay('<b>FindA.Sale</b> — reviewing offer settings…');
       await humanPause(400, 800);
       await configureOfferStep(item, filledPriceValue); // set a VALID Allow-offers state so FB's Next isn't blocked (2026-07-16)
-      await clickButton('Next', 'Offer'); // -> Audience (groups left unchecked by design, see ADR-084 amendment)
+      await clickNext('Offer'); // -> Audience (groups left unchecked by design, see ADR-084 amendment)
       T('ok', 'Offer rules set.');
     } else {
       T('info', 'fb_offer_step_skipped', 'Facebook skipped the Offer step for this listing, so no offer rules were set.');
@@ -1141,6 +1164,7 @@
     overlay('<b>FindA.Sale</b> — publishing <b>' + escapeHtml(item.title) + '</b>…');
     T('step', 'Publishing the listing', 'Clicking Facebook\'s Publish button; this is the one step that makes the listing live.');
     await humanPause(600, 1200);
+    if (shippingTermsShown()) throw hardError('Audience', 'Facebook says publishing here agrees to its Shipping Terms. Finish this listing on Facebook yourself if you agree.');
     await confirmFacebookPublish(item); // pause, account and pacing, checked right before the click
     // 1.0.90: publish-attempt marker (like Poshmark's). Written before the click so a reload, a second tab or a restart inside the
     // window never publishes this item again; the worker clears it once the item is recorded listed or the queue moves on.
@@ -1178,7 +1202,7 @@
     // matches ADR-086's own design: an item without a captured remoteListingId is simply not
     // eligible for price-sync later).
     // 1.0.90: only a real listing page URL is a listing reference; anything else is stored as null (never a wrong id).
-    const remoteListingId = /^\/marketplace\/item\/\d+/.test(location.pathname || '') ? location.href : null;
+    let remoteListingId = /^\/marketplace\/item\/\d+/.test(location.pathname || '') ? location.href : null;
     // Leaving the form is not proof. Proof is a listing page address, or an active card for this item on the selling page that
     // is not waiting for review. Without it nothing is recorded as listed; the item stays held for the organizer.
     if (!remoteListingId) {
@@ -1186,12 +1210,23 @@
         if (SEL.fbTitleRejected(item.title)) return 'rejected';
         return SEL.listingCardsByTitle(item.title).some((c) => !SEL.fbCardIsPending(c)) ? 'live' : null;
       }, 30000).catch(() => null);
-      if (seen === 'rejected') { await stopFacebook('listing_rejected'); throw hardError('Publish', 'Facebook rejected this listing. Facebook is now paused in FindA.Sale.'); }
+      // The worker records the rejection (so the item is not offered again) and pauses Facebook.
+      if (seen === 'rejected') { try { await chrome.runtime.sendMessage({ type: 'fbListingRejected', itemId: item.id }); } catch (e) { /* worker unreachable */ } throw hardError('Publish', 'Facebook rejected this listing. Facebook is now paused in FindA.Sale.'); }
       if (seen !== 'live') throw hardError('Publish', 'Clicked Publish, but the listing is not showing as live yet, so it is not recorded as listed.');
+      remoteListingId = listingUrlFromCard(item.title);
     }
     T('ok', 'Facebook accepted the listing.', { landedOn: location.pathname });
 
     return { catResult, photosOk, autoPublished: true, remoteListingId, hideFromFriendsOk };
+  }
+
+  // The new listing's own address, read from its card on the selling page. Only when exactly one live card has this title
+  // and it links to exactly one listing; anything less certain stays unrecorded.
+  function listingUrlFromCard(title) {
+    const cards = SEL.listingCardsByTitle(title).filter((c) => !SEL.fbCardIsPending(c));
+    if (cards.length !== 1 || !SEL.cardListingIds) return null;
+    const ids = SEL.cardListingIds(cards[0].cardEl);
+    return ids.length === 1 ? 'https://www.facebook.com/marketplace/item/' + ids[0] + '/' : null;
   }
 
   async function runQueue(item, index, total, autoPublish) {

@@ -83,6 +83,9 @@ export function unitsLeftOnQuantityListing(rows: ListingJobRow[], platform: stri
  * The auto queue's view of one item on one platform, from ALL of that item's MarketplaceListingJob rows for the platform
  * (any order). REMOVE/SKIPPED rows are failed removal attempts and never count (same rule as getExtensionItems).
  */
+/** Marker on a REMOVE row written when the organizer releases a removed item for relisting. */
+export const RELIST_ALLOWED = 'relist_allowed';
+
 export function listingStateForAutoQueue(rows: ListingJobRow[], platform: string, stockRemaining: number): ListingState {
   const live = (rows || []).filter((r) => r && !isSkipped(r));
   if (live.length === 0) return 'not_listed';
@@ -90,6 +93,8 @@ export function listingStateForAutoQueue(rows: ListingJobRow[], platform: string
   if (isPosted(latest)) return 'listed';
   if (!isRemoved(latest)) return 'not_listed';
   if (String(latest.lastErrorMessage ?? '').startsWith('resync:')) return 'resync_hold';
+  // The organizer asked for this removed item to be offered again (controllers/facebookRelistController.ts).
+  if (latest.lastErrorMessage === RELIST_ALLOWED) return 'not_listed';
   // 2026-10-27 (Patrick: "mercari has a 100 listing threshhold"): a listing deactivated "to free listing slots" still exists on
   // Mercari as inactive; offering it again would refill the slot the organizer just freed (and duplicate the inactive copy).
   if (String(latest.lastErrorMessage ?? '').startsWith('Deactivated on Mercari')) return 'deactivated_hold';

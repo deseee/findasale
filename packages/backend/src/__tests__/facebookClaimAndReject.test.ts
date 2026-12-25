@@ -80,7 +80,12 @@ describe('rejection report', () => {
     await markFacebookListingRejected(req(), res());
     expect(mockPrisma.marketplaceListingJob.create).toHaveBeenCalledWith({ data: { itemId: 'i1', action: 'REMOVE', status: 'REMOVED', platform: 'FACEBOOK', lastErrorMessage: 'rejected_by_facebook' } });
   });
-  it.each([null, { action: 'REMOVE', status: 'REMOVED' }])('writes nothing when there is no live listing (%o)', async (latest) => {
+  it('records a rejection seen before anything was recorded as listed', async () => {
+    mockPrisma.marketplaceListingJob.findFirst.mockResolvedValue(null);
+    await markFacebookListingRejected(req(), res());
+    expect(mockPrisma.marketplaceListingJob.create).toHaveBeenCalled();
+  });
+  it.each([{ action: 'REMOVE', status: 'REMOVED' }])('writes nothing for an item already held as removed (%o)', async (latest) => {
     mockPrisma.marketplaceListingJob.findFirst.mockResolvedValue(latest);
     await markFacebookListingRejected(req(), res());
     expect(mockPrisma.marketplaceListingJob.create).not.toHaveBeenCalled();
