@@ -234,18 +234,28 @@
   // inventory can never hang a single ~20-min poll cycle indefinitely). Callers: fas-remove.js
   // start() runs this once per page load, before either the sold-detection scan or the removal
   // queue touches the DOM, so every card-lookup function below sees the FULL listing set.
-  async function loadAllListingCards(maxScrolls) {
-    const cap = typeof maxScrolls === 'number' ? maxScrolls : 30;
-    let lastLen = document.body.innerText.length;
-    let stableCount = 0;
-    for (let i = 0; i < cap && stableCount < 2; i++) {
-      document.documentElement.scrollTop += 1000;
+  // 1.0.102: two unchanged 500ms steps gave up after ~50 of 521 cards (seen live 2026-12-25) because Facebook lazy-loads more
+  // slowly than that. Now: jump to the bottom, wait 1.5s, and stop only after 8 unchanged steps. Returns { complete }: true only
+  // when the end was reached on a page that stayed visible (a hidden page may simply not load more).
+  async function loadAllListingCards(maxScrolls, opts) {
+    const cap = typeof maxScrolls === 'number' ? maxScrolls : 400;
+    const needStable = (opts && opts.stableSteps) || 8;
+    const deadline = Date.now() + 6 * 60 * 1000;
+    const page = () => document.scrollingElement || document.documentElement;
+    const state = () => document.body.innerText.length + ':' + (page().scrollHeight || 0);
+    let hidden = document.visibilityState === 'hidden';
+    let last = state();
+    let stable = 0;
+    for (let i = 0; i < cap && stable < needStable && Date.now() < deadline; i++) {
+      page().scrollTop = page().scrollHeight || (page().scrollTop + 1000);
       window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1000, bubbles: true, cancelable: true }));
       document.dispatchEvent(new Event('scroll', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 500));
-      const len = document.body.innerText.length;
-      if (len === lastLen) { stableCount++; } else { stableCount = 0; lastLen = len; }
+      await new Promise((r) => setTimeout(r, 1500));
+      if (document.visibilityState === 'hidden') hidden = true;
+      const now = state();
+      if (now === last) { stable++; } else { stable = 0; last = now; }
     }
+    return { complete: stable >= needStable && !hidden };
   }
 
   // 1.0.90 (wrong-listing fix): a card belongs to an item only when one of the card's own text lines is EXACTLY the item title

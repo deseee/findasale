@@ -6,6 +6,7 @@ import {
   classifyRefreshError,
   createSingleFlight,
   refreshWithTransientRetry,
+  skipIfJustRefreshed,
 } from './authRefresh';
 
 // EPN review fix: lightweight client-side marker indicating a user has logged in
@@ -70,8 +71,25 @@ api.interceptors.request.use(
 // ONE refresh and then each retries with the new cookie. A transient refresh failure (503 or no response) is retried
 // once after 1 second and, if it still fails, the user keeps their session and sees a temporary-error toast instead
 // of being logged out.
-const refreshSessionOnce = createSingleFlight(() =>
-  refreshWithTransientRetry(() => api.post('/auth/refresh'))
+const LAST_REFRESH_KEY = 'fas_last_refresh';
+const readLastRefresh = (): number => {
+  try { return Number(localStorage.getItem(LAST_REFRESH_KEY)) || 0; } catch { return 0; }
+};
+const writeLastRefresh = (at: number): void => {
+  try { localStorage.setItem(LAST_REFRESH_KEY, String(at)); } catch { /* storage blocked */ }
+};
+const withRefreshLock = <R>(fn: () => Promise<R>): Promise<R> => {
+  const locks = typeof navigator !== 'undefined' ? (navigator as any).locks : undefined;
+  return locks?.request ? locks.request('fas-auth-refresh', fn) : fn();
+};
+
+/** The ONLY way this app refreshes the session: single-flight in this tab, serialized across tabs. */
+export const refreshSession = createSingleFlight(
+  skipIfJustRefreshed(() => refreshWithTransientRetry(() => api.post('/auth/refresh')), {
+    read: readLastRefresh,
+    write: writeLastRefresh,
+    lock: withRefreshLock,
+  })
 );
 
 let lastTemporaryErrorAt = 0;
@@ -164,7 +182,7 @@ api.interceptors.response.use(
       originalRequest._retry = true;
       try {
         // Call the refresh endpoint to get a new access token (single-flight: concurrent 401s share ONE call)
-        await refreshSessionOnce();
+        await refreshSession();
         // Retry the original request with the new cookie
         return api(originalRequest);
       } catch (refreshError) {

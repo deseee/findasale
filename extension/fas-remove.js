@@ -153,7 +153,11 @@
     const savedId = fbItemSavedId(item);
     // 1.0.90: exact title (or saved id) only. Two live cards for this item are ambiguous: nothing is clicked and it is NOT
     // reported as already removed (both listings are still up).
-    const activeCards = SEL.listingCardsByTitle(item.title, savedId);
+    let activeCards = SEL.listingCardsByTitle(item.title, savedId);
+    if (!activeCards.length && SEL.loadAllListingCards) { // the card may simply not be loaded yet
+      await SEL.loadAllListingCards(400, { stableSteps: 4 });
+      activeCards = SEL.listingCardsByTitle(item.title, savedId);
+    }
     if (activeCards.length > 1) {
       T('warn', 'fb_remove_ambiguous', 'More than one active card is this item; nothing was clicked.', { title: item.title, count: activeCards.length });
       return { ok: false, reason: 'More than one active "' + item.title + '" listing is live on Facebook -- skipped, not guessed. Remove the extra one by hand.' };
@@ -465,7 +469,11 @@
   }
   async function renewOne(item) {
     T('step', 'Finding this listing on your selling page', 'Looking for exactly one card titled "' + item.title + '" that offers Facebook\'s own "Renew listing" button.');
-    const match = SEL.renewButtonByTitle(item.title);
+    let match = SEL.renewButtonByTitle(item.title);
+    if (!match && SEL.loadAllListingCards) { // the card may simply not be loaded yet
+      await SEL.loadAllListingCards(400, { stableSteps: 4 });
+      match = SEL.renewButtonByTitle(item.title);
+    }
     if (!match) {
       // Distinguish "card not found at all" from "card found but no Renew button" (the 5-
       // renewal-cap case, ADR-100 §11) using the SAME card lookup listingCardByTitle already
@@ -754,8 +762,8 @@
     if (fbPaused) return;
     // The extension's own read of every live title (background tab it opened): look only, click nothing.
     if (/[?&]fas_inventory=1\b/.test(location.search || '')) {
-      await SEL.loadAllListingCards(80);
-      try { await chrome.runtime.sendMessage({ type: 'fbLiveTitles', cards: SEL.activeCardLines() }); } catch (e) { /* read again later */ }
+      const read = await SEL.loadAllListingCards();
+      try { await chrome.runtime.sendMessage({ type: 'fbLiveTitles', cards: SEL.activeCardLines(), complete: !!(read && read.complete) }); } catch (e) { /* read again later */ }
       return;
     }
     if (!onTitleSearchPage && !onSoldFilterPage) {

@@ -13,6 +13,11 @@
  *                                   owner: either way both lose the session); a security event is logged
  *   presenting one INSIDE the leeway (default 10s) -> a concurrent refresh from a second tab; a sibling token in
  *                                   the same family is issued instead of tripping the alarm
+ *   presenting a consumed token whose replacement was NEVER used (the rotation response never reached the browser:
+ *                                   a reload or navigation cut it off) from the same user agent, within
+ *                                   AUTH_REFRESH_LOST_RESPONSE_HOURS (default 24) -> recovery, not theft: the unused
+ *                                   replacement is marked 'superseded' and a new one is issued. Presenting a
+ *                                   superseded token later is reuse and still revokes the family.
  *   logout -> family revoked; password change / reset -> every family of the user revoked
  *
  * Legacy tokens (issued before this deploy: no `jti`, no row) are accepted ONCE and upgraded into a new family, only
@@ -38,7 +43,7 @@ import { logSecurityEvent } from '../utils/securityEvent';
 const db = (): any => prisma as any;
 
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const USED_REASONS = ['rotated', 'legacy_upgraded'];
+const USED_REASONS = ['rotated', 'legacy_upgraded', 'superseded'];
 
 export const REFRESH_COOKIE_OPTIONS = {
   httpOnly: true,
@@ -61,6 +66,7 @@ function envInt(name: string, dflt: number, min = 0): number {
   return Number.isFinite(n) && n >= min ? n : dflt;
 }
 export const reuseLeewayMs = (): number => envInt('AUTH_REFRESH_REUSE_LEEWAY_SECONDS', 10) * 1000;
+export const lostResponseWindowMs = (): number => envInt('AUTH_REFRESH_LOST_RESPONSE_HOURS', 24) * 60 * 60 * 1000;
 export const legacyGraceDays = (): number => envInt('AUTH_LEGACY_REFRESH_GRACE_DAYS', 14);
 
 export const isMissingTableError = (err: any): boolean =>
@@ -238,6 +244,8 @@ async function handleUsedRow(row: any, input: RotateInput, now: Date): Promise<R
     return fail('REFRESH_REVOKED');
   }
   if (used) {
+    const recovered = await recoverLostRotation(current, input, now);
+    if (recovered) return recovered;
     const revoked = await revokeFamily(current.familyId, 'reuse_detected');
     logSecurityEvent('refresh_token_reuse', {
       userId: current.userId, familyId: current.familyId, revokedRows: revoked,
@@ -246,6 +254,44 @@ async function handleUsedRow(row: any, input: RotateInput, now: Date): Promise<R
     return fail('REFRESH_REUSE_DETECTED');
   }
   return fail('REFRESH_REVOKED'); // logout / password change / earlier reuse detection
+}
+
+/**
+ * A consumed token presented again while its replacement has never been used: the client never received the replacement
+ * (seen live 2026-12-25: the browser kept the consumed cookie and the next refresh signed the organizer out). Returns
+ * null when that does not apply, so the caller treats it as reuse.
+ */
+async function recoverLostRotation(row: any, input: RotateInput, now: Date, retried = false): Promise<RotationResult | null> {
+  if (!row.replacedById || !row.revokedAt || row.revokedReason === 'superseded') return null;
+  if (now.getTime() - new Date(row.revokedAt).getTime() > lostResponseWindowMs()) return null;
+  const next = await db().refreshToken.findUnique({ where: { id: row.replacedById } });
+  if (!next || next.revokedAt || next.familyId !== row.familyId) return null;
+  // The replacement row carries the user agent of the request that consumed this token.
+  if (next.userAgent && next.userAgent !== ctxOf(input.req).userAgent) return null;
+  if (!input.rotate) return { ok: true, rotated: false, familyId: row.familyId };
+
+  // Another request recovered this same token moments ago: a sibling, so neither response is left superseded.
+  if (now.getTime() - new Date(next.createdAt).getTime() <= reuseLeewayMs()) {
+    const { token } = await createNext(db(), input, row.familyId, now, crypto.randomUUID());
+    return { ok: true, rotated: true, refreshToken: token, familyId: row.familyId };
+  }
+
+  const childId = crypto.randomUUID();
+  let signed = '';
+  const claimed = await db().$transaction(async (tx: any) => {
+    const r = await tx.refreshToken.updateMany({ where: { id: next.id, revokedAt: null }, data: { revokedAt: now, revokedReason: 'superseded' } });
+    if (r.count !== 1) return false;
+    signed = (await createNext(tx, input, row.familyId, now, childId)).token;
+    await tx.refreshToken.update({ where: { id: row.id }, data: { replacedById: childId } });
+    return true;
+  });
+  if (claimed) {
+    logSecurityEvent('refresh_token_lost_response_recovered', { userId: row.userId, familyId: row.familyId, usedAt: row.revokedAt, ...ctxOf(input.req) });
+    return { ok: true, rotated: true, refreshToken: signed, familyId: row.familyId };
+  }
+  if (retried) return null;
+  const fresh = await db().refreshToken.findUnique({ where: { id: row.id } });
+  return fresh ? recoverLostRotation(fresh, input, now, true) : null;
 }
 
 async function handleLegacy(input: RotateInput, now: Date): Promise<RotationResult> {

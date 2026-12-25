@@ -41,12 +41,15 @@
   // The list loads more rows as it scrolls.
   async function loadAllRows(dialog) {
     let count = -1;
-    for (let i = 0; i < 40 && renewButtons(dialog).length !== count; i++) {
-      count = renewButtons(dialog).length;
+    let stable = 0; // one unchanged step is not the end: rows can take seconds to arrive
+    for (let i = 0; i < 400 && stable < 6; i++) {
+      const now = renewButtons(dialog).length;
+      stable = now === count ? stable + 1 : 0;
+      count = now;
       for (const el of Array.from(dialog.querySelectorAll('*'))) {
         if (el.scrollHeight > el.clientHeight + 20) el.scrollTop = el.scrollHeight;
       }
-      await sleep(900);
+      await sleep(1500);
     }
   }
   function toasts() {
