@@ -15,6 +15,9 @@ const OK = [
   'Tobacco Pipe Rack Walnut',
   'Lucky Strike Cigarettes Empty Pack',
   'Cigar Store Indian Statue',
+  'Antique Wooden Cigar Mold, 20-cavity Press',
+  'Camel Cigarette Yellow Tyvek Windbreaker Jacket, Vintage XL',
+  'VTG CHESTERFIELD CIGARETTES TIN WALL  ADVERTISING SIGN  w/ EMBOSSED CIG. PACK',
 ];
 const BLOCKED = [
   'Cuban Cigars Lot',
