@@ -84,8 +84,6 @@
   ];
   // 2026-12-23, mirrors the backend's tobacco sign/poster/advert/empty-tin carve-out (marketplaceEligibilityRules.ts isMemorabiliaOnly).
   const FB_PRODUCT_WORDS = ['tobacco', 'cigarette', 'cigar'];
-  const FB_MEMORABILIA_WORDS = ['sign', 'signage', 'poster', 'banner', 'advertisement', 'advertising', 'advert', 'memorabilia'];
-  const FB_STILL_THE_PRODUCT_WORDS = ['sealed', 'unopened', 'unsmoked', 'full', 'bottle', 'pouch', 'pack', 'carton', 'vape', 'e-cigarette'];
   // 2026-09-25-ROUND2, mirrors the new FACEBOOK HISTORICAL ARTIFACTS / CULTURAL HERITAGE rule.
   const FB_ARTIFACT_NAME_KEYWORDS = ['historical artifact', 'ancient artifact', 'archaeological artifact', 'cultural heritage artifact', 'arrowhead'];
   // 2026-09-25-ROUND2, mirrors the new FACEBOOK HUMAN REMAINS rule.
@@ -189,14 +187,37 @@
         && !FB_WEAPON_EXCLUDE_KEYWORDS.some((kw) => fasKeywordMatch(haystack, kw))) {
       return 'Facebook Marketplace does not allow listing weapons, ammunition, or explosives (Commerce Policy).';
     }
-    const fbMemorabilia = ((fasKeywordMatch(haystack, 'tin') && fasKeywordMatch(haystack, 'empty')) || FB_MEMORABILIA_WORDS.some((w) => fasKeywordMatch(haystack, w))) && !FB_STILL_THE_PRODUCT_WORDS.some((w) => fasKeywordMatch(haystack, w));
     // 2026-12-24, mirrors the backend: empty containers and decor named after the product are not the product.
     const fbHasContents = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\b(bottle|case) of\b|\b\d+[ -]?packs?\b/i.test(haystack);
-    const fbNamedAfter = fbHasContents ? [] : [
-      ...(/\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia|stein|lamp|light)s?\b/i.test(haystack) ? ['alcohol', 'alcoholic', 'liquor', 'wine', 'winery', 'beer'] : []),
-      ...(/\b(cigar|cigarette|tobacco)[ -](box|tin|case|humidor)(es|s)?\b/i.test(haystack) ? FB_PRODUCT_WORDS : [])
-    ];
-    if (FB_ALCOHOL_ANIMAL_NAME_KEYWORDS.some((kw) => !(fbMemorabilia && FB_PRODUCT_WORDS.includes(kw)) && !fbNamedAfter.includes(kw) && fasKeywordMatch(haystack, kw))) {
+    // Tobacco is judged by what the thing is, not by the word (mirrors the backend).
+    // fb-tobacco:start (identical in the backend and the extension; a test compares them)
+    const FB_TOBACCO_WORD = /\b(tobacco|cigarettes?|cigarillos?|cigars?|snuff)\b/;
+    const FB_TOBACCO_GEAR = /\b(tobacco|smoking) pipes?\b(?![ -](rack|stand|holder|tin|box|rest|cabinet|jar))|\brolling (papers?|machines?)\b|\bhookahs?\b/;
+    const FB_TOBACCO_HELD = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco)\b|\b\d+[ -]?packs?\b|\b(cigars|cigarettes|cigarillos) in\b/;
+    const FB_TOBACCO_ADVERT = /\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia)s?\b/;
+    const FB_TOBACCO_PACKAGE = /\b(pouch(es)?|packs?|packets?|bags?)\b/;
+    const FB_TOBACCO_OBJECT = /\b(empty|tin|box|case|can|canister|jar|humidor|crate|display|label|lighter|ashtray|ash tray|holder|cutter|card|band|bin|rack|stand|dispenser|tray|mirror|clock|thermometer|calendar|print|photo|book|felt|matchbook|store|statue|figure|figurine|shirt|hat|cap|jacket|windbreaker|vest|sweatshirt|apparel|mold|press)(es|s)?\b/;
+    const FB_TOBACCO_NAMED = /\b(cigarettes?|cigarillos?|cigars?|snuff|(chewing|pipe|loose|rolling|smoking|leaf) tobacco|tobacco leaf)\b/;
+    const fbTobaccoVerdict = (text) => {
+      const t = text.toLowerCase();
+      if (FB_TOBACCO_ADVERT.test(t) && !FB_TOBACCO_HELD.test(t) && (!FB_TOBACCO_PACKAGE.test(t) || /\b(advertising|tin|wall|porcelain|metal|framed) (advertising )?(sign|poster|banner)\b/.test(t))) return 'ok';
+      if (FB_TOBACCO_GEAR.test(t)) return 'blocked';
+      if (!FB_TOBACCO_WORD.test(t)) return 'ok';
+      if (FB_TOBACCO_HELD.test(t)) return 'blocked';
+      if (FB_TOBACCO_PACKAGE.test(t)) {
+        if (/\bempty\b/.test(t)) return 'ok';
+        return /\b(vintage|vtg|antique)\b/.test(t) && !/\b(cigarettes?|cigars?)\b/.test(t) ? 'ok' : 'confirm';
+      }
+      if (/\b(cigars|cigarettes|cigarillos)[ -](box|tin|case)\b/.test(t) && !/\bempty\b/.test(t)) return 'confirm';
+      if (FB_TOBACCO_OBJECT.test(t)) return 'ok';
+      return FB_TOBACCO_NAMED.test(t) ? 'blocked' : 'ok';
+    };
+    // fb-tobacco:end
+    const tobacco = fbTobaccoVerdict(haystack);
+    if (tobacco === 'confirm') return 'This may still hold tobacco, which Facebook does not allow. If it is empty, put the word empty in the title.';
+    if (tobacco === 'blocked') return 'Facebook Marketplace does not allow listing alcohol, tobacco, drugs, adult content, or certain animal products (Commerce Policy).';
+    const fbNamedAfter = [...FB_PRODUCT_WORDS, ...(!fbHasContents && /\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia|stein|lamp|light)s?\b/i.test(haystack) ? ['alcohol', 'alcoholic', 'liquor', 'wine', 'winery', 'beer'] : [])];
+    if (FB_ALCOHOL_ANIMAL_NAME_KEYWORDS.some((kw) => !fbNamedAfter.includes(kw) && fasKeywordMatch(haystack, kw))) {
       return 'Facebook Marketplace does not allow listing alcohol, tobacco, drugs, adult content, or certain animal products (Commerce Policy).';
     }
     if (FB_SUPPLEMENT_NAME_KEYWORDS.some((kw) => fasKeywordMatch(haystack, kw))) {

@@ -1715,11 +1715,36 @@ function isMemorabiliaOnly(haystack: string): boolean {
 // empty cigar boxes and tins.
 const FB_DRINK_WORDS: readonly string[] = ['alcohol', 'alcoholic', 'liquor', 'wine', 'winery', 'beer'];
 const FB_DRINK_COLLECTIBLE = /\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia|stein|lamp|light)s?\b/i;
-const FB_EMPTY_CONTAINER = /\b(cigar|cigarette|tobacco)[ -](box|tin|case|humidor)(es|s)?\b/i;
 const FB_HAS_CONTENTS = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\b(bottle|case) of\b|\b\d+[ -]?packs?\b/i;
+// Tobacco is judged by what the thing is, not by the word: tobacco itself and smoking gear are blocked, packaging,
+// signs and accessories that hold none are not.
+// fb-tobacco:start (identical in the backend and the extension; a test compares them)
+const FB_TOBACCO_WORD = /\b(tobacco|cigarettes?|cigarillos?|cigars?|snuff)\b/;
+const FB_TOBACCO_GEAR = /\b(tobacco|smoking) pipes?\b(?![ -](rack|stand|holder|tin|box|rest|cabinet|jar))|\brolling (papers?|machines?)\b|\bhookahs?\b/;
+const FB_TOBACCO_HELD = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco)\b|\b\d+[ -]?packs?\b|\b(cigars|cigarettes|cigarillos) in\b/;
+const FB_TOBACCO_ADVERT = /\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia)s?\b/;
+const FB_TOBACCO_PACKAGE = /\b(pouch(es)?|packs?|packets?|bags?)\b/;
+const FB_TOBACCO_OBJECT = /\b(empty|tin|box|case|can|canister|jar|humidor|crate|display|label|lighter|ashtray|ash tray|holder|cutter|card|band|bin|rack|stand|dispenser|tray|mirror|clock|thermometer|calendar|print|photo|book|felt|matchbook|store|statue|figure|figurine|shirt|hat|cap|jacket|windbreaker|vest|sweatshirt|apparel|mold|press)(es|s)?\b/;
+const FB_TOBACCO_NAMED = /\b(cigarettes?|cigarillos?|cigars?|snuff|(chewing|pipe|loose|rolling|smoking|leaf) tobacco|tobacco leaf)\b/;
+const fbTobaccoVerdict = (text: string): 'ok' | 'blocked' | 'confirm' => {
+  const t = text.toLowerCase();
+  if (FB_TOBACCO_ADVERT.test(t) && !FB_TOBACCO_HELD.test(t) && (!FB_TOBACCO_PACKAGE.test(t) || /\b(advertising|tin|wall|porcelain|metal|framed) (advertising )?(sign|poster|banner)\b/.test(t))) return 'ok';
+  if (FB_TOBACCO_GEAR.test(t)) return 'blocked';
+  if (!FB_TOBACCO_WORD.test(t)) return 'ok';
+  if (FB_TOBACCO_HELD.test(t)) return 'blocked';
+  if (FB_TOBACCO_PACKAGE.test(t)) {
+    if (/\bempty\b/.test(t)) return 'ok';
+    return /\b(vintage|vtg|antique)\b/.test(t) && !/\b(cigarettes?|cigars?)\b/.test(t) ? 'ok' : 'confirm';
+  }
+  if (/\b(cigars|cigarettes|cigarillos)[ -](box|tin|case)\b/.test(t) && !/\bempty\b/.test(t)) return 'confirm';
+  if (FB_TOBACCO_OBJECT.test(t)) return 'ok';
+  return FB_TOBACCO_NAMED.test(t) ? 'blocked' : 'ok';
+};
+// fb-tobacco:end
+export const FB_TOBACCO_CONFIRM_REASON = 'This may still hold tobacco, which Facebook does not allow. If it is empty, put the word empty in the title.';
 function facebookNamedAfterProduct(haystack: string): readonly string[] {
-  if (FB_HAS_CONTENTS.test(haystack)) return [];
-  return [...(FB_DRINK_COLLECTIBLE.test(haystack) ? FB_DRINK_WORDS : []), ...(FB_EMPTY_CONTAINER.test(haystack) ? PRODUCT_WORDS : [])];
+  // The tobacco words are decided by fbTobaccoVerdict, never by the keyword list.
+  return [...PRODUCT_WORDS, ...(!FB_HAS_CONTENTS.test(haystack) && FB_DRINK_COLLECTIBLE.test(haystack) ? FB_DRINK_WORDS : [])];
 }
 
 export function checkEligibility(platform: EligibilityPlatform, item: EligibilityCheckItem): EligibilityResult {
@@ -1741,6 +1766,10 @@ export function checkEligibility(platform: EligibilityPlatform, item: Eligibilit
       // matched 'wine' inside "Winelight") -- see matchesBlocklistKeyword.
       const carveOut = (platform === 'FACEBOOK' || item.forNewListing !== true) && isMemorabiliaOnly(haystack);
       const notTheProduct = platform === 'FACEBOOK' ? facebookNamedAfterProduct(haystack) : [];
+      if (platform === 'FACEBOOK' && rule.nameKeywords.includes('tobacco')) {
+        const tobacco = fbTobaccoVerdict(haystack);
+        if (tobacco !== 'ok') return { eligible: false, reason: tobacco === 'confirm' ? FB_TOBACCO_CONFIRM_REASON : rule.reason };
+      }
       const isBlocked = rule.nameKeywords.some((kw) => !(carveOut && PRODUCT_WORDS.includes(kw)) && !notTheProduct.includes(kw) && matchesBlocklistKeyword(haystack, kw));
       if (!isBlocked) continue;
       // 2026-11-04: whole-word (was haystack.includes(kw), so 'ring' inside "spring" or "string" and
