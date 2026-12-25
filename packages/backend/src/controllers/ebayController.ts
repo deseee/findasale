@@ -74,6 +74,7 @@ import {
   EBAY_STANDARD_ENVELOPE_MAX_PRICE_USD,
 } from '../services/ebayRateEstimateService';
 import { resolveItemShipping } from '../services/ebayShippingResolver';
+import { checkLiveShippingPolicy, liveShippingProblem } from '../services/ebayLiveShippingPolicy';
 import { computeNetProceeds, suggestPriceForMargin } from '../services/ebayNetProceedsService';
 import { estimatePackageProfile, isNeverShippableItem } from '../services/ebayPackageEstimateService';
 import { modelTokenFrom } from '../services/ebayCatalogLookup';
@@ -3389,6 +3390,12 @@ export const pushSaleToEbay = async (req: AuthRequest, res: Response) => {
           });
         }
 
+        // A published offer's PUT is the live revision, so a rejected PUT there is a failed push, never a success.
+        const alreadyLive = existingOfferStatus
+          ? existingOfferStatus.toUpperCase() === 'PUBLISHED'
+          : Boolean(item.ebayListingId);
+        let offerUpdateFailed = false;
+
         if (offerId) {
           // Update existing offer (PUT replaces the offer body)
           const updateRes = await fetch(
@@ -3404,8 +3411,25 @@ export const pushSaleToEbay = async (req: AuthRequest, res: Response) => {
           );
           if (!updateRes.ok && updateRes.status !== 204) {
             const errText = await updateRes.text();
-            console.warn(`[eBay] Offer update failed (non-fatal): ${updateRes.status} ${errText}`);
-            // Proceed anyway — existing offer may still be publishable
+            console.warn(`[eBay] Offer update failed item=${item.id} live=${alreadyLive}: ${updateRes.status} ${errText}`);
+            offerUpdateFailed = true;
+            if (alreadyLive) {
+              // Publishing an already published offer answers OK without changing anything, so stop here.
+              if (!item.ebayOfferId) {
+                await prisma.item.update({ where: { id: item.id }, data: { ebayOfferId: offerId } });
+              }
+              const reason = parseEbayErrorMessage(errText) ?? `HTTP ${updateRes.status}`;
+              results.push({
+                itemId: item.id,
+                sku,
+                ebayListingId: null,
+                status: 'error',
+                error: 'OFFER_UPDATE_FAILED',
+                message: `eBay rejected the price and shipping update, so those did not change on the live listing. eBay said: ${reason}`,
+              });
+              continue;
+            }
+            // Not published yet: the existing offer may still be publishable. The live shipping is checked below.
           } else {
             trackEbayCall();
           }
@@ -3603,6 +3627,21 @@ export const pushSaleToEbay = async (req: AuthRequest, res: Response) => {
             ...(item.draftStatus !== 'PUBLISHED' ? { draftStatus: 'PUBLISHED' } : {}),
           },
         });
+
+        // A revision (or a publish after a rejected offer update) counts only once the live listing shows the policy.
+        if (alreadyLive || offerUpdateFailed) {
+          const problem = liveShippingProblem(
+            await checkLiveShippingPolicy(accessToken, ebayListingId, routing.fulfillmentPolicyId)
+          );
+          if (problem) {
+            results.push({ itemId: item.id, sku, ebayListingId, status: 'error', error: problem.code, message: problem.message });
+            continue;
+          }
+          await prisma.item.update({
+            where: { id: item.id },
+            data: { ebayFulfillmentPolicyId: routing.fulfillmentPolicyId },
+          });
+        }
 
         if (manualFeeCheck.status === 'free') {
           try {
@@ -5460,13 +5499,15 @@ export function currentEbayRateVersion(): string {
  * complete object back. Mirrors the GET-merge-PUT + read-only-strip pattern used
  * in the 25005 retry path of pushSaleToEbay.
  *
+ * On a published offer, success means the LIVE listing shows the policy (services/ebayLiveShippingPolicy).
+ *
  * Returns { success } — never throws.
  */
 export async function applyFulfillmentPolicyToOffer(
   offerId: string,
   fulfillmentPolicyId: string,
   accessToken: string
-): Promise<{ success: boolean; status?: number; error?: string }> {
+): Promise<{ success: boolean; status?: number; error?: string; detail?: string }> {
   try {
     const headers = { ...ebayUserHeaders(accessToken), ...ebayProxyHeaders() };
     const offerPath = `/sell/inventory/v1/offer/${offerId}`;
@@ -5482,9 +5523,15 @@ export async function applyFulfillmentPolicyToOffer(
 
     // Merge in the new fulfillment policy id, preserving the other listing policies.
     const existingPolicies = (offer.listingPolicies as Record<string, unknown> | undefined) ?? {};
+    const liveListingId: string | null =
+      offer.status === 'PUBLISHED' && offer.listing?.listingStatus !== 'ENDED' ? offer.listing?.listingId ?? null : null;
     if (existingPolicies.fulfillmentPolicyId === fulfillmentPolicyId) {
-      // Nothing to change on eBay — caller decides what to persist.
-      return { success: true, status: getRes.status };
+      // Nothing to change on an unpublished offer — caller decides what to persist.
+      if (!liveListingId) return { success: true, status: getRes.status };
+      const current = await checkLiveShippingPolicy(accessToken, liveListingId, fulfillmentPolicyId);
+      if (current.state === 'match') return { success: true, status: getRes.status };
+      if (current.state === 'unverified') return { success: false, error: 'SHIPPING_UNCONFIRMED' };
+      // The offer holds the policy but the listing does not (an earlier rejected update): send it again.
     }
     offer.listingPolicies = { ...existingPolicies, fulfillmentPolicyId };
 
@@ -5502,9 +5549,13 @@ export async function applyFulfillmentPolicyToOffer(
     if (!putRes.ok && putRes.status !== 204) {
       const t = await putRes.text();
       console.warn(`[eBay ResyncShipping] offer PUT failed: ${putRes.status} ${t.slice(0, 300)}`);
-      return { success: false, status: putRes.status, error: 'OFFER_PUT_FAILED' };
+      return { success: false, status: putRes.status, error: 'OFFER_PUT_FAILED', detail: parseEbayErrorMessage(t) ?? `HTTP ${putRes.status}` };
     }
     trackEbayCall();
+    if (liveListingId) {
+      const problem = liveShippingProblem(await checkLiveShippingPolicy(accessToken, liveListingId, fulfillmentPolicyId));
+      if (problem) return { success: false, status: putRes.status, error: problem.code };
+    }
     return { success: true, status: putRes.status };
   } catch (err) {
     console.warn('[eBay ResyncShipping] applyFulfillmentPolicyToOffer threw:', (err as Error).message);
@@ -5558,7 +5609,7 @@ async function loadInventoryItemOrganizer(item: { saleId?: string | null; organi
  */
 export async function resyncItemShippingPolicy(
   itemId: string
-): Promise<{ changed: boolean; reason: string }> {
+): Promise<{ changed: boolean; reason: string; detail?: string }> {
   try {
     const item = await prisma.item.findUnique({
       where: { id: itemId },
@@ -5713,7 +5764,7 @@ export async function resyncItemShippingPolicy(
         accessToken
       );
       if (!applied.success) {
-        return { changed: false, reason: applied.error || 'apply-failed' };
+        return { changed: false, reason: applied.error || 'apply-failed', ...(applied.detail ? { detail: applied.detail } : {}) };
       }
       await prisma.item.update({
         where: { id: item.id },
