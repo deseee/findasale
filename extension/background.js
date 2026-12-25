@@ -1091,12 +1091,27 @@ async function fasRefreshFbLiveTitles() {
   if ((await fasIsPlatformPaused('FACEBOOK')) || (await getPlatformUnavailable('FACEBOOK'))) return;
   // Its own unfocused window: the page is visible (Facebook may not load more cards in a hidden tab) without taking focus.
   let tab = null;
+  let windowId = null;
   try {
     const win = await chrome.windows.create({ url: FAS_FB_INVENTORY_URL, focused: false, type: 'normal', width: 900, height: 800 });
     tab = win && win.tabs && win.tabs[0];
+    if (tab && typeof win.id === 'number') windowId = win.id;
   } catch (e) { /* no window available: fall back to a background tab */ }
   if (!tab || typeof tab.id !== 'number') tab = await chrome.tabs.create({ url: FAS_FB_INVENTORY_URL, active: false });
-  await chrome.storage.local.set({ [FAS_FB_INVENTORY_KEY]: { at: now, tabId: tab && tab.id != null ? tab.id : null } });
+  await chrome.storage.local.set({ [FAS_FB_INVENTORY_KEY]: { at: now, tabId: tab && tab.id != null ? tab.id : null, windowId: windowId } });
+}
+// The read's window is covered, so Facebook stopped loading: bring that one window to the front, once per read.
+async function fasShowFbInventoryWindow(senderTabId) {
+  const pending = (await chrome.storage.local.get([FAS_FB_INVENTORY_KEY]))[FAS_FB_INVENTORY_KEY];
+  if (!pending || senderTabId == null || pending.tabId !== senderTabId || pending.windowId == null || pending.raised) return;
+  let prevWindowId = null;
+  try {
+    const prev = await chrome.windows.getLastFocused();
+    // Only hand focus back to a window that really had it (not when the organizer is in another program).
+    if (prev && prev.focused && prev.id !== pending.windowId) prevWindowId = prev.id;
+  } catch (e) { /* nothing to hand back */ }
+  await chrome.storage.local.set({ [FAS_FB_INVENTORY_KEY]: Object.assign({}, pending, { raised: true, prevWindowId: prevWindowId }) });
+  try { await chrome.windows.update(pending.windowId, { focused: true }); } catch (e) { /* window gone */ }
 }
 async function fasSaveFbLiveTitles(cards, senderTabId, complete) {
   const st = await chrome.storage.local.get([FAS_FB_LIVE_KEY, FAS_FB_INVENTORY_KEY]);
@@ -1115,7 +1130,12 @@ async function fasSaveFbLiveTitles(cards, senderTabId, complete) {
   if (own) {
     await chrome.storage.local.set({ [FAS_FB_INVENTORY_KEY]: { at: pending.at, tabId: null, incomplete: !full } });
     if (!full) fasLog('warn', 'facebook_title_read_partial', 'The read of your Facebook listings did not reach the end (' + seen.length + ' read); added them to the saved list.', { platform: 'FACEBOOK' });
+    let handBack = false; // only if the read's window still has focus, i.e. the organizer has not moved on
+    if (pending.raised && pending.prevWindowId != null) {
+      try { handBack = !!(await chrome.windows.get(pending.windowId)).focused; } catch (e) { /* window gone */ }
+    }
     try { await chrome.tabs.remove(senderTabId); } catch (e) { /* already closed */ }
+    if (handBack) { try { await chrome.windows.update(pending.prevWindowId, { focused: true }); } catch (e) { /* window gone */ } }
   }
 }
 // A removed listing is no longer live: drop its card so relisting the item is not held by it.
@@ -4828,6 +4848,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
       } else if (msg.type === 'fbLiveTitles') {
         await fasSaveFbLiveTitles(msg.cards, sender && sender.tab ? sender.tab.id : null, msg.complete);
+        sendResponse({ ok: true });
+      } else if (msg.type === 'fbLiveTitlesHidden') {
+        await fasShowFbInventoryWindow(sender && sender.tab ? sender.tab.id : null);
         sendResponse({ ok: true });
       } else if (msg.type === 'fbLiveRemoved') {
         await fasForgetFbLiveTitle(msg.title);

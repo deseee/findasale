@@ -762,7 +762,9 @@
     if (fbPaused) return;
     // The extension's own read of every live title (background tab it opened): look only, click nothing.
     if (/[?&]fas_inventory=1\b/.test(location.search || '')) {
-      const read = await SEL.loadAllListingCards();
+      const read = await SEL.loadAllListingCards(400, { onHiddenStall: async () => {
+        try { await chrome.runtime.sendMessage({ type: 'fbLiveTitlesHidden' }); } catch (e) { /* stays where it is */ }
+      } });
       try { await chrome.runtime.sendMessage({ type: 'fbLiveTitles', cards: SEL.activeCardLines(), complete: !!(read && read.complete) }); } catch (e) { /* read again later */ }
       return;
     }

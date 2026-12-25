@@ -55,30 +55,46 @@ function load() {
 
 test('manifest is at least 1.0.102', () => assert.ok(atLeast(JSON.parse(read('manifest.json')).version, '1.0.102')));
 
-// A selling page that adds 10 cards every 5th step (7.5s), slower than the old two-step give-up.
-function loader(total, visibility) {
+// A selling page that adds 10 cards every 5th step (7.5s), slower than the old two-step give-up. Like Facebook it loads
+// nothing while hidden. hiddenAt(step) says when the window is covered.
+function loader(total, hiddenAt) {
   const page = { scrollTop: 0, scrollHeight: 1000 };
-  let cards = 26, steps = 0;
-  const sb = {
-    document: { visibilityState: visibility, scrollingElement: page, documentElement: page, dispatchEvent() {},
-      body: { get innerText() { return 'x'.repeat(cards); } } },
-    window: { dispatchEvent() {} }, WheelEvent: class {}, Event: class {}, Date, Math, Promise,
-    setTimeout: (f) => { if (++steps % 5 === 0 && cards < total) cards = Math.min(total, cards + 10); f(); }
-  };
+  let cards = 26, steps = 0, loads = 0, raised = false;
+  const doc = { scrollingElement: page, documentElement: page, dispatchEvent() {},
+    get visibilityState() { return !raised && hiddenAt && hiddenAt(steps) ? 'hidden' : 'visible'; },
+    body: { get innerText() { return 'x'.repeat(cards); } } };
+  const sb = { document: doc, window: { dispatchEvent() {} }, WheelEvent: class {}, Event: class {}, Date, Math, Promise,
+    setTimeout: (f) => { steps++; if (doc.visibilityState === 'visible' && ++loads % 5 === 0) cards = Math.min(total, cards + 10); f(); } };
   vm.createContext(sb);
   const src = read('fas-selectors.js');
   const from = src.indexOf('async function loadAllListingCards');
   vm.runInContext(src.slice(from, src.indexOf('// 1.0.90 (wrong-listing fix)', from)), sb);
-  return { run: (a, b) => sb.loadAllListingCards(a, b), count: () => cards };
+  return { run: (a, b) => sb.loadAllListingCards(a, b), count: () => cards, steps: () => steps, raise: () => { raised = true; } };
 }
 test('a slow lazy-loading list is read to the end', async () => {
-  const p = loader(521, 'visible');
+  const p = loader(521);
   assert.strictEqual((await p.run()).complete, true);
   assert.strictEqual(p.count(), 521);
 });
-test('a hidden page or a cut-off read is never reported complete', async () => {
-  assert.strictEqual((await loader(100, 'hidden').run()).complete, false);
-  assert.strictEqual((await loader(521, 'visible').run(10)).complete, false);
+test('a window covered for a while does not end the read, and the finished read is complete', async () => {
+  const p = loader(521, (s) => s > 20 && s < 60);
+  assert.strictEqual((await p.run(400, { onHiddenStall: async () => {} })).complete, true);
+  assert.strictEqual(p.count(), 521);
+});
+test('a covered window asks to be shown once, then finishes', async () => {
+  const p = loader(521, (s) => s > 20);
+  let asked = 0;
+  const r = await p.run(400, { onHiddenStall: async () => { asked++; p.raise(); } });
+  assert.deepStrictEqual([asked, r.complete, p.count()], [1, true, 521]);
+});
+test('never visible: not complete; a caller that cannot raise the window gives up quickly', async () => {
+  const stuck = loader(100, () => true);
+  assert.strictEqual((await stuck.run(30, { onHiddenStall: async () => {} })).complete, false);
+  assert.strictEqual(stuck.steps(), 30);
+  const other = loader(100, () => true);
+  assert.strictEqual((await other.run()).complete, false);
+  assert.strictEqual(other.steps(), 8);
+  assert.strictEqual((await loader(521).run(10)).complete, false);
 });
 
 const snapshot = () => ({ at: 0, cards: [{ l: ['Old lamp'], t: Date.now() }] });
@@ -105,6 +121,22 @@ test('the selling page is read in an unfocused window of its own', async () => {
   assert.strictEqual(made[0].focused, false);
   assert.ok(made[0].url.includes('fas_inventory=1'));
   assert.strictEqual(h.store.fasFbInventory.tabId, 5);
+});
+
+test('only the pending read window is raised, once, and focus is handed back after it closes', async () => {
+  const h = load();
+  const focused = [];
+  h.sb.chrome.tabs = undefined;
+  h.own.windows = { onFocusChanged: { addListener() {} }, getLastFocused: async () => ({ id: 1, focused: true }),
+    get: async () => ({ focused: true }), update: async (id) => { focused.push(id); } };
+  h.store.fasFbInventory = { at: Date.now(), tabId: 5, windowId: 9 };
+  await h.send({ type: 'fbLiveTitlesHidden' }, { tab: { id: 6 } });
+  assert.deepStrictEqual(focused, []);
+  await h.send({ type: 'fbLiveTitlesHidden' }, { tab: { id: 5 } });
+  await h.send({ type: 'fbLiveTitlesHidden' }, { tab: { id: 5 } });
+  assert.deepStrictEqual(focused, [9]);
+  await h.send({ type: 'fbLiveTitles', cards: [['Chair']], complete: true }, { tab: { id: 5 } });
+  assert.deepStrictEqual(focused, [9, 1]);
 });
 
 test('401 after publishing: the record is kept, the owner is told now, and it is not offered again', async () => {
