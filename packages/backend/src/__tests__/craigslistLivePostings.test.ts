@@ -1,4 +1,5 @@
 import { planRevivals, foldPostingTitle, PostingItem, SEEN_LIVE_MARKER } from '../services/craigslistLivePostings';
+import { postingTitleOf, extractRemoteId } from '../services/marketplaceListingRef';
 
 const row = (action: string, day: number, remoteListingId: string | null = null, lastErrorMessage: string | null = null) => ({
   action, status: action === 'POST' ? 'POSTED' : 'REMOVED', remoteListingId, lastErrorMessage, createdAt: new Date(Date.UTC(2026, 9, day)),
@@ -20,6 +21,14 @@ describe('planRevivals', () => {
   it('uses the saved id to choose between items with the same title', () => {
     const b = item({ id: 'b', rows: [row('POST', 1, '7000000001'), row('REMOVE', 2)] });
     expect(planRevivals([seen()], [item(), b]).revive.map((r) => r.itemId)).toEqual(['b']);
+  });
+  it('matches a posting by the title saved with it, and keeps that record', () => {
+    const ref = '7000000001#title=' + encodeURIComponent('T-Shirt, Rebecca Stone Hand');
+    const tee = item({ rows: [row('POST', 1, ref), row('REMOVE', 2)] });
+    expect(postingTitleOf(ref)).toBe('T-Shirt, Rebecca Stone Hand');
+    expect(extractRemoteId('CRAIGSLIST', ref)).toBe('7000000001');
+    expect(planRevivals([seen('7000000001', 'T-Shirt, Rebecca Stone Hand - $95')], [tee]).revive)
+      .toEqual([{ itemId: 'a', postingId: '7000000001', href: '', storedRef: ref }]);
   });
   it('matches a title Craigslist cut at 70 characters', () => {
     const title = 'Titleist Pro 98 Plus Golf Hat, Signed by Chi Chi Rodriguez and Billy Casper';

@@ -18,7 +18,7 @@ import { resolveCraigslistCategory } from '../services/craigslistCategoryResolve
 import { suggestNativeShippingPrice, ShippingHardBlockError } from '../services/nativeShippingSuggestionService'; // S-VINTED-SHIPPING-FALLBACK-PRICE: same buyer-facing shipping number FindA.Sale itself suggests (ShippingHardBlockError is the same class re-exported from ebayRateEstimateService)
 import { loadListingExtras, listingExtraFields, organizerListableScope, stockRemainingOf } from '../services/itemKitListing'; // 2026-10-13: kits listable everywhere + the one stock number on every queue entry
 import { actorCanPublish } from '../lib/publishGate'; // 2026-10-23: an account that cannot publish gets empty listing queues
-import { pickStoredRemoteRef, extractRemoteId, resolveListingRef, listingRefFields } from '../services/marketplaceListingRef'; // 2026-10-18: best remote id + URL on every sync queue entry
+import { pickStoredRemoteRef, extractRemoteId, resolveListingRef, listingRefFields, postingTitleOf } from '../services/marketplaceListingRef'; // 2026-10-18: best remote id + URL on every sync queue entry
 import { planRevivals, SEEN_LIVE_MARKER, SeenPosting } from '../services/craigslistLivePostings';
 import { AUTO_QUEUE_FLAG_SELECT, toAutoQueueSettings, parseAutoQueuePatch, isPickupOnlyBlockedForAutoQueue, toAutoQueueLimits, parseAutoQueueLimitsPatch, applyAutoQueueLimits, isMissingTableError, NO_AUTO_QUEUE_LIMITS, AutoQueueLimits } from '../services/autoQueueSettings';
 import { loadExtensionHeartbeat, parseHeldParam, parseVersionParam, heartbeatStatus, heldStillUnlisted, parseIdListParam, staleFlagHoldIds, loadHeldItemState, addHeldReleases, recordExtensionPoll, parseReleaseHoldsBody } from '../services/extensionHeartbeat'; // 2026-10-26: extension heartbeat + held-back items (+ 1.0.67 release / stale-hold drop)
@@ -2014,6 +2014,16 @@ export const getPendingRemovals = async (req: AuthRequest, res: Response): Promi
     })),
     ...verifyItems,
   ];
+  // Postings saved under a title of their own: send that title too, so removal can check it.
+  const titled = (await prisma.marketplaceListingJob.findMany({
+    where: { itemId: { in: allEntries.map((e) => e.id) }, platform: 'CRAIGSLIST', action: 'POST', remoteListingId: { contains: '#title=' } },
+    select: { itemId: true, remoteListingId: true },
+  })) ?? [];
+  for (const e of allEntries as Array<{ id: string; listingRefs?: Record<string, string>; listingTitles?: Record<string, string> }>) {
+    const row = titled.find((t) => t.itemId === e.id && extractRemoteId('CRAIGSLIST', t.remoteListingId) === e.listingRefs?.CRAIGSLIST);
+    if (row) e.listingTitles = { CRAIGSLIST: postingTitleOf(row.remoteListingId) };
+  }
+
   const pendingOut = applyPauseToRemovalEntries(allEntries, held);
   const reviewOut = applyPauseToRemovalEntries(
     [
@@ -2173,7 +2183,7 @@ export const reportCraigslistLivePostings = async (req: AuthRequest, res: Respon
   const plan = planRevivals(postings, items.map((i) => ({ ...i, rows: i.marketplaceJobs })));
 
   for (const r of plan.revive) {
-    const remoteListingId = pickStoredRemoteRef('CRAIGSLIST', { remoteListingId: r.postingId, remoteListingUrl: r.href }) || r.postingId;
+    const remoteListingId = r.storedRef || pickStoredRemoteRef('CRAIGSLIST', { remoteListingId: r.postingId, remoteListingUrl: r.href }) || r.postingId;
     await prisma.marketplaceListingJob.create({
       data: { itemId: r.itemId, action: 'POST', status: 'POSTED', platform: 'CRAIGSLIST', remoteListingId, lastErrorMessage: SEEN_LIVE_MARKER },
     });

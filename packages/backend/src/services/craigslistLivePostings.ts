@@ -9,6 +9,8 @@ export const SEEN_LIVE_MARKER = 'seen_live_on_craigslist';
 export const MAX_REVIVALS_PER_POSTING = 2;
 const CRAIGSLIST_TITLE_CUT = 70;
 
+import { postingTitleOf } from './marketplaceListingRef';
+
 export interface SeenPosting { postingId: string; title: string; href?: string }
 
 export interface PostingItemRow {
@@ -30,7 +32,7 @@ export interface PostingItem {
 }
 
 export interface RevivalPlan {
-  revive: Array<{ itemId: string; postingId: string; href: string }>;
+  revive: Array<{ itemId: string; postingId: string; href: string; storedRef?: string }>;
   /** Sold items with units left: reported, never queued for removal automatically. */
   stockLeft: string[];
   /** Active postings no item can be named for (often an older copy under an earlier title). */
@@ -38,7 +40,7 @@ export interface RevivalPlan {
 }
 
 export function postingIdOf(ref: string | null | undefined): string {
-  const s = String(ref ?? '').trim();
+  const s = String(ref ?? '').trim().replace(/#title=[^#]*$/, '');
   if (/^\d{9,12}$/.test(s)) return s;
   const m = /\/(\d{9,12})\.html(?:[?#]|$)/.exec(s);
   return m ? m[1] : '';
@@ -73,7 +75,11 @@ export function planRevivals(postings: readonly SeenPosting[], items: readonly P
       byPostingId.get(id)!.add(item);
     }
   }
-  const titles = items.map((item) => ({ item, title: foldPostingTitle(item.title) }));
+  // An item answers to its own title and to any title saved with one of its postings.
+  const titles = items.map((item) => ({
+    item,
+    all: [item.title, ...item.rows.map((r) => postingTitleOf(r.remoteListingId))].filter(Boolean).map(foldPostingTitle),
+  }));
   const plan: RevivalPlan = { revive: [], stockLeft: [], unmatched: [] };
   const taken = new Set<string>();
 
@@ -82,7 +88,7 @@ export function planRevivals(postings: readonly SeenPosting[], items: readonly P
     if (!id) continue;
     // The title must agree; a saved id only decides between items that share it.
     const wanted = foldPostingTitle(posting.title);
-    let owners = titles.filter((t) => titleMatches(wanted, t.title)).map((t) => t.item);
+    let owners = titles.filter((t) => t.all.some((x) => titleMatches(wanted, x))).map((t) => t.item);
     const recorded = byPostingId.get(id);
     if (owners.length > 1 && recorded) owners = owners.filter((o) => recorded.has(o));
     if (!owners.length) plan.unmatched.push(id);
@@ -103,7 +109,9 @@ export function planRevivals(postings: readonly SeenPosting[], items: readonly P
     const revivals = item.rows.filter((r) => r.lastErrorMessage === SEEN_LIVE_MARKER && postingIdOf(r.remoteListingId) === id).length;
     if (revivals >= MAX_REVIVALS_PER_POSTING) continue;
     taken.add(item.id);
-    plan.revive.push({ itemId: item.id, postingId: id, href: String(posting.href ?? '') });
+    // Keep the saved posting title on the restored record.
+    const titled = item.rows.map((r) => r.remoteListingId).find((ref) => postingIdOf(ref) === id && postingTitleOf(ref));
+    plan.revive.push({ itemId: item.id, postingId: id, href: String(posting.href ?? ''), ...(titled ? { storedRef: titled } : {}) });
   }
   return plan;
 }

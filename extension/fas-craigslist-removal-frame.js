@@ -373,6 +373,11 @@
   async function runCraigslistRemovalQueue(item, doneIds) {
     const done = Array.isArray(doneIds) ? doneIds.slice() : [];
     const wanted = fasFoldTitle(item.title);
+    // The posting saved for this item may carry a title of its own (an older copy kept over the newer one). That title
+    // counts only for the saved posting id.
+    const refId = item.listingRefs && item.listingRefs.CRAIGSLIST ? crPostingIdFromRef(item.listingRefs.CRAIGSLIST) : '';
+    const savedTitle = refId && item.listingTitles && item.listingTitles.CRAIGSLIST ? fasFoldTitle(item.listingTitles.CRAIGSLIST) : '';
+    const titleAgrees = (r, opts) => crTitleMatches(r, wanted, opts) || (!!savedTitle && !!r && r.postingId === refId && crTitleMatches(r, savedTitle, opts));
     FTA('step', 'Opening your Craigslist postings list', 'This item sold on another channel, so its Craigslist posting should come down. The extension needs your logged-in postings table first.', { frame: FT_FRAME });
     overlayInfo('This item sold elsewhere. Looking for the matching Craigslist posting for <b>' + escapeHtml(item.title) + '</b>...');
 
@@ -437,7 +442,7 @@
       let matches = idRows.filter((r) => r.active);
       let goneRows = idRows.filter((r) => !r.active);
       // The saved id and the posting's title must agree. A wrong saved id names someone else's posting: touch nothing.
-      if (idRows.length && !idRows.some((r) => crTitleMatches(r, wanted))) {
+      if (idRows.length && !idRows.some((r) => titleAgrees(r))) {
         FTA('warn', 'saved_id_title_mismatch', 'The posting with the saved id has a different title, so nothing was deleted', { postingId: savedId, postingTitle: String(idRows[0].title || '').slice(0, 80) });
         overlayWarn('The saved Craigslist posting for "' + escapeHtml(item.title) + '" has a different title. Nothing was deleted.');
         await setPending(null);
@@ -485,7 +490,7 @@
     const rows = crRemParseRows(document) || [];
     const row = rows.find((r) => r.postingId === target.postingId);
     // The title must still match, however the posting was found.
-    if (!row || !row.active || !crTitleMatches(row, wanted, { exactOnly: !target.viaId && (done.length > 0 || item.deleteAllMatches === true) })) {
+    if (!row || !row.active || !titleAgrees(row, { exactOnly: !target.viaId && (done.length > 0 || item.deleteAllMatches === true) })) {
       await setPending(null);
       overlayWarn('The matching Craigslist posting changed before it could be deleted. Will try again.');
       await report('crossPlatformRemovalAttemptFailed', item, row ? 'row_revalidation_failed' : 'row_not_on_page');
