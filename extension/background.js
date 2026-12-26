@@ -105,6 +105,8 @@ async function freshenQueueItem(item) {
 }
 
 async function apiFetch(path, opts = {}, _retried = false, _token = null) {
+  // 1.0.108: every item read includes one-off kits (flagged oneOffKit); the popup hides them, the server's auto queue never has them.
+  if (path === '/extension/items') path = '/extension/items?oneOffKits=1';
   let token = _token || await getToken();
   // (2026-08-09 fix, ADR-100 root-cause finding) The 1h accessToken is routinely already
   // EXPIRED (and purged from the cookie store entirely -- Chrome doesn't return expired

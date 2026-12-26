@@ -53,6 +53,8 @@ export interface KitCreateInput {
   price: number;
   saleId: string | null;
   components: KitComponentInput[];
+  /** Made for one buyer: never offered on marketplaces unless the organizer picks it (itemKitListing.isOneOffKit). */
+  oneOff: boolean;
 }
 export interface KitUpdateInput {
   title?: string;
@@ -139,6 +141,7 @@ export function parseKitCreate(raw: unknown): KitCreateInput {
     price: parsePrice(b.price),
     saleId,
     components: parseKitComponents(b.components),
+    oneOff: b.oneOff === true,
   };
 }
 
@@ -348,6 +351,7 @@ export async function createKit(organizerId: string, raw: unknown, userId?: stri
         embedding: [],
         photoUrls: photos,
         listingType: KIT_LISTING_TYPE,
+        ...(input.oneOff ? { ebayShippingOverride: 'DONT_LIST' } : {}),
         stockTotal: available,
         excludeFromMarkdown: true, // kits are priced by the organizer, never marked down by the markdown crons
         isKitComponent: false,

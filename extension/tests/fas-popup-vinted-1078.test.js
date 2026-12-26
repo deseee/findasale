@@ -103,7 +103,7 @@ test('row layout: the title has its own line; meta, badges and "Already posted?"
   const h = row(KIT).html;
   const t = h.indexOf('<div class="t"'), sub = h.indexOf('<div class="sub">'), kit = h.indexOf('>KIT<'), link = h.indexOf('class="markPostedBtn"'), meta = h.indexOf('<div class="meta">');
   assert.ok(meta >= 0 && meta < t && t < sub && sub < kit && kit < link, 'title first, then the meta line with badges and the link');
-  assert.ok(/<span class="facts">\$4\.99 · New · qty 77<\/span>/.test(h));
+  assert.ok(/<span class="facts">\$4\.99 · New · 77 can be made<\/span>/.test(h));
   assert.ok(h.indexOf('class="cb"') > h.lastIndexOf('</div>'), 'checkbox stays at the row end, outside the text column');
   const css = rd('popup.css');
   assert.ok(/\.item \.sub \{ display: flex; flex-wrap: wrap;/.test(css));

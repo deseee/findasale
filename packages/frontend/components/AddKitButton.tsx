@@ -10,6 +10,7 @@ import api from '../lib/api';
 import { useToast } from './ToastContext';
 import { buildKitComponentsPayload, kitErrorText, suggestKitPrice, validateNewKit } from '../lib/kitContents';
 import type { KitDraftPart } from '../lib/kitContents';
+import { OneOffKitCheckbox } from './itemForm/KitContentsSection';
 
 interface Candidate {
   id: string;
@@ -38,6 +39,7 @@ const AddKitButton: React.FC<{ saleId: string; className?: string }> = ({ saleId
   const [parts, setParts] = useState<KitDraftPart[]>([]);
   const [search, setSearch] = useState('');
   const [priceText, setPriceText] = useState('');
+  const [oneOff, setOneOff] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -72,6 +74,7 @@ const AddKitButton: React.FC<{ saleId: string; className?: string }> = ({ saleId
     setParts([]);
     setSearch('');
     setPriceText('');
+    setOneOff(false);
     setError('');
   };
 
@@ -89,6 +92,7 @@ const AddKitButton: React.FC<{ saleId: string; className?: string }> = ({ saleId
         price: priceNeeded ? Number(priceText) : suggested,
         saleId,
         components: buildKitComponentsPayload(parts),
+        oneOff,
       });
       const kitId = res.data?.data?.kit?.id as string | undefined;
       await queryClient.invalidateQueries({ queryKey: ['items', saleId] });
@@ -215,6 +219,10 @@ const AddKitButton: React.FC<{ saleId: string; className?: string }> = ({ saleId
                 <p className="mt-1 text-xs text-warm-600 dark:text-warm-400">None of these items has a price yet, so set one for the kit. You can change it next.</p>
               </div>
             )}
+
+            <div className="mt-3">
+              <OneOffKitCheckbox id="add-kit-one-off" checked={oneOff} disabled={saving} onChange={setOneOff} />
+            </div>
 
             {error && (
               <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">

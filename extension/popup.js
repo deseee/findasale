@@ -169,6 +169,7 @@ async function load() {
   $('hideListed').onchange = render;
   $('showAllItems').onchange = render;
   $('showPickupOnly').onchange = render;
+  $('showOneOffKits').onchange = render;
   $('listBtn').onclick = startQueue;
   $('channel').onchange = onChannelChange;
   // (2026-08-30, S-EXT-SELECT-ALL, Patrick-directed -- "should we have a select all items")
@@ -462,12 +463,14 @@ function hiddenSummary(counts) {
   const ineligible = Number(c.ineligible) || 0;
   const pickup = Number(c.pickup) || 0;
   const live = Number(c.live) || 0;
+  const oneOff = Array.isArray(c.oneOff) ? c.oneOff : [];
   const ch = c.channel || 'this marketplace';
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   const parts = [];
   if (ineligible) parts.push(ineligible + ' not eligible');
   if (pickup) parts.push(pickup + ' pickup only');
-  const hidden = ineligible + pickup;
+  if (oneOff.length) parts.push(plural(oneOff.length, 'one-off kit', 'one-off kits'));
+  const hidden = ineligible + pickup + oneOff.length;
   const bits = [];
   if (hidden) bits.push(hidden + ' hidden: ' + parts.join(', '));
   if (live) bits.push(live + ' already on ' + ch);
@@ -475,6 +478,7 @@ function hiddenSummary(counts) {
   const why = [];
   if (ineligible) why.push(plural(ineligible, 'item does', 'items do') + ' not fit ' + ch + '\'s categories. Check "Show all items" to see ' + (ineligible === 1 ? 'it' : 'them') + '.');
   if (pickup) why.push(plural(pickup, 'item is', 'items are') + ' local pickup only. ' + ch + ' has no local pickup (the buyer always pays for shipping). Check "Show local pickup only items" to see ' + (pickup === 1 ? 'it' : 'them') + '.');
+  if (oneOff.length) why.push((oneOff.length === 1 ? 'A kit' : 'Kits') + ' made for one buyer: ' + oneOff.join(', ') + '. Check "Show one-off kits" to list ' + (oneOff.length === 1 ? 'it' : 'one') + ' anyway.');
   if (live) why.push(plural(live, 'item is', 'items are') + ' already listed on ' + ch + '. Select all leaves ' + (live === 1 ? 'it' : 'them') + ' out. Tick one yourself to post it again; that makes a second listing.');
   return { line: bits.join('. ') + '.', why };
 }
@@ -701,11 +705,16 @@ function render() {
   const groups = {};
   let hiddenIneligibleCount = 0;
   let hiddenPickupOnlyCount = 0; // S-VINTED-PICKUP-ONLY
+  const hiddenOneOffKits = []; // 1.0.108: kits made for one buyer, hidden until "Show one-off kits" is checked
+  const showOneOff = $('showOneOffKits');
+  const oneOffRow = $('showOneOffKitsRow');
+  if (oneOffRow) oneOffRow.hidden = !ITEMS.some((it) => it.oneOffKit === true);
   let vintedLiveCount = 0; // 1.0.78: shown and selectable, but left out of "Select all"
   const poshLabelItems = []; // 1.0.71: shown Poshmark items that will carry a label deduction
   let hiddenBySearchCount = 0;
   ITEMS.forEach((it) => {
     if (hideListed && currentListedFlag(it)) return;
+    if (it.oneOffKit === true && !(showOneOff && showOneOff.checked)) { hiddenOneOffKits.push(it); return; }
     // S-VINTED-PICKUP-ONLY: never shown (not even under "Show all items" -- the platform cannot sell it as intended),
     // never selectable; also drop any stale selection carried over from another channel so the count stays honest.
     // 2026-10-20: "Show local pickup only items" reveals them (greyed out, never selectable) so the organizer can see what is being held back.
@@ -733,6 +742,7 @@ function render() {
     ineligible: (eligKey || currentChannel() === 'facebook') && !showAll ? hiddenIneligibleCount : 0,
     pickup: hiddenPickupOnlyCount,
     live: vintedLiveCount,
+    oneOff: hiddenOneOffKits.map((it) => (it.title || 'Kit') + ' (' + self.FAS_KIT.itemQuantity(it) + ' can be made)'),
     channel: channelName(currentChannel()),
   });
   const poshNote = $('poshLabelNote');
@@ -752,6 +762,8 @@ function render() {
       list.innerHTML = '<div class="status">No items match &ldquo;' + esc(searchInputValue()) + '&rdquo;.</div>';
     } else if (hiddenIneligibleCount > 0 && !showAll) {
       list.innerHTML = '<div class="status">All items on this sale are hidden as not eligible for this marketplace. Check "Show all items" above to see them.</div>';
+    } else if (hiddenOneOffKits.length > 0) {
+      list.innerHTML = '<div class="status">Only one-off kits are left. Check "Show one-off kits" above to see them.</div>';
     } else if (hiddenPickupOnlyCount > 0) {
       list.innerHTML = '<div class="status">All remaining items are local pickup only, which ' + esc(channelName(currentChannel())) + ' does not support.</div>';
     } else {
@@ -847,11 +859,11 @@ function row(it) {
   // "Already posted?" text link share one wrapping line below it, ending with the kit list (truncated, full list on hover;
   // it wraps to its own line when there is no room); then, for a ticked live Vinted item, the one-line post-again note.
   const facts = '$' + (it.price != null ? Number(it.price).toFixed(2) : '-') +
-    (it.condition ? ' · ' + esc(it.condition) : '') + (qty > 1 ? ' · qty ' + qty : '');
+    (it.condition ? ' · ' + esc(it.condition) : '') + (kit ? ' · ' + qty + ' can be made' : qty > 1 ? ' · qty ' + qty : '');
   d.innerHTML = img +
     '<div class="meta"><div class="t" title="' + esc(it.title) + '">' + esc(it.title) + '</div>' +
     '<div class="sub"><span class="facts">' + facts + '</span>' +
-    (kit ? '<span class="badge badge-kit" title="Kit: ' + esc(kitSummary || 'bundle of items') + '">KIT</span>' : '') +
+    (kit ? '<span class="badge badge-kit" title="Kit: ' + esc(kitSummary || 'bundle of items') + '">' + (it.oneOffKit === true ? 'ONE-OFF KIT' : 'KIT') + '</span>' : '') +
     (currentListedFlag(it) && vPresence !== 'live' ? '<span class="badge">LISTED</span>' : '') +
     (vPresence === 'live' ? '<span class="badge badge-live" title="This item is already listed on ' + esc(channelName(currentChannel())) + '">On Vinted</span>' : '') +
     (pickupBlocked ? '<span class="badge badge-blocked" title="Marked local pickup only; ' + esc(channelName(currentChannel())) + ' cannot sell it as intended">PICKUP ONLY</span>' : '') +
