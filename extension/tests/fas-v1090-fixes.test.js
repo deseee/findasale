@@ -164,7 +164,7 @@ test('Facebook sold scan: Pending is never sold; "Mark as available" needs a Sol
   assert.strictEqual(selFns.fbCardIsPending('brass lamp $25 sold mark as available'), false);
   assert.strictEqual(selFns.fbCardShowsSoldStatus('brass lamp $25 mark as available'), false);
   assert.strictEqual(selFns.fbCardShowsSoldStatus('brass lamp $25 sold · mark as available'), true);
-  assert.ok(/!fbCardIsPending\(cardText\) && \(v\.strong \|\| fbCardShowsSoldStatus\(cardText\)\)/.test(SEL));
+  assert.ok(/v\.order \|\| \(!fbCardIsPending\(cardText\) && \(v\.strong \|\| fbCardShowsSoldStatus\(cardText\)\)\)/.test(SEL));
 });
 test('Facebook removal: two live cards are ambiguous (never "already removed"); the sold scan skips an item that is live again', () => {
   const ro = REM.slice(REM.indexOf('async function removeOne('), REM.indexOf('const fbWhy ='));
