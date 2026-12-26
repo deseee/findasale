@@ -589,6 +589,7 @@ async function openQueueTabFor(channel, cfg) {
   if (channel === 'facebook' || channel === 'grailed') {
     try { await send({ type: 'openQueueTab', platform: channel.toUpperCase() }); } catch (e) { /* the popup closes either way */ }
   } else {
+    try { await send({ type: 'touchQueue', platform: channel.toUpperCase() }); } catch (e) { /* the tab opens either way */ }
     chrome.tabs.create({ url: CFG[cfg.postUrlKey] });
   }
   window.close();
