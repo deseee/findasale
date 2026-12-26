@@ -105,6 +105,8 @@ async function freshenQueueItem(item) {
 }
 
 async function apiFetch(path, opts = {}, _retried = false, _token = null) {
+  // 1.0.108: every item read includes one-off kits (flagged oneOffKit); the popup hides them, the server's auto queue never has them.
+  if (path === '/extension/items') path = '/extension/items?oneOffKits=1';
   let token = _token || await getToken();
   // (2026-08-09 fix, ADR-100 root-cause finding) The 1h accessToken is routinely already
   // EXPIRED (and purged from the cookie store entirely -- Chrome doesn't return expired
@@ -3369,6 +3371,22 @@ async function fasAutoQueueSweepStale(platform, fallbackOutcome) {
     return platform + ':' + fallbackOutcome;
   }
 }
+// 1.0.107: the same 6-hour rule at the moment a new-listing page asks for its item. The sweep above only runs with the
+// auto queue's own check, so with the auto queue off one unfinished item stayed for good, and any Mercari, Poshmark or
+// Craigslist new-listing page opened by hand, weeks later, started filling it. Facebook (30 minutes, plus its own tab)
+// and Grailed already had this. True = the leftover was cleared and there is nothing to fill.
+async function fasClearLeftoverQueue(platform) {
+  return /:abandoned_cleared_\d+$/.test(await fasAutoQueueSweepStale(platform, 'kept'));
+}
+// The popup's own "Open the tab" on an older queue is a deliberate start, so its clock starts again first.
+async function fasTouchQueue(platform) {
+  const cfg = FAS_AUTOLIST_QUEUE_CFG[platform];
+  if (!cfg || cfg.setAt) return false;
+  const map = (await chrome.storage.local.get([FAS_QUEUE_TOUCHED_KEY]))[FAS_QUEUE_TOUCHED_KEY] || {};
+  map[platform] = Date.now();
+  await chrome.storage.local.set({ [FAS_QUEUE_TOUCHED_KEY]: map });
+  return true;
+}
 // 1.0.66: "Skip this item" on the Mercari / Poshmark overlay advances the queue WITHOUT marking the item listed and
 // records why. Reasons are a short fixed vocabulary from the content scripts; anything else reads as no skip. Pure.
 function fasSkipReason(raw) {
@@ -4803,6 +4821,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await fasRefreshFbLiveTitles().catch(() => {});
         }
         sendResponse({ ok: true });
+      } else if (msg.type === 'touchQueue') {
+        sendResponse({ ok: await fasTouchQueue(String(msg.platform || '').toUpperCase()) });
       } else if (msg.type === 'openQueueTab') {
         // 1.0.90: the popup's "Reopen that tab" / "Open the tab" for a queue that is already stored. Opened here so the tab is
         // recorded as the queue's own (it may auto-publish); a tab opened by hand only adopts the queue without auto-publish.
@@ -4956,6 +4976,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: true });
         }
       } else if (msg.type === 'getCraigslistQueueItem') {
+        await fasClearLeftoverQueue('CRAIGSLIST'); // 1.0.107: an old unfinished run is dropped, never filled into a page opened by hand
         const { fasCraigslistQueue = [], fasCraigslistIndex = 0, fasCraigslistAutoPublish = true } =
           await chrome.storage.local.get(['fasCraigslistQueue', 'fasCraigslistIndex', 'fasCraigslistAutoPublish']);
         // 2026-10-17: fas-craigslist.js runs on EVERY post.craigslist.org tab, including the price-edit flow's own tab, which used to be handed
@@ -5126,6 +5147,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await chrome.storage.local.set({ fasPoshmarkQueueTabId: poshQueueTab && poshQueueTab.id != null ? poshQueueTab.id : null });
         sendResponse({ ok: true });
       } else if (msg.type === 'getPoshmarkQueueItem') {
+        await fasClearLeftoverQueue('POSHMARK'); // 1.0.107: an old unfinished run is dropped, never filled into a page opened by hand
         const { fasPoshmarkQueue = [], fasPoshmarkIndex = 0, fasPoshmarkAutoPublish = true, fasPoshmarkQueueTabId = null } =
           await chrome.storage.local.get(['fasPoshmarkQueue', 'fasPoshmarkIndex', 'fasPoshmarkAutoPublish', 'fasPoshmarkQueueTabId']);
         // 1.0.58: the auto queue never records a queue tab id, so the tab check below cannot catch it. Also refuse the item to the tab the
@@ -5226,6 +5248,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await chrome.storage.local.set({ fasMercariQueueTabId: mercQueueTab && mercQueueTab.id != null ? mercQueueTab.id : null });
         sendResponse({ ok: true });
       } else if (msg.type === 'getMercariQueueItem') {
+        await fasClearLeftoverQueue('MERCARI'); // 1.0.107: an old unfinished run is dropped, never filled into a page opened by hand
         // fasMercariAutoPublish default flipped to false 2026-09-22 (S-EXT-MERCARI-NO-AUTOPUBLISH)
         // -- fas-mercari.js no longer reads this field at all (hardcoded manual-review-only, same
         // as fas-vinted.js), kept in the response only for any older cached content-script build.

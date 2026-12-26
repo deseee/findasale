@@ -56,6 +56,19 @@ const secondaryBtn =
 
 const money = (n: number | null): string => (n === null ? '' : `$${n.toFixed(2)}`);
 
+/** Marks a kit as made for one buyer. The caller stores it as the item's "Don't list" setting. */
+export const OneOffKitCheckbox: React.FC<{ id: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }> = ({ id, checked, disabled, onChange }) => (
+  <div data-testid="one-off-kit">
+    <label htmlFor={id} className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-medium text-warm-900 dark:text-warm-100">
+      <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="h-5 w-5 rounded border-gray-300 accent-amber-600" />
+      One-off kit, made for one buyer
+    </label>
+    <p className="text-xs text-warm-500 dark:text-warm-400">
+      It stays for sale on FindA.Sale but is never posted to a marketplace by itself, and the extension hides it unless you ask to see one-off kits. A listing that is already up stays up.
+    </p>
+  </div>
+);
+
 export const KitContentsSection: React.FC<{ itemId: string; saleId: string | null }> = ({ itemId, saleId }) => {
   const queryClient = useQueryClient();
   const { showToast } = useToast();

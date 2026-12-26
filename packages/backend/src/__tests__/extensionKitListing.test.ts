@@ -47,6 +47,7 @@ jest.mock('../services/mercariCategoryResolver', () => ({ resolveMercariCategory
 jest.mock('../services/grailedCategoryResolver', () => ({ resolveGrailedCategory: jest.fn() }));
 jest.mock('../services/craigslistCategoryResolver', () => ({ resolveCraigslistCategory: jest.fn() }));
 
+import { isOneOffKit, withoutUnaskedOneOffKits } from '../services/itemKitListing';
 import { getPendingRemovals, getPendingUpdates, getPriceSyncQueue } from '../controllers/extensionController';
 
 function mockRes() {
@@ -293,6 +294,27 @@ describe('GET pending-removals: policy takedowns carry the rule reason', () => {
   });
 });
 
+describe('one-off kits', () => {
+  it('only a kit marked "Don\'t list" is one-off; an ordinary item with that setting is not', () => {
+    expect(isOneOffKit({ ebayShippingOverride: 'DONT_LIST' }, { isKit: true })).toBe(true);
+    expect(isOneOffKit({ ebayShippingOverride: null }, { isKit: true })).toBe(false);
+    expect(isOneOffKit({ ebayShippingOverride: 'LOCAL_PICKUP_ONLY' }, { isKit: true })).toBe(false);
+    expect(isOneOffKit({ ebayShippingOverride: 'DONT_LIST' }, { isKit: false })).toBe(false);
+    expect(isOneOffKit({ ebayShippingOverride: 'DONT_LIST' }, undefined)).toBe(false);
+  });
+
+  it('an extension that does not ask gets no one-off kit, except one that is already listed somewhere', () => {
+    const entries = [
+      { id: 'plain', marketplaceListedFacebook: false },
+      { id: 'regular-kit', isKit: true, marketplaceListedFacebook: false },
+      { id: 'one-off', oneOffKit: true, marketplaceListed: false, marketplaceListedFacebook: false, marketplaceListedPrice: 5 },
+      { id: 'one-off-live', oneOffKit: true, marketplaceListed: false, marketplaceListedCraigslist: true },
+    ];
+    expect(withoutUnaskedOneOffKits(entries, false).map((e) => e.id)).toEqual(['plain', 'regular-kit', 'one-off-live']);
+    expect(withoutUnaskedOneOffKits(entries, true)).toHaveLength(4);
+  });
+});
+
 describe('source pins for the wide builders (comments stripped)', () => {
   const src = fs
     .readFileSync(path.join(__dirname, '../controllers/extensionController.ts'), 'utf-8')
@@ -315,8 +337,17 @@ describe('source pins for the wide builders (comments stripped)', () => {
       expect(b).toContain('buildDescriptionWithBacklink(descriptionOf(it), it.saleId)');
       expect(b).toContain('...listingExtraFields(listingExtras.get(it.id), { keepDescription: false })');
       expect(b).toContain('organizerListableScope(organizer.id)');
-      expect(b).toContain("{ listingType: 'KIT' }");
     }
+  });
+
+  it('one-off kits: the auto queue never reads them; the item list flags them and holds them back unless asked', () => {
+    const queue = body('getAutolistQueue');
+    expect(queue).toContain("{ ebayShippingOverride: { not: 'DONT_LIST' } }");
+    expect(queue).not.toContain("{ listingType: 'KIT' }");
+    const list = body('getExtensionItems');
+    expect(list).toContain("{ listingType: 'KIT' }");
+    expect(list).toContain('...(isOneOffKit(it, listingExtras.get(it.id)) ? { oneOffKit: true } : {})');
+    expect(list).toContain("items: withoutUnaskedOneOffKits(shaped, req.query?.oneOffKits === '1')");
   });
 
   it('2026-10-23: getExtensionItems and getAutolistQueue list nothing for an account that cannot publish', () => {

@@ -88,6 +88,8 @@ import {
   PICKUP_BADGE_TITLE,
   DONT_LIST_BADGE_TEXT,
   DONT_LIST_BADGE_TITLE,
+  ONE_OFF_KIT_BADGE_TEXT,
+  ONE_OFF_KIT_BADGE_TITLE,
 } from '../../../lib/crosslistBlockers';
 import BulkOperationErrorModal from '../../../components/BulkOperationErrorModal';
 import ReopenSaleDialog from '../../../components/ReopenSaleDialog'; // reopen-sale (2026-10-10): "Mark available again" for a cancelled marketplace sale
@@ -3812,7 +3814,9 @@ const AddItemsDetailPage = () => {
                             if (b.weight) badges.push({ text: WEIGHT_BADGE_TEXT[b.weight], title: WEIGHT_BADGE_TITLE[b.weight], tone: 'amber' });
                             if (b.noDimensions) badges.push({ text: DIMENSIONS_BADGE_TEXT, title: DIMENSIONS_BADGE_TITLE, tone: 'amber' });
                             if (b.pickupOnly) badges.push({ text: PICKUP_BADGE_TEXT, title: PICKUP_BADGE_TITLE, tone: 'gray' });
-                            if (b.dontList) badges.push({ text: DONT_LIST_BADGE_TEXT, title: DONT_LIST_BADGE_TITLE, tone: 'gray' });
+                            if (b.dontList) badges.push(item.listingType === 'KIT'
+                              ? { text: ONE_OFF_KIT_BADGE_TEXT, title: ONE_OFF_KIT_BADGE_TITLE, tone: 'gray' }
+                              : { text: DONT_LIST_BADGE_TEXT, title: DONT_LIST_BADGE_TITLE, tone: 'gray' });
                             if (badges.length === 0) return null;
                             return (
                               <div className="mt-1 flex flex-wrap gap-1" data-testid="add-items-crosslist-badges">

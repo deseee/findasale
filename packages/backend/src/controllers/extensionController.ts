@@ -17,7 +17,7 @@ import { resolveMercariCategory, explainMercariCategory } from '../services/merc
 import { resolveGrailedCategory } from '../services/grailedCategoryResolver';
 import { resolveCraigslistCategory } from '../services/craigslistCategoryResolver';
 import { suggestNativeShippingPrice, ShippingHardBlockError } from '../services/nativeShippingSuggestionService'; // S-VINTED-SHIPPING-FALLBACK-PRICE: same buyer-facing shipping number FindA.Sale itself suggests (ShippingHardBlockError is the same class re-exported from ebayRateEstimateService)
-import { loadListingExtras, listingExtraFields, organizerListableScope, stockRemainingOf } from '../services/itemKitListing'; // 2026-10-13: kits listable everywhere + the one stock number on every queue entry
+import { loadListingExtras, listingExtraFields, organizerListableScope, stockRemainingOf, isOneOffKit, withoutUnaskedOneOffKits } from '../services/itemKitListing'; // 2026-10-13: kits listable everywhere + the one stock number on every queue entry
 import { actorCanPublish } from '../lib/publishGate'; // 2026-10-23: an account that cannot publish gets empty listing queues
 import { pickStoredRemoteRef, extractRemoteId, resolveListingRef, listingRefFields, postingTitleOf } from '../services/marketplaceListingRef'; // 2026-10-18: best remote id + URL on every sync queue entry
 import { planRevivals, SEEN_LIVE_MARKER, SeenPosting } from '../services/craigslistLivePostings';
@@ -407,7 +407,7 @@ export const getExtensionItems = async (req: AuthRequest, res: Response): Promis
       OR: [
         { ebayShippingOverride: null },
         { ebayShippingOverride: { not: 'DONT_LIST' } },
-        { listingType: 'KIT' }, // 2026-10-13: a kit is listable everywhere; a legacy DONT_LIST on a kit never hides it
+        { listingType: 'KIT' }, // one-off kits (DONT_LIST) stay in the read; withoutUnaskedOneOffKits below decides who sees them
       ],
     },
     take: 2000,
@@ -997,6 +997,7 @@ export const getExtensionItems = async (req: AuthRequest, res: Response): Promis
     saleMarkdownFloor: saleLocationById.get(it.saleId || '')?.markdownFloor ?? null,
     // stockRemaining (every item) + isKit / kitComponents (kits only). description is NOT re-spread: it was built above from the kit text.
     ...listingExtraFields(listingExtras.get(it.id), { keepDescription: false }),
+    ...(isOneOffKit(it, listingExtras.get(it.id)) ? { oneOffKit: true } : {}),
   }));
 
   // Generate + store each item's QR overlay asset on Cloudinary once (fire-and-forget, never
@@ -1035,7 +1036,7 @@ export const getExtensionItems = async (req: AuthRequest, res: Response): Promis
       // defaultBestOfferDeclinePct just above (organizer fetched with `include`).
       defaultBestOfferAcceptPct: organizer.defaultBestOfferAcceptPct,
     },
-    items: shaped,
+    items: withoutUnaskedOneOffKits(shaped, req.query?.oneOffKits === '1'),
   });
 };
 
@@ -2316,7 +2317,7 @@ export const getPendingUpdates = async (req: AuthRequest, res: Response): Promis
       OR: [
         { ebayShippingOverride: null },
         { ebayShippingOverride: { not: 'DONT_LIST' } },
-        { listingType: 'KIT' }, // 2026-10-13: a kit is listable everywhere; a legacy DONT_LIST on a kit never hides it
+        { listingType: 'KIT' }, // a one-off kit the organizer listed on purpose keeps its price and count in sync
       ],
     },
     select: { id: true, title: true, price: true, marketplaceListedPrice: true, stockTotal: true, stockSold: true },
@@ -3175,7 +3176,6 @@ export const getAutolistQueue = async (req: AuthRequest, res: Response): Promise
       OR: [
         { ebayShippingOverride: null },
         { ebayShippingOverride: { not: 'DONT_LIST' } },
-        { listingType: 'KIT' }, // 2026-10-13: a kit is listable everywhere; a legacy DONT_LIST on a kit never hides it
       ],
     },
     take: 2000,

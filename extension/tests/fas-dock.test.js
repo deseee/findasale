@@ -94,3 +94,33 @@ test('outside a page (service worker, popup without the DOM pieces) the module i
   const sb = {}; sb.self = sb; vm.createContext(sb); vm.runInContext(rd('fas-dock.js'), sb);
   sb.FAS_DOCK.layout(); sb.FAS_DOCK.redraw(); assert.strictEqual(sb.FAS_DOCK.justDragged(), false);
 });
+
+// ---- 1.0.107: an open chat window on Facebook (coordinates read live at 2414 x 1197, panel seen across a buyer's messages)
+function pageWith(els) {
+  const sb = { document: { body: { id: 'body' }, documentElement: {} }, getComputedStyle: (e) => ({ position: e.pos || 'static' }) };
+  sb.self = sb; vm.createContext(sb); vm.runInContext(rd('fas-dock.js'), sb);
+  const mk = (list, i) => i >= list.length ? sb.document.body : { pos: list[i][0], parentElement: mk(list, i + 1), getBoundingClientRect: () => { const [left, top, width, height] = list[i][1]; return { left, top, width, height }; } };
+  return sb.FAS_DOCK._pure.floating(mk(els, 0), 2414 * 1197 * 0.35);
+}
+test('plain text inside an open chat window counts as the whole window; ordinary page text and page-wide layers do not', () => {
+  const chat = pageWith([['relative', [1993, 1001, 309, 115]], ['static', [1981, 742, 338, 455]], ['fixed', [1981, 742, 338, 455]], ['fixed', [2399, 1197, 0, 0]]]);
+  assert.deepStrictEqual({ ...chat }, { x: 1981, y: 742, w: 338, h: 455 });
+  assert.strictEqual(pageWith([['relative', [887, 543, 984, 219]], ['relative', [360, 56, 2039, 1460]]]), null);
+  assert.strictEqual(pageWith([['static', [900, 300, 400, 200]], ['fixed', [0, 0, 2414, 1197]]]), null);
+  const vp = { w: 2414, h: 1197 }, bubbles = ['2335,1017,48,48', '2335,1133,48,48'].map(box);
+  for (const size of [FULL, LINE, TAB]) {
+    assert.ok(P.findSpot(size, vp, bubbles, { x: 1981, y: 742 }), 'control: without the window the spot looks free');
+    const s = P.choose([size], vp, { key: [], hard: bubbles.concat([{ ...chat }]), soft: [] }, [], corner(vp));
+    assert.strictEqual(touches({ x: s.x, y: s.y, w: size.w, h: size.h }, bubbles.concat([{ ...chat }])), 0, size.level);
+  }
+});
+test('no panel for a stray warning when nothing is running; a run still shows one', () => {
+  const t = rd('fas-trace.js');
+  const render = t.slice(t.indexOf('function render() {'), t.indexOf('function startTick()'));
+  const guard = render.indexOf('if (!state.runId && !state.steps.length) return;');
+  assert.ok(guard > 0 && guard < render.indexOf('ensureHost()'));
+  const begin = t.slice(t.indexOf('begin: function (o) {'), t.indexOf('step: function ('));
+  assert.ok(begin.indexOf('state.runId = rid()') > 0 && begin.indexOf('state.runId = rid()') < begin.indexOf('render()'));
+  const step = t.slice(t.indexOf('step: function ('), t.indexOf('ok: function ('));
+  assert.ok(step.indexOf('state.steps.push') < step.indexOf('render()'));
+});

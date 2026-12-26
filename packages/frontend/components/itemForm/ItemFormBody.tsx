@@ -70,7 +70,7 @@ import { vintedListAgainNoteText } from '../../lib/vintedListAgainNote';
 import { ConditionSelect, ConditionGradePicker } from './ConditionFields';
 import { PushFailureBanner, PushNeedsInfoNotice, SaveOutcomeRow, EbayHoldPanel } from './MarketplaceNotices';
 import { PlatformChipStrip, PlatformStatusList } from './PlatformChips';
-import { KitContentsSection, InKitsNote, MakeThisKit } from './KitContentsSection'; // kits live in the Quantity & setup section
+import { KitContentsSection, InKitsNote, MakeThisKit, OneOffKitCheckbox } from './KitContentsSection'; // kits live in the Quantity & setup section
 import { bestOfferPctInputBounds, bestOfferPctRangeNote, moneyInputStep } from '../../lib/storedNumberInputs';
 
 // Bug fix (2026-08-08, same P1 data-corruption class as add-items.tsx auctionEndTime
@@ -2587,6 +2587,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         type="checkbox"
                         id="local-pickup"
                         checked={formData.ebayShippingOverride === 'LOCAL_PICKUP_ONLY'}
+                        disabled={item?.listingType === 'KIT' && formData.ebayShippingOverride === 'DONT_LIST'}
                         onChange={(e) => setFormData(prev => ({
                           ...prev,
                           ebayShippingOverride: e.target.checked ? 'LOCAL_PICKUP_ONLY' : null,
@@ -2600,7 +2601,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     <p className="text-xs text-gray-500 mt-1 ml-6">
                       When checked, this item uses a local pickup policy on eBay and is hidden from Google Shopping, instead of calculated/flat-rate shipping. Poshmark, Mercari, Vinted, Grailed and Etsy only sell with shipping, so it is not listed there and any listing already up is taken down.
                     </p>
-                    {showLocalPickupNudge && formData.ebayShippingOverride !== 'LOCAL_PICKUP_ONLY' && (
+                    {showLocalPickupNudge && formData.ebayShippingOverride !== 'LOCAL_PICKUP_ONLY' && !(item?.listingType === 'KIT' && formData.ebayShippingOverride === 'DONT_LIST') && (
                       <div className="mt-2 flex items-start gap-2 p-2 bg-blue-50 dark:bg-blue-900/20 rounded text-xs text-blue-700 dark:text-blue-300">
                         <span>We detected &quot;local pickup&quot; in your notes. Enable local pickup mode for eBay?</span>
                         <button
@@ -3067,7 +3068,14 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
               </div>
 
               {item?.listingType === 'KIT' ? (
-                <KitContentsSection itemId={id} saleId={item?.saleId ?? null} />
+                <>
+                  <OneOffKitCheckbox
+                    id="one-off-kit"
+                    checked={formData.ebayShippingOverride === 'DONT_LIST'}
+                    onChange={(on) => setFormData((prev) => ({ ...prev, ebayShippingOverride: on ? 'DONT_LIST' : null }))}
+                  />
+                  <KitContentsSection itemId={id} saleId={item?.saleId ?? null} />
+                </>
               ) : (
                 <>
                   {item?.isKitComponent !== false && <InKitsNote itemId={id} />}
