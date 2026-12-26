@@ -1558,7 +1558,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
   const hasShippingValue =
     formData.shippingAvailable ||
     formData.crosslisterFreeShipping ||
-    !!formData.ebayShippingOverride ||
+    // A kit's "Don't list" is its One-off kit box in Quantity & setup, not a shipping choice: ticking it must not spring this section open.
+    (!!formData.ebayShippingOverride && !(item?.listingType === 'KIT' && formData.ebayShippingOverride === 'DONT_LIST')) ||
     !!formData.ebayFulfillmentPolicyOverrideId ||
     hasAnyValue(
       formData.packageWeightOz,
