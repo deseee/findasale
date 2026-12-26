@@ -578,18 +578,24 @@
     const want = SEL.norm(title);
     if (!want) return null;
     const matches = soldCards.filter((c) => c.cardEl ? SEL.cardMatchesItem(c.cardEl, title, savedId) : c.cardText === want);
-    if (matches.length !== 1) return null;
-    if (SEL.listingCardsByTitle(title, savedId).length > 0) return null;
-    return matches[0];
+    if (!matches.length || SEL.listingCardsByTitle(title, savedId).length > 0) return null;
+    // 1.0.105: an item with several copies leaves one sold card per sale. The newest one is reported, and the server counts
+    // it only when it is newer than the last listing; without a clear newest it is skipped as before.
+    const seen = matches.map((c) => Object.assign({ card: c }, c.cardEl ? SEL.soldCardDetails(c.cardEl) : {}));
+    if (seen.length === 1) return seen[0];
+    if (seen.some((s) => !s.listedOn)) return null;
+    seen.sort((a, b) => (a.listedOn < b.listedOn ? 1 : -1));
+    return seen[0].listedOn === seen[1].listedOn ? null : Object.assign(seen[0], { several: true });
   }
 
-  async function runSoldDetectionScan() {
+  async function runSoldDetectionScan(salesOnly) {
     let resp;
     try { resp = await chrome.runtime.sendMessage({ type: 'getFacebookSoldChecks' }); } catch (e) { return; }
     const candidates = (resp && resp.ok && resp.data && resp.data.items) || [];
     if (!candidates.length) return; // nothing to check this cycle -- stay silent
 
-    for (const candidate of candidates) {
+    // The full read also shows old rejected listings; those must not pause Facebook in the middle of listing.
+    for (const candidate of salesOnly ? [] : candidates) {
       if (!SEL.fbTitleRejected(candidate.title)) continue;
       try { await chrome.runtime.sendMessage({ type: 'fbListingRejected', itemId: candidate.id }); } catch (e) { /* seen again next visit */ }
     }
@@ -608,8 +614,9 @@
       }
       try {
         T('step', 'Syncing a Facebook sale to FindA.Sale', 'This item shows as Sold on Facebook but is still available on FindA.Sale, so it is marked sold here to avoid selling it twice.', { itemId: candidate.id });
-        const r = await chrome.runtime.sendMessage({ type: 'markItemSoldFromFacebook', itemId: candidate.id });
+        const r = await chrome.runtime.sendMessage({ type: 'markItemSoldFromFacebook', itemId: candidate.id, orderId: match.orderId, listedOn: match.listedOn, several: match.several });
         if (r && r.ok === false) T('warn', 'fb_sold_sync_rejected', 'FindA.Sale did not accept the sold update.', { itemId: candidate.id, response: r });
+        else if (r && r.data && r.data.ignored) { T('info', 'fb_sold_not_new', 'This sold listing is older than the current one, so nothing was changed.', { itemId: candidate.id, reason: r.data.ignored }); continue; }
         else T('ok', 'FindA.Sale updated.', { itemId: candidate.id });
         matchedTitles.push(candidate.title);
       } catch (e) {
@@ -761,11 +768,14 @@
       fbPaused = !p || !Array.isArray(p.paused) || p.paused.indexOf('FACEBOOK') !== -1;
     } catch (e) { /* stays paused */ }
     if (fbPaused) return;
-    // The extension's own read of every live title (background tab it opened): look only, click nothing.
+    // The extension's own read of every live title (background tab it opened): look and report, click nothing.
     if (/[?&]fas_inventory=1\b/.test(location.search || '')) {
       const read = await SEL.loadAllListingCards(400, { onHiddenStall: async () => {
         try { await chrome.runtime.sendMessage({ type: 'fbLiveTitlesHidden' }); } catch (e) { /* stays where it is */ }
       } });
+      // 1.0.105: a full read also shows every sale made on Facebook, so sales are noticed while listings are going up.
+      // Only after a read that reached the end: every live card must be on the page to rule out an item still for sale.
+      if (read && read.complete) { try { await runSoldDetectionScan(true); } catch (e) { /* the titles below still count */ } }
       try { await chrome.runtime.sendMessage({ type: 'fbLiveTitles', cards: SEL.activeCardLines(), complete: !!(read && read.complete) }); } catch (e) { /* read again later */ }
       return;
     }

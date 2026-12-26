@@ -40,7 +40,8 @@ jest.mock('../services/craigslistCategoryResolver', () => ({ resolveCraigslistCa
 const mockRedis = { store: new Map<string, any>(), async incrBy(k: string, by: number) { const v = (this.store.get(k) || 0) + by; this.store.set(k, v); return v; }, async setex(k: string, _ttl: number, v: string) { this.store.set(k, v); }, async get(k: string) { return this.store.get(k) ?? null; } };
 jest.mock('../lib/redis', () => ({ redis: mockRedis }));
 
-import { claimFacebookPublish, markFacebookListingRejected } from '../controllers/extensionController';
+import { claimFacebookPublish, markFacebookListingRejected, markItemSoldOnFacebook } from '../controllers/extensionController';
+import { commitFacebookNativeSale } from '../services/facebookNativeSaleService';
 
 const res = () => { const r: any = {}; r.status = jest.fn(() => r); r.json = jest.fn(() => r); return r; };
 const req = (body: any = {}, user: any = { id: 'u1' }) => ({ user, params: { id: 'i1' }, body }) as any;
@@ -107,5 +108,25 @@ describe('rejection report', () => {
     const r = res(); await markFacebookListingRejected(req(), r);
     expect(r.status).toHaveBeenCalledWith(404);
     expect(mockPrisma.marketplaceListingJob.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('sold on Facebook report', () => {
+  const at = (d: string) => new Date(d);
+  const live = { action: 'POST', status: 'POSTED', createdAt: at('2026-12-27T16:00:00Z'), lastErrorMessage: null };
+  const report = async (rows: any[]) => {
+    mockPrisma.marketplaceListingJob.findFirst.mockResolvedValue(rows[0] ?? null);
+    mockPrisma.marketplaceListingJob.findMany.mockResolvedValue(rows);
+    (commitFacebookNativeSale as jest.Mock).mockResolvedValue({ ok: true, alreadyCommitted: false, partial: true, remainingStock: 1 });
+    const r = res(); await markItemSoldOnFacebook(req({}), r); return r.json.mock.calls[0][0];
+  };
+  it('takes nothing for the old sold card of a relisted item', async () => {
+    const sale = { action: 'REMOVE', status: 'REMOVED', createdAt: at('2026-12-26T15:49:57Z'), lastErrorMessage: 'sold_on_facebook' };
+    expect(await report([live, sale])).toEqual({ ok: true, ignored: 'maybe_older_listing' });
+    expect(commitFacebookNativeSale).not.toHaveBeenCalled();
+  });
+  it('still records a first sale', async () => {
+    expect(await report([live])).toEqual({ ok: true, partial: true, remainingStock: 1 });
+    expect(commitFacebookNativeSale).toHaveBeenCalledTimes(1);
   });
 });

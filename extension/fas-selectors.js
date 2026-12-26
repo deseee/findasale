@@ -555,6 +555,28 @@
     const t = String(cardText || '').replace(/mark as (sold|available|pending)/g, ' ');
     return /\bsold\b/.test(t);
   }
+  // 1.0.105: what tells one sold card from an older one with the same title: its order number and its "Listed on" date
+  // (seen live as "Sold · Listed on 9/1"; no year means the last time that date came around). Unknown values stay out.
+  function soldCardDetails(cardEl, today) {
+    const out = {};
+    try {
+      const order = Array.from(cardEl.querySelectorAll('a')).map((a) => /\/shipping_orders\/(\d{6,})/.exec(a.getAttribute('href') || '')).find(Boolean);
+      if (order) out.orderId = order[1];
+    } catch (e) { /* detached */ }
+    const now = today || new Date();
+    for (const line of cardTitleLines(cardEl)) {
+      const m = /^(?:sold|pending|active)\s*·\s*listed on (\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?$/.exec(line);
+      if (!m) continue;
+      const month = +m[1], day = +m[2];
+      let year = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : now.getFullYear();
+      if (!m[3] && new Date(year, month - 1, day) > now) year--;
+      const d = new Date(year, month - 1, day);
+      if (d.getMonth() !== month - 1) continue;
+      out.listedOn = year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+      break;
+    }
+    return out;
+  }
   function allSoldListingCards() {
     // (2026-08-24, dead-marker fix) Widened to also include a[role="link"] -- confirmed via
     // live QA against 2 real Facebook-Checkout-sold orders that the real "View Order" control
@@ -742,7 +764,7 @@
   function isSwitchOn(el) { return !!(el && el.getAttribute('aria-checked') === 'true'); }
 
   window.__FAS_SEL__ = { titleIs, norm, fieldByLabel, comboByLabel, optionByText, photoInput, chipsAfter, categoryChips, persistentCategoryChips, bestTextMatch,
-    fbTitleRejected, activeCardLines, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, cardListingIds, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
+    fbTitleRejected, activeCardLines, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, cardListingIds, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, soldCardDetails, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
     switchByLabel, isSwitchOn, isRadioChecked, weightExactLink, weightExactInputs,
     LABELS: { title: 'Title', price: 'Price', description: 'Description', condition: 'Condition', category: 'Category', offerToggle: 'negotiate', offerMinimum: 'Minimum price', hideFromFriendsToggle: 'friend' } };
 })();
