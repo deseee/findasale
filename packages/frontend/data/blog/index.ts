@@ -47,8 +47,13 @@ import { postAH } from './posts/flea-market-booth-and-market-operator-setup-guid
 import { postAI } from './posts/consignment-splits-statements-unsold-items-guide';
 import { postAJ } from './posts/buyers-skip-sales-with-too-few-photos';
 import { postAK } from './posts/buyers-dont-want-ai-perfect-photos';
+import { postAL } from './posts/sticky-note-checkout-is-a-theft-blind-spot';
+import { postAM } from './posts/handwritten-price-tags-cause-checkout-disputes';
+import { postAN } from './posts/whats-included-shouldnt-be-a-guessing-game';
+import { postAO } from './posts/why-buyers-blacklist-sales-pricing-transparency';
+import { postAP } from './posts/the-list-at-the-door-is-costing-you-buyers';
 
-export const posts: BlogPost[] = [postA, postB, postC, postD, postE, postF, postG, postH, postI, postJ, postK, postL, postM, postN, postO, postP, postQ, postR, postS, postT, postU, postV, postW, postX, postY, postZ, postAA, postAB, postAC, postAD, postAE, postAF, postAG, postAH, postAI, postAJ, postAK];
+export const posts: BlogPost[] = [postA, postB, postC, postD, postE, postF, postG, postH, postI, postJ, postK, postL, postM, postN, postO, postP, postQ, postR, postS, postT, postU, postV, postW, postX, postY, postZ, postAA, postAB, postAC, postAD, postAE, postAF, postAG, postAH, postAI, postAJ, postAK, postAL, postAM, postAN, postAO, postAP];
 
 // Today's date (YYYY-MM-DD) in America/New_York. Date-only comparison, so a post
 // dated D goes live at 00:00 Eastern on D.
