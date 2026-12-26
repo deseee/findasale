@@ -1386,7 +1386,8 @@
     item_unavailable: 'This item is no longer for sale on FindA.Sale.',
     item_restricted: 'This item is not allowed on Facebook.',
     already_listed: 'This item is already listed on Facebook.',
-    other_browser: 'Another browser is already publishing this item.'
+    other_browser: 'Another browser is already publishing this item.',
+    titles_unread: 'Your Facebook listings have not been read to the end yet, so this could make a second listing. Nothing was published. Try again in an hour.'
   };
   async function confirmFacebookPublish(item) {
     for (;;) {
@@ -1394,7 +1395,8 @@
       try { r = await chrome.runtime.sendMessage({ type: 'fbConfirmAction', kind: 'publish', itemId: item.id }); } catch (e) { r = null; }
       if (r && r.ok === true) return;
       if (r && r.waitMs > 0) {
-        overlay('<b>FindA.Sale</b> — waiting ' + Math.ceil(r.waitMs / 1000) + 's before publishing, to keep listings spaced out.');
+        overlay(r.reading ? '<b>FindA.Sale</b> — reading your Facebook listings before publishing, so nothing is listed twice.'
+          : '<b>FindA.Sale</b> — waiting ' + Math.ceil(r.waitMs / 1000) + 's before publishing, to keep listings spaced out.');
         await sleep(Math.min(r.waitMs, 20000));
         continue;
       }

@@ -9,7 +9,7 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const jwt = (id) => 'h.' + Buffer.from(JSON.stringify({ id })).toString('base64url') + '.s';
 
 function load() {
-  const store = { fasQueueOwner: 'A' };
+  const store = { fasQueueOwner: 'A', fasFbLiveSnapshot: { at: 9e15, cards: [] } }; // selling page read to the end
   const acct = { paused: [], pauseOk: true, items: [{ id: 'i1' }, { id: 'i2' }], permit: { granted: true }, asked: [], pace: { allowedNow: true } };
   const deep = () => new Proxy(function () {}, { get: (t, k) => (k === 'then' ? undefined : deep()), apply: () => undefined });
   const copy = (v) => JSON.parse(JSON.stringify(v));
@@ -271,4 +271,15 @@ test('the queue waits out a batch break, keeps its items and resumes when the br
   assert.strictEqual(tabs.made.length, 1);
   assert.strictEqual(h.store.fasQueueSetAt, clock.now);
   assert.strictEqual(h.store.fasFbBatchUntil, undefined);
+});
+
+test('no publish off a partial or old read of the selling page', async () => {
+  for (const snap of [undefined, { at: 0, cards: [] }, { at: 1, cards: [] }]) {
+    const h = load();
+    if (snap) h.store.fasFbLiveSnapshot = snap; else delete h.store.fasFbLiveSnapshot;
+    h.store.fasFbInventory = { at: Date.now(), tabId: null, incomplete: true };
+    const r = await publish(h, h.acct.items[0].id);
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.error, 'titles_unread');
+  }
 });

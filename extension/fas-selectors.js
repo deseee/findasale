@@ -242,7 +242,7 @@
   async function loadAllListingCards(maxScrolls, opts) {
     const cap = typeof maxScrolls === 'number' ? maxScrolls : 400;
     const needStable = (opts && opts.stableSteps) || 8;
-    const deadline = Date.now() + 6 * 60 * 1000;
+    const deadline = Date.now() + 15 * 60 * 1000;
     const page = () => document.scrollingElement || document.documentElement;
     const state = () => document.body.innerText.length + ':' + (page().scrollHeight || 0);
     const onHiddenStall = opts && opts.onHiddenStall;
@@ -250,7 +250,12 @@
     let asked = false;
     let last = state();
     let stable = 0;
-    for (let i = 0; i < cap && stable < needStable && Date.now() < deadline; i++) {
+    // Facebook keeps a loading indicator under the last card while there is more to fetch. While it shows, the list has not ended.
+    const moreComing = () => Array.from(document.querySelectorAll('[role="status"][data-visualcompletion="loading-state"]'))
+      .some((e) => e.offsetWidth > 0 && e.getBoundingClientRect().top + page().scrollTop > page().scrollHeight - 600);
+    for (let i = 0; i < cap && stable < (moreComing() ? needStable * 5 : needStable) && Date.now() < deadline; i++) {
+      // Sitting at the bottom does not ask Facebook for more (seen live: stuck at 491 of 521): after a stalled step, scroll up and back.
+      if (stable > 0 || hiddenStalls > 0) { page().scrollTop = Math.max(0, page().scrollHeight - 3000); await new Promise((r) => setTimeout(r, 300)); }
       page().scrollTop = page().scrollHeight || (page().scrollTop + 1000);
       window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1000, bubbles: true, cancelable: true }));
       document.dispatchEvent(new Event('scroll', { bubbles: true }));
@@ -269,7 +274,7 @@
         stable = grew ? 0 : stable + 1;
       }
     }
-    return { complete: stable >= needStable };
+    return { complete: stable >= needStable && !moreComing() };
   }
 
   // 1.0.90 (wrong-listing fix): a card belongs to an item only when one of the card's own text lines is EXACTLY the item title
