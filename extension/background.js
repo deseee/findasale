@@ -16,7 +16,7 @@ const CFG = self.FAS_CONFIG;
 // works), so opening it here means the common case (silent poll, or organizer's own click)
 // needs no extra in-tab navigation before the scan can run. See fas-remove.js's matching
 // SOLD_STATUS_FILTER_URL constant and start() -- both must point at the same URL.
-const FAS_YOU_SELLING_SOLD_FILTER_URL = 'https://www.facebook.com/marketplace/you/selling/?referral_surface=seller_hub&status[0]=OUT_OF_STOCK';
+const FAS_YOU_SELLING_SOLD_FILTER_URL = 'https://www.facebook.com/marketplace/you/selling/?referral_surface=seller_hub&status[0]=OUT_OF_STOCK&status[1]=PENDING';
 const FAS_FB_RENEW_DIALOG_URL = 'https://www.facebook.com/marketplace/selling/renew_listings';
 
 async function getToken() {

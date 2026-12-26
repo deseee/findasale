@@ -313,7 +313,8 @@
   // -- so this URL-filter optimization's premise (both sold-states land on this filtered
   // page) is accurate, but is only actually detected end-to-end as of the 2026-08-13 fix,
   // not since 2026-08-09 as originally claimed here.
-  const SOLD_STATUS_FILTER_URL = 'https://www.facebook.com/marketplace/you/selling/?referral_surface=seller_hub&status[0]=OUT_OF_STOCK';
+  // 1.0.104: a paid order waiting to be shipped is listed under Pending, not Sold, so both statuses are asked for.
+  const SOLD_STATUS_FILTER_URL = 'https://www.facebook.com/marketplace/you/selling/?referral_surface=seller_hub&status[0]=OUT_OF_STOCK&status[1]=PENDING';
 
   function currentStatusFilterParam() {
     try { return new URLSearchParams(window.location.search).get('status[0]'); } catch (e) { return null; }

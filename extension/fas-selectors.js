@@ -595,7 +595,7 @@
           if (isTrustedExact || !cardStillActive) {
             const strong = t === 'relist this item' || isCheckoutMatch;
             const prev = seen.get(cardText);
-            seen.set(cardText, { cardEl: (prev && prev.cardEl) || el, strong: !!(strong || (prev && prev.strong)) });
+            seen.set(cardText, { cardEl: (prev && prev.cardEl) || el, strong: !!(strong || (prev && prev.strong)), order: !!(isCheckoutMatch || (prev && prev.order)) });
           } else {
             console.log('[FindA.Sale] allSoldListingCards: matched a widened Checkout-sold marker ("' + t + '") but its card still shows "Mark as sold" -- excluded as a likely false-positive substring match. Review manually if this card really is sold.');
           }
@@ -604,7 +604,8 @@
       }
     }
     return Array.from(seen.entries())
-      .filter(([cardText, v]) => !fbCardIsPending(cardText) && (v.strong || fbCardShowsSoldStatus(cardText)))
+      // Pending with a "View order" control is a paid order waiting to be shipped: sold. Pending without one is only a buyer talking.
+      .filter(([cardText, v]) => v.order || (!fbCardIsPending(cardText) && (v.strong || fbCardShowsSoldStatus(cardText))))
       .map(([cardText, v]) => ({ cardText, cardEl: v.cardEl }));
   }
 
