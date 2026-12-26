@@ -1081,6 +1081,8 @@ const FAS_FB_INVENTORY_KEY = 'fasFbInventory';      // { at: when the read tab w
 const FAS_FB_DIFFERENT_KEY = 'fasFbDifferent';      // item ids the organizer says are not that live listing
 const FAS_FB_LIVE_FRESH_MS = 12 * 60 * 60 * 1000;
 const FAS_FB_LIVE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+const FAS_FB_LIVE_PUBLISH_MS = 24 * 60 * 60 * 1000; // publishing needs a read that reached the end within this
+const FAS_FB_READ_MAX_MS = 16 * 60 * 1000;          // the loader's own limit is 15 minutes
 async function fasRefreshFbLiveTitles() {
   const st = await chrome.storage.local.get([FAS_FB_LIVE_KEY, FAS_FB_INVENTORY_KEY]);
   const now = Date.now();
@@ -1198,9 +1200,14 @@ async function fasConfirmFacebookAction(kind, itemId) {
   if (fresh.facebookRestricted === true) return { ok: false, error: 'item_restricted' };
   if (fresh.marketplaceListedFacebook === true) return { ok: false, error: 'already_listed' };
   const reading = (await chrome.storage.local.get([FAS_FB_LIVE_KEY, FAS_FB_INVENTORY_KEY]));
-  // A first read of the selling page is under way: wait for it rather than publish blind.
-  if (!reading[FAS_FB_LIVE_KEY] && reading[FAS_FB_INVENTORY_KEY] && reading[FAS_FB_INVENTORY_KEY].tabId != null &&
-      Date.now() - reading[FAS_FB_INVENTORY_KEY].at < 8 * 60 * 1000) return { ok: false, error: 'too_soon', waitMs: 10000 };
+  // Nothing is published off a partial or old read of the selling page: read it again, and wait while that is under way.
+  const snap = reading[FAS_FB_LIVE_KEY];
+  if (!snap || !snap.at || Date.now() - snap.at > FAS_FB_LIVE_PUBLISH_MS) {
+    await fasRefreshFbLiveTitles().catch(() => {});
+    const read = (await chrome.storage.local.get([FAS_FB_INVENTORY_KEY]))[FAS_FB_INVENTORY_KEY];
+    if (read && read.tabId != null && Date.now() - read.at < FAS_FB_READ_MAX_MS) return { ok: false, error: 'too_soon', waitMs: 10000, reading: true };
+    return { ok: false, error: 'titles_unread' };
+  }
   const liveTitle = await fasSimilarFbListing(fresh, list);
   if (liveTitle) return { ok: false, error: 'similar_listing', liveTitle: liveTitle };
   const now = Date.now();

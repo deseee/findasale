@@ -57,13 +57,14 @@ test('manifest is at least 1.0.102', () => assert.ok(atLeast(JSON.parse(read('ma
 
 // A selling page that adds 10 cards every 5th step (7.5s), slower than the old two-step give-up. Like Facebook it loads
 // nothing while hidden. hiddenAt(step) says when the window is covered.
-function loader(total, hiddenAt, stallAt) {
+function loader(total, hiddenAt, stallAt, spinner) {
   let nudged = false;
   const page = { scrollTop: 0, scrollHeight: 1000 };
   let cards = 26, steps = 0, loads = 0, raised = false;
   const doc = { scrollingElement: page, documentElement: page, dispatchEvent() {},
     get visibilityState() { return !raised && hiddenAt && hiddenAt(steps) ? 'hidden' : 'visible'; },
-    body: { get innerText() { return 'x'.repeat(cards); } } };
+    body: { get innerText() { return 'x'.repeat(cards); } },
+    querySelectorAll: () => (spinner && spinner(cards) ? [{ offsetWidth: 36, getBoundingClientRect: () => ({ top: 990 }) }] : []) };
   const sb = { document: doc, window: { dispatchEvent() {} }, WheelEvent: class {}, Event: class {}, Date, Math, Promise,
     setTimeout: (f, ms) => { if (ms < 1000) { if (page.scrollTop < page.scrollHeight) nudged = true; return f(); } steps++; if (stallAt && cards >= stallAt && !nudged) return f(); if (doc.visibilityState === 'visible' && ++loads % 5 === 0) cards = Math.min(total, cards + 10); f(); } };
   vm.createContext(sb);
@@ -101,6 +102,17 @@ test('never visible: not complete; a caller that cannot raise the window gives u
   assert.strictEqual((await other.run()).complete, false);
   assert.strictEqual(other.steps(), 8);
   assert.strictEqual((await loader(521).run(10)).complete, false);
+});
+
+test('stuck at 491 of 521 with Facebook still loading is never complete', async () => {
+  const p = loader(491, null, null, () => true);
+  assert.strictEqual((await p.run()).complete, false);
+  assert.strictEqual(p.count(), 491);
+});
+test('the loading indicator gone at the last card means complete', async () => {
+  const p = loader(521, null, null, (n) => n < 521);
+  assert.strictEqual((await p.run()).complete, true);
+  assert.strictEqual(p.count(), 521);
 });
 
 const snapshot = () => ({ at: 0, cards: [{ l: ['Old lamp'], t: Date.now() }] });
