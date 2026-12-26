@@ -1979,7 +1979,7 @@ async function fasEditWaitComplete(tabId, timeoutMs) {
 }
 // fas-trace.js is injected first so FAS_TRACE (step narration panel + diagnostics) exists before the engine runs; the engine works without it.
 async function fasEditExec(tabId, ctx) {
-  await chrome.scripting.executeScript({ target: { tabId: tabId }, files: ['fas-trace.js', 'fas-edit-core.js', 'fas-cl-guard.js', 'fas-fb-safety.js', 'fas-quantity.js', 'fas-edit-engine.js'] });
+  await chrome.scripting.executeScript({ target: { tabId: tabId }, files: ['fas-dock.js', 'fas-trace.js', 'fas-edit-core.js', 'fas-cl-guard.js', 'fas-fb-safety.js', 'fas-quantity.js', 'fas-edit-engine.js'] });
   const out = await chrome.scripting.executeScript({ target: { tabId: tabId }, func: (c) => self.FAS_EDIT_ENGINE.step(c), args: [ctx] });
   return out && out[0] ? out[0].result : null;
 }

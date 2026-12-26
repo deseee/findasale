@@ -334,6 +334,6 @@ test('wiring: manifest 1.0.18, guard loaded by background, the edit injection an
   assert.ok(post.js.indexOf('fas-cl-guard.js') !== -1 && post.js.indexOf('fas-cl-guard.js') < post.js.indexOf('fas-craigslist.js'));
   const bg = fs.readFileSync(path.join(root, 'background.js'), 'utf8');
   assert.ok(/importScripts\([^)]*'fas-cl-guard\.js'/.test(bg));
-  assert.ok(/files: \['fas-trace\.js', 'fas-edit-core\.js', 'fas-cl-guard\.js'/.test(bg));
+  assert.ok(/files: \['fas-dock\.js', 'fas-trace\.js', 'fas-edit-core\.js', 'fas-cl-guard\.js'/.test(bg));
   for (const f of ['background.js', 'fas-edit-engine.js', 'fas-cl-guard.js', 'fas-craigslist.js', 'tests/fas-cl-flow.test.js']) assert.ok(!fs.readFileSync(path.join(root, f)).includes(0), f + ' has NUL bytes');
 });
