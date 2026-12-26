@@ -170,11 +170,11 @@ test('Facebook removal: two live cards are ambiguous (never "already removed"); 
   const ro = REM.slice(REM.indexOf('async function removeOne('), REM.indexOf('const fbWhy ='));
   const amb = ro.indexOf('activeCards.length > 1'), sold = ro.indexOf('SEL.alreadySoldCardByTitle(');
   assert.ok(amb > 0 && sold > amb, 'ambiguity is decided before the already-sold shortcut');
-  const SELstub = { norm: (s) => String(s || '').trim().toLowerCase(), fbSavedListingId: () => '', cardMatchesItem: (c, t) => c.title === t, listingCardsByTitle: (t) => (t === 'Relisted Mug' ? [{}] : []) };
+  const SELstub = { norm: (s) => String(s || '').trim().toLowerCase(), fbSavedListingId: () => '', cardMatchesItem: (c, t) => c.title === t, listingCardsByTitle: (t) => (t === 'Relisted Mug' ? [{}] : []), soldCardDetails: () => ({}) };
   const f = build(REM, ['fbItemSavedId', 'matchSoldCardForTitle'], { SEL: SELstub }, ['matchSoldCardForTitle']);
   const cards = [{ cardEl: { title: 'Relisted Mug' }, cardText: 'x' }, { cardEl: { title: 'Brass Lamp' }, cardText: 'y' }];
   assert.strictEqual(f.matchSoldCardForTitle({ id: '1', title: 'Relisted Mug' }, cards), null, 'its live relist means the old sold card is not a new sale');
-  assert.strictEqual(f.matchSoldCardForTitle({ id: '2', title: 'Brass Lamp' }, cards), cards[1], 'normal path: an exact sold card reports');
+  assert.strictEqual(f.matchSoldCardForTitle({ id: '2', title: 'Brass Lamp' }, cards).card, cards[1], 'normal path: an exact sold card reports');
   assert.strictEqual(f.matchSoldCardForTitle({ id: '3', title: 'Lamp' }, cards), null);
 });
 

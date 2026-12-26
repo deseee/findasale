@@ -5917,7 +5917,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if ((await fasFbClosedMap())[msg.itemId]) { sendResponse({ ok: false, error: 'closed_by_extension' }); return; }
         if (await fasIsPlatformPaused('FACEBOOK')) { sendResponse({ ok: false, error: 'platform_paused' }); return; }
         sendResponse(await apiFetch('/extension/items/' + encodeURIComponent(msg.itemId) + '/sold-on-facebook',
-          { method: 'POST', body: {} }));
+          { method: 'POST', body: { orderId: msg.orderId, listedOn: msg.listedOn, several: msg.several } }));
       } else if (msg.type === 'markAlreadyPosted') {
         // Manual counterpart to markListed above -- the organizer is telling us they already
         // posted this item themselves (outside this extension's automated flow), so there is no
