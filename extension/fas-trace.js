@@ -136,6 +136,9 @@
   function elapsed() { var s = Math.max(0, Math.round((now() - (state.startedAt || now())) / 1000)); return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }
   function render() {
     if (!IS_PAGE) return;
+    // 1.0.107: a warning or error logged with no run going on (Facebook's inbox) has nothing to show; it used to draw an empty
+    // "FindA.Sale · working" panel. It is still logged.
+    if (!state.runId && !state.steps.length) return;
     var wrap = ensureHost(); if (!wrap) return;
     var old = wrap.querySelector('.p'); if (old) old.remove();
     var p = document.createElement('div'); p.className = 'p';

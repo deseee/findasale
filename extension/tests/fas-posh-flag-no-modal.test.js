@@ -63,12 +63,24 @@ function loadTrace() {
 
 test('FAS_TRACE.problem with noModal logs the same error record but draws no centered modal', () => {
   const { T, sent, shadow } = loadTrace();
+  T.begin({ platform: 'POSHMARK', flow: 'post' }); // the flag always comes during a run
+  sent.length = 0;
   T.problem({ noModal: true, code: 'poshmark_oversized', title: 't', what: 'w', why: 'y', next: 'n', ctx: { dialog: 'Problem Detected' } });
   const rec = sent.filter((m) => m.type === 'fasTrace').map((m) => m.rec);
   assert.strictEqual(rec.length, 1);
   assert.strictEqual(rec[0].lvl, 'error');
   assert.strictEqual(rec[0].code, 'poshmark_oversized');
   assert.strictEqual(shadow().querySelector('.mask'), null, 'no centered modal');
+});
+
+test('1.0.107: a warning or error with no run going on is logged but draws no empty panel; during a run it does', () => {
+  const { T, sent, shadow } = loadTrace();
+  T.warn('inbox_note', 'a'); T.error('inbox_err', 'b');
+  assert.deepStrictEqual(sent.filter((m) => m.type === 'fasTrace').map((m) => m.rec.code), ['inbox_note', 'inbox_err']);
+  let host = null; try { host = shadow(); } catch (e) { host = null; }
+  assert.ok(!host || !host.querySelector('.p'), 'no panel');
+  T.begin({ platform: 'FACEBOOK', flow: 'post' }); T.warn('x', 'y');
+  assert.ok(shadow().querySelector('.p'), 'panel during a run');
 });
 
 test('control: FAS_TRACE.problem without noModal still draws the modal (other problems unchanged)', () => {

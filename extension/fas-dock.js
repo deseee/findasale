@@ -1,11 +1,12 @@
-/* FindA.Sale panel placement (extension 1.0.106).
+/* FindA.Sale panel placement (extension 1.0.106, floating windows 1.0.107).
  *
  * Every FindA.Sale box drawn on a marketplace page (the progress panel from fas-trace.js and the action bars the content
  * scripts draw) is placed by this one module, so none of them can sit on a control the organizer needs. The panel used to be
  * pinned bottom left, exactly where Facebook puts Next / Publish / Update, and it still covered them when collapsed.
  *
  *   - A box goes to the free spot nearest its preferred corner, or nearest to where the organizer dragged it.
- *   - "Free" is measured on the live page: buttons, fields, checkboxes and links that are on screen now. It is measured again
+ *   - "Free" is measured on the live page: buttons, fields, checkboxes and links that are on screen now, and anything the page
+ *     floats over itself, like an open chat window (all of it, the messages too). It is measured again
  *     when the page changes, scrolls, is resized or zoomed, and when the box itself grows.
  *   - No room at full size: the progress panel shrinks to its title line, then any box shrinks to a small "FindA.Sale" tab.
  *     It opens again by itself when there is room, or when the organizer clicks the tab.
@@ -76,7 +77,7 @@
   var KEY_BUTTON = /^(next|back|previous|publish|publish now|update|save|save changes|save draft|save as draft|save and finish later|post|post now|list|list now|list item|list this item|upload|submit|continue|done|done with images|done with location|preview|finish|confirm|review|share listing|cancel|close|delete|ok|agree)( listing| item)?$/i;
   function isKeyLabel(t) { t = String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); return t.length > 0 && t.length < 32 && KEY_BUTTON.test(t); }
 
-  var PURE = { hits: hits, findSpot: findSpot, leastBad: leastBad, choose: choose, isKeyLabel: isKeyLabel };
+  var PURE = { hits: hits, floating: floating, findSpot: findSpot, leastBad: leastBad, choose: choose, isKeyLabel: isKeyLabel };
   var IS_PAGE = typeof document !== 'undefined' && typeof document.createElement === 'function' && !!document.documentElement &&
     typeof document.documentElement.getBoundingClientRect === 'function' && typeof root.MutationObserver === 'function' && typeof root.addEventListener === 'function';
   if (!IS_PAGE) { root.FAS_DOCK = { __v: 1, layout: function () {}, redraw: function () {}, justDragged: function () { return false; }, _pure: PURE }; return; }
@@ -109,16 +110,29 @@
     return out;
   }
 
+  // 1.0.107: an open chat window is mostly plain text, so the free space inside it looked free and the panel sat on a buyer's last
+  // lines. Whatever the page floats over itself (outermost position:fixed box, not one that spans most of the window) is taken whole.
+  function floating(el, limit) {
+    var got = null;
+    for (var n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      if (getComputedStyle(n).position !== 'fixed') continue;
+      var b = n.getBoundingClientRect();
+      if (b.width >= 40 && b.height >= 40 && b.width * b.height <= limit) got = { x: b.left, y: b.top, w: b.width, h: b.height };
+    }
+    return got;
+  }
   // Marketplaces also draw controls as plain boxes (Poshmark's photo tiles) that no selector finds. The page itself gives them
   // away: the pointer turns into a hand over them. Looks through our own boxes at what lies under this spot.
-  function clickableUnder(r, vp) {
+  function takenUnder(r, vp) {
     var found = [], limit = vp.w * vp.h * 0.35, nx = Math.max(2, Math.ceil(r.w / 60)), ny = Math.max(2, Math.ceil(r.h / 36));
     if (typeof document.elementsFromPoint !== 'function') return found;
     for (var i = 0; i <= nx; i++) for (var j = 0; j <= ny; j++) {
       var x = r.x + 1 + (r.w - 2) * i / nx, y = r.y + 1 + (r.h - 2) * j / ny;
       if (x < 0 || y < 0 || x >= vp.w || y >= vp.h || hitsAny({ x: x, y: y, w: 0, h: 0 }, found, 1)) continue;
       var under = document.elementsFromPoint(x, y).filter(function (e) { return !ours(e); })[0];
-      if (!under || getComputedStyle(under).cursor !== 'pointer' || (under.closest && under.closest('a[href]'))) continue;
+      if (!under) continue;
+      var win = floating(under, limit); if (win) { found.push(win); continue; }
+      if (getComputedStyle(under).cursor !== 'pointer' || (under.closest && under.closest('a[href]'))) continue;
       while (under.parentElement && under.parentElement !== document.body && getComputedStyle(under.parentElement).cursor === 'pointer') under = under.parentElement;
       var b = under.getBoundingClientRect();
       if (b.width * b.height <= limit) found.push({ x: b.left, y: b.top, w: b.width, h: b.height });
@@ -204,7 +218,7 @@
       do {
         ctl.hard.push.apply(ctl.hard, more); hard.push.apply(hard, more);
         got = keep && stillGood(b, size, vp, hard) ? b.pos : choose([size], vp, ctl, taken, near(b, vp));
-        more = got ? clickableUnder({ x: got.x, y: got.y, w: size.w, h: size.h }, vp) : [];
+        more = got ? takenUnder({ x: got.x, y: got.y, w: size.w, h: size.h }, vp) : [];
       } while (more.length && ++tries < 25);
       if (more.length) got = null;
       // Opened by hand, or nothing smaller left to try: cover as little as possible, never a key button if there is any way round it.
