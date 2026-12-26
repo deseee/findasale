@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "FindA.Sale \u2014 Marketplace Autofill",
   "short_name": "FindA.Sale",
-  "version": "1.0.105",
+  "version": "1.0.106",
   "description": "Fill your Facebook Marketplace listings from your FindA.Sale inventory \u2014 title, price, condition, description, and photos. You review and publish. Price and stock changes made on FindA.Sale are applied to your live listings automatically.",
   "permissions": [
     "storage",
@@ -51,6 +51,7 @@
         "https://www.facebook.com/marketplace/create/*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-fb-safety.js",
         "fas-selectors.js",
@@ -64,6 +65,7 @@
         "https://www.facebook.com/marketplace/you/selling*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-fb-safety.js",
         "fas-removal-reason.js",
@@ -77,6 +79,7 @@
         "https://www.facebook.com/marketplace/selling/renew_listings*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-fb-safety.js",
         "fas-selectors.js",
@@ -89,6 +92,7 @@
         "https://post.craigslist.org/*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-listing-ref.js",
         "fas-condition.js",
@@ -103,6 +107,7 @@
         "https://accounts.craigslist.org/login/home*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-craigslist-removal-frame.js"
       ],
@@ -114,6 +119,7 @@
         "https://www.gumtree.com.au/*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-listing-ref.js",
         "fas-gumtree-au.js"
@@ -126,6 +132,7 @@
         "https://www.facebook.com/marketplace/inbox/*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-fb-safety.js",
         "fas-selectors.js",
@@ -151,6 +158,7 @@
         "https://www.poshmark.com/*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-removal-reason.js",
         "fas-listing-ref.js",
@@ -167,6 +175,7 @@
         "https://www.mercari.com/*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-removal-reason.js",
         "fas-listing-ref.js",
@@ -193,6 +202,7 @@
         "https://www.vinted.com/*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-removal-reason.js",
         "fas-tab-visible.js",
@@ -208,6 +218,7 @@
         "https://www.grailed.com/*"
       ],
       "js": [
+        "fas-dock.js",
         "fas-trace.js",
         "fas-removal-reason.js",
         "fas-listing-ref.js",

@@ -2554,10 +2554,14 @@
         if (pr && poshRectsOverlap(pr, d)) host.style.display = 'none';
       }
     }
+    poshDockLayout();
   }
+  // The width / layer chosen above stands; fas-dock.js picks the final spot, clear of the dialog and of Poshmark's buttons.
+  function poshDockLayout() { try { if (typeof FAS_DOCK !== 'undefined') FAS_DOCK.layout(); } catch (e) { /* placement only */ } }
   function poshRestoreOwnUi() {
     poshResetBarStyle();
     try { const host = document.getElementById('fas-trace-host'); if (host) host.style.display = ''; } catch (e) {}
+    poshDockLayout();
   }
 
   // 1.0.56 (Patrick): when Poshmark's validator flags a listing, do NOT silently move on. Tell the person plainly that they can
