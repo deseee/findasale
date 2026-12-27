@@ -209,6 +209,36 @@
   }
   function done(details, scratch) { return { state: 'done', scratch: scratch || {}, details: Object.assign({ verified: true }, details || {}) }; }
 
+  // 1.0.110: is the item's own SAVED listing gone from the marketplace? Live 2026-12-27: Mercari (listing it removed) and Grailed (deleted
+  // listing) both answer the listing page with HTTP 410; live listings answer 200 and ids that never existed 404. Their edit pages still open,
+  // so typing a price there only produces an unrelated form error, again and again. Only 410 (or Grailed's own deleted:true) counts as gone:
+  // a 404, a refusal, a network error or an unreadable answer proves nothing and the edit goes on as before.
+  async function savedListingGone(platform, savedId) {
+    var id = String(savedId || '');
+    try {
+      if (platform === 'MERCARI' && /^m\d+$/i.test(id) && /(^|\.)mercari\.com$/.test(location.hostname)) {
+        var m = await fetch(location.origin + '/us/item/' + id.toLowerCase() + '/', { credentials: 'same-origin', cache: 'no-store' });
+        return m.status === 410 ? 'HTTP 410 on its item page' : '';
+      }
+      if (platform === 'GRAILED' && /^\d+$/.test(id) && /(^|\.)grailed\.com$/.test(location.hostname)) {
+        var g = await fetch(location.origin + '/api/listings/' + id, { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } });
+        if (g.status === 410) return 'HTTP 410 from its listing record';
+        if (!g.ok) return '';
+        var j = await g.json(), d = j && j.data;
+        return d && String(d.id) === id && d.deleted === true ? 'its record says deleted' : '';
+      }
+    } catch (e) { /* proves nothing */ }
+    return '';
+  }
+  // null = not proven gone. it.remoteListingId only: an id found by title or cached by an earlier run is never enough.
+  async function goneFail(platform, it, targetId, step) {
+    var saved = String((it && it.remoteListingId) || '');
+    if (!saved || (targetId && String(targetId).toLowerCase() !== saved.toLowerCase())) return null;
+    var why = await savedListingGone(platform, saved);
+    if (!why) return null;
+    return fail('listing_gone_on_marketplace', 'This item\'s ' + (C.LABELS[platform] || platform) + ' listing no longer exists (' + why + '); nothing was typed or saved', step, 'listing page status', { remoteId: null }, { details: { goneId: saved, proof: why } });
+  }
+
   // Fields every platform needs, from ctx.
   function wants(ctx) {
     var it = ctx.item || {};
@@ -726,15 +756,24 @@
     var main = poshMainPriceInput();
     d.mainBefore = main ? String(main.value || '') : '';
     var mi = poshModalPriceInput();
-    if (!mi && main) { await realClick(main); await sleep(900); mi = await waitFor(poshModalPriceInput, 5000); }
+    // 1.0.110: on a page that is still loading the first click can go nowhere (live 2026-12-27, a listing whose Listing Price window opened
+    // on the very same click a moment later). Try again before deciding there is no window.
+    for (var tries = 0; !mi && main && tries < 3; tries++) {
+      if (tries) { try { if (typeof main.blur === 'function') main.blur(); } catch (e) { /* ignore */ } await sleep(1200); main = poshMainPriceInput() || main; }
+      d.opens = tries + 1;
+      await realClick(main); await sleep(900); mi = await waitFor(poshModalPriceInput, 4000);
+    }
     if (mi) {
       d.modalOpened = true; d.via = 'price_modal';
       d.written = await writeField(mi, value);
       var m = poshPriceModal();
       var doneBtn = m && visible(m) ? findButton(/^done$/, m) : null;
       if (doneBtn) { await realClick(doneBtn); d.doneClicked = true; await waitFor(function () { return !visible(poshPriceModal()); }, 4000); await sleep(400); }
+    } else if (main && q('#listing-price-modal-listing-price-input')) {
+      // This layout has the window but it never opened. Text typed into the main box is ignored on save, so Update would put the old price back.
+      d.via = 'price_window_did_not_open';
     } else if (main) {
-      // No modal opened: the main input is directly editable on this layout.
+      // No such window on this layout: the main input is directly editable.
       d.via = 'main_input';
       d.written = await writeField(main, value);
     } else {
@@ -742,7 +781,7 @@
     }
     var after = poshMainPriceInput() || poshModalPriceInput();
     d.mainAfter = after ? String(after.value || '') : '';
-    d.ok = !!after && C.pricesMatch('POSHMARK', C.parsePriceText(d.mainAfter), C.parsePriceText(value)) && (!d.modalOpened || d.doneClicked);
+    d.ok = d.via !== 'price_window_did_not_open' && !!after && C.pricesMatch('POSHMARK', C.parsePriceText(d.mainAfter), C.parsePriceText(value)) && (!d.modalOpened || d.doneClicked);
     return d;
   }
   async function poshFormFallback(ctx, id, W, why, diagKeys, flagReason) {
@@ -768,6 +807,7 @@
       sc.priceForm = priceForm;
       tLog(priceForm.ok ? 'info' : 'warn', 'posh_price_modal', 'Price form: ' + (priceForm.modalOpened ? 'opened the Listing Price window' : 'no Listing Price window') + ', Done ' + (priceForm.doneClicked ? 'clicked' : 'NOT clicked') + ', form now shows "' + priceForm.mainAfter + '" (wanted ' + C.formatPrice('POSHMARK', W.price) + ')', priceForm);
       // Never click Update on a form that does not hold the new price: that is the "Update on an unchanged form" pattern.
+      if (priceForm.via === 'price_window_did_not_open') return fail('price_window_did_not_open', 'The Listing Price window did not open after ' + priceForm.opens + ' tries; nothing was typed and Update was not clicked', 'form_fallback', '.listing-price-suggestion-modal', sc);
       if (!priceForm.ok) return fail('price_value_did_not_stick', 'Listing Price form shows "' + priceForm.mainAfter + '" after ' + (priceForm.modalOpened ? 'the price window' + (priceForm.doneClicked ? ' and Done' : ' (Done not found)') : 'typing') + ', wanted ' + C.formatPrice('POSHMARK', W.price) + '; Update not clicked', 'form_fallback', '.listing-price-suggestion-modal Done', sc, { diag: Object.assign(snapshot('posh_price_modal'), { priceForm: priceForm }) });
     }
     if (W.qty != null) {
@@ -878,6 +918,8 @@
           window.scrollTo(0, document.body.scrollHeight);
           await sleep(1200);
         }
+        var mGoneL = id ? await goneFail('MERCARI', it, id, 'locate') : null;
+        if (mGoneL) return mGoneL;
         return fail('listing_not_found_on_mercari', 'No active listing card matched ' + (id ? 'id ' + id : 'the exact title'), 'locate', 'a[href*="/item/m"]', {}, { diag: snapshot('merc_list') });
       }
       return go(C.startUrl('MERCARI', { id: it.id, remoteListingId: id }, ctx.cfg), {});
@@ -890,6 +932,11 @@
     }
     // ---- form / saved / verify ----
     if (phase === 'locate' && onEdit) phase = 'form';
+    if (phase === 'form') {
+      // Before anything is typed: a listing Mercari took down still opens a blank "Edit an item" form ("Please add at least one photo").
+      var mGone = await goneFail('MERCARI', it, id, 'form');
+      if (mGone) return mGone;
+    }
     if (phase === 'form' || phase === 'verify') {
       var price = await waitFor(mercPriceInput, 10000);
       if (!price) {
@@ -1031,6 +1078,8 @@
     });
     return Object.keys(byId).map(function (k) { return byId[k]; });
   }
+  // Grailed's own refusal, a short-lived toast at the end of the page (live 2026-12-26, /listings/105000124/edit).
+  function grNoIncrease() { return /price cannot be increased after a price drop/i.test((document.body && document.body.innerText) || ''); }
   async function grStep(ctx) {
     var S = ctx.scratch || {}, W = wants(ctx), it = ctx.item;
     var phase = S.phase || 'locate';
@@ -1047,11 +1096,18 @@
           window.scrollTo(0, document.body.scrollHeight);
           await sleep(1200);
         }
+        var gGoneL = id ? await goneFail('GRAILED', it, id, 'locate') : null;
+        if (gGoneL) return gGoneL;
         return fail('listing_not_found_on_grailed', 'No for-sale card matched ' + (id ? 'id ' + id : 'the full title'), 'locate', 'a[href*="/listings/"] in [class*="ListingForSaleCard"]', {}, {});
       }
       return go(C.startUrl('GRAILED', { id: it.id, remoteListingId: id }, ctx.cfg), {});
     }
     if (phase === 'locate') phase = 'form';
+    if (phase === 'form') {
+      // Before anything is typed: a deleted listing still opens its edit page with a PUBLISH button ("Deleted listings can not be updated.").
+      var gGone = await goneFail('GRAILED', it, id, 'form');
+      if (gGone) return gGone;
+    }
     if (phase === 'form' || phase === 'verify') {
       var price = await waitFor(grPriceInput, 10000);
       if (!price) {
@@ -1071,6 +1127,7 @@
       if (gG) return gG;
       var gSnap = fieldSnapshot(document);
       var diag = S.formSnap ? undefined : snapshot('grailed_form');
+      var gWas = C.parsePriceText(price.value), raising = W.price != null && gWas != null && gWas < C.wholeDollars(W.price);
       if (W.price != null && !C.pricesMatch('GRAILED', price.value, W.price)) {
         var ok = await writeField(price, C.formatPrice('GRAILED', W.price));
         if (!ok && !C.pricesMatch('GRAILED', price.value, W.price)) return fail('price_value_did_not_stick', 'Price input kept "' + price.value + '"', 'form', 'price input', {});
@@ -1104,11 +1161,14 @@
       var gCh = changedFields(gSnap);
       if (gCh.length) return fieldsChangedFail(gCh, 'Grailed edit page');
       deferClick(save);
-      return cont(3500, { phase: 'saved', formSnap: true, editUrl: editUrl, remoteId: id || (location.pathname.match(/\/listings\/(\d+)/) || [])[1] }, { diag: diag });
+      return cont(raising ? 1200 : 3500, { phase: 'saved', formSnap: true, raising: raising, editUrl: editUrl, remoteId: id || (location.pathname.match(/\/listings\/(\d+)/) || [])[1] }, { diag: diag });
     }
     if (phase === 'saved') {
       var bl = pageBlock();
       if (bl) return blocked(bl.code, 'After Save: ' + bl.code, 'saved');
+      if (S.raising ? await waitFor(grNoIncrease, 3000) : grNoIncrease()) {
+        return fail('price_increase_refused', 'Grailed does not allow a listing\'s price to go up again after a price drop, so it stays as it is there', 'saved', 'Grailed message', {});
+      }
       var err = visibleErrorText();
       if (err && grPriceInput() && !S.errSeen) return cont(2500, { errSeen: true });
       if (err && grPriceInput()) return fail('save_rejected', 'Grailed showed: ' + err, 'saved', 'validation message', {});
@@ -1177,7 +1237,7 @@
       if (CLG.isNoPostings(doc.body ? doc.body.textContent : html)) return { ok: true, rows: [], none: true };
       return { ok: false, reason: /type=["']password["']/i.test(html) ? 'signed_out' : 'no_table' };
     }
-    return { ok: true, rows: rows };
+    return { ok: true, rows: rows, total: CLG.parseTotal ? CLG.parseTotal(doc.body ? doc.body.textContent : html) : null };
   }
   function clSearchForm() {
     var input = q('input[name="terms"]');
@@ -1198,16 +1258,25 @@
   }
   // Every page of the dashboard (all statuses). Page 1 first, then filter_page=N until a page comes back short. ok:false when any page failed.
   async function clScanPages() {
-    var all = [], pages = 0;
+    var all = [], pages = 0, total = null;
     for (var n = 1; n <= 30; n++) {
       var r = await clFetchRows('https://accounts.craigslist.org/login/home?filter_page=' + n + '&show_tab=postings&filter_active=all');
       if (!r.ok) return { ok: false, reason: r.reason, pages: pages, rows: all.length };
       pages++;
+      if (n === 1) total = r.total;
       r.rows.forEach(function (x) { x.page = n; all.push(x); });
       if (r.rows.length < 50) break;
       await sleep(300);
     }
-    return { ok: true, rows: all, pages: pages };
+    return { ok: true, rows: CLG.uniqueById(all), pages: pages, total: total };
+  }
+  // Types the word into the dashboard's own search box on this page and submits it. false when the page has no search box.
+  function clSubmitSearch(word) {
+    var sf = clSearchForm();
+    if (!sf || !word) return false;
+    setNative(sf.input, word);
+    setTimeout(function () { try { if (sf.form.requestSubmit) sf.form.requestSubmit(); else sf.form.submit(); } catch (e) { /* page may be gone */ } }, 80);
+    return true;
   }
   function clIdList(ids) { return (ids || []).slice(0, 10).map(function (i) { return String(i); }); }
   // -> { go:result } | { fail:result } | { blocked:result } | { target:{id, via:'search'|'scan', page, word} }
@@ -1228,24 +1297,35 @@
       return null;
     }
     var matcher = clTitleMatches;
-    if (!remoteId) {
-      var word = CLG.pickSearchWord(wanted);
-      diag.searchWord = word;
-      if (word) {
-        var sr = await clSearchRows(word);
-        diag.searchOk = sr.ok; diag.searchRows = sr.ok ? sr.rows.length : undefined;
-        if (sr.ok && sr.rows.length && sr.rows.length < 50) {
-          var v1 = verdict(CLG.classifyLookup(sr.rows, { title: wanted, matcher: matcher }), 'search', word);
-          if (v1) return v1;
-        }
+    var match = remoteId ? { remoteId: remoteId } : { title: wanted, matcher: matcher };
+    // 1.0.110: search first for a saved id too (the box finds a posting by its id or by a title word). One search answers in one page; the page
+    // scan can miss a live posting because the pages shift while they are being read. A saved id is still matched by id only.
+    var words = (remoteId ? [remoteId] : []).concat(CLG.pickSearchWord(wanted) || []);
+    diag.searchWord = words.join(' | ');
+    for (var wi = 0; wi < words.length; wi++) {
+      var sr = await clSearchRows(words[wi]);
+      diag.searchOk = sr.ok; diag.searchRows = sr.ok ? sr.rows.length : undefined;
+      if (sr.reason === 'signed_out') return bad(sr, 'search');
+      // A full page of title hits may be cut off, so uniqueness is not proven; an id hit needs no such proof.
+      if (sr.ok && sr.rows.length && (remoteId || sr.rows.length < 50)) {
+        var v1 = verdict(CLG.classifyLookup(sr.rows, match), 'search', words[wi]);
+        if (v1) return v1;
       }
     }
-    var sc = await clScanPages();
-    if (!sc.ok) return bad(sc, 'page scan');
-    diag.pagesScanned = sc.pages; diag.rowsSeen = sc.rows.length;
-    var v2 = verdict(CLG.classifyLookup(sc.rows, remoteId ? { remoteId: remoteId } : { title: wanted, matcher: matcher }), 'scan', '');
-    if (v2) return v2;
-    return { fail: fail('listing_not_found_on_dashboard', (remoteId ? 'Posting id ' + remoteId : 'No posting with this title') + ' is not on any of ' + sc.pages + ' dashboard page(s), in any status', 'locate', 'tr.posting-row td.title a', {}, { details: diag }) };
+    // Then every page, twice at most: what the first pass missed at a page border is usually in the second.
+    var seenRows = [], total = null, pagesRead = 0;
+    for (var pass = 0; pass < 2; pass++) {
+      if (pass) await sleep(1200);
+      var sc = await clScanPages();
+      if (!sc.ok) return bad(sc, 'page scan');
+      seenRows = CLG.uniqueById(seenRows.concat(sc.rows)); pagesRead = sc.pages; total = sc.total;
+      diag.pagesScanned = sc.pages; diag.rowsSeen = seenRows.length; diag.rowsExpected = total; diag.scanPasses = pass + 1;
+      var v2 = verdict(CLG.classifyLookup(seenRows, match), 'scan', '');
+      if (v2) return v2;
+      if (total != null && sc.rows.length >= total) break;   // a complete read: a second one adds nothing
+    }
+    if (total != null && seenRows.length < total) return bad({ reason: 'incomplete_' + seenRows.length + '_of_' + total, pages: pagesRead }, 'page scan');
+    return { fail: fail('listing_not_found_on_dashboard', (remoteId ? 'Posting id ' + remoteId : 'No posting with this title') + ' is not on any of ' + pagesRead + ' dashboard page(s), in any status', 'locate', 'tr.posting-row td.title a', {}, { details: diag }) };
   }
   // 1.0.22 helpers. Page signature = host + path (ids masked) + title + which key controls exist + the visible button labels; values are
   // left out so typing a price does not change it. Used to count real page transitions and to spot a page that never advances.
@@ -1278,6 +1358,9 @@
       if (phase === 'verify') {
         var mine = rows.filter(function (r) { return r.postingId === S.postingId; })[0];
         if (!mine) {
+          // 1.0.110: ask for the posting by its id first; reading page after page can miss it (see clLookup).
+          if (!S.verifySearched && !S.verifyPaged && clSubmitSearch(S.postingId)) return cont(3000, { verifySearched: true });
+          if (S.verifySearched && !S.verifyPaged) return go(C.craigslistPageUrl(1), { verifyPaged: true });
           if (rows.length >= 50 && page < 30) return go(C.craigslistPageUrl(page + 1), {});
           return fail('verify_row_not_found', 'Posting ' + S.postingId + ' not on dashboard page ' + page, 'verify', 'td.status[data-postingid]', {});
         }
@@ -1285,7 +1368,7 @@
         var shownMatches = shown != null && C.pricesMatch('CRAIGSLIST', shown, W.price);
         if (shownMatches) return done({ readBack: { price: shown }, postingId: S.postingId, priceSetByThisRun: !!S.priceSet }, { postingId: S.postingId });
         var vt = bumpTries(ctx, 'verifyTries', 2);
-        if (!vt.over) return go(C.craigslistPageUrl(page), { verifyTries: vt.n }, { delayAfterMs: 4000 });
+        if (!vt.over) return go(C.craigslistPageUrl(page), { verifyTries: vt.n, verifySearched: false, verifyPaged: false }, { delayAfterMs: 4000 });
         // 2026-10-17: Craigslist reached its "Thanks for posting" page. If THIS run never typed the price, the live listing is the only truth:
         // it still shows the old price, so say so plainly instead of claiming success (and never republish to "fix" it).
         if (CLG && CLG.editOutcome(!!S.priceSet, shown, shownMatches) === 'confirmed_without_price') {
@@ -1297,6 +1380,7 @@
       if (CLG && S.targetId) {
         // Second hop: the lookup found the posting; its row is on this page now. Only the row with that exact id is used.
         chosen = rows.filter(function (r) { return r.postingId === S.targetId; })[0] || null;
+        if (!chosen && !S.hopRetried) return go(C.craigslistPageUrl(1), { targetId: '', page: 1, hopRetried: true });   // the row moved: look it up once more
         if (!chosen) return fail('listing_not_found_on_dashboard', 'Posting ' + S.targetId + ' was found by the lookup but is not on this dashboard page', 'locate', 'td.status[data-postingid]', {}, { details: { targetId: S.targetId, page: page } });
         if (!chosen.active) return fail('listing_gone_on_dashboard', 'The posting is ' + (chosen.deleted ? 'deleted' : 'not active') + ' on the Craigslist dashboard (' + chosen.postingId + ')', 'locate', 'td.status', {}, { details: { status: chosen.deleted ? 'deleted' : 'not_active', ids: [chosen.postingId], titles: [chosen.titleRaw] } });
       } else if (CLG) {
@@ -1306,12 +1390,9 @@
         var tg = lk.target;
         chosen = rows.filter(function (r) { return r.postingId === tg.id && r.active; })[0] || null;   // already on the page that is open
         if (!chosen) {
-          // Open the row where its Edit button lives: a real search for a search hit, the page that holds it for a scan hit.
-          var sf = tg.via === 'search' ? clSearchForm() : null;
-          if (sf && tg.word) {
-            tStep('Searching your Craigslist posts for "' + tg.word + '"', 'one matching active post was found; I open it from the search results');
-            setNative(sf.input, tg.word);
-            setTimeout(function () { try { if (sf.form.requestSubmit) sf.form.requestSubmit(); else sf.form.submit(); } catch (e) { /* page may be gone */ } }, 80);
+          // Open the row where its Edit button lives: search for the posting by its id (page numbers shift), else the page that held it.
+          if (!S.hopRetried && clSubmitSearch(tg.word || tg.id)) {
+            tStep('Searching your Craigslist posts for "' + (tg.word || tg.id) + '"', 'one matching active post was found; I open it from the search results');
             return cont(3000, { targetId: tg.id, rowTitle: String(tg.titleRaw || '').replace(/\s+/g, ' ').trim().slice(0, 140) });
           }
           return go(C.craigslistPageUrl(tg.page || 1), { targetId: tg.id, page: tg.page || 1 });
@@ -1600,6 +1681,7 @@
       edit_lost_to_dashboard: ['The Craigslist edit was lost: the browser ended up on the account dashboard before the price was entered.', 'The Edit click did not open an edit page, or Craigslist sent the browser back. Nothing was changed.', 'FindA.Sale retries later; the page snapshot below shows what was on screen.'],
       edit_page_not_advancing: ['A Craigslist page did not change after several tries.', 'The same page (see the signature in the details) stayed on screen, so FindA.Sale stopped instead of pressing buttons in a loop. Nothing was confirmed as changed.', 'FindA.Sale retries later; the page snapshot below shows what was on screen.'],
       edit_flow_stuck: ['The Craigslist edit pages kept going past the expected number of steps.', 'Craigslist did not reach its confirmation page.', 'Nothing was confirmed as changed. FindA.Sale will retry later; the page snapshot below shows what was on screen.'],
+      price_window_did_not_open: ['Poshmark\'s price window did not open.', 'The edit form showed, but pressing the price box did not open the window the price is typed in.', 'Nothing was changed. FindA.Sale will retry later.'],
       price_value_did_not_stick: ['The price box would not keep the new value.', 'The page rewrote the field after FindA.Sale typed in it.', 'Nothing was saved. FindA.Sale will retry later.'],
       verify_mismatch: ['FindA.Sale saved the new price but the live listing still shows something different.', 'The marketplace may not have accepted the change yet, or it changed another value.', 'The item is not marked synced, so FindA.Sale re-checks it on the next retry. Look at the listing yourself if this repeats.'],
       save_control_disabled: ['The price was entered but the ' + L + ' Save/Update button stayed disabled.', 'The marketplace did not accept the form as changed (or shows a validation message), so it would not let the change be saved.', 'Nothing was saved. FindA.Sale will retry later; the details list the button and any message the page showed.'],
@@ -1609,6 +1691,8 @@
       listing_gone_on_dashboard: ['This post is already ' + 'deleted or expired on your ' + L + ' dashboard.', 'The dashboard shows a post with this title, but its status is Deleted or Expired, so there is nothing live to edit.', 'Nothing was changed and no new post was made. FindA.Sale clears the Craigslist sync for this item on its next removal check.'],
       dashboard_scan_failed: ['Could not read your ' + L + ' dashboard pages.', 'A dashboard page did not load completely, so I cannot tell whether the post exists.', 'Nothing was changed. FindA.Sale will retry later.'],
       listing_not_found_on_dashboard: ['The listing was not found on your ' + L + ' dashboard.', 'I searched your posts and then read every dashboard page (all statuses) and none matched, so it may have a different title there or be missing from this account.', 'FindA.Sale will retry later; if the listing is gone the sync will be cleared by the next removal check.'],
+      listing_gone_on_marketplace: ['This item\'s ' + L + ' listing no longer exists there.', r, 'Nothing was changed. FindA.Sale records it as not listed on ' + L + ', stops trying to change its price, and does not post it again by itself.'],
+      price_increase_refused: ['Grailed does not allow this price to go up again.', 'Once a Grailed listing\'s price has dropped it can only go lower.', 'The Grailed price stays as it is. FindA.Sale tries again only if you set a different price.'],
       listing_not_found_in_closet: ['The listing was not found in your ' + L + ' closet.', 'It may be sold, removed, or titled differently than on FindA.Sale.', 'FindA.Sale will retry later.'],
       edit_control_not_found: ['No Edit control was found for this listing.', 'The marketplace page layout may have changed, or the listing is not editable right now.', 'Nothing was changed. FindA.Sale will retry later.'],
       engine_exception: ['FindA.Sale hit an unexpected error while editing.', r, 'Nothing was confirmed as changed. FindA.Sale will retry later.']
@@ -1693,5 +1777,5 @@
       return traceResult(ctx, { state: 'fail', code: 'engine_exception', reason: ((e && e.message) || String(e)).slice(0, 200), step: (ctx.scratch && ctx.scratch.phase) || '', diag: (function () { try { return snapshot('exception'); } catch (e2) { return null; } })() });
     }
   }
-  self.FAS_EDIT_ENGINE = { step: step, snapshot: snapshot, version: '1.0.7', _test: { poshStep: poshStep, poshAmbiguous: poshAmbiguous, poshClosetCards: poshClosetCards, poshFormFallback: poshFormFallback, clStep: clStep, clPageSig: clPageSig, poshSetPriceViaModal: poshSetPriceViaModal, poshPriceInput: poshPriceInput, grStep: grStep, grFindSave: grFindSave, grFloorTarget: grFloorTarget, grModerationNotice: grModerationNotice, mercStep: mercStep, mercFindSave: mercFindSave, mercSaveCandidates: mercSaveCandidates, fbStep: fbStep, gtStep: gtStep, titleGuard: titleGuard, fieldSnapshot: fieldSnapshot, changedFields: changedFields } };
+  self.FAS_EDIT_ENGINE = { step: step, snapshot: snapshot, version: '1.0.7', _test: { clLookup: clLookup, savedListingGone: savedListingGone, poshStep: poshStep, poshAmbiguous: poshAmbiguous, poshClosetCards: poshClosetCards, poshFormFallback: poshFormFallback, clStep: clStep, clPageSig: clPageSig, poshSetPriceViaModal: poshSetPriceViaModal, poshPriceInput: poshPriceInput, grStep: grStep, grFindSave: grFindSave, grFloorTarget: grFloorTarget, grModerationNotice: grModerationNotice, mercStep: mercStep, mercFindSave: mercFindSave, mercSaveCandidates: mercSaveCandidates, fbStep: fbStep, gtStep: gtStep, titleGuard: titleGuard, fieldSnapshot: fieldSnapshot, changedFields: changedFields } };
 })();

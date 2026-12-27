@@ -193,6 +193,12 @@
     }).filter(function (r) { return /^\d{6,}$/.test(r.postingId); });
   }
   function isNoPostings(text) { return /\bno postings\b/i.test(String(text || '').slice(0, 6000)); }
+  // 1.0.110: Craigslist's dashboard pages shift between loads (live 2026-12-27: 8 pages read back to back gave 360 rows but only 357
+  // postings, three of them on two pages and three on none). The same posting id seen twice is ONE posting, never two copies.
+  function uniqueById(rows) {
+    var seen = {};
+    return (rows || []).filter(function (r) { var k = String(r && r.postingId || ''); if (!k) return true; if (seen[k]) return false; seen[k] = 1; return true; });
+  }
   // rows: dashboard rows (any status). opts: { remoteId, title, matcher(rowTitleRaw, wantedTitle) -> bool }.
   // -> { kind:'found', row } | { kind:'ambiguous', ids:[...] } | { kind:'gone', status, ids } | { kind:'none' }
   // A saved id is matched by id only. Otherwise only an Active row can be 'found'; two Active matches are ambiguous (never edit);
@@ -203,6 +209,7 @@
     if (opts.remoteId) hits = rows.filter(function (r) { return r.postingId === String(opts.remoteId); });
     else { var m = opts.matcher || function (a, b) { return titlesCompatible(a, b) === 'match'; }; hits = rows.filter(function (r) { return m(r.titleRaw, opts.title); }); }
     if (!hits.length) return { kind: 'none' };
+    hits = uniqueById(hits);
     var act = hits.filter(function (r) { return r.status === 'active'; });
     if (act.length === 1) return { kind: 'found', row: act[0] };
     if (act.length > 1) return { kind: 'ambiguous', ids: act.map(function (r) { return r.postingId; }) };
@@ -229,7 +236,7 @@
     inp = inp || {};
     var state = JSON.parse(JSON.stringify(inp.state || {}));
     var now = inp.now || Date.now(), gap = inp.minGapMs != null ? inp.minGapMs : RECON_MIN_GAP_MS, cap = inp.cap != null ? inp.cap : RECON_CAP;
-    var sc = inp.scan || {}, rows = Array.isArray(sc.rows) ? sc.rows : [];
+    var sc = inp.scan || {}, rows = uniqueById(Array.isArray(sc.rows) ? sc.rows : []);   // a repeated row hides a missed one
     var skip = null;
     if (!sc.loggedIn) skip = 'not_logged_in';
     else if (!sc.accountOk) skip = 'account_not_confirmed';
@@ -274,7 +281,7 @@
     LOCK_TTL_MS: LOCK_TTL_MS, CLAIM_MS: CLAIM_MS, decideLock: decideLock, queueTabVerdict: queueTabVerdict,
     cleanTitle: cleanTitle, titlesCompatible: titlesCompatible, pagePostingTitle: pagePostingTitle, previewHeadingTitle: previewHeadingTitle, isPostingConfirmation: isPostingConfirmation, editOutcome: editOutcome,
     pickSearchWord: pickSearchWord, parseTotal: parseTotal, rowStatus: rowStatus, parseDashboardRows: parseDashboardRows, isNoPostings: isNoPostings, classifyLookup: classifyLookup, deletedConfirmsRemoval: deletedConfirmsRemoval,
-    RECON_MIN_GAP_MS: RECON_MIN_GAP_MS, RECON_CAP: RECON_CAP, reconcileDecide: reconcileDecide, accountConfirmed: accountConfirmed
+    RECON_MIN_GAP_MS: RECON_MIN_GAP_MS, RECON_CAP: RECON_CAP, reconcileDecide: reconcileDecide, uniqueById: uniqueById, accountConfirmed: accountConfirmed
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   try { root.FAS_CL_GUARD = api; } catch (e) { /* ignore */ }

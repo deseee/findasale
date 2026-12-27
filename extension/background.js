@@ -2328,7 +2328,7 @@ async function fasEditRunPlatform(platform, rawEntries) {
     try { poshHeldIds = await fasPoshEditHoldSync(all, now); } catch (e) { /* hold is best-effort */ }
     if (poshHeldIds.size) fasTOnce('skip_posh_hold', 30 * 60 * 1000, 'info', 'posh_edit_held', poshHeldIds.size + ' Poshmark edit(s) are held for you to confirm on Poshmark and are not retried automatically', { platform: platform, flow: 'edit', ctx: { held: poshHeldIds.size } });
   }
-  const work = all.filter((e) => Core.hasWork(e) && (e.priceDrift || Core.wantsQuantity(platform, e))).filter((e) => !poshHeldIds.has(e.id)).filter((e) => Core.shouldAttempt(state.items[platform + ':' + e.id], now));
+  const work = all.filter((e) => Core.hasWork(e) && (e.priceDrift || Core.wantsQuantity(platform, e))).filter((e) => !poshHeldIds.has(e.id)).filter((e) => Core.shouldAttempt(state.items[platform + ':' + e.id], now, e));
   if (!work.length) {
     if (trivial.length) fasT('info', 'stock_acknowledged', trivial.length + ' stock-only change(s) acknowledged on ' + platform + ' (one unit per listing, nothing to edit)', { platform: platform, flow: 'edit', ctx: { count: trivial.length } });
     else if (all.length) fasTOnce('skip_notdue_' + platform, 30 * 60 * 1000, 'info', 'run_skipped', platform + ': ' + all.length + ' item(s) queued but none are due yet (retry backoff)', { platform: platform, flow: 'edit', ctx: { queued: all.length } });
@@ -2393,6 +2393,22 @@ async function fasEditRunPlatform(platform, rawEntries) {
           continue;
         }
       }
+      // 1.0.110: the marketplace itself says the item's saved listing is gone (HTTP 410 / deleted). Record it so the edit is not queued again.
+      // Sent as a verified "not found", which also keeps the auto queue from posting the item there again by itself: Mercari removed it, or
+      // the organizer had it deleted, so putting it back is their call.
+      if (res.code === 'listing_gone_on_marketplace' && res.details && res.details.goneId && String(res.details.goneId) === String(entry.remoteListingId)) {
+        const r = await apiFetch('/extension/items/' + encodeURIComponent(entry.id) + '/removal-skipped', { method: 'POST', body: { reason: 'listing_not_found', platform: platform, confirmedGone: true, verifyOnly: true } });
+        if (r && r.ok) {
+          delete state.items[key];
+          delete state.idCache[key];
+          const label = Core.LABELS[platform] || platform;
+          fasT('info', 'edit_listing_gone_recorded', '"' + String(entry.title || '').slice(0, 60) + '" is no longer on ' + label + ' (' + res.details.proof + '), so FindA.Sale marked it as not listed there and will not post it again by itself', { platform: platform, flow: 'edit', itemId: entry.id, title: entry.title, ctx: { goneId: res.details.goneId } });
+          await fasEditLogEntry('warn', platform, entry, 'listing_gone', 'This listing no longer exists on ' + label + ', so it is marked as not listed there and its price is not retried. It is not posted again by itself.', { step: res.step });
+          await fasEditAddDiag(platform, diagRecord);
+          await fasEditSaveState(state);
+          continue;
+        }
+      }
       let poshHoldNew = false;
       const poshHeld = FAS_EDIT_CORE.poshHoldEligible(platform, res);
       if (poshHeld) { try { poshHoldNew = await fasPoshEditHoldRecord(entry, res); delete state.items[key]; } catch (e) { /* best-effort */ } }
@@ -2427,6 +2443,14 @@ async function fasEditRunPlatform(platform, rawEntries) {
       } else {
         failed++;
         const prev = state.items[key];
+        if (Core.isPriceRefused(res, entry)) {
+          state.items[key] = Core.recordPriceRefused(entry, Date.now(), res.code + ':' + (res.reason || ''));
+          await fasEditLogEntry('warn', platform, entry, res.code, (res.reason || '') + '. Not tried again unless the price here changes.', { step: res.step, selector: res.selector });
+          await fasEditAddDiag(platform, diagRecord);
+          await fasEditSaveState(state);
+          if (i < batch.length - 1) await sleep(Core.jitterDelay(platform, Math.random()));
+          continue;
+        }
         const next = Core.recordFailure(prev, Date.now(), Math.random(), res.code + ':' + (res.reason || ''));
         state.items[key] = next;
         await fasEditLogEntry('error', platform, entry, res.code || 'failed', (res.reason || '') + ' -- attempt ' + (next.parked ? Core.MAX_ATTEMPTS : next.attempts) + ', ' + (next.parked ? 'parked 24 h' : 'retry after ' + new Date(next.nextAt).toLocaleTimeString()) + '. Details were sent automatically; nothing is needed from you.', { step: res.step, selector: res.selector });

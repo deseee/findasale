@@ -40,9 +40,11 @@
   }
 
   // state: { attempts, nextAt, parkedUntil } or undefined (never failed). True when an attempt is allowed now.
-  function shouldAttempt(state, now) {
+  function shouldAttempt(state, now, entry) {
     if (!state) return true;
     var t = typeof now === 'number' ? now : Date.now();
+    // 1.0.110: a price the marketplace itself refuses is not asked for again until the wanted price changes (or 30 days pass).
+    if (state.refusedPrice != null && entry && entry.priceDrift && cents(entry.price) !== state.refusedPrice) return true;
     if (state.parkedUntil && t < state.parkedUntil) return false;
     if (state.nextAt && t < state.nextAt) return false;
     return true;
@@ -63,13 +65,26 @@
     return next;
   }
 
+  // The marketplace's own rule refuses this price (Grailed: "Price cannot be increased after a price drop"). Retrying the same price can
+  // never work, so the item waits for a different wanted price. Kept as an ordinary retry state so nothing else has to know about it.
+  var PRICE_REFUSED_CODES = ['price_increase_refused'];
+  var PRICE_REFUSED_HOLD_MS = 30 * 24 * 60 * 60 * 1000;
+  function isPriceRefused(res, entry) { return !!(res && res.state === 'fail' && PRICE_REFUSED_CODES.indexOf(res.code) !== -1 && entry && entry.priceDrift && cents(entry.price) != null); }
+  function recordPriceRefused(entry, now, reason) {
+    var t = typeof now === 'number' ? now : Date.now(), until = t + PRICE_REFUSED_HOLD_MS;
+    return { attempts: 0, lastReason: String(reason || '').slice(0, 160), lastAt: t, nextAt: until, parkedUntil: until, refusedPrice: cents(entry.price) };
+  }
+
   // ---- Poshmark "needs you to confirm this edit" hold (1.0.66, 2026-10-26) ------------------------------------------------
   // Poshmark answers some price/stock saves with PostValidationError { certify_action:true, certify_reason:"fragile"|"oversized"|"prohibited" }.
   // The engine tries Poshmark's own Edit Listing form once; when that also fails, the item+change is HELD: never retried automatically
   // (certifying is the seller's call, never the extension's) until the wanted price/quantity changes again, the item leaves the drift
   // queue, or POSH_HOLD_MS passes. A hold is { at, price, qty, reason, code, title }.
   var POSH_HOLD_MS = 30 * 24 * 60 * 60 * 1000;
-  var POSH_HOLD_INFRA_CODES = ['tab_closed', 'inject_failed', 'no_result', 'login_required', 'captcha_or_verification'];
+  // 1.0.110: up to 1.0.109 the form path could press Update without the Listing Price window ever opening, so the old price was saved back
+  // (verify_mismatch). That was our fault, not a check on Poshmark's side: those holds are dropped once and the edit gets a proper try.
+  var POSH_HOLD_REV = 2;
+  var POSH_HOLD_INFRA_CODES = ['tab_closed', 'inject_failed', 'no_result', 'login_required', 'captcha_or_verification', 'price_window_did_not_open'];   // the last: our click, not Poshmark's check
   function poshCertifyReason(text) {
     var m = /certify_reason["'\s:=]+([a-z_]+)/i.exec(String(text || ''));
     return m ? m[1].toLowerCase() : '';
@@ -87,6 +102,7 @@
     var e = entry || {};
     return {
       at: typeof now === 'number' ? now : Date.now(),
+      rev: POSH_HOLD_REV,
       price: e.priceDrift ? cents(e.price) : null,
       qty: e.quantityDrift && e.quantity != null ? Number(e.quantity) : null,
       reason: String((res && res.scratch && res.scratch.apiFlagged) || 'flagged').slice(0, 24),
@@ -99,6 +115,7 @@
     if (!hold || !entry) return false;
     var t = typeof now === 'number' ? now : Date.now();
     if (!(hold.at > 0) || t - hold.at >= POSH_HOLD_MS) return false;
+    if (hold.code === 'verify_mismatch' && !(hold.rev >= 2)) return false;
     var wantPrice = entry.priceDrift ? cents(entry.price) : null;
     var wantQty = entry.quantityDrift && entry.quantity != null ? Number(entry.quantity) : null;
     return (hold.price == null ? null : hold.price) === wantPrice && (hold.qty == null ? null : hold.qty) === wantQty;
@@ -444,12 +461,13 @@
       case 'POSHMARK': return POSH_ID_RE.test(id) ? 'https://poshmark.com/edit-listing/' + id : 'https://poshmark.com/feed';
       case 'MERCARI': return /^m\d+$/i.test(id) ? (c.MERC_EDIT_URL_PREFIX || 'https://www.mercari.com/sell/edit/') + id.toLowerCase() + '/' : (c.MERC_MANAGE_URL || 'https://www.mercari.com/mypage/listings/');
       case 'GRAILED': return /^\d+$/.test(id) ? 'https://www.grailed.com/listings/' + id + '/edit' : (c.GRAILED_MANAGE_URL || 'https://www.grailed.com/sell/for-sale');
-      case 'CRAIGSLIST': return 'https://accounts.craigslist.org/login/home?filter_page=1&show_tab=postings';
+      case 'CRAIGSLIST': return craigslistPageUrl(1);
       case 'GUMTREE_AU': return 'https://www.gumtree.com.au/m-my-ads.html';
       default: return '';
     }
   }
-  function craigslistPageUrl(n) { return 'https://accounts.craigslist.org/login/home?filter_page=' + n + '&show_tab=postings'; }
+  // filter_active=all: without it Craigslist ignores filter_page (live 2026-10-29), so a page number from a scan opened the wrong rows.
+  function craigslistPageUrl(n) { return 'https://accounts.craigslist.org/login/home?filter_page=' + n + '&show_tab=postings&filter_active=all'; }
 
   // ---- Poshmark JSON API (same-origin, cookie session) --------------------------------------------------------------
   // Keys that survive from the raw GET into the POST body: the documented phposh update whitelist plus the extra
@@ -867,7 +885,7 @@
     CL_BACKFILL_CAP: CL_BACKFILL_CAP, CL_BACKFILL_RETRY_MS: CL_BACKFILL_RETRY_MS, clPublicPostingUrl: clPublicPostingUrl, clBackfillDecide: clBackfillDecide,
     LIMITS: LIMITS, PLATFORM_ORDER: PLATFORM_ORDER, LABELS: LABELS, QTY_PLATFORMS: QTY_PLATFORMS,
     MAX_ATTEMPTS: MAX_ATTEMPTS, BACKOFF_BASE_MS: BACKOFF_BASE_MS, BACKOFF_CAP_MS: BACKOFF_CAP_MS, PARK_MS: PARK_MS,
-    backoffMs: backoffMs, shouldAttempt: shouldAttempt, recordFailure: recordFailure,
+    backoffMs: backoffMs, shouldAttempt: shouldAttempt, recordFailure: recordFailure, isPriceRefused: isPriceRefused, recordPriceRefused: recordPriceRefused,
     POSH_HOLD_MS: POSH_HOLD_MS, poshCertifyReason: poshCertifyReason, poshHoldEligible: poshHoldEligible, poshHoldFor: poshHoldFor, isPoshEditHeld: isPoshEditHeld, prunePoshHolds: prunePoshHolds,
     pruneHourly: pruneHourly, allowance: allowance, jitterDelay: jitterDelay,
     normalizeEntry: normalizeEntry, normalizeTitleGroup: normalizeTitleGroup, resolveDuplicateTitleId: resolveDuplicateTitleId,
