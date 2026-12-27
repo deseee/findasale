@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { v2 as cloudinary } from 'cloudinary';
 import multer from 'multer';
+import { UPLOAD_FIELD_LIMITS, UploadTypeError } from '../middleware/uploadErrors';
 import axios from 'axios';
 import { analyzeItemImage, isCloudAIAvailable } from '../services/cloudAIService';
 import { findCatalogMatches, buildCatalogMatchContext, isCatalogMatchEnabled } from '../services/imageMatchService';
@@ -11,6 +12,7 @@ import { AuthRequest } from '../middleware/auth';
 import { trackCloudinaryServe } from '../lib/cloudinaryBandwidthTracker';
 import { getAiGate, resolveTier, MAX_RAPID_BATCH_FILES } from '../middleware/aiUploadGate'; // paid-AI route gate (organizer + ownership + atomic quota reservation)
 import { checkAiTagQuota } from '../lib/aiTagsQuotaTracker';
+import { prepareImageForPublicUpload } from '../utils/imageMetadata';
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -46,12 +48,13 @@ export const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB max
+    ...UPLOAD_FIELD_LIMITS,
   },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error(`Invalid file type: ${file.mimetype}. Only JPEG, PNG, WebP, GIF, HEIC allowed.`));
+      cb(new UploadTypeError(`Invalid file type: ${file.mimetype}. Only JPEG, PNG, WebP, GIF, HEIC allowed.`));
     }
   },
 });
@@ -119,11 +122,15 @@ const uploadToCloudinary = (buffer: Buffer, folder = 'findasale'): Promise<Cloud
       return reject(new Error('Invalid image file: magic bytes validation failed. File may not be a valid image.'));
     }
 
+    // The stored file is served from a public URL, so it goes up without its embedded metadata (location, camera and
+    // owner details). Orientation and capture time survive; see utils/imageMetadata.ts.
+    const publicImage = prepareImageForPublicUpload(buffer);
+
     const stream = cloudinary.uploader.upload_stream(
       {
         resource_type: 'image', // P1 SECURITY FIX: Restrict to 'image' instead of 'auto' to prevent non-image uploads
         folder,
-        exif: true, // #324 EXIF PRESERVATION: Retain EXIF metadata (DateTimeOriginal, GPS, etc.) for temporal clustering in batchAnalyzeController
+        ...publicImage.uploadOptions,
         // Note: aws_rek_tagging removed — requires paid Cloudinary add-on, caused 420 on all uploads
         // Note: not using eager transforms — transformation URLs are generated on-the-fly
         // from the original URL to ensure public_id is always preserved
@@ -157,7 +164,7 @@ const uploadToCloudinary = (buffer: Buffer, folder = 'findasale'): Promise<Cloud
         });
       }
     );
-    stream.end(buffer);
+    stream.end(publicImage.buffer);
   });
 
 // Backward-compat helper — returns just the original URL (used by legacy endpoints)

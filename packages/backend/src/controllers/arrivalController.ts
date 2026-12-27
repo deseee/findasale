@@ -11,12 +11,14 @@ import { AuthRequest, optionalAuthenticate } from '../middleware/auth';
 import { sendPushNotification } from '../utils/webpush';
 import { saleAddressGateForViewer } from '../lib/saleLocationPrivacy';
 import { messageSaleLocation } from '../lib/messageSaleLocation';
+import { isOrganizerStaff } from '../utils/saleStaffAccess';
 
 /**
  * GET /api/sales/:saleId/approach-notes
  *
  * Returns the sale's approach notes, address, and start date.
- * Public for shoppers who have saved the sale; also accessible to organizer.
+ * Public for shoppers who have saved the sale, while the sale is published. The organizer, their team and admin
+ * always see it.
  */
 export const getApproachNotes = async (req: AuthRequest, res: Response) => {
   try {
@@ -34,6 +36,8 @@ export const getApproachNotes = async (req: AuthRequest, res: Response) => {
       where: { id: saleId },
       select: {
         id: true,
+        status: true,
+        deletedAt: true,
         entranceNote: true,
         address: true,
         city: true,
@@ -53,8 +57,15 @@ export const getApproachNotes = async (req: AuthRequest, res: Response) => {
     const isOwner = Boolean(req.user?.id && sale.organizer?.userId === req.user.id);
     const isAdmin = req.user?.role === 'ADMIN' || req.user?.roles?.includes?.('ADMIN');
 
+    const isPrivileged = isOwner || isAdmin || (await isOrganizerStaff(req.user?.id, sale.organizerId));
+
+    // A sale that is not published answers like a missing one to everybody else.
+    if (!isPrivileged && (sale.status !== 'PUBLISHED' || sale.deletedAt)) {
+      return res.status(404).json({ message: 'Sale not found' });
+    }
+
     // If user is authenticated and is not the organizer, check if they have saved the sale
-    if (req.user && !isOwner && !isAdmin) {
+    if (req.user && !isPrivileged) {
       const hasSaved = await prisma.saleSubscriber.findUnique({
         where: {
           saleId_userId: {
@@ -69,8 +80,8 @@ export const getApproachNotes = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    // Street address + entrance note only for signed-in viewers from the day before the sale (owner/admin always).
-    const gate = saleAddressGateForViewer(sale, sale.organizer?.timezone, req.user, isOwner || isAdmin);
+    // Street address + entrance note only for signed-in viewers from the day before the sale (owner, team and admin always).
+    const gate = saleAddressGateForViewer(sale, sale.organizer?.timezone, req.user, isPrivileged);
     const locality = `${sale.city}, ${sale.state} ${sale.zip}`;
     res.json({
       saleId: sale.id,

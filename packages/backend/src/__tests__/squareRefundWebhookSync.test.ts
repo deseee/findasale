@@ -148,6 +148,16 @@ describe('syncSquareRefundWebhookStatus', () => {
     );
   });
 
+  it('ignores a refund this app issued: its tag names one purchase, and the rest of a cart stays PAID', async () => {
+    db.purchase.findMany.mockResolvedValue([purchaseRow(), purchaseRow({ id: 'pur_2', itemId: 'item_2' })]);
+    await syncSquareRefundWebhookStatus({
+      id: 'r1', status: 'COMPLETED', payment_id: 'p1', amount_money: { amount: 5000 },
+      reason: 'Item no longer available [FindA.Sale ref pur_1:0:5000:s]',
+    });
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(db.purchase.updateMany).not.toHaveBeenCalled();
+  });
+
   it('rethrows on a DB failure so the webhook controller marks the delivery FAILED (Square retries)', async () => {
     db.purchase.findMany.mockResolvedValue([purchaseRow()]);
     db.$transaction.mockRejectedValue(new Error('db down'));

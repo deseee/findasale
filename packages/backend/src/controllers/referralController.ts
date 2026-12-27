@@ -106,7 +106,10 @@ export const claimReward = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ message: 'Reward already redeemed' });
     }
 
-    await referralService.claimReward(rewardId);
+    // Only the request that marks the reward redeemed may award for it.
+    if (!(await referralService.claimReward(rewardId))) {
+      return res.status(400).json({ message: 'Reward already redeemed' });
+    }
 
     // Award XP for claiming referral reward
     awardXp(req.user.id, 'REFERRAL_REWARD_CLAIMED', XP_AWARDS.REFERRAL_FIRST_PURCHASE, { couponId: rewardId }).catch(err =>

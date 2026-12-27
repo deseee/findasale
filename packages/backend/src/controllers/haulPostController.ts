@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { toPublicUgcPhoto, UGC_AUTHOR_SELECT } from '../utils/publicUgcPhoto';
 import { awardXp, XP_AWARDS, checkMonthlyXpCap } from '../services/xpService';
 
 // D-XP-008: HAUL_POST XP is capped at 4 posts/month. MONTHLY_XP_CAPS.HAUL_POST (60)
@@ -29,12 +30,12 @@ export const listHaulPosts = async (req: Request, res: Response) => {
       skip,
       take: limit,
       include: {
-        user: { select: { id: true, name: true } },
+        user: { select: UGC_AUTHOR_SELECT },
         sale: { select: { id: true, title: true } },
       },
     });
 
-    res.json(hauls);
+    res.json(hauls.map((haul) => toPublicUgcPhoto(haul, (req as AuthRequest).user?.id)));
   } catch (error) {
     console.error('Error listing haul posts:', error);
     res.status(500).json({ message: 'Server error' });
@@ -127,10 +128,10 @@ export const getSaleHaulPosts = async (req: Request, res: Response) => {
         { likesCount: 'desc' },
         { createdAt: 'desc' }
       ],
-      include: { user: { select: { id: true, name: true } } },
+      include: { user: { select: UGC_AUTHOR_SELECT } },
       take: 100, // P2: bound unbounded public findMany — cap haul posts per sale
     });
-    res.json(hauls);
+    res.json(hauls.map((haul) => toPublicUgcPhoto(haul, (req as AuthRequest).user?.id)));
   } catch (error) {
     console.error('Error fetching sale haul posts:', error);
     res.status(500).json({ message: 'Server error' });

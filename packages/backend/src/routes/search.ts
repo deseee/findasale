@@ -8,6 +8,9 @@ import { notifyOnSearch } from '../controllers/searchNotificationController'; //
 import { searchItems } from '../services/itemSearchService';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { searchLimiter } from '../middleware/rateLimiter';
+import { optionalAuthenticate, AuthRequest } from '../middleware/auth';
+import { isAICostCeilingExceeded } from '../lib/aiCostTracker';
+import { takeVisitorAiCall, recordVisitorVisionCall } from '../lib/visitorAiBudget';
 import { captureUnmetDemand } from '../services/unmetDemandService';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // 2026-10-13: public lists never show items still in an early-access window
@@ -475,17 +478,28 @@ router.get('/random', async (req: Request, res: Response) => {
  * Accepts: multipart form data with image file
  * Returns: { detectedLabels: string[], results: Item[] }
  */
-router.post('/visual', searchLimiter, upload.single('photo'), async (req: Request, res: Response) => { // public, no auth needed — visual search is open to guests
+router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo'), async (req: Request, res: Response) => { // public, no auth needed — visual search is open to guests
   try {
     const file = req.file as Express.Multer.File | undefined;
     if (!file) {
       return res.status(400).json({ error: 'No image provided' });
     }
 
+    // Before spending: the shared monthly AI ceiling applies to everyone, and signed-out visitors have a daily
+    // allowance of their own that is not charged to the organizers' share.
+    if (await isAICostCeilingExceeded()) {
+      return res.status(503).json({ error: "Photo search isn't available right now. Please search by keyword instead." });
+    }
+    const isVisitor = !(req as AuthRequest).user;
+    if (isVisitor && !(await takeVisitorAiCall('visual_search'))) {
+      return res.status(429).json({ error: 'Photo search is used up for visitors today. Sign in to keep using it, or search by keyword.' });
+    }
+
     // Call Google Vision API to extract labels
     let labels: string[] = [];
     try {
-      const visionResult = await getVisionLabels(file.buffer.toString('base64'));
+      const image = file.buffer.toString('base64');
+      const visionResult = isVisitor ? await getVisionLabels(image, recordVisitorVisionCall) : await getVisionLabels(image);
       // Visual search just needs search terms — combine object/shape labels and detected text.
       // (The objectLabels/detectedText split matters for AI identification confidence in
       // cloudAIService's Haiku prompts; it's not needed for this simple keyword search.)

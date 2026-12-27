@@ -29,7 +29,7 @@ import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
-import { useMyWorkspace, useInviteMember, useSentWorkspaceInvites } from '../../hooks/useWorkspace';
+import { useMyWorkspace, useInviteMember, useSentWorkspaceInvites, useCancelWorkspaceInvite, useRemoveWorkspaceMember, type SentInvite } from '../../hooks/useWorkspace';
 import {
   useStaffList,
   useUpdateStaffProfile,
@@ -173,6 +173,11 @@ const OrganizerMembersPage = () => {
   const { data: sentInvites, isLoading: sentInvitesLoading } = useSentWorkspaceInvites({
     enabled: !!workspaceId && workspace?.ownerUserId === user?.id,
   });
+  const cancelInviteMutation = useCancelWorkspaceInvite();
+  const [inviteToCancel, setInviteToCancel] = useState<SentInvite | null>(null);
+  // For people on the team without register access: they have no staff card below, so they are removed from their row.
+  const removeWorkspaceMemberMutation = useRemoveWorkspaceMember();
+  const [memberToRemove, setMemberToRemove] = useState<RegisterAccessRow | null>(null);
   const updateProfileMutation = useUpdateStaffProfile(workspaceId);
   const updateAvailabilityMutation = useUpdateAvailability(workspaceId);
   const removeStaffMutation = useRemoveStaffMember(workspaceId);
@@ -364,6 +369,31 @@ const OrganizerMembersPage = () => {
     }
   };
 
+  const confirmCancelInvite = async () => {
+    if (!inviteToCancel) return;
+    try {
+      await cancelInviteMutation.mutateAsync(inviteToCancel.id);
+      showToast('Invite cancelled', 'success');
+    } catch (error: any) {
+      showToast(error.response?.data?.message || 'We could not cancel the invite. Try again.', 'error');
+    } finally {
+      setInviteToCancel(null);
+    }
+  };
+
+  const confirmRemoveFromTeam = async () => {
+    const row = memberToRemove;
+    if (!row?.workspaceMemberId) return;
+    try {
+      await removeWorkspaceMemberMutation.mutateAsync(row.workspaceMemberId);
+      showToast(`${row.name} was removed from your team`, 'success');
+      setMemberToRemove(null);
+      refetchRegisterAccess();
+    } catch (error: any) {
+      showToast(error.response?.data?.message || 'Failed to remove team member', 'error');
+    }
+  };
+
   const confirmRemoveRegisterAccess = async () => {
     const row = registerToRemove;
     if (!row?.workspaceMemberId) return;
@@ -540,9 +570,19 @@ const OrganizerMembersPage = () => {
                               Invited {new Date(invite.invitedAt).toLocaleDateString()} &middot; Expires {new Date(invite.expiresAt).toLocaleDateString()}
                             </p>
                           </div>
-                          <span className="text-xs font-medium px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 flex-shrink-0">
-                            {displayRole(invite.role)}
-                          </span>
+                          <div className="flex items-center gap-3 flex-shrink-0">
+                            <span className="text-xs font-medium px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300">
+                              {displayRole(invite.role)}
+                            </span>
+                            <button
+                              onClick={() => setInviteToCancel(invite)}
+                              disabled={cancelInviteMutation.isPending}
+                              aria-label={`Cancel the invite to ${invite.inviteEmail}`}
+                              className="text-sm font-medium text-red-700 dark:text-red-300 hover:underline disabled:opacity-50"
+                            >
+                              Cancel
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -676,6 +716,15 @@ const OrganizerMembersPage = () => {
                                   className="w-full sm:w-auto px-5 py-3 min-h-[48px] bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 transition text-base font-semibold"
                                 >
                                   {busy ? 'Working...' : 'Give register access'}
+                                </button>
+                              )}
+                              {isOwner && !row.isOwner && !row.canWorkRegister && row.workspaceMemberId && (
+                                <button
+                                  onClick={() => setMemberToRemove(row)}
+                                  disabled={removeWorkspaceMemberMutation.isPending}
+                                  className="mt-2 w-full text-sm font-medium text-red-700 dark:text-red-300 hover:underline disabled:opacity-50"
+                                >
+                                  Remove from team
                                 </button>
                               )}
                             </div>
@@ -932,6 +981,27 @@ const OrganizerMembersPage = () => {
           setRemoveConfirmOpen(false);
           setStaffToRemove(null);
         }}
+        variant="danger"
+      />
+
+      <ConfirmDialog
+        isOpen={!!inviteToCancel}
+        title="Cancel invite"
+        message={`The link we sent to ${inviteToCancel?.inviteEmail || 'this person'} will stop working.`}
+        confirmLabel="Cancel invite"
+        cancelLabel="Keep invite"
+        onConfirm={confirmCancelInvite}
+        onCancel={() => setInviteToCancel(null)}
+        variant="danger"
+      />
+
+      <ConfirmDialog
+        isOpen={!!memberToRemove}
+        title="Remove Team Member"
+        message={`${memberToRemove?.name || 'This person'} will no longer be part of your workspace.`}
+        confirmLabel="Remove"
+        onConfirm={confirmRemoveFromTeam}
+        onCancel={() => setMemberToRemove(null)}
         variant="danger"
       />
 

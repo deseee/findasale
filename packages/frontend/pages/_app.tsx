@@ -20,13 +20,15 @@ const SpeedInsights = dynamic(
   () => import('@vercel/speed-insights/next').then((m) => m.SpeedInsights),
   { ssr: false }
 );
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/react-query';
 import { SessionProvider, useSession, signOut } from 'next-auth/react';
 import api from '../lib/api';
 import { csrfHeaders } from '../lib/csrfHeader';
+import { CLAIM_COPY, classifyClaim, rememberClaim, type ClaimOutcome } from '../lib/claimOutcome';
+import { isLinkingGoogle } from '../lib/linkGoogle';
 import { shouldShowSwUpdateToast } from '../lib/swUpdateToast';
 import Layout from '../components/Layout';
 import { AuthProvider, useAuth } from '../components/AuthContext';
@@ -219,9 +221,14 @@ function OAuthBridge() {
   const router = useRouter();
   const [exchanging, setExchanging] = useState(false);
   const { showToast } = useToast();
+  const heldForLinking = useRef(false);
 
   useEffect(() => {
     const oauthProfile = (session as any)?.oauthProfile;
+    // A settings page asked for this profile to LINK Google (components/LinkGoogleAccount.tsx), not to sign in with it.
+    if (status === 'unauthenticated') heldForLinking.current = false;
+    if (oauthProfile && isLinkingGoogle(window.location)) heldForLinking.current = true;
+    if (heldForLinking.current) return;
     // P1 Security Fix: Removed `!user` guard: previously, an existing JWT session for
     // account A would prevent the OAuth exchange for account B from firing, leaving the
     // user silently stuck on account A's session after completing Google OAuth as account B.
@@ -286,7 +293,7 @@ function OAuthBridge() {
               // likely real-world path for the claim flow (fires on every OAuth login with a
               // pending claim, regardless of which page NextAuth returns to), so this was
               // almost certainly the dominant silent-failure site.
-              let claimOk = false;
+              let claim: ClaimOutcome = 'FAILED';
               try {
                 // BUG FIX (2026-11-26): /api/auth/oauth just set the session cookies, so the backend's
                 // CSRF check no longer accepts Bearer alone and 403'd every OAuth claim. Send the
@@ -296,23 +303,28 @@ function OAuthBridge() {
                   headers: { Authorization: `Bearer ${data.token}`, ...csrfHeaders() },
                   credentials: 'include',
                 });
-                claimOk = claimRes.ok;
-                if (!claimRes.ok) {
-                  const claimErrData = await claimRes.json().catch(() => ({}));
-                  console.error('[claim-oauth] failed:', claimRes.status, claimErrData);
-                }
+                const claimData = await claimRes.json().catch(() => ({}));
+                claim = classifyClaim(claimRes.status, claimData);
+                if (!claimRes.ok) console.error('[claim-oauth] failed:', claimRes.status, claimData);
               } catch (e) {
                 console.error('[claim-oauth] failed:', e);
               }
               await signOut({ redirect: false }).catch(err =>
                 console.error('[OAuthBridge] signOut failed after claim:', err)
               );
-              if (claimOk) {
+              if (claim === 'CLAIMED') {
                 router.replace('/organizer/dashboard?claimed=true');
-              } else {
-                showToast("Your account was created, but claiming this listing didn't go through. Contact support@finda.sale and we'll sort it out.", 'error');
-                router.replace('/organizer/dashboard');
+                return;
               }
+              if (claim === 'VERIFY_EMAIL' && data.user?.email) rememberClaim(claimOrganizerId, data.user.email);
+              showToast(CLAIM_COPY[claim].message, CLAIM_COPY[claim].tone);
+              // A claim under review does not make them an organizer yet, so send them where their account belongs.
+              let organizerAccount = false;
+              try {
+                const claims = JSON.parse(atob(data.token.split('.')[1]));
+                organizerAccount = claims.roles?.includes('ORGANIZER') || claims.role === 'ORGANIZER';
+              } catch { /* token decode failed: treat as a shopper */ }
+              router.replace(organizerAccount ? '/organizer/dashboard' : '/');
               return;
             }
             // Redirect to role-based dashboard after OAuth login

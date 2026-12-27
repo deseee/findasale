@@ -1,5 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { awardXp } from './xpService';
+import { publicMemberLabel } from '../utils/publicDisplayName';
+import { opaqueUserId } from '../utils/opaqueUserId';
 
 /**
  * Feature #55: Seasonal Discovery Challenges
@@ -339,15 +341,16 @@ export const getLeaderboard = async (challengeId: string) => {
   const userIds = results.map(r => r.userId);
   const users = await prisma.user.findMany({
     where: { id: { in: userIds } },
-    select: { id: true, name: true },
+    select: { id: true, name: true, notificationPrefs: true },
   });
 
-  const userMap = new Map(users.map(u => [u.id, u.name]));
+  // Public board: the shared public-name rule and a stable stand-in for the account id.
+  const userMap = new Map(users.map(u => [u.id, publicMemberLabel(u.name, u.notificationPrefs)]));
 
   return results.map((result, idx) => ({
     rank: idx + 1,
-    userId: result.userId,
-    name: userMap.get(result.userId) || 'Anonymous',
+    userId: opaqueUserId(result.userId),
+    name: userMap.get(result.userId) ?? 'Explorer',
     objectivesCompleted: result._count.id,
   }));
 };

@@ -521,7 +521,7 @@ const OrganizerPayoutsPage = () => {
                           {r.refundedAt ? new Date(r.refundedAt).toLocaleDateString() : 'N/A'}
                         </td>
                         <td className="py-2 pl-3 text-gray-500 dark:text-gray-400 text-xs hidden sm:table-cell capitalize whitespace-nowrap">
-                          {r.refundInitiatedBy ?? 'N/A'}
+                          {r.refundInitiatedBy === 'stock_unavailable' ? 'Item sold out' : r.refundInitiatedBy ?? 'N/A'}
                         </td>
                       </tr>
                     ))}

@@ -3,9 +3,10 @@ import api from '../lib/api';
 
 export interface UGCPhoto {
   id: number;
-  userId: string;
+  userId?: string; // only on the owner's and the organizer's own lists, not on public galleries
+  isMine?: boolean;
   user?: {
-    id: string;
+    id?: string;
     name: string;
   };
   itemId: number | null;
@@ -23,7 +24,7 @@ export interface UGCPhoto {
   tags: string[];
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   reviewedAt: string | null;
-  reviewedBy: string | null;
+  reviewedBy?: string | null;
   likesCount: number;
   createdAt: string;
   updatedAt: string;

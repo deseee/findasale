@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { isPublicItem } from '../helpers/itemQueries';
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
 import { canAccessOrganizerSales } from '../utils/saleStaffAccess';
+import { toPublicUgcPhoto, UGC_AUTHOR_SELECT } from '../utils/publicUgcPhoto';
 
 // Types for request bodies
 interface SubmitPhotoRequest {
@@ -71,20 +72,13 @@ export const getApprovedPhotosForSale = async (req: Request, res: Response) => {
         saleId,
         status: 'APPROVED',
       },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include: { user: { select: UGC_AUTHOR_SELECT } },
       orderBy: {
         createdAt: 'desc',
       },
     });
 
-    res.json(photos);
+    res.json(photos.map((photo) => toPublicUgcPhoto(photo, (req as AuthRequest).user?.id)));
   } catch (error) {
     console.error('Error fetching photos for sale:', error);
     res.status(500).json({ message: 'Failed to fetch photos' });
@@ -142,20 +136,13 @@ export const getApprovedPhotosForItem = async (req: Request, res: Response) => {
         itemId,
         status: 'APPROVED',
       },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+      include: { user: { select: UGC_AUTHOR_SELECT } },
       orderBy: {
         createdAt: 'desc',
       },
     });
 
-    res.json(photos);
+    res.json(photos.map((photo) => toPublicUgcPhoto(photo, viewer?.id)));
   } catch (error) {
     console.error('Error fetching photos for item:', error);
     res.status(500).json({ message: 'Failed to fetch photos' });

@@ -188,20 +188,18 @@ export const getSlots = async (req: AuthRequest, res: Response) => {
     const slots = await prisma.pickupSlot.findMany({
       where: { saleId },
       include: {
-        bookings: {
-          select: { id: true, userId: true },
-        },
+        bookings: { select: { userId: true } },
       },
       orderBy: { startsAt: 'asc' },
     });
 
-    // Enrich with availability info
-    const enriched = slots.map((slot) => ({
+    // Counts and the viewer's own flag only: this answer is public, so it never carries the bookings themselves.
+    const enriched = slots.map(({ bookings, ...slot }) => ({
       ...slot,
-      bookingCount: slot.bookings.length,
-      available: slot.bookings.length < slot.capacity,
-      remaining: Math.max(0, slot.capacity - slot.bookings.length),
-      userHasBooked: req.user ? slot.bookings.some((b) => b.userId === req.user!.id) : false,
+      bookingCount: bookings.length,
+      available: bookings.length < slot.capacity,
+      remaining: Math.max(0, slot.capacity - bookings.length),
+      userHasBooked: req.user ? bookings.some((b) => b.userId === req.user!.id) : false,
     }));
 
     res.json(enriched);

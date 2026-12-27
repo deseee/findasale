@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
+import { UPLOAD_FIELD_LIMITS, UploadTypeError } from '../middleware/uploadErrors';
 import { z } from 'zod';
 import {
   getItemById,
@@ -195,24 +196,24 @@ const ALLOWED_CSV_TYPES = ['text/csv', 'application/vnd.ms-excel', 'application/
 
 const uploadImages = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB max per image
+  limits: { fileSize: 25 * 1024 * 1024, ...UPLOAD_FIELD_LIMITS }, // 25MB max per image
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_IMAGE_TYPES.includes(file.mimetype)) {
       cb(null, true)
     } else {
-      cb(new Error(`File type ${file.mimetype} not allowed. Accepted: ${ALLOWED_IMAGE_TYPES.join(', ')}`))
+      cb(new UploadTypeError(`File type ${file.mimetype} not allowed. Accepted: ${ALLOWED_IMAGE_TYPES.join(', ')}`))
     }
   },
 })
 
 const uploadCsv = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB max for CSV
+  limits: { fileSize: 10 * 1024 * 1024, ...UPLOAD_FIELD_LIMITS }, // 10MB max for CSV
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_CSV_TYPES.includes(file.mimetype)) {
       cb(null, true)
     } else {
-      cb(new Error(`File type ${file.mimetype} not allowed. Accepted: ${ALLOWED_CSV_TYPES.join(', ')}`))
+      cb(new UploadTypeError(`File type ${file.mimetype} not allowed. Accepted: ${ALLOWED_CSV_TYPES.join(', ')}`))
     }
   },
 })

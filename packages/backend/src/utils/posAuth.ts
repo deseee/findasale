@@ -140,7 +140,8 @@ export async function resolveOrganizerOrTeamMember(
   // query would never match anything the ORGANIZER branch didn't already catch — this
   // omission is deliberate, not an oversight. Do not "fix" it back in.
   const member = await prisma.workspaceMember.findFirst({
-    where: { userId: actingUserId, acceptedAt: { not: null }, teamMember: { isNot: null } },
+    // 2026-12-27: graceRemovedAt, access that ended with the plan stays off until it is restored.
+    where: { userId: actingUserId, acceptedAt: { not: null }, graceRemovedAt: null, teamMember: { isNot: null } },
     select: {
       workspaceId: true,
       role: true,

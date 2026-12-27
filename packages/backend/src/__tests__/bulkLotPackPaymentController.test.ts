@@ -149,7 +149,7 @@ beforeEach(() => {
   db.lots.clear();
   db.packs.clear();
   db.rawCalls.length = 0;
-  lot = db.addPackLot({ title: 'Commons', price: 8, stockTotal: 10000, listingType: 'FIXED_PRICE', auctionStartPrice: null, organizerDiscountAmount: null, sale: sale() }, 1000).id;
+  lot = db.addPackLot({ title: 'Commons', price: 8, stockTotal: 10000, isActive: true, draftStatus: 'PUBLISHED', listingType: 'FIXED_PRICE', auctionStartPrice: null, organizerDiscountAmount: null, sale: sale() }, 1000).id;
   let n = 0;
   charge.mockImplementation(async () => ({ ok: true, paymentId: `pay_${++n}`, status: 'COMPLETED', cardFingerprint: 'fp_1', riskLevel: null }));
   jest.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { if (process.env.DBG) process.stdout.write('ERR ' + a.map((x: any) => (x && x.stack) || String(x)).join(' ') + '\n'); });

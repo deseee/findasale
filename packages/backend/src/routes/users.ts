@@ -27,6 +27,7 @@ import { spendXp, getSpendableXp } from '../services/xpService';
 import { getRankProgressInfo, getRankBenefits, RANK_NAMES } from '../utils/rankUtils';
 import { mergeNotificationPrefs, validateIncomingNotificationPrefs, validateMergedNotificationPrefs } from '../utils/notificationPrefsMerge';
 import { organizerHasTier } from '../utils/tierAccess';
+import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 import { hasQaBypass, isEmailRefusedForSignup, SIGNUP_EMAIL_REFUSED } from '../lib/signupEmailPolicy';
 
 const router = Router();
@@ -373,9 +374,10 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
           organizerTokenVersion: updated?.tokenVersion ?? 0,
           onboardingComplete: updated?.onboardingComplete ?? false,
           guildXp: updatedUser.guildXp || 0,
+          ...supportSessionClaims(req.user),
         },
         process.env.JWT_SECRET!,
-        { expiresIn: '7d' }
+        { expiresIn: reissuedTokenTtl(req.user) }
       );
 
       return res.json({ organizer: updated && stripOrganizerCredentials(updated), created: false, token });
@@ -446,9 +448,10 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
         organizerTokenVersion: organizer?.tokenVersion ?? 0,
         onboardingComplete: organizer?.onboardingComplete ?? false,
         guildXp: updatedUser.guildXp || 0, // Phase 2a: Explorer's Guild XP
+        ...supportSessionClaims(req.user),
       },
       process.env.JWT_SECRET!,
-      { expiresIn: '7d' }
+      { expiresIn: reissuedTokenTtl(req.user) }
     );
 
     res.status(201).json({ organizer: stripOrganizerCredentials(organizer), created: true, token });

@@ -15,6 +15,8 @@ jest.mock('../index', () => {
     user: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     organizer: { findUnique: jest.fn() },
     refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    passkeyCredential: { deleteMany: jest.fn() },
+    $transaction: jest.fn(async (fn: any) => fn(mockPrisma)),
   };
   return { prisma: mockPrisma };
 });

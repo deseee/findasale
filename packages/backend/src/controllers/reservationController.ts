@@ -2478,6 +2478,35 @@ export const markSoldAndCreateInvoice = async (req: AuthRequest, res: Response) 
   }
 };
 
+// The item columns an invoice answer carries (getInvoiceDetails and getMyInvoices). Always this explicit select: the
+// same answer goes to the buyer, and Item / Sale also hold the organizer's private pricing and settlement columns.
+export const INVOICE_ITEM_SELECT = {
+  id: true,
+  title: true,
+  price: true,
+  photoUrls: true,
+  status: true,
+  saleId: true,
+  sale: { select: { id: true, title: true } },
+} as const;
+
+// The HoldInvoice columns getInvoiceDetails reads (authorization ids plus what it answers with).
+const INVOICE_DETAILS_SELECT = {
+  id: true,
+  status: true,
+  shopperUserId: true,
+  organizerUserId: true,
+  totalAmount: true,
+  platformFeeAmount: true,
+  stripeFeeAmount: true,
+  expiresAt: true,
+  paidAt: true,
+  releasedAt: true,
+  createdAt: true,
+  itemIds: true,
+  reservation: { select: { item: { select: INVOICE_ITEM_SELECT } } },
+} as const;
+
 // GET /api/reservations/:invoiceIdOrReservationId/invoice — fetch invoice details
 // Auth: Shopper (owns invoice) or Organizer (issued it)
 export const getInvoiceDetails = async (req: AuthRequest, res: Response) => {
@@ -2503,17 +2532,7 @@ export const getInvoiceDetails = async (req: AuthRequest, res: Response) => {
 
     let invoice = await prisma.holdInvoice.findUnique({
       where: { id: identifier },
-      include: {
-        reservation: {
-          include: {
-            item: {
-              include: {
-                sale: true,
-              },
-            },
-          },
-        },
-      },
+      select: INVOICE_DETAILS_SELECT,
     });
 
     if (!invoice) {
@@ -2532,17 +2551,7 @@ export const getInvoiceDetails = async (req: AuthRequest, res: Response) => {
           ],
         },
         orderBy: { createdAt: 'desc' },
-        include: {
-          reservation: {
-            include: {
-              item: {
-                include: {
-                  sale: true,
-                },
-              },
-            },
-          },
-        },
+        select: INVOICE_DETAILS_SELECT,
       });
     }
 
@@ -2572,7 +2581,7 @@ export const getInvoiceDetails = async (req: AuthRequest, res: Response) => {
     const items = invoice.itemIds.length
       ? await prisma.item.findMany({
           where: { id: { in: invoice.itemIds } },
-          include: { sale: true },
+          select: INVOICE_ITEM_SELECT,
         })
       : [];
 
@@ -2649,17 +2658,7 @@ export const getMyInvoices = async (req: AuthRequest, res: Response) => {
         reservation: {
           select: {
             id: true,
-            item: {
-              select: {
-                id: true,
-                title: true,
-                price: true,
-                photoUrls: true,
-                status: true,
-                saleId: true,
-                sale: { select: { id: true, title: true } },
-              },
-            },
+            item: { select: INVOICE_ITEM_SELECT },
           },
         },
       },
@@ -2679,15 +2678,7 @@ export const getMyInvoices = async (req: AuthRequest, res: Response) => {
           where: { id: { in: allItemIds } },
           // Identical narrow projection to the anchor item above -- the two must not
           // drift, or the card's `item` and `items[]` would expose different columns.
-          select: {
-            id: true,
-            title: true,
-            price: true,
-            photoUrls: true,
-            status: true,
-            saleId: true,
-            sale: { select: { id: true, title: true } },
-          },
+          select: INVOICE_ITEM_SELECT,
         })
       : [];
     const itemsById = new Map(billedItems.map(it => [it.id, it]));

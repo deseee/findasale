@@ -17,7 +17,8 @@
  */
 
 import { prisma } from '../lib/prisma';
-import { spendXp, awardXp } from './xpService';
+import { spendXp, awardXp, getSpendableXp } from './xpService';
+import { isUniqueViolation } from '../utils/uniqueViolation';
 import { getBoostPrice, getEffectiveDurationDays } from './boostPricing';
 import { getSquarePlatformClient, getPlatformSquareLocationId } from '../utils/square';
 import { toSquareMoney, buildSquareIdempotencyKey } from './squarePaymentService';
@@ -124,33 +125,19 @@ export async function purchaseBoost(
 
   // ─── XP RAIL ─────────────────────────────────────────────────────────────
   if (paymentMethod === 'XP') {
+    // Newly earned XP is on hold and cannot be spent yet, same rule as every other XP purchase.
+    if ((await getSpendableXp(userId)) < pricing.xpCost) {
+      throw new Error(`INSUFFICIENT_XP:${pricing.xpCost}`);
+    }
+
     // Use Prisma $transaction to atomically deduct XP and create BoostPurchase
     const result = await prisma.$transaction(async (tx) => {
-      // Check XP balance
-      const user = await tx.user.findUnique({
-        where: { id: userId },
-        select: { guildXp: true },
-      });
-
-      if (!user || user.guildXp < pricing.xpCost) {
+      // spendXp only takes the XP if the balance still covers it, and writes the ledger row.
+      const spent = await spendXp(userId, pricing.xpCost, `BOOST_${boostType}`, { description: `XP boost: ${pricing.label}` }, tx);
+      if (!spent) {
         throw new Error(`INSUFFICIENT_XP:${pricing.xpCost}`);
       }
-
-      // Deduct XP
-      const updatedUser = await tx.user.update({
-        where: { id: userId },
-        data: { guildXp: { decrement: pricing.xpCost } },
-      });
-
-      // Log XP transaction
-      await tx.pointsTransaction.create({
-        data: {
-          userId,
-          type: `BOOST_${boostType}`,
-          points: -pricing.xpCost,
-          description: `XP boost: ${pricing.label}`,
-        },
-      });
+      const updatedUser = await tx.user.findUnique({ where: { id: userId }, select: { guildXp: true } });
 
       // Create ACTIVE BoostPurchase
       const boost = await tx.boostPurchase.create({
@@ -169,7 +156,7 @@ export async function purchaseBoost(
         select: { id: true, boostType: true, status: true, expiresAt: true, activatedAt: true },
       });
 
-      return { boost, newXpBalance: updatedUser.guildXp };
+      return { boost, newXpBalance: updatedUser?.guildXp };
     });
 
     return {
@@ -261,6 +248,21 @@ export async function purchaseBoost(
         select: { id: true, boostType: true, status: true, expiresAt: true, activatedAt: true },
       });
     } catch (dbErr) {
+      // The same payment was already recorded (a repeat of this request): Square answered with the first payment and nothing
+      // was charged twice. Give back the boost it paid for. Never refund it: it is a fulfilled purchase.
+      if (isUniqueViolation(dbErr, ['squarePaymentId'])) {
+        const existing = await prisma.boostPurchase.findUnique({
+          where: { squarePaymentId: paymentId },
+          select: { id: true, userId: true, boostType: true, status: true, expiresAt: true, activatedAt: true },
+        });
+        if (existing && existing.userId === userId) {
+          const { userId: _owner, ...recorded } = existing;
+          return { boostPurchase: recorded };
+        }
+        console.error(`[boostService] payment ${paymentId} is already recorded but not as a boost of user ${userId}; not refunded.`);
+        throw new Error('SQUARE_PAYMENT_FAILED: This payment was already used. Please reload the page and try again.');
+      }
+
       // Square already took the money at this point (payment.status === 'COMPLETED' above) --
       // if the BoostPurchase row itself fails to write (DB error, unexpected unique-constraint
       // collision), never leave a charged card with nothing to show for it. Best-effort refund

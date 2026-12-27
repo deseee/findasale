@@ -198,6 +198,8 @@ export async function fetchEbayPriceComps(params: {
   category?: string;
   condition?: string;
   maxResults?: number;
+  /** Answer from the one-hour cache only: an uncached title comes back with no listings and no eBay call is made. */
+  cacheOnly?: boolean;
 }): Promise<{
   min: number;
   max: number;
@@ -209,7 +211,7 @@ export async function fetchEbayPriceComps(params: {
   isMockData?: boolean;
   message?: string;
 }> {
-  return getEbayPriceComps(params.title, params.condition, params.maxResults || 10);
+  return getEbayPriceComps(params.title, params.condition, params.maxResults || 10, params.cacheOnly === true);
 }
 
 /**
@@ -226,7 +228,8 @@ export async function fetchEbayPriceComps(params: {
 async function getEbayPriceComps(
   title: string,
   conditionGrade: string | null | undefined,
-  limit: number = 10
+  limit: number = 10,
+  cacheOnly: boolean = false
 ): Promise<{
   min: number;
   max: number;
@@ -263,6 +266,12 @@ async function getEbayPriceComps(
     const cached = findingApiCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.result;
+    }
+    if (cacheOnly) {
+      return {
+        min: 0, max: 0, median: 0, count: 0, suggestedPrice: 0,
+        compsRunAt: new Date().toISOString(), listings: [],
+      };
     }
 
     // Daily quota-protection cap (Ops investigation 2026-07-18) — checked AFTER the cache lookup

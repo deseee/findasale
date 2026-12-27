@@ -19,6 +19,7 @@ import {
   type BulkRefundSource,
 } from './bulkLot/bulkLotRefundService'; // ADR-136 Addendum B (2026-10-05, #659): partial-quantity refunds of a bulk lot sale row
 import { resolveCnpSurchargeRefund } from './cnpSurcharge'; // CNP surcharge (2026-09-30): the manual-card surcharge is refunded proportionally with the principal; helpers are pure integer-cents math
+import { STOCK_UNAVAILABLE_REFUND } from './stockUnavailableRefund'; // 2026-12-27: refund of a paid item that was already out of stock
 import { dropUserSockets } from '../lib/dropUserSockets'; // 2026-10-23 (security): drop live sockets on chargeback suspension
 
 /**
@@ -168,14 +169,24 @@ function getSquareClientForToken(accessToken: string): SquareClient {
 // Refund bookkeeping helpers (2026-09-29, money review P1-14 / P1-15)
 // ---------------------------------------------------------------------------------------
 
-export type RefundInitiator = 'organizer' | 'admin' | 'dispute';
-const REFUND_INITIATOR_CODE: Record<RefundInitiator, string> = { organizer: 'o', admin: 'a', dispute: 'd' };
-const REFUND_INITIATOR_FROM_CODE: Record<string, RefundInitiator> = { o: 'organizer', a: 'admin', d: 'dispute' };
+/**
+ * Initiator of a refund for a paid item that was no longer in stock when the payment was recorded (2026-12-27).
+ * Rules that follow from it, everywhere in this file:
+ *   - the purchase never took a unit, so its refund gives none back (no stock, no reservation change);
+ *   - it is written to Purchase.refundInitiatedBy BEFORE Square is called, so a REFUNDING row that carries it is
+ *     known to be owed a full refund: a failed attempt leaves it REFUNDING and reconcileStuckSquareRefunds tries
+ *     again. It is never put back to PAID.
+ */
+export { STOCK_UNAVAILABLE_REFUND };
+
+export type RefundInitiator = 'organizer' | 'admin' | 'dispute' | typeof STOCK_UNAVAILABLE_REFUND;
+const REFUND_INITIATOR_CODE: Record<RefundInitiator, string> = { organizer: 'o', admin: 'a', dispute: 'd', [STOCK_UNAVAILABLE_REFUND]: 's' };
+const REFUND_INITIATOR_FROM_CODE: Record<string, RefundInitiator> = { o: 'organizer', a: 'admin', d: 'dispute', s: STOCK_UNAVAILABLE_REFUND };
 
 /**
  * Reconcile marker carried in the Square refund's own `reason` text. Purchase has no column for the
  * Square refund id, and this pass deliberately makes no schema change, so the refund itself is what
- * links Square back to the purchase: `[FindA.Sale ref <purchaseId>:<centsRefundedBefore>:<centsThisRefund>:<o|a|d>]`.
+ * links Square back to the purchase: `[FindA.Sale ref <purchaseId>:<centsRefundedBefore>:<centsThisRefund>:<o|a|d|s>]`.
  * reconcileStuckSquareRefunds finds a refund that Square accepted but whose finalize update failed by
  * listing the payment's refunds and matching this tag, then finishes the purchase from it. The tag is
  * ASCII, about 60 characters, and appended after the human reason (Square allows 192).
@@ -203,7 +214,7 @@ export function parseSquareRefundTag(
   reason: string | null | undefined
 ): { purchaseId: string; priorCents: number; amountCents: number; initiatedBy: RefundInitiator; surchargeCents?: number; bulkCards?: number } | null {
   if (!reason) return null;
-  const m = /\[FindA\.Sale ref ([^:\]\s]+):(\d+):(\d+):([oad])\]/.exec(reason);
+  const m = /\[FindA\.Sale ref ([^:\]\s]+):(\d+):(\d+):([oads])\]/.exec(reason);
   if (!m) return null;
   // Optional CNP marker (2026-09-30): absent on every refund without a surcharge share and on every older tag.
   const cnp = /\[cnp (\d+)\]/.exec(reason);
@@ -350,6 +361,9 @@ async function finalizeSquareRefundTx(args: {
   const feeShare = (total: number) => (purchase.amount > 0 ? roundMoney(feeAmount * Math.min(1, Math.max(0, total) / purchase.amount)) : 0);
   const cashFeeToReverse = isCashPurchase && feeAmount > 0 ? Math.max(0, roundMoney(feeShare(newTotal) - feeShare(priorRefunded))) : 0;
 
+  // An item that was already out of stock when it was paid for never took a unit, so there is none to give back.
+  const unitWasTaken = initiatedBy !== STOCK_UNAVAILABLE_REFUND;
+
   const restock: { itemId: string | null } = { itemId: null }; // set inside the transaction, acted on only after it commits
   const finalizeOutcome = await prisma.$transaction(async (tx) => {
     const flipped = await tx.purchase.updateMany({
@@ -407,7 +421,7 @@ async function finalizeSquareRefundTx(args: {
           data: { status: 'CANCELLED' },
         });
       }
-    } else if (isFullRefund && purchase.itemId) {
+    } else if (isFullRefund && purchase.itemId && unitWasTaken) {
       await tx.itemReservation.updateMany({
         where: { itemId: purchase.itemId, status: { notIn: ['CANCELLED', 'EXPIRED', 'COMPLETED'] } },
         data: { status: 'CANCELLED' },
@@ -547,7 +561,7 @@ async function resolveBoothCartRefundBoothId(purchase: {
 export async function executeVerifiedSquareRefund(
   purchaseId: string,
   refundAmount: number,
-  initiatedBy: 'organizer' | 'admin' | 'dispute',
+  initiatedBy: RefundInitiator,
   reason?: 'duplicate' | 'fraudulent' | 'requested_by_customer',
   // ADR-136 Addendum B (2026-10-05, #659): bulk lot sale rows only (Purchase.bulkQuantity set). Ignored for every other purchase.
   bulkOpts?: SquareBulkRefundOpts
@@ -620,7 +634,12 @@ export async function executeVerifiedSquareRefund(
     throw new RefundError('executeVerifiedSquareRefund called for a non-SQUARE purchase', 500, { processor: purchase.processor });
   }
 
-  if (purchase.status !== 'PAID') {
+  // A stock-unavailable refund may resume its own unfinished attempt (REFUNDING with the same marker); every other
+  // refund starts from PAID.
+  const isStockUnavailable = initiatedBy === STOCK_UNAVAILABLE_REFUND;
+  const resumesStockUnavailable =
+    isStockUnavailable && purchase.status === 'REFUNDING' && purchase.refundInitiatedBy === STOCK_UNAVAILABLE_REFUND;
+  if (purchase.status !== 'PAID' && !resumesStockUnavailable) {
     throw new RefundError('Only paid purchases can be refunded', 400);
   }
 
@@ -648,7 +667,8 @@ export async function executeVerifiedSquareRefund(
 
   const purchaseAgeMs = Date.now() - purchase.createdAt.getTime();
   const purchaseAgeDays = purchaseAgeMs / (1000 * 60 * 60 * 24);
-  if (purchaseAgeDays > 30) {
+  // The 30-day window is a policy for refunds someone asks for; money owed for an item that never sold has no window.
+  if (purchaseAgeDays > 30 && !isStockUnavailable) {
     throw new RefundError(
       'Refunds can only be issued within 30 days of purchase',
       400,
@@ -746,8 +766,10 @@ export async function executeVerifiedSquareRefund(
   // returns to PAID between refunds, so without this a refund that completed after our read would
   // slip past the status check and this call would compute its cumulative total from a stale prior.
   const claim = await prisma.purchase.updateMany({
-    where: { id: purchaseId, status: 'PAID', refundedAmount: purchase.refundedAmount ?? null },
-    data: { status: 'REFUNDING' },
+    where: resumesStockUnavailable
+      ? { id: purchaseId, status: 'REFUNDING', refundInitiatedBy: STOCK_UNAVAILABLE_REFUND, refundedAmount: purchase.refundedAmount ?? null }
+      : { id: purchaseId, status: 'PAID', refundedAmount: purchase.refundedAmount ?? null },
+    data: isStockUnavailable ? { status: 'REFUNDING', refundInitiatedBy: STOCK_UNAVAILABLE_REFUND } : { status: 'REFUNDING' },
   });
   if (claim.count !== 1) {
     throw new RefundError('Refund already in progress or not refundable', 400);
@@ -809,7 +831,7 @@ export async function executeVerifiedSquareRefund(
       }
 
       const client = getSquareClientForToken(accessToken);
-      const refundReasonText = reason ? mapReasonToSquareText(reason) : undefined;
+      const refundReasonText = isStockUnavailable ? 'Item no longer available' : reason ? mapReasonToSquareText(reason) : undefined;
 
       // CONFIRMED 2026-09-07 (CI type error, this session): fetched refunds/client/Client.ts
       // directly from the Square Node SDK source (github.com/square/square-nodejs-sdk) -- the
@@ -861,10 +883,13 @@ export async function executeVerifiedSquareRefund(
     } catch (squareErr) {
       if (!refundRequestSent || isDefinitiveSquareRejection(squareErr)) {
         // Nothing was refunded (the request never went out, or Square definitively refused it).
-        await prisma.purchase.updateMany({
-          where: { id: purchaseId, status: 'REFUNDING' },
-          data: { status: 'PAID' },
-        });
+        // A stock-unavailable refund is still owed, so its row stays REFUNDING for the reconcile sweep to retry.
+        if (!isStockUnavailable) {
+          await prisma.purchase.updateMany({
+            where: { id: purchaseId, status: 'REFUNDING' },
+            data: { status: 'PAID' },
+          });
+        }
         throw squareErr;
       }
       // AMBIGUOUS (timeout, 5xx, network): Square may have accepted the refund. Leave REFUNDING as the
@@ -989,6 +1014,8 @@ export interface StuckRefundReconcileSummary {
  *   - a PENDING one: leave it for the next sweep (Square has not settled it yet);
  *   - a REJECTED / FAILED one, or no tagged refund at all: no money moved, so put the purchase back to
  *     PAID so it can be refunded again (the deterministic idempotency key makes a re-issue safe).
+ *     Exception (2026-12-27): a row marked STOCK_UNAVAILABLE_REFUND is owed its money, so the refund is issued again
+ *     here instead of the row going back to PAID (same idempotency key, so it can only ever be one refund).
  * Never guesses: if Square cannot be queried the row is left untouched and counted as an error.
  */
 export async function reconcileStuckSquareRefunds(
@@ -1054,6 +1081,7 @@ export async function reconcileStuckSquareRefunds(
       const priorCents = Math.round((Number(purchase.refundedAmount) || 0) * 100);
 
       let match: { refundId: string; status: string; tag: NonNullable<ReturnType<typeof parseSquareRefundTag>> } | null = null;
+      let untaggedActiveRefund = false; // a refund on this payment that this service did not create (e.g. made in the Square dashboard)
       for (const refundId of refundIds) {
         const refundResponse: any = await client.refunds.get({ refundId });
         const refund = refundResponse?.refund;
@@ -1062,8 +1090,10 @@ export async function reconcileStuckSquareRefunds(
         // tells THIS refund apart from an earlier, already-finalized partial refund of the same purchase.
         if (tag && tag.purchaseId === purchase.id && tag.priorCents === priorCents) {
           match = { refundId, status: String(refund?.status ?? ''), tag };
-          break;
+          // A stock-unavailable row also needs to know about any refund made by hand, so it reads the whole list.
+          if (purchase.refundInitiatedBy !== STOCK_UNAVAILABLE_REFUND || match.status === 'COMPLETED') break;
         }
+        if (!tag && ['COMPLETED', 'PENDING'].includes(String(refund?.status ?? ''))) untaggedActiveRefund = true;
       }
 
       if (match && match.status === 'COMPLETED') {
@@ -1113,6 +1143,35 @@ export async function reconcileStuckSquareRefunds(
         }
       } else if (match && match.status === 'PENDING') {
         summary.stillPending += 1;
+      } else if (purchase.refundInitiatedBy === STOCK_UNAVAILABLE_REFUND) {
+        // Owed a full refund that has not happened yet (see STOCK_UNAVAILABLE_REFUND). Never back to PAID.
+        const paidCents = Number(paymentResponse?.payment?.amountMoney?.amount ?? 0);
+        const returnedCents = Number(paymentResponse?.payment?.refundedMoney?.amount ?? 0);
+        if (untaggedActiveRefund && paidCents > 0 && returnedCents >= paidCents) {
+          // The whole payment was already refunded outside this service: record it, send nothing.
+          const refundAmount = roundMoney((Math.round(purchase.amount * 100) - priorCents) / 100);
+          const split = resolveSplitRefund(purchase, refundAmount, {
+            refundedAmount: purchase.refundedAmount,
+            refundCashPortion: purchase.refundCashPortion,
+          });
+          const outcome = await finalizeSquareRefundTx({ purchase, refundAmount, split, initiatedBy: STOCK_UNAVAILABLE_REFUND, isCashPurchase: false, organizerId });
+          if (!outcome.alreadyFinalized) {
+            await runPostRefundBookkeeping({ purchase, split, organizerId });
+            summary.finalized += 1;
+          }
+        } else if (match || untaggedActiveRefund || process.env.SQUARE_DEAD_INVOICE_AUTO_REFUND_DISABLED === '1') {
+          // Square rejected this refund (the same request would get the same answer), part of the payment was refunded by
+          // hand (it may be this item's share), or automatic refunds are switched off: a person has to look first.
+          summary.skipped += 1;
+          Sentry.captureMessage('Square refund reconcile: refund owed for an unavailable item needs a manual check', {
+            level: 'warning',
+            tags: { area: 'square-refund-reconcile' },
+            extra: { purchaseId: purchase.id, squarePaymentId: purchase.squarePaymentId, untaggedActiveRefund, squareRefundStatus: match?.status ?? null },
+          });
+        } else {
+          await executeVerifiedSquareRefund(purchase.id, roundMoney((Math.round(purchase.amount * 100) - priorCents) / 100), STOCK_UNAVAILABLE_REFUND);
+          summary.finalized += 1;
+        }
       } else {
         // No tagged refund, or Square rejected it: no money moved. Restore PAID (only if still stuck).
         const restored = await prisma.purchase.updateMany({ where: { id: purchase.id, status: 'REFUNDING' }, data: { status: 'PAID' } });
@@ -1687,6 +1746,7 @@ export async function syncSquareRefundWebhookStatus(refund: {
   status?: string;
   payment_id?: string;
   amount_money?: { amount?: number; currency?: string };
+  reason?: string;
 }): Promise<void> {
   const refundId = refund?.id ?? 'unknown';
   const status = refund?.status;
@@ -1698,6 +1758,14 @@ export async function syncSquareRefundWebhookStatus(refund: {
   }
   if (!paymentId) {
     console.warn(`[squareRefundService] Square refund ${refundId} COMPLETED with no payment_id -- cannot resolve a Purchase, skipping.`);
+    return;
+  }
+  // A refund that carries this app's own tag names the one purchase it belongs to, and executeVerifiedSquareRefund (or
+  // the reconcile sweep) records it. A cart's other rows share the payment id and stay PAID: they must not be read as
+  // refunded because one item of the cart was.
+  const ownTag = parseSquareRefundTag(refund?.reason);
+  if (ownTag) {
+    console.log(`[squareRefundService] Square refund ${refundId} was issued by FindA.Sale for purchase ${ownTag.purchaseId}; nothing to sync.`);
     return;
   }
 

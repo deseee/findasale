@@ -12,6 +12,7 @@ import { buildEmail } from './emailTemplateService';
 import { emailService } from '../lib/emailService';
 import { suppressionService } from './suppressionService';
 import { redis } from '../lib/redis';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
@@ -90,7 +91,7 @@ export const sendHoldPlacedAlert = async (data: HoldPlacedAlertData): Promise<vo
     const html = buildEmail({
       preheader: `New hold on ${data.itemTitle}`,
       headline: `New hold placed on ${data.itemTitle}`,
-      body: `<p>Hi ${data.organizerName},</p><p>A shopper just placed a hold on <strong>${data.itemTitle}</strong> from your sale <em>${data.saleTitle}</em>.</p><p>The hold will expire in 48 hours. Review and confirm the hold in your dashboard.</p>`,
+      body: `<p>Hi ${escapeHtml(data.organizerName)},</p><p>A shopper just placed a hold on <strong>${escapeHtml(data.itemTitle)}</strong> from your sale <em>${escapeHtml(data.saleTitle)}</em>.</p><p>The hold will expire in 48 hours. Review and confirm the hold in your dashboard.</p>`,
       ctaText: 'View Holds',
       ctaUrl: saleLink,
       accentColor: '#8FB897', // sage-green
@@ -137,7 +138,7 @@ export const sendHoldPlacedToShopper = async (data: HoldPlacedShopperData): Prom
     const html = buildEmail({
       preheader: `Your hold on ${data.itemTitle} is confirmed`,
       headline: `Hold confirmed ✓`,
-      body: `<p>Hi ${name},</p><p>Your hold on <strong>${data.itemTitle}</strong> from <em>${data.saleTitle}</em> has been successfully placed!</p><p>Your hold expires at <strong>${formatted}</strong>. Complete your purchase before then to secure this item.</p><p>If the organizer confirms your hold, you'll receive another email with additional details.</p>`,
+      body: `<p>Hi ${escapeHtml(name)},</p><p>Your hold on <strong>${escapeHtml(data.itemTitle)}</strong> from <em>${escapeHtml(data.saleTitle)}</em> has been successfully placed!</p><p>Your hold expires at <strong>${formatted}</strong>. Complete your purchase before then to secure this item.</p><p>If the organizer confirms your hold, you'll receive another email with additional details.</p>`,
       ctaText: 'View Item',
       ctaUrl: itemLink,
       accentColor: '#8FB897', // sage-green
@@ -176,7 +177,7 @@ export const sendItemSoldAlert = async (data: ItemSoldAlertData): Promise<void> 
     const html = buildEmail({
       preheader: `${data.itemTitle} sold for $${data.price.toFixed(2)}`,
       headline: `${data.itemTitle} sold! 🎉`,
-      body: `<p>Hi ${data.organizerName},</p><p><strong>${data.itemTitle}</strong> from <em>${data.saleTitle}</em> has been sold for <strong>$${data.price.toFixed(2)}</strong>.</p><p>Great sale! Check your insights dashboard for more details.</p>`,
+      body: `<p>Hi ${escapeHtml(data.organizerName)},</p><p><strong>${escapeHtml(data.itemTitle)}</strong> from <em>${escapeHtml(data.saleTitle)}</em> has been sold for <strong>$${data.price.toFixed(2)}</strong>.</p><p>Great sale! Check your insights dashboard for more details.</p>`,
       ctaText: 'View Insights',
       ctaUrl: saleLink,
       accentColor: '#10b981', // success green
@@ -232,21 +233,21 @@ export const sendHoldStatusToShopper = async (data: HoldStatusShopperData): Prom
       case 'confirmed':
         subject = `Your hold on "${data.itemTitle}" is confirmed`;
         headline = `Hold confirmed ✓`;
-        bodyHtml = `<p>Hi ${name},</p><p>The organizer has <strong>confirmed your hold</strong> on <em>${data.itemTitle}</em>.</p>${expiryLine}<p>Head to the sale to complete your purchase before the hold expires.</p>`;
+        bodyHtml = `<p>Hi ${escapeHtml(name)},</p><p>The organizer has <strong>confirmed your hold</strong> on <em>${escapeHtml(data.itemTitle)}</em>.</p>${expiryLine}<p>Head to the sale to complete your purchase before the hold expires.</p>`;
         ctaText = 'View Item';
         accentColor = '#8FB897'; // sage-green
         break;
       case 'extended':
         subject = `Your hold on "${data.itemTitle}" has been extended`;
         headline = `Hold extended`;
-        bodyHtml = `<p>Hi ${name},</p><p>Good news! The organizer has <strong>extended your hold</strong> on <em>${data.itemTitle}</em>.</p>${expiryLine}`;
+        bodyHtml = `<p>Hi ${escapeHtml(name)},</p><p>Good news! The organizer has <strong>extended your hold</strong> on <em>${escapeHtml(data.itemTitle)}</em>.</p>${expiryLine}`;
         ctaText = 'View Item';
         accentColor = '#8FB897';
         break;
       case 'cancelled':
         subject = `Your hold on "${data.itemTitle}" was cancelled`;
         headline = `Hold cancelled`;
-        bodyHtml = `<p>Hi ${name},</p><p>The organizer has <strong>cancelled your hold</strong> on <em>${data.itemTitle}</em>. The item is now available for others to purchase.</p><p>You're welcome to browse other items at this sale.</p>`;
+        bodyHtml = `<p>Hi ${escapeHtml(name)},</p><p>The organizer has <strong>cancelled your hold</strong> on <em>${escapeHtml(data.itemTitle)}</em>. The item is now available for others to purchase.</p><p>You're welcome to browse other items at this sale.</p>`;
         ctaText = 'Browse Items';
         accentColor = '#dc2626'; // red — hold is gone
         break;
@@ -254,7 +255,7 @@ export const sendHoldStatusToShopper = async (data: HoldStatusShopperData): Prom
       default:
         subject = `Your hold on "${data.itemTitle}" has been released`;
         headline = `Hold released`;
-        bodyHtml = `<p>Hi ${name},</p><p>Your hold on <em>${data.itemTitle}</em> has been released by the organizer. The item is now available again.</p>`;
+        bodyHtml = `<p>Hi ${escapeHtml(name)},</p><p>Your hold on <em>${escapeHtml(data.itemTitle)}</em> has been released by the organizer. The item is now available again.</p>`;
         ctaText = 'View Item';
         accentColor = '#d97706'; // amber
         break;
