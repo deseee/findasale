@@ -172,6 +172,26 @@ describe('fresh start for the whole shop on 2026-12-26', () => {
     expect(await runAt('2027-03-27T03:08:00.000Z', at(2, 79.99))).toEqual([[RESTORED, 69.99, 3]]);
   });
 
+  it('ignores a step left over from before the fresh start on an item put back to full price', async () => {
+    const back = (step: number) => item(RAISED, { markdownStepIndexApplied: step, markdownApplied: false, priceBeforeMarkdown: null });
+    for (const step of [2, 3]) {
+      expect(await runAt('2026-12-28T03:08:00.000Z', [back(step)])).toEqual([]);
+      expect(await runAt('2027-01-26T03:08:00.000Z', [back(step)])).toEqual([[RAISED, 89.99, 1]]);
+    }
+    // The query lets items at the last step through for this shop only.
+    const or = () => mockItemFindMany.mock.calls[mockItemFindMany.mock.calls.length - 1][0].where.OR;
+    expect(or()).toContainEqual({ markdownApplied: false });
+    await runAt('2027-01-26T03:08:00.000Z', [], 'org_1');
+    expect(or()).not.toContainEqual({ markdownApplied: false });
+  });
+
+  it('keeps a step taken after the fresh start, and never cuts a hand-set price twice for the same step', async () => {
+    const handSet = item(RESTORED, { price: 95, markdownStepIndexApplied: 1, markdownApplied: false, priceBeforeMarkdown: null });
+    expect(await runAt('2027-02-10T03:08:00.000Z', [handSet])).toEqual([]);
+    const marked = item(RESTORED, { price: 89.99, priceBeforeMarkdown: 100, markdownStepIndexApplied: 1, markdownApplied: true });
+    expect(await runAt('2027-02-10T03:08:00.000Z', [marked])).toEqual([]);
+  });
+
   it('counts items the shop adds later from their own date', async () => {
     const added = item('new_item', { createdAt: new Date('2027-01-05T15:00:00.000Z') });
     expect(markdownStartDate(added as any, SHOP).toISOString()).toBe('2027-01-05T15:00:00.000Z');
