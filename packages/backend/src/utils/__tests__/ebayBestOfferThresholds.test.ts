@@ -14,6 +14,7 @@ import {
   resolveBestOfferThresholds,
   buildBestOfferTerms,
   sanitizeOfferBestOfferTerms,
+  thresholdsAfterPriceRaise,
 } from '../ebayBestOfferThresholds';
 
 /** Minimal stand-in for a Prisma Decimal: an object whose valueOf is a numeric string. */
@@ -170,6 +171,33 @@ describe('sanitizeOfferBestOfferTerms (GET-then-PUT echo paths)', () => {
   });
 });
 
+describe('thresholdsAfterPriceRaise', () => {
+  it('raises the repair pair a markdown left behind when the price goes back up', () => {
+    expect(thresholdsAfterPriceRaise('202.49', 289, '182.24', '136.68')).toEqual({ accept: 260.1, minimum: 195.08 });
+    // the repair ran one small price step earlier (Ben Bay box: 20.51 is 90% of 22.79, live price 22.99)
+    expect(thresholdsAfterPriceRaise(22.99, 28.49, 20.51, 15.38)).toEqual({ accept: 25.64, minimum: 19.23 });
+  });
+  it('leaves amounts the organizer chose alone', () => {
+    expect(thresholdsAfterPriceRaise(100, 150, 90, 75)).toBeNull(); // 10% / 25% off, set in the item form
+    expect(thresholdsAfterPriceRaise(6.49, 8.99, null, 5)).toBeNull(); // a minimum only
+    expect(thresholdsAfterPriceRaise(100, 150, 80, 60)).toBeNull();
+  });
+  it('does nothing when the price is the same, lower or unknown', () => {
+    expect(thresholdsAfterPriceRaise(100, 100, 90, 67.5)).toBeNull();
+    expect(thresholdsAfterPriceRaise(100, 80, 90, 67.5)).toBeNull();
+    expect(thresholdsAfterPriceRaise(null, 80, 90, 67.5)).toBeNull();
+  });
+  it('sanitizeOfferBestOfferTerms applies it only when the previous price is given', () => {
+    const offer = () => ({ bestOfferTerms: { bestOfferEnabled: true, autoAcceptPrice: { value: '90.00', currency: 'USD' }, autoDeclinePrice: { value: '67.50', currency: 'USD' } } });
+    const a = offer();
+    expect(sanitizeOfferBestOfferTerms(a, 200)).toBe(false);
+    const b = offer();
+    expect(sanitizeOfferBestOfferTerms(b, 200, '100.00')).toBe(true);
+    expect(b.bestOfferTerms.autoAcceptPrice.value).toBe('180.00');
+    expect(b.bestOfferTerms.autoDeclinePrice.value).toBe('135.00');
+  });
+});
+
 describe('source guard: every eBay best-offer payload goes through the shared rules', () => {
   const read = (rel: string) => fs.readFileSync(path.join(__dirname, '..', '..', rel), 'utf8');
   it('ebayController builds bestOfferTerms with buildBestOfferTerms, never from the raw stored amounts', () => {
@@ -183,9 +211,9 @@ describe('source guard: every eBay best-offer payload goes through the shared ru
     expect(src).toContain("from '../utils/ebayBestOfferThresholds'");
     expect(src).not.toMatch(/function computeSafeBestOfferThresholds/);
     expect(src).not.toMatch(/function isBestOfferThresholdError/);
-    expect(src).toContain('sanitizeOfferBestOfferTerms(offer, safeNewPrice)');
+    expect(src).toContain('sanitizeOfferBestOfferTerms(offer, safeNewPrice, livePrice)');
   });
   it('the item push service sanitizes the echoed offer before its price PUT', () => {
-    expect(read('services/ebayItemPushService.ts')).toContain('sanitizeOfferBestOfferTerms(offerObject, Number(item.price))');
+    expect(read('services/ebayItemPushService.ts')).toContain('sanitizeOfferBestOfferTerms(offerObject, Number(item.price), priceObj.value)');
   });
 });

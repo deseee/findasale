@@ -104,3 +104,37 @@ describe('reviseEbayOfferPrice: Best Offer thresholds', () => {
     });
   });
 });
+
+describe('reviseEbayOfferPrice: an older listing with no offer id, price going up', () => {
+  const xml = (accept?: string, minimum?: string) =>
+    `<GetItemResponse><Ack>Success</Ack><Item><ListingDetails>${accept ? `<BestOfferAutoAcceptPrice currencyID="USD">${accept}</BestOfferAutoAcceptPrice>` : ''}${minimum ? `<MinimumBestOfferPrice currencyID="USD">${minimum}</MinimumBestOfferPrice>` : ''}</ListingDetails><SellingStatus><CurrentPrice currencyID="USD">202.49</CurrentPrice></SellingStatus></Item></GetItemResponse>`;
+  const run = async (getItem: any) => {
+    const sent: string[] = [];
+    const spy = jest.spyOn(global, 'fetch' as any).mockImplementation(async (...a: any[]) => {
+      if (a[1].headers['X-EBAY-API-CALL-NAME'] === 'GetItem') return getItem();
+      sent.push(a[1].body);
+      return res(true, 200, '<ReviseItemResponse><Ack>Success</Ack></ReviseItemResponse>');
+    });
+    const r = await reviseEbayOfferPrice(null, 289, 'tok', '136396251801');
+    spy.mockRestore();
+    return { r, sent };
+  };
+
+  it('sends the raised amounts together with the raised price', async () => {
+    const { r, sent } = await run(() => res(true, 200, xml('182.24', '136.68')));
+    expect(r).toMatchObject({ ok: true, method: 'trading-api-legacy' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('<StartPrice currencyID="USD">289.00</StartPrice>');
+    expect(sent[0]).toContain('<BestOfferAutoAcceptPrice currencyID="USD">260.10</BestOfferAutoAcceptPrice>');
+    expect(sent[0]).toContain('<MinimumBestOfferPrice currencyID="USD">195.08</MinimumBestOfferPrice>');
+  });
+
+  it('sends the price alone when the listing has no such amounts, or they cannot be read', async () => {
+    for (const g of [() => res(true, 200, xml()), () => res(true, 200, xml(undefined, '100.00')), () => res(false, 500, ''), () => { throw new Error('down'); }]) {
+      const { r, sent } = await run(g);
+      expect(r.ok).toBe(true);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).not.toContain('BestOffer');
+    }
+  });
+});

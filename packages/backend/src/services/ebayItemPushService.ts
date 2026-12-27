@@ -768,7 +768,7 @@ export async function pushItemToEbay(params: PushItemToEbayParams): Promise<Ebay
           // 2026-10-28: the GET body echoes the listing's existing Best Offer thresholds. A lower
           // price can leave them at or above it, which eBay rejects; fix them in the payload with
           // the same rules as the publish path and the price-revision repair. Stored data is untouched.
-          sanitizeOfferBestOfferTerms(offerObject, Number(item.price));
+          sanitizeOfferBestOfferTerms(offerObject, Number(item.price), priceObj.value);
           try {
             const offerRes = await fetch(proxyUrl(offerPath), {
               method: 'PUT',
