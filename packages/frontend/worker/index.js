@@ -20,7 +20,7 @@
  *   - public/sw.js (Feature #69 offline-mode cache strategies) -- its own
  *     fetch-routing logic is NOT ported here; the existing `runtimeCaching`
  *     config in next.config.js already implements equivalent cache-first
- *     (static/images) and network-first (API/pages) routing via Workbox's
+ *     (static/images), network-first (pages) and network-only (API) routing via Workbox's
  *     own generated fetch listener. Porting a second competing `fetch`
  *     listener here would collide with it (both calling
  *     event.respondWith() on the same event throws at runtime) -- so only
@@ -47,6 +47,15 @@
 
 import { setCatchHandler } from 'workbox-routing';
 import { matchPrecache } from 'workbox-precaching';
+
+// ---------------------------------------------------------------------------
+// API answers are not cached (next.config.js runtimeCaching). Remove the cache earlier versions kept them in.
+// Same names as API_CACHE_NAMES in lib/signedInStorage.ts, which clears them on logout.
+// ---------------------------------------------------------------------------
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(caches.delete('api-cache'));
+});
 
 // ---------------------------------------------------------------------------
 // Offline fallback (ported from Feature #69's public/sw.js catch-block

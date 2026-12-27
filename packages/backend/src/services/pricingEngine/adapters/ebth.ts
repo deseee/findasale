@@ -9,6 +9,21 @@ import { recordAdapterFailure, resetFailureCounter, checkQuota, recordApiUsage }
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 
+/**
+ * EBTH_WORKER_URL is either the Cloudflare worker or our own /api/proxy/ebth route. Our route requires the shared proxy
+ * secret; it is sent there only.
+ */
+export function ebthProxyHeaders(workerUrl: string, secret = process.env.EBAY_PROXY_SECRET): Record<string, string> {
+  const headers: Record<string, string> = { 'User-Agent': 'FindA.Sale/1.0 +https://finda.sale' };
+  try {
+    const { protocol, pathname } = new URL(workerUrl);
+    if (secret && protocol === 'https:' && pathname.replace(/\/+$/, '') === '/api/proxy/ebth') headers['x-proxy-secret'] = secret;
+  } catch {
+    // Not a full URL: the request below fails on its own.
+  }
+  return headers;
+}
+
 export class EbthAdapter implements PricingAdapter {
   sourceId = 'ebth';
   tier: 1 | 2 | 3 = 1;
@@ -63,9 +78,7 @@ export class EbthAdapter implements PricingAdapter {
 
       const response = await axios.get(proxyUrl, {
         timeout: 10000,
-        headers: {
-          'User-Agent': 'FindA.Sale/1.0 +https://finda.sale',
-        },
+        headers: ebthProxyHeaders(workerUrl),
       });
 
       const html = response.data;

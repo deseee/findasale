@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import api, { setSessionMarker, clearSessionMarker, refreshSession } from '../lib/api';
+import api, { setSessionMarker, clearSessionMarker, hasSessionMarker, refreshSession } from '../lib/api';
+import { REGISTER_PATH, clearSignedInStorage, isOfflineFailure, readRegisterSession } from '../lib/signedInStorage';
 import { TransientRefreshError, classifyRefreshError } from '../lib/authRefresh';
 
 /**
@@ -166,6 +167,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setIsLoading(false);
           return;
         }
+        // The register reloaded with no connection: carry on as the person who was using it in this tab, so cash
+        // sales can still be queued. Every server call is still checked against their real session.
+        if (isOfflineFailure(err) && hasSessionMarker() && window.location.pathname === REGISTER_PATH) {
+          const saved = readRegisterSession();
+          if (saved) {
+            setUser({ ...saved.user, email: '', points: 0 });
+            setIsLoading(false);
+            return;
+          }
+        }
         console.error('[AuthContext] Session restore failed:', err?.message);
       }
 
@@ -222,6 +233,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     localStorage.removeItem('fas_shopper_cart');
     clearSessionMarker(); // EPN review fix: no session on this browser anymore
+    void clearSignedInStorage();
     setUser(null);
   }, []);
 
