@@ -12,13 +12,14 @@ const SECRET = 'unit-test-shared-secret';
 const NOW = Date.UTC(2026, 11, 27, 19, 0, 0);
 
 test('produces the fixed value the backend test accepts', async () => {
-  assert.equal(await signVisitorIp('198.51.100.7', SECRET, NOW), 'v1.1798398000.MTk4LjUxLjEwMC43.XrHunsqYLU3CDw0da1_GBalCwBKudthq6TXjPe-zEJE');
+  assert.equal(await signVisitorIp('198.51.100.7', SECRET, false, NOW), 'v1.1798398000.MTk4LjUxLjEwMC43.b.HW3ZfiqospVhMbKZRT5ZkqBT3aZmuOdrTeJ30f8BCm8');
 });
 
 test('replaces a header sent by the visitor and keeps the rest of the request', async () => {
   const out = await withSignedVisitorIp(
     new Headers({ 'x-real-ip': '198.51.100.7', [VISITOR_IP_HEADER]: 'forged', cookie: 'a=b', 'content-type': 'application/json' }), SECRET);
   assert.match(out.get(VISITOR_IP_HEADER) ?? '', /^v1\.\d+\.MTk4LjUxLjEwMC43\./);
+  assert.match(out.get(VISITOR_IP_HEADER) ?? '', /\.s\.[\w-]+$/); // no user agent: not a browser
   assert.equal(out.get('cookie'), 'a=b');
   assert.equal(out.get('content-type'), 'application/json');
 });

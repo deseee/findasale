@@ -269,3 +269,75 @@ describe('register address policy and limit key (2026-12-27)', () => {
     checkRegistrationLimit.mockResolvedValue({ limited: false });
   });
 });
+
+describe('sign-ups that no browser sent are held for review (2026-12-27)', () => {
+  const body = { email: 'someone@gmail.com', password: 'a-long-password', name: 'Someone', dateOfBirth: '1980-01-01', role: 'ORGANIZER', referralCode: 'ABCD1234' };
+  const SCRIPT = { 'user-agent': 'curl/8.0.0' };
+  const BROWSER = {
+    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+    'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors',
+  };
+  const { transactionalEmailService } = jest.requireMock('../lib/transactionalEmailService');
+  const { addShopperSubscriber, addOrganizerSubscriber } = jest.requireMock('../services/mailerliteService');
+  const { processReferral } = jest.requireMock('../services/referralService');
+  let tx: any;
+
+  const signUp = async (headers: Record<string, string>, over: Record<string, unknown> = {}) => {
+    const res = fakeRes();
+    await register(req({ ...body, ...over }, { headers }), res);
+    return res;
+  };
+
+  beforeEach(() => {
+    tx = {
+      user: {
+        create: jest.fn(async ({ data }: any) => ({ id: 'u-new', ...data })),
+        count: jest.fn().mockResolvedValue(0), update: jest.fn(),
+        findUnique: jest.fn().mockResolvedValue({ id: 'u-ref', email: 'friend@gmail.com', organizer: null }),
+      },
+      organizer: { create: jest.fn() },
+      referral: { create: jest.fn() },
+    };
+    mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+    mockPrisma.betaInvite.findUnique.mockResolvedValue(null);
+    transactionalEmailService.emails.send.mockResolvedValue({ sent: true });
+  });
+  afterEach(() => mockPrisma.$transaction.mockReset());
+
+  it('a script gets the usual answer and a locked shopper account, with no mail, list, organizer or referral credit', async () => {
+    const res = await signUp(SCRIPT);
+    expect(res.statusCode).toBe(201);
+    const data = tx.user.create.mock.calls[0][0].data;
+    expect(data.suspendedAt).toBeInstanceOf(Date);
+    expect(data.suspendReason).toBe('SIGNUP_REVIEW');
+    expect(data.role).toBe('USER');
+    expect(tx.organizer.create).not.toHaveBeenCalled();
+    expect(processReferral).not.toHaveBeenCalled();
+    expect(transactionalEmailService.emails.send).not.toHaveBeenCalled();
+    expect(addShopperSubscriber).not.toHaveBeenCalled();
+    expect(addOrganizerSubscriber).not.toHaveBeenCalled();
+  });
+
+  it('a browser signs up as before, with the same answer', async () => {
+    const held = await signUp(SCRIPT);
+    tx.user.create.mockClear();
+    const res = await signUp(BROWSER);
+    expect(res.statusCode).toBe(held.statusCode);
+    expect(res.body).toEqual(held.body);
+    const data = tx.user.create.mock.calls[0][0].data;
+    expect(data.suspendedAt).toBeUndefined();
+    expect(data.role).toBe('ORGANIZER');
+    expect(tx.organizer.create).toHaveBeenCalledTimes(1);
+    expect(processReferral).toHaveBeenCalledTimes(1);
+    expect(transactionalEmailService.emails.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('an invited person is never held', async () => {
+    mockPrisma.betaInvite.findUnique.mockResolvedValue({ code: 'INVITE', usedAt: null, email: null });
+    mockPrisma.betaInvite.update = jest.fn().mockResolvedValue({});
+    const res = await signUp(SCRIPT, { inviteCode: 'invite' });
+    expect(res.statusCode).toBe(201);
+    expect(tx.user.create.mock.calls[0][0].data.suspendedAt).toBeUndefined();
+  });
+});

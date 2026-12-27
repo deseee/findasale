@@ -9,39 +9,52 @@
  * signed with REVALIDATE_SECRET, the secret both sides already share. Only a valid, fresh signature is believed:
  * an unsigned or altered header is ignored and req.ip stays exactly what Express worked out.
  *
- * Header format, kept in step with the frontend file: v1.<unix seconds>.<base64url ip>.<base64url hmac-sha256>
+ * Header format, kept in step with the frontend file: v1.<unix seconds>.<base64url ip>.<b browser | s script>.<base64url hmac-sha256>
  */
 import crypto from 'crypto';
 import net from 'net';
 import type { NextFunction, Request, Response } from 'express';
+import { isScriptedClient } from './signupClient';
 
 export const VISITOR_IP_HEADER = 'x-fas-visitor-ip';
 const CONTEXT = 'fas-visitor-ip:v1';
 const MAX_SKEW_SECONDS = 5 * 60;
 
-function sign(secret: string, ts: string, encodedIp: string): Buffer {
-  return crypto.createHmac('sha256', secret).update(`${CONTEXT}:${ts}:${encodedIp}`).digest();
+function sign(secret: string, ts: string, encodedIp: string, client: string): Buffer {
+  return crypto.createHmac('sha256', secret).update(`${CONTEXT}:${ts}:${encodedIp}:${client}`).digest();
 }
 
-/** The signed visitor address, or null when the header is missing, forged, stale or not an address. */
-export function readSignedVisitorIp(
+export interface SignedVisitor { ip: string; scripted: boolean }
+
+/** The signed visitor address and client kind, or null when the header is missing, forged, stale or not an address. */
+export function readSignedVisitor(
   header: unknown,
   secret: string | undefined = process.env.REVALIDATE_SECRET,
   nowMs: number = Date.now()
-): string | null {
+): SignedVisitor | null {
   if (!secret || typeof header !== 'string' || header.length > 300) return null;
   const parts = header.split('.');
-  if (parts.length !== 4 || parts[0] !== 'v1') return null;
-  const [, ts, encodedIp, providedSig] = parts;
-  if (!/^\d{1,12}$/.test(ts)) return null;
+  if (parts.length !== 5 || parts[0] !== 'v1') return null;
+  const [, ts, encodedIp, client, providedSig] = parts;
+  if (!/^\d{1,12}$/.test(ts) || (client !== 'b' && client !== 's')) return null;
 
-  const expected = sign(secret, ts, encodedIp);
+  const expected = sign(secret, ts, encodedIp, client);
   const provided = Buffer.from(providedSig, 'base64url');
   if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) return null;
 
   if (Math.abs(nowMs / 1000 - Number(ts)) > MAX_SKEW_SECONDS) return null;
   const ip = Buffer.from(encodedIp, 'base64url').toString('utf8');
-  return net.isIP(ip) ? ip : null;
+  return net.isIP(ip) ? { ip, scripted: client === 's' } : null;
+}
+
+const scriptedByRequest = new WeakMap<object, boolean>();
+
+/** Whether a sign-up came from a script: what the frontend saw when it vouched for the request, else its own headers. */
+export function isScriptedRequest(req: Request): boolean {
+  return scriptedByRequest.get(req) ?? isScriptedClient((name) => {
+    const value = req.headers[name];
+    return Array.isArray(value) ? value[0] : value;
+  });
 }
 
 /**
@@ -51,9 +64,12 @@ export function readSignedVisitorIp(
 export function useSignedVisitorIp(req: Request, _res: Response, next: NextFunction): void {
   const header = req.headers[VISITOR_IP_HEADER];
   if (header !== undefined) {
-    const ip = readSignedVisitorIp(header);
+    const visitor = readSignedVisitor(header);
     delete req.headers[VISITOR_IP_HEADER];
-    if (ip) Object.defineProperty(req, 'ip', { value: ip, configurable: true, enumerable: true });
+    if (visitor) {
+      Object.defineProperty(req, 'ip', { value: visitor.ip, configurable: true, enumerable: true });
+      scriptedByRequest.set(req, visitor.scripted);
+    }
   }
   next();
 }
