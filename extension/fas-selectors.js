@@ -296,6 +296,18 @@
     } catch (e) { /* detached */ }
     return out;
   }
+  // An active card on the selling page has no link to its listing. Its "Boost listing" link names the listing instead: target_id
+  // there is the number in /marketplace/item/<number>/ (checked on the live page, Dec 26 2026). '' unless there is exactly one.
+  function cardAdListingId(cardEl) {
+    const ids = new Set();
+    try {
+      Array.from(cardEl.querySelectorAll('a[href*="/ad_center/create/listingad/"]')).forEach((a) => {
+        const m = /[?&]target_id=(\d{6,20})(?:&|$)/.exec(a.getAttribute('href') || a.href || '');
+        if (m) ids.add(m[1]);
+      });
+    } catch (e) { /* detached */ }
+    return ids.size === 1 ? Array.from(ids)[0] : '';
+  }
   function cardTitleLines(cardEl) {
     const lines = [];
     try {
@@ -354,8 +366,8 @@
     }
     return candidates;
   }
-  // The text lines of every active card, used to notice an item that is already live under an older title.
-  function activeCardLines() {
+  // Every active card's own text lines and listing id, one entry per card.
+  function activeCards() {
     const out = [];
     const seen = new Set();
     const soldButtons = Array.from(document.querySelectorAll('div[role="button"], button, span[role="button"], a[role="button"]'))
@@ -371,9 +383,24 @@
       }
       if (!cardEl || seen.has(cardEl) || countMarkAsSold(cardEl) > 1) continue;
       seen.add(cardEl);
-      const lines = String(cardEl.innerText || '').split(/\n+/).map((l) => l.trim())
-        .filter((l) => l.length >= 8 && l.indexOf('$') !== 0 && !/^(mark as|renew|share|boost|listed|active|pending)\b/i.test(l));
-      if (lines.length) out.push(Array.from(new Set(lines)).slice(0, 6));
+      out.push({ lines: String(cardEl.innerText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean), listingId: cardAdListingId(cardEl) });
+    }
+    return out;
+  }
+  // Used to notice an item that is already live under an older title.
+  function activeCardLines() {
+    return activeCards()
+      .map((card) => card.lines.filter((l) => l.length >= 8 && l.indexOf('$') !== 0 && !/^(mark as|renew|share|boost|listed|active|pending)\b/i.test(l)))
+      .filter((lines) => lines.length)
+      .map((lines) => Array.from(new Set(lines)).slice(0, 6));
+  }
+  // Title, price and listing id of every active card. The price is the line right under the title; a reduced one reads "$2$12", now first.
+  function activeCardPrices() {
+    const out = [];
+    for (const { lines, listingId } of activeCards()) {
+      const at = lines.findIndex((l) => /^\$[\d,]+(\.\d\d)?(\s*\$[\d,]+(\.\d\d)?)?$/.test(l));
+      if (at < 1) continue;
+      out.push({ title: lines[at - 1].slice(0, 300), price: Number(/^\$([\d,.]+)/.exec(lines[at])[1].replace(/,/g, '')), ...(listingId ? { listingId } : {}) });
     }
     return out;
   }
@@ -764,7 +791,7 @@
   function isSwitchOn(el) { return !!(el && el.getAttribute('aria-checked') === 'true'); }
 
   window.__FAS_SEL__ = { titleIs, norm, fieldByLabel, comboByLabel, optionByText, photoInput, chipsAfter, categoryChips, persistentCategoryChips, bestTextMatch,
-    fbTitleRejected, activeCardLines, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, cardListingIds, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, soldCardDetails, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
+    fbTitleRejected, activeCardLines, activeCardPrices, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, cardListingIds, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, soldCardDetails, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
     switchByLabel, isSwitchOn, isRadioChecked, weightExactLink, weightExactInputs,
     LABELS: { title: 'Title', price: 'Price', description: 'Description', condition: 'Condition', category: 'Category', offerToggle: 'negotiate', offerMinimum: 'Minimum price', hideFromFriendsToggle: 'friend' } };
 })();
