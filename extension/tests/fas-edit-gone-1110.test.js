@@ -245,6 +245,12 @@ test('Poshmark: the price window is tried again when the first click does nothin
   const d = await load(P.doc, poshLoc, {}).E.poshSetPriceViaModal('89');
   assert.deepStrictEqual([d.ok, d.opens, P.main.value], [true, 2, '89']);
 });
+test('Poshmark: the window opens on the focus event when Chrome is not the program in front (a click sends none)', async () => {
+  const P = poshPage(99);
+  P.main.dispatchEvent = (e) => { if (e.type === 'focus') { P.doc.querySelector('.listing-price-suggestion-modal').shown = true; P.mi.value = P.main.value; } return true; };
+  const d = await load(P.doc, poshLoc, {}).E.poshSetPriceViaModal('89');
+  assert.deepStrictEqual([d.ok, d.opens, P.main.value], [true, 1, '89']);
+});
 test('Poshmark: a window that never opens is a failure, and nothing is typed into the box Poshmark ignores', async () => {
   const P = poshPage(99);
   const d = await load(P.doc, poshLoc, {}).E.poshSetPriceViaModal('89');

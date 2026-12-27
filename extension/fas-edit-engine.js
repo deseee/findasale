@@ -781,12 +781,13 @@
     var main = poshMainPriceInput();
     d.mainBefore = main ? String(main.value || '') : '';
     var mi = poshModalPriceInput();
-    // 1.0.110: on a page that is still loading the first click can go nowhere (live 2026-12-27, a listing whose Listing Price window opened
-    // on the very same click a moment later). Try again before deciding there is no window.
+    // 1.0.111: the window opens on the price box's FOCUS event, not on the click (live 2026-12-27: click alone did nothing, a focus event alone
+    // opened it). While another program covers or has the focus, Chrome moves the focus without sending that event, so it is sent here.
     for (var tries = 0; !mi && main && tries < 3; tries++) {
       if (tries) { try { if (typeof main.blur === 'function') main.blur(); } catch (e) { /* ignore */ } await sleep(1200); main = poshMainPriceInput() || main; }
       d.opens = tries + 1;
-      await realClick(main); await sleep(900); mi = await waitFor(poshModalPriceInput, 4000);
+      await realClick(main); await sleep(900); mi = poshModalPriceInput();
+      if (!mi) { try { main.dispatchEvent(new FocusEvent('focus')); } catch (e) { /* ignore */ } mi = await waitFor(poshModalPriceInput, 4000); }
     }
     if (mi) {
       d.modalOpened = true; d.via = 'price_modal';
