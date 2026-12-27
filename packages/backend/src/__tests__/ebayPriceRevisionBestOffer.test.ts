@@ -138,3 +138,23 @@ describe('reviseEbayOfferPrice: an older listing with no offer id, price going u
     }
   });
 });
+
+describe('reviseEbayOfferPrice: eBay already shows the price', () => {
+  it('sends nothing and reports success, so a listing eBay will not let us edit stops failing every cycle', async () => {
+    mockEbayFetch.mockImplementation(async () => res(true, 200, offerWith()));
+    const r = await reviseEbayOfferPrice('offer_1', 35, 'tok', null, 'item_1');
+    expect(r).toMatchObject({ ok: true, method: 'inventory-api' });
+    expect(puts()).toHaveLength(0);
+    expect(mockEbayFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('still sends a real change, and an offer that is not published', async () => {
+    mockEbayFetch.mockImplementation(async (_p: string, _t: string, init: any) =>
+      init?.method === 'PUT' ? res(true, 204) : res(true, 200, { ...offerWith(), status: 'UNPUBLISHED' })
+    );
+    await reviseEbayOfferPrice('offer_1', 35, 'tok');
+    expect(puts()).toHaveLength(1);
+    await reviseEbayOfferPrice('offer_1', 34.99, 'tok');
+    expect(puts()).toHaveLength(2);
+  });
+});

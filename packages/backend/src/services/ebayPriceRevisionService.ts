@@ -358,6 +358,16 @@ async function ensureInventoryItemPackaging(
   return { ok: putOk };
 }
 
+/** True when a published offer already carries this price in USD, so a price push would change nothing. */
+export function isOfferAlreadyAtPrice(offer: Record<string, unknown>, price: number): boolean {
+  if (offer.status !== 'PUBLISHED') return false;
+  const live = (offer.pricingSummary as Record<string, unknown> | undefined)?.price as Record<string, unknown> | undefined;
+  const value = Number(live?.value);
+  if (live?.value == null || !Number.isFinite(value)) return false;
+  if (live.currency != null && live.currency !== 'USD') return false;
+  return Math.round(value * 100) === Math.round(price * 100);
+}
+
 export async function reviseEbayOfferPrice(
   offerId: string | null | undefined,
   newPrice: number,
@@ -404,6 +414,13 @@ export async function reviseEbayOfferPrice(
       return { ok: false, reason: 'get-failed', detail: `HTTP ${getRes.status} ${bodyText.slice(0, 200)}` };
     }
     const offerBody = (await getRes.json()) as Record<string, unknown>;
+    // Already right (2026-12-26, item cmnzf780a0009pf19ru5qppqn): when eBay's live offer already carries the wanted price
+    // there is nothing to send. Without this a listing eBay will not let us edit (a missing item specific) failed the no-op
+    // PUT on every sync cycle, and each failure re-ran reanalyzeItem over the organizer's own title and description.
+    if (isOfferAlreadyAtPrice(offerBody, safeNewPrice)) {
+      console.log(`[eBay PriceRevision] offer=${offerId} item=${itemId ?? 'n/a'}: eBay already shows ${safeNewPrice.toFixed(2)}, nothing to send`);
+      return { ok: true, method: 'inventory-api' };
+    }
     // Diagnostic (2026-09-19): the Loy Norrix vinyl-record shipping-package-type
     // rejection is a GET-then-PUT round-trip failure we haven't been able to see the
     // literal shape of yet -- log exactly what eBay's GET returns for the packaging
