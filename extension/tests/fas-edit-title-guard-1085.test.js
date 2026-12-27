@@ -278,6 +278,47 @@ test('Facebook guard: another listing\'s title -> refused, nothing typed; own sa
   assert.strictEqual(r3.state, 'continue'); assert.strictEqual(P3.save.clicks, 1);
 });
 
+// 1.0.111 (live 2026-12-27): Edit opens /marketplace/edit/?listing_id=<another number>. Every Facebook price edit of an item with a saved id
+// failed remote_id_unknown, because that page's address does not carry the listing's own id.
+const FB_ITEM = '28182033454761943', FB_EDIT = '2256394128473518';
+const fbItemLoc = { href: 'https://www.facebook.com/marketplace/item/' + FB_ITEM + '/', pathname: '/marketplace/item/' + FB_ITEM + '/', search: '', origin: 'https://www.facebook.com' };
+const fbEditLoc = { href: 'https://www.facebook.com/marketplace/edit/?listing_id=' + FB_EDIT, pathname: '/marketplace/edit/', search: '?listing_id=' + FB_EDIT, origin: 'https://www.facebook.com' };
+test('Facebook: the listing page hands its own id and its Edit link number to the edit page, which is then accepted', async () => {
+  const doc = mk(['#document']);
+  const a = add(doc, mk(['[aria-label]', 'a'], { tagName: 'A', innerText: 'Edit', textContent: 'Edit', attrs: { 'aria-label': 'Edit', href: '/marketplace/edit/?listing_id=' + FB_EDIT } }));
+  attach(doc);
+  const item = { remoteListingId: FB_ITEM };
+  const r = await loadEngine(doc, fbItemLoc).fbStep(Object.assign(fbCtx(item), { scratch: {} }));
+  await flush();
+  assert.strictEqual(a.clicks, 1);
+  assert.deepStrictEqual([r.scratch.phase, r.scratch.itemIdFound, r.scratch.editListingId], ['form', FB_ITEM, FB_EDIT]);
+  const P = fbPage('Coca Cola Skating Girl metal sign');
+  const r2 = await loadEngine(P.doc, fbEditLoc).fbStep(Object.assign(fbCtx(item), { scratch: r.scratch }));
+  await flush();
+  assert.strictEqual(r2.state, 'continue'); assert.strictEqual(P.price.value, '10'); assert.strictEqual(P.save.clicks, 1);
+});
+test('Facebook: an edit page opened with any other number, or reached some other way, is still refused with nothing typed', async () => {
+  for (const scratch of [{ phase: 'form', itemIdFound: FB_ITEM, editListingId: '999' }, { phase: 'form', itemIdFound: FB_ITEM }, { phase: 'form' }]) {
+    const P = fbPage('Coca Cola Skating Girl metal sign');
+    const r = await loadEngine(P.doc, fbEditLoc).fbStep(Object.assign(fbCtx({ remoteListingId: FB_ITEM }), { scratch }));
+    assert.strictEqual(r.code, 'remote_id_unknown');
+    assert.strictEqual(P.price.value, '12'); assert.strictEqual(P.save.clicks, 0);
+  }
+});
+test('Facebook: boxes that are still blank are waited for; a form that never fills in is left alone', async () => {
+  const P = fbPage('');
+  let reads = 0;
+  Object.defineProperty(all(P.doc)[0], 'value', { get: () => (++reads > 4 ? 'Coca Cola Skating Girl metal sign' : ''), set() {} });
+  const S = { phase: 'form', itemIdFound: FB_ITEM, editListingId: FB_EDIT };
+  const r = await loadEngine(P.doc, fbEditLoc).fbStep(Object.assign(fbCtx({ remoteListingId: FB_ITEM }), { scratch: S }));
+  await flush();
+  assert.strictEqual(r.state, 'continue'); assert.strictEqual(P.save.clicks, 1);
+  const P2 = fbPage('');
+  const r2 = await loadEngine(P2.doc, fbEditLoc).fbStep(Object.assign(fbCtx({ remoteListingId: FB_ITEM }), { scratch: S }));
+  assert.strictEqual(r2.code, 'edit_form_not_loaded');
+  assert.strictEqual(P2.price.value, '12'); assert.strictEqual(P2.save.clicks, 0);
+});
+
 // 1.0.109: the live form has three pages (price, delivery, audience); only the first one has a Price box.
 test('Facebook: the later pages of the form have no Price box; they are stepped through and saved', async () => {
   const page = (label) => { const doc = mk(['#document']); const b = add(doc, button(label, [])); attach(doc); return { doc, b }; };
