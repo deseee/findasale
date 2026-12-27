@@ -44,6 +44,9 @@ export const isAdminRefusal = (e: Pick<WatchEvent, 'path' | 'status'>): boolean 
 
 export const isServerFileRequest = (e: Pick<WatchEvent, 'path'>): boolean => SERVER_FILE_PATH.test(e.path);
 
+/** Signing in to a suspended account is the only thing /login answers 403 to. */
+const isSuspendedSignIn = (e: WatchEvent): boolean => e.scripted && e.path === '/api/auth/login' && e.status === 403;
+
 const isSignInRefusal = (e: WatchEvent): boolean => e.scripted && e.method === 'POST' && SIGN_IN_PATH.test(e.path) && isRefusal(e.status);
 
 /** Which requests are remembered. Everything else, so nearly all traffic, is dropped at once. */
@@ -79,11 +82,13 @@ export function scoreSource(events: WatchEvent[]): Verdict {
   const admin = distinct(events.filter((e) => e.scripted && isAdminRefusal(e)), (e) => routeOf(e.path));
   const serverFiles = distinct(events.filter(isServerFileRequest), (e) => e.path);
   const signIn = events.filter(isSignInRefusal).length;
+  const suspended = events.filter(isSuspendedSignIn).length;
   const held = events.filter((e) => e.heldSignup).length;
   return verdict([
     [tier(admin, [[2, 50], [4, 100]]), `${admin} admin routes refused to a script`],
     [tier(serverFiles, [[1, 40], [3, 100]]), `${serverFiles} server files asked for`],
-    [tier(signIn, [[8, 60], [15, 100]]), `${signIn} refused sign-ups or sign-ins by a script`],
+    [tier(signIn, [[3, 40], [8, 60], [15, 100]]), `${signIn} refused sign-ups or sign-ins by a script`],
+    [tier(suspended, [[1, 60], [2, 100]]), `${suspended} sign-ins to a suspended account by a script`],
     [tier(held, [[1, 50], [2, 100]]), `${held} sign-ups held for review`],
   ]);
 }

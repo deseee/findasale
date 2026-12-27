@@ -38,6 +38,13 @@ describe('an account', () => {
 });
 
 describe('an address', () => {
+  it('is acted on when a script tries a suspended account and then other sign-ins', () => {
+    const signIn = (status: number, scripted = true) => event('/api/auth/login', { method: 'POST', status, scripted });
+    expect(scoreSource([signIn(403), signIn(400), signIn(400)]).score).toBeGreaterThanOrEqual(ACT_AT);
+    expect(scoreSource([signIn(400), signIn(400), signIn(400), signIn(400)]).score).toBeLessThan(ACT_AT);
+    expect(scoreSource([signIn(403, false), signIn(403, false), signIn(400, false)]).score).toBe(0);
+  });
+
   it('is acted on for admin routes, server files, a run of refused sign-ups or two held ones', () => {
     for (const events of [
       many(4, (i) => event(`/api/admin/route${i}x`, { status: 401 })),
