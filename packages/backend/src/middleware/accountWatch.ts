@@ -75,7 +75,11 @@ export function accountWatch(req: Request, res: Response, next: NextFunction): v
   }
   res.on('finish', () => {
     try {
-      record(req, { at: Date.now(), method: req.method, path, status: res.statusCode, scripted, heldSignup: res.locals.heldSignup === true }, address);
+      const event: WatchEvent = {
+        at: Date.now(), method: req.method, path, status: res.statusCode, scripted,
+        heldSignup: res.locals.heldSignup === true, noRoute: res.locals.noRoute === true,
+      };
+      record(req, event, address);
     } catch (err) {
       failed(err);
     }

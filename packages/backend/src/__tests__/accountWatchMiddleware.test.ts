@@ -50,6 +50,8 @@ describe('accountWatch', () => {
     app.use('/api/admin/open', (_req, res) => { res.json({}); });
     app.use('/api/admin', (_req, res) => { res.status(403).json({}); });
     app.use('/api/internal', (_req, res) => { res.status(401).json({}); });
+    app.use('/api/items', (_req, res) => { res.status(404).json({}); });
+    app.use('/api/old', (_req, res) => { res.locals.noRoute = true; res.status(404).json({}); });
     app.post('/api/auth/register', (_req, res) => { res.locals.heldSignup = true; res.status(201).json({}); });
     app.use((_req, res) => { res.json({}); });
     await new Promise<void>((r) => { server = app.listen(0, '127.0.0.1', () => r()); });
@@ -107,6 +109,18 @@ describe('accountWatch', () => {
     for (let i = 0; i < 6; i += 1) await call('/api/internal/some-job', PROXY, headers);
     await new Promise((r) => setTimeout(r, 20));
     expect(blockSource).toHaveBeenCalledWith('198.51.100.9', expect.objectContaining({ reasons: ['6 refused calls to internal routes'] }));
+  });
+
+  it('acts on a script that keeps asking for API addresses that do not exist, not for items that are gone', async () => {
+    for (let i = 0; i < 12; i += 1) await call(`/api/items/${i}`, '198.51.100.10', SCRIPT);
+    for (let i = 0; i < 12; i += 1) await call('/api/old/report', '198.51.100.11', BROWSER);
+    for (let i = 0; i < 9; i += 1) await call('/api/old/report', '198.51.100.12', SCRIPT);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(blockSource).not.toHaveBeenCalled();
+    await call('/api/old/report', '198.51.100.12', SCRIPT);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(blockSource).toHaveBeenCalledTimes(1);
+    expect(blockSource).toHaveBeenCalledWith('198.51.100.12', expect.objectContaining({ score: 100 }));
   });
 
   it('refuses scripts from a blocked address and nobody else', async () => {
