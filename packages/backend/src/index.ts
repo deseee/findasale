@@ -55,8 +55,8 @@ if (!process.env.EBAY_PROXY_SECRET) {
 
 import * as Sentry from '@sentry/node';
 import express from 'express';
-import cors from 'cors';
 import { reportProxyShape, useSignedVisitorIp } from './lib/visitorIp'; // 2026-12-27: real visitor address for requests proxied by finda.sale
+import { webCors } from './middleware/webCors';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -410,6 +410,7 @@ const io = initSocket(httpServer, allowedOrigins);
 // Feature #70: Initialize live feed service for real-time activity streams
 initLiveFeed(io);
 
+const allowKnownWebsites = webCors(allowedOrigins);
 app.use((req, res, next) => {
   // Widget inventory is a public embeddable endpoint — any origin allowed.
   // Must bypass the allowlist check below before it rejects external domains.
@@ -428,7 +429,7 @@ app.use((req, res, next) => {
   // extension-origin fetch). That path needs the same origin-reflection + header
   // allowance, but ONLY for the chrome-extension origin — the web app never sends a
   // chrome-extension origin, so its credentialed cookie refresh still falls through
-  // to the generic cors() below byte-for-byte (no downgrade of the web-app path).
+  // to allowKnownWebsites below byte-for-byte (no downgrade of the web-app path).
   // findasale-hacker review (2026-08-03, S1128 extension write-path CSRF review):
   // /api/extension used to reflect ANY Origin header here (the code didn't actually
   // enforce the "chrome-extension origin only" claim this comment makes — it only
@@ -453,17 +454,7 @@ app.use((req, res, next) => {
     if (req.method === 'OPTIONS') { res.status(204).end(); return; }
     return next();
   }
-  cors({
-    origin: (origin, callback) => {
-      // Allow requests with no origin (curl, Postman, server-to-server)
-      if (!origin) return callback(null, true);
-      if (allowedOrigins.includes(origin)) return callback(null, true);
-      // Allow all Vercel preview deployments for this project
-      if (/^https:\/\/findasale[a-z0-9-]*\.vercel\.app$/.test(origin)) return callback(null, true);
-      return callback(new Error(`CORS: origin ${origin} not allowed`));
-    },
-    credentials: true,
-  })(req, res, next);
+  allowKnownWebsites(req, res, next);
 });
 
 // QA bypass — set QA_RATE_LIMIT_BYPASS_SECRET in Railway env vars.

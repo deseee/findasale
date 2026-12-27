@@ -107,6 +107,16 @@ const SENSITIVE_USER_FIELDS = [
   'fraudSuspect',
 ] as const;
 
+/** Keys to an organizer's connected Square and Shopify accounts. Only the server uses them, so not even the owner's browser gets them. */
+export const ORGANIZER_CREDENTIAL_FIELDS = ['squareAccessTokenEncrypted', 'squareRefreshTokenEncrypted', 'shopifyAccessToken'] as const;
+
+/** Copy of an organizer row without its connected-account keys (2026-12-27). */
+export function stripOrganizerCredentials<T extends Record<string, any>>(organizer: T): Omit<T, (typeof ORGANIZER_CREDENTIAL_FIELDS)[number]> {
+  const out: Record<string, any> = { ...organizer };
+  for (const k of ORGANIZER_CREDENTIAL_FIELDS) delete out[k];
+  return out as Omit<T, (typeof ORGANIZER_CREDENTIAL_FIELDS)[number]>;
+}
+
 /**
  * Copy of a user row that is safe to send to the browser. Login, register, OAuth, verify and /auth/me used to send
  * the whole row minus `password`, which leaked the live password-reset token and email-verification token (either of
@@ -115,5 +125,6 @@ const SENSITIVE_USER_FIELDS = [
 export function stripSensitiveUserFields<T extends Record<string, any>>(user: T): Omit<T, (typeof SENSITIVE_USER_FIELDS)[number]> {
   const out: Record<string, any> = { ...user };
   for (const k of SENSITIVE_USER_FIELDS) delete out[k];
+  for (const k of ['organizer', 'organizerProfile']) if (out[k]) out[k] = stripOrganizerCredentials(out[k]);
   return out as Omit<T, (typeof SENSITIVE_USER_FIELDS)[number]>;
 }

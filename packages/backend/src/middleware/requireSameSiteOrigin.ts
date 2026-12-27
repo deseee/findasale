@@ -35,7 +35,8 @@ export const getAllowedWebOrigins = (): string[] => {
   return fromEnv;
 };
 
-const VERCEL_PREVIEW = /^https:\/\/findasale[a-z0-9-]*\.vercel\.app$/;
+// findasale.vercel.app and this team's previews. A bare findasale-<anything> would also match a stranger's project.
+const VERCEL_PREVIEW = /^https:\/\/findasale(?:-[a-z0-9-]+-patricks-projects-f27190f8)?\.vercel\.app$/;
 
 const originOf = (value: string): string | null => {
   try {

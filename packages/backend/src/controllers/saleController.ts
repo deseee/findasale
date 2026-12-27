@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { getSaleAddressGate, isItemEmbargoedForViewer, SaleAddressGate, redactSalesForViewer, notEmbargoedForPublicWhere, hasNoLocationToProtect, publicScrapedMetadata } from '../lib/saleLocationPrivacy';
+import { stripInternalSaleFields } from '../lib/publicSaleGate'; // 2026-12-27: one list of owner/admin-only Sale fields
 import { isOrganizerStaff } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff see the street address
 import { z } from 'zod';
 import QRCode from 'qrcode';
@@ -408,19 +409,13 @@ export const listSales = async (req: Request, res: Response) => {
     const userRank = authReq.user?.explorerRank || 'INITIATE';
 
     const convertedSales = sales.map((sale: any) => {
-      const { _count, trails, ...rest } = convertDecimalsToNumbers(sale);
+      const { _count, trails, ...rest } = stripInternalSaleFields(convertDecimalsToNumbers(sale)) as any;
       // Security: listSales is the primary public sale-browsing endpoint (homepage/map feed,
       // hit by anonymous users at the highest volume of any sale endpoint) and has no
       // privileged-viewer branch. Strip internal-ops Sale fields the same way
       // getSale/searchSales do for non-owner/non-admin callers (S1084 follow-up — these
       // fields were confirmed still leaking live on GET /api/sales after the S1083 pass
       // only patched getSale + searchSales).
-      delete rest.cashFloat;
-      delete rest.settlementNotes;
-      delete rest.commissionRate;
-      delete rest.highValueThresholdUSD;
-      delete rest.autoFlagHighValue;
-      delete rest.lifecycleStage;
       const maxOrganizerDiscount = maxDiscountBySaleId.has(sale.id)
         ? maxDiscountBySaleId.get(sale.id)!
         : null;
@@ -794,16 +789,7 @@ export const getSale = async (req: Request, res: Response) => {
       },
     };
 
-    if (!isPrivilegedViewer) {
-      delete responseSale.cashFloat;
-      delete responseSale.settlementNotes;
-      delete responseSale.commissionRate;
-      delete responseSale.highValueThresholdUSD;
-      delete responseSale.autoFlagHighValue;
-      delete responseSale.lifecycleStage;
-    }
-
-    const convertedSale = convertDecimalsToNumbers(responseSale);
+    const convertedSale = convertDecimalsToNumbers(isPrivilegedViewer ? responseSale : stripInternalSaleFields(responseSale));
 
     res.json(convertedSale);
   } catch (error) {
@@ -1359,19 +1345,13 @@ export const searchSales = async (req: Request, res: Response) => {
     const userRank = authReq.user?.explorerRank || 'INITIATE';
 
     const enrichedSales = sales.map((sale: any) => {
-      const converted = convertDecimalsToNumbers(sale);
+      const converted = stripInternalSaleFields(convertDecimalsToNumbers(sale)) as any;
       const locked = isSaleLocked(sale.publishedAt, userRank);
       const minutesUntilUnlock = getMinutesUntilUnlock(sale.publishedAt, userRank);
       // Security: searchSales has no privileged-viewer branch (no req.user gate) — every
       // caller is effectively anonymous/public (this backs the public MCP search_sales tool
       // too). Strip internal-ops Sale fields the same way listSales/getSale do for
       // non-owner/non-admin callers.
-      delete converted.cashFloat;
-      delete converted.settlementNotes;
-      delete converted.commissionRate;
-      delete converted.highValueThresholdUSD;
-      delete converted.autoFlagHighValue;
-      delete converted.lifecycleStage;
       return {
         ...converted,
         locked,
