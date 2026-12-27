@@ -30,6 +30,18 @@ const LoginPage = () => {
     }
   }, [router.query.message]);
 
+  // Accept the magic link invite; when it is refused (email not verified yet, a different account), the invite page
+  // says why and lets them try again.
+  const acceptInviteOrExplain = async (inviteToken: string) => {
+    try {
+      await api.post(`/workspace/invite/accept/${encodeURIComponent(inviteToken)}`);
+      router.push('/organizer/dashboard?welcomed=workspace');
+    } catch (inviteErr: any) {
+      console.warn('[login] Workspace invite not accepted yet:', inviteErr?.response?.data?.message);
+      router.push(`/join?token=${encodeURIComponent(inviteToken)}`);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -48,16 +60,8 @@ const LoginPage = () => {
       const params = new URLSearchParams(window.location.search);
       const inviteToken = params.get('inviteToken');
 
-      if (inviteToken && response.data.user.roles?.includes('ORGANIZER')) {
-        // Accept the magic link invite
-        try {
-          await api.post(`/workspace/invite/accept/${inviteToken}`);
-          router.push('/organizer/dashboard?welcomed=workspace');
-        } catch (inviteErr: any) {
-          console.error('[login] Failed to accept workspace invite:', inviteErr);
-          // Still redirect to dashboard even if invite acceptance fails
-          router.push('/organizer/dashboard?welcomed=workspace');
-        }
+      if (inviteToken) {
+        await acceptInviteOrExplain(inviteToken);
       } else {
         // Honour ?redirect= param, then fall back to role-based default
         const redirect = safeReturnTo(router.query.redirect, '');
@@ -92,16 +96,8 @@ const LoginPage = () => {
       const params = new URLSearchParams(window.location.search);
       const inviteToken = params.get('inviteToken');
 
-      if (inviteToken && result.user.roles?.includes('ORGANIZER')) {
-        // Accept the magic link invite
-        try {
-          await api.post(`/workspace/invite/accept/${inviteToken}`);
-          router.push('/organizer/dashboard?welcomed=workspace');
-        } catch (inviteErr: any) {
-          console.error('[login] Failed to accept workspace invite:', inviteErr);
-          // Still redirect to dashboard even if invite acceptance fails
-          router.push('/organizer/dashboard?welcomed=workspace');
-        }
+      if (inviteToken) {
+        await acceptInviteOrExplain(inviteToken);
       } else {
         // Honour ?redirect= param, then fall back to role-based default
         const redirect = safeReturnTo(router.query.redirect, '');

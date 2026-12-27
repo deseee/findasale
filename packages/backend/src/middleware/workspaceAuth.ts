@@ -70,6 +70,16 @@ export const requireWorkspaceMember = () => {
             ...(req.user.organizerProfile?.id ? [{ organizerId: req.user.organizerProfile.id }] : []),
             { userId: req.user.id },
           ],
+          // 2026-12-27: a member whose access ended with the plan (graceRemovedAt) is out until it is restored. The
+          // workspace's own owner is never kept out this way; their plan is checked above.
+          AND: [
+            {
+              OR: [
+                { graceRemovedAt: null },
+                ...(req.user.organizerProfile?.id ? [{ workspace: { ownerId: req.user.organizerProfile.id } }] : []),
+              ],
+            },
+          ],
         },
       });
 
