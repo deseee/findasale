@@ -354,8 +354,8 @@
     }
     return candidates;
   }
-  // The text lines of every active card, used to notice an item that is already live under an older title.
-  function activeCardLines() {
+  // Every active card's own text lines, one entry per card.
+  function activeCards() {
     const out = [];
     const seen = new Set();
     const soldButtons = Array.from(document.querySelectorAll('div[role="button"], button, span[role="button"], a[role="button"]'))
@@ -371,9 +371,24 @@
       }
       if (!cardEl || seen.has(cardEl) || countMarkAsSold(cardEl) > 1) continue;
       seen.add(cardEl);
-      const lines = String(cardEl.innerText || '').split(/\n+/).map((l) => l.trim())
-        .filter((l) => l.length >= 8 && l.indexOf('$') !== 0 && !/^(mark as|renew|share|boost|listed|active|pending)\b/i.test(l));
-      if (lines.length) out.push(Array.from(new Set(lines)).slice(0, 6));
+      out.push(String(cardEl.innerText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean));
+    }
+    return out;
+  }
+  // Used to notice an item that is already live under an older title.
+  function activeCardLines() {
+    return activeCards()
+      .map((all) => all.filter((l) => l.length >= 8 && l.indexOf('$') !== 0 && !/^(mark as|renew|share|boost|listed|active|pending)\b/i.test(l)))
+      .filter((lines) => lines.length)
+      .map((lines) => Array.from(new Set(lines)).slice(0, 6));
+  }
+  // Title and price of every active card. The price is the line right under the title; a reduced one reads "$2$12", now first.
+  function activeCardPrices() {
+    const out = [];
+    for (const lines of activeCards()) {
+      const at = lines.findIndex((l) => /^\$[\d,]+(\.\d\d)?(\s*\$[\d,]+(\.\d\d)?)?$/.test(l));
+      if (at < 1) continue;
+      out.push({ title: lines[at - 1].slice(0, 300), price: Number(/^\$([\d,.]+)/.exec(lines[at])[1].replace(/,/g, '')) });
     }
     return out;
   }
@@ -764,7 +779,7 @@
   function isSwitchOn(el) { return !!(el && el.getAttribute('aria-checked') === 'true'); }
 
   window.__FAS_SEL__ = { titleIs, norm, fieldByLabel, comboByLabel, optionByText, photoInput, chipsAfter, categoryChips, persistentCategoryChips, bestTextMatch,
-    fbTitleRejected, activeCardLines, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, cardListingIds, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, soldCardDetails, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
+    fbTitleRejected, activeCardLines, activeCardPrices, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, cardListingIds, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, soldCardDetails, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
     switchByLabel, isSwitchOn, isRadioChecked, weightExactLink, weightExactInputs,
     LABELS: { title: 'Title', price: 'Price', description: 'Description', condition: 'Condition', category: 'Category', offerToggle: 'negotiate', offerMinimum: 'Minimum price', hideFromFriendsToggle: 'friend' } };
 })();

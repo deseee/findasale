@@ -1142,6 +1142,11 @@ async function fasSaveFbLiveTitles(cards, senderTabId, complete) {
     if (handBack) { try { await chrome.windows.update(pending.prevWindowId, { focused: true }); } catch (e) { /* window gone */ } }
   }
 }
+// 1.0.109: the prices of a full read go to FindA.Sale, so a price changed by hand on Facebook leaves its "Change these prices" list.
+async function fasReportFbPrices(prices) {
+  const listings = (Array.isArray(prices) ? prices : []).filter((p) => p && p.title && Number.isFinite(p.price)).slice(0, 1000);
+  if (listings.length) await apiFetch('/extension/facebook-prices', { method: 'POST', body: { listings: listings } });
+}
 // A removed listing is no longer live: drop its card so relisting the item is not held by it.
 async function fasForgetFbLiveTitle(title) {
   const snap = (await chrome.storage.local.get([FAS_FB_LIVE_KEY]))[FAS_FB_LIVE_KEY];
@@ -4875,6 +4880,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
       } else if (msg.type === 'fbLiveTitles') {
         await fasSaveFbLiveTitles(msg.cards, sender && sender.tab ? sender.tab.id : null, msg.complete);
+        if (msg.complete === true) await fasReportFbPrices(msg.prices).catch(() => {});
         sendResponse({ ok: true });
       } else if (msg.type === 'fbLiveTitlesHidden') {
         await fasShowFbInventoryWindow(sender && sender.tab ? sender.tab.id : null);

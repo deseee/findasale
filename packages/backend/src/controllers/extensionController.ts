@@ -29,6 +29,7 @@ import { removalSkipStatsByItemPlatform } from '../utils/removalSkipStats'; // 2
 import { facebookMarketplaceCondition as toFacebookCondition } from '../utils/marketplaceCondition'; // U4: one condition vocabulary (same strings as exportController mapConditionForFacebook)
 import { poshmarkLabelInfo } from '../services/poshmarkLabelSurcharge'; // 2026-10-27: Poshmark label deduction (never blocks)
 import { closedByOurExtension } from '../services/facebookOwnClosures';
+import { matchFacebookPrices, sanitizeFacebookPrices } from '../services/facebookPriceRead';
 import { DEFAULT_PUBLISH_BATCH_SIZE } from '../services/facebookPublishBatch';
 import { requestPermit, paceStatus, noteRemovalsPending, renewalRows, renewalFailureState, recordRenewalFailure, recordRenewalSuccess, clearRenewalFailures, claimReplySlot, loadPacing, permitsToday, savePacingSettings, parsePacingPatch, actionCapOf, replyCapOf, validTimezone, RENEW_MAX_FAILURES, RENEW_RETRY_MS, DEFAULT_DAILY_ACTION_CAP, DEFAULT_DAILY_REPLY_CAP, DEFAULT_DAILY_PUBLISH_CAP, takePublishSlot, recordPublish, publishCapOf, publishesToday, publishBatchSizeOf } from '../services/facebookPacing';
 import { redis } from '../lib/redis';
@@ -2409,6 +2410,64 @@ export const markItemPriceSynced = async (req: AuthRequest, res: Response): Prom
   res.json({ ok: true });
 };
 
+// Items live on Facebook whose price there is on record as different from the item's price now.
+type FacebookJobRow = Parameters<typeof liveListingsByItemPlatform>[0][number];
+async function loadFacebookPriceDrift(organizerId: string, jobs?: readonly FacebookJobRow[]) {
+  const items = await prisma.item.findMany({
+    where: { OR: organizerListableScope(organizerId), status: 'AVAILABLE', draftStatus: 'PUBLISHED' },
+    select: { id: true, title: true, price: true, marketplaceListedPrice: true },
+  });
+  const changed = items.filter((i) => i.price != null && i.marketplaceListedPrice != null && Math.round(i.price) !== i.marketplaceListedPrice);
+  if (!changed.length) return { items, drifted: [] };
+  const changedIds = changed.map((i) => i.id);
+  const facebookJobs = (jobs ?? await prisma.marketplaceListingJob.findMany({
+    where: { itemId: { in: changedIds }, platform: 'FACEBOOK' },
+    select: { itemId: true, action: true, status: true, createdAt: true, platform: true, lastErrorMessage: true, syncedQuantity: true },
+  })).filter((j) => j.platform === 'FACEBOOK');
+  const live = liveListingsByItemPlatform(facebookJobs);
+  const refRows = await prisma.marketplaceListingJob.findMany({
+    where: { itemId: { in: changedIds }, platform: 'FACEBOOK', action: 'POST', status: 'POSTED' },
+    select: { itemId: true, remoteListingId: true },
+    orderBy: { createdAt: 'desc' },
+  });
+  const drifted = changed.filter((i) => live.has(`${i.id}:FACEBOOK`)).map((i) => ({
+    id: i.id,
+    title: i.title,
+    listedPrice: i.marketplaceListedPrice as number,
+    newPrice: Math.round(i.price as number),
+    hasListingId: !!resolveListingRef('FACEBOOK', refRows.find((r) => r.itemId === i.id)?.remoteListingId).remoteListingId,
+  }));
+  return { items, drifted };
+}
+
+// POST /api/extension/facebook-prices (the extension, after a full read of the organizer's selling page: title + price) and
+// POST /api/organizers/me/facebook-prices (the web card's "I changed it": itemId + price). Only items already waiting for a
+// Facebook price change are touched: one whose price there now matches stops waiting. One that shows some other price keeps
+// waiting with the price Facebook really shows, but only on the manual list: with a saved listing id that would queue an edit.
+export const reportFacebookPrices = async (req: AuthRequest, res: Response): Promise<void> => {
+  const userId = req.user?.id;
+  if (!userId) { res.status(401).json({ message: 'Authentication required' }); return; }
+  const organizer = await prisma.organizer.findUnique({ where: { userId }, select: { id: true } });
+  if (!organizer) { res.status(404).json({ message: 'Organizer profile not found' }); return; }
+  const entries = sanitizeFacebookPrices(req.body?.listings);
+  if (!entries.length) { res.json({ matched: 0, corrected: 0 }); return; }
+
+  const { items, drifted } = await loadFacebookPriceDrift(organizer.id);
+  const shown = matchFacebookPrices(items, entries);
+  let matched = 0;
+  let corrected = 0;
+  for (const it of drifted) {
+    const price = shown.get(it.id);
+    if (price === undefined || price === it.listedPrice) continue;
+    if (price !== it.newPrice && it.hasListingId) continue;
+    // The recorded price is part of the condition, so a listing posted meanwhile keeps the price it was posted at.
+    const r = await prisma.item.updateMany({ where: { id: it.id, marketplaceListedPrice: it.listedPrice }, data: { marketplaceListedPrice: price } });
+    if (!r.count) continue;
+    if (price === it.newPrice) matched += 1; else corrected += 1;
+  }
+  res.json({ matched, corrected });
+};
+
 // GET /api/extension/pending-sold-checks — items currently AVAILABLE that this extension
 // actually posted LIVE to Facebook Marketplace (MarketplaceListingJob action=POST/POSTED,
 // not yet action=REMOVE/REMOVED) -- candidates for the content script's reverse-direction
@@ -2970,23 +3029,9 @@ export const getSyncHealth = async (req: AuthRequest, res: Response): Promise<vo
   // --- facebookPriceManual ---
   // Price changes the automatic Facebook price sync cannot apply: the listing has no saved listing id, and the sync only
   // edits a listing it can identify by id (ADR-086). Listed here so the organizer can change them on Facebook.
-  const priceCandidates = await prisma.item.findMany({
-    where: { OR: organizerListableScope(organizer.id), status: 'AVAILABLE', draftStatus: 'PUBLISHED' },
-    select: { id: true, title: true, price: true, marketplaceListedPrice: true },
-  });
-  const liveOnFacebook = liveListingsByItemPlatform(activityJobs.filter((j) => j.platform === 'FACEBOOK'));
-  const drifted = priceCandidates.filter((i) => i.price != null && i.marketplaceListedPrice != null
-    && Math.round(i.price) !== i.marketplaceListedPrice && liveOnFacebook.has(`${i.id}:FACEBOOK`));
-  const refRows = drifted.length
-    ? await prisma.marketplaceListingJob.findMany({
-        where: { itemId: { in: drifted.map((i) => i.id) }, platform: 'FACEBOOK', action: 'POST', status: 'POSTED' },
-        select: { itemId: true, remoteListingId: true },
-        orderBy: { createdAt: 'desc' },
-      })
-    : [];
-  const facebookPriceManual = drifted
-    .filter((i) => !resolveListingRef('FACEBOOK', refRows.find((r) => r.itemId === i.id)?.remoteListingId).remoteListingId)
-    .map((i) => ({ itemId: i.id, title: i.title, listedPrice: i.marketplaceListedPrice as number, newPrice: Math.round(i.price as number) }));
+  const facebookPriceManual = (await loadFacebookPriceDrift(organizer.id, activityJobs)).drifted
+    .filter((i) => !i.hasListingId)
+    .map((i) => ({ itemId: i.id, title: i.title, listedPrice: i.listedPrice, newPrice: i.newPrice }));
 
   res.json({
     facebookPriceManual,

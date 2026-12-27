@@ -776,7 +776,7 @@
       // 1.0.105: a full read also shows every sale made on Facebook, so sales are noticed while listings are going up.
       // Only after a read that reached the end: every live card must be on the page to rule out an item still for sale.
       if (read && read.complete) { try { await runSoldDetectionScan(true); } catch (e) { /* the titles below still count */ } }
-      try { await chrome.runtime.sendMessage({ type: 'fbLiveTitles', cards: SEL.activeCardLines(), complete: !!(read && read.complete) }); } catch (e) { /* read again later */ }
+      try { await chrome.runtime.sendMessage({ type: 'fbLiveTitles', cards: SEL.activeCardLines(), prices: SEL.activeCardPrices(), complete: !!(read && read.complete) }); } catch (e) { /* read again later */ }
       return;
     }
     if (!onTitleSearchPage && !onSoldFilterPage) {

@@ -1,7 +1,8 @@
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import Skeleton from './Skeleton';
+import { useToast } from './ToastContext';
 
 /**
  * Marketplace Sync Health card — embedded on pages/organizer/marketplace-extension.tsx,
@@ -60,6 +61,14 @@ const MarketplaceSyncHealthCard: React.FC = () => {
   const { data, isLoading, isError, refetch, isFetching } = useQuery<SyncHealthResponse>({
     queryKey: ['marketplace-sync-health'],
     queryFn: async () => (await api.get('/extension/sync-health')).data,
+  });
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const priceChanged = useMutation({
+    mutationFn: async (it: { itemId: string; newPrice: number }) =>
+      api.post('/organizers/me/facebook-prices', { listings: [{ itemId: it.itemId, price: it.newPrice }] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['marketplace-sync-health'] }),
+    onError: () => showToast('That did not save. Try again.', 'error'),
   });
 
   return (
@@ -154,12 +163,24 @@ const MarketplaceSyncHealthCard: React.FC = () => {
                 </h4>
                 <p className="text-sm text-warm-500 dark:text-gray-400 mb-3">
                   We do not have a listing link for these, so the price on Facebook is not updated automatically.
+                  An item leaves this list when the extension next reads your Facebook listings and sees the new price.
                 </p>
                 <ul className="space-y-2 max-h-72 overflow-y-auto">
                   {facebookPriceManual.map((it) => (
-                    <li key={it.itemId} className="text-sm text-warm-900 dark:text-warm-100 break-words">
-                      {it.title}
-                      <span className="text-warm-500 dark:text-gray-400"> (Facebook ${it.listedPrice}, now ${it.newPrice})</span>
+                    <li key={it.itemId} className="flex items-start justify-between gap-3 text-sm text-warm-900 dark:text-warm-100">
+                      <span className="min-w-0 break-words">
+                        {it.title}
+                        <span className="text-warm-500 dark:text-gray-400"> (Facebook ${it.listedPrice}, now ${it.newPrice})</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => priceChanged.mutate(it)}
+                        disabled={priceChanged.isPending}
+                        aria-label={`I changed the Facebook price of ${it.title}`}
+                        className="shrink-0 py-1 text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-60 font-medium"
+                      >
+                        I changed it
+                      </button>
                     </li>
                   ))}
                 </ul>
