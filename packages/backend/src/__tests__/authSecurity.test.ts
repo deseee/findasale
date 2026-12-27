@@ -95,6 +95,14 @@ describe('stripSensitiveUserFields', () => {
     expect(out).toEqual({ id: 'u1', email: 'a@b.c', name: 'A', role: 'USER', oauthProvider: 'google' });
     expect(user.password).toBe('hash');
   });
+
+  it('removes the connected-account keys from the attached organizer, under either name', () => {
+    const organizer = { id: 'o1', businessName: 'Maple Co', squareMerchantId: 'm', squareAccessTokenEncrypted: 'x', squareRefreshTokenEncrypted: 'y', shopifyAccessToken: 'z' };
+    const clean = { id: 'o1', businessName: 'Maple Co', squareMerchantId: 'm' };
+    expect(stripSensitiveUserFields({ id: 'u1', organizer, organizerProfile: organizer })).toEqual({ id: 'u1', organizer: clean, organizerProfile: clean });
+    expect(stripSensitiveUserFields({ id: 'u1', organizer: null })).toEqual({ id: 'u1', organizer: null });
+    expect(organizer.shopifyAccessToken).toBe('z');
+  });
 });
 
 describe('oauth assertion', () => {

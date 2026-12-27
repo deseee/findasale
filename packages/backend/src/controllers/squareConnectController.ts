@@ -408,6 +408,11 @@ export const handleSquareConnectCallback = async (req: AuthRequest, res: Respons
       error?.statusCode ?? error?.response?.status,
       error?.result?.errors?.[0]?.category || error?.result?.errors?.[0]?.code || error?.message || 'Unknown error'
     );
+    // Square refusing the code (used, expired or not one of its own) is not a fault on our side: 400, start again.
+    const squareStatus = Number(error?.statusCode ?? error?.response?.status);
+    if (squareStatus >= 400 && squareStatus < 500 && squareStatus !== 429) {
+      return res.status(400).json({ code: 'SQUARE_CODE_REFUSED', message: 'Square did not accept this connection. Please start it again.' });
+    }
     return res.status(500).json({ message: 'Failed to complete Square onboarding.' });
   }
 };

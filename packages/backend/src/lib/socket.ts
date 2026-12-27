@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import { prisma } from './prisma';
 import { SOCKET_TOKEN_PURPOSE } from './socketToken';
 import { canAccessOrganizerSales } from '../utils/saleStaffAccess';
+import { isAllowedWebOrigin } from '../middleware/requireSameSiteOrigin';
 
 let _io: Server | undefined;
 
@@ -88,8 +89,7 @@ export const initSocket = (httpServer: any, allowedOrigins: string[]): Server =>
     cors: {
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
-        if (allowedOrigins.includes(origin)) return callback(null, true);
-        if (/^https:\/\/findasale[a-z0-9-]*\.vercel\.app$/.test(origin)) return callback(null, true);
+        if (isAllowedWebOrigin(origin, allowedOrigins)) return callback(null, true);
         return callback(new Error(`Socket CORS: origin ${origin} not allowed`));
       },
       credentials: true,
