@@ -139,6 +139,15 @@
     return null;
   }
   // <span>Price</span> followed by a sibling <input> (the structure of Facebook's composer; the open-source FB bot's anchor [documented]).
+  // 1.0.112: only a box that takes text counts. On Facebook's own edit page the outermost <div> whose text is just "Title" sits next to the
+  // photo pickers, so "first <input> of the parent" was a file input: always blank, never the title (live 2026-12-27).
+  function isTextBox(el) {
+    if (!el) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    var type = String((el.getAttribute && el.getAttribute('type')) || el.type || 'text').toLowerCase();
+    return ['text', 'number', 'tel'].indexOf(type) !== -1;
+  }
+  function firstTextBox(root) { return root ? qa('input, textarea', root).filter(isTextBox)[0] || null : null; }
   function inputAfterLabelSpan(labelRe, root) {
     var spans = qa('span, label, div', root);
     for (var i = 0; i < spans.length; i++) {
@@ -147,8 +156,13 @@
       var t = norm(s.textContent);
       if (!t || t.length > 24 || !labelRe.test(t)) continue;
       var lab = s.closest && s.closest('label');
-      var inp = (lab && lab.querySelector('input, textarea')) || (s.nextElementSibling && s.nextElementSibling.tagName === 'INPUT' ? s.nextElementSibling : null) ||
-        (s.parentElement && s.parentElement.querySelector('input'));
+      var next = s.nextElementSibling;
+      var inp = firstTextBox(lab) || firstTextBox(s) || (next && next.tagName === 'INPUT' && isTextBox(next) ? next : null);
+      if (!inp) {
+        inp = firstTextBox(s.parentElement);
+        var own = inp ? norm(labelText(inp)) : '';
+        if (own && !labelRe.test(own)) continue;   // that box belongs to another label
+      }
       if (inp && visible(inp) && !inp.disabled) return inp;
     }
     return null;
@@ -475,6 +489,11 @@
         if (!t2.over) return cont(2000, { savedWaits: t2.n });
         return fail('save_not_confirmed', 'Edit dialog still open after Save' + (err ? ': ' + err : ''), 'saved', 'dialog still visible', {});
       }
+      // 1.0.112: the edit form is a page now, not a dialog. Give the save time to finish before leaving it; the re-read below decides either way.
+      if (/^\/marketplace\/edit\/?$/.test(location.pathname)) {
+        var t3 = bumpTries(ctx, 'savedWaits', 4);
+        if (!t3.over) return cont(2000, { savedWaits: t3.n });
+      }
       var itemId = it.remoteListingId || S.itemIdFound || (location.pathname.match(/\/marketplace\/item\/(\d+)/) || [])[1];
       if (!itemId) return fail('item_id_unknown', 'Saved, but the listing id is unknown so the result cannot be re-read', 'saved', '', {});
       return go('https://www.facebook.com/marketplace/item/' + itemId + '/', { phase: 'verify', itemIdFound: itemId }, { details: { requests: recentRequests() } });
@@ -671,6 +690,10 @@
         if (shareBtn && /share listing/i.test(pageText())) { await realClick(shareBtn); await sleep(2500); continue; }
         break;
       }
+      // 1.0.112 (live 2026-12-27, a game cartridge): "Problem Detected ... flagged your listing as a potential oversized item ... verify this listing", with the
+      // same Cancel Edit / Publish Listing buttons as the packing notice. Whether it is oversized is the seller's word to give, so nothing is pressed.
+      var sizeTxt = qa('.modal, [role="dialog"]').filter(visible).map(textOf).filter(function (t) { return /potential oversized item/.test(t); })[0];
+      if (sizeTxt) return fail('poshmark_oversized_check', 'Poshmark thinks this item may be oversized and wants you to confirm it is not before it saves the new price', 'form', '.modal "potential oversized item"', Object.assign({}, S, { apiFlagged: S.apiFlagged || 'oversized' }));
       // 1.0.43: after the form's Update click, a certify / suspicious / verification prompt on the page means Poshmark wants the person -- stop, keep the tab.
       var flagTxt = textOf(qa('[role="dialog"], .modal, [class*="modal" i], [class*="error" i], [class*="toast" i]').filter(visible).slice(-3).map(function (e) { return e; })[0] || document.body).slice(0, 2000);
       if (/suspicious|certify|single listing creation|verify (that )?you|are you a robot/i.test(flagTxt)) return blocked('poshmark_flagged', 'Poshmark showed a certify/verification prompt after the Update click, so the edit needs you. The tab is left open.', 'form');

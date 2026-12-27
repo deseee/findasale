@@ -319,6 +319,41 @@ test('Facebook: boxes that are still blank are waited for; a form that never fil
   assert.strictEqual(P2.price.value, '12'); assert.strictEqual(P2.save.clicks, 0);
 });
 
+// 1.0.112 (live 2026-12-27): on Facebook's edit page the outermost <div> that reads just "Title" (or "Price") sits beside the photo pickers, and
+// the first <input> of its parent is a file input. That one was read as the title, blank for ever, so every price edit stopped there.
+test('Facebook: the photo pickers next to the Title and Price boxes are never taken for them', async () => {
+  const doc = mk(['#document']);
+  const form = add(doc, mk(['div']));
+  add(form, mk(['input'], { tagName: 'INPUT', type: 'file', value: '', attrs: { type: 'file' } }));
+  const field = (name, value) => {
+    const wrap = add(form, mk(['div'], { textContent: name, children: [1] }));
+    const label = add(wrap, mk(['label'], { tagName: 'LABEL', textContent: name, children: [1, 2] }));
+    const inp = add(label, input([], '', value, {}));
+    wrap.parentElement = form; label.parentElement = wrap; inp.closest = (s) => (s === 'label' ? label : null); label.closest = (s) => (s === 'label' ? label : null);
+    return inp;
+  };
+  field('Title', 'Coca Cola Skating Girl metal sign');
+  const price = field('Price', '$12');
+  const next = add(form, button('Next', []));
+  attach(doc);
+  all(doc).forEach((n) => { if (!n.children) n.children = []; });
+  const S = { phase: 'form', itemIdFound: FB_ITEM, editListingId: FB_EDIT };
+  const r = await loadEngine(doc, fbEditLoc).fbStep(Object.assign(fbCtx({ remoteListingId: FB_ITEM }), { scratch: S }));
+  await flush();
+  assert.strictEqual(r.state, 'continue', r.reason);
+  assert.strictEqual(price.value, '10'); assert.strictEqual(next.clicks, 1);
+});
+test('Facebook: after Update the edit page gets time to save, then the listing is read again', async () => {
+  const doc = mk(['#document']); attach(doc);
+  let S = { phase: 'saved' };
+  for (let i = 1; i <= 4; i++) {
+    const r = await loadEngine(doc, fbEditLoc).fbStep(Object.assign(fbCtx({ remoteListingId: FB_ITEM }), { scratch: S }));
+    assert.strictEqual(r.state, 'continue'); S = Object.assign({}, S, r.scratch);
+  }
+  const r = await loadEngine(doc, fbEditLoc).fbStep(Object.assign(fbCtx({ remoteListingId: FB_ITEM }), { scratch: S }));
+  assert.strictEqual(r.scratch.phase, 'verify');
+});
+
 // 1.0.109: the live form has three pages (price, delivery, audience); only the first one has a Price box.
 test('Facebook: the later pages of the form have no Price box; they are stepped through and saved', async () => {
   const page = (label) => { const doc = mk(['#document']); const b = add(doc, button(label, [])); attach(doc); return { doc, b }; };
