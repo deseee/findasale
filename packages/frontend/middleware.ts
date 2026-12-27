@@ -64,8 +64,9 @@
  * order, the hasFsa/hasUtm early return) are kept as cheap defense-in-depth, not removed.
  */
 import { NextResponse } from 'next/server';
+import type { NextFetchEvent, NextRequest } from 'next/server';
+import { sendCrawlerLog } from './lib/crawlerLog';
 import { withSignedVisitorIp } from './lib/visitorIpHeader';
-import type { NextRequest } from 'next/server';
 import { normalizeCitySlug, isCitySlugSafe } from './lib/seo/citySlug';
 
 // ── Crawler detection ──────────────────────────────────────────────────────────
@@ -246,7 +247,7 @@ async function isTombstonedSaleId(saleId: string): Promise<boolean> {
 }
 
 // ── Main middleware ────────────────────────────────────────────────────────────
-export async function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest, event: NextFetchEvent) {
   const { searchParams, pathname } = request.nextUrl;
 
   // Sign-up, login, payment, contact and similar requests: pass the visitor's own address to the backend, signed, so its
@@ -350,7 +351,8 @@ export async function middleware(request: NextRequest) {
   }
 
   // ── Crawler tracking (Flag 4 fix) ──────────────────────────────────────────
-  // Fire-and-forget: never await, never block the response.
+  // Never awaited, so it never blocks the response; event.waitUntil keeps the Edge
+  // function alive until the POST finishes.
   // Order matters for Fluid Active CPU cost: isCrawlerPage() is a cheap 4-item
   // string-prefix check; isCrawler() runs 7 regexes against the UA string. This
   // middleware runs on EVERY page request (35K+ dynamic pages). Checking the
@@ -364,13 +366,7 @@ export async function middleware(request: NextRequest) {
     const backendUrl = (
       process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000/api'
     ).replace(/\/api$/, ''); // strip trailing /api — we append /api/crawler-log ourselves
-    fetch(`${backendUrl}/api/crawler-log`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-scraper-key': process.env.INTERNAL_SCRAPER_KEY ?? '' },
-      body: JSON.stringify({ userAgent: ua, path: pathname, ip }),
-    }).catch(() => {
-      // Intentionally silent — crawler analytics must never affect page delivery
-    });
+    event.waitUntil(sendCrawlerLog(backendUrl, { userAgent: ua, path: pathname, ip }));
   }
 
   // ── Option B: long-tail city/company SSR routing (ISR-write overage fix) ──
