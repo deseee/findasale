@@ -59,4 +59,19 @@ describe('public loot log visibility', () => {
     await call(true, undefined, { limit: '100000' });
     expect(mockPurchaseFindMany.mock.calls[0][0].take).toBe(50);
   });
+
+  it('returns only what the page shows, never delivery or payment details', async () => {
+    mockPurchaseFindMany.mockResolvedValue([{
+      id: 'p1', createdAt: new Date('2026-01-02'), amount: 12, shippingAddressLine1: '1 Example St', squarePaymentId: 'x',
+      item: { id: 'i1', title: 'Lamp', category: 'Lighting', photoUrls: ['https://example.com/a.jpg'] },
+      sale: { id: 's9', title: 'Sale' },
+    }]);
+    const res = await call(true);
+    const select = mockPurchaseFindMany.mock.calls[0][0].select;
+    expect(Object.keys(select).sort()).toEqual(['createdAt', 'id', 'item', 'sale']);
+    expect(mockPurchaseFindMany.mock.calls[0][0].include).toBeUndefined();
+    const row = res.json.mock.calls[0][0].purchases[0];
+    expect(Object.keys(row).sort()).toEqual(['createdAt', 'id', 'item', 'sale']);
+    expect(row.item.imageUrl).toBe('https://example.com/a.jpg');
+  });
 });

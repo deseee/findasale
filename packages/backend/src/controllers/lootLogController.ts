@@ -242,7 +242,10 @@ export const getPublicLootLog = async (req: Request, res: Response) => {
           status: 'PAID',
           isTestTransaction: false, // isTestTransaction exclusion (2026-08-29): test-transaction rows must never count as a real sale here
         },
-        include: {
+        // Only what the public page shows. The purchase row also holds delivery, payment and receipt details.
+        select: {
+          id: true,
+          createdAt: true,
           item: {
             select: {
               id: true,
@@ -273,7 +276,9 @@ export const getPublicLootLog = async (req: Request, res: Response) => {
 
     // Transform photoUrls array to imageUrl string (first photo)
     const publicPurchases = purchases.map((p) => ({
-      ...p,
+      id: p.id,
+      createdAt: p.createdAt,
+      sale: p.sale,
       item: p.item ? {
         ...p.item,
         imageUrl: p.item.photoUrls?.[0] || null,

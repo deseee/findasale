@@ -160,7 +160,7 @@ export const getStaffAvailability = async (req: AuthRequest, res: Response) => {
 export const updateStaffAvailability = async (req: AuthRequest, res: Response) => {
   try {
     const { workspaceId, staffId } = req.params;
-    const data = req.body;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
 
     if (!workspaceId || !staffId) {
       return res.status(400).json({ message: 'Workspace ID and Staff ID are required' });
@@ -182,12 +182,17 @@ export const updateStaffAvailability = async (req: AuthRequest, res: Response) =
       'wedStartTime', 'wedEndTime', 'thuStartTime', 'thuEndTime',
       'friStartTime', 'friEndTime', 'satStartTime', 'satEndTime',
       'sunStartTime', 'sunEndTime'
-    ];
+    ] as const;
 
+    // Only the schedule's own time fields are saved; anything else in the body is ignored.
+    const data: Partial<Record<(typeof timeFields)[number], string | null>> = {};
     for (const field of timeFields) {
-      if (data[field] !== null && data[field] !== undefined && !timePattern.test(data[field])) {
+      const value = body[field];
+      if (value === undefined) continue;
+      if (value !== null && (typeof value !== 'string' || !timePattern.test(value))) {
         return res.status(400).json({ message: `Invalid time format for ${field}. Use HH:MM (24-hour)` });
       }
+      data[field] = value;
     }
 
     const updated = await updateAvailability(staffId, data);
