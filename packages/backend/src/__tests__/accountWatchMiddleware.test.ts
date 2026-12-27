@@ -3,7 +3,9 @@
  * what is never watched. The quarantine itself is mocked here and tested in quarantineService.test.ts.
  */
 import crypto from 'crypto';
+import fs from 'fs';
 import http from 'http';
+import path from 'path';
 import express from 'express';
 
 const mockOwn = new Set<string>();
@@ -20,7 +22,7 @@ jest.mock('../middleware/rateLimitShared', () => ({
   isTrustedServerRequest: (req: any) => req.headers['x-test-server'] === '1',
 }));
 
-import { accountWatch } from '../middleware/accountWatch';
+import { accountWatch, SIGNED_FOR_ALL, SIGNED_FOR_SCRIPTS } from '../middleware/accountWatch';
 import { useSignedVisitorIp, VISITOR_IP_HEADER } from '../lib/visitorIp';
 import { blockSource, quarantineAccount } from '../services/quarantineService';
 
@@ -47,12 +49,13 @@ describe('accountWatch', () => {
     app.set('trust proxy', 2);
     app.use(useSignedVisitorIp);
     app.use(accountWatch);
+    app.use((req, _res, next) => { if (req.headers['x-test-session']) (req as any).user = { id: req.headers['x-test-session'] }; next(); });
     app.use('/api/admin/open', (_req, res) => { res.json({}); });
     app.use('/api/admin', (_req, res) => { res.status(403).json({}); });
     app.use('/api/internal', (_req, res) => { res.status(401).json({}); });
     app.use('/api/items', (_req, res) => { res.status(404).json({}); });
     app.use('/api/old', (_req, res) => { res.locals.noRoute = true; res.status(404).json({}); });
-    app.post('/api/auth/register', (_req, res) => { res.locals.heldSignup = true; res.status(201).json({}); });
+    app.post('/api/auth/register', (_req, res) => { res.locals.heldSignup = true; res.status(201).json({ distrusted: res.locals.fromBlockedAddress }); });
     app.use((_req, res) => { res.json({}); });
     await new Promise<void>((r) => { server = app.listen(0, '127.0.0.1', () => r()); });
     base = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -86,10 +89,48 @@ describe('accountWatch', () => {
     expect(blockSource).toHaveBeenCalledTimes(1);
   });
 
-  it('judges no address when a request came through the site unsigned, even from a proxy it has not seen', async () => {
-    await probeAdmin('192.0.2.99', { ...SCRIPT, 'x-vercel-id': 'test', 'x-test-user': 'user-2' });
+  it('judges no address when a request came through the site on a path it does not sign', async () => {
+    for (let i = 0; i < 12; i += 1) await call('/api/old/report', '192.0.2.99', { ...SCRIPT, 'x-vercel-id': 'test' });
+    await new Promise((r) => setTimeout(r, 20));
     expect(blockSource).not.toHaveBeenCalled();
-    expect(quarantineAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take a direct request for one from the site when the site would have signed it', async () => {
+    await probeAdmin('198.51.100.20', { ...SCRIPT, 'x-vercel-id': 'test' });
+    expect(blockSource).toHaveBeenCalledWith('198.51.100.20', expect.anything());
+    for (let i = 0; i < 6; i += 1) await call('/api/Internal/some-job/', '198.51.100.24', { ...SCRIPT, 'x-vercel-id': 'test' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(blockSource).toHaveBeenCalledWith('198.51.100.24', expect.anything());
+    mockOwn.add('192.0.2.98');
+    await probeAdmin('192.0.2.98', { ...SCRIPT, 'x-vercel-id': 'test' });
+    expect(blockSource).toHaveBeenCalledTimes(2);
+  });
+
+  it('knows the same signed paths as the site', () => {
+    const site = fs.readFileSync(path.join(__dirname, '../../../frontend/middleware.ts'), 'utf8');
+    for (const signedPaths of [SIGNED_FOR_ALL, SIGNED_FOR_SCRIPTS]) {
+      expect(site).toContain(`source: '${signedPaths.source.replace(/^\^|\$$/g, '').replace(/\\\//g, '/')}'`);
+    }
+  });
+
+  it('knows the account by its session, however the cookie was written', async () => {
+    await probeAdmin(PROXY, { ...SCRIPT, 'x-test-session': 'user-5' });
+    expect(quarantineAccount).toHaveBeenCalledWith('user-5', expect.anything());
+  });
+
+  it('watches a path that merely mentions a notice', async () => {
+    mockBlocked.add('198.51.100.21');
+    expect(await call('/api/sales/webhook', '198.51.100.21', SCRIPT)).toBe(403);
+    expect(await call('/api/webhooks', '198.51.100.21', SCRIPT, 'POST')).toBe(403);
+  });
+
+  it('tells the sign-up form when a browser is on a blocked address', async () => {
+    mockBlocked.add('198.51.100.22');
+    const signUp = async (from: string) => (await fetch(`${base}/api/auth/register`, {
+      method: 'POST', headers: { 'x-forwarded-for': `${from}, 192.0.2.200`, ...BROWSER },
+    })).json();
+    expect(await signUp('198.51.100.22')).toEqual({ distrusted: true });
+    expect(await signUp('198.51.100.23')).toEqual({ distrusted: false });
   });
 
   it('leaves a person in a browser alone', async () => {
@@ -137,7 +178,7 @@ describe('accountWatch', () => {
 
   it('never watches or refuses payment notices, the extension, session renewal or our own server', async () => {
     mockBlocked.add('198.51.100.7');
-    for (const path of ['/api/square/webhook', '/api/webhooks/square', '/api/extension/items', '/api/auth/refresh', '/api/ebay/account-deletion']) {
+    for (const path of ['/api/square/webhook', '/api/outreach/resend-webhook', '/api/extension/items', '/api/auth/refresh', '/api/ebay/account-deletion']) {
       expect(await call(path, '198.51.100.7', SCRIPT, 'POST')).toBe(200);
     }
     expect(await call('/api/sales', '198.51.100.7', { ...SCRIPT, 'x-test-server': '1' })).toBe(200);

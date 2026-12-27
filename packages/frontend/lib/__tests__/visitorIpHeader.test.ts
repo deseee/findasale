@@ -56,7 +56,7 @@ test('middleware signs the payment, contact, claim, photo search and sign-up for
     '/api/auth/refresh', '/api/auth/me', '/api/extension/items', '/api/extension/logs', '/api/users/me', '/api/search',
     '/api/notifications/inbox', '/api/organizers/me', '/api/square/webhook', '/api/webhooks/square', '/api/items/abc123',
   ]) assert.ok(!runs(path), path);
-  assert.ok(src.includes("if (pathname.startsWith('/api/')) {"), 'a listed /api path must reach the signing step');
+  assert.ok(src.includes("if (/^\\/api\\//i.test(pathname)) {"), 'a listed /api path must reach the signing step');
 });
 
 test('middleware also signs account and admin calls, but only ones no current browser sent', () => {
@@ -66,4 +66,15 @@ test('middleware also signs account and admin calls, but only ones no current br
   const re = new RegExp(`^${m[1]}$`);
   for (const path of ['/api/admin/users', '/api/internal/jobs/run', '/api/disputes/admin', '/api/users/me', '/api/square-connect/callback']) assert.ok(re.test(path), path);
   for (const path of ['/api/extension/items', '/api/auth/refresh', '/api/square/webhook', '/api/items/abc123', '/api/upload/photo']) assert.ok(!re.test(path), path);
+});
+
+test('middleware signs an address written in capitals too, and still none that a page calls', () => {
+  const src = readFileSync(join(__dirname, '..', '..', 'middleware.ts'), 'utf8');
+  const sources = Array.from(src.matchAll(/\{ source: '([^']*A-Z[^']*|[^']*\[Aa\][^']*)' \}/g)).map((m) => new RegExp(`^${m[1]}$`));
+  assert.equal(sources.length, 3);
+  const runs = (path: string) => sources.some((re) => re.test(path));
+  for (const path of ['/API/admin/users', '/Api/users/me', '/api/Admin/users', '/api/INTERNAL/jobs/run', '/api/auth/Login']) assert.ok(runs(path), path);
+  for (const path of ['/api/admin/users', '/api/auth/me', '/api/auth/refresh', '/api/auth/callback/google', '/api/items/AbC123', '/api/extension/items/AbC/removed', '/sales/AbC']) {
+    assert.ok(!runs(path), path);
+  }
 });

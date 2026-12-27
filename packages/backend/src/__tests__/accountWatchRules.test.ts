@@ -1,5 +1,7 @@
 /** What lib/accountWatch counts as suspicious, and that ordinary use stays well below the line. No database or clock. */
-import { ACT_AT, cleanPath, countsForAccount, countsForSource, scoreAccount, scoreSource, WINDOW_MS, type WatchEvent } from '../lib/accountWatch/rules';
+import {
+  ACT_AT, cleanPath, countsForAccount, countsForSource, DAY_WINDOW_MS, scoreAccount, scoreAccountDay, scoreSource, scoreSourceDay, WINDOW_MS, type WatchEvent,
+} from '../lib/accountWatch/rules';
 import { WatchWindows } from '../lib/accountWatch/windows';
 
 const event = (path: string, over: Partial<WatchEvent> = {}): WatchEvent => ({ at: 0, method: 'GET', path, status: 200, scripted: true, ...over });
@@ -31,9 +33,24 @@ describe('an account', () => {
   it('is left alone for ordinary browser use, a stray admin page and mistyped passwords', () => {
     expect(scoreAccount([
       ...many(200, (i) => person(`/api/items/route${i}`)),
-      ...many(9, (i) => person(`/api/admin/page${i}`, { status: 403 })),
+      ...many(5, (i) => person(`/api/admin/page${i}`, { status: 403 })),
     ]).score).toBe(0);
     expect(countsForAccount(person('/api/items'))).toBe(false);
+  });
+
+  it('is acted on for going through admin routes or addresses that do not exist, even as a browser', () => {
+    expect(scoreAccount(many(12, (i) => person(`/api/admin/page${i}x`, { status: 403 }))).score).toBeGreaterThanOrEqual(ACT_AT);
+    const missing = (i: number) => person(`/api/old/route${i}x`, { status: 404, noRoute: true });
+    expect(countsForAccount(missing(1))).toBe(true);
+    expect(scoreAccount(many(20, missing)).score).toBeGreaterThanOrEqual(ACT_AT);
+    // A page left open across an update, asking for the same one all day.
+    expect(scoreAccount(many(300, () => missing(1))).score).toBe(0);
+  });
+
+  it('gets no benefit of the doubt for looking like a browser from a blocked address', () => {
+    const events = many(4, (i) => person(`/api/admin/page${i}x`, { status: 403 }));
+    expect(scoreAccount(events).score).toBe(0);
+    expect(scoreAccount(events.map((e) => ({ ...e, distrusted: true }))).score).toBeGreaterThanOrEqual(ACT_AT);
   });
 });
 
@@ -68,6 +85,32 @@ describe('an address', () => {
     for (const e of [event('/api/sales'), event('/api/sales/by-city/redford-twp-mi'), event('/api/items/abc', { status: 404 }), event('/api/sales/sitemap')]) {
       expect(countsForSource(e)).toBe(false);
     }
+  });
+});
+
+describe('a day', () => {
+  const overDay = (score: (e: WatchEvent[]) => { score: number }, events: WatchEvent[]) => {
+    const w = new WatchWindows(score as any, DAY_WINDOW_MS);
+    return Math.max(...events.map((e, i) => w.add('a', { ...e, at: i * 2 * WINDOW_MS }).score));
+  };
+
+  it('adds up what is done too slowly for ten minutes to show', () => {
+    const admin = many(4, (i) => event(`/api/admin/route${i}x`, { status: 403 }));
+    expect(overDay(scoreAccountDay, admin)).toBeGreaterThanOrEqual(ACT_AT);
+    for (const events of [
+      admin,
+      many(12, () => event('/api/internal/some-job', { status: 401 })),
+      many(3, () => event('/api/auth/register', { method: 'POST', status: 201, heldSignup: true })),
+      many(15, (i) => event(`/api/old/route${i}x`, { status: 404, noRoute: true })),
+    ]) expect(overDay(scoreSourceDay, events)).toBeGreaterThanOrEqual(ACT_AT);
+  });
+
+  it('does not add up ordinary slips', () => {
+    expect(overDay(scoreSourceDay, [
+      ...many(20, () => event('/api/auth/login', { method: 'POST', status: 400 })),
+      ...many(30, () => event('/api/old/route', { status: 404, noRoute: true })),
+      event('/.env', { status: 404 }), event('/api/internal/some-job', { status: 401 }), event('/api/admin/users', { status: 401 }),
+    ])).toBe(0);
   });
 });
 

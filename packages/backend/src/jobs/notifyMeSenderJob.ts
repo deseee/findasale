@@ -10,7 +10,7 @@ import { notifyMeSenderEnabled, notifyMeDryRun, runNotifyMeSender } from '../ser
  *   NOTIFY_ME_DRY_RUN=true                 compute + log matches, claim nothing, send nothing
  *   NOTIFY_ME_MAX_EMAILS_PER_RUN=50        hard per-run fuse (1..500)
  *   NOTIFY_ME_MAX_TARGETS_PER_RUN=300      max Notify Me entries examined per run
- *   NOTIFY_ME_UNSUB_SECRET=<secret>        HMAC secret for unsubscribe links (falls back to JWT_SECRET)
+ *   NOTIFY_ME_UNSUB_SECRET=<secret>        previous key for unsubscribe links already mailed (see lib/emailLinkKey.ts)
  *
  * Recommended rollout: NOTIFY_ME_SENDER_ENABLED=true + NOTIFY_ME_DRY_RUN=true, read the
  * "[notifyMeSender] Run summary" log lines, then unset NOTIFY_ME_DRY_RUN.

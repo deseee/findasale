@@ -40,8 +40,8 @@
  * logs without claiming or sending; NOTIFY_ME_MAX_EMAILS_PER_RUN (default 50) is a hard per-run fuse.
  */
 
-import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
+import { emailLinkKey, readEmailLink, signEmailLink } from '../lib/emailLinkKey';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService, isEmailDomainBlocked } from './suppressionService';
 import { bulkEmailEnabled } from '../utils/bulkEmailGate';
@@ -139,59 +139,28 @@ const MAX_SALES_IN_EMAIL = 5;
 // Unsubscribe token (stateless HMAC, no DB row needed: works for anonymous emails too)
 // ---------------------------------------------------------------------------
 
-function unsubSecret(): string {
-  return process.env.NOTIFY_ME_UNSUB_SECRET || process.env.JWT_SECRET || '';
-}
-
-export function signNotifyMeToken(email: string): string | null {
-  const secret = unsubSecret();
-  if (!secret) return null;
-  const payload = Buffer.from(email.trim().toLowerCase(), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', secret).update(`notify-me-unsub:${payload}`).digest('base64url');
-  return `${payload}.${sig}`;
-}
+export const signNotifyMeToken = (email: string): string | null =>
+  signEmailLink('notify-me-unsub', Buffer.from(email.trim().toLowerCase(), 'utf8').toString('base64url'));
 
 /** Returns the lowercased email the token was issued for, or null if the token is invalid. */
 export function verifyNotifyMeToken(token: string): string | null {
-  const secret = unsubSecret();
-  if (!secret || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
-  const expected = crypto.createHmac('sha256', secret).update(`notify-me-unsub:${parts[0]}`).digest('base64url');
-  const a = Buffer.from(parts[1]);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  try {
-    const email = Buffer.from(parts[0], 'base64url').toString('utf8').trim().toLowerCase();
-    return email.includes('@') ? email : null;
-  } catch {
-    return null;
-  }
+  const payload = readEmailLink('notify-me-unsub', token, { unsubscribe: true });
+  if (!payload) return null;
+  const email = Buffer.from(payload, 'base64url').toString('utf8').trim().toLowerCase();
+  return email.includes('@') ? email : null;
 }
 
-// Confirmation token (double opt-in). Same HMAC secret as the unsubscribe token but a DIFFERENT
-// domain-separation purpose string ('notify-confirm' vs 'notify-me-unsub'), so a token minted for one
-// purpose can never be replayed for the other. The payload also carries an expiry.
-export function signNotifyConfirmToken(email: string, now: number = Date.now(), ttlMs: number = NOTIFY_CONFIRM_TTL_MS): string | null {
-  const secret = unsubSecret();
-  if (!secret) return null;
-  const payload = Buffer.from(JSON.stringify({ e: email.trim().toLowerCase(), x: now + ttlMs }), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', secret).update(`notify-confirm:${payload}`).digest('base64url');
-  return `${payload}.${sig}`;
-}
+// Confirmation token (double opt-in). Its own purpose ('notify-confirm' vs 'notify-me-unsub'), so a token minted for one
+// can never be replayed for the other. The payload also carries an expiry.
+export const signNotifyConfirmToken = (email: string, now: number = Date.now(), ttlMs: number = NOTIFY_CONFIRM_TTL_MS): string | null =>
+  signEmailLink('notify-confirm', Buffer.from(JSON.stringify({ e: email.trim().toLowerCase(), x: now + ttlMs }), 'utf8').toString('base64url'));
 
 /** Returns the lowercased email a confirmation token was issued for, or null (bad signature / expired). */
 export function verifyNotifyConfirmToken(token: string, now: number = Date.now()): string | null {
-  const secret = unsubSecret();
-  if (!secret || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
-  const expected = crypto.createHmac('sha256', secret).update(`notify-confirm:${parts[0]}`).digest('base64url');
-  const a = Buffer.from(parts[1]);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  const payload = readEmailLink('notify-confirm', token);
+  if (!payload) return null;
   try {
-    const decoded = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')) as { e?: unknown; x?: unknown };
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { e?: unknown; x?: unknown };
     if (typeof decoded.e !== 'string' || typeof decoded.x !== 'number') return null;
     if (decoded.x < now) return null;
     const email = decoded.e.trim().toLowerCase();
@@ -649,9 +618,9 @@ export async function runNotifyMeSender(now: Date = new Date()): Promise<NotifyM
     console.log('[notifyMeSender] Skipped - bulk email disabled (BULK_EMAIL_ENABLED!=true)');
     return summary;
   }
-  if (!summary.dryRun && !unsubSecret()) {
+  if (!summary.dryRun && !emailLinkKey()) {
     summary.aborted = 'no_unsubscribe_secret';
-    console.error('[notifyMeSender] Refusing to send: set JWT_SECRET or NOTIFY_ME_UNSUB_SECRET so emails can carry a working unsubscribe link.');
+    console.error('[notifyMeSender] Refusing to send: set JWT_SECRET so emails can carry a working unsubscribe link.');
     return summary;
   }
 
