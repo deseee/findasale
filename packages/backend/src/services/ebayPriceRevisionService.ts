@@ -40,6 +40,7 @@ import {
   isBestOfferThresholdError,
   computeSafeBestOfferThresholds,
   sanitizeOfferBestOfferTerms,
+  thresholdsAfterPriceRaise,
 } from '../utils/ebayBestOfferThresholds';
 
 export interface EbayPriceRevisionResult {
@@ -527,6 +528,7 @@ export async function reviseEbayOfferPrice(
     // the offer is preserved exactly as eBay returned it — this is a price-only
     // revision, not a full offer rewrite (that's heal25005's job, a different blast
     // radius for a different failure class).
+    const livePrice = ((offerBody.pricingSummary as Record<string, unknown> | undefined)?.price as Record<string, unknown> | undefined)?.value;
     const buildUpdatedOffer = (bestOffer?: { accept: number; minimum: number }): Record<string, unknown> => {
       const offer: Record<string, unknown> = {
         ...offerBody,
@@ -545,7 +547,7 @@ export async function reviseEbayOfferPrice(
           autoAcceptPrice: { value: bestOffer.accept.toFixed(2), currency: 'USD' },
           autoDeclinePrice: { value: bestOffer.minimum.toFixed(2), currency: 'USD' },
         };
-      } else if (sanitizeOfferBestOfferTerms(offer, safeNewPrice)) {
+      } else if (sanitizeOfferBestOfferTerms(offer, safeNewPrice, livePrice)) {
         // 2026-10-28: the GET body echoes the listing's existing thresholds. When the new
         // (marked-down) price would leave them at or above the price, fix them before the
         // first PUT using the same repair numbers, instead of waiting for eBay to reject it.
@@ -750,6 +752,50 @@ async function resolveLegacyConditionDescriptors(
   return null;
 }
 
+/** The best-offer pair to send with a price raise on a legacy listing, or null to leave the listing's own amounts alone. */
+async function readRaisedBestOffer(
+  ebayListingId: string,
+  newPrice: number,
+  accessToken: string,
+  itemId?: string
+): Promise<{ accept: number; minimum: number } | null> {
+  try {
+    const res = await fetch(ebayProxyUrl('/ws/api.dll'), {
+      method: 'POST',
+      headers: {
+        'X-EBAY-API-CALL-NAME': 'GetItem',
+        'X-EBAY-API-SITEID': '0',
+        'X-EBAY-API-COMPATIBILITY-LEVEL': '967',
+        'X-EBAY-API-APP-NAME': process.env.EBAY_CLIENT_ID || '',
+        'X-EBAY-API-IAF-TOKEN': accessToken,
+        'Content-Type': 'text/xml',
+        ...ebayProxyHeaders(),
+      },
+      body: `<?xml version="1.0" encoding="utf-8"?>
+<GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents">
+  <ItemID>${ebayListingId}</ItemID>
+  <OutputSelector>Item.SellingStatus.CurrentPrice</OutputSelector>
+  <OutputSelector>Item.ListingDetails</OutputSelector>
+</GetItemRequest>`,
+    });
+    trackEbayCall();
+    if (!res.ok) return null;
+    const text = await res.text();
+    const raised = thresholdsAfterPriceRaise(
+      xmlVal(text, 'CurrentPrice'),
+      newPrice,
+      xmlVal(text, 'BestOfferAutoAcceptPrice'),
+      xmlVal(text, 'MinimumBestOfferPrice')
+    );
+    if (raised) {
+      console.log(`[eBay PriceRevision] item=${itemId ?? 'n/a'} listing=${ebayListingId}: best-offer amounts raised with the price to ${raised.accept}/${raised.minimum}`);
+    }
+    return raised;
+  } catch {
+    return null;
+  }
+}
+
 async function reviseLegacyListingPrice(
   ebayListingId: string,
   newPrice: number,
@@ -836,7 +882,12 @@ async function reviseLegacyListingPrice(
     }
   };
 
-  const firstAttempt = await sendRevise(buildReviseXml());
+  // A price that goes UP leaves this listing's auto-accept and minimum amounts where an earlier markdown repair put them,
+  // and eBay keeps auto-accepting offers near the old low price. Read what is live and raise that pair with the price.
+  // Any failure to read it falls back to the price-only revise.
+  const raisedBestOffer = await readRaisedBestOffer(ebayListingId, newPrice, accessToken, itemId);
+
+  const firstAttempt = await sendRevise(buildReviseXml(raisedBestOffer ?? undefined));
   if (firstAttempt.ok) {
     return firstAttempt;
   }
