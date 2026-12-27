@@ -48,30 +48,27 @@ const MANUAL_RESCHEDULE_2026_09_28 = new Set<string>([
   'cmp5prjex000gaez9d5e9fjic', 'cmqquygw903m3vg730xi5sbov', 'cmr3xian9000da80uqhepuyad',
 ]);
 
-// Fresh start (2026-12-26): Patrick raised these ten prices because the listings had hardly been seen, and wants normal
-// cuts counted from the day each item was live at its new price. Same idea as the block above with a later date: the
-// 30/60/90-day steps land on Jan 25, Feb 24 and Mar 26 (the 10:08 PM Eastern runs). Checked BEFORE the September set,
-// because four of these ids are in both. All ten carry Item.excludeFromMarkdown = true until this is deployed; switch that
-// off only after the deploy, or the schedule would count from Item.createdAt and jump straight to the last step.
-const FRESH_START_2026_12_26_DATE = new Date('2026-12-26T18:40:00.000Z');
-const FRESH_START_2026_12_26 = new Set<string>([
-  'cmo3ess3f000xjqsuf2l5pt3g', // Jones Smoke Shop sign
-  'cmo3euie0009djqsu0ey9wzyb', // Murad sign
-  'cmo3eu4ku007hjqsun9d5whez', // Cruwell-Tabak sign
-  'cmrny4bx1001qzziuj4px4uge', // Beeple: Everydays
-  'cmr2bas1d000hgo4w8dnksh9j', // Steam Link 1003
-  'cmo3etk7l004pjqsuzxte6o6c', // Nintendo Power #123
-  'cmuracnjo0480no33vsw7m41v', // Capri lighted sign
-  'cmuzmnpr307gk98etj6tgdbum', // Djarum lighted sign
-  'cmuvdbjdn02h4n3up1nltf2uu', // Sweet Maya LP
-  'cmrwfr4fx00cnttrxaoapddis', // Wii Balance Board
-]);
+// Fresh start for the whole shop (2026-12-26): Patrick put every item that automatic cuts had lowered back to its original
+// price, and said "Regularly scheduled cuts can start 30 days from now". So every item this shop already had that day counts
+// its age from Dec 26: the 30/60/90-day steps land on Jan 25, Feb 24 and Mar 26 (the 10:08 PM Eastern runs). Items added
+// later count from their own creation date as usual, and no other organizer is affected. This replaces the list of ten ids
+// from earlier the same day (those ten are the shop's too) and is checked BEFORE the September set, whose ids it includes.
+// Restored items carry Item.excludeFromMarkdown = true until this is deployed; switch that off only after the deploy, or the
+// schedule would count from Item.createdAt and jump straight to the last step.
+const SHOP_FRESH_START_ORGANIZER_ID = 'cmnxueoas0005tfv8brnc0kky';
+const SHOP_FRESH_START_DATE = new Date('2026-12-26T18:40:00.000Z');
+// Midnight Eastern at the end of Dec 26, the day the prices went back up.
+const SHOP_FRESH_START_CREATED_BEFORE = new Date('2026-12-27T05:00:00.000Z');
 
 /** The date an item's markdown age counts from: its creation date, unless it was given a fresh start (newest one wins). */
-export function markdownStartDate(item: { id: string; createdAt: Date | string }): Date {
-  if (FRESH_START_2026_12_26.has(item.id)) return FRESH_START_2026_12_26_DATE;
+export function markdownStartDate(item: { id: string; createdAt: Date | string }, organizerId?: string | null): Date {
+  const createdAt = new Date(item.createdAt);
+  if (organizerId === SHOP_FRESH_START_ORGANIZER_ID && createdAt < SHOP_FRESH_START_CREATED_BEFORE) {
+    // Never earlier than the item itself: something listed on the evening of Dec 26 keeps its own date.
+    return createdAt > SHOP_FRESH_START_DATE ? createdAt : SHOP_FRESH_START_DATE;
+  }
   if (MANUAL_RESCHEDULE_2026_09_28.has(item.id)) return MANUAL_RESCHEDULE_2026_09_28_RESET_DATE;
-  return new Date(item.createdAt);
+  return createdAt;
 }
 
 /**
@@ -214,7 +211,7 @@ export function scheduleMarkdownCycleCron(): void {
 
           for (const item of candidateItems) {
             // Creation date, unless the item was given a fresh start -- see markdownStartDate above.
-            const effectiveStartDate = markdownStartDate(item);
+            const effectiveStartDate = markdownStartDate(item, cycle.organizerId);
             const daysSinceCreated = (now.getTime() - effectiveStartDate.getTime()) / (24 * 60 * 60 * 1000);
 
             // Find the LAST (highest stepOrder) step whose threshold has been reached.

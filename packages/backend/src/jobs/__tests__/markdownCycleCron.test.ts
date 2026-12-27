@@ -122,30 +122,30 @@ describe('markdownCycleCron vs markdownCron (2026-10-30: one mechanism per item)
   });
 });
 
-describe('fresh start for the ten items raised on 2026-12-26', () => {
-  const TEN = [
-    'cmo3ess3f000xjqsuf2l5pt3g', 'cmo3euie0009djqsu0ey9wzyb', 'cmo3eu4ku007hjqsun9d5whez', 'cmrny4bx1001qzziuj4px4uge',
-    'cmr2bas1d000hgo4w8dnksh9j', 'cmo3etk7l004pjqsuzxte6o6c', 'cmuracnjo0480no33vsw7m41v', 'cmuzmnpr307gk98etj6tgdbum',
-    'cmuvdbjdn02h4n3up1nltf2uu', 'cmrwfr4fx00cnttrxaoapddis',
-  ];
+describe('fresh start for the whole shop on 2026-12-26', () => {
+  const SHOP = 'cmnxueoas0005tfv8brnc0kky';
   // The shop's real schedule: 10% at 30 days, 20% at 60, 30% at 90.
-  const cycle = {
-    id: 'cyc_shop', organizerId: 'org_1', saleId: null, sale: null,
+  const cycle = (organizerId: string) => ({
+    id: 'cyc_shop', organizerId, saleId: null, sale: null,
     steps: [
       { stepOrder: 1, dayThreshold: 30, pctOff: 10 }, { stepOrder: 2, dayThreshold: 60, pctOff: 20 }, { stepOrder: 3, dayThreshold: 90, pctOff: 30 },
     ],
-  };
+  });
   const item = (id: string, over: Record<string, unknown> = {}) => ({
     id, price: 100, createdAt: new Date('2026-04-17T21:18:00.000Z'), priceBeforeMarkdown: null, markdownStepIndexApplied: null,
     ebayOfferId: null, ebayListingId: null, discogsListingId: null, reverbListingId: null, ebaySyncAttempts: 0, ...over,
   });
+  const RAISED = 'cmo3ess3f000xjqsuf2l5pt3g'; // Jones sign, one of the ten raised by hand that day
+  const SEPTEMBER = 'cmo3etpx2005hjqsuvzlkt8qz'; // in the September set
+  const RESTORED = 'cmt0d4ptc094umx6arrz462av'; // Primera printer, put back to its original price
+  const OLD_ITEMS = [RAISED, SEPTEMBER, RESTORED];
 
   afterEach(() => { jest.useRealTimers(); });
 
   // The job runs at 03:08 UTC, which is 10:08 PM Eastern the evening before (11:08 PM once daylight time starts).
-  async function runAt(iso: string, items: unknown[]) {
+  async function runAt(iso: string, items: unknown[], organizerId = SHOP) {
     jest.useFakeTimers().setSystemTime(new Date(iso));
-    mockCycleFindMany.mockResolvedValue([cycle]);
+    mockCycleFindMany.mockResolvedValue([cycle(organizerId)]);
     mockItemFindMany.mockResolvedValue(items);
     mockItemUpdateMany.mockClear();
     await runCron();
@@ -153,30 +153,37 @@ describe('fresh start for the ten items raised on 2026-12-26', () => {
   }
 
   it.each([
-    ['tonight', '2026-12-27T03:08:00.000Z'],
+    ['the evening of Dec 26', '2026-12-27T03:08:00.000Z'],
+    ['the evening of Dec 27', '2026-12-28T03:08:00.000Z'],
     ['the evening of Jan 24', '2027-01-25T03:08:00.000Z'],
-  ])('cuts none of the ten on %s', async (_label, iso) => {
-    expect(await runAt(iso, TEN.map((id) => item(id)))).toEqual([]);
+  ])('cuts nothing the shop already had on %s', async (_label, iso) => {
+    expect(await runAt(iso, OLD_ITEMS.map((id) => item(id)))).toEqual([]);
   });
 
-  it('takes the first 10% off all ten on the evening of Jan 25, not 30%', async () => {
-    const cuts = await runAt('2027-01-26T03:08:00.000Z', TEN.map((id) => item(id)));
-    expect(cuts).toEqual(TEN.map((id) => [id, 89.99, 1]));
+  it('takes the first 10% off on the evening of Jan 25, not 30%', async () => {
+    const cuts = await runAt('2027-01-26T03:08:00.000Z', OLD_ITEMS.map((id) => item(id)));
+    expect(cuts).toEqual(OLD_ITEMS.map((id) => [id, 89.99, 1]));
   });
 
   it('goes on to 20% and 30% at the normal pace', async () => {
-    const at = (step: number, price: number) => [item(TEN[0], { price, priceBeforeMarkdown: 100, markdownStepIndexApplied: step })];
+    const at = (step: number, price: number) => [item(RESTORED, { price, priceBeforeMarkdown: 100, markdownStepIndexApplied: step })];
     expect(await runAt('2027-02-24T03:08:00.000Z', at(1, 89.99))).toEqual([]);
-    expect(await runAt('2027-02-25T03:08:00.000Z', at(1, 89.99))).toEqual([[TEN[0], 79.99, 2]]);
-    expect(await runAt('2027-03-27T03:08:00.000Z', at(2, 79.99))).toEqual([[TEN[0], 69.99, 3]]);
+    expect(await runAt('2027-02-25T03:08:00.000Z', at(1, 89.99))).toEqual([[RESTORED, 79.99, 2]]);
+    expect(await runAt('2027-03-27T03:08:00.000Z', at(2, 79.99))).toEqual([[RESTORED, 69.99, 3]]);
   });
 
-  it('leaves every other item on its own schedule', async () => {
-    const september = 'cmo3etpx2005hjqsuvzlkt8qz'; // in the September set only
-    expect(markdownStartDate(item(september) as any).toISOString()).toBe('2026-09-28T00:00:00.000Z');
-    expect(markdownStartDate(item('any_other_item') as any).toISOString()).toBe('2026-04-17T21:18:00.000Z');
-    expect(await runAt('2026-12-27T03:08:00.000Z', [item(september), item('any_other_item')])).toEqual([
-      [september, 69.99, 3], ['any_other_item', 69.99, 3],
-    ]);
+  it('counts items the shop adds later from their own date', async () => {
+    const added = item('new_item', { createdAt: new Date('2027-01-05T15:00:00.000Z') });
+    expect(markdownStartDate(added as any, SHOP).toISOString()).toBe('2027-01-05T15:00:00.000Z');
+    expect(await runAt('2027-01-26T03:08:00.000Z', [added])).toEqual([]);
+    expect(await runAt('2027-02-05T03:08:00.000Z', [added])).toEqual([['new_item', 89.99, 1]]);
+    const sameEvening = item('dec_26_evening', { createdAt: new Date('2026-12-27T01:00:00.000Z') });
+    expect(markdownStartDate(sameEvening as any, SHOP).toISOString()).toBe('2026-12-27T01:00:00.000Z');
+  });
+
+  it('leaves every other organizer on the item\'s own schedule', async () => {
+    expect(markdownStartDate(item(SEPTEMBER) as any, 'org_1').toISOString()).toBe('2026-09-28T00:00:00.000Z');
+    expect(markdownStartDate(item('any_other_item') as any, 'org_1').toISOString()).toBe('2026-04-17T21:18:00.000Z');
+    expect(await runAt('2026-12-27T03:08:00.000Z', [item('any_other_item')], 'org_1')).toEqual([['any_other_item', 69.99, 3]]);
   });
 });
