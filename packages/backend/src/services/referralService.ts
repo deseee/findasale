@@ -136,12 +136,14 @@ export const getReferralStats = async (userId: string): Promise<{
 /**
  * Claim/redeem a specific referral reward by marking it as redeemed.
  */
-export const claimReward = async (rewardId: string): Promise<void> => {
+/** Marks a reward redeemed. True only for the one call that did it; false when it already was. */
+export const claimReward = async (rewardId: string): Promise<boolean> => {
   try {
-    await prisma.referralReward.update({
-      where: { id: rewardId },
+    const claimed = await prisma.referralReward.updateMany({
+      where: { id: rewardId, redeemedAt: null },
       data: { redeemedAt: new Date() },
     });
+    return claimed.count === 1;
   } catch (error) {
     console.error('Error claiming reward:', error);
     throw error;

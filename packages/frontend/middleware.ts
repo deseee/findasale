@@ -249,9 +249,10 @@ async function isTombstonedSaleId(saleId: string): Promise<boolean> {
 export async function middleware(request: NextRequest) {
   const { searchParams, pathname } = request.nextUrl;
 
-  // Sign-up, login and password requests: pass the visitor's own address to the backend, signed, so its limits count
-  // people and not Vercel's shared proxy. The next.config.js rewrite then forwards the request as before.
-  if (pathname.startsWith('/api/auth/')) {
+  // Sign-up, login, payment, contact and similar requests: pass the visitor's own address to the backend, signed, so its
+  // limits count people and not Vercel's shared proxy. The next.config.js rewrite then forwards the request as before.
+  // Only the /api paths listed in config.matcher below ever get here.
+  if (pathname.startsWith('/api/')) {
     const headers = await withSignedVisitorIp(request.headers, process.env.REVALIDATE_SECRET);
     return NextResponse.next({ request: { headers } });
   }
@@ -437,6 +438,16 @@ export const config = {
     // ── Visitor address for the backend's sign-up and login limits. Only the low-volume routes that have a per-address
     // limit: /me, /refresh and /logout run on ordinary page views and are left out to keep middleware usage down. ──
     { source: '/api/auth/(register|login|oauth|forgot-password|reset-password|verify-email|resend-verification)' },
+    // The same for the other forms people submit that the backend limits per address: paying, contacting us, claiming a
+    // listing, photo search and the assistant, and email or text sign-ups. Exact paths only, all sent once per action.
+    // Never add /api/extension/*, /api/auth/refresh or a webhook here: those don't come from a visitor's page.
+    { source: '/api/square-payment/(create-payment|create-cart-payment)' },
+    { source: '/api/contact' },
+    { source: '/api/organizers/([^/]+)/(claim|claim-oauth)' },
+    { source: '/api/search/(visual|notify)' },
+    { source: '/api/planner/chat' },
+    { source: '/api/digest/subscribe' },
+    { source: '/api/notifications/(subscribe|subscribe-guest)' },
     // ── Crawler tracking (4 prefixes) + Option B city/company SSR routing ──
     // Regex-in-parens source per Next.js docs — equivalent to OR-ing
     // /sales/:path*, /city/:path*, /this-weekend/:path*, /organizers/:path*,

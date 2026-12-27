@@ -11,7 +11,7 @@
 
 import rateLimit from 'express-rate-limit';
 import { Request } from 'express';
-import { createRateLimitStore, createBurstAlerter } from './rateLimitShared'; // rate-limit hardening Item 1: Redis-backed store + sustained-429-burst alerting
+import { createRateLimitStore, createBurstAlerter, getVerifiedSessionUserId } from './rateLimitShared'; // rate-limit hardening Item 1: Redis-backed store + sustained-429-burst alerting
 
 /**
  * Key generator: use user ID if authenticated, fall back to IP address.
@@ -45,6 +45,21 @@ export const shareLikeLimiter = rateLimit({
   message: 'Too many like requests from this IP, please try again later.',
   standardHeaders: false,
   legacyHeaders: false,
+});
+
+/**
+ * Address lookup limiter (/api/geocode, /api/geocode/autocomplete): 200 requests per 15 minutes per signed-in user, or
+ * per address when signed out. The lookup service behind it is shared by the whole app, so it has its own allowance.
+ */
+export const geocodeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 200,
+  keyGenerator: (req: Request) => getVerifiedSessionUserId(req) ?? req.ip ?? '0.0.0.0',
+  validate: false,
+  message: { message: 'Too many address lookups. Please wait a few minutes and try again.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('rl:geocode:'),
 });
 
 /**

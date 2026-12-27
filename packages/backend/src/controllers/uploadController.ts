@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { v2 as cloudinary } from 'cloudinary';
 import multer from 'multer';
+import { UPLOAD_FIELD_LIMITS, UploadTypeError } from '../middleware/uploadErrors';
 import axios from 'axios';
 import { analyzeItemImage, isCloudAIAvailable } from '../services/cloudAIService';
 import { findCatalogMatches, buildCatalogMatchContext, isCatalogMatchEnabled } from '../services/imageMatchService';
@@ -47,12 +48,13 @@ export const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB max
+    ...UPLOAD_FIELD_LIMITS,
   },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error(`Invalid file type: ${file.mimetype}. Only JPEG, PNG, WebP, GIF, HEIC allowed.`));
+      cb(new UploadTypeError(`Invalid file type: ${file.mimetype}. Only JPEG, PNG, WebP, GIF, HEIC allowed.`));
     }
   },
 });

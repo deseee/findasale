@@ -1,7 +1,7 @@
 /**
- * visitorIpHeader: tells our backend which visitor a proxied /api/auth request came from.
+ * visitorIpHeader: tells our backend which visitor a proxied request came from (the /api paths in middleware.ts).
  *
- * finda.sale forwards /api/auth/* to the backend, so without this the backend only sees Vercel's shared proxy address
+ * finda.sale forwards /api/* to the backend, so without this the backend only sees Vercel's shared proxy address
  * and its sign-up and login limits treat every visitor as one. middleware.ts signs the visitor's address (Vercel sets
  * x-real-ip itself and overwrites anything a visitor sends) with REVALIDATE_SECRET, which both sides already hold.
  * It also says whether the request came from a browser or a script (signupClient.ts).

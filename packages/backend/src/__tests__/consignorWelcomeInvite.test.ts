@@ -16,9 +16,11 @@ jest.mock('../services/suppressionService', () => {
   const actual = jest.requireActual('../services/suppressionService');
   return { ...actual, suppressionService: { isHardSuppressed: jest.fn() } };
 });
-jest.mock('../services/emailTemplateService', () => ({
-  buildEmail: (o: any) => `HEADLINE:${o.headline}\nPREHEADER:${o.preheader}\nCTA:${o.ctaText}|${o.ctaUrl}\n${o.body}`,
-}));
+// Like the real buildEmail, the stand-in escapes the headline and the preheader; callers pass them as plain text.
+jest.mock('../services/emailTemplateService', () => {
+  const { escapeHtml: esc } = jest.requireActual('../utils/htmlEscape');
+  return { buildEmail: (o: any) => `HEADLINE:${esc(o.headline)}\nPREHEADER:${esc(o.preheader)}\nCTA:${o.ctaText}|${o.ctaUrl}\n${o.body}` };
+});
 jest.mock('../services/commissionCalcService', () => ({
   getConsignorMarkdownPolicyNotice: jest.fn(),
 }));

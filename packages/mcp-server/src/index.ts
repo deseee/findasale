@@ -36,8 +36,9 @@ const SSE_KEEPALIVE_MS = 25_000;
 const SSE_MAX_SESSION_MS = 60 * 60 * 1000;
 
 const app = express();
-// Railway terminates TLS at one proxy hop; trust it so req.ip is the real client.
-app.set('trust proxy', 1);
+// Requests reach the container through two platform proxies, as on the backend (packages/backend/src/index.ts), so
+// req.ip is the caller's address only when both are trusted. TRUST_PROXY_HOPS overrides the count.
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS) || 2);
 app.disable('x-powered-by');
 
 app.use(

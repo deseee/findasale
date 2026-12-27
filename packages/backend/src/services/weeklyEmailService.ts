@@ -7,6 +7,7 @@ import { buildEmail } from './emailTemplateService';
 import { emailService, QuotaExceededError } from '../lib/emailService';
 import { suppressionService } from './suppressionService';
 import { publicItemWhere } from '../lib/publicSaleGate';
+import { escapeHtml, safeHttpsUrl } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 // Gap between consecutive weekly-picks sends. The Sunday run mails every active shopper back to back;
@@ -115,16 +116,17 @@ export const buildEmailHtml = (name: string, picks: WeeklyPickItem[], unsubToken
   const itemCardsHtml = picks.map((item) => {
     const price = item.price ? item.price : 0; // Item.price is dollars (Float), not cents
     const priceStr = price > 0 ? `$${price.toFixed(2)}` : '';
-    const photoHtml = item.photoUrls?.[0]
-      ? `<img src="${item.photoUrls[0]}" alt="${item.title}" style="width:100%; max-height:160px; object-fit:cover; border-radius:6px; margin-bottom:10px; display:block;" />`
+    const photoUrl = safeHttpsUrl(item.photoUrls?.[0]);
+    const photoHtml = photoUrl
+      ? `<img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(item.title)}" style="width:100%; max-height:160px; object-fit:cover; border-radius:6px; margin-bottom:10px; display:block;" />`
       : '';
     return `
 <div style="border:1px solid #E8E2D8; border-radius:8px; padding:14px; margin-bottom:12px; background:#ffffff;">
   ${photoHtml}
-  <div style="font-weight:600; font-size:15px; color:#1A1814; margin-bottom:4px;">${item.title}</div>
+  <div style="font-weight:600; font-size:15px; color:#1A1814; margin-bottom:4px;">${escapeHtml(item.title)}</div>
   ${priceStr ? `<div style="color:#C8552B; font-weight:700; font-size:16px; margin-bottom:4px;">${priceStr}</div>` : ''}
-  ${item.category ? `<div style="color:rgba(26,24,20,0.62); font-size:13px; margin-bottom:6px;">${item.category}</div>` : ''}
-  <div style="color:rgba(26,24,20,0.62); font-size:12px; margin-bottom:10px;">${item.saleName} &middot; ${item.saleCity} &middot; ${formatDate(item.saleStartDate)}</div>
+  ${item.category ? `<div style="color:rgba(26,24,20,0.62); font-size:13px; margin-bottom:6px;">${escapeHtml(item.category)}</div>` : ''}
+  <div style="color:rgba(26,24,20,0.62); font-size:12px; margin-bottom:10px;">${escapeHtml(item.saleName)} &middot; ${escapeHtml(item.saleCity)} &middot; ${formatDate(item.saleStartDate)}</div>
   <a href="${FRONTEND_URL}/items/${item.id}" style="display:inline-block; padding:6px 14px; background-color:#C8552B; color:#ffffff; border-radius:6px; text-decoration:none; font-size:13px; font-weight:600;">View Item</a>
 </div>`;
   }).join('');

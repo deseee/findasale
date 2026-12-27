@@ -83,6 +83,7 @@ const ContactPage = () => {
               <input
                 type="text"
                 id="name"
+                maxLength={100}
                 value={name}
                 aria-label="Name" onChange={(e) => setName(e.target.value)}
                 required
@@ -97,6 +98,7 @@ const ContactPage = () => {
               <input
                 type="email"
                 id="email"
+                maxLength={254}
                 value={email}
                 aria-label="Email" onChange={(e) => setEmail(e.target.value)}
                 required
@@ -111,6 +113,7 @@ const ContactPage = () => {
               <input
                 type="text"
                 id="subject"
+                maxLength={150}
                 value={subject}
                 aria-label="Subject" onChange={(e) => setSubject(e.target.value)}
                 required
@@ -124,6 +127,7 @@ const ContactPage = () => {
               </label>
               <textarea
                 id="message"
+                maxLength={5000}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 required

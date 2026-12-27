@@ -162,8 +162,8 @@ export function buildHoldEmail(f: HoldEmailFacts): BuiltHoldEmail {
   }
 
   const html = buildEmail({
-    preheader: escapeHtml(subject),
-    headline: escapeHtml(headline),
+    preheader: subject,
+    headline,
     body: bodyHtml,
     ctaText: escapeHtml(cta),
     ctaUrl: link,

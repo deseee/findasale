@@ -43,6 +43,8 @@ import { recordAffiliateConversion, resolveAffiliateAttribution } from '../servi
 import { getSquarePlatformClient, getPlatformSquareLocationId } from '../utils/square'; // #132 (2026-09-18): À La Carte Square rail, mirrors boostService.ts's platform-level flat-fee pattern
 import { fireSquarePurchaseEngagement } from '../services/squarePurchaseEngagementService'; // 2026-09-29 Sale Passport wiring: purchase XP, milestones, referral, OG Buyer badge, achievement and passport stamp (idempotent, never throws)
 import { SquareError } from 'square';
+import { canViewerBuyItemOnline, PURCHASABLE_ITEM_SELECT } from '../helpers/purchasableItem'; // 2026-12-27: only items this shopper can open are payable online
+import { STOCK_UNAVAILABLE_REFUND } from '../services/stockUnavailableRefund'; // 2026-12-27: marks a paid row whose item was already gone
 import { createOrFindExisting } from '../utils/uniqueViolation'; // 2026-11-05: P2002 on a Purchase idempotency key = already recorded
 
 /**
@@ -164,6 +166,7 @@ export const createSquarePayment = async (req: AuthRequest, res: Response) => {
           select: {
             id: true,
             status: true,
+            deletedAt: true,
             paymentsHeldAt: true,
             paymentsHeldReason: true,
             zip: true,
@@ -189,6 +192,10 @@ export const createSquarePayment = async (req: AuthRequest, res: Response) => {
     if (!item) {
       return res.status(404).json({ message: 'Item not found' });
     }
+    // An item this shopper could not open (draft, hidden, early access) answers like one that does not exist.
+    if (!canViewerBuyItemOnline(item, req.user)) {
+      return res.status(404).json({ message: 'Item not found' });
+    }
     if (item.status !== 'AVAILABLE') {
       return res.status(409).json({ message: `Item is no longer available (status: ${item.status})` });
     }
@@ -208,6 +215,14 @@ export const createSquarePayment = async (req: AuthRequest, res: Response) => {
     if (item.listingType === 'AUCTION' && !item.auctionClosed) {
       return res.status(403).json({
         message: 'This is an auction lot. Place a bid to compete for it -- it cannot be bought outright while bidding is open.',
+      });
+    }
+    // A closed auction is never sold here either (2026-12-27): the winner pays through the link the close created, and a
+    // lot that closed without bids or below its reserve was not sold. The organizer relists it as a priced item to sell it.
+    if (item.listingType === 'AUCTION') {
+      return res.status(409).json({
+        message: 'This auction has ended, so it cannot be bought here. If you won it, use the payment link we sent you. Otherwise, contact the organizer.',
+        code: 'AUCTION_CLOSED',
       });
     }
 
@@ -239,13 +254,11 @@ export const createSquarePayment = async (req: AuthRequest, res: Response) => {
       throw guardError;
     }
 
-    const isAuctionItem = item.listingType === 'AUCTION' || !!item.auctionStartPrice;
-    let price: number;
-    if (isAuctionItem) {
-      price = item.currentBid ?? item.auctionStartPrice ?? 0;
-    } else {
-      price = item.price ?? 0;
-    }
+    // listingType decides (2026-12-27): auctions were refused above, so everything here is a priced item and charges
+    // `price`, the amount the page shows. A starting bid left over from an earlier auction, or on a daily-drop
+    // (REVERSE_AUCTION) item, is not a price.
+    const isAuctionItem = item.listingType === 'AUCTION';
+    const price = item.price ?? 0;
     if (isNaN(price) || price <= 0) {
       return res.status(400).json({ message: 'Invalid price value' });
     }
@@ -621,32 +634,68 @@ export const createSquarePayment = async (req: AuthRequest, res: Response) => {
       }
     }
 
+    // One Purchase row takes one unit (2026-12-27): only the request that created the row reduces stock. A retry of a
+    // payment that is already recorded found the row above and must not take a second unit.
     let soldOut = false;
     let unitSold = false;
-    try {
+    let itemUnavailable = false;
+    if (purchaseCreatedNow) try {
       ({ fullySoldOut: soldOut } = await sellItemUnits(item.id, 1));
       unitSold = true;
     } catch (stockErr: any) {
       if (stockErr instanceof InsufficientStockError) {
         // Race: Square already captured the charge (synchronous, no PENDING window the
         // way Stripe's async flow has) but the item sold out to someone else in the tiny
-        // window between the eligibility check above and this decrement. squareRefundService.ts
-        // (Wave 1 #4) does not exist yet, so this cannot be auto-refunded here -- mark the
-        // row REFUNDING (existing enum value, closest honest fit: "captured, needs refund
-        // handling") and alert loudly rather than silently leaving it PAID with no item.
-        console.error(`[squarePayment] Stock race on item ${item.id}: Square payment ${chargeResult.paymentId} captured but item already sold out -- needs manual/automated refund.`);
+        // window between the eligibility check above and this decrement. The buyer is refunded right below.
+        itemUnavailable = true;
+        console.error(`[squarePayment] Stock race on item ${item.id}: Square payment ${chargeResult.paymentId} captured but item already sold out -- refunding.`);
         try {
           Sentry.captureMessage(
-            `[squarePayment] Square stock-race needs refund: paymentId=${chargeResult.paymentId} itemId=${item.id} purchaseId=${purchase.id}`,
+            `[squarePayment] Square stock-race refund: paymentId=${chargeResult.paymentId} itemId=${item.id} purchaseId=${purchase.id}`,
             'error'
           );
         } catch {
           // Sentry may not be initialized
         }
-        await prisma.purchase.update({ where: { id: purchase.id }, data: { status: 'REFUNDING' } }).catch(() => {});
       } else {
         throw stockErr;
       }
+    }
+
+    const soldOutAnswer = (refunded: boolean) => ({
+      charged: true,
+      refunded,
+      code: 'SOLD_OUT_AFTER_PAYMENT',
+      purchaseId: purchase!.id,
+      squarePaymentId: chargeResult.paymentId,
+      message: refunded
+        ? `Someone else bought this item while your payment was going through. Your card payment of $${purchase!.amount.toFixed(2)} was refunded in full. It can take a few days to show up.`
+        : `Someone else bought this item while your payment was going through. Your card payment of $${purchase!.amount.toFixed(2)} is being refunded in full. If you do not see it in a few days, contact the organizer.`,
+    });
+    if (itemUnavailable) {
+      const { refundUnfulfilledPurchases } = await import('../services/unfulfilledPurchaseRefundService');
+      const refund = await refundUnfulfilledPurchases({
+        rows: [{ id: purchase.id, amount: purchase.amount, itemTitle: item.title }],
+        saleId: item.sale!.id,
+        organizerUserId: item.sale!.organizer.userId,
+        shopper: {
+          userId: req.user?.id ?? null,
+          email: normalizedGuestEmail ?? req.user?.email ?? null,
+          name: normalizedGuestName ?? req.user?.name ?? null,
+        },
+        partiallyFulfilled: false,
+      });
+      // The coupon paid for nothing, so it goes back to the shopper.
+      if (couponId) {
+        await prisma.coupon
+          .updateMany({ where: { id: couponId, status: 'USED', redeemedPurchaseId: purchase.id }, data: { status: 'ACTIVE', usedAt: null, redeemedPurchaseId: null } })
+          .catch((err: unknown) => console.error(`[squarePayment] failed to give back coupon ${couponId}:`, err));
+      }
+      return res.status(409).json(soldOutAnswer(refund.pendingCents === 0));
+    }
+    // A retry of a payment whose item turned out to be gone gets the same answer as the first request.
+    if (!purchaseCreatedNow && purchase.refundInitiatedBy === STOCK_UNAVAILABLE_REFUND) {
+      return res.status(409).json(soldOutAnswer(purchase.status === 'REFUNDED'));
     }
 
     // 2026-09-23: this path flipped the item SOLD (via sellItemUnits) without withdrawing it from
@@ -656,7 +705,7 @@ export const createSquarePayment = async (req: AuthRequest, res: Response) => {
     else if (unitSold) syncItemStock(item.id, 'square sale').catch((err) => console.warn(`[squarePayment] stock sync failed for item ${item.id}:`, err?.message));
 
     // Sale Passport wiring (2026-09-29): engagement awards for a logged-in buyer. Fired after the
-    // Purchase row and stock decrement are committed (a stock-race REFUNDING row earns nothing), off the
+    // Purchase row and stock decrement are committed (a refunded sold-out payment returned above), off the
     // response path, idempotent per purchase (the Square webhook may also fire), never throws.
     if (req.user) fireSquarePurchaseEngagement(purchase.id);
 
@@ -664,8 +713,9 @@ export const createSquarePayment = async (req: AuthRequest, res: Response) => {
       generateReceipt(purchase!.id).catch((err) => console.error('[squarePayment] Failed to generate receipt:', err));
     });
 
+    // Notifications once per purchase, not once per retry.
     const organizerUserId = item.sale!.organizer.userId;
-    if (organizerUserId) {
+    if (organizerUserId && purchaseCreatedNow) {
       createNotification({
         userId: organizerUserId,
         type: 'payment_received',
@@ -676,7 +726,7 @@ export const createSquarePayment = async (req: AuthRequest, res: Response) => {
         sendEmail: true,
       }).catch((err) => console.error('[squarePayment] Failed to notify organizer:', err));
     }
-    if (req.user) {
+    if (req.user && purchaseCreatedNow) {
       createNotification({
         userId: req.user.id,
         type: 'purchase',
@@ -744,10 +794,12 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
         saleId: true,
         listingType: true,
         auctionStartPrice: true,
+        ...PURCHASABLE_ITEM_SELECT,
         sale: {
           select: {
             id: true,
             status: true,
+            deletedAt: true,
             paymentsHeldAt: true,
             paymentsHeldReason: true,
             organizerId: true,
@@ -785,6 +837,15 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
     const itemsWithoutSale = items.filter((i) => !i.saleId);
     if (itemsWithoutSale.length > 0) {
       return res.status(400).json({ error: `Some items are not part of an active sale: ${itemsWithoutSale.map((i) => i.title).join(', ')}` });
+    }
+    // Same rule as the single-item checkout (2026-12-27): every item must be one this shopper can open.
+    const notViewable = items.filter((i) => !canViewerBuyItemOnline(i, req.user));
+    if (notViewable.length > 0) {
+      return res.status(409).json({
+        error: 'Some items in your cart are not available. Remove them and try again.',
+        code: 'CART_ITEMS_UNAVAILABLE',
+        itemIds: notViewable.map((i) => i.id),
+      });
     }
     const saleIds = [...new Set(items.map((i) => i.saleId))];
     if (saleIds.length !== 1) {
@@ -926,7 +987,8 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
     });
 
     const createdPurchaseIds: string[] = [];
-    let anyStockRace = false;
+    const unavailableRows: Array<{ id: string; amount: number; itemTitle: string; itemId: string }> = [];
+    let refundPending = false; // a refund for one of those rows has not gone through yet
     let anyNewPurchaseCreated = false;
     let remainingDebtCentsToAllocate = debtAppliedCents;
     let allocatedSentBaseCents = 0;
@@ -951,6 +1013,7 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
         : Math.round(cartSentBaseCents * (itemPriceCents / totalCents));
       allocatedSentBaseCents += itemSentBaseCents;
 
+      let createdNow = false;
       let purchase = await prisma.purchase.findFirst({
         where: { squarePaymentId: chargeResult.paymentId, itemId: item.id },
       });
@@ -977,6 +1040,7 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
           },
         }), () => prisma.purchase.findFirst({ where: { squarePaymentId: chargeResult.paymentId, itemId: item.id } }));
         purchase = recorded.row;
+        createdNow = recorded.created;
         if (recorded.created) {
           anyNewPurchaseCreated = true;
           if (cartAffiliateLinkId) {
@@ -985,7 +1049,17 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
         }
       }
       createdPurchaseIds.push(purchase.id);
+      // Only the request that created the row takes its unit (same rule as the single-item checkout above). A retry of a
+      // cart that is already recorded reports a row that was refunded and changes nothing.
+      if (!createdNow) {
+        if (purchase.refundInitiatedBy === STOCK_UNAVAILABLE_REFUND) {
+          if (purchase.status !== 'REFUNDED') refundPending = true;
+          unavailableRows.push({ id: purchase.id, amount: purchase.amount, itemTitle: item.title, itemId: item.id });
+        }
+        continue;
+      }
 
+      let itemUnavailable = false;
       try {
         const { fullySoldOut } = await sellItemUnits(item.id, 1);
         // 2026-09-23: same missing fan-out as the single-item Square path above.
@@ -994,25 +1068,27 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
         else syncItemStock(item.id, 'square cart sale').catch((err) => console.warn(`[squareCartPayment] stock sync failed for item ${item.id}:`, err?.message));
       } catch (stockErr: any) {
         if (stockErr instanceof InsufficientStockError) {
-          anyStockRace = true;
-          console.error(`[squareCartPayment] Stock race on item ${item.id}: Square payment ${chargeResult.paymentId} captured but item already sold out -- needs manual/automated refund.`);
+          itemUnavailable = true;
+          unavailableRows.push({ id: purchase.id, amount: purchase.amount, itemTitle: item.title, itemId: item.id });
+          console.error(`[squareCartPayment] Stock race on item ${item.id}: Square payment ${chargeResult.paymentId} captured but item already sold out -- refunding that item.`);
           try {
             Sentry.captureMessage(
-              `[squareCartPayment] Square stock-race needs refund: paymentId=${chargeResult.paymentId} itemId=${item.id} purchaseId=${purchase.id}`,
+              `[squareCartPayment] Square stock-race refund: paymentId=${chargeResult.paymentId} itemId=${item.id} purchaseId=${purchase.id}`,
               'error'
             );
           } catch {
             // Sentry may not be initialized
           }
-          await prisma.purchase.update({ where: { id: purchase.id }, data: { status: 'REFUNDING' } }).catch(() => {});
         } else {
           throw stockErr;
         }
       }
 
-      setImmediate(() => {
-        generateReceipt(purchase!.id).catch((err) => console.error('[squareCartPayment] Failed to generate receipt:', err));
-      });
+      if (!itemUnavailable) {
+        setImmediate(() => {
+          generateReceipt(purchase!.id).catch((err) => console.error('[squareCartPayment] Failed to generate receipt:', err));
+        });
+      }
     }
 
     // The debt was claimed before the charge (2026-09-30). A call that created new rows keeps its claim; an
@@ -1022,6 +1098,22 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
       await settleCashDebtCollection({ organizerId: items[0].sale!.organizerId, debtAppliedCents });
     } else {
       await releaseCashDebtClaim({ organizerId: items[0].sale!.organizerId, debtAppliedCents });
+    }
+
+    // Items that were gone by the time they were paid for are refunded now, each for its own price; the rest of the cart
+    // stands. After the loop on purpose: every row of the payment exists before any of them is refunded.
+    const organizerUserId = organizer?.userId;
+    const allUnavailable = unavailableRows.length === items.length;
+    if (anyNewPurchaseCreated && unavailableRows.length > 0) {
+      const { refundUnfulfilledPurchases } = await import('../services/unfulfilledPurchaseRefundService');
+      const refund = await refundUnfulfilledPurchases({
+        rows: unavailableRows.map(({ id, amount, itemTitle }) => ({ id, amount, itemTitle })),
+        saleId,
+        organizerUserId,
+        shopper: { userId: req.user.id, email: req.user.email ?? null, name: req.user.name ?? null },
+        partiallyFulfilled: !allUnavailable,
+      });
+      refundPending = refund.pendingCents > 0;
     }
 
     // Fingerprint hygiene (2026-09-30): a card sale with no fingerprint bypasses dedup / self-dealing checks; structured warn so it is greppable.
@@ -1043,25 +1135,40 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
     // Sale Passport wiring (2026-09-29): one award per Square payment (the cart pays once for N rows;
     // the service canonicalises to the earliest PAID row), after all rows and stock decrements are
     // committed, off the response path, idempotent, never throws.
-    if (createdPurchaseIds.length > 0) fireSquarePurchaseEngagement(createdPurchaseIds[0]);
+    const refundedCents = unavailableRows.reduce((sum, r) => sum + Math.round(r.amount * 100), 0);
+    const refundedMoney = `$${(refundedCents / 100).toFixed(2)}`;
+    const refundText = refundPending ? 'is being refunded' : 'was refunded';
+    if (allUnavailable) {
+      return res.status(409).json({
+        charged: true,
+        refunded: !refundPending,
+        code: 'SOLD_OUT_AFTER_PAYMENT',
+        squarePaymentId: chargeResult.paymentId,
+        error: `Someone else bought ${items.length === 1 ? 'this item' : 'these items'} while your payment was going through. Your card payment of ${refundedMoney} ${refundText} in full. It can take a few days to show up.`,
+      });
+    }
+    const soldCount = items.length - unavailableRows.length;
+    const soldCents = totalCents - refundedCents;
+    const soldPurchaseId = createdPurchaseIds.find((id) => !unavailableRows.some((r) => r.id === id));
 
-    const organizerUserId = organizer?.userId;
-    if (organizerUserId) {
+    if (soldPurchaseId) fireSquarePurchaseEngagement(soldPurchaseId);
+
+    if (organizerUserId && anyNewPurchaseCreated) {
       createNotification({
         userId: organizerUserId,
         type: 'payment_received',
         title: 'Payment received',
-        body: `Payment of $${(totalCents / 100).toFixed(2)} received for ${items.length} item(s)`,
+        body: `Payment of $${(soldCents / 100).toFixed(2)} received for ${soldCount} item(s)`,
         link: `/organizer/sales/${saleId}`,
         channel: 'OPERATIONAL',
         sendEmail: true,
       }).catch((err) => console.error('[squareCartPayment] Failed to notify organizer:', err));
     }
-    createNotification({
+    if (anyNewPurchaseCreated) createNotification({
       userId: req.user.id,
       type: 'purchase',
       title: 'Purchase confirmed',
-      body: `Your purchase of ${items.length} item(s) is confirmed!`,
+      body: `Your purchase of ${soldCount} item(s) is confirmed!`,
       // Stripe dead-link fix (2026-09-09, findasale-dev BUG MODE): /shopper/purchases is not a
       // real route (404s). This is a multi-item cart checkout (createdPurchaseIds can hold
       // several Purchase rows across different items) -- link straight to the single purchase
@@ -1074,7 +1181,13 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
     return res.status(200).json({
       purchaseIds: createdPurchaseIds,
       squarePaymentId: chargeResult.paymentId,
-      status: anyStockRace ? 'PARTIAL_REFUND_PENDING' : 'PAID',
+      status: unavailableRows.length === 0 ? 'PAID' : refundPending ? 'PARTIAL_REFUND_PENDING' : 'PARTIALLY_REFUNDED',
+      ...(unavailableRows.length > 0
+        ? {
+            unavailableItems: unavailableRows.map((r) => ({ id: r.itemId, title: r.itemTitle })),
+            message: `Someone else bought ${unavailableRows.map((r) => `"${r.itemTitle}"`).join(', ')} while your payment was going through. ${refundedMoney} ${refundText} to your card. The rest of your order is confirmed.`,
+          }
+        : {}),
     });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);

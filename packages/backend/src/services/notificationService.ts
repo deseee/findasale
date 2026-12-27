@@ -2,6 +2,7 @@ import { prisma } from '../lib/prisma';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService, isEmailDomainBlocked } from './suppressionService';
 import * as Sentry from '@sentry/node';
+import { escapeHtml } from '../utils/htmlEscape';
 
 /**
  * Creates a notification record and stores it in the inbox.
@@ -103,7 +104,7 @@ export async function createNotification(
       from: fromEmail,
       to: recipient,
       subject: emailSubject || title,
-      html: `<p>Hi ${user.name || 'there'},</p><p>${body}</p>${detailsUrl ? `<p><a href="${detailsUrl}">View Details</a></p>` : ''}`,
+      html: `<p>Hi ${escapeHtml(user.name || 'there')},</p><p>${escapeHtml(body)}</p>${detailsUrl ? `<p><a href="${escapeHtml(detailsUrl)}">View Details</a></p>` : ''}`,
       jobName: `notification_${type}`,
     });
     // The Resend rail returns { sent:false, reason } when it skipped the send (hard suppression /

@@ -164,6 +164,8 @@ async function sendConfirmationEmail(email: string, saleTitle: string, token: st
         'List-Unsubscribe': `<${urls.oneClick}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       },
+      jobName: 'guestSaleReminderConfirm',
+      category: 'visitor',
     });
   } catch (err) {
     // The row stays pending; send problems are never surfaced to the caller.

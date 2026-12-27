@@ -1856,13 +1856,13 @@ export const sendPaymentLinkEmail = async (req: AuthRequest, res: Response) => {
 
     const fromEmail = process.env.RESEND_FROM_EMAIL || 'FindA.Sale <noreply@finda.sale>';
 
-    // Stored amount, integer cents. buildEmail treats headline as HTML and ctaUrl is escaped by the template;
-    // body is HTML, so every dynamic piece is escaped here.
+    // Stored amount, integer cents. buildEmail escapes headline, preheader and ctaUrl itself;
+    // body is HTML, so every dynamic piece in it is escaped here.
     const amountStr = link.amount > 0 ? `$${(link.amount / 100).toFixed(2)}` : 'your items';
     const saleTitle = link.sale?.title ? String(link.sale.title) : '';
     const html = buildEmail({
       preheader: `Your payment link is ready`,
-      headline: escapeHtml(`Pay ${amountStr}. Tap the button below.`),
+      headline: `Pay ${amountStr}. Tap the button below.`,
       body: `<p>The organizer${saleTitle ? ` of ${escapeHtml(saleTitle)}` : ''} has sent you a secure payment link for ${escapeHtml(amountStr)}. Tap below to pay from your phone.</p>`,
       ctaText: 'Pay Now',
       ctaUrl: checkoutUrl,

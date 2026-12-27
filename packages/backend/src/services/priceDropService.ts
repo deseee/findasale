@@ -6,6 +6,7 @@ import { buildEmail } from './emailTemplateService';
 import { emailService } from '../lib/emailService';
 import { suppressionService } from './suppressionService';
 import { createNotification } from '../lib/notificationService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
@@ -69,7 +70,7 @@ async function sendPriceDropEmail(
         <p>Good news! An item you favorited just went on sale:</p>
         <div style="background: #f3f4f6; border-radius: 8px; padding: 16px; margin: 16px 0;">
           <p style="margin: 0 0 8px; font-size: 15px; color: #374151;">
-            <strong>${item.title}</strong>
+            <strong>${escapeHtml(item.title)}</strong>
           </p>
           <p style="margin: 0 0 8px; font-size: 14px; color: #6b7280;">
             <span style="text-decoration: line-through;">$${oldPriceStr}</span>

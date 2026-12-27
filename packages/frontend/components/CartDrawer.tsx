@@ -68,6 +68,8 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose }) => {
   const [squareCartError, setSquareCartError] = useState<string | null>(null);
   const [squareCartSuccess, setSquareCartSuccess] = useState(false);
   const [squareCartPurchaseIds, setSquareCartPurchaseIds] = useState<string[]>([]);
+  // Set when part of the order was gone by the time it was paid for and that part was refunded.
+  const [squareCartNotice, setSquareCartNotice] = useState<string | null>(null);
 
   const { data: holds = [], isLoading, refetch } = useQuery({
     queryKey: ['my-holds-full'],
@@ -223,6 +225,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose }) => {
       });
       if (res.data?.purchaseIds) {
         setSquareCartPurchaseIds(res.data.purchaseIds);
+        setSquareCartNotice(typeof res.data.message === 'string' ? res.data.message : null);
         setSquareCartSuccess(true);
         cart.clearCart();
         queryClient.invalidateQueries({ queryKey: ['my-holds-full'] });
@@ -796,6 +799,11 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose }) => {
                     <p className="text-lg font-bold text-green-900 dark:text-green-200 mb-1">Order Confirmed!</p>
                     <p className="text-xs text-green-700 dark:text-green-400 mb-3">Your payment has been processed successfully.</p>
                   </div>
+                  {squareCartNotice && (
+                    <div className="mb-4 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded text-amber-900 dark:text-amber-200 text-sm text-left" role="status">
+                      {squareCartNotice}
+                    </div>
+                  )}
                   <button
                     onClick={() => {
                       setShowSquareCartCheckout(false);

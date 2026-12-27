@@ -604,7 +604,7 @@ export async function processCashSaleCore(params: {
           const lotPlan = i.itemId ? bulkPlans.get(i.itemId) : undefined;
           const lineText = lotPlan && i.itemId
             ? escapeHtml(describeBulkSaleLine(dbItems[i.itemId]?.title ?? i.label ?? 'Bulk lot', lotPlan.cards, lotPlan.pricePerThousandCents))
-            : i.consignorTag ? formatTagTitle(Math.round(i.amount * 100)) : `${i.label ?? 'Item'}`;
+            : i.consignorTag ? formatTagTitle(Math.round(i.amount * 100)) : escapeHtml(i.label ?? 'Item');
           return `<li>${lineText}: $${i.amount.toFixed(2)}</li>`;
         })
         .join('');

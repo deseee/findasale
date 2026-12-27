@@ -93,6 +93,8 @@ const ITEM = {
   id: 'item_1',
   title: 'Lamp',
   status: 'AVAILABLE',
+  isActive: true, // 2026-12-27: online checkout sells only items the shopper can open
+  draftStatus: 'PUBLISHED',
   price: 20,
   listingType: 'FIXED',
   auctionStartPrice: null,

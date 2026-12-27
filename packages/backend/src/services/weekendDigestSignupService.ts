@@ -246,6 +246,7 @@ async function sendConfirmationEmail(email: string, zip: string): Promise<void> 
       html: content.html,
       text: content.text,
       jobName: 'weekendDigestConfirm',
+      category: 'visitor',
     });
     if (result && !result.sent) {
       console.warn('[weekendDigest] confirmation email not sent:', result.reason ?? 'unknown');

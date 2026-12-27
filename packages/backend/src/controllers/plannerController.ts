@@ -3,6 +3,8 @@ import axios from 'axios';
 import { regionConfig } from '../config/regionConfig';
 import { isAICostCeilingExceeded, trackAITokens, estimateTokensForRequest, recordApiUsage, ANTHROPIC_COST_PER_M_TOKENS, recordAnthropicUsageOrEstimate, isAIDailyCallCapAvailable, trackAICall } from '../lib/aiCostTracker';
 import { isAnthropicCreditError, alertAnthropicCreditExhausted } from '../lib/anthropicError';
+import { takeVisitorAiCall, recordVisitorPlannerCall } from '../lib/visitorAiBudget';
+import type { AuthRequest } from '../middleware/auth';
 
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
@@ -14,6 +16,30 @@ export interface ChatMessage {
 
 export interface PlannerChatRequest {
   messages: ChatMessage[];
+}
+
+/** Longest message a person can send, and how much of the conversation (in characters) is sent along with it. */
+export const PLANNER_MAX_MESSAGE_CHARS = 2000;
+export const PLANNER_MAX_HISTORY_CHARS = 12000;
+const PLANNER_MAX_REPLY_CHARS = 4000; // our own replies are far shorter (max_tokens 300)
+
+const isChatMessage = (m: unknown): m is ChatMessage => {
+  const msg = m as Partial<ChatMessage> | null | undefined;
+  return !!msg && (msg.role === 'user' || msg.role === 'assistant') && typeof msg.content === 'string' && msg.content.trim().length > 0;
+};
+
+/** The newest messages that fit in PLANNER_MAX_HISTORY_CHARS, starting with one of the person's own. */
+export function trimPlannerHistory(messages: ChatMessage[]): ChatMessage[] {
+  const kept: ChatMessage[] = [];
+  let total = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const content = messages[i].role === 'assistant' ? messages[i].content.slice(0, PLANNER_MAX_REPLY_CHARS) : messages[i].content;
+    if (kept.length > 0 && total + content.length > PLANNER_MAX_HISTORY_CHARS) break;
+    total += content.length;
+    kept.unshift({ role: messages[i].role, content });
+  }
+  while (kept.length > 1 && kept[0].role !== 'user') kept.shift();
+  return kept;
 }
 
 const SYSTEM_PROMPT = `You are a sale planning assistant for FindA.Sale, a platform in ${regionConfig.city}, ${regionConfig.state}.
@@ -38,14 +64,14 @@ Be encouraging and supportive — organizing and selling can feel overwhelming.`
  * Request body: { messages: Array<{role, content}> }
  * Response: { reply: string }
  *
- * Rate limit: max 20 messages per session.
+ * Rate limit: max 20 messages per session, 2,000 characters per message. Signed-out visitors share a daily allowance.
  */
 export async function handlePlannerChat(req: Request, res: Response): Promise<void> {
   try {
     const { messages } = req.body as PlannerChatRequest;
 
     // Validate request
-    if (!messages || !Array.isArray(messages)) {
+    if (!Array.isArray(messages) || messages.length === 0) {
       res.status(400).json({ message: 'Invalid request: messages array required' });
       return;
     }
@@ -55,6 +81,15 @@ export async function handlePlannerChat(req: Request, res: Response): Promise<vo
       res.status(429).json({ message: 'Too many messages. Please start a new conversation or contact us.',
         contactUrl: '/contact',
       });
+      return;
+    }
+
+    if (!messages.every(isChatMessage) || messages[messages.length - 1].role !== 'user') {
+      res.status(400).json({ message: 'Invalid request: each message needs a role and some text' });
+      return;
+    }
+    if (messages.some((m) => m.role === 'user' && m.content.length > PLANNER_MAX_MESSAGE_CHARS)) {
+      res.status(400).json({ message: `Please keep each message under ${PLANNER_MAX_MESSAGE_CHARS} characters.` });
       return;
     }
 
@@ -79,11 +114,15 @@ export async function handlePlannerChat(req: Request, res: Response): Promise<vo
       return;
     }
 
+    // Signed-out visitors have a daily allowance of their own, counted apart from the organizers' share.
+    const isVisitor = !(req as AuthRequest).user;
+    if (isVisitor && !(await takeVisitorAiCall('planner'))) {
+      res.status(429).json({ message: 'The planning assistant is used up for visitors today. Sign in to keep chatting, or come back tomorrow.' });
+      return;
+    }
+
     // Build message payload for Anthropic
-    const apiMessages = messages.map((msg) => ({
-      role: msg.role,
-      content: msg.content,
-    }));
+    const apiMessages = trimPlannerHistory(messages);
 
     // Call Anthropic Claude Haiku API
     const estimatedTokens = estimateTokensForRequest(SYSTEM_PROMPT + JSON.stringify(apiMessages), false);
@@ -107,8 +146,12 @@ export async function handlePlannerChat(req: Request, res: Response): Promise<vo
 
     const reply: string = response.data.content?.[0]?.text ?? '';
     const responseTokens = Math.ceil(reply.length / 4) + 50; // estimate fallback only
-    await recordAnthropicUsageOrEstimate('anthropic:support_planner_social', ANTHROPIC_MODEL, response.data.usage, estimatedTokens + responseTokens);
-    await trackAICall();
+    if (isVisitor) {
+      await recordVisitorPlannerCall(ANTHROPIC_MODEL, response.data.usage, estimatedTokens + responseTokens);
+    } else {
+      await recordAnthropicUsageOrEstimate('anthropic:support_planner_social', ANTHROPIC_MODEL, response.data.usage, estimatedTokens + responseTokens);
+      await trackAICall();
+    }
 
     if (!reply) {
       res.status(500).json({ message: 'No response from the planning assistant' });
