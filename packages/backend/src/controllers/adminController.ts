@@ -1106,6 +1106,16 @@ export const updateOrganizerTier = async (req: AuthRequest, res: Response) => {
       },
     });
 
+    // 2026-12-27: moving someone back to TEAMS gives their team its access back, exactly like subscribing does.
+    if (tier === 'TEAMS') {
+      try {
+        const { clearGracePeriod } = await import('../services/tierGraceService');
+        await clearGracePeriod(updatedOrganizer.id, tier);
+      } catch (err) {
+        console.error('[admin] could not restore team access after a tier change:', err);
+      }
+    }
+
     await dropUserSockets(updatedOrganizer.userId, 'admin-tier-change'); // 2026-10-23 (security): tier changed, tokenVersion bumped above
 
     // Notification-gap fix (S1195, 2026-08-08): an admin changing an organizer's billing
@@ -2774,10 +2784,20 @@ export const impersonateUser = async (req: AuthRequest, res: Response) => {
         // is needed -- just read the admin's own already-loaded fields for banner display.
         impersonatingAdminEmail: req.user!.email,
         impersonatingAdminName: req.user!.name,
+        impersonatingAdminTokenVersion: req.user!.tokenVersion, // exit-impersonation compares it with the admin's current one
       },
       process.env.JWT_SECRET!,
       { expiresIn: '15m' } // deliberately shorter than real login's 1h — no refreshToken issued either
     );
+
+    // 2026-12-27: written before the session is handed out, so a session without a log row cannot exist.
+    await prisma.adminImpersonationLog.create({
+      data: {
+        adminUserId,
+        targetUserId,
+        reason: reason ?? null,
+      },
+    });
 
     res.cookie('accessToken', accessToken, {
       httpOnly: true,
@@ -2803,14 +2823,6 @@ export const impersonateUser = async (req: AuthRequest, res: Response) => {
       secure: true,
       sameSite: 'lax',
       path: '/',
-    });
-
-    await prisma.adminImpersonationLog.create({
-      data: {
-        adminUserId,
-        targetUserId,
-        reason: reason ?? null,
-      },
     });
 
     res.json({

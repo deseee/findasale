@@ -2,19 +2,19 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { generateValuation, getValuation } from '../services/valuationService';
-import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
-import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
+import { canAccessOrganizerSales } from '../utils/saleStaffAccess';
 
-const VALUATION_OWNER_ORGANIZER_SELECT = { id: true, userId: true, subscriptionTier: true, lat: true, lng: true } as const;
+/** What the ownership check needs. A sale item belongs to its sale's organizer, an inventory item to its own. */
+const VALUATION_ITEM_SELECT = { id: true, organizerId: true, sale: { select: { organizerId: true } } } as const;
 
 /**
- * 2026-10-13 early-access embargo: an item still inside its early-access window is hidden from everyone except
- * its owner and admin, so its valuation is too (same 404 as a missing item, existence is not revealed).
+ * A valuation is seller pricing research, so only the item's owner, their team and admin may read or generate it.
+ * Everyone else gets the same 404 as for a missing item.
  */
-async function hiddenByEmbargo(item: any, user: AuthRequest['user']): Promise<boolean> {
-  if (!isItemEmbargoedForViewer(item, user)) return false;
-  if (user?.role === 'ADMIN') return false;
-  return (await resolveItemOwnerOrganizer(item, user?.id)) === null;
+async function findOwnItem(itemId: string, user: AuthRequest['user']) {
+  const item = await prisma.item.findUnique({ where: { id: itemId }, select: VALUATION_ITEM_SELECT });
+  if (!item) return null;
+  return (await canAccessOrganizerSales(user, item.sale?.organizerId ?? item.organizerId)) ? item : null;
 }
 
 /**
@@ -29,13 +29,7 @@ export const getItemValuation = async (req: AuthRequest, res: Response) => {
 
     const { itemId } = req.params;
 
-    // Verify item exists and belongs to an organizer that the user can access
-    const item = await prisma.item.findUnique({
-      where: { id: itemId },
-      include: { sale: { include: { organizer: { select: VALUATION_OWNER_ORGANIZER_SELECT } } } },
-    });
-
-    if (!item || (await hiddenByEmbargo(item, req.user))) {
+    if (!(await findOwnItem(itemId, req.user))) {
       return res.status(404).json({ message: 'Item not found' });
     }
 
@@ -71,13 +65,7 @@ export const generateItemValuation = async (req: AuthRequest, res: Response) => 
 
     const { itemId } = req.params;
 
-    // Verify item exists
-    const item = await prisma.item.findUnique({
-      where: { id: itemId },
-      include: { sale: { include: { organizer: { select: VALUATION_OWNER_ORGANIZER_SELECT } } } },
-    });
-
-    if (!item || (await hiddenByEmbargo(item, req.user))) {
+    if (!(await findOwnItem(itemId, req.user))) {
       return res.status(404).json({ message: 'Item not found' });
     }
 

@@ -41,3 +41,20 @@ test('middleware runs on the sign-up and login routes and not on the ones every 
   for (const r of ['register', 'login', 'oauth', 'forgot-password', 'verify-email']) assert.ok(routes.includes(r), r);
   for (const r of ['me', 'refresh', 'logout']) assert.ok(!routes.includes(r), r);
 });
+
+test('middleware signs the payment, contact, claim, photo search and sign-up forms, and nothing the extension or a webhook calls', () => {
+  const src = readFileSync(join(__dirname, '..', '..', 'middleware.ts'), 'utf8');
+  // The /api sources are plain patterns with one or two groups, so each is a valid regular expression as written.
+  const sources = Array.from(src.matchAll(/\{ source: '(\/api\/[^']+)' \}/g)).map((m) => new RegExp(`^${m[1]}$`));
+  const runs = (path: string) => sources.some((re) => re.test(path));
+  for (const path of [
+    '/api/auth/register', '/api/square-payment/create-payment', '/api/square-payment/create-cart-payment', '/api/contact',
+    '/api/organizers/abc123/claim', '/api/organizers/abc123/claim-oauth', '/api/search/visual', '/api/search/notify',
+    '/api/planner/chat', '/api/digest/subscribe', '/api/notifications/subscribe', '/api/notifications/subscribe-guest',
+  ]) assert.ok(runs(path), path);
+  for (const path of [
+    '/api/auth/refresh', '/api/auth/me', '/api/extension/items', '/api/extension/logs', '/api/users/me', '/api/search',
+    '/api/notifications/inbox', '/api/organizers/me', '/api/square/webhook', '/api/webhooks/square', '/api/items/abc123',
+  ]) assert.ok(!runs(path), path);
+  assert.ok(src.includes("if (pathname.startsWith('/api/')) {"), 'a listed /api path must reach the signing step');
+});

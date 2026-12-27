@@ -21,6 +21,7 @@ import {
 import { parsePackCount } from '../services/bulkLot/bulkLotPacks';
 import { formatCents } from '../services/bulkLot/bulkLotPricing';
 import { reconcileBulkLotEbayInBackgroundIfEnabled } from '../services/bulkLot/bulkLotEbayWiring';
+import { canViewerBuyItemOnline } from '../helpers/purchasableItem';
 import { computeOversoldSettlement, notifyOversoldSettlement, settleOversoldPayment } from '../services/oversoldPaymentRefundService';
 import { createNotification } from '../lib/notificationService';
 import { generateReceipt } from '../services/receiptService';
@@ -124,6 +125,7 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
           select: {
             id: true,
             status: true,
+            deletedAt: true,
             paymentsHeldAt: true,
             paymentsHeldReason: true,
             zip: true,
@@ -143,6 +145,8 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
       },
     });
     if (!item || !item.sale) return res.status(404).json({ message: 'Item not found' });
+    // Same rule as every other online checkout: only a lot this shopper could open.
+    if (!canViewerBuyItemOnline(item, req.user)) return res.status(404).json({ message: 'Item not found' });
     if (item.status !== 'AVAILABLE') return res.status(409).json({ message: `Item is no longer available (status: ${item.status})` });
     const sale = item.sale;
 

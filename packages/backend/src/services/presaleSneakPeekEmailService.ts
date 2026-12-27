@@ -5,6 +5,7 @@ import { emailService } from '../lib/emailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml } from '../lib/messageSaleLocation';
 import { publicItemWhere } from '../lib/publicSaleGate';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const SITE_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -37,12 +38,12 @@ function buildSneakPeekHtml(opts: {
   const itemRows = items.slice(0, 6).map(item => {
     const priceStr = item.price != null ? `$${Number(item.price).toFixed(2)}` : 'Price TBD';
     const catLine = item.category
-      ? `<div style="font-size:12px; color:rgba(26,24,20,0.45); margin-top:2px;">${item.category}</div>`
+      ? `<div style="font-size:12px; color:rgba(26,24,20,0.45); margin-top:2px;">${escapeHtml(item.category)}</div>`
       : '';
     return `
 <tr>
   <td style="padding:10px 0; border-bottom:1px solid #E8E2D8;">
-    <div style="font-size:14px; font-weight:600; color:#1A1814; line-height:1.3;">${item.title}</div>
+    <div style="font-size:14px; font-weight:600; color:#1A1814; line-height:1.3;">${escapeHtml(item.title)}</div>
     ${catLine}
     <div style="font-size:15px; font-weight:700; color:#C8552B; margin-top:4px;">${priceStr}</div>
   </td>
@@ -58,7 +59,7 @@ function buildSneakPeekHtml(opts: {
       </div>
       <div style="font-size:14px; color:#1A1814; line-height:1.7;">
         &#128197; <strong>${saleDay}</strong> &middot; ${saleTime}<br>
-        &#128205; ${saleAddress}${noteLine}
+        &#128205; ${escapeHtml(saleAddress)}${noteLine}
       </div>
     </td>
   </tr>
@@ -78,7 +79,7 @@ function buildSneakPeekHtml(opts: {
     body,
     ctaText: 'Browse the Full Sale →',
     ctaUrl: saleUrl,
-    footerNote: `${saleDay} &middot; ${saleAddress}`,
+    footerNote: `${saleDay} &middot; ${escapeHtml(saleAddress)}`,
     unsubLabel: 'Unsubscribe from sale alerts',
     unsubUrl,
   });

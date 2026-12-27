@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { register, login, oauthLogin, redeemInvite, verifyEmail, oauthVerifyAge, linkOAuthProvider, getRegistrationChallenge, exitImpersonation } from '../controllers/authController';
+import { register, login, oauthLogin, redeemInvite, verifyEmail, oauthVerifyAge, linkOAuthProvider, getRegistrationChallenge, exitImpersonation, startSession } from '../controllers/authController';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { prisma } from '../index';
 import bcrypt from 'bcryptjs';
@@ -168,6 +168,21 @@ const registerLimiter = rateLimit({
   store: createRateLimitStore('rl:register:'),
 });
 
+// Linking a social login can ask for the account password, so tries are counted per account (2026-12-27).
+const oauthLinkLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const userId = (req as AuthRequest).user?.id;
+    return userId ? `oauth-link:${userId}` : `oauth-link-ip:${ipKeyGenerator(req.ip ?? 'unknown')}`;
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many attempts. Please try again in 15 minutes.' },
+  store: createRateLimitStore('rl:oauth-link:'),
+});
+
 const router = Router();
 
 // P0 SECURITY FIX (2026-07-19): first-party PoW challenge, replaces removed Turnstile CAPTCHA.
@@ -248,7 +263,7 @@ router.post('/resend-verification', resendVerificationLimiter, async (req: Reque
   }
 });
 router.post('/oauth-verify-age', authenticate, oauthVerifyAge);
-router.post('/oauth/link', authenticate, linkOAuthProvider);
+router.post('/oauth/link', authenticate, oauthLinkLimiter, linkOAuthProvider);
 
 // Change password
 router.post('/change-password', authenticate, async (req: AuthRequest, res: Response) => {
@@ -267,9 +282,14 @@ router.post('/change-password', authenticate, async (req: AuthRequest, res: Resp
     }
 
     const hashed = await bcrypt.hash(newPassword, 10);
-    await prisma.user.update({
-      where: { id: req.user.id },
-      data: { password: hashed, tokenVersion: { increment: 1 } }
+    // 2026-12-27: a new password replaces every other way in. Passkeys and the linked social login go with the old
+    // password, in one transaction; the owner can add them again from settings.
+    const updatedUser = await prisma.$transaction(async (tx) => {
+      await tx.passkeyCredential.deleteMany({ where: { userId: req.user.id } });
+      return tx.user.update({
+        where: { id: req.user.id },
+        data: { password: hashed, oauthProvider: null, oauthId: null, tokenVersion: { increment: 1 } },
+      });
     });
     // 2026-09-30: tokenVersion already rejects every old refresh token; also revoke the rotation families outright.
     await revokeAllRefreshTokensForUser(req.user.id, 'password_change');
@@ -281,17 +301,30 @@ router.post('/change-password', authenticate, async (req: AuthRequest, res: Resp
       userId: req.user.id,
       type: 'password_changed',
       title: 'Your password was changed',
-      body: 'Your FindA.Sale password was just changed. If this was not you, reset your password immediately and contact support.',
+      body: 'Your FindA.Sale password was just changed. Every other device was signed out, and any passkey or linked Google or Facebook sign-in was removed. If this was not you, reset your password immediately and contact support.',
       channel: 'OPERATIONAL',
       sendEmail: true,
     }).catch((err) => {
       console.error('[SecurityNotification] Failed to send password_changed notification:', err);
     });
 
-    res.clearCookie('accessToken', { httpOnly: true, secure: true, sameSite: 'strict', path: '/' });
-    res.clearCookie('refreshToken', { httpOnly: true, secure: true, sameSite: 'strict', path: '/' });
+    // This browser just proved the password, so it stays signed in with a fresh session. A support session never turns
+    // into an ordinary one: it ends here.
+    let signedIn = false;
+    if (!req.user.impersonatedBy) {
+      try {
+        await startSession(req, res, updatedUser);
+        signedIn = true;
+      } catch (sessionError) {
+        console.error('Change password: could not start a new session:', sessionError instanceof Error ? sessionError.message : 'Unknown error');
+      }
+    }
+    if (!signedIn) {
+      res.clearCookie('accessToken', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+      res.clearCookie('refreshToken', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+    }
 
-    res.json({ message: 'Password updated successfully' });
+    res.json({ message: 'Password updated successfully', signedIn });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation error', errors: error.errors });
@@ -383,16 +416,27 @@ router.post('/reset-password', resetPasswordLimiter, async (req: Request, res: R
     // 2026-09-29: single-use must be ATOMIC. The read above and the write below used to be separate statements, so two
     // concurrent requests carrying the same token could both pass the check and both set a password. The conditional
     // updateMany matches only while the token is still set and unexpired; exactly one caller gets count === 1.
-    const claimed = await prisma.user.updateMany({
-      where: { id: user.id, resetToken: user.resetToken, resetTokenExpiry: { gt: new Date() } }, // the exact stored value that matched (hashed or legacy plaintext)
-      data: {
-        password: hashed,
-        resetToken: null,
-        resetTokenExpiry: null,
-        tokenVersion: { increment: 1 }
-      },
+    // 2026-12-27: a reset replaces every way in, so the same transaction removes the passkeys and the linked social
+    // login. Nobody is locked out: the person who opened the emailed link has just set the password they sign in with,
+    // also when the account only ever used Google, and Google can be linked again from settings.
+    const accountId = user.id;
+    const matchedToken = user.resetToken; // the exact stored value that matched (hashed or legacy plaintext)
+    const claimedCount = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.user.updateMany({
+        where: { id: accountId, resetToken: matchedToken, resetTokenExpiry: { gt: new Date() } },
+        data: {
+          password: hashed,
+          resetToken: null,
+          resetTokenExpiry: null,
+          oauthProvider: null,
+          oauthId: null,
+          tokenVersion: { increment: 1 }
+        },
+      });
+      if (claimed.count === 1) await tx.passkeyCredential.deleteMany({ where: { userId: accountId } });
+      return claimed.count;
     });
-    if (claimed.count !== 1) {
+    if (claimedCount !== 1) {
       return res.status(400).json({ message: 'Reset link is invalid or has expired.' });
     }
     await revokeAllRefreshTokensForUser(user.id, 'password_change'); // 2026-09-30: every device signs in again
@@ -404,14 +448,14 @@ router.post('/reset-password', resetPasswordLimiter, async (req: Request, res: R
       userId: user.id,
       type: 'password_changed',
       title: 'Your password was reset',
-      body: 'Your FindA.Sale password was just reset via the "forgot password" link. If this was not you, contact support immediately.',
+      body: 'Your FindA.Sale password was just reset via the "forgot password" link. Every device was signed out, and any passkey or linked Google or Facebook sign-in was removed. Sign in with your new password; you can add passkeys and Google again in settings. If this was not you, contact support immediately.',
       channel: 'OPERATIONAL',
       sendEmail: true,
     }).catch((err) => {
       console.error('[SecurityNotification] Failed to send password_changed (reset) notification:', err);
     });
 
-    res.json({ message: 'Password reset successfully. You can now log in.' });
+    res.json({ message: 'Password reset successfully. Sign in with your email and new password. Passkeys and linked Google or Facebook sign-in were removed.' });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation error', errors: error.errors });

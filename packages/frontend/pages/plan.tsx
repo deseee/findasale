@@ -136,7 +136,8 @@ const PlanPage = () => {
 
       setMessages((prev) => [...prev, assistantMessage]);
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Failed to get response';
+      const serverMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const errorMsg = serverMessage || (err instanceof Error ? err.message : 'Failed to get response');
       setError(errorMsg);
       console.error('Chat error:', err);
     } finally {
@@ -292,6 +293,7 @@ const PlanPage = () => {
                   <input
                     type="text"
                     value={inputValue}
+                    maxLength={2000}
                     onChange={(e) => setInputValue(e.target.value)}
                     onKeyDown={handleKeyDown}
                     disabled={isLoadingChat}

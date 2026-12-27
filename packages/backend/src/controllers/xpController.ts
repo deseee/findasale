@@ -8,6 +8,7 @@ import {
   getSpendableXp,
   XP_SINKS,
 } from '../services/xpService';
+import { issueOrganizerXpCoupon, XpCouponError } from '../services/xpCouponService';
 import { prisma } from '../lib/prisma';
 const router = Router();
 
@@ -158,7 +159,7 @@ router.post(
 
 /**
  * POST /api/xp/sink/coupon
- * Authenticated organizer endpoint: spend 20 XP to generate a coupon
+ * Authenticated organizer endpoint: spend 50 XP to generate a coupon (max 5 a month, shared with /api/coupons/generate)
  * Returns: created Coupon record with xpSpent field
  */
 router.post(
@@ -182,56 +183,21 @@ router.post(
         return res.status(403).json({ error: 'Only organizers can generate coupons' });
       }
 
-      // P0 Exploit Fix: Check spendable XP (not total, accounting for 72h/30d holds)
-      const spendable = await getSpendableXp(userId);
-      if (spendable < XP_SINKS.COUPON_GENERATE) {
-        return res.status(400).json({
-          error: 'Insufficient spendable XP. Newly earned XP is held for 72 hours.',
-          required: XP_SINKS.COUPON_GENERATE,
-          available: spendable,
-        });
-      }
-
-      // Get user's current rank before spend
       const userBefore = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: { explorerRank: true },
       });
 
-      // Attempt to spend XP
-      const spent = await spendXp(userId, XP_SINKS.COUPON_GENERATE, 'COUPON_GENERATE', {
-        description: 'Generated coupon via XP sink',
-      });
+      // Same coupon, same monthly limit as POST /api/coupons/generate: services/xpCouponService.ts
+      const { coupon } = await issueOrganizerXpCoupon(userId);
 
-      if (!spent) {
-        return res.status(400).json({ error: 'Failed to spend XP. Please try again.' });
-      }
-
-      // Get updated user — explorerRank already correctly written by spendXp (uses lifetimeXpEarned ratchet)
+      // explorerRank is already written by spendXp (uses the lifetimeXpEarned ratchet)
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
         select: { guildXp: true, explorerRank: true },
       });
-
       const newRank = userAfter?.explorerRank ?? userBefore?.explorerRank ?? 'INITIATE';
       const rankChanged = newRank !== userBefore?.explorerRank;
-
-      // Generate coupon code
-      const couponCode = `XP-${Date.now()}-${Math.random().toString(36).substr(2, 9).toUpperCase()}`;
-      const expiresAt = new Date();
-      expiresAt.setDate(expiresAt.getDate() + 30); // 30-day expiry
-
-      // Create coupon
-      const coupon = await prisma.coupon.create({
-        data: {
-          userId,
-          code: couponCode,
-          discountType: 'FIXED',
-          discountValue: 1.0, // $1 off
-          expiresAt,
-          xpSpent: XP_SINKS.COUPON_GENERATE,
-        },
-      });
 
       return res.status(201).json({
         ...coupon,
@@ -240,6 +206,9 @@ router.post(
         remainingXp: (userAfter?.guildXp || 0),
       });
     } catch (error) {
+      if (error instanceof XpCouponError) {
+        return res.status(error.status).json({ error: error.message, ...error.details });
+      }
       console.error('[xpController] POST /coupon error:', error);
       return res.status(500).json({ error: 'Internal server error' });
     }

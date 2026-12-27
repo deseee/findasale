@@ -12,6 +12,7 @@
 import { prisma } from '../../lib/prisma';
 import { getRandomUserAgent } from './userAgents';
 import { defaultRateLimiter } from './rateLimiter';
+import { prepareImageForPublicUpload } from '../../utils/imageMetadata';
 import { getCachedHeaders, setCachedHeaders, extractCacheHeaders } from './httpCache';
 import { getBreakerDecision, recordOutcome } from './domainFetchState';
 import axios from 'axios';
@@ -142,18 +143,20 @@ async function mirrorImagesToCloudinary(imageUrls: string[], saleId: string): Pr
       const mimeType = response.headers['content-type'] || 'image/jpeg';
 
       // Upload to Cloudinary
+      const publicImage = prepareImageForPublicUpload(imageBuffer); // no embedded metadata on a public photo URL
       const cloudinaryUrl = await new Promise<string>((resolve, reject) => {
         const stream = cloudinary.uploader.upload_stream(
           {
             resource_type: 'auto',
             folder: 'findasale/scraped',
+            ...publicImage.uploadOptions,
           },
           (error, result) => {
             if (error || !result) return reject(error ?? new Error('No result from Cloudinary'));
             resolve(result.secure_url);
           }
         );
-        stream.end(imageBuffer);
+        stream.end(publicImage.buffer);
       });
 
       cloudinaryUrls.push(cloudinaryUrl);

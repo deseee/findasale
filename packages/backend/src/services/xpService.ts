@@ -1,6 +1,7 @@
 import { ExplorerRank, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { createNotification } from './notificationService';
+import { publicMemberLabel } from '../utils/publicDisplayName';
 import { isUniqueViolation } from '../utils/uniqueViolation'; // 2026-11-05: PointsTransaction.idempotencyKey
 
 /**
@@ -157,7 +158,7 @@ export const XP_SINKS = {
 
 // Monthly XP caps (per locked decisions)
 export const MONTHLY_XP_CAPS = {
-  // VISIT cap removed — D-XP-014: no daily/monthly cap, only once per unique sale per day
+  // VISIT: see VISIT_XP_LIMITS below
   AUCTION: 100,
   HAUL_POST: 60,              // D-XP-008: max 4 haul posts earn XP per calendar month (4 × 15 XP = 60 XP max)
   ORG_HAUL_FROM_SALE: 100,    // Organizer earns max 100 XP/month from shoppers posting hauls (~33 hauls max)
@@ -166,6 +167,10 @@ export const MONTHLY_XP_CAPS = {
   COMMUNITY_VALUATION: 100,   // Max 100 XP/month from price opinions (20 valuations × 5 XP)
   ORGANIZER_CLAIMED_MONTHLY: 1000,  // Max XP from organizer-claimed rewards per month (≈5 organizers) — S627
 };
+
+// Visit XP limits: at most this many sales earn it per UTC day, and at most this much XP from visits per calendar month.
+// The same numbers POST /api/sales/:id/visit applies; both routes write VISIT rows, so they share the limits.
+export const VISIT_XP_LIMITS = { salesPerDay: 2, xpPerMonth: 100 };
 
 // Daily XP caps (exploit prevention)
 export const DAILY_XP_CAPS = {
@@ -434,9 +439,11 @@ export async function awardXp(
  * P0 Exploit Fix: Get user's spendable XP (guildXp minus any XP on hold)
  * XP on hold: purchases (72-hour hold), Hunt Pass churn (30-day post-cancel hold)
  */
-export async function getSpendableXp(userId: string): Promise<number> {
+export async function getSpendableXp(userId: string, tx?: SpendXpTx): Promise<number> {
+  // Optional tx, same as spendXp: read inside the caller's transaction (after it locked the member's row).
+  const client: Prisma.TransactionClient = (tx ?? prisma) as Prisma.TransactionClient;
   try {
-    const user = await prisma.user.findUnique({
+    const user = await client.user.findUnique({
       where: { id: userId },
       select: { guildXp: true },
     });
@@ -444,7 +451,7 @@ export async function getSpendableXp(userId: string): Promise<number> {
     if (!user) return 0;
 
     // Find all XP transactions still on hold (holdUntil in the future)
-    const onHold = await prisma.pointsTransaction.aggregate({
+    const onHold = await client.pointsTransaction.aggregate({
       where: {
         userId,
         holdUntil: {
@@ -565,6 +572,7 @@ export async function getLeaderboard(limit: number = 50) {
       },
       select: {
         name: true,
+        notificationPrefs: true, // read for the public-name choice only, never sent
         guildXp: true,
         explorerRank: true,
       },
@@ -576,7 +584,7 @@ export async function getLeaderboard(limit: number = 50) {
 
     const entries = topUsers.map((user, index) => ({
       rank: index + 1,
-      userName: user.name,
+      userName: publicMemberLabel(user.name, user.notificationPrefs),
       guildXp: user.guildXp,
       explorerRank: user.explorerRank,
     }));

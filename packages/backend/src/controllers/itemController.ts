@@ -4131,11 +4131,13 @@ export const getItemEbayComps = async (req: Request, res: Response) => {
       return res.json({ comps: [] });
     }
 
-    // Fetch live top listings (cache-backed via findingApiCache in ebayController)
+    // Fetch live top listings (cache-backed via findingApiCache in ebayController). Signed-out visitors see what is
+    // already cached; only a signed-in request looks new titles up on eBay.
     const result = await fetchEbayPriceComps({
       title: item.title,
       condition: item.conditionGrade || undefined,
       maxResults: 10,
+      cacheOnly: !(req as AuthRequest).user,
     });
 
     // If no real listings (e.g. mock-data fallback or empty), return empty so the

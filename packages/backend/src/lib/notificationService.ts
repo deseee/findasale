@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
 import { transactionalEmailService } from './transactionalEmailService';
+import { escapeHtml } from '../utils/htmlEscape';
 import { suppressionService, isEmailDomainBlocked } from '../services/suppressionService';
 
 interface CreateNotificationInput {
@@ -60,7 +61,8 @@ export const createNotification = async (input: CreateNotificationInput) => {
               from: fromEmail,
               to: user.email,
               subject: emailSubject || title,
-              html: `<p>Hi ${user.name},</p><p>${body}</p>${link ? `<p><a href="${process.env.FRONTEND_URL}${link}">View Details</a></p>` : ''}`,
+              // title and body are plain text (they are also shown as such in the app)
+              html: `<p>Hi ${escapeHtml(user.name || 'there')},</p><p>${escapeHtml(body)}</p>${link ? `<p><a href="${escapeHtml(`${process.env.FRONTEND_URL}${link}`)}">View Details</a></p>` : ''}`,
               jobName: `notification_${type}`,
             });
             if (!result.sent) {

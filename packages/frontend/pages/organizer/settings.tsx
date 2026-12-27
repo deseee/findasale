@@ -23,6 +23,7 @@ import Tooltip from '../../components/Tooltip';
 import ThemeToggle from '../../components/ThemeToggle';
 import VerifiedBadge from '../../components/VerifiedBadge';
 import PasskeyManager from '../../components/PasskeyManager';
+import LinkGoogleAccount from '../../components/LinkGoogleAccount';
 import FeedbackMenu from '../../components/FeedbackMenu';
 import BroadcastSection from '../../components/BroadcastSection';
 import AccessibleModal from '../../components/AccessibleModal';
@@ -2006,7 +2007,7 @@ const OrganizerSettingsPage = () => {
                 <h2 className="text-xl font-semibold text-warm-900 dark:text-gray-100">Linked Accounts</h2>
                 <Tooltip content="Connect a Google account so you can sign in with one click. Your password login still works either way." position="right" />
               </div>
-              <div className="flex items-center justify-between py-3 border border-warm-200 dark:border-gray-700 rounded-lg px-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3 border border-warm-200 dark:border-gray-700 rounded-lg px-4">
                 <div className="flex items-center gap-3">
                   {/* Google "G" badge */}
                   <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white border border-warm-200 dark:border-gray-600 shadow-sm text-sm font-bold" style={{ color: '#4285F4' }}>G</span>
@@ -2025,12 +2026,7 @@ const OrganizerSettingsPage = () => {
                     Connected
                   </span>
                 ) : (
-                  <a
-                    href="/api/auth/google"
-                    className="text-sm font-medium text-amber-700 dark:text-amber-400 hover:underline"
-                  >
-                    Link Google Account
-                  </a>
+                  <LinkGoogleAccount returnPath="/organizer/settings?tab=profile" />
                 )}
               </div>
               <p className="text-xs text-warm-500 dark:text-gray-400 mt-3">

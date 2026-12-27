@@ -7,6 +7,7 @@ import { sendPushNotification } from '../utils/webpush';
 import { buildEmail } from '../services/emailTemplateService';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { createNotification } from '../lib/notificationService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 
 interface EmailTemplate {
@@ -39,7 +40,7 @@ const getEmailTemplate = (
   const html = buildEmail({
     preheader: `Last chance: ${saleTitle} ends tomorrow`,
     headline: 'Last chance! This sale ends tomorrow',
-    body: `<div style="background: #fef2f2; padding: 16px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #dc2626;"><h3 style="margin-top: 0; color: #333; margin-bottom: 12px;">${saleTitle}</h3><p style="margin: 8px 0; color: #666;">${city}</p><p style="margin: 8px 0; color: #666;">Ends ${formattedDate}</p><p style="margin: 8px 0; color: #666;">Featured: ${categoryList}</p></div>`,
+    body: `<div style="background: #fef2f2; padding: 16px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #dc2626;"><h3 style="margin-top: 0; color: #333; margin-bottom: 12px;">${escapeHtml(saleTitle)}</h3><p style="margin: 8px 0; color: #666;">${escapeHtml(city)}</p><p style="margin: 8px 0; color: #666;">Ends ${formattedDate}</p><p style="margin: 8px 0; color: #666;">Featured: ${escapeHtml(categoryList)}</p></div>`,
     ctaText: 'View Sale Now',
     ctaUrl: saleUrl,
     accentColor: '#dc2626',

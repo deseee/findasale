@@ -641,7 +641,9 @@ export function extractIsbnFromText(text: string | null | undefined): string | n
 
 // ── Step 1: Google Vision label extraction ────────────────────────────────────
 
-export async function getVisionLabels(imageBase64: string): Promise<{ objectLabels: string[]; detectedText: string[]; qualityScore: number; ocrIsbn?: string; ocrFccId?: string; ocrFullText?: string }> {
+// `recordCost` replaces the default cost recording, which adds the call to the shared monthly ceiling. Photo search uses it
+// for signed-out visitors, whose use is counted separately (lib/visitorAiBudget.ts).
+export async function getVisionLabels(imageBase64: string, recordCost: () => Promise<unknown> = () => trackVisionCall(1)): Promise<{ objectLabels: string[]; detectedText: string[]; qualityScore: number; ocrIsbn?: string; ocrFccId?: string; ocrFullText?: string }> {
   try {
     const response = await axios.post(
       `https://vision.googleapis.com/v1/images:annotate?key=${GOOGLE_VISION_API_KEY}`,
@@ -684,7 +686,7 @@ export async function getVisionLabels(imageBase64: string): Promise<{ objectLabe
       : 0.5;
 
     // Track Vision API cost for unified $50 ceiling
-    await trackVisionCall(1);
+    await recordCost();
 
     // Objects + labels are shape/silhouette-based generic classification (lower reliability
     // for visually-similar-but-functionally-different items). Detected text is kept SEPARATE —

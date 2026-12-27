@@ -1,5 +1,6 @@
 import express from 'express';
 import multer from 'multer';
+import { UPLOAD_FIELD_LIMITS, UploadTypeError } from '../middleware/uploadErrors';
 import { authenticate } from '../middleware/auth';
 import { curioRateLimiter } from '../middleware/curioRateLimiter';
 import { curioCostGate } from '../middleware/curioCostGate';
@@ -12,12 +13,12 @@ const router = express.Router();
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const uploadCurioPhotos = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024, files: 3 },
+  limits: { fileSize: 25 * 1024 * 1024, files: 3, ...UPLOAD_FIELD_LIMITS },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_IMAGE_TYPES.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error(`File type ${file.mimetype} not allowed. Accepted: ${ALLOWED_IMAGE_TYPES.join(', ')}`));
+      cb(new UploadTypeError(`File type ${file.mimetype} not allowed. Accepted: ${ALLOWED_IMAGE_TYPES.join(', ')}`));
     }
   },
 });

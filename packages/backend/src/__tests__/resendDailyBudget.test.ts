@@ -43,7 +43,9 @@ import {
   bulkBudgetAllows,
   getResendDailyLimits,
   getResendDailyCount,
+  getVisitorEmailLimits,
   resendQuotaDay,
+  visitorBudgetAllows,
 } from '../lib/transactionalEmailService';
 
 const msg = (extra: Record<string, unknown> = {}) => ({ to: 'a@example.com', subject: 'Hi', html: '<p>x</p>', ...extra });
@@ -149,5 +151,58 @@ describe('Resend daily headroom guard', () => {
   it('never sends the category field to Resend', async () => {
     await transactionalEmailService.emails.send(msg({ category: 'bulk' }));
     expect(Object.prototype.hasOwnProperty.call(mockResendSend.mock.calls[0][0], 'category')).toBe(false);
+  });
+});
+
+describe('mail caused by signed-out visitors', () => {
+  const NAMES = ['RESEND_API_KEY', 'RESEND_DAILY_CAP', 'RESEND_DAILY_VISITOR_BUDGET', 'RESEND_DAILY_ACCOUNT_RESERVE'] as const;
+  const OLD = NAMES.map((name) => process.env[name]);
+  const visitorKey = () => `resend:visitor-count:${resendQuotaDay()}`;
+  beforeEach(() => {
+    for (const name of NAMES) delete process.env[name];
+    process.env.RESEND_API_KEY = 're_test_key';
+    mockRedisData.clear();
+    mockResendSend.mockReset();
+    mockResendSend.mockResolvedValue({ data: { id: 'e1' }, error: null });
+    mockUsageFindUnique.mockReset();
+    mockUsageFindUnique.mockResolvedValue(null);
+  });
+  afterAll(() => {
+    NAMES.forEach((name, i) => {
+      const v = OLD[i];
+      if (v === undefined) delete process.env[name];
+      else process.env[name] = v;
+    });
+  });
+
+  it('has a small budget of its own and keeps a reserve for account mail', () => {
+    expect(getVisitorEmailLimits()).toEqual({ budget: 25, reserve: 10 });
+    const limits = { budget: 25, reserve: 10, cap: 100 };
+    expect(visitorBudgetAllows(24, 50, 1, limits)).toBe(true);
+    expect(visitorBudgetAllows(25, 50, 1, limits)).toBe(false);
+    expect(visitorBudgetAllows(0, 89, 1, limits)).toBe(true);
+    expect(visitorBudgetAllows(0, 90, 1, limits)).toBe(false);
+  });
+
+  it('counts visitor mail in both counters and stops at the budget, while account mail still goes out', async () => {
+    process.env.RESEND_DAILY_VISITOR_BUDGET = '2';
+    const results: Array<{ sent: boolean; reason?: string }> = [];
+    for (let i = 0; i < 3; i++) results.push(await transactionalEmailService.emails.send(msg({ category: 'visitor' }) as any));
+    expect(results).toEqual([{ sent: true }, { sent: true }, { sent: false, reason: 'daily_visitor_budget' }]);
+    expect(mockRedisData.get(visitorKey())).toBe('2');
+    expect(await getResendDailyCount()).toBe(2);
+    expect(await transactionalEmailService.emails.send(msg() as any)).toEqual({ sent: true });
+  });
+
+  it('stops visitor mail when the day is nearly used up', async () => {
+    mockRedisData.set(todayKey(), '90');
+    expect(await transactionalEmailService.emails.send(msg({ category: 'visitor' }) as any)).toEqual({ sent: false, reason: 'daily_visitor_budget' });
+    expect(await transactionalEmailService.emails.send(msg() as any)).toEqual({ sent: true });
+  });
+
+  it('gives the budget back when the send fails', async () => {
+    mockResendSend.mockRejectedValue(new Error('network'));
+    await expect(transactionalEmailService.emails.send(msg({ category: 'visitor' }) as any)).rejects.toThrow('network');
+    expect(mockRedisData.get(visitorKey())).toBe('0');
   });
 });

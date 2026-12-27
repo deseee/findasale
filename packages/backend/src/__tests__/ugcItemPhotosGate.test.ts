@@ -40,7 +40,9 @@ const publicItem = {
   legendaryVisibleAt: null,
   sale: { status: 'PUBLISHED', organizerId: 'org1', deletedAt: null },
 };
-const photos = [{ id: 'p1', status: 'APPROVED' }];
+const photos = [{ id: 'p1', status: 'APPROVED', userId: 'author', reviewedBy: 'org-user', scoutReveals: ['u5'], user: { name: 'Jane Doe', notificationPrefs: null } }];
+// What the public answer carries for that row: no account ids, and the author by the shared public-name rule.
+const publicPhotos = [{ id: 'p1', status: 'APPROVED', isMine: false, user: { name: 'Explorer' } }];
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -61,7 +63,7 @@ const future = () => new Date(Date.now() + 3600_000);
 describe('getApprovedPhotosForItem gate', () => {
   it('returns photos for a public item to an anonymous viewer', async () => {
     const res = await call(publicItem);
-    expect(res.json).toHaveBeenCalledWith(photos);
+    expect(res.json).toHaveBeenCalledWith(publicPhotos);
   });
 
   it('404 for an unknown item', async () => {
@@ -78,7 +80,7 @@ describe('getApprovedPhotosForItem gate', () => {
 
   it('a Hunt Pass viewer sees an early-access item', async () => {
     const res = await call({ ...publicItem, earlyAccessUntil: future() }, { id: 'hp', roles: ['USER'], huntPassActive: true, huntPassExpiry: future() });
-    expect(res.json).toHaveBeenCalledWith(photos);
+    expect(res.json).toHaveBeenCalledWith(publicPhotos);
   });
 
   it('404 for a draft item, a hidden item and an item in a DRAFT sale', async () => {
@@ -96,11 +98,11 @@ describe('getApprovedPhotosForItem gate', () => {
 
   it('the owning organizer sees photos on their embargoed item', async () => {
     const res = await call({ ...publicItem, earlyAccessUntil: future() }, { id: 'o', roles: ['ORGANIZER'], organizerProfile: { id: 'org1' } });
-    expect(res.json).toHaveBeenCalledWith(photos);
+    expect(res.json).toHaveBeenCalledWith(publicPhotos);
   });
 
   it('an admin sees photos on a draft item', async () => {
     const res = await call({ ...publicItem, draftStatus: 'DRAFT' }, { id: 'a', roles: ['ADMIN'] });
-    expect(res.json).toHaveBeenCalledWith(photos);
+    expect(res.json).toHaveBeenCalledWith(publicPhotos);
   });
 });

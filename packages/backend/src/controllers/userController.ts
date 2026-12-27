@@ -4,6 +4,8 @@ import { countUserLedgerBlockers, describeUserLedgerBlockers } from '../services
 import { AuthRequest } from '../middleware/auth';
 import { resolveOrganizerOrTeamMember } from '../utils/posAuth';
 import { isAdminViewer } from '../utils/saleStaffAccess';
+import { stripSensitiveUserFields } from '../utils/authSecurity';
+import { firstNameLastInitial, publicMemberLabel } from '../utils/publicDisplayName';
 import { handOffCrewsBeforeUserDeletion } from '../services/crewService'; // crew founder/memberCount handoff before user.delete
 
 // Helper function to convert Decimal values to numbers recursively
@@ -120,6 +122,12 @@ export const getFavorites = async (req: AuthRequest, res: Response) => {
   }
 };
 
+/** Copy of an Organizer row without the stored keys of its connected accounts. Safe to apply twice. */
+function withoutConnectedAccountKeys<T extends Record<string, any>>(organizer: T) {
+  const { squareAccessTokenEncrypted, squareRefreshTokenEncrypted, shopifyAccessToken, ...safe } = organizer;
+  return safe;
+}
+
 export const getUserProfile = async (req: AuthRequest, res: Response) => {
   try {
     if (!req.user) {
@@ -142,10 +150,12 @@ export const getUserProfile = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // Convert to plain object and remove password
-    const { password, ...userWithoutPassword } = user;
-    
-    res.json(userWithoutPassword);
+    // Same rule as /auth/me: never the password, account tokens or internal columns, nor connected-account keys.
+    const safeUser = stripSensitiveUserFields(user);
+    res.json({
+      ...safeUser,
+      organizer: user.organizer ? withoutConnectedAccountKeys(user.organizer) : null,
+    });
   } catch (error) {
     console.error('Error fetching user profile:', error);
     res.status(500).json({ message: 'Server error while fetching user profile' });
@@ -163,11 +173,11 @@ export const getLeaderboard = async (req: Request, res: Response) => {
       },
       take: 10,
       select: {
-        id: true,
         name: true,
+        notificationPrefs: true, // read for the public-name choice only, never sent
         streakPoints: true,
         userBadges: {          // ✅ FIXED: use 'userBadges' not 'UserBadge'
-          include: {
+          select: {
             badge: {
               select: {
                 name: true,
@@ -179,7 +189,13 @@ export const getLeaderboard = async (req: Request, res: Response) => {
       }
     });
 
-    res.json(users);
+    // Public board: the shared public-name rule, and no account ids.
+    res.json(
+      users.map(({ name, notificationPrefs, ...entry }) => ({
+        ...entry,
+        name: publicMemberLabel(name, notificationPrefs),
+      }))
+    );
   } catch (error) {
     console.error('Error fetching leaderboard:', error);
     res.status(500).json({ message: 'Server error while fetching leaderboard' });
@@ -406,6 +422,7 @@ export const getPublicShopperProfile = async (req: Request, res: Response) => {
       select: {
         id: true,
         name: true,
+        notificationPrefs: true, // read for the public-name choice only, never sent
         createdAt: true,
         role: true,
         streakPoints: true,
@@ -485,7 +502,7 @@ export const getPublicShopperProfile = async (req: Request, res: Response) => {
 
     const responseBody: any = {
       id: user.id,
-      name: user.name,
+      name: publicMemberLabel(user.name, user.notificationPrefs, 'FindA.Sale shopper'),
       createdAt: user.createdAt,
       role: user.role,
       streakPoints: user.streakPoints,
@@ -610,6 +627,16 @@ export const activateHuntPassTrial = async (req: AuthRequest, res: Response) => 
   }
 };
 
+/** Has this shopper ever held, bought or shared a cart at one of this organizer's sales? */
+async function shopperHasDealtWithOrganizer(shopperId: string, organizerId: string): Promise<boolean> {
+  const [hold, purchase, sharedCart] = await Promise.all([
+    prisma.itemReservation.findFirst({ where: { userId: shopperId, item: { sale: { organizerId } } }, select: { id: true } }),
+    prisma.purchase.findFirst({ where: { userId: shopperId, sale: { organizerId } }, select: { id: true } }),
+    prisma.pOSSession.findFirst({ where: { shopperId, organizerId }, select: { id: true } }),
+  ]);
+  return Boolean(hold || purchase || sharedCart);
+}
+
 // Feature: Shopper Account QR Code — POS Integration
 // GET /api/users/qr/:userId (authenticate)
 // Returns shopper name + active holds for POS scanning.
@@ -617,7 +644,8 @@ export const activateHuntPassTrial = async (req: AuthRequest, res: Response) => 
 // hold to an anonymous caller. Now: the shopper themself (own QR card: CartDrawer, shopper dashboard),
 // an admin, or an organizer / register team member scanning at the POS (resolveOrganizerOrTeamMember).
 // A scanning organizer only sees holds on their OWN sales, and the QR image is generated for the
-// shopper themself only.
+// shopper themself only. The shopper's full name and email are part of the answer only once the shopper has dealt
+// with that organizer (a hold, a purchase or a shared cart); until then the register shows "Sam D." and no email.
 export const getUserQRData = async (req: AuthRequest, res: Response) => {
   try {
     const { userId } = req.params;
@@ -685,6 +713,10 @@ export const getUserQRData = async (req: AuthRequest, res: Response) => {
       expiresAt: hold.expiresAt.toISOString(),
     }));
 
+    // Contact details: always for the shopper themself and an admin; for a register, only for a shopper of theirs.
+    const showContact =
+      !scopeOrganizerId || holds.length > 0 || (await shopperHasDealtWithOrganizer(user.id, scopeOrganizerId));
+
     // Generate QR code data URL for the shopper's own profile card (the POS never renders it)
     let qrCodeDataUrl: string | undefined;
     if (isSelf) {
@@ -700,8 +732,8 @@ export const getUserQRData = async (req: AuthRequest, res: Response) => {
 
     res.json({
       id: user.id,
-      name: user.name,
-      email: user.email,
+      name: showContact ? user.name : firstNameLastInitial(user.name) ?? 'Shopper',
+      ...(showContact ? { email: user.email } : {}),
       holds: formattedHolds,
       qrCodeDataUrl,
     });

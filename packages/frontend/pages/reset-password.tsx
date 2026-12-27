@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/router';
 import api from '../lib/api';
 import Link from 'next/link';
@@ -12,22 +12,9 @@ const ResetPasswordPage = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [isValidToken, setIsValidToken] = useState(false);
 
-  useEffect(() => {
-    if (token) {
-      validateToken();
-    }
-  }, [token]);
-
-  const validateToken = async () => {
-    try {
-      await api.post('/auth/validate-reset-token', { token });
-      setIsValidToken(true);
-    } catch (error) {
-      setError('Reset link is invalid or has expired.');
-    }
-  };
+  // 2026-12-27: the form used to wait for /auth/validate-reset-token, a route the backend does not have, so it never
+  // appeared. The backend checks the link when the new password is sent and says when it is invalid or expired.
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,6 +71,10 @@ const ResetPasswordPage = () => {
                 <div className="mb-4 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded text-green-800 dark:text-green-200 dark:text-green-200">
                   Your password has been reset successfully!
                 </div>
+                <p className="mb-6 text-sm text-warm-600 dark:text-warm-400">
+                  Sign in with your email and new password. To keep your account safe, every device was signed out and any
+                  passkey or linked Google or Facebook sign-in was removed. You can add passkeys and Google again in settings.
+                </p>
                 <Link
                   href="/login"
                   className="inline-block bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg"
@@ -91,7 +82,7 @@ const ResetPasswordPage = () => {
                   Go to Login
                 </Link>
               </div>
-            ) : isValidToken ? (
+            ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
                   <label htmlFor="password" className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-1">
@@ -135,7 +126,7 @@ const ResetPasswordPage = () => {
                   {isLoading ? 'Resetting...' : 'Reset Password'}
                 </button>
               </form>
-            ) : null}
+            )}
           </div>
         </div>
       </div>

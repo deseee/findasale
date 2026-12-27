@@ -59,6 +59,7 @@ import { resolveOrganizerOrTeamMember } from '../utils/posAuth';
 import { createHoldInvoiceSquareCheckout, generateHoldInvoiceId } from '../services/holdInvoiceSquareCheckoutHelper';
 import { SquareOnboardingIncompleteError } from '../services/squarePaymentService';
 import { getDefaultAddress, findGuestPromotionAddress } from '../services/addressService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ZIP_RE = /^\d{5}(-\d{4})?$/; // same US-ZIP shape squarePaymentController.ts's shipping capture already validates against
@@ -451,10 +452,10 @@ export const createGuestInvoice = async (req: AuthRequest, res: Response) => {
       const { buildEmail } = await import('../services/emailTemplateService');
       const fromEmail = process.env.RESEND_FROM_EMAIL || 'FindA.Sale <noreply@finda.sale>';
 
-      let itemsList = `<strong>${normalizedTitle}</strong> - $${amount.toFixed(2)}`;
+      let itemsList = `<strong>${escapeHtml(normalizedTitle)}</strong> - $${amount.toFixed(2)}`;
       if (lineItems && lineItems.length > 0) {
         const lineItemsHtml = lineItems
-          .map((li) => `<strong>${li.title}</strong> - $${li.amount.toFixed(2)}`)
+          .map((li) => `<strong>${escapeHtml(li.title)}</strong> - $${li.amount.toFixed(2)}`)
           .join('<br/>');
         itemsList += '<br/>' + lineItemsHtml;
       }
@@ -462,7 +463,7 @@ export const createGuestInvoice = async (req: AuthRequest, res: Response) => {
       const html = buildEmail({
         preheader: `Invoice for $${(grandTotal / 100).toFixed(2)}`,
         headline: `Invoice: ${normalizedTitle}${lineItems && lineItems.length > 0 ? ' + more' : ''}`,
-        body: `<p>Hi ${normalizedName ?? 'there'},</p><p>You have a new invoice:</p><p>${itemsList}</p><p><strong>Total: $${(grandTotal / 100).toFixed(2)}</strong></p>`,
+        body: `<p>Hi ${escapeHtml(normalizedName ?? 'there')},</p><p>You have a new invoice:</p><p>${itemsList}</p><p><strong>Total: $${(grandTotal / 100).toFixed(2)}</strong></p>`,
         ctaText: 'Pay Now',
         ctaUrl: squareResult.url,
         accentColor: '#10b981',

@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { handlePlannerChat } from '../controllers/plannerController';
+import { optionalAuthenticate } from '../middleware/auth';
 
 const router = Router();
 
@@ -17,7 +18,7 @@ const plannerLimiter = rateLimit({
 // POST /api/planner/chat — public endpoint, no auth required
 // Body: { messages: Array<{role: 'user'|'assistant', content: string}> }
 // Response: { reply: string }
-router.post('/chat', plannerLimiter, async (req: Request, res: Response) => {
+router.post('/chat', plannerLimiter, optionalAuthenticate, async (req: Request, res: Response) => {
   await handlePlannerChat(req, res);
 });
 

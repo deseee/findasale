@@ -48,7 +48,7 @@ const withPWA = require('next-pwa')({
   // Setting this false removes the dynamic fetch entirely; the start URL is
   // still pre-cached at SW install time via cacheStartUrl: true (default).
   dynamicStartUrl: false,
-  // Cache-first for static assets; network-first for API and navigation
+  // Cache-first for static assets; network-first for navigation; network-only for the API
   runtimeCaching: [
     // Google Fonts — cache first
     {
@@ -88,16 +88,12 @@ const withPWA = require('next-pwa')({
       urlPattern: /^https:\/\/.*\.ngrok-free\.app\/.*/i,
       handler: 'NetworkOnly',
     },
-    // FindA.Sale API — network first with offline fallback
+    // FindA.Sale API — network only. Most answers belong to the signed-in person, so none are kept on the device.
+    // Offline, worker/index.js answers with its JSON "Offline" reply. The register does not need a cache here: cash
+    // sales queue in IndexedDB (lib/offlineSync.ts) and its restart data is in lib/signedInStorage.ts.
     {
       urlPattern: /^https?:\/\/.*\/api\/.*/i,
-      handler: 'NetworkFirst',
-      options: {
-        cacheName: 'api-cache',
-        networkTimeoutSeconds: 10,
-        expiration: { maxEntries: 64, maxAgeSeconds: 60 * 60 * 24 },
-        cacheableResponse: { statuses: [0, 200] },
-      },
+      handler: 'NetworkOnly',
     },
     // Next.js static files — cache first
     {

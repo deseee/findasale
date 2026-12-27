@@ -4,6 +4,7 @@ import { AuthRequest } from '../middleware/auth';
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService } from '../services/suppressionService';
+import { publicShopperLabel } from '../utils/publicDisplayName';
 
 
 // Create a new buying pool for an item
@@ -256,7 +257,9 @@ export const joinPool = async (req: AuthRequest, res: Response) => {
 };
 
 // Get all active pools for an item
-export const getPoolsForItem = async (req: any, res: Response) => {
+// Public answer: totals and counts, the creator by the shared public-name rule, and whether the signed-in viewer is
+// already in the pool. No account ids, and the individual pledges stay private.
+export const getPoolsForItem = async (req: AuthRequest, res: Response) => {
   try {
     const { itemId } = req.params;
 
@@ -270,22 +273,26 @@ export const getPoolsForItem = async (req: any, res: Response) => {
         status: { in: ['OPEN', 'FILLED'] },
       },
       include: {
-        creator: { select: { id: true, name: true } },
+        creator: { select: { name: true, notificationPrefs: true } },
         participants: {
-          select: { id: true, userId: true, pledgeAmount: true, joinedAt: true },
+          select: { userId: true, pledgeAmount: true },
         },
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
 
-    const poolsWithCalcFields = pools.map(pool => {
-      const totalPledged = pool.participants.reduce((sum, p) => sum + p.pledgeAmount, 0);
+    const viewerId = req.user?.id;
+    const poolsWithCalcFields = pools.map(({ creatorId, creator, participants, ...pool }) => {
+      const totalPledged = participants.reduce((sum, p) => sum + p.pledgeAmount, 0);
       return {
         ...pool,
+        creator: { name: publicShopperLabel(creator?.name, creator?.notificationPrefs) },
         totalPledged,
         percentageToTarget: Math.round((totalPledged / pool.targetAmount) * 100),
-        participantCount: pool.participants.length,
+        participantCount: participants.length,
+        viewerIsCreator: Boolean(viewerId && creatorId === viewerId),
+        viewerHasJoined: Boolean(viewerId && participants.some(p => p.userId === viewerId)),
       };
     });
 

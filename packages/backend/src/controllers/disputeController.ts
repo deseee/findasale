@@ -5,6 +5,12 @@ import { executeVerifiedRefund, RefundError, sendRefundConfirmationEmail } from 
 import { executeVerifiedSquareRefund } from '../services/squareRefundService'; // Square migration Wave 1 #4 (2026-09-07): one added branch below routes SQUARE-processor purchases through the Square-side choke point.
 import { createNotification } from '../lib/notificationService'; // Notification audit fix (2026-08-04): same shape/signature already used project-wide (see stripeController.ts) -- no new architecture, just new call sites in this file.
 
+/** What a buyer sees of the two people on their own dispute. The organizer's email address is never part of it. */
+const BUYER_VIEW_INCLUDE = {
+  buyer: { select: { id: true, name: true, email: true } },
+  seller: { select: { id: true, name: true } },
+} as const;
+
 // POST /api/disputes — authenticated buyer creates dispute
 export const createDispute = async (req: AuthRequest, res: Response) => {
   try {
@@ -26,9 +32,23 @@ export const createDispute = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ message: 'Invalid reason' });
     }
 
+    if ([orderId, saleId, itemId, description].some((v) => typeof v !== 'string')) {
+      return res.status(400).json({ message: 'All fields are required' });
+    }
+
     // Validate description length
     if (description.length < 50) {
       return res.status(400).json({ message: 'Description must be at least 50 characters' });
+    }
+
+    // A dispute is always about a purchase of the caller's own, and names that purchase's sale and item. orderId is
+    // the purchase id (components/ReceiptCard.tsx passes receipt.purchase.id). Every mismatch gets the same answer.
+    const purchase = await prisma.purchase.findUnique({
+      where: { id: orderId },
+      select: { userId: true, saleId: true, itemId: true },
+    });
+    if (!purchase || purchase.userId !== buyerId || purchase.saleId !== saleId || purchase.itemId !== itemId) {
+      return res.status(404).json({ message: 'We could not find that purchase on your account' });
     }
 
     // Get the sale to find seller
@@ -63,14 +83,7 @@ export const createDispute = async (req: AuthRequest, res: Response) => {
         description,
         status: 'open',
       },
-      include: {
-        buyer: {
-          select: { id: true, name: true, email: true },
-        },
-        seller: {
-          select: { id: true, name: true, email: true },
-        },
-      },
+      include: BUYER_VIEW_INCLUDE,
     });
 
     // Notification audit fix (2026-08-04): a dispute filed against an organizer
@@ -124,14 +137,7 @@ export const getMyDisputes = async (req: AuthRequest, res: Response) => {
     const [disputes, total] = await Promise.all([
       prisma.dispute.findMany({
         where,
-        include: {
-          buyer: {
-            select: { id: true, name: true, email: true },
-          },
-          seller: {
-            select: { id: true, name: true, email: true },
-          },
-        },
+        include: BUYER_VIEW_INCLUDE,
         orderBy: { createdAt: 'desc' },
         skip,
         take: limit,
@@ -546,6 +552,12 @@ export const getDisputeById = async (req: AuthRequest, res: Response) => {
 
     if (!isAuthorized) {
       return res.status(403).json({ message: 'Forbidden' });
+    }
+
+    // The buyer's view leaves out the organizer's email address (admin and the organizer keep the full row).
+    if (user?.role !== 'ADMIN' && dispute.sellerId !== userId) {
+      const { email: _sellerEmail, ...seller } = dispute.seller;
+      return res.json({ ...dispute, seller });
     }
 
     res.json(dispute);

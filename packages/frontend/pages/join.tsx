@@ -22,6 +22,8 @@ const JoinPage = () => {
   const [loading, setLoading] = useState(true);
   const [accepting, setAccepting] = useState(false);
   const [error, setError] = useState('');
+  const [verifyFirst, setVerifyFirst] = useState(false);
+  const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
 
   useEffect(() => {
     if (!router.isReady) return;
@@ -55,6 +57,17 @@ const JoinPage = () => {
     validateInvite();
   }, [router.isReady, router.query.token]);
 
+  const handleResend = async () => {
+    if (!user?.email || resendState === 'sending' || resendState === 'sent') return;
+    setResendState('sending');
+    try {
+      await api.post('/auth/resend-verification', { email: user.email });
+      setResendState('sent');
+    } catch {
+      setResendState('error');
+    }
+  };
+
   const handleAcceptInvite = async () => {
     setAccepting(true);
     setError('');
@@ -65,7 +78,12 @@ const JoinPage = () => {
       // Redirect to organizer dashboard with welcome flag
       router.push(`/organizer/dashboard?welcomed=workspace&workspaceName=${encodeURIComponent(response.data.workspaceName)}`);
     } catch (err: any) {
+      if (err.response?.data?.code === 'EMAIL_NOT_VERIFIED') {
+        setVerifyFirst(true);
+        return;
+      }
       console.error('[join] Error accepting invite:', err);
+      setVerifyFirst(false);
       setError(err.response?.data?.message || 'Failed to accept invite');
     } finally {
       setAccepting(false);
@@ -123,6 +141,23 @@ const JoinPage = () => {
             </p>
           )}
         </div>
+
+        {(verifyFirst || user?.emailVerified === false) && user && (
+          <div role="status" className="rounded-md bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 p-4 text-sm text-amber-800 dark:text-amber-200">
+            <p>
+              First verify your email address. Open the link we sent to <strong>{user.email}</strong>, then come back here and press Accept Invite.
+            </p>
+            <button
+              type="button"
+              onClick={handleResend}
+              disabled={resendState === 'sending' || resendState === 'sent'}
+              className="mt-2 font-medium underline disabled:no-underline disabled:opacity-70"
+            >
+              {resendState === 'sending' ? 'Sending...' : resendState === 'sent' ? 'New link sent' : 'Send the link again'}
+            </button>
+            {resendState === 'error' && <p className="mt-1">We could not send it just now. Please try again in a few minutes.</p>}
+          </div>
+        )}
 
         {error && (
           <div className="rounded-md bg-red-50 dark:bg-red-900/20 p-4">

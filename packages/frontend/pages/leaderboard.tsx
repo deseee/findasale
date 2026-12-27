@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { GetStaticProps } from 'next';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../components/AuthContext';
 import { serverFetch } from '@/lib/serverFetch';
+import api from '../lib/api';
 
 interface ShopperRank {
   rank: number;
@@ -57,11 +59,15 @@ const Leaderboard = ({
   // ISR-seeded initial data — no loading spinner on first render
   const shoppers = initialShoppers;
   const organizers = initialOrganizers;
-  // Mark the current user's scout entry client-side (userId is only known after auth)
-  const scouts: ScoutRank[] = initialScouts.map((s) => ({
-    ...s,
-    isCurrentUser: user ? s.userId === user.id : false,
-  }));
+  // The page is built without a viewer. Once signed in, ask the API which row is ours: the list keys it sends are
+  // not account ids, so the page cannot work that out itself. The built list stays up until the answer arrives.
+  const { data: viewerScouts } = useQuery({
+    queryKey: ['leaderboard-scouts', user?.id],
+    queryFn: async (): Promise<ScoutRank[]> => (await api.get('/leaderboard/scouts')).data?.entries ?? [],
+    enabled: !!user && activeTab === 'scouts',
+    staleTime: 5 * 60 * 1000,
+  });
+  const scouts: ScoutRank[] = viewerScouts?.length ? viewerScouts : initialScouts;
   const scoutSeason = initialScoutSeason;
 
   const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY || 'your area';

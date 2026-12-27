@@ -10,8 +10,8 @@ import api from '../../lib/api';
 
 interface HaulPostWithReaction {
   id: number;
-  userId: string;
-  user: { id: string; name: string };
+  isMine: boolean;
+  user: { name: string };
   photoUrl: string;
   caption?: string;
   linkedItemIds: string[];
@@ -275,7 +275,7 @@ function HaulPostsFeedPage() {
                       </button>
 
                       {/* D-XP-006: Unlock Animation button (only for post owner) */}
-                      {user?.id === post.userId && (
+                      {post.isMine && (
                         <button
                           onClick={() => setAnimationModalOpen(post.id)}
                           className="text-xs px-2 py-1 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 hover:bg-purple-200 dark:hover:bg-purple-900/50 transition-colors"
@@ -286,7 +286,7 @@ function HaulPostsFeedPage() {
                       )}
 
                       {/* D-XP-006: Bump Post button (only for post owner) */}
-                      {user?.id === post.userId && (
+                      {post.isMine && (
                         <button
                           onClick={() => setBumpModalOpen(post.id)}
                           className="text-xs px-2 py-1 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-colors"

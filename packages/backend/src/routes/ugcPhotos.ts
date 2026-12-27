@@ -35,7 +35,7 @@ router.patch('/:photoId/moderate', authenticate, moderatePhoto);
 router.get('/moderation/pending', authenticate, getPendingPhotosForOrganizer);
 
 // Haul post routes (Feature #88)
-router.get('/haul-posts', listHaulPosts);  // public trending feed
+router.get('/haul-posts', optionalAuthenticate, listHaulPosts);  // public trending feed (viewer needed for isMine)
 router.post('/haul-posts', authenticate, createHaulPost);  // auth required
 router.get('/sales/:saleId/haul-posts', getSaleHaulPosts);  // public
 router.post('/:photoId/reactions', authenticate, addReaction);  // auth required

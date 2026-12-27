@@ -67,11 +67,17 @@ function resolveFrom(from?: string): string {
 //   - transactional sends are NEVER blocked by this guard (only Resend itself can refuse).
 // Limits are env-configurable: RESEND_DAILY_CAP (default 100), RESEND_DAILY_BULK_BUDGET
 // (default 70, clamped to the cap).
+//
+// 2026-12-27: 'visitor' is mail a signed-out visitor's request causes (contact form, reminder and
+// digest confirmations). It has its own small daily budget, RESEND_DAILY_VISITOR_BUDGET (default 25),
+// and stops once fewer than RESEND_DAILY_ACCOUNT_RESERVE (default 10) of the day's emails are left, so
+// password resets, sign-up codes and receipts always have room. Refused with 'daily_visitor_budget'.
 // ---------------------------------------------------------------------------
 
-export type ResendSendCategory = 'transactional' | 'bulk';
+export type ResendSendCategory = 'transactional' | 'bulk' | 'visitor';
 
 const RESEND_COUNT_KEY_PREFIX = 'resend:daily-count:';
+const RESEND_VISITOR_COUNT_KEY_PREFIX = 'resend:visitor-count:';
 const RESEND_COUNT_TTL_SECONDS = 2 * 24 * 60 * 60;
 // Same quantity (accepted recipients per UTC day) recordApiUsage() already persists below.
 const RESEND_USAGE_SERVICE = 'resend:transactional';
@@ -88,6 +94,25 @@ export function getResendDailyLimits(): { cap: number; bulkBudget: number } {
   const cap = nonNegativeIntEnv('RESEND_DAILY_CAP', 100);
   const bulkBudget = Math.min(nonNegativeIntEnv('RESEND_DAILY_BULK_BUDGET', 70), cap);
   return { cap, bulkBudget };
+}
+
+/** Limits for mail caused by signed-out visitors: how much a day, and how much of the plan stays kept for account mail. */
+export function getVisitorEmailLimits(): { budget: number; reserve: number } {
+  const { cap } = getResendDailyLimits();
+  return {
+    budget: Math.min(nonNegativeIntEnv('RESEND_DAILY_VISITOR_BUDGET', 25), cap),
+    reserve: Math.min(nonNegativeIntEnv('RESEND_DAILY_ACCOUNT_RESERVE', 10), cap),
+  };
+}
+
+/** Pure rule: may a visitor-caused send of `recipients` go out, given today's visitor count and today's total? */
+export function visitorBudgetAllows(
+  visitorBefore: number,
+  totalBefore: number,
+  recipients: number,
+  limits: { budget: number; reserve: number; cap: number },
+): boolean {
+  return visitorBefore + recipients <= limits.budget && totalBefore + recipients <= limits.cap - limits.reserve;
 }
 
 /** Resend's quota day: the UTC calendar date. */
@@ -130,7 +155,7 @@ export async function getResendDailyCount(now: Date = new Date()): Promise<numbe
 
 // One Sentry warning per UTC day per condition per process (breadcrumbs on every event).
 const warnedDays = new Set<string>();
-function warnOncePerDay(kind: 'bulk_budget_tripped' | 'daily_cap_reached', day: string, message: string, extra: Record<string, unknown>): void {
+function warnOncePerDay(kind: 'bulk_budget_tripped' | 'visitor_budget_tripped' | 'daily_cap_reached', day: string, message: string, extra: Record<string, unknown>): void {
   try {
     Sentry.addBreadcrumb({ category: 'email.resend.quota', level: 'warning', message, data: extra });
   } catch { /* Sentry not initialised (tests/dev) */ }
@@ -172,6 +197,40 @@ async function reserveBulkBudget(recipients: number, jobLabel: string): Promise<
 async function releaseBulkReservation(recipients: number): Promise<void> {
   try {
     await redis.incrBy(countKey(resendQuotaDay()), -recipients, RESEND_COUNT_TTL_SECONDS);
+  } catch { /* best effort */ }
+}
+
+/**
+ * Reserve `recipients` of today's visitor budget atomically. The day's total is counted when the send is accepted, as
+ * for any other transactional mail. Fails open, like the bulk guard, when the counter is unavailable.
+ */
+async function reserveVisitorBudget(recipients: number, jobLabel: string): Promise<{ allowed: boolean; reserved: boolean }> {
+  const { cap } = getResendDailyLimits();
+  const limits = { ...getVisitorEmailLimits(), cap };
+  const now = new Date();
+  const day = resendQuotaDay(now);
+  const key = `${RESEND_VISITOR_COUNT_KEY_PREFIX}${day}`;
+  try {
+    const total = await getResendDailyCount(now);
+    const before = (await redis.incrBy(key, recipients, RESEND_COUNT_TTL_SECONDS)) - recipients;
+    if (visitorBudgetAllows(before, total, recipients, limits)) return { allowed: true, reserved: true };
+    await redis.incrBy(key, -recipients, RESEND_COUNT_TTL_SECONDS);
+    console.warn(
+      `[transactionalEmailService] Visitor send refused — daily visitor budget reached (${before}/${limits.budget}, total ${total}/${cap}, UTC day ${day}) | job: ${jobLabel}`,
+    );
+    warnOncePerDay('visitor_budget_tripped', day, `Resend daily visitor budget reached (${before}/${limits.budget}, total ${total}/${cap})`, {
+      day, visitorBefore: before, total, ...limits, jobName: jobLabel,
+    });
+    return { allowed: false, reserved: false };
+  } catch (err: any) {
+    console.warn('[transactionalEmailService] Resend visitor counter unavailable — visitor guard failing open:', err?.message ?? err);
+    return { allowed: true, reserved: false };
+  }
+}
+
+async function releaseVisitorReservation(recipients: number): Promise<void> {
+  try {
+    await redis.incrBy(`${RESEND_VISITOR_COUNT_KEY_PREFIX}${resendQuotaDay()}`, -recipients, RESEND_COUNT_TTL_SECONDS);
   } catch { /* best effort */ }
 }
 
@@ -221,6 +280,7 @@ export const transactionalEmailService = {
       // 'bulk': digests / fan-out alerts; refused with reason 'daily_bulk_budget' once today's
       // Resend count reaches RESEND_DAILY_BULK_BUDGET. Callers must treat that as "try again
       // after 00:00 UTC", not as a permanent failure. Added 2026-10-25.
+      // 'visitor': mail caused by a signed-out visitor; refused with 'daily_visitor_budget'. Added 2026-12-27.
       category?: ResendSendCategory;
     }): Promise<{ sent: boolean; reason?: string }> {
       const jobLabel = options.jobName ?? 'unknown';
@@ -263,6 +323,12 @@ export const transactionalEmailService = {
         if (!gate.allowed) return { sent: false, reason: 'daily_bulk_budget' };
         reservedBulk = gate.reserved;
       }
+      let reservedVisitor = false;
+      if (category === 'visitor') {
+        const gate = await reserveVisitorBudget(recipients.length, jobLabel);
+        if (!gate.allowed) return { sent: false, reason: 'daily_visitor_budget' };
+        reservedVisitor = gate.reserved;
+      }
 
       const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -285,12 +351,14 @@ export const transactionalEmailService = {
         });
       } catch (sendErr) {
         if (reservedBulk) await releaseBulkReservation(recipients.length);
+        if (reservedVisitor) await releaseVisitorReservation(recipients.length);
         throw sendErr;
       }
       const { error } = sendResult;
 
       if (error) {
         if (reservedBulk) await releaseBulkReservation(recipients.length);
+        if (reservedVisitor) await releaseVisitorReservation(recipients.length);
         console.error('[transactionalEmailService] Resend error:', error);
         Sentry.captureException(new Error(`Resend send rejected: ${error.message}`), {
           tags: { email_rail: 'resend', kind: 'resend_send_rejected' },

@@ -227,7 +227,9 @@ import locationRoutes from './routes/locations';                 // #311: Multi-
 import qrScannerRoutes from './routes/qrScanner';                // QR Scanner Phase 2: scan analytics
 import imageProxyRoutes from './routes/imageProxy';              // Image proxy for eBay CDN images
 import curioRoutes from './routes/curio';                        // Curio (resale-value scanner) -- curio-api-adr-2026-07-17.md
-import { crawlerAnalyticsMiddleware, detectCrawler } from './middleware/crawlerAnalytics'; // AI Crawler Analytics
+import { crawlerAnalyticsMiddleware } from './middleware/crawlerAnalytics'; // AI Crawler Analytics
+import { globalLimitKey, globalLimitMax } from './middleware/globalLimitPolicy';
+import { uploadErrorHandler } from './middleware/uploadErrors';
 import crawlerStatsRouter from './routes/crawlerStats';           // AI Crawler Stats endpoint
 import crawlerLogRouter from './routes/crawlerLog';               // AI Crawler Log — SSR bot tracking
 import demandSignalsRouter from './routes/demandSignals';          // #454 Organizer Demand Dashboard
@@ -484,14 +486,11 @@ const isQABypassRequest = (req: express.Request): boolean => {
 const globalLimiterBurstAlert = createBurstAlerter('globalLimiter'); // rate-limit hardening Item 3: sustained-429-burst Sentry alerting
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  keyGenerator: (req) => getVerifiedSessionUserId(req) || (req.ip ?? '0.0.0.0'),
-  max: (req) => {
-    // Verified session (cookie OR Bearer -- see getVerifiedSessionUserId) gets 3000/15min
-    // (200/min) — enough for dashboard + POS polling — keyed by that user's id, not IP.
-    if (getVerifiedSessionUserId(req)) return 3000;
-    // Anonymous requests stay at 500/15min (33/min) per IP — protects against scrapers/brute force
-    return 500;
-  },
+  keyGenerator: globalLimitKey,
+  // Verified session: 3000/15min (200/min), enough for dashboard + POS polling, keyed by that user's id, not IP.
+  // Search-engine and AI crawlers reading pages (GET): 3000/15min per address, on their own counter.
+  // Anonymous requests stay at 500/15min (33/min) per IP — protects against scrapers/brute force.
+  max: globalLimitMax,
   validate: false, // custom keyGenerator (user id, not req.ip) -- same as middleware/rateLimiter.ts's getKeyGenerator and ebayShippingPresetController.ts's keyByUserOrIp, both already used elsewhere in this codebase
   standardHeaders: true,
   legacyHeaders: false,
@@ -505,14 +504,12 @@ const globalLimiter = rateLimit({
     globalLimiterBurstAlert(req); // rate-limit hardening Item 3
     res.status(429).json({ error: 'Too many requests, please try again later.' });
   },
-  // 2026-07-28: verified-crawler bypass (GET only) — GSC Live Test showed /map's client-side
-  // sales query failing for Googlebot's renderer (Soft 404 investigation). The anonymous
-  // 500/15min budget had no exemption for search-engine crawlers; a crawl burst from a shared IP
-  // can trip it. This only loosens a rate limit (not auth/payment), so a spoofed UA just wins a
-  // bigger anonymous budget, not access to anything sensitive — reuses the same detectCrawler()
-  // UA patterns as crawlerAnalyticsMiddleware to avoid a second list drifting out of sync.
+  // 2026-07-28: GSC Live Test showed /map's client-side sales query failing for Googlebot's renderer
+  // (Soft 404 investigation): a crawl burst from a shared IP can trip the anonymous 500/15min budget.
+  // 2026-12-27: crawlers therefore get a higher allowance (globalLimitMax, middleware/globalLimitPolicy.ts)
+  // instead of no limit at all.
   //
-  // 2026-08-28 (seo-geo-monitor S dispatch): the GET-only bypass above never covers
+  // 2026-08-28 (seo-geo-monitor S dispatch): the crawler allowance never covers
   // /api/crawler-log itself — that's a server-to-server POST from Vercel edge middleware
   // (middleware.ts), whose HTTP User-Agent is Vercel's own fetch client, not the crawler's
   // (the real bot UA only travels inside the JSON body). As real crawl volume grew, this
@@ -528,7 +525,6 @@ const globalLimiter = rateLimit({
     isWhitelistedIP(req) ||
     // 2026-09-24: our own frontend's server-side page generation (see isTrustedServerRequest).
     isTrustedServerRequest(req) ||
-    (req.method === 'GET' && detectCrawler((req.headers['user-agent'] as string) || '') !== null) ||
     (req.path === '/api/crawler-log' && isCrawlerLogAuthorized(req)) ||
     // 2026-09-17: same shape as the crawler-log exemption directly above -- this is a
     // server-to-server POST from our own frontend's Vercel-hosted getStaticProps code
@@ -997,6 +993,9 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   }
   next(err);
 });
+
+// An unreadable file upload answers 400 here, before Sentry records it as a server error.
+app.use(uploadErrorHandler);
 
 // Sentry error handler — must be registered after all routes and before the custom error handler
 // Captures exceptions and attaches Sentry event IDs to req.sentry
