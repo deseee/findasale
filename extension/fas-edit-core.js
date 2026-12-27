@@ -75,6 +75,18 @@
     return { attempts: 0, lastReason: String(reason || '').slice(0, 160), lastAt: t, nextAt: until, parkedUntil: until, refusedPrice: cents(entry.price) };
   }
 
+  // 1.0.111: a new version may contain the fix, so failures counted by an older one don't make an item wait up to a day for it: each gets a
+  // fresh start once per version. A price the marketplace itself refuses stays held, and nothing here touches the hourly caps or a platform's backoff.
+  function freshRetriesFor(state, version) {
+    var s = state || {};
+    if (!version || s.retryVer === version) return s;
+    var kept = {};
+    Object.keys(s.items || {}).forEach(function (k) { if (s.items[k] && s.items[k].refusedPrice != null) kept[k] = s.items[k]; });
+    s.items = kept;
+    s.retryVer = version;
+    return s;
+  }
+
   // ---- Poshmark "needs you to confirm this edit" hold (1.0.66, 2026-10-26) ------------------------------------------------
   // Poshmark answers some price/stock saves with PostValidationError { certify_action:true, certify_reason:"fragile"|"oversized"|"prohibited" }.
   // The engine tries Poshmark's own Edit Listing form once; when that also fails, the item+change is HELD: never retried automatically
@@ -885,7 +897,7 @@
     CL_BACKFILL_CAP: CL_BACKFILL_CAP, CL_BACKFILL_RETRY_MS: CL_BACKFILL_RETRY_MS, clPublicPostingUrl: clPublicPostingUrl, clBackfillDecide: clBackfillDecide,
     LIMITS: LIMITS, PLATFORM_ORDER: PLATFORM_ORDER, LABELS: LABELS, QTY_PLATFORMS: QTY_PLATFORMS,
     MAX_ATTEMPTS: MAX_ATTEMPTS, BACKOFF_BASE_MS: BACKOFF_BASE_MS, BACKOFF_CAP_MS: BACKOFF_CAP_MS, PARK_MS: PARK_MS,
-    backoffMs: backoffMs, shouldAttempt: shouldAttempt, recordFailure: recordFailure, isPriceRefused: isPriceRefused, recordPriceRefused: recordPriceRefused,
+    backoffMs: backoffMs, shouldAttempt: shouldAttempt, recordFailure: recordFailure, isPriceRefused: isPriceRefused, recordPriceRefused: recordPriceRefused, freshRetriesFor: freshRetriesFor,
     POSH_HOLD_MS: POSH_HOLD_MS, poshCertifyReason: poshCertifyReason, poshHoldEligible: poshHoldEligible, poshHoldFor: poshHoldFor, isPoshEditHeld: isPoshEditHeld, prunePoshHolds: prunePoshHolds,
     pruneHourly: pruneHourly, allowance: allowance, jitterDelay: jitterDelay,
     normalizeEntry: normalizeEntry, normalizeTitleGroup: normalizeTitleGroup, resolveDuplicateTitleId: resolveDuplicateTitleId,

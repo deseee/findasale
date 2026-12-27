@@ -1926,8 +1926,8 @@ let fasEditPumping = false;
 
 async function fasEditGetState() {
   const st = await chrome.storage.local.get([FAS_EDIT_STATE_KEY]);
-  const s = st[FAS_EDIT_STATE_KEY] || {};
-  return { items: s.items || {}, hourly: s.hourly || {}, idCache: s.idCache || {}, platformBackoff: s.platformBackoff || {}, reportedIds: s.reportedIds || {} };   // 1.0.83: remembered Poshmark copy lists are never read
+  const s = FAS_EDIT_CORE.freshRetriesFor(st[FAS_EDIT_STATE_KEY] || {}, (chrome.runtime.getManifest() || {}).version);   // 1.0.111
+  return { retryVer: s.retryVer, items: s.items || {}, hourly: s.hourly || {}, idCache: s.idCache || {}, platformBackoff: s.platformBackoff || {}, reportedIds: s.reportedIds || {} };   // 1.0.83: remembered Poshmark copy lists are never read
 }
 async function fasEditSaveState(s) {
   // keep the id cache bounded
