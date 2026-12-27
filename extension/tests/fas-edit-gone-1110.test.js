@@ -311,6 +311,16 @@ test('background: the plain /removed call is never used for a gone Mercari or Gr
   const i = bg.indexOf("res.code === 'listing_gone_on_marketplace'");
   assert.ok(i > 0 && !/\/removed'/.test(bg.slice(i, bg.indexOf('let poshHoldNew', i))));
 });
+test('a new version gives failed items one fresh start, and keeps a refused price, the hourly caps and a platform backoff', () => {
+  const C = require('../fas-edit-core.js');
+  const st = { retryVer: '1.0.110', items: { 'FACEBOOK:a': { attempts: 0, parkedUntil: 9e15, nextAt: 9e15 }, 'GRAILED:b': { refusedPrice: 11500, parkedUntil: 9e15 } }, hourly: { CRAIGSLIST: [1] }, platformBackoff: { FACEBOOK: { until: 5 } } };
+  const n = C.freshRetriesFor(st, '1.0.111');
+  assert.deepStrictEqual(Object.keys(n.items), ['GRAILED:b']);
+  assert.deepStrictEqual([n.retryVer, n.hourly, n.platformBackoff], ['1.0.111', { CRAIGSLIST: [1] }, { FACEBOOK: { until: 5 } }]);
+  n.items['FACEBOOK:a'] = { attempts: 1, nextAt: 9e15 };
+  assert.ok(C.freshRetriesFor(n, '1.0.111').items['FACEBOOK:a'], 'only once per version');
+  assert.ok(/return \{ retryVer: s\.retryVer,/.test(bg), 'the version is saved with the state');
+});
 test('manifest is at least 1.0.110', () => {
   const v = JSON.parse(read('manifest.json')).version.split('.').map(Number);
   assert.ok(v[0] > 1 || v[1] > 0 || v[2] >= 110);
