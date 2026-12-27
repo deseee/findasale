@@ -629,6 +629,12 @@ const AdminDashboard = () => {
             >
               Organizer activation nudges →
             </Link>
+            <Link
+              href="/admin/quarantine"
+              className="ml-4 inline-flex items-center gap-1 min-h-[44px] text-sm font-medium text-violet-600 dark:text-violet-400 hover:text-violet-800 dark:hover:text-violet-200"
+            >
+              Automatic quarantine →
+            </Link>
           </div>
 
           {/* Data Integrity */}

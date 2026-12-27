@@ -17,6 +17,7 @@ import { resolvePlatformRevenueDollars } from '../utils/feeCalculator'; // 2026-
 import { executeVerifiedSquareRefund } from '../services/squareRefundService'; // Square migration Wave 1 #4 (2026-09-07): one added branch in bulkRefundPurchases below routes SQUARE-processor purchases through the Square-side choke point.
 import { suppressionService } from '../services/suppressionService';
 import { handOffCrewsBeforeUserDeletion } from '../services/crewService'; // crew founder/memberCount handoff before user.delete (purgeUser)
+import { releaseAccountQuarantine } from '../services/quarantineService';
 import { dropUserSockets } from '../lib/dropUserSockets';
 import { triggerSaleTakedownRevalidation, citySlugFromCityState } from '../services/revalidationService'; // 2026-10-23: purge a deleted sale's cached public pages
 
@@ -635,6 +636,7 @@ export const unsuspendUser = async (req: AuthRequest, res: Response) => {
         suspendReason: null,
       },
     });
+    await releaseAccountQuarantine(userId, req.user?.id); // puts back listings an automatic quarantine hid
 
     // Security notification: let the user know their account was reinstated.
     // (ADD, S1192 security-notification audit). sendEmail: true.

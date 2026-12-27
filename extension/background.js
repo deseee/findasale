@@ -1924,6 +1924,12 @@ async function fasClBackfillIds(req, scan) {
 
 let fasEditPumping = false;
 
+// 1.0.112: the popup switch "Accept Facebook's Shipping Terms on my price changes". Off unless the organizer turned it on; read before every
+// step, so turning it off counts at once.
+async function fasFbShipTermsOnEdits() {
+  try { return (await chrome.storage.local.get(['fasFbShipTermsOnEdits'])).fasFbShipTermsOnEdits === true; } catch (e) { return false; }
+}
+
 async function fasEditGetState() {
   const st = await chrome.storage.local.get([FAS_EDIT_STATE_KEY]);
   const s = FAS_EDIT_CORE.freshRetriesFor(st[FAS_EDIT_STATE_KEY] || {}, (chrome.runtime.getManifest() || {}).version);   // 1.0.111
@@ -2031,7 +2037,7 @@ async function fasEditApplyItem(tabId, platform, entry, state, itemPos) {
     if (urlBlock) return { state: 'blocked', code: urlBlock.code, reason: 'Tab landed on ' + FAS_EDIT_CORE.safeUrl(tab.url || ''), step: scratch.phase || '', scratch: scratch, diags: diags, trail: trail };
     let res = null;
     try {
-      res = await fasEditExec(tabId, { platform: platform, item: entry, scratch: scratch, cfg: { MERC_EDIT_URL_PREFIX: CFG.MERC_EDIT_URL_PREFIX, MERC_MANAGE_URL: CFG.MERC_MANAGE_URL, GRAILED_MANAGE_URL: CFG.GRAILED_MANAGE_URL }, idCache: state.idCache, stepNo: i, itemPos: itemPos || '' });
+      res = await fasEditExec(tabId, { platform: platform, item: entry, scratch: scratch, cfg: { MERC_EDIT_URL_PREFIX: CFG.MERC_EDIT_URL_PREFIX, MERC_MANAGE_URL: CFG.MERC_MANAGE_URL, GRAILED_MANAGE_URL: CFG.GRAILED_MANAGE_URL, FB_SHIP_TERMS_ON_EDITS: platform === 'FACEBOOK' && (await fasFbShipTermsOnEdits()) }, idCache: state.idCache, stepNo: i, itemPos: itemPos || '' });
     } catch (e) {
       errs++;
       if (errs > 3) return { state: 'fail', code: 'inject_failed', reason: String((e && e.message) || e).slice(0, 160) + ' @ ' + FAS_EDIT_CORE.safeUrl(tab.url || ''), step: scratch.phase || '', scratch: scratch, diags: diags, trail: trail };
@@ -2076,6 +2082,12 @@ function fasEditNotifyFailures(list) {
     ? 'Couldn\'t update "' + String(first.title || 'an item').slice(0, 50) + '" on ' + label + ' (' + first.reason + '). ' + (first.parked ? 'Paused for 24 hours; ' : 'Retrying automatically; ') + 'details are in the extension\'s sync log.'
     : 'Couldn\'t update ' + list.length + ' listings (first: ' + label + ', ' + first.reason + '). Retrying automatically; details are in the extension\'s sync log.';
   chrome.notifications.create('fasEditFailure', { type: 'basic', iconUrl: 'icon128.png', title: 'FindA.Sale', message: msg, priority: 1 });
+}
+
+function fasEditNotifyTermsWaits(titles) {
+  if (!titles.length) return;
+  const what = titles.length === 1 ? 'the price of "' + String(titles[0] || 'an item').slice(0, 50) + '"' : titles.length + ' prices';
+  try { chrome.notifications.create('fasEditTermsWait', { type: 'basic', iconUrl: 'icon128.png', title: 'FindA.Sale needs you', message: 'Facebook asks you to accept its Shipping Terms before it changes ' + what + '. Nothing was saved. The choice is under More settings in the extension.', priority: 1 }); } catch (e) { /* best-effort */ }
 }
 
 // Enqueue what the backend says has drifted for one platform, then try to run it.
@@ -2328,6 +2340,7 @@ async function fasEditRunPlatform(platform, rawEntries) {
     try { poshHeldIds = await fasPoshEditHoldSync(all, now); } catch (e) { /* hold is best-effort */ }
     if (poshHeldIds.size) fasTOnce('skip_posh_hold', 30 * 60 * 1000, 'info', 'posh_edit_held', poshHeldIds.size + ' Poshmark edit(s) are held for you to confirm on Poshmark and are not retried automatically', { platform: platform, flow: 'edit', ctx: { held: poshHeldIds.size } });
   }
+  if (platform === 'FACEBOOK' && (await fasFbShipTermsOnEdits())) Core.clearTermsWaits(state);
   const work = all.filter((e) => Core.hasWork(e) && (e.priceDrift || Core.wantsQuantity(platform, e))).filter((e) => !poshHeldIds.has(e.id)).filter((e) => Core.shouldAttempt(state.items[platform + ':' + e.id], now, e));
   if (!work.length) {
     if (trivial.length) fasT('info', 'stock_acknowledged', trivial.length + ' stock-only change(s) acknowledged on ' + platform + ' (one unit per listing, nothing to edit)', { platform: platform, flow: 'edit', ctx: { count: trivial.length } });
@@ -2353,7 +2366,7 @@ async function fasEditRunPlatform(platform, rawEntries) {
   await fasEditCloseKeptTab();
   const tab = await chrome.tabs.create({ url: 'about:blank', active: true });
   await chrome.storage.local.set({ [FAS_EDIT_RUN_KEY]: { platform: platform, tabId: tab.id, prevTabId: prevTabId, startedAt: Date.now() } });
-  const failures = [];
+  const failures = [], termsWaits = [];
   let applied = 0, failed = 0, stopped = '';
   try {
     for (let i = 0; i < batch.length; i++) {
@@ -2420,7 +2433,7 @@ async function fasEditRunPlatform(platform, rawEntries) {
         delete state.items[key];
         const rb = res.details && res.details.readBack ? ' (read back ' + JSON.stringify(res.details.readBack).slice(0, 80) + ')' : '';
         await fasEditLogEntry(c.ok ? 'info' : 'warn', platform, entry, c.ok ? 'applied' : 'applied_confirm_failed',
-          'Price ' + (entry.priceDrift ? '$' + Core.formatPrice(platform, entry.price) : 'unchanged') + (Core.wantsQuantity(platform, entry) ? ', quantity ' + entry.quantity : '') + ' verified on the live listing' + rb + (c.ok ? '' : '; backend confirm failed (' + (c.error || c.status) + ') and will be re-checked'), { step: 'verify' });
+          'Price ' + (entry.priceDrift ? '$' + Core.formatPrice(platform, entry.price) : 'unchanged') + (Core.wantsQuantity(platform, entry) ? ', quantity ' + entry.quantity : '') + ' verified on the live listing' + rb + (res.scratch && res.scratch.fbTermsAccepted ? '. Facebook\'s Shipping Terms were accepted, as your setting says' : '') + (c.ok ? '' : '; backend confirm failed (' + (c.error || c.status) + ') and will be re-checked'), { step: 'verify' });
         if (res.details && res.details.collateral && res.details.collateral.length) await fasEditLogEntry('warn', platform, entry, 'collateral_change', 'Poshmark echoed different values after the save for: ' + res.details.collateral.join(', ') + ' -- check the listing', { step: 'verify' });
         if (res.details && res.details.quantityControl === false && Core.wantsQuantity(platform, entry)) await fasEditLogEntry('warn', platform, entry, 'no_quantity_control', 'Price applied; the Facebook edit form has no quantity control (single-unit listing), so quantity was left alone', { step: 'form' });
         await fasEditAddDiag(platform, diagRecord);
@@ -2451,6 +2464,15 @@ async function fasEditRunPlatform(platform, rawEntries) {
           if (i < batch.length - 1) await sleep(Core.jitterDelay(platform, Math.random()));
           continue;
         }
+        if (res.code === Core.FB_TERMS_CODE) {
+          state.items[key] = Core.recordTermsWait(Date.now());
+          await fasEditLogEntry('warn', platform, entry, res.code, Core.FB_TERMS_NEEDS_YOU + '. Turn on "Accept Facebook\'s Shipping Terms on my price changes" under More settings, or change this price on Facebook yourself.', { step: res.step, selector: res.selector });
+          await fasEditAddDiag(platform, diagRecord);
+          if (!prev || !prev.termsWait) termsWaits.push(entry.title);
+          await fasEditSaveState(state);
+          if (i < batch.length - 1) await sleep(Core.jitterDelay(platform, Math.random()));
+          continue;
+        }
         const next = Core.recordFailure(prev, Date.now(), Math.random(), res.code + ':' + (res.reason || ''));
         state.items[key] = next;
         await fasEditLogEntry('error', platform, entry, res.code || 'failed', (res.reason || '') + ' -- attempt ' + (next.parked ? Core.MAX_ATTEMPTS : next.attempts) + ', ' + (next.parked ? 'parked 24 h' : 'retry after ' + new Date(next.nextAt).toLocaleTimeString()) + '. Details were sent automatically; nothing is needed from you.', { step: res.step, selector: res.selector });
@@ -2476,6 +2498,7 @@ async function fasEditRunPlatform(platform, rawEntries) {
     }
     await chrome.storage.local.set({ fasEditLastRun: { at: Date.now(), platform: platform, applied: applied, failed: failed, stopped: stopped } });
     fasEditNotifyFailures(failures);
+    fasEditNotifyTermsWaits(termsWaits);
     fasT(failed || stopped ? 'warn' : 'info', 'platform_run_end', 'Finished ' + platform + ' edits: ' + applied + ' verified, ' + failed + ' failed' + (stopped ? ', stopped by ' + stopped : ''), { platform: platform, flow: 'edit', ctx: { applied: applied, failed: failed, stopped: stopped, items: batch.length } });
   }
   return 'applied_' + applied + '_failed_' + failed + (stopped ? '_stopped_' + stopped : '');
@@ -5762,6 +5785,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await finishSilentCrossPlatformRemoval(msg.platform);
         }
         sendResponse({ ok: true });
+      } else if (msg.type === 'fbShipTermsOnEditsChanged') {
+        // The switch was turned on: the price changes that stopped at Facebook's Shipping Terms get their try now instead of in a day.
+        const cur = await fasEditGetState();
+        const waiting = (await fasFbShipTermsOnEdits()) ? FAS_EDIT_CORE.clearTermsWaits(cur) : 0;
+        if (waiting) { await fasEditSaveState(cur); checkPendingUpdates().catch(() => { /* the next alarm run picks them up */ }); }
+        sendResponse({ ok: true, waiting: waiting });
       } else if (msg.type === 'fasEditRunNow') {
         // Popup "Sync now": forget the retry backoff for every item and platform, then poll the backend immediately.
         const cur = await fasEditGetState();

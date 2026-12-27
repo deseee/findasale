@@ -48,6 +48,10 @@ export function readSignedVisitor(
 }
 
 const scriptedByRequest = new WeakMap<object, boolean>();
+const forwarderByRequest = new WeakMap<object, string>();
+
+/** The address of our own proxy that passed this request on, or null when the frontend did not vouch for it. */
+export const forwardedBy = (req: Request): string | null => forwarderByRequest.get(req) ?? null;
 
 /** Whether a sign-up came from a script: what the frontend saw when it vouched for the request, else its own headers. */
 export function isScriptedRequest(req: Request): boolean {
@@ -67,6 +71,7 @@ export function useSignedVisitorIp(req: Request, _res: Response, next: NextFunct
     const visitor = readSignedVisitor(header);
     delete req.headers[VISITOR_IP_HEADER];
     if (visitor) {
+      forwarderByRequest.set(req, req.ip || '');
       Object.defineProperty(req, 'ip', { value: visitor.ip, configurable: true, enumerable: true });
       scriptedByRequest.set(req, visitor.scripted);
     }

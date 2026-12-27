@@ -412,6 +412,7 @@ export const register = async (req: Request, res: Response) => {
 
     // Held: no verification mail, mailing list, consent or referral credit until someone has looked at it.
     if (heldForReview) {
+      res.locals.heldSignup = true; // middleware/accountWatch.ts counts these per address
       console.warn(`[signup] account ${user.id} held for review`);
       Sentry.captureMessage('A sign-up is held for review', { level: 'warning', extra: { userId: user.id } });
       return res.status(201).json(REGISTER_ACCEPTED_BODY);

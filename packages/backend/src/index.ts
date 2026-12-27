@@ -55,6 +55,7 @@ if (!process.env.EBAY_PROXY_SECRET) {
 
 import * as Sentry from '@sentry/node';
 import express from 'express';
+import { accountWatch } from './middleware/accountWatch';
 import { reportProxyShape, useSignedVisitorIp } from './lib/visitorIp'; // 2026-12-27: real visitor address for requests proxied by finda.sale
 import { webCors } from './middleware/webCors';
 import cookieParser from 'cookie-parser';
@@ -280,6 +281,7 @@ import './jobs/anniversaryXpJob';  // 30-day account anniversary XP bonus — da
 import './jobs/huntPassExpiryCron'; // Hunt Pass: deactivate expired passes daily at 03:00 UTC
 import './jobs/squareBillingChargeJob'; // Square Plan B: PRO/TEAMS + Hunt Pass recurring billing scheduler, daily at 01:00 UTC
 import './jobs/deliverabilityMonitorJob'; // Email deliverability monitoring — Sundays 19:00 UTC
+import './jobs/accountWatchCron'; // keeps address blocks current and logs an hourly sign of life
 import './jobs/organizerOnboardingDripJob'; // Organizer onboarding drip (Email 5a/5b/5c) — daily 11:00 UTC
 import './jobs/gmailHealthCron';          // Gmail OAuth health, daily send summary, suspension detect
 import './jobs/signupFunnelReportCron'; // 2026-11-19: weekly organizer signup funnel logged Mondays 13:00 UTC
@@ -380,6 +382,7 @@ app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS) || 2);
 // Requests that came through finda.sale carry the visitor's own address, signed by our frontend. Must run before any limiter.
 app.use(reportProxyShape);
 app.use(useSignedVisitorIp);
+app.use(accountWatch); // scores suspicious use and refuses scripts from a blocked address; before the limiters, so a blocked script costs them nothing
 
 // Helmet sets safe defaults for ~15 HTTP headers
 app.use(
@@ -966,7 +969,10 @@ app.get('/api/protected', authenticate, (req, res) => {
 // This is a normal (non-error) middleware, so only requests that matched no route reach
 // it; thrown errors skip it and go straight to the 4-arg error handlers below. Returns the
 // app's JSON error shape instead of Express's default HTML 404.
-app.use((req, res) => res.status(404).json({ message: 'Not found' }));
+app.use((req, res) => {
+  res.locals.noRoute = true; // read by middleware/accountWatch
+  res.status(404).json({ message: 'Not found' });
+});
 
 // eBay webhook stream guard — must run BEFORE Sentry's error handler so it never records this noise.
 // express.json() (global body parser) throws `stream is not readable` (raw-body type: stream.not.readable)

@@ -9268,3 +9268,23 @@ model RestrictedItemAuditLog {
   @@index([organizerId, createdAt])
   @@index([kind, createdAt])
 }
+
+// What the automatic watch did (2026-12-27, services/quarantineService.ts): one row per action, with why and how to undo
+// it. Rows are never deleted. No foreign keys on purpose: history outlives the account.
+model QuarantineAction {
+  id           String    @id @default(cuid())
+  createdAt    DateTime  @default(now())
+  kind         String // ACCOUNT | SESSIONS | SOURCE
+  userId       String? // ACCOUNT and SESSIONS
+  source       String? // SOURCE: the address
+  score        Int
+  reasons      String[]  @default([])
+  undo         Json? // ACCOUNT: { organizerId, hidOrganizer, saleIds }, what a release puts back
+  expiresAt    DateTime? // SOURCE: when the block ends by itself
+  releasedAt   DateTime?
+  releasedById String? // the admin who released it
+
+  @@index([kind, expiresAt])
+  @@index([userId, createdAt])
+  @@index([source])
+}

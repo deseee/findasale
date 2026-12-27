@@ -16,3 +16,10 @@ test('verify_only phase clicks the Share Listing and both fragile dialogs before
 test('certify / suspicious prompts still stop the run', () => {
   assert.ok(/suspicious\|certify/.test(w) && /blocked\('poshmark_flagged'/.test(w));
 });
+test('an oversized-item check is the seller\'s to answer: reported by name and held, before anything else on the page is read', () => {
+  const at = w.indexOf('poshmark_oversized_check');
+  assert.ok(at > 0 && at < w.indexOf("blocked('poshmark_flagged'") && /potential oversized item/.test(w));
+  const C = require('../fas-edit-core.js');
+  assert.strictEqual(C.poshHoldEligible('POSHMARK', { state: 'fail', code: 'poshmark_oversized_check', scratch: { apiFlagged: 'oversized' } }), true);
+  assert.ok(!/potential oversized item[^\n]*\n?[^\n]*realClick/.test(w));
+});

@@ -319,6 +319,41 @@ test('Facebook: boxes that are still blank are waited for; a form that never fil
   assert.strictEqual(P2.price.value, '12'); assert.strictEqual(P2.save.clicks, 0);
 });
 
+// 1.0.112 (live 2026-12-27): on Facebook's edit page the outermost <div> that reads just "Title" (or "Price") sits beside the photo pickers, and
+// the first <input> of its parent is a file input. That one was read as the title, blank for ever, so every price edit stopped there.
+test('Facebook: the photo pickers next to the Title and Price boxes are never taken for them', async () => {
+  const doc = mk(['#document']);
+  const form = add(doc, mk(['div']));
+  add(form, mk(['input'], { tagName: 'INPUT', type: 'file', value: '', attrs: { type: 'file' } }));
+  const field = (name, value) => {
+    const wrap = add(form, mk(['div'], { textContent: name, children: [1] }));
+    const label = add(wrap, mk(['label'], { tagName: 'LABEL', textContent: name, children: [1, 2] }));
+    const inp = add(label, input([], '', value, {}));
+    wrap.parentElement = form; label.parentElement = wrap; inp.closest = (s) => (s === 'label' ? label : null); label.closest = (s) => (s === 'label' ? label : null);
+    return inp;
+  };
+  field('Title', 'Coca Cola Skating Girl metal sign');
+  const price = field('Price', '$12');
+  const next = add(form, button('Next', []));
+  attach(doc);
+  all(doc).forEach((n) => { if (!n.children) n.children = []; });
+  const S = { phase: 'form', itemIdFound: FB_ITEM, editListingId: FB_EDIT };
+  const r = await loadEngine(doc, fbEditLoc).fbStep(Object.assign(fbCtx({ remoteListingId: FB_ITEM }), { scratch: S }));
+  await flush();
+  assert.strictEqual(r.state, 'continue', r.reason);
+  assert.strictEqual(price.value, '10'); assert.strictEqual(next.clicks, 1);
+});
+test('Facebook: after Update the edit page gets time to save, then the listing is read again', async () => {
+  const doc = mk(['#document']); attach(doc);
+  let S = { phase: 'saved' };
+  for (let i = 1; i <= 4; i++) {
+    const r = await loadEngine(doc, fbEditLoc).fbStep(Object.assign(fbCtx({ remoteListingId: FB_ITEM }), { scratch: S }));
+    assert.strictEqual(r.state, 'continue'); S = Object.assign({}, S, r.scratch);
+  }
+  const r = await loadEngine(doc, fbEditLoc).fbStep(Object.assign(fbCtx({ remoteListingId: FB_ITEM }), { scratch: S }));
+  assert.strictEqual(r.scratch.phase, 'verify');
+});
+
 // 1.0.109: the live form has three pages (price, delivery, audience); only the first one has a Price box.
 test('Facebook: the later pages of the form have no Price box; they are stepped through and saved', async () => {
   const page = (label) => { const doc = mk(['#document']); const b = add(doc, button(label, [])); attach(doc); return { doc, b }; };
@@ -341,6 +376,42 @@ test('Facebook: a page that says Next agrees to its Shipping Terms is never pres
   const r = await loadEngine(doc, fbLoc, '', "By selecting Next, you agree to Facebook's Shipping Terms").fbStep(ctx);
   await flush();
   assert.strictEqual(r.code, 'shipping_terms_needs_you'); assert.strictEqual(next.clicks, 0);
+});
+// 1.0.112: the organizer's own switch, off by default, for their price changes only.
+test('Facebook: with the switch on, Next is pressed on the Shipping Terms page for a price change, and only then', async () => {
+  const T = "Meta charges a fee for shipping to cover related costs. Learn more about shipping. By selecting Next, you agree to Facebook's Shipping Terms.";
+  const run = async (cfg, item, text) => {
+    const doc = mk(['#document']); const next = add(doc, button('Next', [])); attach(doc);
+    const base = fbCtx();
+    const ctx = Object.assign(base, { cfg: cfg, item: Object.assign({}, base.item, item || {}), scratch: { phase: 'form', nextClicks: 1, formSnap: true, titleOk: true } });
+    const r = await loadEngine(doc, fbLoc, '', text || T).fbStep(ctx);
+    await flush();
+    return { r, clicks: next.clicks };
+  };
+  const on = await run({ FB_SHIP_TERMS_ON_EDITS: true });
+  assert.strictEqual(on.r.state, 'continue', on.r.reason); assert.strictEqual(on.clicks, 1); assert.strictEqual(on.r.scratch.fbTermsAccepted, true);
+  for (const cfg of [undefined, {}, { FB_SHIP_TERMS_ON_EDITS: false }, { FB_SHIP_TERMS_ON_EDITS: 'true' }, { FB_SHIP_TERMS_ON_EDITS: 1 }]) {
+    const off = await run(cfg);
+    assert.strictEqual(off.r.code, 'shipping_terms_needs_you'); assert.strictEqual(off.clicks, 0);
+  }
+  const stock = await run({ FB_SHIP_TERMS_ON_EDITS: true }, { priceDrift: false, quantityDrift: true, quantity: 3 });
+  assert.strictEqual(stock.r.code, 'shipping_terms_needs_you', 'a stock-only change is not covered'); assert.strictEqual(stock.clicks, 0);
+  const more = await run({ FB_SHIP_TERMS_ON_EDITS: true }, null, T + ' By continuing, you agree to the Commerce Terms.');
+  assert.strictEqual(more.r.code, 'shipping_terms_needs_you', 'other terms are not covered'); assert.strictEqual(more.clicks, 0);
+});
+test('the Shipping Terms switch: off until ticked, says what it does, links the terms; new listings never use it', () => {
+  const html = read('popup.html'), pop = read('popup.js'), bg = read('background.js');
+  assert.ok(/<input type="checkbox" id="fbShipTermsOnEdits">/.test(html), 'not checked by default');
+  assert.ok(html.includes('href="https://www.facebook.com/legal/shipping_terms"'));
+  assert.ok(pop.includes('el.checked = st.fasFbShipTermsOnEdits === true;') && bg.includes('.fasFbShipTermsOnEdits === true;'));
+  assert.ok(!/set\(\{ fasFbShipTermsOnEdits/.test(bg), 'only the popup switch writes it');
+  assert.ok(!/ShipTermsOnEdits|SHIP_TERMS_ON_EDITS/.test(read('fas-content.js')));
+});
+test('a price change stopped at the terms waits a day, or until the switch is turned on', () => {
+  const now = 1.8e12, w = C.recordTermsWait(now), e = { priceDrift: true, price: 20 };
+  assert.strictEqual(C.shouldAttempt(w, now + 36e5, e), false); assert.strictEqual(C.shouldAttempt(w, now + 25 * 36e5, e), true);
+  const st = { items: { 'FACEBOOK:a': w, 'FACEBOOK:b': { attempts: 2, nextAt: 9 } } };
+  assert.strictEqual(C.clearTermsWaits(st), 1); assert.deepStrictEqual(Object.keys(st.items), ['FACEBOOK:b']);
 });
 
 // ------------------------------------------------------------------------------------------------ Craigslist (same stubs as fas-cl-pause.test.js)

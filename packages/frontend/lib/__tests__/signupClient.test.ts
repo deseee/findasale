@@ -54,7 +54,7 @@ test('no old or unfamiliar browser is held, though it sends neither header', () 
 });
 
 test('command-line tools, scripts and requests with no name are held', () => {
-  for (const ua of ['', 'curl/8.0.0', 'Wget/1.24', 'python-requests/2.32.0', 'python-httpx/0.27', 'Go-http-client/2.0', 'node', 'axios/1.7.0', 'okhttp/4.12.0']) {
+  for (const ua of ['', 'curl/8.0.0', 'Wget/1.24', 'python-requests/2.32.0', 'python-httpx/0.27', 'Go-http-client/2.0', 'node', 'axios/1.7.0', 'okhttp/4.12.0', 'Mozilla/5.0']) {
     assert.equal(scripted(ua), true, ua || '(none)');
   }
 });
