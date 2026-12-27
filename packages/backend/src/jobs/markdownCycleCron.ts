@@ -72,6 +72,25 @@ export function markdownStartDate(item: { id: string; createdAt: Date | string }
 }
 
 /**
+ * The step an item has really had since its start date. A manual price edit keeps markdownStepIndexApplied (see
+ * utils/itemPriceHistory.ts), so an item that was cut, put back to full price by hand and then given a fresh start still
+ * carries the step from before it: at the last step it would never be cut again, at step 2 it would skip steps 1 and 2.
+ * That old step counts as none when the item has a fresh start, is not marked down now, and is still too young, counting
+ * from the fresh start, to have reached it. A step taken after the fresh start is always old enough, so it still counts.
+ */
+export function appliedStepSinceStart(
+  item: { createdAt: Date | string; markdownStepIndexApplied: number | null; markdownApplied: boolean | null },
+  startDate: Date,
+  daysSinceStart: number,
+  steps: Array<{ stepOrder: number; dayThreshold: number }>,
+): number {
+  const applied = item.markdownStepIndexApplied ?? 0;
+  if (applied === 0 || item.markdownApplied || startDate <= new Date(item.createdAt)) return applied;
+  const step = steps.find((s) => s.stepOrder === applied);
+  return step && daysSinceStart < step.dayThreshold ? 0 : applied;
+}
+
+/**
  * Feature: Automatic Markdown Cycles (PRO Tier)
  * Apply time-based automatic price reductions based on organizer-defined markdown cycles.
  *
@@ -192,6 +211,8 @@ export function scheduleMarkdownCycleCron(): void {
               OR: [
                 { markdownStepIndexApplied: null },
                 { markdownStepIndexApplied: { lt: finalStepOrder } },
+                // A step left over from before the shop's fresh start is sorted out per item (appliedStepSinceStart).
+                ...(cycle.organizerId === SHOP_FRESH_START_ORGANIZER_ID ? [{ markdownApplied: false }] : []),
               ],
             },
             select: {
@@ -200,6 +221,7 @@ export function scheduleMarkdownCycleCron(): void {
               createdAt: true,
               priceBeforeMarkdown: true,
               markdownStepIndexApplied: true,
+              markdownApplied: true,
               markdownTierApplied: true,
               ebayOfferId: true,
               ebayListingId: true,
@@ -228,7 +250,7 @@ export function scheduleMarkdownCycleCron(): void {
               continue; // item hasn't reached even the first step's threshold yet
             }
 
-            const alreadyAppliedStepOrder = item.markdownStepIndexApplied ?? 0;
+            const alreadyAppliedStepOrder = appliedStepSinceStart(item, effectiveStartDate, daysSinceCreated, cycle.steps);
             if (targetStep.stepOrder <= alreadyAppliedStepOrder) {
               continue; // already at or past this step
             }
