@@ -69,3 +69,23 @@ export function stripOrganizerPrivateFields<T extends Record<string, any>>(organ
   if ('phone' in out) delete out.phone;
   return out;
 }
+
+/**
+ * Sale columns only the owner organizer and admins may see: money settings, holds, billing state, scraper bookkeeping
+ * and mail-job stamps. Everyone else gets the sale without them. publicSaleFields.test.ts fails when a Sale column is
+ * in neither this list nor its public list, so a new one has to be decided on.
+ */
+export const INTERNAL_SALE_FIELDS = [
+  'cashFloat', 'settlementNotes', 'commissionRate', 'highValueThresholdUSD', 'autoFlagHighValue', 'lifecycleStage',
+  'paymentsHeldAt', 'paymentsHeldReason', 'cancellationReason',
+  'markdownFloor', 'alaCarteFeePaid', 'retailAutoRenewDays', 'estatePrivacyMode', 'stripeTerminalLocationId',
+  'sourceUrlFetchFailedAt', 'sourceUrlFetchAttempts', 'lastScrapedAt', 'scrapeVersion', 'scrapedMetadataR2Key',
+  'endingSoonNotified', 'sneakPeekSentAt', 'recapSentAt', 'testimonialAskSentAt', 'qrScanCount',
+] as const;
+
+/** Copy of a sale without INTERNAL_SALE_FIELDS. */
+export function stripInternalSaleFields<T extends Record<string, any>>(sale: T): Omit<T, (typeof INTERNAL_SALE_FIELDS)[number]> {
+  const out: any = { ...sale };
+  for (const field of INTERNAL_SALE_FIELDS) delete out[field];
+  return out;
+}

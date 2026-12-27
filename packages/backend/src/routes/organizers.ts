@@ -37,7 +37,7 @@ import { getPlatformStats, getPlatformGap, updateEbayQueueSettings, addToEbayQue
 import { requireTier } from '../middleware/requireTier';
 import { getFacebookRelistHolds, releaseFacebookRelistHolds } from '../controllers/facebookRelistController';
 import { resolveAudienceAccess } from '../utils/audienceAccess';
-import { firstNameLastInitial } from '../utils/publicDisplayName';
+import { firstNameLastInitial, publicShopperLabel } from '../utils/publicDisplayName';
 import { csvCell } from '../utils/csvSafe';
 // Website and social links are rendered as <a href> on public pages: http(s) only (2026-11-04).
 import { websiteUrlSchema, socialUrlSchema } from '../utils/safeLinkUrl';
@@ -1291,8 +1291,8 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
           select: {
             shopper: {
               select: {
-                id: true,
                 name: true,
+                notificationPrefs: true, // decides whether the name may be shown
               },
             },
             introducedAt: true,
@@ -1361,8 +1361,8 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
             select: {
               shopper: {
                 select: {
-                  id: true,
                   name: true,
+                  notificationPrefs: true, // decides whether the name may be shown
                 },
               },
               introducedAt: true,
@@ -1374,7 +1374,10 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
       });
     }
 
-    if (!organizer) {
+    // The profile of a suspended or deleted account is not public (2026-12-27). Unclaimed directory listings have no
+    // suspended owner, so they are unaffected. Admins still see it.
+    const ownerBlocked = Boolean(organizer?.user && (organizer.user.suspendedAt || organizer.user.deletedAt));
+    if (!organizer || (ownerBlocked && req.user?.role !== 'ADMIN' && !req.user?.roles?.includes('ADMIN'))) {
       return res.status(404).json({ message: 'Organizer not found' });
     }
 
@@ -1471,9 +1474,10 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
         iconUrl: ub.badge.iconUrl,
         awardedAt: ub.awardedAt,
       })) || [],
-      foundingShoppers: (organizer as any).shopperIntroductions?.map((intro: any) => ({
-        id: intro.shopper.id,
-        name: intro.shopper.name,
+      foundingShoppers: (organizer as any).shopperIntroductions?.map((intro: any, i: number) => ({
+        // Same rule as every other public list of shoppers: "Jane D." if they opted in, else "Someone", and no account id.
+        id: `shopper-${i + 1}`,
+        name: publicShopperLabel(intro.shopper.name, intro.shopper.notificationPrefs),
         introducedAt: intro.introducedAt,
       })) || [],
       reviewCount: reviewCount,

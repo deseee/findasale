@@ -30,7 +30,10 @@ describe('requireSameSiteOrigin', () => {
   });
 
   it('allows the project Vercel previews only', () => {
-    expect(isAllowedWebOrigin('https://findasale-git-feature-x.vercel.app')).toBe(true);
+    expect(isAllowedWebOrigin('https://findasale-git-feature-x-patricks-projects-f27190f8.vercel.app')).toBe(true);
+    expect(isAllowedWebOrigin('https://findasale-ab12cd34e-patricks-projects-f27190f8.vercel.app')).toBe(true);
+    expect(isAllowedWebOrigin('https://findasale.vercel.app')).toBe(true);
+    expect(isAllowedWebOrigin('https://findasale-login.vercel.app')).toBe(false);
     expect(isAllowedWebOrigin('https://evil.vercel.app')).toBe(false);
   });
 
