@@ -45,7 +45,7 @@ test('middleware runs on the sign-up and login routes and not on the ones every 
 test('middleware signs the payment, contact, claim, photo search and sign-up forms, and nothing the extension or a webhook calls', () => {
   const src = readFileSync(join(__dirname, '..', '..', 'middleware.ts'), 'utf8');
   // The /api sources are plain patterns with one or two groups, so each is a valid regular expression as written.
-  const sources = [...src.matchAll(/\{ source: '(\/api\/[^']+)' \}/g)].map((m) => new RegExp(`^${m[1]}$`));
+  const sources = Array.from(src.matchAll(/\{ source: '(\/api\/[^']+)' \}/g)).map((m) => new RegExp(`^${m[1]}$`));
   const runs = (path: string) => sources.some((re) => re.test(path));
   for (const path of [
     '/api/auth/register', '/api/square-payment/create-payment', '/api/square-payment/create-cart-payment', '/api/contact',
