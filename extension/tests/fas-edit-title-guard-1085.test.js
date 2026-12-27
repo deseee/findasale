@@ -278,6 +278,30 @@ test('Facebook guard: another listing\'s title -> refused, nothing typed; own sa
   assert.strictEqual(r3.state, 'continue'); assert.strictEqual(P3.save.clicks, 1);
 });
 
+// 1.0.109: the live form has three pages (price, delivery, audience); only the first one has a Price box.
+test('Facebook: the later pages of the form have no Price box; they are stepped through and saved', async () => {
+  const page = (label) => { const doc = mk(['#document']); const b = add(doc, button(label, [])); attach(doc); return { doc, b }; };
+  const later = (n) => Object.assign(fbCtx(), { scratch: { phase: 'form', nextClicks: n, formSnap: true, titleOk: true } });
+  const two = page('Next');
+  const r = await loadEngine(two.doc, fbLoc).fbStep(later(1));
+  await flush();
+  assert.strictEqual(r.state, 'continue'); assert.strictEqual(two.b.clicks, 1); assert.strictEqual(r.scratch.nextClicks, 2);
+  const three = page('Update');
+  const r3 = await loadEngine(three.doc, fbLoc).fbStep(later(2));
+  await flush();
+  assert.strictEqual(r3.state, 'continue'); assert.strictEqual(three.b.clicks, 1); assert.strictEqual(r3.scratch.phase, 'saved');
+  const first = page('Next');
+  const r1 = await loadEngine(first.doc, fbLoc).fbStep(fbCtx());
+  assert.strictEqual(r1.scratch.formTries, 1); assert.strictEqual(first.b.clicks, 0, 'the first page still needs its Price box');
+});
+test('Facebook: a page that says Next agrees to its Shipping Terms is never pressed', async () => {
+  const doc = mk(['#document']); const next = add(doc, button('Next', [])); attach(doc);
+  const ctx = Object.assign(fbCtx(), { scratch: { phase: 'form', nextClicks: 1, formSnap: true, titleOk: true } });
+  const r = await loadEngine(doc, fbLoc, '', "By selecting Next, you agree to Facebook's Shipping Terms").fbStep(ctx);
+  await flush();
+  assert.strictEqual(r.code, 'shipping_terms_needs_you'); assert.strictEqual(next.clicks, 0);
+});
+
 // ------------------------------------------------------------------------------------------------ Craigslist (same stubs as fas-cl-pause.test.js)
 function el(o) { return Object.assign({ getBoundingClientRect: () => ({ width: 10, height: 10 }), getAttribute: () => null, classList: { contains: () => false }, tagName: 'DIV', innerText: '', textContent: '', dispatchEvent: () => true, focus() {} }, o || {}); }
 function clPage(o) {

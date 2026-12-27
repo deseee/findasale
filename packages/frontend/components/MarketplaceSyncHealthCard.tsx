@@ -18,7 +18,7 @@ import { useToast } from './ToastContext';
  */
 
 interface SyncHealthResponse {
-  facebookPriceManual?: Array<{ itemId: string; title: string; listedPrice: number; newPrice: number }>;
+  facebookPriceManual?: Array<{ itemId: string; title: string; listedPrice: number; newPrice: number; automatic?: boolean }>;
   lastSyncActivity: {
     lastPostAt: string | null;
     lastRemoveAt: string | null;
@@ -159,18 +159,18 @@ const MarketplaceSyncHealthCard: React.FC = () => {
             {facebookPriceManual.length > 0 && (
               <SectionCard>
                 <h4 className="font-semibold text-warm-900 dark:text-warm-100 mb-1">
-                  Change these prices on Facebook ({facebookPriceManual.length})
+                  Different price on Facebook ({facebookPriceManual.length})
                 </h4>
                 <p className="text-sm text-warm-500 dark:text-gray-400 mb-3">
-                  We do not have a listing link for these, so the price on Facebook is not updated automatically.
-                  An item leaves this list when the extension next reads your Facebook listings and sees the new price.
+                  The extension changes these itself, a few an hour. Change one yourself when it says so here, or when
+                  Facebook asks you to agree to its Shipping Terms. An item leaves this list once Facebook shows the new price.
                 </p>
                 <ul className="space-y-2 max-h-72 overflow-y-auto">
                   {facebookPriceManual.map((it) => (
                     <li key={it.itemId} className="flex items-start justify-between gap-3 text-sm text-warm-900 dark:text-warm-100">
                       <span className="min-w-0 break-words">
                         {it.title}
-                        <span className="text-warm-500 dark:text-gray-400"> (Facebook ${it.listedPrice}, now ${it.newPrice})</span>
+                        <span className="text-warm-500 dark:text-gray-400"> (Facebook ${it.listedPrice}, now ${it.newPrice}{it.automatic === false && ', change it yourself'})</span>
                       </span>
                       <button
                         type="button"

@@ -348,13 +348,15 @@
     if (phase === 'form' || phase === 'verifyform') {
       var isVerify = phase === 'verifyform';
       var root = qa('[role="dialog"]').filter(visible).pop() || document;
-      var price = await waitFor(function () { return fbPriceInput(root) || fbPriceInput(document); }, 9000);
-      if (!price) {
+      // The form has more than one page (delivery, then audience) and only the first one has a Price box.
+      var laterPage = !isVerify && (S.nextClicks || 0) > 0;
+      var price = await waitFor(function () { return fbPriceInput(root) || fbPriceInput(document); }, laterPage ? 1200 : 9000);
+      if (!price && !laterPage) {
         var t = bumpTries(ctx, 'formTries', 2);
         if (!t.over) return cont(1500, { formTries: t.n });
         return fail('price_field_not_found', 'Edit form opened but no Price input was found', phase, '//span[text()="Price"]/following-sibling::input[1] | label "Price"', {});
       }
-      var shown = price.value;
+      var shown = price ? price.value : '';
       if (isVerify) {
         var okP = W.price == null || C.pricesMatch('FACEBOOK', shown, W.price);
         var qtyShown = null;
@@ -377,12 +379,12 @@
       var fbSnap = fieldSnapshot(root);
       var diag = S.formSnap ? undefined : snapshot('fb_form');
       var warn = [];
-      if (W.price != null && !C.pricesMatch('FACEBOOK', shown, W.price)) {
+      if (price && W.price != null && !C.pricesMatch('FACEBOOK', shown, W.price)) {
         var ok = await writeField(price, C.formatPrice('FACEBOOK', W.price));
         if (!ok) return fail('price_value_did_not_stick', 'Price input kept "' + price.value + '" after write', 'form', 'price input', {});
       }
       var qtyNote = null;
-      if (W.qty != null) {
+      if (W.qty != null && price) {
         var qi = self.FAS_QTY && self.FAS_QTY.findQuantityInput();
         if (qi) {
           if (C.parsePriceText(qi.value) !== W.qty) { var qok = await writeField(qi, String(W.qty)); if (!qok) return fail('quantity_value_did_not_stick', 'Quantity input kept "' + qi.value + '"', 'form', 'quantity input', {}); }

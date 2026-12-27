@@ -296,6 +296,18 @@
     } catch (e) { /* detached */ }
     return out;
   }
+  // An active card on the selling page has no link to its listing. Its "Boost listing" link names the listing instead: target_id
+  // there is the number in /marketplace/item/<number>/ (checked on the live page, Dec 26 2026). '' unless there is exactly one.
+  function cardAdListingId(cardEl) {
+    const ids = new Set();
+    try {
+      Array.from(cardEl.querySelectorAll('a[href*="/ad_center/create/listingad/"]')).forEach((a) => {
+        const m = /[?&]target_id=(\d{6,20})(?:&|$)/.exec(a.getAttribute('href') || a.href || '');
+        if (m) ids.add(m[1]);
+      });
+    } catch (e) { /* detached */ }
+    return ids.size === 1 ? Array.from(ids)[0] : '';
+  }
   function cardTitleLines(cardEl) {
     const lines = [];
     try {
@@ -354,7 +366,7 @@
     }
     return candidates;
   }
-  // Every active card's own text lines, one entry per card.
+  // Every active card's own text lines and listing id, one entry per card.
   function activeCards() {
     const out = [];
     const seen = new Set();
@@ -371,24 +383,24 @@
       }
       if (!cardEl || seen.has(cardEl) || countMarkAsSold(cardEl) > 1) continue;
       seen.add(cardEl);
-      out.push(String(cardEl.innerText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean));
+      out.push({ lines: String(cardEl.innerText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean), listingId: cardAdListingId(cardEl) });
     }
     return out;
   }
   // Used to notice an item that is already live under an older title.
   function activeCardLines() {
     return activeCards()
-      .map((all) => all.filter((l) => l.length >= 8 && l.indexOf('$') !== 0 && !/^(mark as|renew|share|boost|listed|active|pending)\b/i.test(l)))
+      .map((card) => card.lines.filter((l) => l.length >= 8 && l.indexOf('$') !== 0 && !/^(mark as|renew|share|boost|listed|active|pending)\b/i.test(l)))
       .filter((lines) => lines.length)
       .map((lines) => Array.from(new Set(lines)).slice(0, 6));
   }
-  // Title and price of every active card. The price is the line right under the title; a reduced one reads "$2$12", now first.
+  // Title, price and listing id of every active card. The price is the line right under the title; a reduced one reads "$2$12", now first.
   function activeCardPrices() {
     const out = [];
-    for (const lines of activeCards()) {
+    for (const { lines, listingId } of activeCards()) {
       const at = lines.findIndex((l) => /^\$[\d,]+(\.\d\d)?(\s*\$[\d,]+(\.\d\d)?)?$/.test(l));
       if (at < 1) continue;
-      out.push({ title: lines[at - 1].slice(0, 300), price: Number(/^\$([\d,.]+)/.exec(lines[at])[1].replace(/,/g, '')) });
+      out.push({ title: lines[at - 1].slice(0, 300), price: Number(/^\$([\d,.]+)/.exec(lines[at])[1].replace(/,/g, '')), ...(listingId ? { listingId } : {}) });
     }
     return out;
   }
