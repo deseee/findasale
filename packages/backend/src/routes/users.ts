@@ -26,6 +26,7 @@ import { spendXp, getSpendableXp } from '../services/xpService';
 import { getRankProgressInfo, getRankBenefits, RANK_NAMES } from '../utils/rankUtils';
 import { mergeNotificationPrefs, validateIncomingNotificationPrefs, validateMergedNotificationPrefs } from '../utils/notificationPrefsMerge';
 import { organizerHasTier } from '../utils/tierAccess';
+import { hasQaBypass, isEmailRefusedForSignup, SIGNUP_EMAIL_REFUSED } from '../lib/signupEmailPolicy';
 
 const router = Router();
 
@@ -377,6 +378,12 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
       );
 
       return res.json({ organizer: updated, created: false, token });
+    }
+
+    // 2026-12-27: an account opened on a throwaway inbox before sign-up refused them can't become an organizer either.
+    // Everyone else can still set up before verifying their email; publishing is what needs a verified one (publishGate).
+    if (isEmailRefusedForSignup(req.user.email, { qaBypass: hasQaBypass(req) })) {
+      return res.status(403).json(SIGNUP_EMAIL_REFUSED);
     }
 
     // User doesn't have organizer profile yet

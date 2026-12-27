@@ -56,7 +56,12 @@ function fakeRes() {
   res.clearCookie = jest.fn();
   return res;
 }
-const req = (body: any) => ({ body, ip: '1.2.3.4', headers: {}, cookies: {} } as any);
+// What a browser sends. A sign-up without these is held for review instead (see authControllerHardening.test.ts).
+const BROWSER = {
+  'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+  'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors',
+};
+const req = (body: any) => ({ body, ip: '1.2.3.4', headers: { ...BROWSER }, cookies: {} } as any);
 const flush = () => new Promise((r) => setImmediate(r));
 
 const good = { email: 'Someone@Example.com ', password: 'correct horse', name: 'Some One', dateOfBirth: '1990-01-01' };
