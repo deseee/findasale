@@ -1,3 +1,4 @@
+import { stripOrganizerCredentials } from '../utils/authSecurity';
 import { Router, Response } from 'express';
 import {
   getPurchases,
@@ -376,7 +377,7 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
         { expiresIn: '7d' }
       );
 
-      return res.json({ organizer: updated, created: false, token });
+      return res.json({ organizer: updated && stripOrganizerCredentials(updated), created: false, token });
     }
 
     // User doesn't have organizer profile yet
@@ -443,7 +444,7 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
       { expiresIn: '7d' }
     );
 
-    res.status(201).json({ organizer, created: true, token });
+    res.status(201).json({ organizer: stripOrganizerCredentials(organizer), created: true, token });
   } catch (error) {
     console.error('Error setting up organizer profile:', error);
     res.status(500).json({ message: 'Server error' });

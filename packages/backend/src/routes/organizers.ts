@@ -37,6 +37,7 @@ import { getPlatformStats, getPlatformGap, updateEbayQueueSettings, addToEbayQue
 import { requireTier } from '../middleware/requireTier';
 import { getFacebookRelistHolds, releaseFacebookRelistHolds } from '../controllers/facebookRelistController';
 import { resolveAudienceAccess } from '../utils/audienceAccess';
+import { stripOrganizerCredentials } from '../utils/authSecurity';
 import { firstNameLastInitial, publicShopperLabel } from '../utils/publicDisplayName';
 import { csvCell } from '../utils/csvSafe';
 // Website and social links are rendered as <a href> on public pages: http(s) only (2026-11-04).
@@ -541,7 +542,7 @@ router.patch('/me', authenticate, async (req: AuthRequest, res: Response) => {
       },
     });
 
-    res.json(updated);
+    res.json(stripOrganizerCredentials(updated));
   } catch (error) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation error', errors: error.errors });
