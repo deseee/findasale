@@ -2,8 +2,11 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
+import * as Sentry from '@sentry/node';
 import { prisma } from '../index';
 import { randomUUID } from 'crypto';
+import { isIPv6 } from 'net';
+import { ipKeyGenerator } from 'express-rate-limit';
 import { handleReferralBadge } from './userController';
 import { addShopperSubscriber, addOrganizerSubscriber, isTestOrSyntheticEmail } from '../services/mailerliteService';
 import { processReferral } from '../services/referralService';
@@ -12,6 +15,8 @@ import { referralTrancheService } from '../services/referralTrancheService';
 import { checkRegistrationLimit, recordRegistration } from '../lib/registrationRateLimiter';
 import { issueChallenge, verifyChallenge } from '../lib/registrationChallenge';
 import { recordRegistration as recordFraudRegistration } from '../lib/fraudDetectionService';
+import { hasQaBypass, isEmailRefusedForSignup, SIGNUP_EMAIL_REFUSED } from '../lib/signupEmailPolicy';
+import { isScriptedRequest } from '../lib/visitorIp';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { EMAIL_VERIFICATION_TTL_MS, reportVerificationSendFailure } from '../utils/emailVerificationSend'; // 2026-10-23
 import { AuthRequest } from '../middleware/auth';
@@ -107,6 +112,8 @@ export const register = async (req: Request, res: Response) => {
 
     // Security: IP-based rate limiting on registrations
     const clientIp = req.ip || req.headers['x-forwarded-for'] as string || 'unknown';
+    // One home or phone holds a whole block of IPv6 addresses, so the limit counts the block. IPv4 is unchanged.
+    const registrationLimitKey = isIPv6(clientIp) ? ipKeyGenerator(clientIp) : clientIp;
 
     // P0 SECURITY FIX (2026-07-19): honeypot field — real users never see or fill this input
     // (hidden off-screen in register.tsx). Non-empty means a bot filled every visible-looking
@@ -128,7 +135,7 @@ export const register = async (req: Request, res: Response) => {
       });
     }
 
-    const rateLimitStatus = await checkRegistrationLimit(clientIp);
+    const rateLimitStatus = await checkRegistrationLimit(registrationLimitKey);
     if (rateLimitStatus.limited) {
       return res.status(429).json({
         code: 'REGISTRATION_RATE_LIMITED',
@@ -140,6 +147,10 @@ export const register = async (req: Request, res: Response) => {
     // 2026-09-29: register accepted any password (even none, which then crashed bcrypt with a 500) and any junk email.
     if (!email || email.length > 254 || !email.includes('@')) {
       return res.status(400).json({ message: 'A valid email address is required.' });
+    }
+    // 2026-12-27: depends on the domain only, never on whether the account exists, so it reveals nothing about anyone.
+    if (isEmailRefusedForSignup(email, { qaBypass: hasQaBypass(req) })) {
+      return res.status(400).json(SIGNUP_EMAIL_REFUSED);
     }
     if (name === undefined || name.length > 200) {
       return res.status(400).json({ message: 'A valid name is required.' });
@@ -202,7 +213,7 @@ export const register = async (req: Request, res: Response) => {
     if (existingUser) {
       await bcrypt.hash(password, saltRounds);
       notifyExistingOwnerOfRegistrationAttempt(existingUser);
-      await recordRegistration(clientIp);
+      await recordRegistration(registrationLimitKey);
       return res.status(201).json(REGISTER_ACCEPTED_BODY);
     }
 
@@ -212,10 +223,15 @@ export const register = async (req: Request, res: Response) => {
     // Generate unique referral code
     const userReferralCode = randomUUID().substring(0, 8).toUpperCase();
 
+    // 2026-12-27: a sign-up that no browser sent is created locked, for an admin to release (Admin > Users). The answer
+    // is the same as for anyone else. An invited person is known to us and is never held.
+    const heldForReview = !validatedInvite && !hasQaBypass(req) && isScriptedRequest(req);
+
     // Whitelist role — never allow client to self-assign ADMIN
     const safeRole = ['USER', 'ORGANIZER'].includes(role) ? role : 'USER';
     // Invite codes are issued for organizer beta access — always promote to ORGANIZER
-    const effectiveRole = validatedInvite ? 'ORGANIZER' : safeRole;
+    // A held account gets no organizer profile; once released it can add one like any shopper.
+    const effectiveRole = validatedInvite ? 'ORGANIZER' : heldForReview ? 'USER' : safeRole;
 
     // 2026-09-30: the raw token only goes into the email link; the database stores its SHA-256 (hashOpaqueToken).
     const rawEmailVerificationToken = crypto.randomBytes(32).toString('hex');
@@ -243,6 +259,7 @@ export const register = async (req: Request, res: Response) => {
           emailVerificationToken, // Store token for verification link
           emailVerificationTokenExpiry: new Date(Date.now() + EMAIL_VERIFICATION_TTL_MS), // 2026-10-23: 7 days (was 24h)
           ageVerifiedAt: new Date(), // P0-L1: COPPA compliance — age verified at registration
+          ...(heldForReview ? { suspendedAt: new Date(), suspendReason: 'SIGNUP_REVIEW' } : {}),
         }
       });
 
@@ -283,7 +300,7 @@ export const register = async (req: Request, res: Response) => {
       }
 
       // SECURITY FIX P0: Handle referral INSIDE transaction to prevent race-condition duplicate rewards
-      if (referralCode) {
+      if (referralCode && !heldForReview) {
         const referrer = await tx.user.findUnique({
           where: { referralCode },
           include: { organizer: true }
@@ -343,7 +360,7 @@ export const register = async (req: Request, res: Response) => {
 
       // Feature #72: Affiliate Program (Batch 4) — Handle organizer-to-organizer affiliate code at signup
       // This is SEPARATE from the shopper referral system above (different fields, different rewards model)
-      if (affiliateReferralCode) {
+      if (affiliateReferralCode && !heldForReview) {
         // Look up the referrer by their affiliate code
         // NOTE: The affiliateReferralCode field is stored on the REFERRER's User row (the organizer who generated it)
         const affiliateReferrer = await tx.user.findUnique({
@@ -390,7 +407,14 @@ export const register = async (req: Request, res: Response) => {
     }
 
     // Record this IP registration for rate limiting
-    await recordRegistration(clientIp);
+    await recordRegistration(registrationLimitKey);
+
+    // Held: no verification mail, mailing list, consent or referral credit until someone has looked at it.
+    if (heldForReview) {
+      console.warn(`[signup] account ${user.id} held for review`);
+      Sentry.captureMessage('A sign-up is held for review', { level: 'warning', extra: { userId: user.id } });
+      return res.status(201).json(REGISTER_ACCEPTED_BODY);
+    }
 
     // Security: Send email verification link (non-blocking)
     if (user.emailVerificationToken) {

@@ -174,6 +174,17 @@ test('saved Craigslist reference: posting URL or bare id -> posting id', () => {
   assert.strictEqual(f(''), '');
 });
 
+test('a title Craigslist cut at 80 characters is still accepted, a shorter arbitrary cut is not', () => {
+  const f = harness(server(1)).fns;
+  const saved = 'The Smoker You After, The Player You Get, Vinyl LP, Joe Walsh, ABC/Dunhill Records, 1973';
+  const wanted = f.fasFoldTitle(saved);
+  const cut = f.crRemTitleFromCell(saved.slice(0, 80) + ' - $10');
+  assert.ok(/dunhill recor$/i.test(cut), cut);
+  assert.strictEqual(f.crTitleMatches({ title: cut, rawTitle: cut }, wanted), true);
+  const odd = f.crRemTitleFromCell(saved.slice(0, 75) + ' - $10');
+  assert.strictEqual(f.crTitleMatches({ title: odd, rawTitle: odd }, wanted), false);
+});
+
 test('title match tolerates Craigslist cutting a 72-character title at 70, but stays strict otherwise', () => {
   const f = harness(server(1)).fns;
   const wanted = f.fasFoldTitle('Jefferson Airplane Thirty Seconds Over Winterland Vinyl LP Record, 1970s');
@@ -195,7 +206,13 @@ test('removal keeps the exactly-one rule and passes the saved id to the read; th
   assert.ok(/matches = all\.rows\.filter\(\(r\) => r\.active && done\.indexOf\(r\.postingId\) === -1 && crTitleMatches\(r, wanted, \{ exactOnly: exactOnly \}\)\);/.test(src));
   assert.ok(/const exactOnly = !!savedRef \|\| done\.length > 0 \|\| item\.deleteAllMatches === true;/.test(src));
   assert.strictEqual((src.match(/submit\[0\]\.click\(\)/g) || []).length, 1);
-  assert.ok(/!\(target\.viaId \|\| crTitleMatches\(row, wanted, \{ exactOnly: done\.length > 0 \|\| item\.deleteAllMatches === true \}\)\)/.test(src), 'live row re-check before delete');
+  assert.ok(/!titleAgrees\(row, \{ exactOnly: !target\.viaId && \(done\.length > 0 \|\| item\.deleteAllMatches === true\) \}\)/.test(src), 'live row re-check before delete');
+  // A saved id whose posting has another title stops before any delete.
+  const guard = src.indexOf("report('crossPlatformRemovalSkipped', item, 'saved_id_title_mismatch')");
+  assert.ok(/if \(idRows\.length && !idRows\.some\(\(r\) => titleAgrees\(r\)\)\)/.test(src));
+  // A title saved with the posting counts only for that posting id.
+  assert.ok(/!!savedTitle && !!r && r\.postingId === refId && crTitleMatches\(r, savedTitle, opts\)/.test(src));
+  assert.ok(guard > 0 && guard < src.indexOf('submit[0].click()'));
 });
 
 // ---- Renew All ----

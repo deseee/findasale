@@ -193,6 +193,12 @@
     }).filter(function (r) { return /^\d{6,}$/.test(r.postingId); });
   }
   function isNoPostings(text) { return /\bno postings\b/i.test(String(text || '').slice(0, 6000)); }
+  // 1.0.110: Craigslist's dashboard pages shift between loads (live 2026-12-27: 8 pages read back to back gave 360 rows but only 357
+  // postings, three of them on two pages and three on none). The same posting id seen twice is ONE posting, never two copies.
+  function uniqueById(rows) {
+    var seen = {};
+    return (rows || []).filter(function (r) { var k = String(r && r.postingId || ''); if (!k) return true; if (seen[k]) return false; seen[k] = 1; return true; });
+  }
   // rows: dashboard rows (any status). opts: { remoteId, title, matcher(rowTitleRaw, wantedTitle) -> bool }.
   // -> { kind:'found', row } | { kind:'ambiguous', ids:[...] } | { kind:'gone', status, ids } | { kind:'none' }
   // A saved id is matched by id only. Otherwise only an Active row can be 'found'; two Active matches are ambiguous (never edit);
@@ -203,10 +209,21 @@
     if (opts.remoteId) hits = rows.filter(function (r) { return r.postingId === String(opts.remoteId); });
     else { var m = opts.matcher || function (a, b) { return titlesCompatible(a, b) === 'match'; }; hits = rows.filter(function (r) { return m(r.titleRaw, opts.title); }); }
     if (!hits.length) return { kind: 'none' };
+    hits = uniqueById(hits);
     var act = hits.filter(function (r) { return r.status === 'active'; });
     if (act.length === 1) return { kind: 'found', row: act[0] };
     if (act.length > 1) return { kind: 'ambiguous', ids: act.map(function (r) { return r.postingId; }) };
-    return { kind: 'gone', status: hits[0].status || 'deleted', ids: hits.map(function (r) { return r.postingId; }) };
+    return { kind: 'gone', status: hits[0].status || 'deleted', ids: hits.map(function (r) { return r.postingId; }), titles: hits.map(function (r) { return r.titleRaw; }) };
+  }
+
+  // May an edit that found its posting Deleted record the item as no longer listed? Only when the dashboard says deleted, the
+  // saved id (if there is one) is among those postings, and every one of them carries the item's title. A wrong saved id
+  // naming someone else's deleted posting must change nothing.
+  function deletedConfirmsRemoval(details, savedId, itemTitle) {
+    var d = details || {}, ids = (d.ids || []).map(String), titles = d.titles || [];
+    if (d.status !== 'deleted' || !ids.length || titles.length !== ids.length) return false;
+    if (savedId && ids.indexOf(String(savedId)) === -1) return false;
+    return titles.every(function (t) { return titlesCompatible(t, itemTitle) === 'match'; });
   }
 
   // ---- guarded reconcile (1.0.19) -----------------------------------------------------------------------------------------
@@ -219,7 +236,7 @@
     inp = inp || {};
     var state = JSON.parse(JSON.stringify(inp.state || {}));
     var now = inp.now || Date.now(), gap = inp.minGapMs != null ? inp.minGapMs : RECON_MIN_GAP_MS, cap = inp.cap != null ? inp.cap : RECON_CAP;
-    var sc = inp.scan || {}, rows = Array.isArray(sc.rows) ? sc.rows : [];
+    var sc = inp.scan || {}, rows = uniqueById(Array.isArray(sc.rows) ? sc.rows : []);   // a repeated row hides a missed one
     var skip = null;
     if (!sc.loggedIn) skip = 'not_logged_in';
     else if (!sc.accountOk) skip = 'account_not_confirmed';
@@ -227,6 +244,14 @@
     else if (sc.total == null || rows.length !== sc.total) skip = 'row_count_mismatch';
     if (skip) return { ok: false, skip: skip, toReport: [], state: state, absent: [], present: [], capped: false };
     var items = inp.items || [], ids = {}, absent = [], present = [], toReport = [], capped = false;
+    // An Active posting no listed item accounts for may be an older copy of one under an earlier title, so an item with
+    // no saved posting id cannot be proven gone while such a posting exists: clearing it would get it posted twice.
+    var unclaimed = rows.filter(function (r) {
+      return r.status === 'active' && !items.some(function (it) {
+        return (it.remoteId && String(r.postingId) === String(it.remoteId)) || titlesCompatible(r.titleRaw, it.title) === 'match';
+      });
+    }).length;
+    var held = [];
     items.forEach(function (it) {
       ids[it.id] = 1;
       var isThere = rows.some(function (r) {
@@ -234,6 +259,7 @@
         return titlesCompatible(r.titleRaw, it.title) === 'match';
       });
       if (isThere) { present.push(it.id); delete state[it.id]; return; }
+      if (!it.remoteId && unclaimed > 0) { held.push(it.id); delete state[it.id]; return; }
       absent.push(it.id);
       var s = state[it.id];
       if (!s) state[it.id] = { firstAt: now, lastAt: now, count: 1 };
@@ -244,7 +270,7 @@
       }
     });
     Object.keys(state).forEach(function (k) { if (!ids[k]) delete state[k]; });
-    return { ok: true, skip: null, toReport: toReport, state: state, absent: absent, present: present, capped: capped };
+    return { ok: true, skip: null, toReport: toReport, state: state, absent: absent, present: present, capped: capped, held: held, unclaimed: unclaimed };
   }
   function accountConfirmed(pageText, expectedEmail) {
     var e = String(expectedEmail || '').trim().toLowerCase();
@@ -254,8 +280,8 @@
   var api = {
     LOCK_TTL_MS: LOCK_TTL_MS, CLAIM_MS: CLAIM_MS, decideLock: decideLock, queueTabVerdict: queueTabVerdict,
     cleanTitle: cleanTitle, titlesCompatible: titlesCompatible, pagePostingTitle: pagePostingTitle, previewHeadingTitle: previewHeadingTitle, isPostingConfirmation: isPostingConfirmation, editOutcome: editOutcome,
-    pickSearchWord: pickSearchWord, parseTotal: parseTotal, rowStatus: rowStatus, parseDashboardRows: parseDashboardRows, isNoPostings: isNoPostings, classifyLookup: classifyLookup,
-    RECON_MIN_GAP_MS: RECON_MIN_GAP_MS, RECON_CAP: RECON_CAP, reconcileDecide: reconcileDecide, accountConfirmed: accountConfirmed
+    pickSearchWord: pickSearchWord, parseTotal: parseTotal, rowStatus: rowStatus, parseDashboardRows: parseDashboardRows, isNoPostings: isNoPostings, classifyLookup: classifyLookup, deletedConfirmsRemoval: deletedConfirmsRemoval,
+    RECON_MIN_GAP_MS: RECON_MIN_GAP_MS, RECON_CAP: RECON_CAP, reconcileDecide: reconcileDecide, uniqueById: uniqueById, accountConfirmed: accountConfirmed
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   try { root.FAS_CL_GUARD = api; } catch (e) { /* ignore */ }

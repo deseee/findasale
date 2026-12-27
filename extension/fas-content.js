@@ -82,6 +82,8 @@
     'taxidermy', 'ivory', 'mounted head', 'rhino horn', 'scrimshaw', 'whalebone', 'baleen',
     'pornographic', 'sex toy',
   ];
+  // 2026-12-23, mirrors the backend's tobacco sign/poster/advert/empty-tin carve-out (marketplaceEligibilityRules.ts isMemorabiliaOnly).
+  const FB_PRODUCT_WORDS = ['tobacco', 'cigarette', 'cigar'];
   // 2026-09-25-ROUND2, mirrors the new FACEBOOK HISTORICAL ARTIFACTS / CULTURAL HERITAGE rule.
   const FB_ARTIFACT_NAME_KEYWORDS = ['historical artifact', 'ancient artifact', 'archaeological artifact', 'cultural heritage artifact', 'arrowhead'];
   // 2026-09-25-ROUND2, mirrors the new FACEBOOK HUMAN REMAINS rule.
@@ -185,7 +187,37 @@
         && !FB_WEAPON_EXCLUDE_KEYWORDS.some((kw) => fasKeywordMatch(haystack, kw))) {
       return 'Facebook Marketplace does not allow listing weapons, ammunition, or explosives (Commerce Policy).';
     }
-    if (FB_ALCOHOL_ANIMAL_NAME_KEYWORDS.some((kw) => fasKeywordMatch(haystack, kw))) {
+    // 2026-12-24, mirrors the backend: empty containers and decor named after the product are not the product.
+    const fbHasContents = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\b(bottle|case) of\b|\b\d+[ -]?packs?\b/i.test(haystack);
+    // Tobacco is judged by what the thing is, not by the word (mirrors the backend).
+    // fb-tobacco:start (identical in the backend and the extension; a test compares them)
+    const FB_TOBACCO_WORD = /\b(tobacco|cigarettes?|cigarillos?|cigars?|snuff)\b/;
+    const FB_TOBACCO_GEAR = /\b(tobacco|smoking) pipes?\b(?![ -](rack|stand|holder|tin|box|rest|cabinet|jar))|\brolling (papers?|machines?)\b|\bhookahs?\b/;
+    const FB_TOBACCO_HELD = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco)\b|\b\d+[ -]?packs?\b|\b(cigars|cigarettes|cigarillos) in\b/;
+    const FB_TOBACCO_ADVERT = /\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia)s?\b/;
+    const FB_TOBACCO_PACKAGE = /\b(pouch(es)?|packs?|packets?|bags?)\b/;
+    const FB_TOBACCO_OBJECT = /\b(empty|tin|box|case|can|canister|jar|humidor|crate|display|label|lighter|ashtray|ash tray|holder|cutter|card|band|bin|rack|stand|dispenser|tray|mirror|clock|thermometer|calendar|print|photo|book|felt|matchbook|store|statue|figure|figurine|shirt|hat|cap|jacket|windbreaker|vest|sweatshirt|apparel|mold|press)(es|s)?\b/;
+    const FB_TOBACCO_NAMED = /\b(cigarettes?|cigarillos?|cigars?|snuff|(chewing|pipe|loose|rolling|smoking|leaf) tobacco|tobacco leaf)\b/;
+    const fbTobaccoVerdict = (text) => {
+      const t = text.toLowerCase();
+      if (FB_TOBACCO_ADVERT.test(t) && !FB_TOBACCO_HELD.test(t) && (!FB_TOBACCO_PACKAGE.test(t) || /\b(advertising|tin|wall|porcelain|metal|framed) (advertising )?(sign|poster|banner)\b/.test(t))) return 'ok';
+      if (FB_TOBACCO_GEAR.test(t)) return 'blocked';
+      if (!FB_TOBACCO_WORD.test(t)) return 'ok';
+      if (FB_TOBACCO_HELD.test(t)) return 'blocked';
+      if (FB_TOBACCO_PACKAGE.test(t)) {
+        if (/\bempty\b/.test(t)) return 'ok';
+        return /\b(vintage|vtg|antique)\b/.test(t) && !/\b(cigarettes?|cigars?)\b/.test(t) ? 'ok' : 'confirm';
+      }
+      if (/\b(cigars|cigarettes|cigarillos)[ -](box|tin|case)\b/.test(t) && !/\bempty\b/.test(t)) return 'confirm';
+      if (FB_TOBACCO_OBJECT.test(t)) return 'ok';
+      return FB_TOBACCO_NAMED.test(t) ? 'blocked' : 'ok';
+    };
+    // fb-tobacco:end
+    const tobacco = fbTobaccoVerdict(haystack);
+    if (tobacco === 'confirm') return 'This may still hold tobacco, which Facebook does not allow. If it is empty, put the word empty in the title.';
+    if (tobacco === 'blocked') return 'Facebook Marketplace does not allow listing alcohol, tobacco, drugs, adult content, or certain animal products (Commerce Policy).';
+    const fbNamedAfter = [...FB_PRODUCT_WORDS, ...(!fbHasContents && /\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia|stein|lamp|light)s?\b/i.test(haystack) ? ['alcohol', 'alcoholic', 'liquor', 'wine', 'winery', 'beer'] : [])];
+    if (FB_ALCOHOL_ANIMAL_NAME_KEYWORDS.some((kw) => !fbNamedAfter.includes(kw) && fasKeywordMatch(haystack, kw))) {
       return 'Facebook Marketplace does not allow listing alcohol, tobacco, drugs, adult content, or certain animal products (Commerce Policy).';
     }
     if (FB_SUPPLEMENT_NAME_KEYWORDS.some((kw) => fasKeywordMatch(haystack, kw))) {
@@ -527,9 +559,14 @@
     return { ok: !!match, suggestions: match ? [] : chips.map((c) => SEL.norm(c.textContent)).filter(Boolean) };
   }
 
-  async function injectPhotos(urls) {
-    if (!urls || !urls.length) { T('warn', 'fb_photos_none', 'This item has no photo URLs, so no photos were attached.'); return false; }
-    const resp = await chrome.runtime.sendMessage({ type: 'fetchPhotos', urls });
+  // Facebook takes 10 photos per listing. They are attached in the item's own order.
+  const FB_PHOTO_LIMIT = 10;
+  async function injectPhotos(allUrls) {
+    const urls = (allUrls || []).slice(0, FB_PHOTO_LIMIT);
+    if (!urls.length) { T('warn', 'fb_photos_none', 'This item has no photo URLs, so no photos were attached.'); return false; }
+    let resp = await chrome.runtime.sendMessage({ type: 'fetchPhotos', urls });
+    // One more try when some photos did not download.
+    if (!resp || !resp.ok || !resp.dataUrls || resp.dataUrls.length < urls.length) resp = await chrome.runtime.sendMessage({ type: 'fetchPhotos', urls });
     if (!resp || !resp.ok || !resp.dataUrls.length) { T('warn', 'fb_photos_fetch_failed', 'Could not download the item photos from FindA.Sale.', { requested: urls.length, ok: !!(resp && resp.ok), got: resp && resp.dataUrls ? resp.dataUrls.length : 0 }); return false; }
     const input = SEL.photoInput();
     if (!input) { T('warn', 'fb_photo_input_missing', 'Photos downloaded, but Facebook\'s photo upload control was not found on the page.', { photos: resp.dataUrls.length }); return false; }
@@ -545,7 +582,7 @@
     input.files = dt.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
     T('info', 'fb_photos_attached', 'Handed ' + resp.dataUrls.length + ' of ' + urls.length + ' photo(s) to Facebook\'s upload control.', { requested: urls.length, attached: resp.dataUrls.length });
-    return true;
+    return resp.dataUrls.length === urls.length;
   }
 
   // ---- overlay UI ----
@@ -658,6 +695,22 @@
   // there is no safe way to keep going if Facebook's own navigation control isn't where expected.
   function clickButton(text, step, timeout) {
     return waitThenClick(() => SEL.elementByText(text), step, 'Couldn\'t find the "' + text + '" button.', timeout);
+  }
+
+  // Agreeing to Facebook's Shipping Terms is the organizer's decision. When the page says a button press means agreeing,
+  // the extension does not press it: the organizer does, and the run carries on once Facebook has moved on.
+  const SHIPPING_TERMS_TEXT = /agree to [^.]{0,80}shipping terms/i;
+  const TERMS_WAIT_MS = 10 * 60 * 1000;
+  function shippingTermsShown() {
+    return SHIPPING_TERMS_TEXT.test(String((document.body && document.body.innerText) || '').replace(/\s+/g, ' '));
+  }
+  async function clickNext(step) {
+    if (!shippingTermsShown()) { await clickButton('Next', step); return; }
+    const before = location.href;
+    T('warn', 'fb_shipping_terms', 'Facebook asks for agreement to its Shipping Terms here. Waiting for the organizer to read them and press Next.');
+    overlay('<b>FindA.Sale</b><div style="color:#ffcf7a;margin-top:6px;font-size:13px">Facebook says pressing <b>Next</b> here agrees to its Shipping Terms. FindA.Sale never accepts terms for you. Read them, then press Facebook\'s Next button yourself and the listing carries on.</div>');
+    await waitFor(() => (location.href !== before ? true : null), TERMS_WAIT_MS)
+      .catch(() => { throw hardError(step, 'Facebook is waiting on your answer to its Shipping Terms. Press Next on Facebook yourself if you accept them.'); });
   }
 
   // Confirm Facebook's own URL actually carries the expected ?step=... param -- the real
@@ -934,8 +987,10 @@
     const results = {};
     results.title = await fillText(LABELS.title, item.title);
     if (results.title) T('ok', 'Title typed.'); else T('error', 'fb_title_field_missing', 'Facebook\'s Title field was not found.');
+    await humanPause(900, 1800);
     results.price = await fillText(LABELS.price, filledPriceValue != null ? String(filledPriceValue) : item.price);
     if (results.price) T('ok', 'Price typed.'); else T('error', 'fb_price_field_missing', 'Facebook\'s Price field was not found.');
+    await humanPause(900, 1800);
     results.description = await fillText(LABELS.description, item.descriptionWithBacklink || item.description);
     if (!results.description) T('warn', 'fb_description_field_missing', 'Facebook\'s Description field was not found, so no description was typed (not required to continue).');
     if (!results.title) throw hardError('Item details', 'Couldn\'t find the Title field.');
@@ -943,15 +998,19 @@
     try { if (self.FAS_QTY) self.FAS_QTY.fillQuantity(item); } catch (e) { T('warn', 'fb_quantity_failed', 'Could not fill the optional Quantity field: ' + ((e && e.message) || e)); /* kits: best-effort Quantity field, never blocks */ }
 
     T('step', 'Setting the condition', 'Facebook requires a condition ("' + (mapCondition(item.condition) || 'none set') + '") before it lets the listing move on.', { raw: item.condition });
+    await humanPause(900, 1800);
     await selectConditionRequired(item.condition); // REQUIRED field: retries + verifies, hard-errors if unset (2026-07-16 flaky-stall fix)
     T('ok', 'Condition set.');
     T('step', 'Choosing the category', 'Facebook requires a category; picking the closest of its own suggestions to "' + (item.category || 'this item') + '".', { category: item.category || null });
+    await humanPause(900, 1800);
     const catResult = await selectCategory(item.category); // auto-resolves to FB's top suggestion when ambiguous
     if (catResult.ok) T('ok', 'Category chosen.');
     else T('warn', 'fb_category_guess', 'No confident category match; used Facebook\'s own top suggestion. Worth a glance.', { wanted: item.category || null, suggestions: catResult.suggestions || [] });
     T('step', 'Uploading photos', 'Downloading the item photos from FindA.Sale and handing them to Facebook\'s upload control.', { count: (item.photoUrls || []).length });
     const photosOk = await injectPhotos(item.photoUrls);
     if (photosOk) T('ok', 'Photos handed to Facebook.'); else T('warn', 'fb_photos_not_attached', 'Photos may not have attached; check this listing.');
+    // Never publish a listing with photos missing.
+    if (!photosOk && autoPublish) throw hardError('Photos', 'Not all of this item\'s photos could be attached, so it was not published.');
 
     overlay('<b>FindA.Sale</b><div style="margin-top:6px">Filled <b>' + escapeHtml(item.title) + '</b>' +
       (!photosOk ? ' — photos may not have attached' : '') +
@@ -1004,7 +1063,7 @@
 
     if (hideFromFriendsOk) T('ok', 'Privacy setting handled.');
     T('step', 'Moving on to Delivery', 'Clicking Next; Facebook only advances if the required fields (title, price, condition, category) are all set.');
-    await clickButton('Next', 'Item details'); // -> Delivery
+    await clickNext('Item details'); // -> Delivery
 
     // Verify the click actually advanced Facebook's own step (its URL carries ?step=... --
     // confirmed live 2026-07-15) rather than just checking for a "Next" button, which exists
@@ -1020,7 +1079,7 @@
     const deliveryMode = await fillDeliveryStep(item);
     T('ok', 'Delivery set (' + deliveryMode.mode + ').');
     T('step', 'Moving past Delivery', 'Clicking Next to reach the offer or audience step.');
-    await clickButton('Next', 'Delivery'); // -> Offer
+    await clickNext('Delivery'); // -> Offer
 
     // After Delivery's Next, Facebook lands on EITHER the Offer step OR jumps straight to the
     // Audience/Publish step -- for some listings (e.g. Local-pickup items) FB skips Offer entirely
@@ -1067,7 +1126,7 @@
       overlay('<b>FindA.Sale</b> — reviewing offer settings…');
       await humanPause(400, 800);
       await configureOfferStep(item, filledPriceValue); // set a VALID Allow-offers state so FB's Next isn't blocked (2026-07-16)
-      await clickButton('Next', 'Offer'); // -> Audience (groups left unchecked by design, see ADR-084 amendment)
+      await clickNext('Offer'); // -> Audience (groups left unchecked by design, see ADR-084 amendment)
       T('ok', 'Offer rules set.');
     } else {
       T('info', 'fb_offer_step_skipped', 'Facebook skipped the Offer step for this listing, so no offer rules were set.');
@@ -1105,6 +1164,8 @@
     overlay('<b>FindA.Sale</b> — publishing <b>' + escapeHtml(item.title) + '</b>…');
     T('step', 'Publishing the listing', 'Clicking Facebook\'s Publish button; this is the one step that makes the listing live.');
     await humanPause(600, 1200);
+    if (shippingTermsShown()) throw hardError('Audience', 'Facebook says publishing here agrees to its Shipping Terms. Finish this listing on Facebook yourself if you agree.');
+    await confirmFacebookPublish(item); // pause, account and pacing, checked right before the click
     // 1.0.90: publish-attempt marker (like Poshmark's). Written before the click so a reload, a second tab or a restart inside the
     // window never publishes this item again; the worker clears it once the item is recorded listed or the queue moves on.
     try { await chrome.runtime.sendMessage({ type: 'fbPublishAttempt', itemId: item.id }); } catch (e) { /* worker unreachable: the click below is still single */ }
@@ -1124,10 +1185,11 @@
     // original design intent is unchanged; only the window is longer.
     const publishedOk = await waitFor(() => (location.href.indexOf('/marketplace/create/') === -1 ? true : null), 20000)
       .catch(() => false);
-    if (!publishedOk) throw hardError('Publish', 'Clicked Publish but couldn\'t confirm it went through -- check this listing manually.');
+    if (!publishedOk) { await reportFacebookBlock(); await stopFacebook('publish_not_accepted'); throw hardError('Publish', 'Clicked Publish but couldn\'t confirm it went through -- check this listing manually.'); }
     // 1.0.90: leaving the create form is not enough on its own. A redirect to a login or checkpoint page (or anywhere outside
     // Marketplace) is not a publish; it stays unconfirmed and the organizer settles it.
     if (onLoginWall() || !/^\/marketplace\//.test(location.pathname || '')) {
+      await reportFacebookBlock();
       throw hardError('Publish', 'Clicked Publish, but Facebook went to ' + (location.pathname || 'another page') + ' instead of your listing, so the publish is not confirmed.');
     }
 
@@ -1140,10 +1202,31 @@
     // matches ADR-086's own design: an item without a captured remoteListingId is simply not
     // eligible for price-sync later).
     // 1.0.90: only a real listing page URL is a listing reference; anything else is stored as null (never a wrong id).
-    const remoteListingId = /^\/marketplace\/item\/\d+/.test(location.pathname || '') ? location.href : null;
+    let remoteListingId = /^\/marketplace\/item\/\d+/.test(location.pathname || '') ? location.href : null;
+    // Leaving the form is not proof. Proof is a listing page address, or an active card for this item on the selling page that
+    // is not waiting for review. Without it nothing is recorded as listed; the item stays held for the organizer.
+    if (!remoteListingId) {
+      const seen = await waitFor(() => {
+        if (SEL.fbTitleRejected(item.title)) return 'rejected';
+        return SEL.listingCardsByTitle(item.title).some((c) => !SEL.fbCardIsPending(c)) ? 'live' : null;
+      }, 30000).catch(() => null);
+      // The worker records the rejection (so the item is not offered again) and pauses Facebook.
+      if (seen === 'rejected') { try { await chrome.runtime.sendMessage({ type: 'fbListingRejected', itemId: item.id }); } catch (e) { /* worker unreachable */ } throw hardError('Publish', 'Facebook rejected this listing. Facebook is now paused in FindA.Sale.'); }
+      if (seen !== 'live') throw hardError('Publish', 'Clicked Publish, but the listing is not showing as live yet, so it is not recorded as listed.');
+      remoteListingId = listingUrlFromCard(item.title);
+    }
     T('ok', 'Facebook accepted the listing.', { landedOn: location.pathname });
 
     return { catResult, photosOk, autoPublished: true, remoteListingId, hideFromFriendsOk };
+  }
+
+  // The new listing's own address, read from its card on the selling page. Only when exactly one live card has this title
+  // and it links to exactly one listing; anything less certain stays unrecorded.
+  function listingUrlFromCard(title) {
+    const cards = SEL.listingCardsByTitle(title).filter((c) => !SEL.fbCardIsPending(c));
+    if (cards.length !== 1 || !SEL.cardListingIds) return null;
+    const ids = SEL.cardListingIds(cards[0].cardEl);
+    return ids.length === 1 ? 'https://www.facebook.com/marketplace/item/' + ids[0] + '/' : null;
   }
 
   async function runQueue(item, index, total, autoPublish) {
@@ -1165,6 +1248,7 @@
       await humanPause(1200, 2000);
       await advanceAuto(item.id);
     } catch (e) {
+      if (e && e.fasBreakUntil) { showBatchBreak(e.fasBreakUntil); return; } // not a problem: this item goes in the next batch
       const step = (e && e.fasStep) || 'unknown';
       T('problem', {
         code: 'fb_post_stopped_' + String(step).toLowerCase().replace(/[^a-z0-9]+/g, '_'),
@@ -1195,6 +1279,8 @@
       // action: a button that calls mark() only when the organizer confirms they personally
       // checked Facebook and the listing is really live. All other step failures (title/price/
       // condition/category/delivery/etc.) keep the original Close-only behavior unchanged.
+      // Likely already live under an older title: the organizer can say it is a different item; otherwise the queue moves on.
+      if (e && e.fasSimilar) { showSimilarListing(item, e.message); return; }
       const isPublishConfirmGap = step === 'Publish';
       overlay('<b>FindA.Sale</b><div style="color:#ffcf7a;margin-top:6px;font-size:12px">Stopped on the <b>' + escapeHtml(step) +
         '</b> step: ' + escapeHtml((e && e.message) || 'something didn\'t match.') +
@@ -1217,6 +1303,28 @@
     }
   }
 
+  function showBatchBreak(until) {
+    const at = new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    T('end', 'Batch done. The next batch starts about ' + at + '.');
+    overlay('<b>FindA.Sale</b><div style="margin-top:6px">Batch done. The next one starts about <b>' + escapeHtml(at) + '</b>. It resumes by itself while Chrome is open.</div>');
+  }
+
+  function showSimilarListing(item, message) {
+    overlay('<b>FindA.Sale</b><div style="color:#ffcf7a;margin-top:6px;font-size:12px">' + escapeHtml(message) +
+      ' It is skipped in 60 seconds.</div>' + btn('fas-similar-diff', 'Different item, list it', false) + btn('fas-similar-skip', 'Skip now', true));
+    let settled = false;
+    const once = (fn) => async () => { if (settled) return; settled = true; await fn(); };
+    const skip = once(async () => { await advanceAuto(item.id); });
+    const diff = document.getElementById('fas-similar-diff');
+    const now = document.getElementById('fas-similar-skip');
+    if (diff) diff.onclick = once(async () => {
+      try { await chrome.runtime.sendMessage({ type: 'fbNotSameListing', itemId: item.id }); } catch (e) { /* asked again after the reload */ }
+      location.reload();
+    });
+    if (now) now.onclick = skip;
+    setTimeout(skip, 60000);
+  }
+
   async function mark(item, remoteListingId) {
     try {
       const r = await chrome.runtime.sendMessage({ type: 'markListed', itemId: item.id, remoteListingId: remoteListingId || null });
@@ -1232,6 +1340,7 @@
     advancing = true;
     overlay('<b>FindA.Sale</b> — loading the next listing…');
     const r = await chrome.runtime.sendMessage({ type: 'advanceQueue', itemId: itemId || null });
+    if (r && r.ok && r.breakUntil) { showBatchBreak(r.breakUntil); advancing = false; return; }
     if (r && r.ok && r.item) { T('info', 'fb_queue_advance', 'Moving to the next queued item.', { index: r.index, total: r.total }); location.href = 'https://www.facebook.com/marketplace/create/item'; }
     else { T('info', 'fb_queue_done', 'Queue finished; no more items for Facebook.'); overlay('<b>FindA.Sale</b> — all done. Happy selling!'); setTimeout(() => bar && bar.remove(), 4000); }
   }
@@ -1268,11 +1377,68 @@
     if (skip) skip.onclick = once(async () => { await advanceAuto(item.id); });
   }
 
+  // Ask the worker right before Publish. A pacing wait is sat out here; anything else stops the queue with nothing published.
+  const FAS_PUBLISH_REFUSALS = {
+    platform_paused: 'Facebook is paused in FindA.Sale.',
+    daily_cap: 'The daily limit for new Facebook listings is reached. Try again tomorrow.',
+    already_clicked: 'Publish was already clicked for this item and not confirmed. Check your Facebook listings first.',
+    account_unavailable: 'Your Facebook account is flagged as unavailable.',
+    item_unavailable: 'This item is no longer for sale on FindA.Sale.',
+    item_restricted: 'This item is not allowed on Facebook.',
+    already_listed: 'This item is already listed on Facebook.',
+    other_browser: 'Another browser is already publishing this item.',
+    titles_unread: 'Your Facebook listings have not been read to the end yet, so this could make a second listing. Nothing was published. Try again in an hour.'
+  };
+  async function confirmFacebookPublish(item) {
+    for (;;) {
+      let r = null;
+      try { r = await chrome.runtime.sendMessage({ type: 'fbConfirmAction', kind: 'publish', itemId: item.id }); } catch (e) { r = null; }
+      if (r && r.ok === true) return;
+      if (r && r.waitMs > 0) {
+        overlay(r.reading ? '<b>FindA.Sale</b> — reading your Facebook listings before publishing, so nothing is listed twice.'
+          : '<b>FindA.Sale</b> — waiting ' + Math.ceil(r.waitMs / 1000) + 's before publishing, to keep listings spaced out.');
+        await sleep(Math.min(r.waitMs, 20000));
+        continue;
+      }
+      if (r && r.error === 'batch_break') {
+        const rest = hardError('Safety check', 'Between batches.');
+        rest.fasBreakUntil = r.until;
+        throw rest;
+      }
+      if (r && r.error === 'similar_listing') {
+        const err = hardError('Safety check', 'This looks like your live Facebook listing "' + r.liveTitle + '". Publishing could make a second listing.');
+        err.fasSimilar = true;
+        throw err;
+      }
+      throw hardError('Safety check', FAS_PUBLISH_REFUSALS[r && r.error] || 'FindA.Sale could not confirm it is safe to publish.');
+    }
+  }
+  // A rejection stops everything on Facebook until the organizer unpauses it.
+  async function stopFacebook(reason) {
+    try { await chrome.runtime.sendMessage({ type: 'fbStop', reason: reason }); } catch (e) { /* worker unreachable */ }
+  }
+  // A checkpoint or restriction after Publish pauses Facebook.
+  async function reportFacebookBlock() {
+    let reason = null;
+    try {
+      if (/^\/(checkpoint|disabled|accountquality)(\/|$)/i.test(location.pathname || '')) reason = 'checkpoint';
+      else {
+        const t = String((document.body && document.body.innerText) || '').slice(0, 30000).replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\s+/g, ' ').toLowerCase();
+        const hit = ["you can't use marketplace", "you can't buy or sell on facebook", "marketplace isn't available to you", "marketplace is not available to you",
+          "you're restricted from buying and selling", "your account has been disabled", "your account has been suspended", "we suspended your account",
+          'suspect automated behavior', 'goes against our commerce policies', 'violates our commerce policies'].find((p) => t.indexOf(p) !== -1);
+        if (hit) reason = 'marketplace_unavailable: ' + hit;
+      }
+    } catch (e) { reason = null; }
+    if (reason) { try { await chrome.runtime.sendMessage({ type: 'facebookAccountUnavailable', reason: reason }); } catch (e) { /* worker unreachable */ } }
+  }
+
   function escapeHtml(s) { return String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
   async function start() {
     let q;
     try { q = await chrome.runtime.sendMessage({ type: 'getQueueItem' }); } catch (e) { return; }
+    if (q && q.ok && q.breakUntil) { showBatchBreak(q.breakUntil); return; }
     if (!q || !q.ok || !q.item) return; // nothing queued -- stay silent
     T('begin', { platform: 'FACEBOOK', flow: 'post', item: { id: q.item.id, title: q.item.title }, itemPos: (q.index + 1) + ' of ' + q.total });
     T('step', 'Checking Facebook\'s selling rules', 'Making sure this item is allowed on Facebook Marketplace before touching the form.', { category: q.item.category || null });
@@ -1311,6 +1477,7 @@
       await runQueue(q.item, q.index, q.total, q.autoPublish !== false);
     } catch (e) {
       const wall = onLoginWall();
+      if (wall) { try { await chrome.runtime.sendMessage({ type: 'facebookAccountUnavailable', reason: 'login_wall' }); } catch (e2) { /* worker unreachable */ } }
       T('problem', {
         code: wall ? 'fb_post_login_wall' : 'fb_post_form_missing',
         title: wall ? 'Facebook needs you to log in or verify your account' : 'Facebook\'s listing form did not load',

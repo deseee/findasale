@@ -234,18 +234,47 @@
   // inventory can never hang a single ~20-min poll cycle indefinitely). Callers: fas-remove.js
   // start() runs this once per page load, before either the sold-detection scan or the removal
   // queue touches the DOM, so every card-lookup function below sees the FULL listing set.
-  async function loadAllListingCards(maxScrolls) {
-    const cap = typeof maxScrolls === 'number' ? maxScrolls : 30;
-    let lastLen = document.body.innerText.length;
-    let stableCount = 0;
-    for (let i = 0; i < cap && stableCount < 2; i++) {
-      document.documentElement.scrollTop += 1000;
+  // 1.0.102: two unchanged 500ms steps gave up after ~50 of 521 cards (seen live 2026-12-25) because Facebook lazy-loads more
+  // slowly than that. Now: jump to the bottom, wait 1.5s, and stop only after 8 unchanged steps made while the page is VISIBLE.
+  // A hidden page (window covered) stops lazy-loading, so its steps prove nothing about the end. With opts.onHiddenStall the
+  // caller is asked once to get the page on screen and the read goes on until the deadline; without it the read gives up after
+  // as many stalled hidden steps. Returns { complete }.
+  async function loadAllListingCards(maxScrolls, opts) {
+    const cap = typeof maxScrolls === 'number' ? maxScrolls : 400;
+    const needStable = (opts && opts.stableSteps) || 8;
+    const deadline = Date.now() + 15 * 60 * 1000;
+    const page = () => document.scrollingElement || document.documentElement;
+    const state = () => document.body.innerText.length + ':' + (page().scrollHeight || 0);
+    const onHiddenStall = opts && opts.onHiddenStall;
+    let hiddenStalls = 0;
+    let asked = false;
+    let last = state();
+    let stable = 0;
+    // Facebook keeps a loading indicator under the last card while there is more to fetch. While it shows, the list has not ended.
+    const moreComing = () => Array.from(document.querySelectorAll('[role="status"][data-visualcompletion="loading-state"]'))
+      .some((e) => e.offsetWidth > 0 && e.getBoundingClientRect().top + page().scrollTop > page().scrollHeight - 600);
+    for (let i = 0; i < cap && stable < (moreComing() ? needStable * 5 : needStable) && Date.now() < deadline; i++) {
+      // Sitting at the bottom does not ask Facebook for more (seen live: stuck at 491 of 521): after a stalled step, scroll up and back.
+      if (stable > 0 || hiddenStalls > 0) { page().scrollTop = Math.max(0, page().scrollHeight - 3000); await new Promise((r) => setTimeout(r, 300)); }
+      page().scrollTop = page().scrollHeight || (page().scrollTop + 1000);
       window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1000, bubbles: true, cancelable: true }));
       document.dispatchEvent(new Event('scroll', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 500));
-      const len = document.body.innerText.length;
-      if (len === lastLen) { stableCount++; } else { stableCount = 0; lastLen = len; }
+      await new Promise((r) => setTimeout(r, 1500));
+      const now = state();
+      const grew = now !== last;
+      last = now;
+      if (document.visibilityState === 'hidden') {
+        stable = 0;
+        hiddenStalls = grew ? 0 : hiddenStalls + 1;
+        if (onHiddenStall) {
+          if (!asked && hiddenStalls >= 3) { asked = true; await onHiddenStall(); }
+        } else if (hiddenStalls >= needStable) { break; }
+      } else {
+        hiddenStalls = 0;
+        stable = grew ? 0 : stable + 1;
+      }
     }
+    return { complete: stable >= needStable && !moreComing() };
   }
 
   // 1.0.90 (wrong-listing fix): a card belongs to an item only when one of the card's own text lines is EXACTLY the item title
@@ -267,6 +296,18 @@
     } catch (e) { /* detached */ }
     return out;
   }
+  // An active card on the selling page has no link to its listing. Its "Boost listing" link names the listing instead: target_id
+  // there is the number in /marketplace/item/<number>/ (checked on the live page, Dec 26 2026). '' unless there is exactly one.
+  function cardAdListingId(cardEl) {
+    const ids = new Set();
+    try {
+      Array.from(cardEl.querySelectorAll('a[href*="/ad_center/create/listingad/"]')).forEach((a) => {
+        const m = /[?&]target_id=(\d{6,20})(?:&|$)/.exec(a.getAttribute('href') || a.href || '');
+        if (m) ids.add(m[1]);
+      });
+    } catch (e) { /* detached */ }
+    return ids.size === 1 ? Array.from(ids)[0] : '';
+  }
   function cardTitleLines(cardEl) {
     const lines = [];
     try {
@@ -279,6 +320,12 @@
     } catch (e) { /* detached */ }
     return lines;
   }
+  // FindA.Sale titles stop at 80 characters while the listing may show a longer one, so a title that long also matches
+  // the start of the listing's title. Shorter titles must match exactly.
+  function titleIs(text, title) {
+    const have = norm(text), want = norm(title);
+    return !!want && (have === want || (want.length >= 75 && have.indexOf(want) === 0));
+  }
   function cardMatchesItem(cardEl, title, savedId) {
     const want = norm(title);
     if (!cardEl || !want) return false;
@@ -287,7 +334,7 @@
       const ids = cardListingIds(cardEl);
       if (ids.length) return ids.indexOf(sid) !== -1;   // the saved id decides whenever the card shows its own id
     }
-    return cardTitleLines(cardEl).indexOf(want) !== -1;
+    return cardTitleLines(cardEl).some((line) => titleIs(line, want));
   }
   function countMarkAsSold(cardEl) {
     try {
@@ -318,6 +365,59 @@
       if (cardMatchesItem(cardEl, title, savedId)) candidates.push({ button: btn, cardEl, cardText });
     }
     return candidates;
+  }
+  // Every active card's own text lines and listing id, one entry per card.
+  function activeCards() {
+    const out = [];
+    const seen = new Set();
+    const soldButtons = Array.from(document.querySelectorAll('div[role="button"], button, span[role="button"], a[role="button"]'))
+      .filter((b) => norm(b.textContent) === 'mark as sold');
+    for (const btn of soldButtons) {
+      let el = btn, hops = 0, cardEl = null;
+      while (el && hops < 16) {
+        el = el.parentElement;
+        hops++;
+        if (!el) break;
+        const t = norm(el.textContent);
+        if (t.indexOf('$') !== -1 && t.length > 40) { cardEl = el; break; }
+      }
+      if (!cardEl || seen.has(cardEl) || countMarkAsSold(cardEl) > 1) continue;
+      seen.add(cardEl);
+      out.push({ lines: String(cardEl.innerText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean), listingId: cardAdListingId(cardEl) });
+    }
+    return out;
+  }
+  // Used to notice an item that is already live under an older title.
+  function activeCardLines() {
+    return activeCards()
+      .map((card) => card.lines.filter((l) => l.length >= 8 && l.indexOf('$') !== 0 && !/^(mark as|renew|share|boost|listed|active|pending)\b/i.test(l)))
+      .filter((lines) => lines.length)
+      .map((lines) => Array.from(new Set(lines)).slice(0, 6));
+  }
+  // Title, price and listing id of every active card. The price is the line right under the title; a reduced one reads "$2$12", now first.
+  function activeCardPrices() {
+    const out = [];
+    for (const { lines, listingId } of activeCards()) {
+      const at = lines.findIndex((l) => /^\$[\d,]+(\.\d\d)?(\s*\$[\d,]+(\.\d\d)?)?$/.test(l));
+      if (at < 1) continue;
+      out.push({ title: lines[at - 1].slice(0, 300), price: Number(/^\$([\d,.]+)/.exec(lines[at])[1].replace(/,/g, '')), ...(listingId ? { listingId } : {}) });
+    }
+    return out;
+  }
+  // Facebook's own "rejected / removed" label next to a listing with exactly this title.
+  function fbTitleRejected(title) {
+    const want = norm(title);
+    if (!want) return false;
+    return Array.from(document.querySelectorAll('span')).some((s) => {
+      if (norm(s.textContent) !== want) return false;
+      let el = s;
+      for (let hops = 0; el && hops < 8; hops += 1, el = el.parentElement) {
+        const t = String(el.textContent || '');
+        if (t.length > 600) return false;
+        if (/\b(rejected|not approved|listing (was )?removed|goes against (our )?(commerce )?(policies|standards))\b/i.test(t.replace(title, ''))) return true;
+      }
+      return false;
+    });
   }
   function listingCardByTitle(title, savedId) {
     const c = listingCardsByTitle(title, savedId);
@@ -482,6 +582,28 @@
     const t = String(cardText || '').replace(/mark as (sold|available|pending)/g, ' ');
     return /\bsold\b/.test(t);
   }
+  // 1.0.105: what tells one sold card from an older one with the same title: its order number and its "Listed on" date
+  // (seen live as "Sold · Listed on 9/1"; no year means the last time that date came around). Unknown values stay out.
+  function soldCardDetails(cardEl, today) {
+    const out = {};
+    try {
+      const order = Array.from(cardEl.querySelectorAll('a')).map((a) => /\/shipping_orders\/(\d{6,})/.exec(a.getAttribute('href') || '')).find(Boolean);
+      if (order) out.orderId = order[1];
+    } catch (e) { /* detached */ }
+    const now = today || new Date();
+    for (const line of cardTitleLines(cardEl)) {
+      const m = /^(?:sold|pending|active)\s*·\s*listed on (\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?$/.exec(line);
+      if (!m) continue;
+      const month = +m[1], day = +m[2];
+      let year = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : now.getFullYear();
+      if (!m[3] && new Date(year, month - 1, day) > now) year--;
+      const d = new Date(year, month - 1, day);
+      if (d.getMonth() !== month - 1) continue;
+      out.listedOn = year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+      break;
+    }
+    return out;
+  }
   function allSoldListingCards() {
     // (2026-08-24, dead-marker fix) Widened to also include a[role="link"] -- confirmed via
     // live QA against 2 real Facebook-Checkout-sold orders that the real "View Order" control
@@ -522,7 +644,7 @@
           if (isTrustedExact || !cardStillActive) {
             const strong = t === 'relist this item' || isCheckoutMatch;
             const prev = seen.get(cardText);
-            seen.set(cardText, { cardEl: (prev && prev.cardEl) || el, strong: !!(strong || (prev && prev.strong)) });
+            seen.set(cardText, { cardEl: (prev && prev.cardEl) || el, strong: !!(strong || (prev && prev.strong)), order: !!(isCheckoutMatch || (prev && prev.order)) });
           } else {
             console.log('[FindA.Sale] allSoldListingCards: matched a widened Checkout-sold marker ("' + t + '") but its card still shows "Mark as sold" -- excluded as a likely false-positive substring match. Review manually if this card really is sold.');
           }
@@ -531,7 +653,8 @@
       }
     }
     return Array.from(seen.entries())
-      .filter(([cardText, v]) => !fbCardIsPending(cardText) && (v.strong || fbCardShowsSoldStatus(cardText)))
+      // Pending with a "View order" control is a paid order waiting to be shipped: sold. Pending without one is only a buyer talking.
+      .filter(([cardText, v]) => v.order || (!fbCardIsPending(cardText) && (v.strong || fbCardShowsSoldStatus(cardText))))
       .map(([cardText, v]) => ({ cardText, cardEl: v.cardEl }));
   }
 
@@ -667,8 +790,8 @@
   }
   function isSwitchOn(el) { return !!(el && el.getAttribute('aria-checked') === 'true'); }
 
-  window.__FAS_SEL__ = { norm, fieldByLabel, comboByLabel, optionByText, photoInput, chipsAfter, categoryChips, persistentCategoryChips, bestTextMatch,
-    elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
+  window.__FAS_SEL__ = { titleIs, norm, fieldByLabel, comboByLabel, optionByText, photoInput, chipsAfter, categoryChips, persistentCategoryChips, bestTextMatch,
+    fbTitleRejected, activeCardLines, activeCardPrices, elementByText, radioLabelByText, listingCardByTitle, listingCardsByTitle, cardMatchesItem, fbSavedListingId, cardListingIds, fbCardIsPending, alreadySoldCardByTitle, allSoldListingCards, soldCardDetails, renewButtonByTitle, loadAllListingCards, realClick, menuCheckboxByText, isMenuChecked, isDisabled, radioOptionByText,
     switchByLabel, isSwitchOn, isRadioChecked, weightExactLink, weightExactInputs,
     LABELS: { title: 'Title', price: 'Price', description: 'Description', condition: 'Condition', category: 'Category', offerToggle: 'negotiate', offerMinimum: 'Minimum price', hideFromFriendsToggle: 'friend' } };
 })();

@@ -107,7 +107,7 @@ test('reconcile: an Active duplicate, a Deleted/Expired row or the saved id mean
   assert.deepStrictEqual(G.reconcileDecide({ scan: goodScan(byId), items: withId, state: seeded, now: NOW }).toReport, []);
 });
 test('reconcile: capped per run, the rest wait', () => {
-  const many = Array.from({ length: 30 }, (_, i) => ({ id: 'I' + i, title: 'Unlisted thing number ' + i }));
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: 'I' + i, title: 'Unlisted thing number ' + i, remoteId: String(9000000000 + i) }));
   const seeded = {}; many.forEach((m) => { seeded[m.id] = { firstAt: NOW - 10 * MIN, lastAt: NOW - 10 * MIN, count: 1 }; });
   const d = G.reconcileDecide({ scan: goodScan(twister), items: many, state: seeded, now: NOW });
   assert.strictEqual(d.toReport.length, 20);

@@ -48,6 +48,48 @@ const MANUAL_RESCHEDULE_2026_09_28 = new Set<string>([
   'cmp5prjex000gaez9d5e9fjic', 'cmqquygw903m3vg730xi5sbov', 'cmr3xian9000da80uqhepuyad',
 ]);
 
+// Fresh start for the whole shop (2026-12-26): Patrick put every item that automatic cuts had lowered back to its original
+// price, and said "Regularly scheduled cuts can start 30 days from now". So every item this shop already had that day counts
+// its age from Dec 26: the 30/60/90-day steps land on Jan 25, Feb 24 and Mar 26 (the 10:08 PM Eastern runs). Items added
+// later count from their own creation date as usual, and no other organizer is affected. This replaces the list of ten ids
+// from earlier the same day (those ten are the shop's too) and is checked BEFORE the September set, whose ids it includes.
+// Restored items carry Item.excludeFromMarkdown = true until this is deployed; switch that off only after the deploy, or the
+// schedule would count from Item.createdAt and jump straight to the last step.
+const SHOP_FRESH_START_ORGANIZER_ID = 'cmnxueoas0005tfv8brnc0kky';
+const SHOP_FRESH_START_DATE = new Date('2026-12-26T18:40:00.000Z');
+// Midnight Eastern at the end of Dec 26, the day the prices went back up.
+const SHOP_FRESH_START_CREATED_BEFORE = new Date('2026-12-27T05:00:00.000Z');
+
+/** The date an item's markdown age counts from: its creation date, unless it was given a fresh start (newest one wins). */
+export function markdownStartDate(item: { id: string; createdAt: Date | string }, organizerId?: string | null): Date {
+  const createdAt = new Date(item.createdAt);
+  if (organizerId === SHOP_FRESH_START_ORGANIZER_ID && createdAt < SHOP_FRESH_START_CREATED_BEFORE) {
+    // Never earlier than the item itself: something listed on the evening of Dec 26 keeps its own date.
+    return createdAt > SHOP_FRESH_START_DATE ? createdAt : SHOP_FRESH_START_DATE;
+  }
+  if (MANUAL_RESCHEDULE_2026_09_28.has(item.id)) return MANUAL_RESCHEDULE_2026_09_28_RESET_DATE;
+  return createdAt;
+}
+
+/**
+ * The step an item has really had since its start date. A manual price edit keeps markdownStepIndexApplied (see
+ * utils/itemPriceHistory.ts), so an item that was cut, put back to full price by hand and then given a fresh start still
+ * carries the step from before it: at the last step it would never be cut again, at step 2 it would skip steps 1 and 2.
+ * That old step counts as none when the item has a fresh start, is not marked down now, and is still too young, counting
+ * from the fresh start, to have reached it. A step taken after the fresh start is always old enough, so it still counts.
+ */
+export function appliedStepSinceStart(
+  item: { createdAt: Date | string; markdownStepIndexApplied: number | null; markdownApplied: boolean | null },
+  startDate: Date,
+  daysSinceStart: number,
+  steps: Array<{ stepOrder: number; dayThreshold: number }>,
+): number {
+  const applied = item.markdownStepIndexApplied ?? 0;
+  if (applied === 0 || item.markdownApplied || startDate <= new Date(item.createdAt)) return applied;
+  const step = steps.find((s) => s.stepOrder === applied);
+  return step && daysSinceStart < step.dayThreshold ? 0 : applied;
+}
+
 /**
  * Feature: Automatic Markdown Cycles (PRO Tier)
  * Apply time-based automatic price reductions based on organizer-defined markdown cycles.
@@ -169,6 +211,8 @@ export function scheduleMarkdownCycleCron(): void {
               OR: [
                 { markdownStepIndexApplied: null },
                 { markdownStepIndexApplied: { lt: finalStepOrder } },
+                // A step left over from before the shop's fresh start is sorted out per item (appliedStepSinceStart).
+                ...(cycle.organizerId === SHOP_FRESH_START_ORGANIZER_ID ? [{ markdownApplied: false }] : []),
               ],
             },
             select: {
@@ -177,6 +221,7 @@ export function scheduleMarkdownCycleCron(): void {
               createdAt: true,
               priceBeforeMarkdown: true,
               markdownStepIndexApplied: true,
+              markdownApplied: true,
               markdownTierApplied: true,
               ebayOfferId: true,
               ebayListingId: true,
@@ -187,10 +232,8 @@ export function scheduleMarkdownCycleCron(): void {
           });
 
           for (const item of candidateItems) {
-            // See MANUAL_RESCHEDULE_2026_09_28 above -- everything else about this loop is unchanged.
-            const effectiveStartDate = MANUAL_RESCHEDULE_2026_09_28.has(item.id)
-              ? MANUAL_RESCHEDULE_2026_09_28_RESET_DATE
-              : new Date(item.createdAt);
+            // Creation date, unless the item was given a fresh start -- see markdownStartDate above.
+            const effectiveStartDate = markdownStartDate(item, cycle.organizerId);
             const daysSinceCreated = (now.getTime() - effectiveStartDate.getTime()) / (24 * 60 * 60 * 1000);
 
             // Find the LAST (highest stepOrder) step whose threshold has been reached.
@@ -207,7 +250,7 @@ export function scheduleMarkdownCycleCron(): void {
               continue; // item hasn't reached even the first step's threshold yet
             }
 
-            const alreadyAppliedStepOrder = item.markdownStepIndexApplied ?? 0;
+            const alreadyAppliedStepOrder = appliedStepSinceStart(item, effectiveStartDate, daysSinceCreated, cycle.steps);
             if (targetStep.stepOrder <= alreadyAppliedStepOrder) {
               continue; // already at or past this step
             }

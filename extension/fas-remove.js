@@ -100,6 +100,7 @@
   async function mark(item) {
     try {
       const r = await chrome.runtime.sendMessage({ type: 'markItemRemovedByRemoval', itemId: item.id });
+      try { await chrome.runtime.sendMessage({ type: 'fbLiveRemoved', title: item.title }); } catch (e) { /* replaced by the next read */ }
       if (r && r.ok === false) T('warn', 'fb_remove_report_rejected', 'FindA.Sale did not accept the "removed" update.', { itemId: item.id, response: r });
       else T('info', 'fb_remove_reported', 'Told FindA.Sale the Facebook listing is removed.', { itemId: item.id });
     } catch (e) { T('error', 'fb_remove_report_failed', 'Could not tell FindA.Sale the listing was removed: ' + ((e && e.message) || e), { itemId: item.id }); }
@@ -133,12 +134,30 @@
     const refs = (item && item.listingRefs) || {};
     return SEL.fbSavedListingId(refs.FACEBOOK || (item && (item.remoteListingId || item.remoteListingUrl)) || '');
   }
+  // Ask the background right before every remove/renew click (same account, not paused, server permit). "wait" sleeps
+  // and asks again; "skip" (false) leaves this item alone; any other refusal halts the run here.
+  async function fasMayRemove(platform, item) {
+    let r = null;
+    for (let i = 0; i < 20; i++) {
+      try { r = await chrome.runtime.sendMessage({ type: 'fasConfirmRemoval', platform: platform, itemId: item && item.id }); } catch (e) { r = null; }
+      if (!r || r.error !== 'wait') break;
+      await sleep(Math.max(1000, r.waitMs || 0) + Math.random() * 2000);
+    }
+    if (r && r.ok === true) return true;
+    if (r && r.error === 'skip') return false;
+    console.log('[FAS] removal stopped before the click: ' + ((r && r.error) || 'no answer'));
+    await new Promise(() => {});
+  }
   async function removeOne(item) {
     T('step', 'Finding this listing on your selling page', 'Looking for exactly one active card titled "' + item.title + '". If there is not exactly one, nothing is touched, so the wrong listing is never marked sold.');
     const savedId = fbItemSavedId(item);
     // 1.0.90: exact title (or saved id) only. Two live cards for this item are ambiguous: nothing is clicked and it is NOT
     // reported as already removed (both listings are still up).
-    const activeCards = SEL.listingCardsByTitle(item.title, savedId);
+    let activeCards = SEL.listingCardsByTitle(item.title, savedId);
+    if (!activeCards.length && SEL.loadAllListingCards) { // the card may simply not be loaded yet
+      await SEL.loadAllListingCards(400, { stableSteps: 4 });
+      activeCards = SEL.listingCardsByTitle(item.title, savedId);
+    }
     if (activeCards.length > 1) {
       T('warn', 'fb_remove_ambiguous', 'More than one active card is this item; nothing was clicked.', { title: item.title, count: activeCards.length });
       return { ok: false, reason: 'More than one active "' + item.title + '" listing is live on Facebook -- skipped, not guessed. Remove the extra one by hand.' };
@@ -164,6 +183,7 @@
     const fbWhy = window.FAS_REMOVAL_REASON ? window.FAS_REMOVAL_REASON.label(item) : 'sold elsewhere';
     const fbPolicy = window.FAS_REMOVAL_REASON ? window.FAS_REMOVAL_REASON.policyReason(item, 'FACEBOOK') : '';
     T('step', 'Clicking "Mark as sold"', (fbWhy === 'sold elsewhere' ? 'This item sold on FindA.Sale, so the Facebook listing has to be closed to avoid selling it twice.' : 'This listing has to come down (' + fbWhy + (fbPolicy ? ': ' + fbPolicy : '') + '). Facebook only offers "Mark as sold" to close it.'), { itemId: item.id, reason: item.reason || 'SOLD_ELSEWHERE', policyReason: fbPolicy || undefined });
+    if (!(await fasMayRemove('FACEBOOK', item))) return { ok: false, held: true };
     await realClick(match.button);
 
     // Facebook's "Mark as sold" opens a multi-step SURVEY modal (DOM-verified live 2026-07-16),
@@ -201,6 +221,7 @@
         if (!nextBtn) T('warn', 'fb_remove_next_missing', 'The survey Next button never became available after choosing an answer.');
         if (nextBtn) {
           await humanPause(300, 600);
+          if (!(await fasMayRemove('FACEBOOK', item))) return { ok: false, held: true };
           await realClick(nextBtn);
           await humanPause(500, 900); // let the survey advance before scanning for a final step
         }
@@ -222,6 +243,7 @@
     if (dialogConfirm) {
       T('step', 'Confirming in Facebook\'s dialog', 'Clicking the final confirm button so the change is saved.');
       await humanPause(300, 600);
+      if (!(await fasMayRemove('FACEBOOK', item))) return { ok: false, held: true };
       await realClick(dialogConfirm);
     }
     T('step', 'Checking that it really flipped to Sold', 'Waiting for the listing to leave the active list and stay gone for about a second, so a page refresh flicker is not mistaken for success.');
@@ -291,7 +313,8 @@
   // -- so this URL-filter optimization's premise (both sold-states land on this filtered
   // page) is accurate, but is only actually detected end-to-end as of the 2026-08-13 fix,
   // not since 2026-08-09 as originally claimed here.
-  const SOLD_STATUS_FILTER_URL = 'https://www.facebook.com/marketplace/you/selling/?referral_surface=seller_hub&status[0]=OUT_OF_STOCK';
+  // 1.0.104: a paid order waiting to be shipped is listed under Pending, not Sold, so both statuses are asked for.
+  const SOLD_STATUS_FILTER_URL = 'https://www.facebook.com/marketplace/you/selling/?referral_surface=seller_hub&status[0]=OUT_OF_STOCK&status[1]=PENDING';
 
   function currentStatusFilterParam() {
     try { return new URLSearchParams(window.location.search).get('status[0]'); } catch (e) { return null; }
@@ -324,7 +347,9 @@
     let result;
     try { result = await removeOne(item); }
     catch (e) { result = { ok: false, reason: 'Unexpected error while removing: ' + ((e && e.message) || e) }; T('error', 'fb_remove_exception', result.reason); }
-    if (result.ok) {
+    if (result.held) {
+      T('end', 'Left for later: not permitted for this item right now.');
+    } else if (result.ok) {
       T('step', 'Telling FindA.Sale it is done', 'Recording the removal so this item is not queued for removal again.');
       await mark(item);
       T('end', result.alreadyDone ? 'Already sold on Facebook; FindA.Sale synced.' : 'Removed from Facebook.');
@@ -349,7 +374,7 @@
       T('end', 'Skipped: ' + result.reason);
       await sleep(2500); // keep the explanation readable before the next navigation
     }
-    await humanPause(1000, 1800);
+    if (!result.held) await humanPause(20000, 40000); // spaced out
     let next = null;
     // chrome.runtime.sendMessage throws SYNCHRONOUSLY when the extension context is invalidated
     // (extension reloaded mid-run), so a trailing .catch() never fires. Mirror the try/catch used
@@ -416,15 +441,11 @@
     } catch (e) { T('error', 'fb_renew_report_failed', 'Could not tell FindA.Sale the listing was renewed: ' + ((e && e.message) || e), { itemId: item.id }); }
   }
 
-  // (Scope note, 2026-08-09) Unlike markSkipped() for removal, this deliberately does NOT round-
-  // trip to the backend -- there's no server-side "renewal skipped" state to record: leaving
-  // markRenewed() uncalled is sufficient, since renewDueAt simply stays in the past and
-  // getPendingRenewals will re-serve this item next cycle automatically, no new endpoint needed.
-  // Console-only for now; a Chrome notification for items that skip repeatedly (e.g. permanently
-  // capped at Facebook's 5-renewal limit) would be a reasonable follow-up but isn't built this
-  // pass -- flagged in the dev handoff, not silently omitted.
-  function markRenewalSkipped(item, reason) {
+  // A failed renewal is recorded on FindA.Sale with its reason, which backs the item off instead of retrying it at once.
+  async function markRenewalSkipped(item, reason) {
     console.log('[FindA.Sale] Renewal skipped for "' + item.title + '": ' + reason);
+    try { await chrome.runtime.sendMessage({ type: 'reportRenewalFailed', itemId: item.id, reason: reason }); }
+    catch (e) { T('error', 'fb_renew_failure_report_failed', 'Could not record the failed renewal: ' + ((e && e.message) || e), { itemId: item.id }); }
   }
 
   // Renews one item: finds its "Renew listing" button by title (single-confident-match only,
@@ -449,7 +470,11 @@
   }
   async function renewOne(item) {
     T('step', 'Finding this listing on your selling page', 'Looking for exactly one card titled "' + item.title + '" that offers Facebook\'s own "Renew listing" button.');
-    const match = SEL.renewButtonByTitle(item.title);
+    let match = SEL.renewButtonByTitle(item.title);
+    if (!match && SEL.loadAllListingCards) { // the card may simply not be loaded yet
+      await SEL.loadAllListingCards(400, { stableSteps: 4 });
+      match = SEL.renewButtonByTitle(item.title);
+    }
     if (!match) {
       // Distinguish "card not found at all" from "card found but no Renew button" (the 5-
       // renewal-cap case, ADR-100 §11) using the SAME card lookup listingCardByTitle already
@@ -464,6 +489,7 @@
     T('ok', 'Found the Renew listing button.');
     T('step', 'Clicking "Renew listing"', 'Facebook\'s own free renew keeps the listing fresh without reposting it.');
     await humanPause(300, 600);
+    if (!(await fasMayRemove('RENEWAL', item))) return { ok: false, held: true };
     await realClick(match.button);
     const toast = await waitFor(findRenewedToast, 6000).catch(() => null);
     if (!toast) {
@@ -480,7 +506,9 @@
     let result;
     try { result = await renewOne(item); }
     catch (e) { result = { ok: false, reason: 'Unexpected error while renewing: ' + ((e && e.message) || e) }; T('error', 'fb_renew_exception', result.reason); }
-    if (result.ok) {
+    if (result.held) {
+      T('end', 'Left for later: not permitted for this item right now.');
+    } else if (result.ok) {
       T('step', 'Telling FindA.Sale it was renewed', 'Pushing the next renewal date forward.');
       await markRenewed(item);
       T('end', 'Renewed on Facebook.');
@@ -493,7 +521,7 @@
         title: 'Facebook listing not renewed',
         what: result.reason,
         why: 'The extension only renews when it can match exactly one listing and see Facebook confirm it. If the listing hit Facebook\'s renewal cap, it needs Delete & relist, which is not automated.',
-        next: 'Nothing was changed. The renewal is tried again on the next check.',
+        next: 'Nothing was changed. It is tried again in 7 days, and after 3 failures it is listed on FindA.Sale for a manual check.',
         ctx: { itemId: item.id, position: (index + 1) + '/' + total }
       });
       T('end', 'Renewal skipped: ' + result.reason);
@@ -502,7 +530,7 @@
         '</b>: ' + escapeHtml(result.reason) + '</div>' +
         '<div style="margin-top:8px;font-size:11px;color:#9fb6a8">' + (index + 1) + ' of ' + total + '</div>');
     }
-    await humanPause(1000, 1800);
+    if (!result.held) await humanPause(20000, 40000); // spaced out
     let next = null;
     try { next = await chrome.runtime.sendMessage({ type: 'advanceRenewalQueue' }); } catch (e) { next = null; }
     if (next && next.ok && next.item) {
@@ -550,17 +578,27 @@
     const want = SEL.norm(title);
     if (!want) return null;
     const matches = soldCards.filter((c) => c.cardEl ? SEL.cardMatchesItem(c.cardEl, title, savedId) : c.cardText === want);
-    if (matches.length !== 1) return null;
-    if (SEL.listingCardsByTitle(title, savedId).length > 0) return null;
-    return matches[0];
+    if (!matches.length || SEL.listingCardsByTitle(title, savedId).length > 0) return null;
+    // 1.0.105: an item with several copies leaves one sold card per sale. The newest one is reported, and the server counts
+    // it only when it is newer than the last listing; without a clear newest it is skipped as before.
+    const seen = matches.map((c) => Object.assign({ card: c }, c.cardEl ? SEL.soldCardDetails(c.cardEl) : {}));
+    if (seen.length === 1) return seen[0];
+    if (seen.some((s) => !s.listedOn)) return null;
+    seen.sort((a, b) => (a.listedOn < b.listedOn ? 1 : -1));
+    return seen[0].listedOn === seen[1].listedOn ? null : Object.assign(seen[0], { several: true });
   }
 
-  async function runSoldDetectionScan() {
+  async function runSoldDetectionScan(salesOnly) {
     let resp;
     try { resp = await chrome.runtime.sendMessage({ type: 'getFacebookSoldChecks' }); } catch (e) { return; }
     const candidates = (resp && resp.ok && resp.data && resp.data.items) || [];
     if (!candidates.length) return; // nothing to check this cycle -- stay silent
 
+    // The full read also shows old rejected listings; those must not pause Facebook in the middle of listing.
+    for (const candidate of salesOnly ? [] : candidates) {
+      if (!SEL.fbTitleRejected(candidate.title)) continue;
+      try { await chrome.runtime.sendMessage({ type: 'fbListingRejected', itemId: candidate.id }); } catch (e) { /* seen again next visit */ }
+    }
     const soldCards = SEL.allSoldListingCards();
     T('info', 'fb_sold_scan', 'Checked Facebook\'s sold listings against items still available on FindA.Sale.', { candidates: candidates.length, soldCards: soldCards.length });
     if (!soldCards.length) return; // nothing currently Sold on this page at all
@@ -576,8 +614,9 @@
       }
       try {
         T('step', 'Syncing a Facebook sale to FindA.Sale', 'This item shows as Sold on Facebook but is still available on FindA.Sale, so it is marked sold here to avoid selling it twice.', { itemId: candidate.id });
-        const r = await chrome.runtime.sendMessage({ type: 'markItemSoldFromFacebook', itemId: candidate.id });
+        const r = await chrome.runtime.sendMessage({ type: 'markItemSoldFromFacebook', itemId: candidate.id, orderId: match.orderId, listedOn: match.listedOn, several: match.several });
         if (r && r.ok === false) T('warn', 'fb_sold_sync_rejected', 'FindA.Sale did not accept the sold update.', { itemId: candidate.id, response: r });
+        else if (r && r.data && r.data.ignored) { T('info', 'fb_sold_not_new', 'This sold listing is older than the current one, so nothing was changed.', { itemId: candidate.id, reason: r.data.ignored }); continue; }
         else T('ok', 'FindA.Sale updated.', { itemId: candidate.id });
         matchedTitles.push(candidate.title);
       } catch (e) {
@@ -688,7 +727,7 @@
         title: 'Facebook account is not available',
         what: 'Facebook showed a login, checkpoint or "Marketplace not available" page instead of your selling page (' + account.bad + ').',
         why: 'You may be logged out, or Facebook has restricted or checked the account. The extension never tries to get past these.',
-        next: 'Facebook removals and renewals are paused so nothing keeps failing. Remove sold Facebook listings by hand, or log in / restore access and the extension resumes.',
+        next: 'Facebook is paused. Remove sold Facebook listings by hand, or restore access and then un-pause Facebook in the FindA.Sale popup.',
         ctx: { reason: account.bad }
       });
       T('end', 'Paused: Facebook account unavailable.');
@@ -722,6 +761,24 @@
     //      lands in case 2 above.
     const onTitleSearchPage = !!currentTitleSearchParam();
     const onSoldFilterPage = pageOnSoldFilterView();
+    // Paused (or the pause list cannot be read): leave the organizer's own page where it is and do nothing on it.
+    let fbPaused = true;
+    try {
+      const p = await chrome.runtime.sendMessage({ type: 'getPausedMarketplaces' });
+      fbPaused = !p || !Array.isArray(p.paused) || p.paused.indexOf('FACEBOOK') !== -1;
+    } catch (e) { /* stays paused */ }
+    if (fbPaused) return;
+    // The extension's own read of every live title (background tab it opened): look and report, click nothing.
+    if (/[?&]fas_inventory=1\b/.test(location.search || '')) {
+      const read = await SEL.loadAllListingCards(400, { onHiddenStall: async () => {
+        try { await chrome.runtime.sendMessage({ type: 'fbLiveTitlesHidden' }); } catch (e) { /* stays where it is */ }
+      } });
+      // 1.0.105: a full read also shows every sale made on Facebook, so sales are noticed while listings are going up.
+      // Only after a read that reached the end: every live card must be on the page to rule out an item still for sale.
+      if (read && read.complete) { try { await runSoldDetectionScan(true); } catch (e) { /* the titles below still count */ } }
+      try { await chrome.runtime.sendMessage({ type: 'fbLiveTitles', cards: SEL.activeCardLines(), prices: SEL.activeCardPrices(), complete: !!(read && read.complete) }); } catch (e) { /* read again later */ }
+      return;
+    }
     if (!onTitleSearchPage && !onSoldFilterPage) {
       window.location.href = SOLD_STATUS_FILTER_URL;
       return;

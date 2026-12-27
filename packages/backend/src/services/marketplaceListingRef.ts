@@ -105,6 +105,16 @@ export function pickStoredRemoteRef(platform: string, input: { remoteListingId?:
   return rawId ? rawId.slice(0, MAX_REF_LENGTH) : null; // unparseable but reported: keep it exactly as before
 }
 
+/**
+ * A posting kept under a title of its own (an older copy that replaced the newer one) is stored as "<id>#title=<encoded>",
+ * so removal can still require the id and a title to agree. Empty string when no title was saved.
+ */
+export function postingTitleOf(stored: string | null | undefined): string {
+  const m = /#title=([^#]+)$/.exec(String(stored ?? ''));
+  if (!m) return '';
+  try { return decodeURIComponent(m[1]); } catch { return ''; }
+}
+
 /** Resolve a stored value to what a sync queue entry should carry. Empty strings when there is nothing. */
 export function resolveListingRef(platform: string, stored: string | null | undefined): { remoteListingId: string; remoteListingUrl: string } {
   const raw = typeof stored === 'string' ? stored.trim() : '';

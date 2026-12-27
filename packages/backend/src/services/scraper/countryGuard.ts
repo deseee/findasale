@@ -36,8 +36,9 @@ const REGION_NAMES = (
   'minnesota,mississippi,missouri,montana,nebraska,nevada,new hampshire,new jersey,new mexico,new york,' +
   'north carolina,north dakota,ohio,oklahoma,oregon,pennsylvania,rhode island,south carolina,south dakota,' +
   'tennessee,texas,utah,vermont,virginia,washington,west virginia,wisconsin,wyoming,puerto rico,guam,' +
-  'alberta,british columbia,manitoba,new brunswick,newfoundland,newfoundland and labrador,nova scotia,' +
-  'northwest territories,nunavut,ontario,prince edward island,quebec,saskatchewan,yukon'
+  'alberta,british columbia,manitoba,new brunswick,newfoundland,newfoundland and labrador,newfoundland & labrador,nova scotia,' +
+  'northwest territories,nunavut,ontario,prince edward island,pei,quebec,saskatchewan,yukon,yukon territory,' +
+  'us virgin islands,virgin islands,american samoa,northern mariana islands,washington dc'
 ).split(',');
 
 const REGIONS = new Set([...REGION_CODES, ...REGION_NAMES.map((n) => n.toUpperCase())]);
@@ -62,6 +63,15 @@ const FOREIGN_COUNTRY_NAMES = new Set(
     'israel,ישראל'
   ).split(',')
 );
+
+// Country names that are also the name of a US town or neighbourhood (Jamaica in Queens, Peru IN, Poland OH, Cuba MO, Mexico MO).
+// Sources often give the bigger city beside such an address, so when the coordinates are plainly in the US, the coordinates win.
+// The number is the lowest latitude that counts: Mexico itself reaches 32.8, and the others are nowhere near the contiguous US.
+const US_TOWN_NAMES: Record<string, number> = {
+  mexico: 32.8, jamaica: 24.3, peru: 24.3, poland: 24.3, norway: 24.3, sweden: 24.3, denmark: 24.3, belgium: 24.3, cuba: 24.3,
+  panama: 24.3, wales: 24.3, china: 24.3, egypt: 24.3, brazil: 24.3, greece: 24.3, ireland: 24.3, england: 24.3, scotland: 24.3,
+  turkey: 24.3, chile: 24.3, spain: 24.3, germany: 24.3,
+};
 
 /** Lowercase, drop Latin accents and bidi control marks, collapse spaces. */
 function fold(value: string): string {
@@ -100,19 +110,23 @@ export function nonUsCaReason(input: GuardInput): string | null {
   const code = (input.countryCode ?? '').trim().toUpperCase();
   if (code && !ALLOWED_COUNTRY_CODES.has(code)) return `country code ${code}`;
 
-  const state = (input.state ?? '').replace(/\./g, '').trim().toUpperCase();
+  const state = fold(input.state ?? '').replace(/\./g, '').toUpperCase(); // fold: "Québec" is Quebec
   if (state && !REGIONS.has(state)) return `state/province "${input.state}" is not in the US or Canada`;
 
   if (code) return null; // the source says US/CA
 
   const tail = addressTail(input.address ?? '');
   if (US_CA_COUNTRY_NAMES.has(tail)) return null;
+  const { lat, lng } = input;
+  const [, usMaxLat, usMinLng, usMaxLng] = BOXES[0];
+  const townFrom = Object.prototype.hasOwnProperty.call(US_TOWN_NAMES, tail) ? US_TOWN_NAMES[tail] : null;
+  const isUsTown = townFrom !== null && typeof lat === 'number' && typeof lng === 'number' &&
+    lat >= townFrom && lat <= usMaxLat && lng >= usMinLng && lng <= usMaxLng;
   // "1 Main St, Mexico" for the city of Mexico, MO is a city, not a country.
-  if (FOREIGN_COUNTRY_NAMES.has(tail) && tail !== fold(input.city ?? '')) {
+  if (FOREIGN_COUNTRY_NAMES.has(tail) && tail !== fold(input.city ?? '') && !isUsTown) {
     return `address country "${tail}"`;
   }
 
-  const { lat, lng } = input;
   if (typeof lat === 'number' && typeof lng === 'number' && !(lat === 0 && lng === 0)) {
     const inside = BOXES.some(([a, b, c, d]) => lat >= a && lat <= b && lng >= c && lng <= d);
     if (!inside) return `coordinates ${lat},${lng} are outside the US and Canada`;

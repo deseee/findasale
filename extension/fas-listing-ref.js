@@ -141,6 +141,25 @@
     var anyClear = list.some(function (c) { return c && c.state === 'clear'; });
     return { published: false, reason: list.length === 0 ? 'no_checks' : (anyClear ? 'not_in_closet' : 'closet_unreadable') };
   }
+  // A public Craigslist posting URL names its title ("/d/<city>-<title words>/<id>.html"). False when those words are not
+  // the start of `title`: the page is some other posting and must not be recorded as this item's. URLs without that part pass.
+  function craigslistUrlMatchesTitle(url, title) {
+    var m = /\/d\/([^\/?#]+)\/\d{9,12}\.html/i.exec(String(url || ''));
+    if (!m) return true;
+    var words = function (s) {
+      var t = String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/['\u2019]/g, '').toLowerCase();
+      return t.split(/[^a-z0-9]+/).filter(function (w) { return w.length > 1; });
+    };
+    var slug = words(m[1]), want = words(title);
+    if (!want.length) return true;
+    var need = Math.min(2, want.length);
+    // The slug starts with the city (one to four words); everything after it must be the start of the title.
+    for (var i = 0; i <= 4 && slug.length - i >= need; i++) {
+      var rest = slug.slice(i);
+      if (rest.every(function (w, k) { return want[k] !== undefined && (want[k] === w || (k === rest.length - 1 && want[k].indexOf(w) === 0)); })) return true;
+    }
+    return false;
+  }
   function abs(h, base) {
     var s = String(h || '');
     if (/^https?:\/\//i.test(s)) return s;
@@ -150,7 +169,7 @@
   var api = {
     REMOTE_ID_RE: REMOTE_ID_RE, HOST_RE: HOST_RE,
     normalizeRemoteId: normalizeRemoteId, idFromUrl: idFromUrl, listingRefFromUrl: listingRefFromUrl,
-    sanitizeListedRef: sanitizeListedRef, capturePageListingRef: capturePageListingRef, pickPostedListing: pickPostedListing, unconfirmedPublishVerdict: unconfirmedPublishVerdict
+    sanitizeListedRef: sanitizeListedRef, craigslistUrlMatchesTitle: craigslistUrlMatchesTitle, capturePageListingRef: capturePageListingRef, pickPostedListing: pickPostedListing, unconfirmedPublishVerdict: unconfirmedPublishVerdict
   };
   root.FAS_LISTING_REF = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

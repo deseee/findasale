@@ -9,7 +9,7 @@
  * Pure module, no React.
  */
 import { buildItemSavePayload } from './buildItemSavePayload';
-import type { ItemFormData, ItemSavePayload, ItemSaveTouched } from './buildItemSavePayload';
+import type { ItemFormData, ItemSavePayload, ItemSaveTouched, StoredBestOffer } from './buildItemSavePayload';
 import { untouchedConditionValue, untouchedGradeValue } from './itemFormCondition';
 
 export interface EditSaveInput {
@@ -19,6 +19,8 @@ export interface EditSaveInput {
   inStockText: string;
   /** False when the In stock field was not changed this session: inStock is then omitted. */
   inStockTouched?: boolean;
+  /** Saved best-offer amounts and whether their percent fields were edited. */
+  storedBestOffer?: StoredBestOffer;
   touched: ItemSaveTouched;
   /** True once the organizer changed the condition or the grade on this form (reset after a save). */
   conditionTouched: boolean;
@@ -38,7 +40,7 @@ export function buildEditSavePayload(input: EditSaveInput): ItemSavePayload {
         conditionGrade: untouchedGradeValue(input.loadedGrade),
       };
   return buildItemSavePayload(
-    { formData, quantityText: input.quantityText, inStockText: input.inStockText, inStockTouched: input.inStockTouched },
+    { formData, quantityText: input.quantityText, inStockText: input.inStockText, inStockTouched: input.inStockTouched, storedBestOffer: input.storedBestOffer },
     input.touched,
     { skipMarketplaceSync: input.skipMarketplaceSync === true }
   );

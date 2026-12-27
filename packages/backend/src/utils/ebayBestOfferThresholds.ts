@@ -104,6 +104,28 @@ export function resolveBestOfferThresholds(
   return { accept: null, minimum: null, adjusted: true };
 }
 
+/**
+ * A markdown can replace a listing's thresholds with the safe pair for the marked-down price. When the price goes back
+ * up, that pair is still valid, so eBay would keep auto-accepting offers near the old low price. This returns the safe
+ * pair for the new price, but only when the thresholds on eBay are that repair pair for the old price (within 2%, since
+ * a small price step can follow the repair). Amounts the organizer chose do not match both ratios and return null.
+ */
+export function thresholdsAfterPriceRaise(
+  oldPrice: unknown,
+  newPrice: number,
+  currentAccept: unknown,
+  currentMinimum: unknown
+): BestOfferThresholdPair | null {
+  const old = toBestOfferAmount(oldPrice);
+  const accept = toBestOfferAmount(currentAccept);
+  const minimum = toBestOfferAmount(currentMinimum);
+  if (old == null || accept == null || minimum == null || !Number.isFinite(newPrice) || newPrice <= old) return null;
+  const near = (actual: number, expected: number) => Math.abs(actual - expected) <= Math.max(0.01, expected * 0.02);
+  if (!near(accept, old * 0.9) || !near(minimum, accept * 0.75)) return null;
+  const next = computeSafeBestOfferThresholds(newPrice);
+  return areBestOfferThresholdsValid(newPrice, next.accept, next.minimum) ? next : null;
+}
+
 export interface EbayBestOfferTerms {
   bestOfferEnabled: true;
   autoAcceptPrice?: { value: string; currency: string };
@@ -124,14 +146,20 @@ export function buildBestOfferTerms(price: number, storedAccept: unknown, stored
  * For GET-then-PUT paths that echo eBay's own offer back with a new price: if the offer's
  * existing bestOfferTerms thresholds are invalid for the new price, fix them in place
  * (same rules as resolveBestOfferThresholds). Every other bestOfferTerms field is kept.
- * Returns true when the offer was changed.
+ * When previousPrice is given and the price went up, thresholds left by an earlier markdown repair go up with it
+ * (thresholdsAfterPriceRaise). Returns true when the offer was changed.
  */
-export function sanitizeOfferBestOfferTerms(offer: Record<string, unknown>, price: number): boolean {
+export function sanitizeOfferBestOfferTerms(
+  offer: Record<string, unknown>,
+  price: number,
+  previousPrice?: unknown
+): boolean {
   const terms = offer.bestOfferTerms as Record<string, unknown> | undefined;
   if (!terms || typeof terms !== 'object') return false;
   const acceptObj = terms.autoAcceptPrice as Record<string, unknown> | undefined;
   const declineObj = terms.autoDeclinePrice as Record<string, unknown> | undefined;
-  const r = resolveBestOfferThresholds(price, acceptObj, declineObj);
+  const raised = thresholdsAfterPriceRaise(previousPrice, price, acceptObj, declineObj);
+  const r = raised ? { ...raised, adjusted: true } : resolveBestOfferThresholds(price, acceptObj, declineObj);
   if (!r.adjusted) return false;
   const next: Record<string, unknown> = { ...terms };
   delete next.autoAcceptPrice;

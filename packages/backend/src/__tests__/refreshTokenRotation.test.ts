@@ -109,6 +109,7 @@ beforeEach(() => {
   mockRows.length = 0;
   __resetRefreshTokenCaches();
   delete process.env.AUTH_REFRESH_REUSE_LEEWAY_SECONDS;
+  delete process.env.AUTH_REFRESH_LOST_RESPONSE_HOURS;
   delete process.env.AUTH_LEGACY_REFRESH_GRACE_DAYS;
   delete process.env.AUTH_LEGACY_REFRESH_GRACE_STARTS_AT;
   mockPrisma.user.findUnique.mockReset().mockResolvedValue({ ...userRow });
@@ -182,6 +183,7 @@ describe('POST /auth/refresh rotation', () => {
 
   it('reuse detection: replaying a consumed token (outside the leeway) revokes the WHOLE family and logs a security event', async () => {
     process.env.AUTH_REFRESH_REUSE_LEEWAY_SECONDS = '0';
+    process.env.AUTH_REFRESH_LOST_RESPONSE_HOURS = '0';
     const a = await issueRefreshToken(claims);
     const first = await refresh({ cookie: a });
     expect(first.status).toBe(200);
@@ -284,6 +286,69 @@ describe('POST /auth/refresh rotation', () => {
   });
 });
 
+describe('a rotation response that never reached the browser', () => {
+  // Consume `a`, then age the rotation past the leeway: the client still holds `a`.
+  const lose = async () => {
+    const a = await issueRefreshToken(claims);
+    const first = await refresh({ cookie: a });
+    rowFor(a).revokedAt = new Date(Date.now() - 67 * 60 * 1000);
+    rowFor(first.rotated!).createdAt = rowFor(a).revokedAt;
+    return { a, b: first.rotated! };
+  };
+
+  it('recovers: the old cookie gets a new token and the family survives', async () => {
+    const { a, b } = await lose();
+    const res = await refresh({ cookie: a });
+    expect(res.status).toBe(200);
+    expect(res.rotated).toBeTruthy();
+    expect(rowFor(b).revokedReason).toBe('superseded');
+    expect(rowFor(res.rotated!).revokedAt).toBeNull();
+    expect(rowFor(a).replacedById).toBe(rowFor(res.rotated!).id);
+    expect((await refresh({ cookie: res.rotated })).status).toBe(200);
+  });
+
+  it('the extension (header) presenting the old cookie does not revoke the family', async () => {
+    const { a, b } = await lose();
+    expect((await refresh({ header: a })).status).toBe(200);
+    expect(rowFor(b).revokedAt).toBeNull();
+    expect((await refresh({ cookie: a })).status).toBe(200);
+  });
+
+  it('two calls recovering at once both get a token that keeps working', async () => {
+    const { a } = await lose();
+    const one = await refresh({ cookie: a });
+    const two = await refresh({ cookie: a });
+    expect(two.status).toBe(200);
+    expect((await refresh({ cookie: one.rotated })).status).toBe(200);
+    expect((await refresh({ cookie: two.rotated })).status).toBe(200);
+  });
+
+  it('the superseded token turning up afterwards is reuse and revokes the family', async () => {
+    process.env.AUTH_REFRESH_REUSE_LEEWAY_SECONDS = '0';
+    const { a, b } = await lose();
+    const res = await refresh({ cookie: a });
+    await new Promise((r) => setTimeout(r, 5));
+    const stolen = await refresh({ cookie: b });
+    expect(stolen.json.code).toBe('REFRESH_REUSE_DETECTED');
+    expect((await refresh({ cookie: res.rotated })).status).toBe(401);
+  });
+
+  it('no recovery once the replacement was used', async () => {
+    const { a, b } = await lose();
+    await refresh({ cookie: b });
+    expect((await refresh({ cookie: a })).json.code).toBe('REFRESH_REUSE_DETECTED');
+  });
+
+  it('no recovery from a different user agent or after the window', async () => {
+    const one = await lose();
+    rowFor(one.b).userAgent = 'Other/1';
+    expect((await refresh({ cookie: one.a })).json.code).toBe('REFRESH_REUSE_DETECTED');
+    const two = await lose();
+    rowFor(two.a).revokedAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    expect((await refresh({ cookie: two.a })).json.code).toBe('REFRESH_REUSE_DETECTED');
+  });
+});
+
 describe('header-sourced refresh (browser extension: cannot store a rotated cookie)', () => {
   it('validates against the row but neither consumes it nor hands out a new refresh token', async () => {
     const a = await issueRefreshToken(claims);
@@ -319,6 +384,7 @@ describe('legacy (pre-deploy) refresh tokens: one-time grace upgrade', () => {
 
   it('a replay of the same legacy token (outside the leeway) is refused and revokes the upgraded family', async () => {
     process.env.AUTH_REFRESH_REUSE_LEEWAY_SECONDS = '0';
+    process.env.AUTH_REFRESH_LOST_RESPONSE_HOURS = '0';
     const legacy = legacyToken();
     const first = await refresh({ cookie: legacy });
     expect(first.status).toBe(200);

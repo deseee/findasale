@@ -153,6 +153,23 @@ export async function applyKitIncludes<T extends { id: string; listingType?: str
   return items.map((i) => (isKitListingType(i.listingType) ? { ...i, description: withKitIncludes(i.description, lines.get(i.id) ?? []) } : i));
 }
 
+/**
+ * A one-off kit was made for one buyer. It is a kit whose shipping setting is "Don't list" (ebayShippingOverride 'DONT_LIST', the
+ * "One-off kit" box on its edit page): never posted by the auto queue, and offered in the extension only when asked for.
+ */
+export const isOneOffKit = (item: { ebayShippingOverride?: string | null }, extras: Pick<ListingExtras, 'isKit'> | undefined): boolean =>
+  extras?.isKit === true && item.ebayShippingOverride === 'DONT_LIST';
+
+/**
+ * Extension 1.0.108 and later asks for one-off kits (?oneOffKits=1) and hides them itself behind "Show one-off kits". Older
+ * versions would offer them like any item, so they only get the ones already listed somewhere (renewals and sold checks need those).
+ */
+export function withoutUnaskedOneOffKits<T extends object>(entries: T[], asked: boolean): T[] {
+  if (asked) return entries;
+  return entries.filter((e) => (e as { oneOffKit?: boolean }).oneOffKit !== true
+    || Object.entries(e).some(([k, v]) => k.startsWith('marketplaceListed') && v === true));
+}
+
 /** Where-clause fragment: the organizer's sale items plus the organizer's saleless KITS (a kit may live outside any sale). */
 export function organizerListableScope(organizerId: string) {
   return [

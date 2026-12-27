@@ -56,6 +56,7 @@ if (!process.env.EBAY_PROXY_SECRET) {
 import * as Sentry from '@sentry/node';
 import express from 'express';
 import cors from 'cors';
+import { reportProxyShape, useSignedVisitorIp } from './lib/visitorIp'; // 2026-12-27: real visitor address for requests proxied by finda.sale
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -369,8 +370,14 @@ const httpServer = http.createServer(app);
 
 // ─── Security ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-// Trust the first proxy (ngrok / reverse proxy) so rate-limiter and IP detection work correctly
-app.set('trust proxy', 1);
+// How many proxies sit between the caller and this process. 2026-12-27: this was 1, which made req.ip the address of the
+// platform's own delivery network (the last hop) instead of the caller's, so per-address limits were shared by unrelated
+// people. The platform replaces any X-Forwarded-For a caller sends, so counting two hops back can't be faked by a caller.
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS) || 2);
+
+// Requests that came through finda.sale carry the visitor's own address, signed by our frontend. Must run before any limiter.
+app.use(reportProxyShape);
+app.use(useSignedVisitorIp);
 
 // Helmet sets safe defaults for ~15 HTTP headers
 app.use(
@@ -557,7 +564,7 @@ const viewerLimiter = rateLimit({
 });
 
 // Stricter limit on auth routes — 100 failed req / 15 min per IP (successful logins don't count)
-// Test accounts (@example.com) bypass rate limiting for automated QA testing
+// Test accounts (@example.com) bypass rate limiting for automated QA testing, except in production
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
@@ -572,9 +579,10 @@ const authLimiter = rateLimit({
     // Bypass rate limit for QA sessions using the shared bypass secret
     if (isQABypassRequest(req)) return true;
 
-    // Bypass rate limit for test accounts (@example.com)
-    const email = req.body?.email?.toLowerCase();
-    if (email && email.endsWith('@example.com')) return true;
+    // Bypass rate limit for test accounts (@example.com). Never in production (2026-12-27); QA against
+    // production sends the QA secret instead.
+    const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase() : '';
+    if (process.env.NODE_ENV !== 'production' && email.endsWith('@example.com')) return true;
 
     // Bypass rate limit for session check — auth/me fires on every SSR page navigation
     // and should never be subject to login-attempt throttling.

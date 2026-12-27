@@ -74,6 +74,33 @@ export const createSingleFlight = <T>(fn: () => Promise<T>): (() => Promise<T>) 
   };
 };
 
+/**
+ * One refresh across every caller and tab: runs under a browser-wide lock (when the browser has Web Locks) and is skipped
+ * if a refresh already succeeded moments ago, because its cookies are already in place. Two rotations back to back can
+ * leave the browser holding a consumed refresh token.
+ */
+export const skipIfJustRefreshed = <T>(
+  doRefresh: () => Promise<T>,
+  opts: {
+    now?: () => number;
+    read: () => number;
+    write: (at: number) => void;
+    lock?: <R>(fn: () => Promise<R>) => Promise<R>;
+    windowMs?: number;
+  }
+): (() => Promise<T | undefined>) => {
+  const now = opts.now ?? Date.now;
+  const windowMs = opts.windowMs ?? 5000;
+  const run = async (): Promise<T | undefined> => {
+    const age = now() - opts.read();
+    if (age >= 0 && age < windowMs) return undefined;
+    const result = await doRefresh();
+    opts.write(now());
+    return result;
+  };
+  return () => (opts.lock ? opts.lock(run) : run());
+};
+
 export class TransientRefreshError extends Error {
   readonly cause: unknown;
   constructor(cause: unknown) {

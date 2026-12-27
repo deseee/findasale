@@ -40,7 +40,8 @@ export interface PreviewModalProps {
     condition?: string;
     description?: string;
   }) => Promise<void>;
-  onDelete: (itemId: string) => void;
+  // May be async: the modal closes only if it resolves, and stays open if it rejects.
+  onDelete: (itemId: string) => void | Promise<void>;
   onRetake: (itemId: string) => void;
   // Re-run Smart tagging on this item's already-stored photos (no re-upload).
   // Optional so existing PreviewModal call sites (e.g. quality/face-detection
@@ -89,6 +90,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
   // normal React-rendered confirmation avoids ever blocking the main thread with a native
   // dialog while the camera is live.
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Fetch full item data when modal opens to ensure we have AI-analyzed fields
   useEffect(() => {
@@ -105,13 +107,14 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
       .then((res) => {
         const fetchedItem = res.data;
         setFullItem(fetchedItem);
-        // Update edits with fetched data
-        setEdits({
-          title: fetchedItem.title || '',
-          category: fetchedItem.category || '',
-          condition: fetchedItem.condition || '',
-          description: fetchedItem.description || '',
-        });
+        // Update edits with fetched data. Empty server fields keep what was already typed
+        // (the id can change from temp- to real while the modal is open).
+        setEdits((prev) => ({
+          title: fetchedItem.title || prev.title,
+          category: fetchedItem.category || prev.category,
+          condition: fetchedItem.condition || prev.condition,
+          description: fetchedItem.description || prev.description,
+        }));
       })
       .catch((err) => {
         console.error('Failed to fetch full item data:', err);
@@ -153,10 +156,22 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
     setShowDeleteConfirm(true);
   };
 
-  const handleConfirmDelete = () => {
-    setShowDeleteConfirm(false);
-    onDelete(item.id);
-    onClose();
+  const handleConfirmDelete = async () => {
+    setDeleting(true);
+    try {
+      await onDelete(item.id);
+      onClose();
+    } catch {
+      // The parent already showed the error; keep the item open.
+      setShowDeleteConfirm(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // Closing mid-delete would let a late result act on a different preview.
+  const requestClose = () => {
+    if (!deleting) onClose();
   };
 
   const handleVoiceExtraction = (result: {
@@ -197,7 +212,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
   return (
     <div
       className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4"
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
         className="bg-white dark:bg-gray-800 rounded-xl shadow-xl w-full max-w-2xl max-h-screen overflow-y-auto"
@@ -207,7 +222,8 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
         <div className="sticky top-0 bg-white dark:bg-gray-800 border-b border-warm-200 dark:border-gray-700 p-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-warm-900 dark:text-warm-100">Review Item</h2>
           <button
-            onClick={onClose}
+            onClick={requestClose}
+            disabled={deleting}
             className="text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-100 text-2xl leading-none"
             aria-label="Close modal"
           >
@@ -529,15 +545,17 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
               <div className="flex gap-3">
                 <button
                   onClick={() => setShowDeleteConfirm(false)}
+                  disabled={deleting}
                   className="flex-1 px-4 py-2 border border-warm-300 dark:border-gray-600 rounded-lg text-warm-700 dark:text-warm-300 hover:bg-warm-50 dark:hover:bg-gray-700 font-medium text-sm"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleConfirmDelete}
-                  className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-medium text-sm"
+                  disabled={deleting}
+                  className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-medium text-sm disabled:opacity-50"
                 >
-                  Delete
+                  {deleting ? 'Deleting...' : 'Delete'}
                 </button>
               </div>
             </div>

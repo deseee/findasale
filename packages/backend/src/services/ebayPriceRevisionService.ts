@@ -40,6 +40,7 @@ import {
   isBestOfferThresholdError,
   computeSafeBestOfferThresholds,
   sanitizeOfferBestOfferTerms,
+  thresholdsAfterPriceRaise,
 } from '../utils/ebayBestOfferThresholds';
 
 export interface EbayPriceRevisionResult {
@@ -66,7 +67,7 @@ export interface EbayPriceRevisionResult {
   // attempt failed and a repair retry succeeded. Absent on a first-try success (the common
   // case) and absent (not false) when no repair was attempted at all.
   repaired?: boolean;
-  repairMethod?: 'best-offer-threshold' | 'category-aspect' | 'republish-escalation';
+  repairMethod?: 'best-offer-threshold' | 'category-aspect' | 'republish-escalation' | 'price-only';
 }
 
 // ── eBay-sync-issues auto-repair helpers (2026-09-19) ──────────────────────────
@@ -357,6 +358,42 @@ async function ensureInventoryItemPackaging(
   return { ok: putOk };
 }
 
+/**
+ * Changes a published offer's price and nothing else. The call answers HTTP 200 (or 207) with one entry per SKU and per
+ * offer, each with its own statusCode, so success needs every one of them to be 2xx.
+ */
+async function putPriceOnly(
+  sku: string,
+  offerId: string,
+  price: number,
+  accessToken: string,
+): Promise<{ ok: boolean; detail?: string }> {
+  const res = await ebayFetch('/sell/inventory/v1/bulk_update_price_quantity', accessToken, {
+    method: 'POST',
+    body: { requests: [{ sku, offers: [{ offerId, price: { currency: 'USD', value: price.toFixed(2) } }] }] },
+  });
+  trackEbayCall();
+  const text = await res.text().catch(() => '');
+  if (!res.ok) return { ok: false, detail: `HTTP ${res.status} ${text.slice(0, 300)}` };
+  try {
+    const entries = ((JSON.parse(text) as any).responses ?? []) as Array<{ statusCode?: number; offerId?: string }>;
+    const ok = entries.length > 0 && entries.every((e) => typeof e.statusCode === 'number' && e.statusCode >= 200 && e.statusCode < 300);
+    return ok ? { ok: true } : { ok: false, detail: text.slice(0, 300) };
+  } catch {
+    return { ok: false, detail: `unreadable answer ${text.slice(0, 200)}` };
+  }
+}
+
+/** True when a published offer already carries this price in USD, so a price push would change nothing. */
+export function isOfferAlreadyAtPrice(offer: Record<string, unknown>, price: number): boolean {
+  if (offer.status !== 'PUBLISHED') return false;
+  const live = (offer.pricingSummary as Record<string, unknown> | undefined)?.price as Record<string, unknown> | undefined;
+  const value = Number(live?.value);
+  if (live?.value == null || !Number.isFinite(value)) return false;
+  if (live.currency != null && live.currency !== 'USD') return false;
+  return Math.round(value * 100) === Math.round(price * 100);
+}
+
 export async function reviseEbayOfferPrice(
   offerId: string | null | undefined,
   newPrice: number,
@@ -403,6 +440,13 @@ export async function reviseEbayOfferPrice(
       return { ok: false, reason: 'get-failed', detail: `HTTP ${getRes.status} ${bodyText.slice(0, 200)}` };
     }
     const offerBody = (await getRes.json()) as Record<string, unknown>;
+    // Already right (2026-12-26, item cmnzf780a0009pf19ru5qppqn): when eBay's live offer already carries the wanted price
+    // there is nothing to send. Without this a listing eBay will not let us edit (a missing item specific) failed the no-op
+    // PUT on every sync cycle, and each failure re-ran reanalyzeItem over the organizer's own title and description.
+    if (isOfferAlreadyAtPrice(offerBody, safeNewPrice)) {
+      console.log(`[eBay PriceRevision] offer=${offerId} item=${itemId ?? 'n/a'}: eBay already shows ${safeNewPrice.toFixed(2)}, nothing to send`);
+      return { ok: true, method: 'inventory-api' };
+    }
     // Diagnostic (2026-09-19): the Loy Norrix vinyl-record shipping-package-type
     // rejection is a GET-then-PUT round-trip failure we haven't been able to see the
     // literal shape of yet -- log exactly what eBay's GET returns for the packaging
@@ -527,6 +571,7 @@ export async function reviseEbayOfferPrice(
     // the offer is preserved exactly as eBay returned it — this is a price-only
     // revision, not a full offer rewrite (that's heal25005's job, a different blast
     // radius for a different failure class).
+    const livePrice = ((offerBody.pricingSummary as Record<string, unknown> | undefined)?.price as Record<string, unknown> | undefined)?.value;
     const buildUpdatedOffer = (bestOffer?: { accept: number; minimum: number }): Record<string, unknown> => {
       const offer: Record<string, unknown> = {
         ...offerBody,
@@ -545,7 +590,7 @@ export async function reviseEbayOfferPrice(
           autoAcceptPrice: { value: bestOffer.accept.toFixed(2), currency: 'USD' },
           autoDeclinePrice: { value: bestOffer.minimum.toFixed(2), currency: 'USD' },
         };
-      } else if (sanitizeOfferBestOfferTerms(offer, safeNewPrice)) {
+      } else if (sanitizeOfferBestOfferTerms(offer, safeNewPrice, livePrice)) {
         // 2026-10-28: the GET body echoes the listing's existing thresholds. When the new
         // (marked-down) price would leave them at or above the price, fix them before the
         // first PUT using the same repair numbers, instead of waiting for eBay to reject it.
@@ -612,8 +657,21 @@ export async function reviseEbayOfferPrice(
           return { ok: true, method: 'inventory-api', repaired: true, repairMethod: 'category-aspect' };
         }
       }
-      const reanalysis = await reanalyzeItem(itemId, { apply: true, syncEbay: false });
-      if ('ok' in reanalysis && reanalysis.ok) {
+      // Price-only route (2026-12-26, item cmnzf780a0009pf19ru5qppqn): eBay names an item specific as missing although the
+      // inventory item already carries a valid value for it, because the full offer PUT also re-checks the rest of the live
+      // listing. bulk_update_price_quantity changes the price alone.
+      if (aspectResult.alreadyValid && sku) {
+        const priceOnly = await putPriceOnly(sku, offerId, safeNewPrice, accessToken);
+        if (priceOnly.ok) {
+          console.log(`[eBay PriceRevision] offer=${offerId} item=${itemId}: price-only update accepted at ${safeNewPrice.toFixed(2)}`);
+          return { ok: true, method: 'inventory-api', repaired: true, repairMethod: 'price-only' };
+        }
+        console.log(`[eBay PriceRevision] offer=${offerId} item=${itemId}: price-only update refused (${priceOnly.detail})`);
+      }
+      // Re-analyzing writes a new AI title, description, condition and grade over the organizer's own. It can only help when
+      // the item specific really is absent, so it never runs for one that eBay already has.
+      const reanalysis = aspectResult.alreadyValid ? null : await reanalyzeItem(itemId, { apply: true, syncEbay: false });
+      if (reanalysis && 'ok' in reanalysis && reanalysis.ok) {
         const repairAttempt = await putOffer(buildUpdatedOffer());
         if (repairAttempt.ok) {
           return { ok: true, method: 'inventory-api', repaired: true, repairMethod: 'category-aspect' };
@@ -750,6 +808,50 @@ async function resolveLegacyConditionDescriptors(
   return null;
 }
 
+/** The best-offer pair to send with a price raise on a legacy listing, or null to leave the listing's own amounts alone. */
+async function readRaisedBestOffer(
+  ebayListingId: string,
+  newPrice: number,
+  accessToken: string,
+  itemId?: string
+): Promise<{ accept: number; minimum: number } | null> {
+  try {
+    const res = await fetch(ebayProxyUrl('/ws/api.dll'), {
+      method: 'POST',
+      headers: {
+        'X-EBAY-API-CALL-NAME': 'GetItem',
+        'X-EBAY-API-SITEID': '0',
+        'X-EBAY-API-COMPATIBILITY-LEVEL': '967',
+        'X-EBAY-API-APP-NAME': process.env.EBAY_CLIENT_ID || '',
+        'X-EBAY-API-IAF-TOKEN': accessToken,
+        'Content-Type': 'text/xml',
+        ...ebayProxyHeaders(),
+      },
+      body: `<?xml version="1.0" encoding="utf-8"?>
+<GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents">
+  <ItemID>${ebayListingId}</ItemID>
+  <OutputSelector>Item.SellingStatus.CurrentPrice</OutputSelector>
+  <OutputSelector>Item.ListingDetails</OutputSelector>
+</GetItemRequest>`,
+    });
+    trackEbayCall();
+    if (!res.ok) return null;
+    const text = await res.text();
+    const raised = thresholdsAfterPriceRaise(
+      xmlVal(text, 'CurrentPrice'),
+      newPrice,
+      xmlVal(text, 'BestOfferAutoAcceptPrice'),
+      xmlVal(text, 'MinimumBestOfferPrice')
+    );
+    if (raised) {
+      console.log(`[eBay PriceRevision] item=${itemId ?? 'n/a'} listing=${ebayListingId}: best-offer amounts raised with the price to ${raised.accept}/${raised.minimum}`);
+    }
+    return raised;
+  } catch {
+    return null;
+  }
+}
+
 async function reviseLegacyListingPrice(
   ebayListingId: string,
   newPrice: number,
@@ -836,7 +938,12 @@ async function reviseLegacyListingPrice(
     }
   };
 
-  const firstAttempt = await sendRevise(buildReviseXml());
+  // A price that goes UP leaves this listing's auto-accept and minimum amounts where an earlier markdown repair put them,
+  // and eBay keeps auto-accepting offers near the old low price. Read what is live and raise that pair with the price.
+  // Any failure to read it falls back to the price-only revise.
+  const raisedBestOffer = await readRaisedBestOffer(ebayListingId, newPrice, accessToken, itemId);
+
+  const firstAttempt = await sendRevise(buildReviseXml(raisedBestOffer ?? undefined));
   if (firstAttempt.ok) {
     return firstAttempt;
   }

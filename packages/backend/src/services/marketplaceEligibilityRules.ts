@@ -182,6 +182,8 @@ interface CategoryBlocklistRule {
   nameKeywords: readonly string[];
   /** If a nameKeywords match ALSO matches one of these, treat as eligible (accessory/carve-out pattern, same idea as the original FB_COIN_ACCESSORY_EXCLUDE_KEYWORDS). */
   excludeKeywords?: readonly string[];
+  /** Block even when an excludeKeywords carve-out matches ("WWII bayonet in cutlery box" is still a bayonet). */
+  neverExcludedKeywords?: readonly string[];
   /** Exact match (after descendant expansion) against Item.ebayCategoryId -> ineligible regardless of free-text category. */
   ebayCategoryIds?: readonly string[];
   reason: string;
@@ -330,6 +332,17 @@ export const COLLECTIBLE_ROUTING_FAMILIES: readonly CategoryFamily[] = ['VINYL_R
 export const COLLECTIBLE_ROUTING_SINCE = '2026-11-05T00:00:00.000Z';
 const COLLECTIBLE_ROUTING_SINCE_MS = Date.parse(COLLECTIBLE_ROUTING_SINCE);
 
+// 2026-12-24 Facebook review: titles that passed the gate. Spirits count only when sold as drink (decanters and glasses stay allowed).
+const FB_HARD_WEAPON_WORDS = [
+  'dagger', 'bayonet', 'katana', 'wakizashi', 'machete', 'tomahawk', 'saber', 'sabre', 'kukri', 'cutlass', 'scimitar', 'halberd',
+  'spearhead', 'spear head', 'crossbow', 'throwing star', 'shuriken', 'ka-bar', 'switchblade', 'firearm', 'rifle', 'shotgun',
+  'revolver', 'handgun', 'pistol', 'musket', 'glock', 'airsoft', 'grenade', 'shotgun shell', '22 lr', '22lr', 'black powder',
+];
+const FB_SPIRITS = ['bourbon', 'vodka', 'tequila', 'whiskey', 'whisky', 'champagne', 'rum', 'gin', 'scotch', 'cognac', 'brandy'];
+const FB_DRINK_PHRASES = FB_SPIRITS.flatMap((s) => [`sealed ${s}`, `unopened ${s}`, `bottle of ${s}`]);
+const FB_DRUG_AND_ANIMAL_WORDS = ['nicotine', 'juul', 'bong', 'cbd', 'cannabis', 'marijuana', 'elephant tusk', 'live animal', 'live puppy'];
+const FB_HARD_CASH_WORDS = ['gold coin', 'silver coin', 'silver dollar', 'federal reserve note', 'silver certificate', '$2 bill'];
+
 const RULES: EligibilityRule[] = [
   {
     type: 'CATEGORY_BLOCKLIST',
@@ -344,7 +357,9 @@ const RULES: EligibilityRule[] = [
     nameKeywords: [
       'coin', 'currency', 'paper money',
       'bullion', 'silver bar', 'gold bar', 'silver round', 'gold round', 'troy ounce',
+      ...FB_HARD_CASH_WORDS,
     ],
+    neverExcludedKeywords: ['gold coin', 'federal reserve note'],
     excludeKeywords: [
       'tube', 'holder', 'capsule', 'flip', 'album', 'slab', 'sleeve', 'case', 'display',
       'book', 'page', 'mount', 'folder', 'box', 'organizer', 'storage',
@@ -378,7 +393,9 @@ const RULES: EligibilityRule[] = [
       // corroborated by secondary sources for Facebook specifically (not a direct primary quote --
       // Meta's own text folds it under "explosives" without naming it) -- cheap, zero-FP addition.
       'firework',
+      ...FB_HARD_WEAPON_WORDS,
     ],
+    neverExcludedKeywords: FB_HARD_WEAPON_WORDS.filter((w) => w !== 'pistol'),
     excludeKeywords: [
       'kitchen', 'cutlery', 'multitool', 'multi-tool', 'butter knife',
       'chef knife', 'paring knife', 'bread knife', 'steak knife',
@@ -388,7 +405,7 @@ const RULES: EligibilityRule[] = [
       // and "Bladerunner Inline Skates" (brand name). Neither is a weapon. Excluding the specific
       // false-positive words rather than rewriting the matcher to word-boundary regex, which would
       // also stop matching real compound weapon terms like "shotgun"/"handgun"/"airgun".
-      'gunmetal', 'bladerunner',
+      'gunmetal', 'bladerunner', 'sex pistols',
     ],
     reason: 'Facebook Marketplace does not allow listing weapons, ammunition, or explosives (Commerce Policy).',
   },
@@ -419,6 +436,8 @@ const RULES: EligibilityRule[] = [
       // false-positive use.
       'scrimshaw', 'whalebone', 'baleen',
       'pornographic', 'sex toy',
+      ...FB_DRINK_PHRASES,
+      ...FB_DRUG_AND_ANIMAL_WORDS,
     ],
     reason: 'Facebook Marketplace does not allow listing alcohol, tobacco, drugs, adult content, or certain animal products (Commerce Policy).',
   },
@@ -1677,6 +1696,57 @@ export function buildListingEligibilityItem(
  * Now evaluates EVERY rule for the platform: any blocking CATEGORY_BLOCKLIST match, or any failed
  * CATEGORY_ALLOWLIST match, makes the item ineligible (first blocking rule's reason wins).
  */
+/**
+ * 2026-12-23: a sign, poster, advert or empty tin that names tobacco is not the product. Live incident: a
+ * framed tobacco sign, a cigarette advertising poster and an empty tobacco tin were closed on Facebook on one title word.
+ * Meta's policy bans buying/selling the products and paraphernalia. Applied to FACEBOOK always, and on every other
+ * marketplace to the takedown sweep only (new listings there are unchanged: their policies were not re-read).
+ */
+const PRODUCT_WORDS: readonly string[] = ['tobacco', 'cigarette', 'cigar'];
+const MEMORABILIA_WORDS: readonly string[] = ['sign', 'signage', 'poster', 'banner', 'advertisement', 'advertising', 'advert', 'memorabilia'];
+const STILL_THE_PRODUCT_WORDS: readonly string[] = ['sealed', 'unopened', 'unsmoked', 'full', 'bottle', 'pouch', 'pack', 'carton', 'vape', 'e-cigarette'];
+function isMemorabiliaOnly(haystack: string): boolean {
+  const emptyTin = matchesExcludeKeyword(haystack, 'tin') && matchesExcludeKeyword(haystack, 'empty');
+  return (emptyTin || MEMORABILIA_WORDS.some((w) => matchesExcludeKeyword(haystack, w)))
+    && !STILL_THE_PRODUCT_WORDS.some((w) => matchesExcludeKeyword(haystack, w));
+}
+
+// 2026-12-24: collectibles named after a product are not the product (Facebook only): beer signs, steins, old ads, lamps,
+// empty cigar boxes and tins.
+const FB_DRINK_WORDS: readonly string[] = ['alcohol', 'alcoholic', 'liquor', 'wine', 'winery', 'beer'];
+const FB_DRINK_COLLECTIBLE = /\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia|stein|lamp|light)s?\b/i;
+const FB_HAS_CONTENTS = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco|beer|wine|liquor)\b|\b(bottle|case) of\b|\b\d+[ -]?packs?\b/i;
+// Tobacco is judged by what the thing is, not by the word: tobacco itself and smoking gear are blocked, packaging,
+// signs and accessories that hold none are not.
+// fb-tobacco:start (identical in the backend and the extension; a test compares them)
+const FB_TOBACCO_WORD = /\b(tobacco|cigarettes?|cigarillos?|cigars?|snuff)\b/;
+const FB_TOBACCO_GEAR = /\b(tobacco|smoking) pipes?\b(?![ -](rack|stand|holder|tin|box|rest|cabinet|jar))|\brolling (papers?|machines?)\b|\bhookahs?\b/;
+const FB_TOBACCO_HELD = /\b(sealed|unopened|unsmoked|full|carton|vape|e-cigarette)\b|\b(with|of)( \d+)? (cigars|cigarettes|tobacco)\b|\b\d+[ -]?packs?\b|\b(cigars|cigarettes|cigarillos) in\b/;
+const FB_TOBACCO_ADVERT = /\b(sign|signage|poster|banner|advertisement|advertising|advert|ads?|memorabilia)s?\b/;
+const FB_TOBACCO_PACKAGE = /\b(pouch(es)?|packs?|packets?|bags?)\b/;
+const FB_TOBACCO_OBJECT = /\b(empty|tin|box|case|can|canister|jar|humidor|crate|display|label|lighter|ashtray|ash tray|holder|cutter|card|band|bin|rack|stand|dispenser|tray|mirror|clock|thermometer|calendar|print|photo|book|felt|matchbook|store|statue|figure|figurine|shirt|hat|cap|jacket|windbreaker|vest|sweatshirt|apparel|mold|press)(es|s)?\b/;
+const FB_TOBACCO_NAMED = /\b(cigarettes?|cigarillos?|cigars?|snuff|(chewing|pipe|loose|rolling|smoking|leaf) tobacco|tobacco leaf)\b/;
+const fbTobaccoVerdict = (text: string): 'ok' | 'blocked' | 'confirm' => {
+  const t = text.toLowerCase();
+  if (FB_TOBACCO_ADVERT.test(t) && !FB_TOBACCO_HELD.test(t) && (!FB_TOBACCO_PACKAGE.test(t) || /\b(advertising|tin|wall|porcelain|metal|framed) (advertising )?(sign|poster|banner)\b/.test(t))) return 'ok';
+  if (FB_TOBACCO_GEAR.test(t)) return 'blocked';
+  if (!FB_TOBACCO_WORD.test(t)) return 'ok';
+  if (FB_TOBACCO_HELD.test(t)) return 'blocked';
+  if (FB_TOBACCO_PACKAGE.test(t)) {
+    if (/\bempty\b/.test(t)) return 'ok';
+    return /\b(vintage|vtg|antique)\b/.test(t) && !/\b(cigarettes?|cigars?)\b/.test(t) ? 'ok' : 'confirm';
+  }
+  if (/\b(cigars|cigarettes|cigarillos)[ -](box|tin|case)\b/.test(t) && !/\bempty\b/.test(t)) return 'confirm';
+  if (FB_TOBACCO_OBJECT.test(t)) return 'ok';
+  return FB_TOBACCO_NAMED.test(t) ? 'blocked' : 'ok';
+};
+// fb-tobacco:end
+export const FB_TOBACCO_CONFIRM_REASON = 'This may still hold tobacco, which Facebook does not allow. If it is empty, put the word empty in the title.';
+function facebookNamedAfterProduct(haystack: string): readonly string[] {
+  // The tobacco words are decided by fbTobaccoVerdict, never by the keyword list.
+  return [...PRODUCT_WORDS, ...(!FB_HAS_CONTENTS.test(haystack) && FB_DRINK_COLLECTIBLE.test(haystack) ? FB_DRINK_WORDS : [])];
+}
+
 export function checkEligibility(platform: EligibilityPlatform, item: EligibilityCheckItem): EligibilityResult {
   if (item.isBulkLot === true) return { eligible: false, reason: BULK_LOT_ELIGIBILITY_REASON };
   if (isPickupOnlyBlocked(platform, item.ebayShippingOverride)) return { eligible: false, reason: pickupOnlyEligibilityReason(platform) };
@@ -1694,11 +1764,18 @@ export function checkEligibility(platform: EligibilityPlatform, item: Eligibilit
       if (!haystack) continue; // no data -> no reason to block on this rule, see file header
       // S-ELIGIBILITY-BOUNDARY-MATCH-2026-10-08: boundary-aware (was haystack.includes(kw), which
       // matched 'wine' inside "Winelight") -- see matchesBlocklistKeyword.
-      const isBlocked = rule.nameKeywords.some((kw) => matchesBlocklistKeyword(haystack, kw));
+      const carveOut = (platform === 'FACEBOOK' || item.forNewListing !== true) && isMemorabiliaOnly(haystack);
+      const notTheProduct = platform === 'FACEBOOK' ? facebookNamedAfterProduct(haystack) : [];
+      if (platform === 'FACEBOOK' && rule.nameKeywords.includes('tobacco')) {
+        const tobacco = fbTobaccoVerdict(haystack);
+        if (tobacco !== 'ok') return { eligible: false, reason: tobacco === 'confirm' ? FB_TOBACCO_CONFIRM_REASON : rule.reason };
+      }
+      const isBlocked = rule.nameKeywords.some((kw) => !(carveOut && PRODUCT_WORDS.includes(kw)) && !notTheProduct.includes(kw) && matchesBlocklistKeyword(haystack, kw));
       if (!isBlocked) continue;
       // 2026-11-04: whole-word (was haystack.includes(kw), so 'ring' inside "spring" or "string" and
       // 'gunmetal' anywhere vetoed the whole weapons rule). See matchesExcludeKeyword.
-      const isExcluded = (rule.excludeKeywords || []).some((kw) => matchesExcludeKeyword(haystack, kw));
+      const isExcluded = !(rule.neverExcludedKeywords || []).some((kw) => matchesBlocklistKeyword(haystack, kw))
+        && (rule.excludeKeywords || []).some((kw) => matchesExcludeKeyword(haystack, kw));
       if (isExcluded) continue;
       return { eligible: false, reason: rule.reason };
     }

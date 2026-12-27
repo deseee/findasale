@@ -164,6 +164,12 @@
       console.warn('[FindA.Sale][fas-messages] send control not found after insert -- aborting autosend, leaving suggestion as advisory only.');
       return false;
     }
+    let go = null;
+    try { go = await chrome.runtime.sendMessage({ type: 'fbConfirmAction', kind: 'reply' }); } catch (e) { go = null; }
+    if (!go || go.ok !== true) {
+      T('info', 'fb_msg_send_held', 'Not sent automatically: Facebook is paused or unavailable. The reply is left as a suggestion.');
+      return false;
+    }
     sendBtn.click();
     T('info', 'fb_msg_sent', 'Clicked Facebook\'s Send control for the automatic reply.');
     return true;
@@ -292,6 +298,11 @@
       // client-side convenience gate as the backend's own authoritative re-check.
       return;
     }
+
+    // While Facebook is paused (or the pause list cannot be read) nothing is suggested, typed or sent.
+    let pause = null;
+    try { pause = await send({ type: 'getPausedMarketplaces' }); } catch (e) { pause = null; }
+    if (!pause || !Array.isArray(pause.paused) || pause.paused.indexOf('FACEBOOK') !== -1) return;
 
     // PRIMARY: exact title match via the compose box's own aria-label (live-verified).
     // FALLBACK: fuzzy body-text scan, only if the primary parse fails for any reason.

@@ -11,6 +11,9 @@ describe('nonUsCaReason', () => {
     [{ state: 'BC', city: 'Tijuana', countryCode: 'MEX' }],
     [{ state: 'BC', city: 'Tijuana', countryCode: 'MX' }],
     [{ state: 'AR', city: 'Somewhere', lat: 41.6, lng: -0.9 }],
+    [{ state: 'BC', city: 'Guadalupe', address: 'Calle 5, Tijuana, Mexico', lat: 32.52, lng: -117.02 }],
+    [{ state: 'AR', city: 'Centro', address: 'Calle Mayor 3, Zaragoza, Spain', lat: 41.65, lng: -0.88 }],
+    [{ state: 'CA', city: 'San Francisco', address: 'Market Place, Romford, United Kingdom', lat: 37.77, lng: -122.42 }],
   ])('rejects %o', (listing) => {
     expect(nonUsCaReason(listing)).not.toBeNull();
   });
@@ -31,6 +34,12 @@ describe('nonUsCaReason', () => {
     [{ state: 'HI', city: 'Honolulu', lat: 21.3, lng: -157.8 }],
     [{ state: 'PR', city: 'San Juan', lat: 18.4, lng: -66.1, countryCode: 'PRI' }],
     [{ state: 'TX', city: 'El Paso', lat: 31.76, lng: -106.49 }],
+    [{ state: 'NY', city: 'Queens', address: '168-01 Jamaica Ave, Jamaica', lat: 40.71, lng: -73.79 }],
+    [{ state: 'MO', city: 'Audrain County', address: '100 W Jackson St, Mexico', lat: 39.17, lng: -91.88 }],
+    [{ state: 'IN', city: 'Miami County', address: '12 N Broadway, Peru', lat: 40.75, lng: -86.07 }],
+    [{ state: 'Québec', city: 'Montréal', address: '1 rue Sherbrooke, Montréal' }],
+    [{ state: 'Newfoundland & Labrador', city: "St. John's" }],
+    [{ state: 'U.S. Virgin Islands', city: 'Christiansted', lat: 17.75, lng: -64.7 }],
   ])('accepts %o', (listing) => {
     expect(nonUsCaReason(listing)).toBeNull();
   });

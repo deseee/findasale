@@ -30,10 +30,12 @@ import {
 import { SOLD_VIA_FB_EMAIL_ORDER } from '../services/facebookMarketplaceEmailSoldDetection';
 import { getWatermarkSetting, updateWatermarkSetting } from '../controllers/watermarkController';
 import { getAutoQueueSettings, patchAutoQueueSettings, releaseHeldPoshmarkItems } from '../controllers/extensionController';
+import { getFacebookPacingSettings, patchFacebookPacingSettings, retryFacebookRenewal, reportFacebookPrices } from '../controllers/extensionController';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService } from '../services/suppressionService';
 import { getPlatformStats, getPlatformGap, updateEbayQueueSettings, addToEbayQueue, removeFromEbayQueue, getEbayInsertionsForecast, getEbaySyncIssues, retryEbaySync } from '../controllers/platformStatsController';
 import { requireTier } from '../middleware/requireTier';
+import { getFacebookRelistHolds, releaseFacebookRelistHolds } from '../controllers/facebookRelistController';
 import { resolveAudienceAccess } from '../utils/audienceAccess';
 import { firstNameLastInitial } from '../utils/publicDisplayName';
 import { csvCell } from '../utils/csvSafe';
@@ -146,7 +148,14 @@ router.patch('/me/ebay-queue-settings', authenticate, updateEbayQueueSettings);
 // organizer-only, PRO-gated as before; the controller resolves the organizer from the session (own settings only).
 router.get('/me/auto-queue-settings', authenticate, requireOrganizer, requireTier('PRO'), getAutoQueueSettings);
 router.patch('/me/auto-queue-settings', authenticate, requireOrganizer, requireTier('PRO'), patchAutoQueueSettings);
+// Facebook pacing: daily limits and renewals that need a manual check.
+router.get('/me/facebook-pacing', authenticate, requireOrganizer, requireTier('PRO'), getFacebookPacingSettings);
+router.patch('/me/facebook-pacing', authenticate, requireOrganizer, requireTier('PRO'), patchFacebookPacingSettings);
+router.post('/me/facebook-pacing/retry-renewal', authenticate, requireOrganizer, requireTier('PRO'), retryFacebookRenewal);
+router.post('/me/facebook-prices', authenticate, requireOrganizer, requireTier('PRO'), reportFacebookPrices); // "I changed it" on the web card
 // 1.0.67 (2026-10-26): "Try again on Poshmark" for items the extension holds back after a Poshmark flag (own held items only).
+router.get('/me/facebook-relist-holds', authenticate, requireOrganizer, requireTier('PRO'), getFacebookRelistHolds);
+router.post('/me/facebook-relist-holds/release', authenticate, requireOrganizer, requireTier('PRO'), releaseFacebookRelistHolds);
 router.post('/me/auto-queue-settings/release-holds', authenticate, requireOrganizer, requireTier('PRO'), releaseHeldPoshmarkItems);
 router.post('/me/ebay-queue', authenticate, addToEbayQueue);
 router.delete('/me/ebay-queue/:itemId', authenticate, removeFromEbayQueue);

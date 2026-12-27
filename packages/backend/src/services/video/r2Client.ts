@@ -132,16 +132,24 @@ const NON_FOOTAGE_KEY_PREFIXES = ['sale-blobs/', 'organizer-blobs/'];
  * short-TTL presigned GET URL plus its inferred mediaType. Paginates so a bucket
  * with >1000 objects is fully enumerated. Folder-placeholder keys (ending in
  * '/') and known non-footage prefixes (NON_FOOTAGE_KEY_PREFIXES) are skipped.
+ *
+ * 2026-12-27: those prefixes hold over 100,000 objects, and paging through all of
+ * them on every upload ping took 25-40s. The PC uploader hangs up at 20s, so every
+ * ping ended as a 499. The listing now jumps past such a prefix as soon as a page
+ * ends inside it. Each prefix is jumped once; if the store ignored StartAfter, the
+ * ordinary paging below still finishes the listing.
  */
 export async function listRawFootage(): Promise<RawFootageObject[]> {
   const client = getClient();
   const bucket = bucketName();
   const results: RawFootageObject[] = [];
   let continuationToken: string | undefined;
+  let startAfter: string | undefined;
+  const jumped = new Set<string>();
 
   do {
     const resp = await client.send(
-      new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: continuationToken })
+      new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: continuationToken, StartAfter: startAfter })
     );
     for (const obj of resp.Contents ?? []) {
       if (!obj.Key || obj.Key.endsWith('/')) continue;
@@ -154,7 +162,15 @@ export async function listRawFootage(): Promise<RawFootageObject[]> {
       results.push({ key: obj.Key, url, mediaType: inferMediaTypeFromKey(obj.Key) });
     }
     continuationToken = resp.IsTruncated ? resp.NextContinuationToken : undefined;
-  } while (continuationToken);
+    startAfter = undefined;
+    const lastKey = resp.Contents?.[resp.Contents.length - 1]?.Key;
+    const inside = NON_FOOTAGE_KEY_PREFIXES.find((prefix) => lastKey?.startsWith(prefix));
+    if (continuationToken && inside && !jumped.has(inside)) {
+      jumped.add(inside);
+      continuationToken = undefined;
+      startAfter = `${inside}~`; // '~' sorts after every character used in the ids stored under these prefixes
+    }
+  } while (continuationToken || startAfter);
 
   return results;
 }

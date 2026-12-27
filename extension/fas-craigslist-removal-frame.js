@@ -95,6 +95,7 @@
       dashboard_table_missing: ['Could not find your Craigslist postings list', 'This page did not show the postings table the extension needs (you may be signed out, or Craigslist changed the page).', 'Nothing was deleted. FindA.Sale will try again later; sign in to Craigslist if you are signed out.'],
       title_too_short_for_safe_match: ['Title too short to match safely', 'The item title is too short to be sure which Craigslist posting is the right one, so the extension will not guess.', 'Nothing was deleted. Please delete this posting yourself on Craigslist.'],
       ambiguous_duplicate_title: ['More than one Craigslist posting has this title', 'Several active postings share this exact title, and the extension will not delete one without being certain it is the right one.', 'Nothing was deleted. Please delete the right posting yourself.'],
+      saved_id_title_mismatch: ['The saved posting is for something else', 'The posting with the id FindA.Sale saved has a different title.', 'Nothing was deleted. Please check the posting yourself.'],
       listing_not_found: ['No active Craigslist posting with this title', 'Every page of your postings was read and none is an active posting with this exact title, so it is probably already gone.', 'Nothing was deleted. FindA.Sale records this item as not found on Craigslist.'],
       delete_control_not_found: ['Found the posting but not its delete button', 'The posting row is there, but its delete control did not look the way the extension expects, so it did not click anything.', 'Nothing was deleted. Please delete it yourself.'],
       row_revalidation_failed: ['The posting changed before it could be deleted', 'Right before deleting, the row no longer matched (title or status changed), so the extension stopped.', 'Nothing was deleted. FindA.Sale will try again later.'],
@@ -166,10 +167,10 @@
     if (!row || !wanted) return false;
     if (row.title === wanted || row.rawTitle === wanted) return true;
     if (opts && opts.exactOnly) return false;
-    const CUT = 70; // CR_TITLE_CUT
+    const CUTS = [70, 80]; // Craigslist has been seen cutting titles at either length
     const c = String(row.title || '').replace(/\s*\.{3,}\s*$/, '').trim();
     const w = String(wanted).replace(/\s*\.{3,}\s*$/, '').trim();
-    return !!(c && w.length > CUT && c === w.slice(0, CUT).trim());
+    return !!c && CUTS.some((n) => w.length > n && c === w.slice(0, n).trim());
   }
   // A saved Craigslist reference may be the bare posting id or the posting URL (".../d/<slug>/7986095940.html").
   function crPostingIdFromRef(ref) {
@@ -314,6 +315,15 @@
 
   // Server-side proof: fresh GETs of the dashboard must show this posting id with status "deleted".
   // Polls up to ~20s (the delete XHR is fire-and-forget on Craigslist's side).
+  // 2026-12-23: ask the background right before every remove click (same account, not paused). A refusal
+  // halts this run here: nothing is clicked, reported or advanced.
+  async function fasMayRemove(platform, item) {
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'fasConfirmRemoval', platform: platform, itemId: item && item.id }); } catch (e) { r = null; }
+    if (r && r.ok === true) return;
+    console.log('[FAS] removal stopped before the click: ' + ((r && r.error) || 'no answer'));
+    await new Promise(() => {});
+  }
   async function crRemVerifyDeleted(postingId, pageHint) {
     const deadline = Date.now() + 20000;
     let last = 'not_checked';
@@ -363,6 +373,11 @@
   async function runCraigslistRemovalQueue(item, doneIds) {
     const done = Array.isArray(doneIds) ? doneIds.slice() : [];
     const wanted = fasFoldTitle(item.title);
+    // The posting saved for this item may carry a title of its own (an older copy kept over the newer one). That title
+    // counts only for the saved posting id.
+    const refId = item.listingRefs && item.listingRefs.CRAIGSLIST ? crPostingIdFromRef(item.listingRefs.CRAIGSLIST) : '';
+    const savedTitle = refId && item.listingTitles && item.listingTitles.CRAIGSLIST ? fasFoldTitle(item.listingTitles.CRAIGSLIST) : '';
+    const titleAgrees = (r, opts) => crTitleMatches(r, wanted, opts) || (!!savedTitle && !!r && r.postingId === refId && crTitleMatches(r, savedTitle, opts));
     FTA('step', 'Opening your Craigslist postings list', 'This item sold on another channel, so its Craigslist posting should come down. The extension needs your logged-in postings table first.', { frame: FT_FRAME });
     overlayInfo('This item sold elsewhere. Looking for the matching Craigslist posting for <b>' + escapeHtml(item.title) + '</b>...');
 
@@ -426,6 +441,14 @@
       const idRows = savedId ? all.rows.filter((r) => r.postingId === savedId) : [];
       let matches = idRows.filter((r) => r.active);
       let goneRows = idRows.filter((r) => !r.active);
+      // The saved id and the posting's title must agree. A wrong saved id names someone else's posting: touch nothing.
+      if (idRows.length && !idRows.some((r) => titleAgrees(r))) {
+        FTA('warn', 'saved_id_title_mismatch', 'The posting with the saved id has a different title, so nothing was deleted', { postingId: savedId, postingTitle: String(idRows[0].title || '').slice(0, 80) });
+        overlayWarn('The saved Craigslist posting for "' + escapeHtml(item.title) + '" has a different title. Nothing was deleted.');
+        await setPending(null);
+        await report('crossPlatformRemovalSkipped', item, 'saved_id_title_mismatch');
+        return;
+      }
       if (!idRows.length) {
         // 1.0.90: the cut-title rule only when nothing better is known: never when FindA.Sale saved a posting id for this item
         // (that id is the identity; an exact title is still accepted), never in duplicate cleanup, never under deleteAllMatches.
@@ -466,9 +489,8 @@
     FTA('step', 'Double-checking the posting before deleting', 'Title and active status are re-checked on the live page right before the delete button is used.', { page: target.page });
     const rows = crRemParseRows(document) || [];
     const row = rows.find((r) => r.postingId === target.postingId);
-    // An id-matched posting may have been retitled on Craigslist; the id itself is the identity there (same standard as
-    // Poshmark/Mercari/Vinted/Grailed). A title-matched posting must still match the title.
-    if (!row || !row.active || !(target.viaId || crTitleMatches(row, wanted, { exactOnly: done.length > 0 || item.deleteAllMatches === true }))) {
+    // The title must still match, however the posting was found.
+    if (!row || !row.active || !titleAgrees(row, { exactOnly: !target.viaId && (done.length > 0 || item.deleteAllMatches === true) })) {
       await setPending(null);
       overlayWarn('The matching Craigslist posting changed before it could be deleted. Will try again.');
       await report('crossPlatformRemovalAttemptFailed', item, row ? 'row_revalidation_failed' : 'row_not_on_page');
@@ -487,6 +509,7 @@
     await setPending({ itemId: item.id, postingId: target.postingId, page: target.page, submittedAt: Date.now(), doneIds: done });
     FTA('step', 'Deleting the Craigslist posting', 'Pressing that one posting\'s own delete button; Craigslist then sends the delete in the background.', { page: target.page });
     overlayInfo('Deleting the Craigslist posting for <b>' + escapeHtml(item.title) + '</b>...');
+    await fasMayRemove('CRAIGSLIST', item);
     submit[0].click(); // Craigslist intercepts this and sends one XHR delete (live-confirmed 2026-09-23)
 
     FTA('step', 'Confirming the delete with a fresh read', 'Craigslist\'s page shows "deleted" before the server confirms, so the extension re-reads your postings (up to about 20 seconds) and only trusts that.');
@@ -672,6 +695,12 @@
     if (sum.stale === 0 && sum.recent > 0) return { ok: true, verified: 'nothing_due_recently_renewed', renewedOn: sum.latest ? crFmtDay(sum.latest) : '' };
     return { ok: false, reason: 'reloaded_not_renewed:' + sum.stale };
   }
+  // Pure. No "renew all" button: nothing to do (and not a failure) only when every active posting is dated in the last two days,
+  // e.g. renewed by hand or by a run whose report was lost. Anything older or unreadable stays a failure.
+  function crRenewNoButtonVerdict(sum) {
+    if (!sum || !sum.active || sum.readable !== sum.active || sum.stale !== 0) return { ok: false, reason: 'renew_all_control_not_found' };
+    return { ok: true, verified: 'nothing_due_recently_renewed', renewedOn: sum.latest ? crFmtDay(sum.latest) : '' };
+  }
   // Fresh read of every dashboard page: the dates cell of each active posting. null when any page could not be read or a row
   // has no dates cell (the layout changed).
   async function crReadActiveRenewDates() {
@@ -728,7 +757,13 @@
       // may render differently than what was live-verified (see comment above). Distinguish "the
       // control never existed at all" (report so a real regression is visible) from a page that
       // simply hasn't finished loading (already handled by the wait above).
-      return { ok: false, reason: 'renew_all_control_not_found' };
+      let cells = null;
+      if (document.querySelector('table.accthp_postings')) {
+        try { cells = await crReadActiveRenewDates(); } catch (e) { cells = null; }
+      }
+      const noButton = crRenewNoButtonVerdict(cells ? crRenewDatesSummary(cells, new Date()) : null);
+      if (noButton.ok) overlayInfo('Nothing was due for renewal on Craigslist. Craigslist renews a posting at most once every 48 hours.');
+      return noButton;
     }
     // Baseline for verification and for the wait: how many postings offer "renew" right now (all pages, all statuses).
     FTA('step', 'Counting postings that can be renewed', 'This sets how long to wait for Craigslist and lets the result be checked afterwards by re-reading your postings.');

@@ -58,13 +58,21 @@ export const reopenItemSale = async (req: AuthRequest, res: Response) => {
 
     // 2026-10-15 (Patrick: Sacagawea inserts stuck SOLD): a multi-unit item can be flagged SOLD by a sale report while the
     // stock count still shows units left. That is not a cancelled sale to verify, it is a wrong flag: nothing is owed back
-    // and nothing is re-listed by hand, so just put it back on sale. Single-unit items (inStock 0) keep their normal paths.
-    if (typeof item.stockSold === 'number' && item.listingType !== 'KIT' && item.listingType !== 'CONSIGNOR_TAG' && inStockOf(item as any) > 0) {
+    // and nothing is re-listed by hand, so just put it back on sale. Single-unit items keep their normal paths.
+    // 2026-12-24: gated on stockTotal, not on inStock. A single item whose marketplace sale never counted a unit (stockSold 0)
+    // landed here, was flipped to AVAILABLE with no eBay relist, and stayed tagged as sold.
+    if (typeof item.stockSold === 'number' && item.listingType !== 'KIT' && item.listingType !== 'CONSIGNOR_TAG' && (item.stockTotal ?? 1) > 1 && inStockOf(item as any) > 0) {
       const healed = await prisma.item.updateMany({
         where: { id, status: 'SOLD' },
         data: { status: 'AVAILABLE', ...organizerEditStampAlways() },
       });
-      if (healed?.count === 1) return res.json({ ok: true, itemId: id, marketplace: 'FindA.Sale' });
+      if (healed?.count === 1) {
+        // Every market follows the one in-stock number: an eBay listing ended at the sale is relisted. Fire-and-forget.
+        import('../services/inventoryStockSync')
+          .then((m) => m.syncItemStock(id, 'reopen'))
+          .catch((err: unknown) => console.warn(`[Sale Reopen] stock sync failed for item ${id}:`, (err as Error)?.message));
+        return res.json({ ok: true, itemId: id, marketplace: 'FindA.Sale' });
+      }
     }
 
     const channel = classifySoldChannel(item.lastSoldVia);

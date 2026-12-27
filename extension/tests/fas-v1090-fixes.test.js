@@ -145,7 +145,7 @@ function el(text, opts) {
       : (sel.indexOf('role="button"') !== -1 ? (o.buttons || []) : [])),
   };
 }
-const selFns = build(SEL, ['norm', 'fbSavedListingId', 'cardListingIds', 'cardTitleLines', 'cardMatchesItem', 'fbCardIsPending', 'fbCardShowsSoldStatus'], {},
+const selFns = build(SEL, ['norm', 'fbSavedListingId', 'cardListingIds', 'cardTitleLines', 'titleIs', 'cardMatchesItem', 'fbCardIsPending', 'fbCardShowsSoldStatus'], {},
   ['cardMatchesItem', 'fbSavedListingId', 'fbCardIsPending', 'fbCardShowsSoldStatus']);
 test('Facebook card match: a title line must equal the item title; "Lamp" is not "Brass Lamp Shade"', () => {
   const card = el('Brass Lamp Shade\n$25\nListed 3 days ago\nMark as sold');
@@ -164,17 +164,17 @@ test('Facebook sold scan: Pending is never sold; "Mark as available" needs a Sol
   assert.strictEqual(selFns.fbCardIsPending('brass lamp $25 sold mark as available'), false);
   assert.strictEqual(selFns.fbCardShowsSoldStatus('brass lamp $25 mark as available'), false);
   assert.strictEqual(selFns.fbCardShowsSoldStatus('brass lamp $25 sold · mark as available'), true);
-  assert.ok(/!fbCardIsPending\(cardText\) && \(v\.strong \|\| fbCardShowsSoldStatus\(cardText\)\)/.test(SEL));
+  assert.ok(/v\.order \|\| \(!fbCardIsPending\(cardText\) && \(v\.strong \|\| fbCardShowsSoldStatus\(cardText\)\)\)/.test(SEL));
 });
 test('Facebook removal: two live cards are ambiguous (never "already removed"); the sold scan skips an item that is live again', () => {
   const ro = REM.slice(REM.indexOf('async function removeOne('), REM.indexOf('const fbWhy ='));
   const amb = ro.indexOf('activeCards.length > 1'), sold = ro.indexOf('SEL.alreadySoldCardByTitle(');
   assert.ok(amb > 0 && sold > amb, 'ambiguity is decided before the already-sold shortcut');
-  const SELstub = { norm: (s) => String(s || '').trim().toLowerCase(), fbSavedListingId: () => '', cardMatchesItem: (c, t) => c.title === t, listingCardsByTitle: (t) => (t === 'Relisted Mug' ? [{}] : []) };
+  const SELstub = { norm: (s) => String(s || '').trim().toLowerCase(), fbSavedListingId: () => '', cardMatchesItem: (c, t) => c.title === t, listingCardsByTitle: (t) => (t === 'Relisted Mug' ? [{}] : []), soldCardDetails: () => ({}) };
   const f = build(REM, ['fbItemSavedId', 'matchSoldCardForTitle'], { SEL: SELstub }, ['matchSoldCardForTitle']);
   const cards = [{ cardEl: { title: 'Relisted Mug' }, cardText: 'x' }, { cardEl: { title: 'Brass Lamp' }, cardText: 'y' }];
   assert.strictEqual(f.matchSoldCardForTitle({ id: '1', title: 'Relisted Mug' }, cards), null, 'its live relist means the old sold card is not a new sale');
-  assert.strictEqual(f.matchSoldCardForTitle({ id: '2', title: 'Brass Lamp' }, cards), cards[1], 'normal path: an exact sold card reports');
+  assert.strictEqual(f.matchSoldCardForTitle({ id: '2', title: 'Brass Lamp' }, cards).card, cards[1], 'normal path: an exact sold card reports');
   assert.strictEqual(f.matchSoldCardForTitle({ id: '3', title: 'Lamp' }, cards), null);
 });
 

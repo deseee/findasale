@@ -82,7 +82,7 @@ function setStatus(html) { const s = $('status'); s.hidden = false; s.innerHTML 
 // S-EXT-FB-ACCOUNT-UNAVAILABLE (2026-09-23): background.js pauses every Facebook attempt once it
 // sees a suspended / checkpointed / logged-out account (fasPlatformUnavailable in storage). Shown
 // before anything else loads so the organizer sees it even when signed out of FindA.Sale.
-const FB_UNAVAILABLE_TEXT = 'Facebook account unavailable, Facebook removals paused. Remove sold Facebook listings manually or restore access.';
+const FB_UNAVAILABLE_TEXT = 'Facebook is paused after a login or account check. Remove sold Facebook listings by hand for now.';
 let fbAccountUnavailable = null;
 async function renderFacebookAccountBanner() {
   const el = $('fbUnavailableBanner');
@@ -92,23 +92,8 @@ async function renderFacebookAccountBanner() {
   if (!fbAccountUnavailable) { el.hidden = true; el.innerHTML = ''; return; }
   const since = fbAccountUnavailable.since ? new Date(fbAccountUnavailable.since).toLocaleString() : 'recently';
   el.innerHTML = '<div><b>' + esc(FB_UNAVAILABLE_TEXT) + '</b></div>' +
-    '<div class="dim">Paused since ' + esc(since) + '. FindA.Sale checks Facebook again once a day.</div>' +
-    '<button type="button" class="linkbtn" id="retryFacebookBtn">Retry Facebook now</button>' +
-    '<div class="dim" id="retryFacebookResult"></div>';
+    '<div class="dim">Paused since ' + esc(since) + '. Check your account on Facebook, then un-pause Facebook below.</div>';
   el.hidden = false;
-  $('retryFacebookBtn').onclick = async () => {
-    const btn = $('retryFacebookBtn');
-    btn.disabled = true;
-    $('retryFacebookResult').textContent = 'Opening Facebook to check your account…';
-    const res = await send({ type: 'retryFacebookAccess' });
-    const outcome = (res && res.outcome) || 'no response';
-    $('retryFacebookResult').textContent = outcome === 'off'
-      ? 'Keep listings in sync is Off, so nothing was checked.'
-      : outcome.indexOf('skipped_in_progress') !== -1
-        ? 'A Facebook check is already running. Try again in a few minutes.'
-        : 'Checking now. This notice clears on its own once Facebook loads normally.';
-    btn.disabled = false;
-  };
 }
 
 // Per-marketplace pause (2026-09-30). The list is owned by background.js (server-backed, cached);
@@ -184,6 +169,7 @@ async function load() {
   $('hideListed').onchange = render;
   $('showAllItems').onchange = render;
   $('showPickupOnly').onchange = render;
+  $('showOneOffKits').onchange = render;
   $('listBtn').onclick = startQueue;
   $('channel').onchange = onChannelChange;
   // (2026-08-30, S-EXT-SELECT-ALL, Patrick-directed -- "should we have a select all items")
@@ -359,6 +345,16 @@ async function loadAutoRenewSetting() {
 // in the popup, same as fasAutoRenew's own cross-channel-but-conditionally-relevant pattern.
 // Read directly by fas-content.js at fill-time -- no background.js alarm/message plumbing needed
 // here, unlike fasAutoRenew, since this isn't tied to a background-scheduled check.
+// "Publish automatically" is remembered per marketplace: the auto queue only opens and works its own tab while it is on.
+const AUTOPUBLISH_KEYS = { facebook: 'fasAutoPublish', craigslist: 'fasCraigslistAutoPublish', poshmark: 'fasPoshmarkAutoPublish', grailed: 'fasGrailedAutoPublish' };
+async function loadAutoPublishSetting(channel) {
+  const el = $('autoPublish');
+  const key = AUTOPUBLISH_KEYS[channel];
+  if (!el || !key) return;
+  el.checked = (await chrome.storage.local.get([key]))[key] !== false;
+  el.onchange = async () => { await chrome.storage.local.set({ [key]: el.checked }); };
+}
+
 async function loadHideFromFriendsSetting() {
   const el = $('hideFromFriends');
   if (!el) return;
@@ -467,12 +463,14 @@ function hiddenSummary(counts) {
   const ineligible = Number(c.ineligible) || 0;
   const pickup = Number(c.pickup) || 0;
   const live = Number(c.live) || 0;
+  const oneOff = Array.isArray(c.oneOff) ? c.oneOff : [];
   const ch = c.channel || 'this marketplace';
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   const parts = [];
   if (ineligible) parts.push(ineligible + ' not eligible');
   if (pickup) parts.push(pickup + ' pickup only');
-  const hidden = ineligible + pickup;
+  if (oneOff.length) parts.push(plural(oneOff.length, 'one-off kit', 'one-off kits'));
+  const hidden = ineligible + pickup + oneOff.length;
   const bits = [];
   if (hidden) bits.push(hidden + ' hidden: ' + parts.join(', '));
   if (live) bits.push(live + ' already on ' + ch);
@@ -480,6 +478,7 @@ function hiddenSummary(counts) {
   const why = [];
   if (ineligible) why.push(plural(ineligible, 'item does', 'items do') + ' not fit ' + ch + '\'s categories. Check "Show all items" to see ' + (ineligible === 1 ? 'it' : 'them') + '.');
   if (pickup) why.push(plural(pickup, 'item is', 'items are') + ' local pickup only. ' + ch + ' has no local pickup (the buyer always pays for shipping). Check "Show local pickup only items" to see ' + (pickup === 1 ? 'it' : 'them') + '.');
+  if (oneOff.length) why.push((oneOff.length === 1 ? 'A kit' : 'Kits') + ' made for one buyer: ' + oneOff.join(', ') + '. Check "Show one-off kits" to list ' + (oneOff.length === 1 ? 'it' : 'one') + ' anyway.');
   if (live) why.push(plural(live, 'item is', 'items are') + ' already listed on ' + ch + '. Select all leaves ' + (live === 1 ? 'it' : 'them') + ' out. Tick one yourself to post it again; that makes a second listing.');
   return { line: bits.join('. ') + '.', why };
 }
@@ -534,6 +533,7 @@ function onChannelChange() {
   // now -- Poshmark/Grailed still show it same as FB/Craigslist. Mercari added 2026-09-22
   // (S-EXT-MERCARI-NO-AUTOPUBLISH).
   const autoPublishRow = $('autoPublishRow'); if (autoPublishRow) autoPublishRow.hidden = gt || vinted || merc;
+  loadAutoPublishSetting(ch);
   const removeSetting = document.querySelector('.removeSetting'); if (removeSetting) removeSetting.hidden = !fb;
   // (2026-08-08 fix) The item list's LISTED badges/hide-filter are channel-specific (see
   // currentListedFlag above) but this handler never used to re-render on channel switch, so
@@ -593,6 +593,7 @@ async function openQueueTabFor(channel, cfg) {
   if (channel === 'facebook' || channel === 'grailed') {
     try { await send({ type: 'openQueueTab', platform: channel.toUpperCase() }); } catch (e) { /* the popup closes either way */ }
   } else {
+    try { await send({ type: 'touchQueue', platform: channel.toUpperCase() }); } catch (e) { /* the tab opens either way */ }
     chrome.tabs.create({ url: CFG[cfg.postUrlKey] });
   }
   window.close();
@@ -704,11 +705,16 @@ function render() {
   const groups = {};
   let hiddenIneligibleCount = 0;
   let hiddenPickupOnlyCount = 0; // S-VINTED-PICKUP-ONLY
+  const hiddenOneOffKits = []; // 1.0.108: kits made for one buyer, hidden until "Show one-off kits" is checked
+  const showOneOff = $('showOneOffKits');
+  const oneOffRow = $('showOneOffKitsRow');
+  if (oneOffRow) oneOffRow.hidden = !ITEMS.some((it) => it.oneOffKit === true);
   let vintedLiveCount = 0; // 1.0.78: shown and selectable, but left out of "Select all"
   const poshLabelItems = []; // 1.0.71: shown Poshmark items that will carry a label deduction
   let hiddenBySearchCount = 0;
   ITEMS.forEach((it) => {
     if (hideListed && currentListedFlag(it)) return;
+    if (it.oneOffKit === true && !(showOneOff && showOneOff.checked)) { hiddenOneOffKits.push(it); return; }
     // S-VINTED-PICKUP-ONLY: never shown (not even under "Show all items" -- the platform cannot sell it as intended),
     // never selectable; also drop any stale selection carried over from another channel so the count stays honest.
     // 2026-10-20: "Show local pickup only items" reveals them (greyed out, never selectable) so the organizer can see what is being held back.
@@ -736,6 +742,7 @@ function render() {
     ineligible: (eligKey || currentChannel() === 'facebook') && !showAll ? hiddenIneligibleCount : 0,
     pickup: hiddenPickupOnlyCount,
     live: vintedLiveCount,
+    oneOff: hiddenOneOffKits.map((it) => (it.title || 'Kit') + ' (' + self.FAS_KIT.itemQuantity(it) + ' can be made)'),
     channel: channelName(currentChannel()),
   });
   const poshNote = $('poshLabelNote');
@@ -755,6 +762,8 @@ function render() {
       list.innerHTML = '<div class="status">No items match &ldquo;' + esc(searchInputValue()) + '&rdquo;.</div>';
     } else if (hiddenIneligibleCount > 0 && !showAll) {
       list.innerHTML = '<div class="status">All items on this sale are hidden as not eligible for this marketplace. Check "Show all items" above to see them.</div>';
+    } else if (hiddenOneOffKits.length > 0) {
+      list.innerHTML = '<div class="status">Only one-off kits are left. Check "Show one-off kits" above to see them.</div>';
     } else if (hiddenPickupOnlyCount > 0) {
       list.innerHTML = '<div class="status">All remaining items are local pickup only, which ' + esc(channelName(currentChannel())) + ' does not support.</div>';
     } else {
@@ -850,11 +859,11 @@ function row(it) {
   // "Already posted?" text link share one wrapping line below it, ending with the kit list (truncated, full list on hover;
   // it wraps to its own line when there is no room); then, for a ticked live Vinted item, the one-line post-again note.
   const facts = '$' + (it.price != null ? Number(it.price).toFixed(2) : '-') +
-    (it.condition ? ' · ' + esc(it.condition) : '') + (qty > 1 ? ' · qty ' + qty : '');
+    (it.condition ? ' · ' + esc(it.condition) : '') + (kit ? ' · ' + qty + ' can be made' : qty > 1 ? ' · qty ' + qty : '');
   d.innerHTML = img +
     '<div class="meta"><div class="t" title="' + esc(it.title) + '">' + esc(it.title) + '</div>' +
     '<div class="sub"><span class="facts">' + facts + '</span>' +
-    (kit ? '<span class="badge badge-kit" title="Kit: ' + esc(kitSummary || 'bundle of items') + '">KIT</span>' : '') +
+    (kit ? '<span class="badge badge-kit" title="Kit: ' + esc(kitSummary || 'bundle of items') + '">' + (it.oneOffKit === true ? 'ONE-OFF KIT' : 'KIT') + '</span>' : '') +
     (currentListedFlag(it) && vPresence !== 'live' ? '<span class="badge">LISTED</span>' : '') +
     (vPresence === 'live' ? '<span class="badge badge-live" title="This item is already listed on ' + esc(channelName(currentChannel())) + '">On Vinted</span>' : '') +
     (pickupBlocked ? '<span class="badge badge-blocked" title="Marked local pickup only; ' + esc(channelName(currentChannel())) + ' cannot sell it as intended">PICKUP ONLY</span>' : '') +

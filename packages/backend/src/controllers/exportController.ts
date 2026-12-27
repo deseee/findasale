@@ -12,6 +12,11 @@ import { csvCell } from '../utils/csvSafe'; // formula-injection-safe cell write
 import { filterBulkLotsForExport } from '../services/bulkLot/bulkLotExportFilter'; // ADR-136 Addendum C (#659): bulk lots are left out of every platform export
 import { publicItemWhere } from '../lib/publicSaleGate'; // 2026-10-13: public feed lists only public, non-embargoed items
 import { applyKitIncludes } from '../services/itemKitListing'; // 2026-10-13: kits listed everywhere
+import { checkEligibility, buildListingEligibilityItem } from '../services/marketplaceEligibilityRules';
+
+// Items Facebook's rules forbid never go into a Facebook file or catalog feed.
+const facebookAllowedItems = <T>(items: T[]): T[] =>
+  items.filter((it: any) => checkEligibility('FACEBOOK', buildListingEligibilityItem(it, { forNewListing: false })).eligible);
 
 /**
  * Category mapping from FindA.Sale to EstateSales.NET format
@@ -275,6 +280,8 @@ export const exportFacebookJSON = async (
             description: true,
             listingType: true, // 2026-10-13: a kit's description gets its Includes list
             category: true,
+            ebayCategoryName: true,
+            ebayCategoryId: true,
             condition: true,
             photoUrls: true,
             shippingAvailable: true,
@@ -303,7 +310,7 @@ export const exportFacebookJSON = async (
     // response says so (X-Skipped-Bulk-Lots headers). Answers 503 / 400 itself when it cannot or has nothing left.
     const lotSplit = await filterBulkLotsForExport(sale.items ?? [], res, prisma as any);
     if (!lotSplit) return;
-    sale.items = lotSplit.kept as typeof sale.items;
+    sale.items = facebookAllowedItems(lotSplit.kept) as typeof sale.items;
     lotSplit.markResponse(res);
 
     // Verify published items exist
@@ -847,6 +854,8 @@ export const exportFacebookXLSX = async (
             description: true,
             listingType: true, // 2026-10-13: a kit's description gets its Includes list
             category: true,
+            ebayCategoryName: true,
+            ebayCategoryId: true,
             condition: true,
             photoUrls: true,
             shippingAvailable: true,
@@ -874,7 +883,7 @@ export const exportFacebookXLSX = async (
     // response says so (X-Skipped-Bulk-Lots headers). Answers 503 / 400 itself when it cannot or has nothing left.
     const lotSplit = await filterBulkLotsForExport(sale.items ?? [], res, prisma as any);
     if (!lotSplit) return;
-    sale.items = lotSplit.kept as typeof sale.items;
+    sale.items = facebookAllowedItems(lotSplit.kept) as typeof sale.items;
     lotSplit.markResponse(res);
 
     // Verify published items exist
@@ -1023,6 +1032,9 @@ export const exportCommerceManagerFeed = async (
             price: true,
             condition: true,
             brand: true,
+            category: true,
+            ebayCategoryName: true,
+            ebayCategoryId: true,
             photoUrls: true,
             status: true,
             stockTotal: true,
@@ -1042,7 +1054,7 @@ export const exportCommerceManagerFeed = async (
     // ADR-136 Addendum C (#659): a bulk lot is never in a catalog feed (its price is per 1,000 cards).
     const feedLotSplit = await filterBulkLotsForExport(sale.items ?? [], res, prisma as any);
     if (!feedLotSplit) return;
-    const feedItems = feedLotSplit.kept.filter(
+    const feedItems = facebookAllowedItems(feedLotSplit.kept).filter(
       (item) => item.photoUrls && item.photoUrls.length > 0
     );
 
@@ -1165,6 +1177,9 @@ export const exportOrganizerCommerceManagerFeed = async (
         price: true,
         condition: true,
         brand: true,
+        category: true,
+        ebayCategoryName: true,
+        ebayCategoryId: true,
         photoUrls: true,
         status: true,
         saleId: true,
@@ -1175,7 +1190,7 @@ export const exportOrganizerCommerceManagerFeed = async (
     // ADR-136 Addendum C (#659): a bulk lot is never in a catalog feed (its price is per 1,000 cards).
     const organizerFeedLotSplit = await filterBulkLotsForExport(allFeedItems, res, prisma as any);
     if (!organizerFeedLotSplit) return;
-    const items = organizerFeedLotSplit.kept;
+    const items = facebookAllowedItems(organizerFeedLotSplit.kept);
 
     // CSV headers — official FB Commerce Manager catalog column names
     const headers = [

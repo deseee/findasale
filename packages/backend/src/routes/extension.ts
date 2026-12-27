@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { authenticate, requireOrganizer } from '../middleware/auth';
 import { requireTier } from '../middleware/requireTier';
 import { extensionBearerOnly } from '../middleware/extensionBearerOnly';
-import { getExtensionItems, markItemListed, markItemRemoved, markItemRemovalSkipped, getPendingRemovals, getPendingUpdates, markItemPriceSynced, getPendingSoldChecks, markItemSoldOnFacebook, markItemAlreadyPostedManually, getSyncHealth, decideMessageAutosendForItem, getPendingRenewals, getAutolistQueue, getPriceSyncQueue, markItemPriceSyncedForPlatform, setItemRemoteListingId, reportVintedSold, reportVintedBundleOrderItems, postExtensionLogs, getPausedMarketplaces, setPausedMarketplaces } from '../controllers/extensionController';
+import { getExtensionItems, markItemListed, markItemRemoved, markItemRemovalSkipped, getPendingRemovals, getPendingUpdates, markItemPriceSynced, getPendingSoldChecks, markItemSoldOnFacebook, markItemAlreadyPostedManually, getSyncHealth, decideMessageAutosendForItem, getPendingRenewals, getAutolistQueue, getPriceSyncQueue, markItemPriceSyncedForPlatform, setItemRemoteListingId, reportVintedSold, reportVintedBundleOrderItems, postExtensionLogs, getPausedMarketplaces, setPausedMarketplaces, claimFacebookPublish, markFacebookListingRejected, getFacebookPace, requestFacebookPermit, reportRenewalFailed, reportCraigslistLivePostings, reportFacebookPrices } from '../controllers/extensionController';
 
 // Endpoints for the FindA.Sale Marketplace Autofill browser extension (ADR-084).
 // Auth is via Bearer token (the organizer's accessToken, read from the finda.sale
@@ -14,22 +14,32 @@ const router = Router();
 // authenticated by the Bearer token ALONE (never by the session cookie that authenticate() would otherwise prefer).
 router.use(extensionBearerOnly);
 
+// Builds that do not ask for Facebook click permits (no pace=1) are not handed Facebook removals or renewals.
+const markPacing = (req: any, _res: any, next: () => void) => { if (req.query?.pace !== '1') req.fasNoFacebookPacing = true; next(); };
+router.get('/facebook-pace', authenticate, requireOrganizer, requireTier('PRO'), getFacebookPace);
+router.post('/items/:id/facebook-permit', authenticate, requireOrganizer, requireTier('PRO'), requestFacebookPermit);
+router.post('/items/:id/renewal-failed', authenticate, requireOrganizer, requireTier('PRO'), reportRenewalFailed);
+
 router.get('/items', authenticate, requireOrganizer, requireTier('PRO'), getExtensionItems);
 router.post('/items/:id/listed', authenticate, requireOrganizer, requireTier('PRO'), markItemListed);
+router.post('/items/:id/publish-claim', authenticate, requireOrganizer, requireTier('PRO'), claimFacebookPublish);
+router.post('/items/:id/listing-rejected', authenticate, requireOrganizer, requireTier('PRO'), markFacebookListingRejected);
 // S-EXT-VINTED-REMOTE-LISTING-ID (2026-09-23): set-once numeric marketplace listing id on the item's
 // live POST/POSTED job (Vinted only today) -- see extensionController.ts setItemRemoteListingId.
 router.post('/items/:id/remote-listing-id', authenticate, requireOrganizer, requireTier('PRO'), setItemRemoteListingId);
 // S-EXT-VINTED-SOLD-DETECT (2026-09-23): batch of the organizer's own Vinted listings that Vinted
 // shows as sold -> resolve to their FindA.Sale items and commit the sale (lastSoldVia 'VINTED').
 // See extensionController.ts reportVintedSold.
+router.post('/craigslist/live-postings', authenticate, requireOrganizer, requireTier('PRO'), reportCraigslistLivePostings);
 router.post('/vinted-sold', authenticate, requireOrganizer, requireTier('PRO'), reportVintedSold);
 // 2026-10-12: automatic Vinted bundle reconciliation from the order conversation (see extensionController.ts).
 router.post('/vinted-bundle-orders/report', authenticate, requireOrganizer, requireTier('PRO'), reportVintedBundleOrderItems);
 router.post('/items/:id/removed', authenticate, requireOrganizer, requireTier('PRO'), markItemRemoved);
 router.post('/items/:id/removal-skipped', authenticate, requireOrganizer, requireTier('PRO'), markItemRemovalSkipped);
-router.get('/pending-removals', authenticate, requireOrganizer, requireTier('PRO'), getPendingRemovals);
+router.get('/pending-removals', authenticate, requireOrganizer, requireTier('PRO'), markPacing, getPendingRemovals);
 router.get('/pending-updates', authenticate, requireOrganizer, requireTier('PRO'), getPendingUpdates);
 router.post('/items/:id/price-synced', authenticate, requireOrganizer, requireTier('PRO'), markItemPriceSynced);
+router.post('/facebook-prices', authenticate, requireOrganizer, requireTier('PRO'), reportFacebookPrices);
 // Reverse-direction cross-channel sync: item sold NATIVELY on Facebook -> cascade into FindA.Sale.
 router.get('/pending-sold-checks', authenticate, requireOrganizer, requireTier('PRO'), getPendingSoldChecks);
 router.post('/items/:id/sold-on-facebook', authenticate, requireOrganizer, requireTier('PRO'), markItemSoldOnFacebook);
@@ -48,7 +58,7 @@ router.get('/sync-health', authenticate, requireOrganizer, requireTier('PRO'), g
 router.post('/items/:id/message-autosend-decision', authenticate, requireOrganizer, requireTier('PRO'), decideMessageAutosendForItem);
 // ADR-100 (2026-08-06/07): Marketplace Listing Auto-Renew -- items posted via the extension
 // whose per-platform renewDueAt has arrived. Same auth/tier gating as every other route here.
-router.get('/pending-renewals', authenticate, requireOrganizer, requireTier('PRO'), getPendingRenewals);
+router.get('/pending-renewals', authenticate, requireOrganizer, requireTier('PRO'), markPacing, getPendingRenewals);
 // ADR-DRAFT approve-to-autolist-fanout (Architect Handoff 2026-09-17, section D): content-script
 // tier (Craigslist, Facebook, Gumtree AU, Grailed, Poshmark, Mercari) auto-fan-out queue -- computed
 // live on every call, no job rows, no claim/lock semantics. Same auth/tier gating as every other

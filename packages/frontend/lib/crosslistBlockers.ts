@@ -33,6 +33,8 @@ export const DIMENSIONS_BADGE_TITLE =
 export const PICKUP_BADGE_TEXT = 'Pickup only';
 export const PICKUP_BADGE_TITLE = 'Marked local pickup only, so this item is not listed on Poshmark, Mercari, Vinted, Grailed or Etsy, and any listing already there is taken down.';
 export const DONT_LIST_BADGE_TEXT = 'Not for crosslisting';
+export const ONE_OFF_KIT_BADGE_TEXT = 'One-off kit';
+export const ONE_OFF_KIT_BADGE_TITLE = 'Made for one buyer, so it is not offered on any marketplace. Change this on its edit page.';
 export const DONT_LIST_BADGE_TITLE = 'Marked do not list, so this item is not sent to any shipping marketplace.';
 
 function positive(v: unknown): boolean {

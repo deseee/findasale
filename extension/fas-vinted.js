@@ -4943,6 +4943,15 @@
   // NOTHING on the real page (there is no such menu on this layout), so this function always
   // returned 'no_menu_button' and every single Vinted removal failed at the very first step, no
   // matter what. Go straight to the real delete button instead.
+  // 2026-12-23: ask the background right before every remove click (same account, not paused). A refusal
+  // halts this run here: nothing is clicked, reported or advanced.
+  async function fasMayRemove(platform, item) {
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'fasConfirmRemoval', platform: platform, itemId: item && item.id }); } catch (e) { r = null; }
+    if (r && r.ok === true) return;
+    console.log('[FAS] removal stopped before the click: ' + ((r && r.error) || 'no answer'));
+    await new Promise(() => {});
+  }
   async function deleteVintedListingOnDetailPage(item) {
     if (looksLikeInterstitial()) return 'interstitial';
     // 2026-10-17 (1.0.22): a hidden tab (screen locked, window minimised, another window focused) never renders Vinted's delete modal or native
@@ -4968,6 +4977,7 @@
     if (FAS_VINTED_PREFER_MARK_SOLD && soldBtn && soldBtn.offsetParent !== null) {
       try {
         console.log('[FAS Vinted] sold-elsewhere removal: trying Vinted\'s own "Mark as sold" first.');
+        await fasMayRemove('VINTED', item);
         vintRemSyntheticClick(soldBtn);
         const dlgDeadline = Date.now() + 3500;
         let confirmed = false;
@@ -4977,7 +4987,7 @@
           const dlg = document.querySelector('[role="dialog"], [data-testid*="modal" i]');
           if (dlg) {
             const ok = Array.from(dlg.querySelectorAll('button, [role="button"]')).find((el) => el.offsetParent !== null && /^(confirm|mark as sold|yes|continue|save|done|submit)\b/i.test(String(el.textContent || '').trim()) && !/cancel|delete/i.test(String(el.textContent || '')));
-            if (ok) { vintRemSyntheticClick(ok); await sleep(1200); }
+            if (ok) { await fasMayRemove('VINTED', item); vintRemSyntheticClick(ok); await sleep(1200); }
           }
         }
         for (let i = 0; i < 6 && !confirmed; i++) {
@@ -5028,6 +5038,7 @@
     // Native-confirm path: the MAIN-world bridge answers confirm() synchronously inside this click,
     // so this click IS the final confirmation on that path -- persist the marker first.
     await vintRemMarkDeleteSubmitted(item);
+    await fasMayRemove('VINTED', item);
     vintRemSyntheticClick(deleteBtn);
 
     // Wait up to ~8s for EITHER path to show itself (was 3s; a slow render or a background tab missed it).
@@ -5086,6 +5097,7 @@
         return 'modal_confirm_text_mismatch';
       }
       await vintRemMarkDeleteSubmitted(item); // in-page modal path: final confirmation click next
+      await fasMayRemove('VINTED', item);
       vintRemSyntheticClick(confirmBtn);
       confirmedBy = 'modal';
       console.log('[FAS Vinted] delete: in-page delete modal confirmed.');

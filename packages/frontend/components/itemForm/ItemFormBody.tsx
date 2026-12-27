@@ -50,7 +50,7 @@ import CardRecordPanel from '../CardRecordPanel'; // ADR-134 card details
 import CardConditionConfirm from '../cardRecord/CardConditionConfirm'; // trading card condition (NM/LP/MP/HP/DMG), one-tap confirm
 import ItemPriceLock from '../priceBook/ItemPriceLock'; // ADR-140 (B8): "Keep my price", only for card items when the price book is on
 import { showCardCondition } from '../../lib/cardConditionVisibility';
-import { inStockFromItem, parseInStockText, remainingFromTotal } from '../../lib/buildItemSavePayload';
+import { inStockFromItem, keepsStoredAmount, parseInStockText, remainingFromTotal } from '../../lib/buildItemSavePayload';
 import EtsyListingStatus from '../etsy/EtsyListingStatus'; // ADR-135 Etsy listing section
 import { useEtsyConnection } from '../../lib/useEtsyConnection';
 import {
@@ -70,7 +70,7 @@ import { vintedListAgainNoteText } from '../../lib/vintedListAgainNote';
 import { ConditionSelect, ConditionGradePicker } from './ConditionFields';
 import { PushFailureBanner, PushNeedsInfoNotice, SaveOutcomeRow, EbayHoldPanel } from './MarketplaceNotices';
 import { PlatformChipStrip, PlatformStatusList } from './PlatformChips';
-import { KitContentsSection, InKitsNote, MakeThisKit } from './KitContentsSection'; // kits live in the Quantity & setup section
+import { KitContentsSection, InKitsNote, MakeThisKit, OneOffKitCheckbox } from './KitContentsSection'; // kits live in the Quantity & setup section
 import { bestOfferPctInputBounds, bestOfferPctRangeNote, moneyInputStep } from '../../lib/storedNumberInputs';
 
 // Bug fix (2026-08-08, same P1 data-corruption class as add-items.tsx auctionEndTime
@@ -624,6 +624,12 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
       quantityText,
       inStockText,
       inStockTouched,
+      storedBestOffer: {
+        acceptAmt: item?.bestOfferAutoAcceptAmt,
+        minimumAmt: item?.bestOfferMinimumAmt,
+        acceptEdited: bestOfferAcceptEdited,
+        declineEdited: bestOfferDeclineEdited,
+      },
       touched: { weightTouched, shippingTouched, consignorTouched },
       conditionTouched,
       loadedCondition: item?.condition,
@@ -1123,6 +1129,22 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
     }
   }, [item]);
 
+  // A saved best-offer amount stays the same when the price changes, so the percent shown for an unedited field follows
+  // the new price.
+  useEffect(() => {
+    if (!item) return;
+    setFormData(prev => {
+      const price = parseFloat(String(prev.price));
+      if (!(price > 0)) return prev;
+      const pctOf = (amt: unknown, edited: boolean, current: number | '') =>
+        keepsStoredAmount(amt, edited) ? Math.round((1 - Number(amt) / price) * 100) : current;
+      const accept = pctOf(item.bestOfferAutoAcceptAmt, bestOfferAcceptEdited, prev.bestOfferAcceptPct);
+      const decline = pctOf(item.bestOfferMinimumAmt, bestOfferDeclineEdited, prev.bestOfferDeclinePct);
+      if (accept === prev.bestOfferAcceptPct && decline === prev.bestOfferDeclinePct) return prev;
+      return { ...prev, bestOfferAcceptPct: accept, bestOfferDeclinePct: decline };
+    });
+  }, [formData.price]);
+
   // Feature #603 (2026-08-05): pre-fill this item's Best Offer accept/decline % fields
   // from the organizer's platform-wide defaults, the FIRST time both fields have no prior
   // value (i.e. the item has never had a per-item percentage set). Runs once per item id
@@ -1536,7 +1558,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
   const hasShippingValue =
     formData.shippingAvailable ||
     formData.crosslisterFreeShipping ||
-    !!formData.ebayShippingOverride ||
+    // A kit's "Don't list" is its One-off kit box in Quantity & setup, not a shipping choice: ticking it must not spring this section open.
+    (!!formData.ebayShippingOverride && !(item?.listingType === 'KIT' && formData.ebayShippingOverride === 'DONT_LIST')) ||
     !!formData.ebayFulfillmentPolicyOverrideId ||
     hasAnyValue(
       formData.packageWeightOz,
@@ -2362,12 +2385,16 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                       const currentPrice = parseFloat(String(formData.price)) || 0;
                       const acceptPct = typeof formData.bestOfferAcceptPct === 'number' ? formData.bestOfferAcceptPct : null;
                       const declinePct = typeof formData.bestOfferDeclinePct === 'number' ? formData.bestOfferDeclinePct : null;
-                      const acceptDollar = acceptPct !== null && currentPrice > 0
-                        ? (currentPrice * (1 - acceptPct / 100)).toFixed(2)
-                        : null;
-                      const declineDollar = declinePct !== null && currentPrice > 0
-                        ? (currentPrice * (1 - declinePct / 100)).toFixed(2)
-                        : null;
+                      const acceptDollar = keepsStoredAmount(item?.bestOfferAutoAcceptAmt, bestOfferAcceptEdited)
+                        ? Number(item?.bestOfferAutoAcceptAmt).toFixed(2)
+                        : acceptPct !== null && currentPrice > 0
+                          ? (currentPrice * (1 - acceptPct / 100)).toFixed(2)
+                          : null;
+                      const declineDollar = keepsStoredAmount(item?.bestOfferMinimumAmt, bestOfferDeclineEdited)
+                        ? Number(item?.bestOfferMinimumAmt).toFixed(2)
+                        : declinePct !== null && currentPrice > 0
+                          ? (currentPrice * (1 - declinePct / 100)).toFixed(2)
+                          : null;
                       const thresholdError = acceptPct !== null && declinePct !== null && declinePct <= acceptPct
                         ? 'Auto-decline threshold must be higher than auto-accept threshold.'
                         : null;
@@ -2561,6 +2588,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         type="checkbox"
                         id="local-pickup"
                         checked={formData.ebayShippingOverride === 'LOCAL_PICKUP_ONLY'}
+                        disabled={item?.listingType === 'KIT' && formData.ebayShippingOverride === 'DONT_LIST'}
                         onChange={(e) => setFormData(prev => ({
                           ...prev,
                           ebayShippingOverride: e.target.checked ? 'LOCAL_PICKUP_ONLY' : null,
@@ -2574,7 +2602,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     <p className="text-xs text-gray-500 mt-1 ml-6">
                       When checked, this item uses a local pickup policy on eBay and is hidden from Google Shopping, instead of calculated/flat-rate shipping. Poshmark, Mercari, Vinted, Grailed and Etsy only sell with shipping, so it is not listed there and any listing already up is taken down.
                     </p>
-                    {showLocalPickupNudge && formData.ebayShippingOverride !== 'LOCAL_PICKUP_ONLY' && (
+                    {showLocalPickupNudge && formData.ebayShippingOverride !== 'LOCAL_PICKUP_ONLY' && !(item?.listingType === 'KIT' && formData.ebayShippingOverride === 'DONT_LIST') && (
                       <div className="mt-2 flex items-start gap-2 p-2 bg-blue-50 dark:bg-blue-900/20 rounded text-xs text-blue-700 dark:text-blue-300">
                         <span>We detected &quot;local pickup&quot; in your notes. Enable local pickup mode for eBay?</span>
                         <button
@@ -3041,7 +3069,14 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
               </div>
 
               {item?.listingType === 'KIT' ? (
-                <KitContentsSection itemId={id} saleId={item?.saleId ?? null} />
+                <>
+                  <OneOffKitCheckbox
+                    id="one-off-kit"
+                    checked={formData.ebayShippingOverride === 'DONT_LIST'}
+                    onChange={(on) => setFormData((prev) => ({ ...prev, ebayShippingOverride: on ? 'DONT_LIST' : null }))}
+                  />
+                  <KitContentsSection itemId={id} saleId={item?.saleId ?? null} />
+                </>
               ) : (
                 <>
                   {item?.isKitComponent !== false && <InKitsNote itemId={id} />}

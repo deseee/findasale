@@ -84,10 +84,11 @@ function page(opts) {
     },
     syntheticClick: (e) => { e.clicks++; if (e.onClick) e.onClick(); },
     trustedClick: async (e) => { e.trusted++; if (e.onTrusted) e.onTrusted(); return true; },
-    chrome: { runtime: { sendMessage: (m) => { state.sent.push(m); } } },
+    chrome: { runtime: { sendMessage: (m) => { if (m.type === 'fasConfirmRemoval') return Promise.resolve({ ok: true }); state.sent.push(m); } } },
     overlay: (h) => { state.overlays.push(h); }, overlayWarn: (t) => { state.warns.push(t); }, button: () => '', escapeHtml: (s) => String(s),
     console: { log: () => {}, warn: () => {} },
     window: {},
+    fasMayRemove: async () => {},
   };
   const keys = Object.keys(deps);
   state.fns = new Function('deps', 'const { ' + keys.join(', ') + ' } = deps;\n' + body + '\nreturn { ' + NAMES.join(', ') + ' };')(deps);

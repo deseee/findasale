@@ -33,7 +33,7 @@ jest.mock('../../services/markdownPricePropagationService', () => ({
 }));
 
 import cron from 'node-cron';
-import { scheduleMarkdownCycleCron } from '../markdownCycleCron';
+import { markdownStartDate, scheduleMarkdownCycleCron } from '../markdownCycleCron';
 
 async function runCron() {
   (cron.schedule as jest.Mock).mockClear();
@@ -119,5 +119,91 @@ describe('markdownCycleCron vs markdownCron (2026-10-30: one mechanism per item)
     mockItemUpdateMany.mockResolvedValue({ count: 0 });
     await runCron();
     expect(mockHistoryCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe('fresh start for the whole shop on 2026-12-26', () => {
+  const SHOP = 'cmnxueoas0005tfv8brnc0kky';
+  // The shop's real schedule: 10% at 30 days, 20% at 60, 30% at 90.
+  const cycle = (organizerId: string) => ({
+    id: 'cyc_shop', organizerId, saleId: null, sale: null,
+    steps: [
+      { stepOrder: 1, dayThreshold: 30, pctOff: 10 }, { stepOrder: 2, dayThreshold: 60, pctOff: 20 }, { stepOrder: 3, dayThreshold: 90, pctOff: 30 },
+    ],
+  });
+  const item = (id: string, over: Record<string, unknown> = {}) => ({
+    id, price: 100, createdAt: new Date('2026-04-17T21:18:00.000Z'), priceBeforeMarkdown: null, markdownStepIndexApplied: null,
+    ebayOfferId: null, ebayListingId: null, discogsListingId: null, reverbListingId: null, ebaySyncAttempts: 0, ...over,
+  });
+  const RAISED = 'cmo3ess3f000xjqsuf2l5pt3g'; // Jones sign, one of the ten raised by hand that day
+  const SEPTEMBER = 'cmo3etpx2005hjqsuvzlkt8qz'; // in the September set
+  const RESTORED = 'cmt0d4ptc094umx6arrz462av'; // Primera printer, put back to its original price
+  const OLD_ITEMS = [RAISED, SEPTEMBER, RESTORED];
+
+  afterEach(() => { jest.useRealTimers(); });
+
+  // The job runs at 03:08 UTC, which is 10:08 PM Eastern the evening before (11:08 PM once daylight time starts).
+  async function runAt(iso: string, items: unknown[], organizerId = SHOP) {
+    jest.useFakeTimers().setSystemTime(new Date(iso));
+    mockCycleFindMany.mockResolvedValue([cycle(organizerId)]);
+    mockItemFindMany.mockResolvedValue(items);
+    mockItemUpdateMany.mockClear();
+    await runCron();
+    return mockItemUpdateMany.mock.calls.map((c) => [c[0].where.id, c[0].data.price, c[0].data.markdownStepIndexApplied]);
+  }
+
+  it.each([
+    ['the evening of Dec 26', '2026-12-27T03:08:00.000Z'],
+    ['the evening of Dec 27', '2026-12-28T03:08:00.000Z'],
+    ['the evening of Jan 24', '2027-01-25T03:08:00.000Z'],
+  ])('cuts nothing the shop already had on %s', async (_label, iso) => {
+    expect(await runAt(iso, OLD_ITEMS.map((id) => item(id)))).toEqual([]);
+  });
+
+  it('takes the first 10% off on the evening of Jan 25, not 30%', async () => {
+    const cuts = await runAt('2027-01-26T03:08:00.000Z', OLD_ITEMS.map((id) => item(id)));
+    expect(cuts).toEqual(OLD_ITEMS.map((id) => [id, 89.99, 1]));
+  });
+
+  it('goes on to 20% and 30% at the normal pace', async () => {
+    const at = (step: number, price: number) => [item(RESTORED, { price, priceBeforeMarkdown: 100, markdownStepIndexApplied: step })];
+    expect(await runAt('2027-02-24T03:08:00.000Z', at(1, 89.99))).toEqual([]);
+    expect(await runAt('2027-02-25T03:08:00.000Z', at(1, 89.99))).toEqual([[RESTORED, 79.99, 2]]);
+    expect(await runAt('2027-03-27T03:08:00.000Z', at(2, 79.99))).toEqual([[RESTORED, 69.99, 3]]);
+  });
+
+  it('ignores a step left over from before the fresh start on an item put back to full price', async () => {
+    const back = (step: number) => item(RAISED, { markdownStepIndexApplied: step, markdownApplied: false, priceBeforeMarkdown: null });
+    for (const step of [2, 3]) {
+      expect(await runAt('2026-12-28T03:08:00.000Z', [back(step)])).toEqual([]);
+      expect(await runAt('2027-01-26T03:08:00.000Z', [back(step)])).toEqual([[RAISED, 89.99, 1]]);
+    }
+    // The query lets items at the last step through for this shop only.
+    const or = () => mockItemFindMany.mock.calls[mockItemFindMany.mock.calls.length - 1][0].where.OR;
+    expect(or()).toContainEqual({ markdownApplied: false });
+    await runAt('2027-01-26T03:08:00.000Z', [], 'org_1');
+    expect(or()).not.toContainEqual({ markdownApplied: false });
+  });
+
+  it('keeps a step taken after the fresh start, and never cuts a hand-set price twice for the same step', async () => {
+    const handSet = item(RESTORED, { price: 95, markdownStepIndexApplied: 1, markdownApplied: false, priceBeforeMarkdown: null });
+    expect(await runAt('2027-02-10T03:08:00.000Z', [handSet])).toEqual([]);
+    const marked = item(RESTORED, { price: 89.99, priceBeforeMarkdown: 100, markdownStepIndexApplied: 1, markdownApplied: true });
+    expect(await runAt('2027-02-10T03:08:00.000Z', [marked])).toEqual([]);
+  });
+
+  it('counts items the shop adds later from their own date', async () => {
+    const added = item('new_item', { createdAt: new Date('2027-01-05T15:00:00.000Z') });
+    expect(markdownStartDate(added as any, SHOP).toISOString()).toBe('2027-01-05T15:00:00.000Z');
+    expect(await runAt('2027-01-26T03:08:00.000Z', [added])).toEqual([]);
+    expect(await runAt('2027-02-05T03:08:00.000Z', [added])).toEqual([['new_item', 89.99, 1]]);
+    const sameEvening = item('dec_26_evening', { createdAt: new Date('2026-12-27T01:00:00.000Z') });
+    expect(markdownStartDate(sameEvening as any, SHOP).toISOString()).toBe('2026-12-27T01:00:00.000Z');
+  });
+
+  it('leaves every other organizer on the item\'s own schedule', async () => {
+    expect(markdownStartDate(item(SEPTEMBER) as any, 'org_1').toISOString()).toBe('2026-09-28T00:00:00.000Z');
+    expect(markdownStartDate(item('any_other_item') as any, 'org_1').toISOString()).toBe('2026-04-17T21:18:00.000Z');
+    expect(await runAt('2026-12-27T03:08:00.000Z', [item('any_other_item')], 'org_1')).toEqual([['any_other_item', 69.99, 3]]);
   });
 });

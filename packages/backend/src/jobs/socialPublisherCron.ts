@@ -1,6 +1,25 @@
 import cron from 'node-cron';
 import { cronGuard } from '../utils/cronGuard';
 import { publishDuePosts } from '../services/social/socialPublisherService';
+import { keepAlive } from '../services/social/tokenStore';
+import { getPublisher } from '../services/social/platforms';
+
+const KEEP_ALIVE_PLATFORMS = ['INSTAGRAM', 'THREADS', 'BLUESKY'] as const;
+
+/** Renew idle tokens before they lapse. One platform failing never blocks another. */
+async function keepTokensAlive(): Promise<void> {
+  const failures: string[] = [];
+  for (const platform of KEEP_ALIVE_PLATFORMS) {
+    const publisher = getPublisher(platform);
+    if (!publisher) continue;
+    try {
+      await keepAlive(platform, publisher.refresh);
+    } catch (err) {
+      failures.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  if (failures.length) throw new Error(failures.join('; '));
+}
 
 /**
  * Social publisher cron (ADR-077 §3).
@@ -21,6 +40,11 @@ export function scheduleSocialPublisherCron(): void {
         await publishDuePosts(new Date());
       }
     )
+  );
+
+  cron.schedule(
+    '23 9 * * *',
+    cronGuard({ jobName: 'socialTokenKeepAlive', alertThresholdConsecutiveFailures: 1 }, keepTokensAlive)
   );
 
   console.log('[social-publisher-cron] Registered social publisher cron (every 10 minutes)');

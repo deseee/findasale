@@ -112,9 +112,9 @@
   }
 
   // ---- panel (shadow DOM so site CSS can't touch it) -----------------------------------------------------------------
-  var CSS = ':host{all:initial}.p{position:fixed;left:16px;bottom:16px;z-index:2147483646;width:340px;max-width:calc(100vw - 32px);background:#14201a;color:#eef3ef;border:1px solid #3c8c5a;border-radius:12px;font:13px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.45);overflow:hidden}' +
+  var CSS = ':host{all:initial}.p{position:fixed;right:16px;bottom:16px;z-index:2147483646;width:340px;max-width:calc(100vw - 32px);background:#14201a;color:#eef3ef;border:1px solid #3c8c5a;border-radius:12px;font:13px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.45);overflow:hidden}' +
     '.h{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#1d3327;cursor:pointer;user-select:none}.h b{flex:1;font-size:13px}.h small{opacity:.75}' +
-    '.b{padding:10px 12px}.what{font-weight:600;font-size:13.5px}.why{margin-top:3px;color:#b9d3c4;font-size:12.5px}.it{color:#9fc4ae;font-size:12px;margin-bottom:6px}' +
+    '.p.line .b{display:none}.h{touch-action:none;padding-right:36px}.b{padding:10px 12px}.what{font-weight:600;font-size:13.5px}.why{margin-top:3px;color:#b9d3c4;font-size:12.5px}.it{color:#9fc4ae;font-size:12px;margin-bottom:6px}' +
     '.ls{margin:8px 0 0;padding:0;list-style:none;border-top:1px solid #2a4a38;padding-top:6px;max-height:110px;overflow:auto}.ls li{font-size:12px;color:#a8c2b3;padding:1px 0}.ls .ok::before{content:"\\2713  ";color:#6fd39a}.ls .bad::before{content:"\\2717  ";color:#ff8f7a}.ls .run::before{content:"\\2022  ";color:#ffd37a}' +
     '.warn{color:#ffcf7a}.err{color:#ff9d8a}.sp{display:inline-block;width:10px;height:10px;border:2px solid #6fd39a;border-top-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:-1px;margin-right:6px}@keyframes s{to{transform:rotate(360deg)}}' +
     '.mask{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}.m{width:460px;max-width:calc(100vw - 32px);max-height:86vh;overflow:auto;background:#fff;color:#1b2520;border-radius:14px;padding:20px 22px;font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 18px 60px rgba(0,0,0,.5)}' +
@@ -136,6 +136,9 @@
   function elapsed() { var s = Math.max(0, Math.round((now() - (state.startedAt || now())) / 1000)); return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }
   function render() {
     if (!IS_PAGE) return;
+    // 1.0.107: a warning or error logged with no run going on (Facebook's inbox) has nothing to show; it used to draw an empty
+    // "FindA.Sale · working" panel. It is still logged.
+    if (!state.runId && !state.steps.length) return;
     var wrap = ensureHost(); if (!wrap) return;
     var old = wrap.querySelector('.p'); if (old) old.remove();
     var p = document.createElement('div'); p.className = 'p';
@@ -154,9 +157,14 @@
       body += '</div>';
     }
     p.innerHTML = head + body;
-    p.querySelector('.h').onclick = function () { state.collapsed = !state.collapsed; render(); };
+    var dock = root.FAS_DOCK, line = p.querySelector('.h');
+    line.title = 'Drag to move, click to open or close';
+    line.onclick = function () { if (dock && dock.justDragged()) return; state.collapsed = !state.collapsed; render(); };
+    line.onpointerdown = function (e) { if (dock && dock.grabPanel) dock.grabPanel(e, p); };
     wrap.appendChild(p);
     state.panel = p;
+    // fas-dock.js puts the panel on a free spot, before it is painted, so it never sits on the page's own buttons.
+    if (dock) dock.redraw();
   }
   function startTick() { if (!IS_PAGE || state.tick) return; state.tick = setInterval(function () { if (!state.current || state.current.status !== 'run') return; var s = state.panel && state.panel.querySelector('.h small'); if (s) s.textContent = elapsed(); }, 1000); }
 

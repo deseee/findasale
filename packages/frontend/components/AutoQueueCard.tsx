@@ -8,7 +8,8 @@ import Skeleton from './Skeleton';
  * One toggle per marketplace, backed by GET/PATCH /api/organizers/me/auto-queue-settings (cookie session + CSRF;
  * moved 2026-10-23 off the Bearer-only /api/extension router, where every toggle save got 401 BEARER_REQUIRED).
  * When on, GET /extension/autolist-queue returns newly published, eligible items for that marketplace and the
- * browser extension adds them to its posting queue. The organizer still opens the marketplace tab to post.
+ * browser extension adds them to its posting queue. With "Publish automatically" on in the extension (Facebook,
+ * Craigslist, Poshmark, Grailed) it opens the posting tab itself; otherwise the organizer opens it.
  * Vinted has no auto queue.
  *
  * 2026-10-23: also shows when a marketplace is paused (Organizer.pausedMarketplaces, set in the extension), since a
@@ -243,8 +244,9 @@ const AutoQueueCard: React.FC = () => {
       <div className="bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-700 rounded-lg p-4 sm:p-6">
         <p className="text-sm text-warm-600 dark:text-gray-400 mb-4 leading-relaxed">
           When an eligible item is published, add it to this marketplace&apos;s posting queue in the
-          extension. You still open the marketplace tab to post. Items a marketplace does not accept
-          (for example local pickup only items on Mercari and Poshmark) are never queued.
+          extension. For Facebook, Craigslist, Poshmark and Grailed, with &quot;Publish automatically&quot; checked in the
+          extension, it opens its own tab and posts them. Otherwise you open the marketplace tab to post. Items a
+          marketplace does not accept (for example local pickup only items on Mercari and Poshmark) are never queued.
         </p>
         <p className="text-sm text-warm-600 dark:text-gray-400 mb-4 leading-relaxed">
           <span className="font-semibold text-warm-900 dark:text-gray-100">Vinted: saves a draft for you to post.</span>{' '}

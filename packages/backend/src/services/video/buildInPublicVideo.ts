@@ -65,7 +65,7 @@ const CONTENT_PIPELINE_DIR = path.resolve(
 // that runs long would silently lose words off the card. Capped here well
 // under the 5-line x 24-char (~120 char) visual budget we pass to
 // buildTextCardImage below, so nothing gets silently dropped.
-const MAX_CHARS_PER_BEAT = 100;
+const MAX_CHARS_PER_BEAT = 90;
 const CARD_MAX_LINES = 5;
 const CARD_MAX_CHARS_PER_LINE = 24;
 
@@ -86,16 +86,29 @@ async function updateJob(jobId: string, data: Record<string, unknown>): Promise<
 
 /**
  * Deterministic sentence-boundary chunking — NOT an AI call. Groups
- * sentences greedily so each beat stays under MAX_CHARS_PER_BEAT and no
- * sentence is ever split mid-thought (a lone sentence longer than the cap
- * still becomes its own beat rather than being cut off).
+ * sentences greedily so each beat stays under MAX_CHARS_PER_BEAT. A sentence
+ * longer than the cap is split between words across several beats, because the
+ * card renderer drops whatever does not fit on one card.
  */
-function splitIntoBeats(longBody: string, maxCharsPerBeat = MAX_CHARS_PER_BEAT): string[] {
+export function splitIntoBeats(longBody: string, maxCharsPerBeat = MAX_CHARS_PER_BEAT): string[] {
   const sentences = longBody
     .replace(/\s+/g, ' ')
     .trim()
     .split(/(?<=[.!?])\s+/)
-    .filter(Boolean);
+    .filter(Boolean)
+    .flatMap((sentence) => {
+      const parts: string[] = [];
+      let part = '';
+      for (const word of sentence.split(' ')) {
+        if (part && `${part} ${word}`.length > maxCharsPerBeat) {
+          parts.push(part);
+          part = word;
+        } else {
+          part = part ? `${part} ${word}` : word;
+        }
+      }
+      return part ? [...parts, part] : parts;
+    });
 
   const beats: string[] = [];
   let current = '';

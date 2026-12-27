@@ -328,6 +328,17 @@ describe('reopenItemSale controller', () => {
     expect(arg.where).toEqual({ id: 'item1', status: 'SOLD' });
     expect(arg.data.status).toBe('AVAILABLE');
     expect(mockEbayReopen).not.toHaveBeenCalled();
+    await new Promise((r) => setImmediate(r));
+    expect(mockSyncStock).toHaveBeenCalledWith('item1', 'reopen');
+  });
+
+  it('a single item sold with stockSold 0 is NOT healed: it takes the normal reopen path, so eBay relists and the sold tag clears', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(ownedSale({ lastSoldVia: 'EBAY', listingType: 'SIMPLE', stockTotal: 1, stockSold: 0 }));
+    const res = makeRes();
+    const request = req();
+    await reopenItemSale(request, res);
+    expect(mockEbayReopen).toHaveBeenCalledWith(request, res);
+    expect(mockPrisma.item.updateMany).not.toHaveBeenCalled();
   });
 
   it('SOLD with nothing left (stockTotal 3, stockSold 3) is NOT healed: it still takes the normal reopen path', async () => {

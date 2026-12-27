@@ -20,7 +20,9 @@
  * headers, proxy secrets, URLs, long opaque strings and raw JSON payloads are never stored or returned.
  */
 
+import { BOX_REFUSED_MESSAGE, composeEbayDescription, isCalculatedShippingPolicy, putInventoryWithBoxFallback } from '../utils/ebayReviseFixes';
 import { isInformationalPushCode } from '../lib/ebayPushInformational';
+import { SHIPPING_NOT_LIVE_MESSAGE, SHIPPING_UNCONFIRMED_MESSAGE } from '../lib/ebayLiveShippingMessages';
 import { loadKitComponentLines, withKitIncludes } from './itemKitListing'; // 2026-10-13: a kit's live eBay description keeps its Includes list
 import { prisma } from '../lib/prisma';
 import { ebayPublishWithSelfHeal, ensureConditionValidForCategory, getRequiredAspectsForCategory } from './ebayPublishService';
@@ -430,9 +432,13 @@ export const SHIPPING_BLOCK_MESSAGES: Readonly<Record<string, string>> = {
   SHIPPING_RATE_LIMITED: 'eBay is limiting requests right now. Wait a minute, then update eBay again.',
   NO_TOKEN: 'Could not reach your eBay account. Reconnect eBay and try again.',
   SHIPPING_RESYNC_FAILED: 'The shipping update could not be sent to eBay. Try again in a minute.',
+  SHIPPING_NOT_LIVE: SHIPPING_NOT_LIVE_MESSAGE,
+  SHIPPING_UNCONFIRMED: SHIPPING_UNCONFIRMED_MESSAGE,
 };
 
-export function classifyShippingResync(resync: { changed?: boolean; reason?: string } | null | undefined): ShippingResyncResult {
+export function classifyShippingResync(
+  resync: { changed?: boolean; reason?: string; detail?: string } | null | undefined
+): ShippingResyncResult {
   if (!resync) return { kind: 'fail', code: 'SHIPPING_RESYNC_FAILED', message: SHIPPING_BLOCK_MESSAGES.SHIPPING_RESYNC_FAILED };
   if (resync.changed) return { kind: 'pushed' };
   const reason = String(resync.reason ?? '');
@@ -448,6 +454,11 @@ export function classifyShippingResync(resync: { changed?: boolean; reason?: str
       return { kind: 'fail', code: 'NEEDS_PACKAGE_DETAILS', message: SHIPPING_BLOCK_MESSAGES.NEEDS_PACKAGE_DETAILS };
     case 'rate-limited':
       return { kind: 'fail', code: 'SHIPPING_RATE_LIMITED', message: SHIPPING_BLOCK_MESSAGES.SHIPPING_RATE_LIMITED };
+    case 'OFFER_PUT_FAILED':
+      return { kind: 'fail', code: reason, message: `eBay rejected the shipping change. eBay said: ${resync.detail ?? 'no reason given'}` };
+    case 'SHIPPING_NOT_LIVE':
+    case 'SHIPPING_UNCONFIRMED':
+      return { kind: 'fail', code: reason, message: SHIPPING_BLOCK_MESSAGES[reason] };
     case 'no-token':
       return { kind: 'fail', code: 'NO_TOKEN', message: SHIPPING_BLOCK_MESSAGES.NO_TOKEN };
     case 'SHIPPING_POLICY_UNAVAILABLE':
@@ -673,15 +684,7 @@ export async function pushItemToEbay(params: PushItemToEbayParams): Promise<Ebay
       let raw = item.description ?? '';
       // Kits: the live eBay description is the kit's description plus the Includes list (built now, never stored).
       if (item.listingType === 'KIT') raw = withKitIncludes(raw, (await loadKitComponentLines([item.id])).get(item.id) ?? []);
-      finalDescription = raw;
-      if (templateHtml) {
-        // Bug #424: split/join replaces ALL occurrences of {{DESCRIPTION}}.
-        finalDescription = templateHtml.includes('{{DESCRIPTION}}')
-          ? templateHtml.split('{{DESCRIPTION}}').join(raw)
-          : raw
-            ? `${raw}\n\n${templateHtml}`
-            : templateHtml;
-      }
+      finalDescription = composeEbayDescription(templateHtml, raw);
     }
 
     const attempted: EbayPushField[] = requested.filter((f) => {
@@ -765,7 +768,7 @@ export async function pushItemToEbay(params: PushItemToEbayParams): Promise<Ebay
           // 2026-10-28: the GET body echoes the listing's existing Best Offer thresholds. A lower
           // price can leave them at or above it, which eBay rejects; fix them in the payload with
           // the same rules as the publish path and the price-revision repair. Stored data is untouched.
-          sanitizeOfferBestOfferTerms(offerObject, Number(item.price));
+          sanitizeOfferBestOfferTerms(offerObject, Number(item.price), priceObj.value);
           try {
             const offerRes = await fetch(proxyUrl(offerPath), {
               method: 'PUT',
@@ -920,14 +923,26 @@ export async function pushItemToEbay(params: PushItemToEbayParams): Promise<Ebay
             const putFields = inventoryFields.filter((f) => (f !== 'fccId' || fccApplied) && !idSkipPut.has(f));
             if (putFields.length > 0) {
               try {
-                const invRes = await fetch(proxyUrl(invPath), {
-                  method: 'PUT',
-                  headers: authHeaders,
-                  body: JSON.stringify(invObject),
-                });
+                const policyId = (offerObject?.listingPolicies as Record<string, unknown> | undefined)?.fulfillmentPolicyId;
+                const { res: invRes, boxRefused } = await putInventoryWithBoxFallback(
+                  invObject,
+                  (body) => fetch(proxyUrl(invPath), { method: 'PUT', headers: authHeaders, body: JSON.stringify(body) }),
+                  () => isCalculatedShippingPolicy(() => fetch(proxyUrl(`/sell/account/v1/fulfillment_policy/${policyId}`), { method: 'GET', headers: authHeaders }))
+                );
                 if (invRes.ok || invRes.status === 204) {
                   pendingAfterRepublish.push(...putFields);
                   republishNeeded = true;
+                  // Shoppers see the offer's listingDescription, not the inventory item's description.
+                  if (putFields.includes('description') && offerObject) {
+                    offerObject.listingDescription = finalDescription;
+                    const descRes = await fetch(proxyUrl(offerPath), { method: 'PUT', headers: authHeaders, body: JSON.stringify(offerObject) });
+                    if (!descRes.ok && descRes.status !== 204) {
+                      pendingAfterRepublish.splice(pendingAfterRepublish.indexOf('description'), 1);
+                      fail('OFFER_DESCRIPTION_PUT_FAILED', `eBay did not accept the new description (${httpCode(descRes.status)}).`);
+                    }
+                  }
+                } else if (boxRefused) {
+                  fail('BOX_REFUSED', BOX_REFUSED_MESSAGE);
                 } else {
                   fail('INVENTORY_PUT_FAILED', `eBay did not accept the listing changes (${httpCode(invRes.status)}).`);
                 }

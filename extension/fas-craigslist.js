@@ -59,7 +59,11 @@
     FT('step', 'Telling FindA.Sale this item is now listed on Craigslist', 'So it shows as listed, is not offered for posting again, and gets a renewal date.', { via: via });
     let resp = null;
     try {
-      resp = await chrome.runtime.sendMessage({ type: 'markListed', itemId: item.id, ...(await fasListingRef('CRAIGSLIST', waitMs)), platform: 'CRAIGSLIST' });
+      let ref = await fasListingRef('CRAIGSLIST', waitMs);
+      const C = (typeof self !== 'undefined' && self.FAS_LISTING_REF) || null;
+      // A link to some other posting on this page must never be saved as this item's id.
+      if (ref.remoteListingUrl && C && C.craigslistUrlMatchesTitle && !C.craigslistUrlMatchesTitle(ref.remoteListingUrl, item.title)) ref = { remoteListingId: null, remoteListingUrl: null };
+      resp = await chrome.runtime.sendMessage({ type: 'markListed', itemId: item.id, ...ref, platform: 'CRAIGSLIST' });
     } catch (e) {
       FT('warn', 'mark_listed_threw', 'Could not record the listing with FindA.Sale: ' + ((e && e.message) || 'unknown') + '. The Craigslist post itself is not affected.', { via: via });
       return null;
