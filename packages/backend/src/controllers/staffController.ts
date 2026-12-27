@@ -359,6 +359,7 @@ const resolveWorkspaceForRead = async (
     where: {
       workspaceId,
       acceptedAt: { not: null },
+      graceRemovedAt: null, // 2026-12-27: access that ended with the plan stays off until it is restored
       OR: [
         ...(organizerId ? [{ organizerId }] : []),
         { userId: req.user.id },

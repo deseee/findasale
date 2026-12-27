@@ -10,6 +10,7 @@ import {
   getPendingInvitations,
   getSentInvites,
   removeMember,
+  cancelInvite,
   listMembers,
   getPublicWorkspace,
   getWorkspaceSettings,
@@ -55,6 +56,7 @@ router.post('/invite/accept/:token', authenticate, acceptMagicLinkInvite);
 router.post('/accept', authenticate, acceptInvite);
 router.get('/invitations/pending', authenticate, getPendingInvitations);
 router.get('/invitations/sent', authenticate, requireTier('TEAMS'), getSentInvites);
+router.delete('/invitations/:inviteId', authenticate, cancelInvite); // owner only, checked in the handler
 router.get('/my-memberships', authenticate, getMyWorkspaceMemberships);
 router.delete('/members/:organizerId', authenticate, requireTier('TEAMS'), removeMember);
 router.get('/members', authenticate, listMembers);

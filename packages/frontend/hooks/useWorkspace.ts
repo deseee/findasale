@@ -127,8 +127,9 @@ export const useAcceptWorkspaceInvite = () => {
 export const useRemoveWorkspaceMember = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (organizerId: string) => {
-      const response = await api.delete(`/workspace/members/${organizerId}`);
+    // memberId: the membership's own id, or the member's Organizer id.
+    mutationFn: async (memberId: string) => {
+      const response = await api.delete(`/workspace/members/${memberId}`);
       return response.data;
     },
     onSuccess: () => {
@@ -220,6 +221,20 @@ export interface SentInvite {
   invitedAt: string;
   expiresAt: string;
 }
+
+/** Cancel an invite nobody has accepted yet (workspace owner only). */
+export const useCancelWorkspaceInvite = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (inviteId: string) => {
+      const response = await api.delete(`/workspace/invitations/${inviteId}`);
+      return response.data;
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['workspace', 'invitations', 'sent'] });
+    },
+  });
+};
 
 export const useSentWorkspaceInvites = (options?: { enabled?: boolean }) => {
   return useQuery<SentInvite[]>({

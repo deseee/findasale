@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import * as Sentry from '@sentry/node';
 import { AuthRequest } from '../middleware/auth';
 import { getIO } from '../lib/socket';
+import { saleBelongsToOrganizer, workspaceOwnerOrganizerId } from '../lib/workspaceSales';
 
 // ── Morning Briefing: Day-of-Sale operational view ──────────────────────────
 
@@ -236,9 +237,10 @@ export const updateStatus = async (req: AuthRequest, res: Response) => {
     const workspaceMember = await prisma.workspaceMember.findFirst({
       where: {
         workspaceId,
+        // Only the ids this caller has: an undefined value inside OR is an empty filter that matches every member.
         OR: [
-          { organizerId: organizerId || undefined },
-          { userId: userId || undefined },
+          ...(organizerId ? [{ organizerId }] : []),
+          ...(userId ? [{ userId }] : []),
         ],
       },
       select: { teamMember: { select: { id: true } } },
@@ -249,6 +251,11 @@ export const updateStatus = async (req: AuthRequest, res: Response) => {
     }
 
     const teamMemberId = workspaceMember.teamMember.id;
+
+    // 2026-12-27: same scope as the prep tasks below, only a sale of this workspace's owner.
+    const ownerOrganizerId = await workspaceOwnerOrganizerId(workspaceId);
+    if (!ownerOrganizerId) return res.status(404).json({ message: 'Workspace not found' });
+    if (!(await saleBelongsToOrganizer(saleId, ownerOrganizerId))) return res.status(404).json({ message: 'Sale not found' });
 
     // Update or create SaleAssignment
     const assignment = await prisma.saleAssignment.upsert({
@@ -289,19 +296,6 @@ export const updateStatus = async (req: AuthRequest, res: Response) => {
 };
 
 /**
- * Security fix (2026-11-04, #84): the Organizer id that owns this workspace, or null when the
- * workspace does not exist. Prep tasks are only ever read or written for that organizer's sales,
- * the same scope getBriefing uses (`organizerId: workspace.ownerId`).
- */
-async function workspaceOwnerOrganizerId(workspaceId: string): Promise<string | null> {
-  const workspace = await prisma.organizerWorkspace.findUnique({
-    where: { id: workspaceId },
-    select: { ownerId: true },
-  });
-  return workspace?.ownerId ?? null;
-}
-
-/**
  * POST /api/workspace/:workspaceId/briefing/prep
  *
  * Creates a new PrepTask. Emits briefing:taskCreated.
@@ -328,11 +322,7 @@ export const createPrepTask = async (req: AuthRequest, res: Response) => {
     // Security fix (2026-11-04, #84 sibling): the sale must belong to this workspace's owner.
     const ownerOrganizerId = await workspaceOwnerOrganizerId(workspaceId);
     if (!ownerOrganizerId) return res.status(404).json({ message: 'Workspace not found' });
-    const ownedSale = await prisma.sale.findFirst({
-      where: { id: saleId, organizerId: ownerOrganizerId },
-      select: { id: true },
-    });
-    if (!ownedSale) return res.status(404).json({ message: 'Sale not found' });
+    if (!(await saleBelongsToOrganizer(saleId, ownerOrganizerId))) return res.status(404).json({ message: 'Sale not found' });
 
     // Get max sortOrder for this sale to append at end
     const maxOrder = await prisma.prepTask.findFirst({

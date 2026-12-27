@@ -10,6 +10,8 @@ jest.mock('../index', () => {
   mockPrisma = {
     user: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     organizer: { findUnique: jest.fn() },
+    passkeyCredential: { deleteMany: jest.fn() },
+    $transaction: jest.fn(async (fn: any) => fn(mockPrisma)),
   };
   return { prisma: mockPrisma };
 });

@@ -7,7 +7,16 @@ import { TIER_LIMITS } from '../constants/tierLimits';
 import { TASK_TEMPLATES } from '../utils/taskTemplates';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { chargeStoredCard, computeSeatQuote, friendlyChargeFailureMessage } from '../services/squareBillingService';
+import { escapeHtml, sanitizeHeaderText } from '../utils/htmlEscape';
+import { maskEmail } from '../utils/logMask';
+import { saleBelongsToOrganizer } from '../lib/workspaceSales';
 import { claimBillingCharge, completeBillingCharge, failBillingCharge } from '../services/organizerBillingLedger';
+
+// Joining a workspace needs an address the person has shown is theirs.
+const VERIFY_EMAIL_FIRST = {
+  code: 'EMAIL_NOT_VERIFIED',
+  message: 'Please verify your email address first, then accept the invite.',
+};
 
 export const createWorkspace = async (req: AuthRequest, res: Response) => {
   try {
@@ -170,14 +179,15 @@ export const inviteMember = async (req: AuthRequest, res: Response) => {
 
     // Send invite email via Resend
     try {
-      const joinLink = `${process.env.FRONTEND_URL || 'https://finda.sale'}/join?token=${invite.inviteToken}`;
+      const joinLink = escapeHtml(`${process.env.FRONTEND_URL || 'https://finda.sale'}/join?token=${encodeURIComponent(invite.inviteToken)}`);
+      const workspaceNameHtml = escapeHtml(sanitizeHeaderText(workspace.name, 120)); // typed by the owner
 
       await transactionalEmailService.emails.send({
         from: process.env.RESEND_FROM_EMAIL || 'FindA.Sale <noreply@finda.sale>',
         to: email,
-        subject: `You're invited to join "${workspace.name}" on FindA.Sale`,
+        subject: `You're invited to join "${sanitizeHeaderText(workspace.name, 120)}" on FindA.Sale`,
         html: `
-          <h2>You've been invited to join "${workspace.name}"</h2>
+          <h2>You've been invited to join "${workspaceNameHtml}"</h2>
           <p>Click the link below to accept the invitation:</p>
           <p><a href="${joinLink}">${joinLink}</a></p>
           <p>This link expires in 7 days.</p>
@@ -200,6 +210,7 @@ export const acceptInvite = async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+    if (req.user.emailVerified !== true) return res.status(403).json(VERIFY_EMAIL_FIRST);
 
     // Find pending membership by userId or organizerId
     const organizer = await prisma.organizer.findUnique({ where: { userId } });
@@ -311,20 +322,47 @@ export const getSentInvites = async (req: AuthRequest, res: Response) => {
   }
 };
 
-export const removeMember = async (req: AuthRequest, res: Response) => {
+/** DELETE /workspace/invitations/:inviteId. The workspace owner cancels an invite nobody has accepted yet. */
+export const cancelInvite = async (req: AuthRequest, res: Response) => {
   try {
-    const { organizerId: targetOrganizerId } = req.params;
+    const { inviteId } = req.params;
     const organizerId = req.user?.organizerProfile?.id;
     if (!organizerId) return res.status(401).json({ message: 'Unauthorized' });
-    if (!targetOrganizerId) return res.status(400).json({ message: 'Target organizer ID is required' });
+    if (!inviteId) return res.status(400).json({ message: 'Invite ID is required' });
+    // ownerId is unique, so only the owner finds a workspace here.
+    const workspace = await prisma.organizerWorkspace.findUnique({ where: { ownerId: organizerId }, select: { id: true } });
+    if (!workspace) return res.status(403).json({ message: 'Only the workspace owner can cancel an invite' });
+    // An accepted invite no longer has a row, so whatever matches here is still pending.
+    const cancelled = await prisma.workspaceInvite.deleteMany({ where: { id: inviteId, workspaceId: workspace.id } });
+    if (cancelled.count === 0) return res.status(404).json({ message: 'Invite not found' });
+    return res.json({ message: 'Invite cancelled' });
+  } catch (error) {
+    Sentry.captureException(error);
+    console.error('Error cancelling invite:', error);
+    return res.status(500).json({ message: 'Failed to cancel invite' });
+  }
+};
+
+/**
+ * DELETE /workspace/members/:organizerId
+ * The id in the path is either the member's Organizer id or the membership's own id. People without an organizer
+ * profile have no Organizer id, so the membership id is the only way to name them.
+ */
+export const removeMember = async (req: AuthRequest, res: Response) => {
+  try {
+    const { organizerId: targetId } = req.params;
+    const organizerId = req.user?.organizerProfile?.id;
+    if (!organizerId) return res.status(401).json({ message: 'Unauthorized' });
+    if (!targetId) return res.status(400).json({ message: 'Member ID is required' });
     const workspace = await prisma.organizerWorkspace.findUnique({ where: { ownerId: organizerId } });
     if (!workspace) return res.status(404).json({ message: 'Workspace not found' });
     if (workspace.ownerId !== organizerId) return res.status(403).json({ message: 'Only workspace owner can remove members' });
-    if (targetOrganizerId === workspace.ownerId) return res.status(400).json({ message: 'Cannot remove workspace owner' });
-    const member = await prisma.workspaceMember.findUnique({
-      where: { workspaceId_organizerId: { workspaceId: workspace.id, organizerId: targetOrganizerId } },
+    if (targetId === workspace.ownerId) return res.status(400).json({ message: 'Cannot remove workspace owner' });
+    const member = await prisma.workspaceMember.findFirst({
+      where: { workspaceId: workspace.id, OR: [{ id: targetId }, { organizerId: targetId }] },
     });
     if (!member) return res.status(404).json({ message: 'Member not found' });
+    if (member.organizerId === workspace.ownerId) return res.status(400).json({ message: 'Cannot remove workspace owner' });
     await prisma.workspaceMember.delete({ where: { id: member.id } });
     return res.json({ message: 'Member removed' });
   } catch (error) {
@@ -817,7 +855,7 @@ export const validateInviteToken = async (req: Request, res: Response) => {
       valid: true,
       workspaceName: invite.workspace.name,
       workspaceSlug: invite.workspace.slug,
-      inviteEmail: invite.inviteEmail,
+      inviteEmail: maskEmail(invite.inviteEmail), // public answer: enough to recognise your own address
       role: invite.role,
     });
   } catch (error) {
@@ -853,6 +891,8 @@ export const acceptMagicLinkInvite = async (req: AuthRequest, res: Response) => 
     if (!invitedEmail || invitedEmail !== userEmail) {
       return res.status(403).json({ message: 'This invite was sent to a different email address. Sign in with that email to accept it.' });
     }
+
+    if (user.emailVerified !== true) return res.status(403).json(VERIFY_EMAIL_FIRST);
 
     // Find organizer if user has one
     const organizer = await prisma.organizer.findUnique({ where: { userId: user.id } });
@@ -1225,6 +1265,9 @@ export const createWorkspaceTask = async (req: AuthRequest, res: Response) => {
     if (!isOwner && !isAdmin && !isManager) {
       return res.status(403).json({ message: 'Insufficient permissions to create tasks' });
     }
+
+    // 2026-12-27: the sale must belong to this workspace's owner, the same check the prep tasks use.
+    if (!(await saleBelongsToOrganizer(saleId, workspace.ownerId))) return res.status(404).json({ message: 'Sale not found' });
 
     // Create task
     const task = await prisma.workspaceTask.create({

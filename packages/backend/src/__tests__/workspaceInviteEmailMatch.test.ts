@@ -6,6 +6,7 @@
  * WHAT THIS PROVES
  *   - a different account is refused (403) and no membership is created, the invite is kept
  *   - the invited account joins (legit path), with the email compared case-insensitively
+ *   - 2026-12-27: the invited account has to have verified that email address first
  */
 export {};
 
@@ -51,8 +52,8 @@ beforeEach(() => {
   mockPrisma.organizer.findUnique.mockResolvedValue(null);
 });
 
-const accept = async (userEmail: string) => {
-  mockPrisma.user.findUnique.mockResolvedValue({ id: 'u-1', email: userEmail });
+const accept = async (userEmail: string, emailVerified = true) => {
+  mockPrisma.user.findUnique.mockResolvedValue({ id: 'u-1', email: userEmail, emailVerified });
   const res = makeRes();
   await acceptMagicLinkInvite({ params: { token: 'tok' }, user: { id: 'u-1' } } as any, res);
   return res;
@@ -63,6 +64,14 @@ describe('acceptMagicLinkInvite', () => {
     const res = await accept('someone-else@example.com');
     expect(res.statusCode).toBe(403);
     expect(res.body.message).toMatch(/different email address/);
+    expect(mockTx.workspaceMember.create).not.toHaveBeenCalled();
+    expect(mockTx.workspaceInvite.delete).not.toHaveBeenCalled();
+  });
+
+  it('asks for a verified email first: nothing is created and the invite is kept', async () => {
+    const res = await accept('helper@example.com', false);
+    expect(res.statusCode).toBe(403);
+    expect(res.body.code).toBe('EMAIL_NOT_VERIFIED');
     expect(mockTx.workspaceMember.create).not.toHaveBeenCalled();
     expect(mockTx.workspaceInvite.delete).not.toHaveBeenCalled();
   });

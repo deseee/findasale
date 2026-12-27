@@ -231,6 +231,7 @@ export const requireBoothTokenOrTeamMember = () => {
         where: {
           workspaceId,
           acceptedAt: { not: null },
+          graceRemovedAt: null, // 2026-12-27: access that ended with the plan stays off until it is restored
           OR: [
             ...(callerOrganizerId ? [{ organizerId: callerOrganizerId }] : []),
             { userId: req.user.id },
