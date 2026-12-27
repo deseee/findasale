@@ -14,8 +14,8 @@
 import * as Sentry from '@sentry/node';
 import { prisma } from '../lib/prisma';
 import { createNotification } from '../lib/notificationService';
+import { isMissingTableError } from '../lib/prismaErrors';
 import { redisGetValue, redisSetValue } from '../middleware/rateLimitShared';
-import { isMissingTableError, revokeAllRefreshTokensForUser } from './refreshTokenService';
 import { triggerRevalidation } from './revalidationService';
 import type { Verdict } from '../lib/accountWatch/rules';
 
@@ -117,6 +117,7 @@ export async function quarantineAccount(userId: string, verdict: Verdict): Promi
       return undo;
     });
     if (!hidden) return 'already';
+    const { revokeAllRefreshTokensForUser } = await import('./refreshTokenService'); // it loads index.ts, so not at the top
     await revokeAllRefreshTokensForUser(userId, 'auto_quarantine');
     await refreshPages(hidden);
     const what = firstStrike ? 'signed an account out everywhere' : 'quarantined an account';

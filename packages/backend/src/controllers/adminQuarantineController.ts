@@ -1,8 +1,8 @@
 /** Admin: what the automatic quarantine has done, and undoing it. Routes are admin-only (routes/admin.ts). */
 import type { Response } from 'express';
 import { prisma } from '../lib/prisma';
+import { isMissingTableError } from '../lib/prismaErrors';
 import type { AuthRequest } from '../middleware/auth';
-import { isMissingTableError } from '../services/refreshTokenService';
 import { releaseQuarantineAction } from '../services/quarantineService';
 
 export const listQuarantine = async (_req: AuthRequest, res: Response) => {

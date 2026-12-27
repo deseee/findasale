@@ -16,7 +16,6 @@ jest.mock('../middleware/rateLimitShared', () => ({ redisGetValue: jest.fn().moc
 jest.mock('../services/revalidationService', () => ({ triggerRevalidation: jest.fn() }));
 jest.mock('../services/refreshTokenService', () => ({
   revokeAllRefreshTokensForUser: jest.fn().mockResolvedValue(1),
-  isMissingTableError: (e: any) => e?.code === 'P2021',
 }));
 
 import {

@@ -38,6 +38,7 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import type { Request, Response } from 'express';
 import { prisma } from '../index';
+import { isMissingTableError } from '../lib/prismaErrors';
 import { logSecurityEvent } from '../utils/securityEvent';
 
 const db = (): any => prisma as any;
@@ -69,8 +70,7 @@ export const reuseLeewayMs = (): number => envInt('AUTH_REFRESH_REUSE_LEEWAY_SEC
 export const lostResponseWindowMs = (): number => envInt('AUTH_REFRESH_LOST_RESPONSE_HOURS', 24) * 60 * 60 * 1000;
 export const legacyGraceDays = (): number => envInt('AUTH_LEGACY_REFRESH_GRACE_DAYS', 14);
 
-export const isMissingTableError = (err: any): boolean =>
-  err?.code === 'P2021' || err?.code === 'P2022' || /relation ".*" does not exist|table .* does not exist/i.test(String(err?.message || ''));
+export { isMissingTableError };
 
 function ctxOf(req?: Request | any): { ip: string | null; userAgent: string | null } {
   const ua = req?.headers?.['user-agent'];
