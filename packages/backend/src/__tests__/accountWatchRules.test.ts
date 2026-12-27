@@ -1,5 +1,5 @@
 /** What lib/accountWatch counts as suspicious, and that ordinary use stays well below the line. No database or clock. */
-import { ACT_AT, countsForAccount, countsForSource, scoreAccount, scoreSource, WINDOW_MS, type WatchEvent } from '../lib/accountWatch/rules';
+import { ACT_AT, cleanPath, countsForAccount, countsForSource, scoreAccount, scoreSource, WINDOW_MS, type WatchEvent } from '../lib/accountWatch/rules';
 import { WatchWindows } from '../lib/accountWatch/windows';
 
 const event = (path: string, over: Partial<WatchEvent> = {}): WatchEvent => ({ at: 0, method: 'GET', path, status: 200, scripted: true, ...over });
@@ -51,10 +51,15 @@ describe('an address', () => {
       ['/.env', '/.git/config', '/wp-login.php'].map((p) => event(p, { status: 404, scripted: false })),
       many(15, () => event('/api/auth/register', { method: 'POST', status: 429 })),
       many(2, () => event('/api/auth/register', { method: 'POST', status: 201, heldSignup: true })),
+      many(6, () => event('/api/internal/some-job', { status: 401, scripted: false })),
     ]) {
       expect(events.every(countsForSource)).toBe(true);
       expect(scoreSource(events).score).toBeGreaterThanOrEqual(ACT_AT);
     }
+  });
+
+  it('is judged by the route, however its name is written', () => {
+    expect(cleanPath('/API/Admin/Users/?a=1')).toBe('/api/admin/users');
   });
 
   it('is left alone for a person who keeps mistyping a password, and for a crawler', () => {

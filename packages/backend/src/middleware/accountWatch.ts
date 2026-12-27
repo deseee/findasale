@@ -14,8 +14,11 @@ import { forwardedBy, isScriptedRequest } from '../lib/visitorIp';
 import { blockSource, isKnownOwnAddress, isSourceBlocked, quarantineAccount, rememberOwnAddress } from '../services/quarantineService';
 import { getVerifiedSessionUserId, isTrustedServerRequest } from './rateLimitShared';
 
-// Callers that prove themselves another way: the extension, session renewal, payment and marketplace notices, our own jobs.
-const NOT_WATCHED = /^\/api\/(extension|internal|crawler-log|auth\/refresh|video\/footage-ingest)(\/|$)|webhook|^\/api\/ebay\/(account-deletion|notifications)$/;
+// Callers that prove themselves another way: the extension, session renewal, payment and marketplace notices.
+const NOT_WATCHED = /^\/api\/(extension|crawler-log|auth\/refresh|video\/footage-ingest)(\/|$)|webhook|^\/api\/ebay\/(account-deletion|notifications)$/;
+// Our own jobs call these with a key: refusals count, but nothing is refused here for its address.
+const OUR_JOBS = /^\/api\/internal\//;
+const CALLS_ITSELF_A_BOT = /bot\b|crawler|spider|compatible;/i;
 // A good answer here means the caller is an admin or holds one of our own keys.
 const OWN_TOOLS = /^\/api\/(admin|video\/footage-ingest)(\/|$)/;
 
@@ -65,8 +68,8 @@ export function accountWatch(req: Request, res: Response, next: NextFunction): v
 
   const cameThroughFrontend = Object.keys(req.headers).some((name) => name.startsWith('x-vercel-'));
   const address = ip && (proxy !== null || !(cameThroughFrontend || isKnownOwnAddress(ip))) ? ip : null;
-  const scripted = isScriptedRequest(req);
-  if (scripted && address && isSourceBlocked(address)) {
+  const scripted = isScriptedRequest(req) || CALLS_ITSELF_A_BOT.test(req.get('user-agent') || '');
+  if (scripted && address && isSourceBlocked(address) && !OUR_JOBS.test(path)) {
     res.status(403).json({ message: 'Automated requests from this address are paused.' });
     return;
   }

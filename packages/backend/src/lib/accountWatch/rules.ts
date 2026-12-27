@@ -16,7 +16,7 @@ export interface WatchEvent {
   method: string;
   path: string;
   status: number;
-  /** No current browser sent this request (lib/signupClient.ts). */
+  /** No current browser sent this request (lib/signupClient.ts), or it calls itself a bot. */
   scripted: boolean;
   /** The sign-up this request made was held for review (authController.register). */
   heldSignup?: boolean;
@@ -34,13 +34,18 @@ const ID_SEGMENT = /^(c[a-z0-9]{20,}|\d+|[0-9a-f]{8}-[0-9a-f-]{27}|[\w-]{24,})$/
 
 export const isRefusal = (status: number): boolean => status === 400 || status === 401 || status === 403 || status === 404 || status === 429;
 
-export const cleanPath = (raw: string): string => (raw || '').split('?')[0].replace(/\/+$/, '') || '/';
+/** Lower case, because routes answer in any case. */
+export const cleanPath = (raw: string): string => (raw || '').split('?')[0].replace(/\/+$/, '').toLowerCase() || '/';
 
 /** The path with ids taken out, so /api/items/<id> is one route however many items are opened. */
 export const routeOf = (path: string): string => path.split('/').map((s) => (ID_SEGMENT.test(s) ? ':id' : s)).join('/');
 
 export const isAdminRefusal = (e: Pick<WatchEvent, 'path' | 'status'>): boolean =>
   ADMIN_PATH.test(e.path) && (e.status === 401 || e.status === 403);
+
+/** Internal routes are for our own jobs, which hold a key, so whoever is refused there is guessing. */
+export const isInternalRefusal = (e: Pick<WatchEvent, 'path' | 'status'>): boolean =>
+  e.path.startsWith('/api/internal/') && (e.status === 401 || e.status === 403);
 
 export const isServerFileRequest = (e: Pick<WatchEvent, 'path'>): boolean => SERVER_FILE_PATH.test(e.path);
 
@@ -52,7 +57,7 @@ const isSignInRefusal = (e: WatchEvent): boolean => e.scripted && e.method === '
 /** Which requests are remembered. Everything else, so nearly all traffic, is dropped at once. */
 export const countsForAccount = (e: WatchEvent): boolean => e.scripted || isAdminRefusal(e);
 export const countsForSource = (e: WatchEvent): boolean =>
-  Boolean(e.heldSignup) || (e.scripted && isAdminRefusal(e)) || isServerFileRequest(e) || isSignInRefusal(e);
+  Boolean(e.heldSignup) || (e.scripted && isAdminRefusal(e)) || isInternalRefusal(e) || isServerFileRequest(e) || isSignInRefusal(e);
 
 const distinct = (events: WatchEvent[], key: (e: WatchEvent) => string): number => new Set(events.map(key)).size;
 
@@ -80,12 +85,14 @@ export function scoreAccount(events: WatchEvent[]): Verdict {
 
 export function scoreSource(events: WatchEvent[]): Verdict {
   const admin = distinct(events.filter((e) => e.scripted && isAdminRefusal(e)), (e) => routeOf(e.path));
+  const internal = events.filter(isInternalRefusal).length;
   const serverFiles = distinct(events.filter(isServerFileRequest), (e) => e.path);
   const signIn = events.filter(isSignInRefusal).length;
   const suspended = events.filter(isSuspendedSignIn).length;
   const held = events.filter((e) => e.heldSignup).length;
   return verdict([
     [tier(admin, [[2, 50], [4, 100]]), `${admin} admin routes refused to a script`],
+    [tier(internal, [[3, 60], [6, 100]]), `${internal} refused calls to internal routes`],
     [tier(serverFiles, [[1, 40], [3, 100]]), `${serverFiles} server files asked for`],
     [tier(signIn, [[3, 40], [8, 60], [15, 100]]), `${signIn} refused sign-ups or sign-ins by a script`],
     [tier(suspended, [[1, 60], [2, 100]]), `${suspended} sign-ins to a suspended account by a script`],

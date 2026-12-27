@@ -49,6 +49,7 @@ describe('accountWatch', () => {
     app.use(accountWatch);
     app.use('/api/admin/open', (_req, res) => { res.json({}); });
     app.use('/api/admin', (_req, res) => { res.status(403).json({}); });
+    app.use('/api/internal', (_req, res) => { res.status(401).json({}); });
     app.post('/api/auth/register', (_req, res) => { res.locals.heldSignup = true; res.status(201).json({}); });
     app.use((_req, res) => { res.json({}); });
     await new Promise<void>((r) => { server = app.listen(0, '127.0.0.1', () => r()); });
@@ -101,6 +102,13 @@ describe('accountWatch', () => {
     expect(blockSource).toHaveBeenCalledWith('198.51.100.4', expect.objectContaining({ reasons: ['2 sign-ups held for review'] }));
   });
 
+  it('acts on an address that keeps guessing at internal routes, whatever it calls itself', async () => {
+    const headers = { 'user-agent': 'Mozilla/5.0 (compatible; SomeBot/2.1; +https://example.com/bot.html)', ...signed('198.51.100.9', 'b') };
+    for (let i = 0; i < 6; i += 1) await call('/api/internal/some-job', PROXY, headers);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(blockSource).toHaveBeenCalledWith('198.51.100.9', expect.objectContaining({ reasons: ['6 refused calls to internal routes'] }));
+  });
+
   it('refuses scripts from a blocked address and nobody else', async () => {
     mockBlocked.add('198.51.100.5');
     expect(await call('/api/sales', '198.51.100.5', SCRIPT)).toBe(403);
@@ -108,6 +116,9 @@ describe('accountWatch', () => {
     expect(await call('/api/sales', '198.51.100.5', BROWSER)).toBe(200);
     expect(await call('/api/sales', PROXY, { ...BROWSER, ...signed('198.51.100.5', 'b') })).toBe(200);
     expect(await call('/api/sales', '198.51.100.6', SCRIPT)).toBe(200);
+    const bot = { 'user-agent': 'Mozilla/5.0 (compatible; SomeBot/2.1; +https://example.com/bot.html)' };
+    expect(await call('/api/sales', '198.51.100.5', bot)).toBe(403);
+    expect(await call('/api/sales', '198.51.100.6', bot)).toBe(200);
   });
 
   it('never watches or refuses payment notices, the extension, session renewal or our own server', async () => {
