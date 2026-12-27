@@ -52,6 +52,7 @@ describe('an address', () => {
       many(15, () => event('/api/auth/register', { method: 'POST', status: 429 })),
       many(2, () => event('/api/auth/register', { method: 'POST', status: 201, heldSignup: true })),
       many(6, () => event('/api/internal/some-job', { status: 401, scripted: false })),
+      many(10, () => event('/api/some-old-route', { status: 404, noRoute: true })),
     ]) {
       expect(events.every(countsForSource)).toBe(true);
       expect(scoreSource(events).score).toBeGreaterThanOrEqual(ACT_AT);

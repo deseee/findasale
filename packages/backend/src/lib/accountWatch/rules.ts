@@ -20,6 +20,8 @@ export interface WatchEvent {
   scripted: boolean;
   /** The sign-up this request made was held for review (authController.register). */
   heldSignup?: boolean;
+  /** No route here has this address (the catch-all 404 in index.ts), as opposed to a sale or item that is gone. */
+  noRoute?: boolean;
 }
 
 export interface Verdict {
@@ -47,6 +49,9 @@ export const isAdminRefusal = (e: Pick<WatchEvent, 'path' | 'status'>): boolean 
 export const isInternalRefusal = (e: Pick<WatchEvent, 'path' | 'status'>): boolean =>
   e.path.startsWith('/api/internal/') && (e.status === 401 || e.status === 403);
 
+/** An API address this server doesn't have, asked for by a script. A page left open across an update asks for one or two. */
+const isUnknownRoute = (e: WatchEvent): boolean => e.scripted && Boolean(e.noRoute) && e.path.startsWith('/api/');
+
 export const isServerFileRequest = (e: Pick<WatchEvent, 'path'>): boolean => SERVER_FILE_PATH.test(e.path);
 
 /** Signing in to a suspended account is the only thing /login answers 403 to. */
@@ -57,7 +62,7 @@ const isSignInRefusal = (e: WatchEvent): boolean => e.scripted && e.method === '
 /** Which requests are remembered. Everything else, so nearly all traffic, is dropped at once. */
 export const countsForAccount = (e: WatchEvent): boolean => e.scripted || isAdminRefusal(e);
 export const countsForSource = (e: WatchEvent): boolean =>
-  Boolean(e.heldSignup) || (e.scripted && isAdminRefusal(e)) || isInternalRefusal(e) || isServerFileRequest(e) || isSignInRefusal(e);
+  Boolean(e.heldSignup) || (e.scripted && isAdminRefusal(e)) || isInternalRefusal(e) || isServerFileRequest(e) || isSignInRefusal(e) || isUnknownRoute(e);
 
 const distinct = (events: WatchEvent[], key: (e: WatchEvent) => string): number => new Set(events.map(key)).size;
 
@@ -89,6 +94,7 @@ export function scoreSource(events: WatchEvent[]): Verdict {
   const serverFiles = distinct(events.filter(isServerFileRequest), (e) => e.path);
   const signIn = events.filter(isSignInRefusal).length;
   const suspended = events.filter(isSuspendedSignIn).length;
+  const unknown = events.filter(isUnknownRoute).length;
   const held = events.filter((e) => e.heldSignup).length;
   return verdict([
     [tier(admin, [[2, 50], [4, 100]]), `${admin} admin routes refused to a script`],
@@ -96,6 +102,7 @@ export function scoreSource(events: WatchEvent[]): Verdict {
     [tier(serverFiles, [[1, 40], [3, 100]]), `${serverFiles} server files asked for`],
     [tier(signIn, [[3, 40], [8, 60], [15, 100]]), `${signIn} refused sign-ups or sign-ins by a script`],
     [tier(suspended, [[1, 60], [2, 100]]), `${suspended} sign-ins to a suspended account by a script`],
+    [tier(unknown, [[5, 50], [10, 100]]), `${unknown} requests by a script for API addresses that don't exist`],
     [tier(held, [[1, 50], [2, 100]]), `${held} sign-ups held for review`],
   ]);
 }
