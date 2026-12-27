@@ -2,9 +2,8 @@
  * Claiming an unclaimed listing (2026-12-27).
  *
  * WHAT THIS PROVES
- *   - POST /organizers/:id/claim-oauth hands a listing over only to a verified address at the business's own domain;
- *     every other verified address leaves one pending ClaimRequest for an admin; an unverified one is refused; a listing
- *     whose business opted out cannot be claimed
+ *   - POST /organizers/:id/claim-oauth needs a confirmed address; the listing is marked verified only for an address at the
+ *     business's own domain or the very address on file, otherwise the admins are told; an opted-out listing cannot be claimed
  *   - a free mail address never counts as a business domain, even when it is the domain on file
  *   - POST /organizers/:id/claim escapes and caps what the visitor typed, and mails at most 5 times an hour per visitor
  *     and twice a day per recipient
@@ -121,7 +120,6 @@ describe('POST /organizers/:id/claim-oauth', () => {
     expect(res.status).toBe(200);
     expect(res.json).toEqual({ success: true, organizerId: 'org-1', verified: true });
     expect(mockPrisma.organizer.update.mock.calls[0][0].data).toMatchObject({ userId: 'u1', claimStatus: 'CLAIMED', verificationStatus: 'VERIFIED' });
-    expect(mockPrisma.claimRequest.create).not.toHaveBeenCalled();
   });
 
   it('refuses an unverified address, also at the business domain', async () => {
@@ -130,36 +128,23 @@ describe('POST /organizers/:id/claim-oauth', () => {
     expect(res.status).toBe(403);
     expect(res.json.error).toBe('EMAIL_NOT_VERIFIED');
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
-    expect(mockPrisma.claimRequest.create).not.toHaveBeenCalled();
   });
 
-  it('leaves a pending claim for review when the domain is a different one, and tells the admins', async () => {
+  it('lets any other confirmed address claim, marks the listing unverified, and tells the admins', async () => {
     mockUser.email = 'Someone@other.example';
     const res = await post('/organizers/org-1/claim-oauth');
-    expect(res.status).toBe(202);
-    expect(res.json).toMatchObject({ success: true, pending: true });
-    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
-    expect(mockPrisma.organizer.update).not.toHaveBeenCalled();
-    const { data } = mockPrisma.claimRequest.create.mock.calls[0][0];
-    expect(data).toMatchObject({ organizerId: 'org-1', claimantEmail: 'someone@other.example', status: 'PENDING' });
-    expect(data.emailVerifiedAt).toBeInstanceOf(Date);
+    expect([res.status, res.json]).toEqual([200, { success: true, organizerId: 'org-1', verified: false }]);
+    expect(mockPrisma.organizer.update.mock.calls[0][0].data).toMatchObject({ userId: 'u1', verificationStatus: 'PENDING', verificationSource: 'self_attested_unverified' });
     expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({ userId: 'admin-1', type: 'listing_claim_review' }));
   });
 
-  it('a free mail address is reviewed even when the listing has the same free mail domain on file', async () => {
-    mockPrisma.organizer.findUnique.mockResolvedValue(listing({ website: null, scrapedEmail: 'smith@ymail.com' }));
+  it('a free mail domain on file verifies nobody but the very address on file', async () => {
+    mockPrisma.organizer.findUnique.mockResolvedValue(listing({ website: null, scrapedEmail: 'Smith@ymail.com' }));
     mockUser.email = 'someone@ymail.com';
-    expect((await post('/organizers/org-1/claim-oauth')).status).toBe(202);
-    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
-  });
-
-  it('keeps one open claim per person and listing', async () => {
-    mockUser.email = 'someone@other.example';
-    mockPrisma.claimRequest.findFirst.mockResolvedValue({ id: 'claim-1', emailVerifiedAt: null });
-    expect((await post('/organizers/org-1/claim-oauth')).status).toBe(202);
-    expect(mockPrisma.claimRequest.create).not.toHaveBeenCalled();
-    expect(mockPrisma.claimRequest.update.mock.calls[0][0].where).toEqual({ id: 'claim-1' });
-    expect(mockNotify).not.toHaveBeenCalled();
+    expect((await post('/organizers/org-1/claim-oauth')).json.verified).toBe(false);
+    mockUser.email = 'smith@ymail.com';
+    expect((await post('/organizers/org-1/claim-oauth')).json.verified).toBe(true);
+    expect(mockPrisma.organizer.update.mock.calls[1][0].data).toMatchObject({ verificationStatus: 'VERIFIED', verificationSource: 'email_on_file' });
   });
 
   it('refuses a listing whose business opted out', async () => {
@@ -167,7 +152,6 @@ describe('POST /organizers/:id/claim-oauth', () => {
     const res = await post('/organizers/org-1/claim-oauth');
     expect([res.status, res.json.error]).toEqual([403, 'NOT_CLAIMABLE']);
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
-    expect(mockPrisma.claimRequest.create).not.toHaveBeenCalled();
   });
 });
 

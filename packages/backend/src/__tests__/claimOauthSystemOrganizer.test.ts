@@ -6,9 +6,8 @@
  * WHAT THIS PROVES
  *   - the system organizer is refused (403 NOT_CLAIMABLE) and nothing is written
  *   - an already-claimed organizer (isClaimed, or claimStatus CLAIMED) is refused (409) and nothing is written
- *   - a real ghost listing is still claimable (legit path) by a verified address at the business's own domain, with the
- *     optimistic lock on isClaimed/claimStatus (2026-12-27: any other address leaves a pending claim, see
- *     claimListingRules.test.ts)
+ *   - a real ghost listing is still claimable (legit path) by a confirmed address, with the optimistic lock on
+ *     isClaimed/claimStatus
  *   - deliberately NOT asserted: a userId:null condition (ghost organizers always have a synthetic user)
  *
  * Express Router is a recording stub; the handler is invoked directly. Every other import is auto-mocked.

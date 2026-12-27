@@ -47,7 +47,7 @@ import { escapeHtml, sanitizeHeaderText } from '../utils/htmlEscape';
 import { maskEmail } from '../utils/logMask';
 import { normalizeEmailInput } from '../utils/authSecurity';
 import { isFreeMailDomain } from '../lib/freeMailDomains';
-import { notifyAdminsOfClaim, openSignedInClaim } from '../lib/claimReview';
+import { notifyAdminsOfClaim } from '../lib/claimReview';
 import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 
 const router = Router();
@@ -2532,22 +2532,16 @@ router.post('/:id/claim-oauth', authenticate, publicDirectoryRateLimiter, async 
       return res.status(409).json({ error: 'ALREADY_ORGANIZER' });
     }
 
-    // 2026-12-27: the listing changes hands on the spot only when the confirmed address is at the business's own
-    // domain. A free mail address (lib/freeMailDomains.ts) never matches. Everyone else gets the same pending
-    // ClaimRequest the claim form leaves, for an admin to review.
+    // One-click claims stay (decided 2026-07-20), for a confirmed address. The listing is marked verified when that
+    // address is at the business's own domain, or is the very address on file for it. A free mail domain
+    // (lib/freeMailDomains.ts) on its own proves nothing. Every other claim goes through unverified, and the admins
+    // are told so they can look at it.
+    const claimantEmail = normalizeEmailInput(req.user.email);
     const claimantDomain = domainOf(req.user.email);
     const knownDomains = [domainOf(organizer.website), domainOf(organizer.scrapedEmail), domainOf(organizer.contactEmail)];
     const domainMatches = claimantDomain !== null && !isFreeMailDomain(claimantDomain) && knownDomains.includes(claimantDomain);
-    if (!domainMatches) {
-      const isNew = await openSignedInClaim({ organizerId: id, userId: req.user.id, email: req.user.email, name: req.user.name });
-      if (isNew) void notifyAdminsOfClaim(organizer.businessName);
-      return res.status(202).json({
-        success: true,
-        pending: true,
-        organizerId: id,
-        message: 'We received your claim. We review claims within 2-3 business days.',
-      });
-    }
+    const addressOnFile = !!claimantEmail && [organizer.scrapedEmail, organizer.contactEmail].some((e) => normalizeEmailInput(e) === claimantEmail);
+    const verified = domainMatches || addressOnFile;
 
     // Build updated roles array — match pattern from users.ts organizer creation
     const currentRoles = req.user.roles || ['USER'];
@@ -2563,8 +2557,8 @@ router.post('/:id/claim-oauth', authenticate, publicDirectoryRateLimiter, async 
           isHiddenFromDirectory: false,
           claimStatus: 'CLAIMED',
           userId: req.user.id,
-          verificationStatus: 'VERIFIED',
-          verificationSource: 'email_domain_match',
+          verificationStatus: verified ? 'VERIFIED' : 'PENDING',
+          verificationSource: domainMatches ? 'email_domain_match' : addressOnFile ? 'email_on_file' : 'self_attested_unverified',
         },
       }),
       prisma.user.update({
@@ -2573,7 +2567,9 @@ router.post('/:id/claim-oauth', authenticate, publicDirectoryRateLimiter, async 
       }),
     ])
 
-    return res.json({ success: true, organizerId: id, verified: true });
+    if (!verified) void notifyAdminsOfClaim(organizer.businessName);
+
+    return res.json({ success: true, organizerId: id, verified });
   } catch (error: any) {
     // P2025 = Prisma record not found (optimistic lock failed — race condition)
     if (error?.code === 'P2025') {
