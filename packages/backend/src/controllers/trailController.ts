@@ -8,6 +8,7 @@ import { qrScanConfig } from '../services/qrScanGuardService'; // #188: same imp
 import { referralTrancheService } from '../services/referralTrancheService'; // Feature: Referral tranche system
 import { GATE_ORGANIZER_SELECT, gateSalesForViewer } from '../lib/publicSaleGate';
 import { redactSaleLocation } from '../lib/saleLocationPrivacy';
+import { isAdminViewer } from '../utils/saleStaffAccess';
 
 // Address gate (2026-10-13): a SALE stop's street address / exact pin follows the sale address rule
 // (signed-in viewers from the day before the sale starts; the sale's owner and admin always).
@@ -723,17 +724,21 @@ export const updateTrail = async (req: AuthRequest, res: Response) => {
       select: { id: true },
     });
 
-    if (trail.organizerId !== organizer?.id) {
+    // Organizers edit their own trails. Featured is an editorial placement: only an admin sets it, on any trail, and
+    // that is all an admin changes on a trail that is not theirs.
+    const isOwner = Boolean(organizer && trail.organizerId === organizer.id);
+    const isAdmin = isAdminViewer(req.user);
+    if (!isOwner && !isAdmin) {
       return res.status(403).json({ message: 'Not your trail.' });
     }
 
     const updated = await prisma.treasureTrail.update({
       where: { id: trailId },
       data: {
-        ...(name && { name }),
-        ...(description !== undefined && { description }),
-        ...(isPublic !== undefined && { isPublic }),
-        ...(isFeatured !== undefined && { isFeatured }),
+        ...(isOwner && name && { name }),
+        ...(isOwner && description !== undefined && { description }),
+        ...(isOwner && isPublic !== undefined && { isPublic }),
+        ...(isAdmin && typeof isFeatured === 'boolean' && { isFeatured }),
       },
       include: { stops: true },
     });

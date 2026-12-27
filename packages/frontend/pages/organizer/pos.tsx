@@ -22,6 +22,7 @@ import { useToast } from '../../components/ToastContext';
 import { useFeedbackSurvey } from '../../hooks/useFeedbackSurvey';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import api from '../../lib/api';
+import { isOfflineFailure, readRegisterSession, saveRegisterSession } from '../../lib/signedInStorage';
 import PosTierGates from '../../components/PosTierGates';
 import PosInvoiceModal from '../../components/PosInvoiceModal';
 import PosOpenCarts from '../../components/PosOpenCarts';
@@ -58,6 +59,21 @@ function generateClientTransactionId(): string {
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────────────
+
+// GET /pos/context: what the register needs to start.
+interface PosContext {
+  actorKind?: string;
+  organizerId?: string;
+  sales?: Sale[];
+  venmoHandle?: string | null;
+  zelleHandle?: string | null;
+  squareOnboarded?: boolean;
+  squareLocationId?: string | null;
+  canApplyDiscount?: boolean;
+  discountCap?: { type: 'PERCENT' | 'FIXED'; value: number } | null;
+  posFee?: { tier: string | null; inPersonRate: number; minimumFeeCents: number; referralDiscountActive: boolean };
+  splitTender?: { minCardChargeCents: number; maxAmountCents: number };
+}
 
 interface Sale {
   id: string;
@@ -557,24 +573,33 @@ export default function POSPage() {
   // with register access reaches this too and is cleanly rejected downstream if not.
   useEffect(() => {
     if (!user) return;
-    api.get<{ actorKind?: string; organizerId?: string; sales?: Sale[]; venmoHandle?: string | null; zelleHandle?: string | null; squareOnboarded?: boolean; squareLocationId?: string | null; canApplyDiscount?: boolean; discountCap?: { type: 'PERCENT' | 'FIXED'; value: number } | null; posFee?: { tier: string | null; inPersonRate: number; minimumFeeCents: number; referralDiscountActive: boolean }; splitTender?: { minCardChargeCents: number; maxAmountCents: number } }>('/pos/context')
+    const applyContext = (context: PosContext) => {
+      setOrganizerVenmo(context.venmoHandle || null);
+      setOrganizerZelle(context.zelleHandle || null);
+      // Manual card entry Square rebuild (2026-09-12)
+      setOrganizerSquareLocationId(context.squareLocationId || null);
+      const all: Sale[] = context.sales ?? [];
+      const active = all.filter((s, i, arr) => arr.findIndex(x => x.id === s.id) === i); // dedup by id
+      setSales(active);
+      if (active.length === 1 && !venueHubId) setSelectedSaleId(active[0].id);
+      // POS Cashier Discount Permission (2026-08-28)
+      setCanApplyDiscount(!!context.canApplyDiscount);
+      setDiscountCap(context.discountCap ?? null);
+      // Register fee + split-tender limits (2026-09-29)
+      setPosFee(context.posFee ?? null);
+      if (context.splitTender?.minCardChargeCents) setMinCardChargeCents(context.splitTender.minCardChargeCents);
+    };
+    api.get<PosContext>('/pos/context')
       .then(r => {
-        setOrganizerVenmo(r.data.venmoHandle || null);
-        setOrganizerZelle(r.data.zelleHandle || null);
-        // Manual card entry Square rebuild (2026-09-12)
-        setOrganizerSquareLocationId(r.data.squareLocationId || null);
-        const all: Sale[] = r.data.sales ?? [];
-        const active = all.filter((s, i, arr) => arr.findIndex(x => x.id === s.id) === i); // dedup by id
-        setSales(active);
-        if (active.length === 1 && !venueHubId) setSelectedSaleId(active[0].id);
-        // POS Cashier Discount Permission (2026-08-28)
-        setCanApplyDiscount(!!r.data.canApplyDiscount);
-        setDiscountCap(r.data.discountCap ?? null);
-        // Register fee + split-tender limits (2026-09-29)
-        setPosFee(r.data.posFee ?? null);
-        if (r.data.splitTender?.minCardChargeCents) setMinCardChargeCents(r.data.splitTender.minCardChargeCents);
+        applyContext(r.data);
+        // Kept for this tab only, so a reload during an outage can still take cash sales.
+        if (!user.impersonatedBy) saveRegisterSession(user, r.data);
       })
-      .catch(err => console.error('[pos] Failed to load POS context:', err));
+      .catch(err => {
+        const saved = isOfflineFailure(err) ? readRegisterSession() : null;
+        if (saved?.context && saved.user.id === user.id) applyContext(saved.context as PosContext);
+        else console.error('[pos] Failed to load POS context:', err);
+      });
   }, [user, venueHubId]);
 
   // Bulk lots (ADR-136, #659). Nothing about bulk lots is requested unless the server says CARD_BULK_LOTS_ENABLED is on: the
@@ -2361,7 +2386,9 @@ export default function POSPage() {
           .then(res => {
             setLinkedShopperData(res.data);
             setLinkedShopperId(res.data.id || null);
-            if (res.data.email) setBuyerEmail(res.data.email);
+            // The email comes back only for a shopper with a hold, purchase or shared cart here. Otherwise clear the
+            // field, so a receipt never goes to the previously scanned shopper.
+            setBuyerEmail(res.data.email || '');
             // 2026-08-26 fix (Patrick): "make it so the qr auto loads holds and we
             // don't need the button at all" -- reuses handleLoadHold, the SAME proven
             // function behind the "Pull" button and the Holds panel, rather than

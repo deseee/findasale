@@ -1,6 +1,7 @@
 import { ExplorerRank, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { createNotification } from './notificationService';
+import { publicMemberLabel } from '../utils/publicDisplayName';
 import { isUniqueViolation } from '../utils/uniqueViolation'; // 2026-11-05: PointsTransaction.idempotencyKey
 
 /**
@@ -565,6 +566,7 @@ export async function getLeaderboard(limit: number = 50) {
       },
       select: {
         name: true,
+        notificationPrefs: true, // read for the public-name choice only, never sent
         guildXp: true,
         explorerRank: true,
       },
@@ -576,7 +578,7 @@ export async function getLeaderboard(limit: number = 50) {
 
     const entries = topUsers.map((user, index) => ({
       rank: index + 1,
-      userName: user.name,
+      userName: publicMemberLabel(user.name, user.notificationPrefs),
       guildXp: user.guildXp,
       explorerRank: user.explorerRank,
     }));

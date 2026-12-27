@@ -8,6 +8,7 @@ import {
   refreshWithTransientRetry,
   skipIfJustRefreshed,
 } from './authRefresh';
+import { clearSignedInStorage } from './signedInStorage';
 
 // EPN review fix: lightweight client-side marker indicating a user has logged in
 // on this browser. Used by the 401 interceptor to distinguish "expired session"
@@ -130,6 +131,7 @@ const handleAccountDeleted = async (): Promise<void> => {
   deletedHandled = true;
   clearSessionMarker();
   try { localStorage.removeItem('fas_shopper_cart'); } catch { /* storage blocked */ }
+  void clearSignedInStorage();
   try {
     // Plain axios (not `api`) so this cannot re-enter the interceptor below.
     await axios.post('/api/auth/logout', undefined, { withCredentials: true });

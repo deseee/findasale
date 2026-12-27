@@ -2,6 +2,8 @@ import { Request, Response } from 'express';
 import { getClientIp } from '../lib/ipUtils';
 import { recordClick, getClickStats } from '../services/linkClickService';
 import { AuthRequest } from '../middleware/auth';
+import { prisma } from '../lib/prisma';
+import { canAccessOrganizerSales } from '../utils/saleStaffAccess';
 
 /**
  * GET /api/link-clicks/record?saleId=xxx&utm_source=yyy&utm_medium=zzz&utm_campaign=aaa&utm_content=bbb
@@ -40,7 +42,7 @@ export async function recordClickHandler(req: Request, res: Response): Promise<v
 /**
  * GET /api/link-clicks/stats/:saleId
  * Protected (organizer auth) + PRO tier gated
- * Returns click analytics for a specific sale
+ * Returns click analytics for a sale of the caller's own organization (owner, team or admin)
  */
 export async function getStatsHandler(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -48,6 +50,16 @@ export async function getStatsHandler(req: AuthRequest, res: Response): Promise<
 
     if (!saleId) {
       res.status(400).json({ message: 'saleId required' });
+      return;
+    }
+
+    const sale = await prisma.sale.findUnique({ where: { id: saleId }, select: { organizerId: true } });
+    if (!sale) {
+      res.status(404).json({ message: 'Sale not found' });
+      return;
+    }
+    if (!(await canAccessOrganizerSales(req.user, sale.organizerId))) {
+      res.status(403).json({ message: 'Access denied. You can only see stats for your own sales.' });
       return;
     }
 

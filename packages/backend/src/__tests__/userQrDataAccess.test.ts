@@ -6,10 +6,15 @@
 const mockUserFindUnique = jest.fn();
 const mockHoldFindMany = jest.fn();
 const mockResolveActor = jest.fn();
+const mockHoldFindFirst = jest.fn();
+const mockPurchaseFindFirst = jest.fn();
+const mockCartFindFirst = jest.fn();
 jest.mock('../lib/prisma', () => ({
   prisma: {
     user: { findUnique: (...a: any[]) => mockUserFindUnique(...a) },
-    itemReservation: { findMany: (...a: any[]) => mockHoldFindMany(...a) },
+    itemReservation: { findMany: (...a: any[]) => mockHoldFindMany(...a), findFirst: (...a: any[]) => mockHoldFindFirst(...a) },
+    purchase: { findFirst: (...a: any[]) => mockPurchaseFindFirst(...a) },
+    pOSSession: { findFirst: (...a: any[]) => mockCartFindFirst(...a) },
   },
 }));
 jest.mock('../middleware/auth', () => ({}));
@@ -39,6 +44,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockUserFindUnique.mockResolvedValue({ id: 'shopper1', name: 'Sam', email: 'sam@example.com' });
   mockHoldFindMany.mockResolvedValue([hold]);
+  mockHoldFindFirst.mockResolvedValue(null);
+  mockPurchaseFindFirst.mockResolvedValue(null);
+  mockCartFindFirst.mockResolvedValue(null);
 });
 
 async function call(user: any, userId = 'shopper1') {
@@ -89,6 +97,38 @@ describe('getUserQRData access', () => {
     await call({ id: 'admin1', roles: ['USER', 'ADMIN'] });
     expect(mockResolveActor).not.toHaveBeenCalled();
     expect(mockHoldFindMany.mock.calls[0][0].where.item).toBeUndefined();
+  });
+});
+
+describe('contact details at the register', () => {
+  const scan = async () => {
+    mockUserFindUnique.mockResolvedValue({ id: 'shopper1', name: 'Sam Doe', email: 'sam@example.com' });
+    mockHoldFindMany.mockResolvedValue([]);
+    mockResolveActor.mockResolvedValue({ id: 'org1', actorKind: 'ORGANIZER' });
+    const res = await call({ id: 'orgUser', roles: ['USER', 'ORGANIZER'] });
+    return res.json.mock.calls[0][0];
+  };
+
+  it('a shopper new to this organizer: short name, no email, and the scan still works', async () => {
+    const body = await scan();
+    expect(body).toEqual({ id: 'shopper1', name: 'Sam D.', holds: [], qrCodeDataUrl: undefined });
+    expect(body).not.toHaveProperty('email');
+  });
+
+  it.each([
+    ['an earlier hold', mockHoldFindFirst],
+    ['a purchase', mockPurchaseFindFirst],
+    ['a shared cart', mockCartFindFirst],
+  ])('a shopper with %s here: full name and email', async (_label, lookup) => {
+    lookup.mockResolvedValue({ id: 'x' });
+    expect(await scan()).toMatchObject({ name: 'Sam Doe', email: 'sam@example.com' });
+  });
+
+  it('looks only at this organizer own sales', async () => {
+    await scan();
+    expect(mockHoldFindFirst.mock.calls[0][0].where).toEqual({ userId: 'shopper1', item: { sale: { organizerId: 'org1' } } });
+    expect(mockPurchaseFindFirst.mock.calls[0][0].where).toEqual({ userId: 'shopper1', sale: { organizerId: 'org1' } });
+    expect(mockCartFindFirst.mock.calls[0][0].where).toEqual({ shopperId: 'shopper1', organizerId: 'org1' });
   });
 });
 

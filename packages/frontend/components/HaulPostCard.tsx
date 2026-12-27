@@ -8,7 +8,7 @@ interface HaulPost {
   caption: string | null;
   likesCount: number;
   createdAt: string;
-  user?: { id: string; name: string | null };
+  user?: { id?: string; name: string | null };
   sale?: { id: string; title: string } | null;
 }
 

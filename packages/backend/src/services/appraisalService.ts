@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { awardXp, checkDailyXpCap, XP_AWARDS } from './xpService';
 import { createNotification } from '../lib/notificationService';
+import { publicShopperLabel } from '../utils/publicDisplayName';
 
 /**
  * Appraisal Service — Feature #54: Crowdsourced Appraisal API
@@ -337,7 +338,7 @@ export const getOpenRequests = async (limit: number = 20, offset: number = 0) =>
         include: {
           photos: { select: { cloudinaryUrl: true }, take: 1 },
           submittedBy: {
-            select: { name: true },
+            select: { name: true, notificationPrefs: true },
           },
           communityResponses: {
             select: { id: true },
@@ -353,7 +354,13 @@ export const getOpenRequests = async (limit: number = 20, offset: number = 0) =>
       }),
     ]);
 
-    return { requests, total };
+    // Community feed: the submitter is shown by the shared public-name rule, without the account id.
+    const publicRequests = requests.map(({ submittedByUserId, submittedBy, ...request }) => ({
+      ...request,
+      submittedBy: { name: publicShopperLabel(submittedBy?.name, submittedBy?.notificationPrefs) },
+    }));
+
+    return { requests: publicRequests, total };
   } catch (error) {
     console.error('[AppraisalService] Failed to fetch open requests:', error);
     throw error;

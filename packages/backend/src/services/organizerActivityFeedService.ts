@@ -13,15 +13,12 @@ export async function getOrganizerActivityFeed(
   const activities: ActivityFeedItem[] = [];
 
   try {
-    // Get organizer's sales if specific saleIds not provided
-    let salesInScope = saleIds;
-    if (!salesInScope || salesInScope.length === 0) {
-      const organizerSales = await prisma.sale.findMany({
-        where: { organizerId },
-        select: { id: true },
-      });
-      salesInScope = organizerSales.map((s) => s.id);
-    }
+    // The feed only ever covers this organizer's own sales. saleIds can narrow that set, never widen it.
+    const organizerSales = await prisma.sale.findMany({
+      where: { organizerId, ...(saleIds && saleIds.length > 0 ? { id: { in: saleIds } } : {}) },
+      select: { id: true },
+    });
+    const salesInScope = organizerSales.map((s) => s.id);
 
     if (salesInScope.length === 0) {
       return [];

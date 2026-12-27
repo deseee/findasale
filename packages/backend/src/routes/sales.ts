@@ -48,6 +48,7 @@ import { geocodeCityStateWithStatus, type GeocodeCityStateResult } from '../serv
 import { getSaleOgBuyerCount } from '../services/badgeService'; // Feature #404: OG Buyer count
 import { redactSalesForViewer, notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // public address gate + early-access embargo
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
+import { canAccessOrganizerSales } from '../utils/saleStaffAccess';
 import { listSitemapSales } from '../utils/thinSale'; // 2026-11-19: thin sales stay out of the sitemap
 
 const router = Router();
@@ -913,6 +914,11 @@ router.patch('/:saleId/lifecycle', authenticate, requireOrganizer, async (req: A
 router.get('/:saleId/og-buyer-count', authenticate, requireOrganizer, async (req: AuthRequest, res) => {
   try {
     const { saleId } = req.params;
+    const sale = await prisma.sale.findUnique({ where: { id: saleId }, select: { organizerId: true } });
+    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!(await canAccessOrganizerSales(req.user, sale.organizerId))) {
+      return res.status(403).json({ message: 'Access denied. You can only see your own sales.' });
+    }
     const count = await getSaleOgBuyerCount(saleId);
     res.json({ count: Math.min(count, 100), limit: 100 });
   } catch (error) {
