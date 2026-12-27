@@ -67,7 +67,7 @@ export interface EbayPriceRevisionResult {
   // attempt failed and a repair retry succeeded. Absent on a first-try success (the common
   // case) and absent (not false) when no repair was attempted at all.
   repaired?: boolean;
-  repairMethod?: 'best-offer-threshold' | 'category-aspect' | 'republish-escalation';
+  repairMethod?: 'best-offer-threshold' | 'category-aspect' | 'republish-escalation' | 'price-only';
 }
 
 // ── eBay-sync-issues auto-repair helpers (2026-09-19) ──────────────────────────
@@ -358,6 +358,32 @@ async function ensureInventoryItemPackaging(
   return { ok: putOk };
 }
 
+/**
+ * Changes a published offer's price and nothing else. The call answers HTTP 200 (or 207) with one entry per SKU and per
+ * offer, each with its own statusCode, so success needs every one of them to be 2xx.
+ */
+async function putPriceOnly(
+  sku: string,
+  offerId: string,
+  price: number,
+  accessToken: string,
+): Promise<{ ok: boolean; detail?: string }> {
+  const res = await ebayFetch('/sell/inventory/v1/bulk_update_price_quantity', accessToken, {
+    method: 'POST',
+    body: { requests: [{ sku, offers: [{ offerId, price: { currency: 'USD', value: price.toFixed(2) } }] }] },
+  });
+  trackEbayCall();
+  const text = await res.text().catch(() => '');
+  if (!res.ok) return { ok: false, detail: `HTTP ${res.status} ${text.slice(0, 300)}` };
+  try {
+    const entries = ((JSON.parse(text) as any).responses ?? []) as Array<{ statusCode?: number; offerId?: string }>;
+    const ok = entries.length > 0 && entries.every((e) => typeof e.statusCode === 'number' && e.statusCode >= 200 && e.statusCode < 300);
+    return ok ? { ok: true } : { ok: false, detail: text.slice(0, 300) };
+  } catch {
+    return { ok: false, detail: `unreadable answer ${text.slice(0, 200)}` };
+  }
+}
+
 /** True when a published offer already carries this price in USD, so a price push would change nothing. */
 export function isOfferAlreadyAtPrice(offer: Record<string, unknown>, price: number): boolean {
   if (offer.status !== 'PUBLISHED') return false;
@@ -631,8 +657,21 @@ export async function reviseEbayOfferPrice(
           return { ok: true, method: 'inventory-api', repaired: true, repairMethod: 'category-aspect' };
         }
       }
-      const reanalysis = await reanalyzeItem(itemId, { apply: true, syncEbay: false });
-      if ('ok' in reanalysis && reanalysis.ok) {
+      // Price-only route (2026-12-26, item cmnzf780a0009pf19ru5qppqn): eBay names an item specific as missing although the
+      // inventory item already carries a valid value for it, because the full offer PUT also re-checks the rest of the live
+      // listing. bulk_update_price_quantity changes the price alone.
+      if (aspectResult.alreadyValid && sku) {
+        const priceOnly = await putPriceOnly(sku, offerId, safeNewPrice, accessToken);
+        if (priceOnly.ok) {
+          console.log(`[eBay PriceRevision] offer=${offerId} item=${itemId}: price-only update accepted at ${safeNewPrice.toFixed(2)}`);
+          return { ok: true, method: 'inventory-api', repaired: true, repairMethod: 'price-only' };
+        }
+        console.log(`[eBay PriceRevision] offer=${offerId} item=${itemId}: price-only update refused (${priceOnly.detail})`);
+      }
+      // Re-analyzing writes a new AI title, description, condition and grade over the organizer's own. It can only help when
+      // the item specific really is absent, so it never runs for one that eBay already has.
+      const reanalysis = aspectResult.alreadyValid ? null : await reanalyzeItem(itemId, { apply: true, syncEbay: false });
+      if (reanalysis && 'ok' in reanalysis && reanalysis.ok) {
         const repairAttempt = await putOffer(buildUpdatedOffer());
         if (repairAttempt.ok) {
           return { ok: true, method: 'inventory-api', repaired: true, repairMethod: 'category-aspect' };
