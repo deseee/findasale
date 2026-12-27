@@ -189,6 +189,7 @@ async function load() {
   await loadAutoRemoveMode();
   await loadAutoRenewSetting();
   await loadHideFromFriendsSetting();
+  await loadFbShipTermsSetting();
   await loadPausedMarketplaces();
   await loadVintedPresence();
   render();
@@ -362,6 +363,23 @@ async function loadHideFromFriendsSetting() {
   el.checked = fasHideFromFriends;
   el.onchange = async () => {
     await chrome.storage.local.set({ fasHideFromFriends: el.checked });
+  };
+}
+
+// 1.0.112: agreeing to Facebook's Shipping Terms is the organizer's own act, so this is off until they tick it, and only an explicit true counts.
+async function loadFbShipTermsSetting() {
+  const el = $('fbShipTermsOnEdits');
+  if (!el) return;
+  const st = await chrome.storage.local.get(['fasFbShipTermsOnEdits', 'fasEditState']);
+  el.checked = st.fasFbShipTermsOnEdits === true;
+  const items = (st.fasEditState && st.fasEditState.items) || {};
+  const waiting = Object.keys(items).filter((k) => items[k] && items[k].termsWait).length;
+  const say = (t) => { $('fbShipTermsStatus').textContent = t; $('fbShipTermsStatus').hidden = !t; };
+  say(waiting ? waiting + (waiting === 1 ? ' price change is' : ' price changes are') + ' waiting on this.' : '');
+  el.onchange = async () => {
+    await chrome.storage.local.set({ fasFbShipTermsOnEdits: el.checked, fasFbShipTermsOnEditsAt: new Date().toISOString() });
+    const r = await send({ type: 'fbShipTermsOnEditsChanged' });
+    say(!el.checked ? 'Off. Price changes stop at Facebook\'s Shipping Terms.' : r && r.waiting ? 'On. Trying ' + r.waiting + (r.waiting === 1 ? ' waiting price change' : ' waiting price changes') + ' now.' : 'On.');
   };
 }
 
