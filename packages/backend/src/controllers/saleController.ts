@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { getSaleAddressGate, isItemEmbargoedForViewer, SaleAddressGate, redactSalesForViewer, notEmbargoedForPublicWhere, hasNoLocationToProtect, publicScrapedMetadata } from '../lib/saleLocationPrivacy';
-import { isOrganizerStaff } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff see the street address
+import { canAccessOrganizerSales, isOrganizerStaff } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff see the street address
 import { z } from 'zod';
 import QRCode from 'qrcode';
 import { handleFavoriteBadge } from './userController';
@@ -2477,6 +2477,7 @@ export const getMarkdownConfig = async (req: AuthRequest, res: Response) => {
       where: { id: saleId },
       select: {
         id: true,
+        organizerId: true,
         markdownEnabled: true,
         markdownFloor: true,
       },
@@ -2486,7 +2487,13 @@ export const getMarkdownConfig = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
-    res.json(convertDecimalsToNumbers(sale));
+    // The markdown floor is the seller's private pricing: owner, team and admin only.
+    if (!(await canAccessOrganizerSales(req.user, sale.organizerId))) {
+      return res.status(403).json({ message: 'Access denied. You can only see your own sales.' });
+    }
+
+    const { organizerId: _organizerId, ...config } = sale;
+    res.json(convertDecimalsToNumbers(config));
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Server error while fetching markdown config' });

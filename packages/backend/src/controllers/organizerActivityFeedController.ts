@@ -20,8 +20,8 @@ export const getActivityFeed = async (req: AuthRequest, res: Response) => {
     }
 
     // Parse optional saleIds filter
-    const saleIdsParam = req.query.saleIds as string | undefined;
-    const saleIds = saleIdsParam ? saleIdsParam.split(',').filter(Boolean) : undefined;
+    const saleIdsParam = req.query.saleIds;
+    const saleIds = typeof saleIdsParam === 'string' ? saleIdsParam.split(',').filter(Boolean) : undefined;
 
     const activities = await getOrganizerActivityFeed(organizer.id, saleIds, 20);
 

@@ -30,7 +30,6 @@ interface Wishlist {
   occasion?: string;
   items: WishlistItem[];
   user: {
-    id: string;
     name: string;
   };
 }

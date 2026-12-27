@@ -5,9 +5,7 @@ import { useToast } from './ToastContext';
 
 interface Pool {
   id: string;
-  creatorId: string;
   creator: {
-    id: string;
     name: string;
   };
   targetAmount: number;
@@ -16,12 +14,8 @@ interface Pool {
   percentageToTarget: number;
   status: string;
   expiresAt: string;
-  participants: Array<{
-    id: string;
-    userId: string;
-    pledgeAmount: number;
-    joinedAt: string;
-  }>;
+  viewerIsCreator?: boolean;
+  viewerHasJoined?: boolean;
 }
 
 interface BuyingPoolCardProps {
@@ -144,7 +138,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
             </p>
 
             {/* Join button or status */}
-            {userId && !activePool.participants.some(p => p.userId === userId) ? (
+            {userId && !activePool.viewerHasJoined ? (
               <>
                 {!showJoinForm ? (
                   <button
@@ -193,7 +187,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
                   </div>
                 )}
               </>
-            ) : userId && activePool.participants.some(p => p.userId === userId) ? (
+            ) : userId && activePool.viewerHasJoined ? (
               <p className="text-sm text-blue-700">
                 ✓ You've joined this pool
               </p>

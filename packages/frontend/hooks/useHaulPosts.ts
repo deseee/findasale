@@ -3,13 +3,12 @@ import { useAuth } from '../components/AuthContext';
 import api from '../lib/api';
 
 export interface HaulPostUser {
-  id: string;
   name: string;
 }
 
 export interface HaulPost {
   id: number;
-  userId: string;
+  isMine: boolean; // true on the signed-in viewer's own posts
   user: HaulPostUser;
   photoUrl: string;
   caption?: string;

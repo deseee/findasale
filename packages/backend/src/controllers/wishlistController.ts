@@ -4,6 +4,28 @@ import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
 import { getRankBenefits } from '../utils/rankUtils';
 import { publicItemWhere } from '../lib/publicSaleGate';
+import { ITEM_VISIBILITY_SALE_SELECT, viewerMaySeeItem } from './itemController';
+import { firstNameLastInitial } from '../utils/publicDisplayName';
+
+/**
+ * The item columns a wishlist answer carries: what an item card shows a shopper, nothing else. Always an explicit
+ * select, because Item also holds seller-only columns (cost, reserve and floor prices, consignment terms).
+ */
+export const WISHLIST_ITEM_SELECT = {
+  id: true,
+  title: true,
+  price: true,
+  auctionStartPrice: true,
+  photoUrls: true,
+  status: true,
+  category: true,
+  condition: true,
+  conditionGrade: true,
+  listingType: true,
+  auctionEndTime: true,
+  saleId: true,
+  sale: { select: { id: true, title: true } },
+} as const;
 
 // GET /api/wishlists — get all wishlists for authenticated user
 export const getMyWishlists = async (req: AuthRequest, res: Response) => {
@@ -15,17 +37,7 @@ export const getMyWishlists = async (req: AuthRequest, res: Response) => {
     const wishlists = await prisma.wishlist.findMany({
       where: { userId: req.user.id },
       include: {
-        items: {
-          include: {
-            item: {
-              include: {
-                sale: {
-                  select: { id: true, title: true },
-                },
-              },
-            },
-          },
-        },
+        items: { include: { item: { select: WISHLIST_ITEM_SELECT } } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -116,12 +128,27 @@ export const addToWishlist = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    // Verify item exists
+    // The item must exist and be visible to this shopper (same rule as GET /items/:id). A hidden item gets the
+    // same answer as a missing one.
     const item = await prisma.item.findUnique({
       where: { id: itemId },
+      select: {
+        id: true,
+        organizerId: true,
+        isActive: true,
+        status: true,
+        draftStatus: true,
+        listingType: true,
+        createdAt: true,
+        rarity: true,
+        earlyAccessUntil: true,
+        isLegendary: true,
+        legendaryVisibleAt: true,
+        sale: { select: ITEM_VISIBILITY_SALE_SELECT },
+      },
     });
 
-    if (!item) {
+    if (!item || !(await viewerMaySeeItem(item as any, req.user))) {
       return res.status(404).json({ message: 'Item not found' });
     }
 
@@ -142,15 +169,7 @@ export const addToWishlist = async (req: AuthRequest, res: Response) => {
         itemId,
         note: note || null,
       },
-      include: {
-        item: {
-          include: {
-            sale: {
-              select: { id: true, title: true },
-            },
-          },
-        },
-      },
+      include: { item: { select: WISHLIST_ITEM_SELECT } },
     });
 
     res.status(201).json(wishlistItem);
@@ -204,20 +223,13 @@ export const getPublicWishlist = async (req: AuthRequest, res: Response) => {
       include: {
         // 2026-10-13: public share link -- owner email is not sent (PII), and early-access /
         // embargoed or non-public items are not listed until their public window.
+        // The owner is shown as first name and last initial; the account id is not sent.
         user: {
-          select: { id: true, name: true },
+          select: { name: true },
         },
         items: {
           where: { item: publicItemWhere(new Date()) },
-          include: {
-            item: {
-              include: {
-                sale: {
-                  select: { id: true, title: true },
-                },
-              },
-            },
-          },
+          include: { item: { select: WISHLIST_ITEM_SELECT } },
           orderBy: { addedAt: 'desc' },
         },
       },
@@ -227,7 +239,8 @@ export const getPublicWishlist = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ message: 'Wishlist not found or is private' });
     }
 
-    res.json(wishlist);
+    const { userId: _ownerId, user: owner, ...publicWishlist } = wishlist;
+    res.json({ ...publicWishlist, user: { name: firstNameLastInitial(owner?.name) ?? 'A shopper' } });
   } catch (error) {
     console.error('Error fetching public wishlist:', error);
     res.status(500).json({ message: 'Failed to fetch wishlist' });

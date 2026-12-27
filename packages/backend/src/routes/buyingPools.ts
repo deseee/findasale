@@ -5,7 +5,7 @@ import {
   getPoolsForItem,
   cancelPool,
 } from '../controllers/buyingPoolController';
-import { authenticate } from '../middleware/auth';
+import { authenticate, optionalAuthenticate } from '../middleware/auth';
 
 const router = Router();
 
@@ -16,7 +16,7 @@ router.post('/', authenticate, createPool);
 router.post('/:poolId/join', authenticate, joinPool);
 
 // GET /api/buying-pools/item/:itemId — get all active pools for an item
-router.get('/item/:itemId', getPoolsForItem);
+router.get('/item/:itemId', optionalAuthenticate, getPoolsForItem); // viewer needed for viewerHasJoined
 
 // DELETE /api/buying-pools/:poolId — cancel a pool (creator or organizer only)
 router.delete('/:poolId', authenticate, cancelPool);

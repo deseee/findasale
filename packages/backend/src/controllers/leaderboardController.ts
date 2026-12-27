@@ -1,5 +1,8 @@
 import { Request, Response } from 'express';
+import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { publicMemberLabel } from '../utils/publicDisplayName';
+import { opaqueUserId } from '../utils/opaqueUserId';
 
 /**
  * Get top shoppers by guildXp
@@ -14,6 +17,7 @@ export const getShopperLeaderboard = async (req: Request, res: Response) => {
       select: {
         id: true,
         name: true,
+        notificationPrefs: true, // read for the public-name choice only, never sent
         guildXp: true,
         explorerRank: true,
         huntPassActive: true,
@@ -44,8 +48,8 @@ export const getShopperLeaderboard = async (req: Request, res: Response) => {
     // Map to leaderboard format with guildXp as score
     const sorted = users.map((user, index) => ({
       rank: index + 1,
-      userId: user.id.slice(0, 4),
-      name: user.name.split(' ')[0] || 'Shopper',
+      userId: opaqueUserId(user.id), // stable list key, not the account id
+      name: publicMemberLabel(user.name, user.notificationPrefs, 'Shopper'),
       score: user.guildXp ?? 0,
       explorerRank: user.explorerRank,
       huntPassActive: user.huntPassActive ?? false,
@@ -165,26 +169,14 @@ export const getOrganizerLeaderboard = async (req: Request, res: Response) => {
  * within the current calendar year (Jan 1 – Dec 31 UTC)
  * Returns top 25 scouts with current user's rank included if applicable
  */
-export const getScoutLeaderboard = async (req: Request, res: Response) => {
+export const getScoutLeaderboard = async (req: AuthRequest, res: Response) => {
   try {
     const currentYear = new Date().getUTCFullYear();
     const yearStart = new Date(`${currentYear}-01-01T00:00:00Z`);
     const yearEnd = new Date(`${currentYear + 1}-01-01T00:00:00Z`);
 
-    // Get current user from auth (if logged in)
-    const authHeader = req.headers.authorization;
-    let currentUserId: string | null = null;
-
-    if (authHeader?.startsWith('Bearer ')) {
-      // Basic JWT parsing to extract userId (full parsing happens in auth middleware elsewhere)
-      try {
-        const token = authHeader.substring(7);
-        const decoded = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString());
-        currentUserId = decoded.userId || null;
-      } catch (e) {
-        // Token parse failed, continue without current user context
-      }
-    }
+    // The signed-in viewer, when there is one (optionalAuthenticate on the route verifies the session).
+    const currentUserId: string | null = req.user?.id ?? null;
 
     // Query: Count claimed introductions (claimedAt IS NOT NULL) grouped by shopperId, within current year
     const scoutData = await prisma.shopperOrganizerIntroduction.groupBy({
@@ -217,7 +209,7 @@ export const getScoutLeaderboard = async (req: Request, res: Response) => {
           select: {
             id: true,
             name: true,
-            // avatarUrl not in schema, use placeholder or initials
+            notificationPrefs: true, // read for the public-name choice only, never sent
           },
         })
       : [];
@@ -225,7 +217,11 @@ export const getScoutLeaderboard = async (req: Request, res: Response) => {
 
     const scouts = scoutData.map((entry) => ({
       userId: entry.shopperId,
-      displayName: userById.get(entry.shopperId)?.name || 'Scout',
+      displayName: publicMemberLabel(
+        userById.get(entry.shopperId)?.name,
+        userById.get(entry.shopperId)?.notificationPrefs,
+        'Scout'
+      ),
       count: entry._count.organizerId,
     }));
 
@@ -271,7 +267,7 @@ export const getScoutLeaderboard = async (req: Request, res: Response) => {
     // Map to final leaderboard format
     const entries = scouts.map((scout, index) => ({
       rank: index + 1,
-      userId: scout.userId,
+      userId: opaqueUserId(scout.userId), // stable list key, not the account id
       displayName: scout.displayName,
       avatarUrl: null, // No avatar field in User schema
       count: scout.count,
