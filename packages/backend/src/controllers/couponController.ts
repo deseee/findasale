@@ -5,27 +5,11 @@
  * Shoppers can view and redeem coupons at checkout.
  */
 
-import crypto from 'crypto';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
-import { spendXp, XP_SINKS, getSpendableXp } from '../services/xpService';
-import { buildEmail } from '../services/emailTemplateService';
-import { emailService } from '../lib/emailService';
-
-
-/** Generate an 8-char uppercase hex code, e.g. "A3F2C891" */
-function generateCouponCode(): string {
-  return crypto.randomBytes(4).toString('hex').toUpperCase();
-}
-
-// Thrown INSIDE an XP-spend + coupon-create transaction to force a rollback (never leaves
-// XP spent with no coupon to show for it). Caught immediately after the transaction to
-// reproduce the exact same HTTP response the pre-transaction code returned. 2026-08-07
-// data-integrity audit finding — companion fix was in luckyRollController.ts/luckyRollService.ts,
-// removed 2026-08-08 when Lucky Roll was deleted (dead code, superseded by Early Access Cache).
-class XpSpendFailedError extends Error {}
-class CouponCodeCollisionError extends Error {}
+import { XP_SINKS } from '../services/xpService';
+import { issueOrganizerXpCoupon, issueShopperXpCoupon, XpCouponError } from '../services/xpCouponService';
 
 // ---------------------------------------------------------------------------
 // GET /api/coupons — list authenticated user's active, non-expired coupons
@@ -162,108 +146,23 @@ export const issueLoyaltyCoupon = async (
 export const generateXpSinkCoupon = async (req: AuthRequest, res: Response) => {
   if (!req.user) return res.status(401).json({ message: 'Authentication required' });
 
-  const organizerId = req.user.id;
-
   try {
-    // Enforce 5/month cap — count this organizer's XP-sink coupons this calendar month
-    const monthStart = new Date();
-    monthStart.setDate(1);
-    monthStart.setHours(0, 0, 0, 0);
-
-    const thisMonthCount = await prisma.coupon.count({
-      where: {
-        userId: organizerId,
-        sourcePurchaseId: null, // XP-sink coupons have no sourcePurchaseId; loyalty coupons do
-        createdAt: { gte: monthStart },
-      },
-    });
-
-    if (thisMonthCount >= 5) {
-      return res.status(429).json({
-        message: 'Monthly limit reached. You can generate up to 5 coupons per month.',
-        generated: thisMonthCount,
-        limit: 5,
-      });
-    }
-
-    // P0 Exploit Fix: Check spendable XP (not total, accounting for 72h/30d holds)
-    const spendable = await getSpendableXp(organizerId);
-    if (spendable < XP_SINKS.COUPON_GENERATE) {
-      return res.status(400).json({
-        message: `Not enough available XP. You have ${spendable} spendable XP (${XP_SINKS.COUPON_GENERATE} required). Newly earned XP is held for 72 hours.`,
-        required: XP_SINKS.COUPON_GENERATE,
-        available: spendable,
-      });
-    }
-
-    // Atomic: XP spend + coupon creation must succeed or roll back TOGETHER. Previously
-    // spendXp() committed on its own line, then code-generation / coupon.create ran after —
-    // a collision-exhaustion or coupon.create failure left the organizer's XP spent with no
-    // coupon to show for it (2026-08-07 data-integrity audit finding).
-    const coupon = await prisma.$transaction(async (tx) => {
-      // Spend 50 XP — spendXp returns false if insufficient balance
-      const spent = await spendXp(
-        organizerId,
-        XP_SINKS.COUPON_GENERATE,
-        'COUPON_GENERATE',
-        { description: 'Generated $1-off shopper coupon' },
-        tx
-      );
-
-      if (!spent) {
-        throw new XpSpendFailedError('Failed to spend XP. Please try again.');
-      }
-
-      // Generate unique code — retry up to 3 times on collision
-      let code = '';
-      let existing: Awaited<ReturnType<typeof tx.coupon.findUnique>> = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        code = generateCouponCode();
-        existing = await tx.coupon.findUnique({ where: { code } });
-        if (!existing) break;
-      }
-      if (existing) {
-        throw new CouponCodeCollisionError('Failed to generate coupon code. Please try again.');
-      }
-
-      const expiresAt = new Date();
-      expiresAt.setDate(expiresAt.getDate() + 30);
-
-      return tx.coupon.create({
-        data: {
-          code,
-          userId: organizerId,      // tracks who generated it (for the 5/month cap)
-          discountType: 'FIXED',
-          discountValue: 1.00,
-          status: 'ACTIVE',
-          sourcePurchaseId: null,   // null = XP-sink coupon (not a loyalty award)
-          expiresAt,
-        },
-        select: {
-          code: true,
-          discountValue: true,
-          expiresAt: true,
-          status: true,
-        },
-      });
-    });
+    // Count, XP spend and coupon are one locked transaction: services/xpCouponService.ts
+    const { coupon, generatedThisMonth, monthlyLimit } = await issueOrganizerXpCoupon(req.user.id);
 
     res.json({
       code: coupon.code,
       discountValue: coupon.discountValue,
       expiresAt: coupon.expiresAt,
       xpSpent: XP_SINKS.COUPON_GENERATE,
-      generatedThisMonth: thisMonthCount + 1,
-      monthlyLimit: 5,
+      generatedThisMonth,
+      monthlyLimit,
       message: `Coupon created! Share code ${coupon.code} with a shopper. They apply it at checkout for $1 off. The discount comes out of your payout.`,
     });
   } catch (err) {
-    if (err instanceof XpSpendFailedError) {
-      return res.status(400).json({ message: err.message });
-    }
-    if (err instanceof CouponCodeCollisionError) {
-      console.error('[coupon] Failed to generate unique XP sink coupon code after 3 attempts');
-      return res.status(500).json({ message: err.message });
+    if (err instanceof XpCouponError) {
+      if (err.kind === 'CODE_COLLISION') console.error('[coupon] Failed to generate unique XP sink coupon code after 3 attempts');
+      return res.status(err.status).json({ message: err.message, ...err.details });
     }
     console.error('[coupon] generateXpSinkCoupon error:', err);
     res.status(500).json({ message: 'Failed to generate coupon' });
@@ -317,93 +216,15 @@ export const generateShopperCoupon = async (req: AuthRequest, res: Response) => 
     const hasActiveHuntPass = user?.huntPassActive && user.huntPassExpiry && user.huntPassExpiry > new Date();
     const monthlyLimit = hasActiveHuntPass ? config.monthlyLimitHuntPass : config.monthlyLimitStandard;
 
-    // Enforce per-tier monthly cap
-    const monthStart = new Date();
-    monthStart.setDate(1);
-    monthStart.setHours(0, 0, 0, 0);
-
-    const thisMonthCount = await prisma.coupon.count({
-      where: {
-        userId: shopperId,
-        generatedFromXp: true,
-        xpTier: shopperTier,
-        createdAt: { gte: monthStart },
-      },
-    });
-
-    if (thisMonthCount >= monthlyLimit) {
-      return res.status(429).json({
-        message: `Monthly limit reached for this tier (${monthlyLimit}/month). Try a different tier or come back next month.`,
-        generated: thisMonthCount,
-        limit: monthlyLimit,
-        tier: shopperTier,
-        huntPassStatus: hasActiveHuntPass ? 'active' : 'inactive',
-      });
-    }
-
-    // P0 Exploit Fix: Check spendable XP (not total, accounting for 72h/30d holds)
-    const spendable = await getSpendableXp(shopperId);
-    if (spendable < config.xpCost) {
-      return res.status(400).json({
-        message: `Not enough available XP. You have ${spendable} spendable XP (${config.xpCost} required). Newly earned XP is held for 72 hours.`,
-        required: config.xpCost,
-        available: spendable,
-      });
-    }
-
-    // Atomic: XP spend + coupon creation must succeed or roll back TOGETHER — see the
-    // generateXpSinkCoupon comment above for the incident this closes (2026-08-07 audit).
-    const coupon = await prisma.$transaction(async (tx) => {
-      // Spend XP — spendXp returns false if insufficient balance
-      const spent = await spendXp(
-        shopperId,
-        config.xpCost,
-        'COUPON_GENERATE',
-        { description: `Generated shopper coupon tier ${shopperTier}: $${config.discount.toFixed(2)} off $${config.minPurchase}+` },
-        tx
-      );
-
-      if (!spent) {
-        throw new XpSpendFailedError('Failed to spend XP. Please try again.');
-      }
-
-      // Generate unique code — retry up to 3 times on collision
-      let code = '';
-      let existing: Awaited<ReturnType<typeof tx.coupon.findUnique>> = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        code = generateCouponCode();
-        existing = await tx.coupon.findUnique({ where: { code } });
-        if (!existing) break;
-      }
-      if (existing) {
-        throw new CouponCodeCollisionError('Failed to generate coupon code. Please try again.');
-      }
-
-      const expiresAt = new Date();
-      expiresAt.setDate(expiresAt.getDate() + 30); // 30-day expiry
-
-      return tx.coupon.create({
-        data: {
-          code,
-          userId: shopperId,
-          discountType: 'FIXED',
-          discountValue: config.discount,
-          minPurchaseAmount: config.minPurchase,
-          status: 'ACTIVE',
-          sourcePurchaseId: null,
-          generatedFromXp: true,
-          xpTier: shopperTier,
-          xpSpent: config.xpCost,
-          expiresAt,
-        },
-        select: {
-          code: true,
-          discountValue: true,
-          minPurchaseAmount: true,
-          expiresAt: true,
-          xpTier: true,
-        },
-      });
+    // Count, XP spend and coupon are one locked transaction: services/xpCouponService.ts
+    const huntPassStatus = hasActiveHuntPass ? 'active' : 'inactive';
+    const { coupon, generatedThisMonth } = await issueShopperXpCoupon(shopperId, {
+      tier: shopperTier,
+      xpCost: config.xpCost,
+      discount: config.discount,
+      minPurchase: config.minPurchase,
+      monthlyLimit,
+      huntPassStatus,
     });
 
     res.json({
@@ -413,18 +234,15 @@ export const generateShopperCoupon = async (req: AuthRequest, res: Response) => 
       expiresAt: coupon.expiresAt,
       xpSpent: config.xpCost,
       tier: shopperTier,
-      generatedThisMonth: thisMonthCount + 1,
+      generatedThisMonth,
       monthlyLimit,
-      huntPassStatus: hasActiveHuntPass ? 'active' : 'inactive',
+      huntPassStatus,
       message: `Coupon ready! Use code ${coupon.code} at checkout for $${config.discount.toFixed(2)} off orders over $${config.minPurchase}. Valid for 30 days.`,
     });
   } catch (err) {
-    if (err instanceof XpSpendFailedError) {
-      return res.status(400).json({ message: err.message, required: config.xpCost });
-    }
-    if (err instanceof CouponCodeCollisionError) {
-      console.error('[coupon] Failed to generate unique shopper coupon code after 3 attempts');
-      return res.status(500).json({ message: err.message });
+    if (err instanceof XpCouponError) {
+      if (err.kind === 'CODE_COLLISION') console.error('[coupon] Failed to generate unique shopper coupon code after 3 attempts');
+      return res.status(err.status).json({ message: err.message, ...err.details });
     }
     console.error('[coupon] generateShopperCoupon error:', err);
     res.status(500).json({ message: 'Failed to generate coupon' });
