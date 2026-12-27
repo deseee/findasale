@@ -241,3 +241,31 @@ describe('oauthVerifyAge', () => {
     expect(res.body.user).toEqual({ id: 'u1', name: 'A' });
   });
 });
+
+describe('register address policy and limit key (2026-12-27)', () => {
+  const signUp = (email: string) => ({ email, password: 'a-long-password', name: 'Someone', dateOfBirth: '1980-01-01' });
+
+  it('refuses a throwaway inbox before looking anyone up or counting it as a sign-up', async () => {
+    const res = fakeRes();
+    await register(req(signUp('someone@maildrop.cc')), res);
+    expect(res.statusCode).toBe(400);
+    expect(res.body.code).toBe('EMAIL_NOT_ACCEPTED');
+    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('counts sign-ups by address, and by address block for IPv6', async () => {
+    const { checkRegistrationLimit } = jest.requireMock('../lib/registrationRateLimiter');
+    checkRegistrationLimit.mockResolvedValue({ limited: true, resetAt: new Date() });
+    for (const ip of ['198.51.100.7', '2001:db8:1:2:3:4:5:6', '2001:db8:1:2:aaaa:bbbb:cccc:dddd']) {
+      const res = fakeRes();
+      await register(req(signUp('someone@gmail.com'), { ip }), res);
+      expect(res.statusCode).toBe(429);
+    }
+    const keys = checkRegistrationLimit.mock.calls.map((c: any[]) => c[0]);
+    expect(keys[0]).toBe('198.51.100.7');
+    expect(keys[1]).toBe(keys[2]);
+    expect(keys[1]).not.toBe('2001:db8:1:2:3:4:5:6');
+    checkRegistrationLimit.mockResolvedValue({ limited: false });
+  });
+});
