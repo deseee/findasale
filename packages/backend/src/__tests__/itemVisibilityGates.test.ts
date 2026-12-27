@@ -310,6 +310,12 @@ describe('5. public item sub-resources: eBay comps, similar items, QR code', () 
       expect(res.statusCode).toBe(200);
       expect(res.body.comps).toHaveLength(1);
     });
+    it('looks a title up on eBay for signed-in people only; visitors get what is already cached', async () => {
+      await run(item());
+      expect(mockFetchComps.mock.calls[0][0].cacheOnly).toBe(true);
+      await run(item(), OWNER);
+      expect(mockFetchComps.mock.calls[1][0].cacheOnly).toBe(false);
+    });
     it('embargoed item: comps for owner, staff and admin', async () => {
       for (const u of [OWNER, STAFF, ADMIN]) expect((await run(item(EMBARGOED), u)).statusCode).toBe(200);
     });
