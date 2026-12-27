@@ -15,6 +15,7 @@ import api from '@/lib/api';
 import { useLowBandwidth } from '@/contexts/LowBandwidthContext';
 import { useAuth } from '@/components/AuthContext';
 import FeedbackMenu from '@/components/FeedbackMenu';
+import LinkGoogleAccount from '@/components/LinkGoogleAccount';
 
 const SALE_CATEGORIES = [
   'furniture', 'decor', 'vintage', 'textiles', 'collectibles', 'art',
@@ -79,6 +80,13 @@ function SettingsPage() {
   useEffect(() => {
     if (myProfile) setPhone(myProfile.phone || '');
   }, [myProfile]);
+
+  // Which social sign-in is linked, for the "Sign in with Google" row.
+  const { data: authMe } = useQuery({
+    queryKey: ['auth-me-oauth'],
+    queryFn: () => api.get('/auth/me').then((r) => r.data?.user as { oauthProvider?: string | null } | undefined),
+    enabled: !!user,
+  });
 
   // ADR-126: this shopper's saved addresses.
   const { data: addressesData, refetch: refetchAddresses } = useQuery({
@@ -541,6 +549,17 @@ function SettingsPage() {
             <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-6">Account</h2>
 
             <div className="space-y-6">
+              {/* Google sign-in */}
+              <div className="pb-6 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-gray-600 dark:text-gray-400">Sign in with Google</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    {authMe?.oauthProvider === 'google' ? 'Connected' : 'Link your Google account to sign in without your password.'}
+                  </p>
+                </div>
+                {authMe && !authMe.oauthProvider && <LinkGoogleAccount returnPath="/shopper/settings" />}
+              </div>
+
               {/* Display Name */}
               <div className="pb-6 border-b border-gray-200 dark:border-gray-700">
                 <label className="block text-sm font-semibold text-gray-600 dark:text-gray-400 mb-2">

@@ -2,6 +2,8 @@ import { Request, Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../index';
 import { createNotification } from '../lib/notificationService';
+import { stripSensitiveUserFields } from '../utils/authSecurity';
+import { sanitizeHeaderText } from '../utils/htmlEscape';
 import { issueRefreshToken } from '../services/refreshTokenService';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'crypto';
@@ -22,6 +24,16 @@ const WEBAUTHN_RP_ID = process.env.WEBAUTHN_RP_ID || 'localhost';
 const WEBAUTHN_ORIGIN = process.env.WEBAUTHN_ORIGIN || 'http://localhost:3000';
 const WEBAUTHN_RP_NAME = 'FindA.Sale';
 
+// 2026-12-27: a new way to sign in can only be added to an account whose email address is confirmed.
+const VERIFY_EMAIL_FIRST = {
+  code: 'EMAIL_NOT_VERIFIED',
+  message: 'Please verify your email address before adding a passkey.',
+};
+
+/** The label the person typed for the device. It is shown in the account and quoted in the notice email. */
+const cleanDeviceName = (raw: unknown): string =>
+  (typeof raw === 'string' ? sanitizeHeaderText(raw.replace(/[<>]/g, ''), 60) : '') || 'Passkey';
+
 /**
  * POST /api/auth/passkey/register/begin
  * Start passkey registration for authenticated user
@@ -37,6 +49,7 @@ export const registerBegin = async (req: AuthRequest, res: Response) => {
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
+    if (user.emailVerified !== true) return res.status(403).json(VERIFY_EMAIL_FIRST);
 
     const options = await generateRegistrationOptions({
       rpID: WEBAUTHN_RP_ID,
@@ -92,6 +105,9 @@ export const registerComplete = async (req: AuthRequest, res: Response) => {
     if (!credentialIdBase64 || !clientResponse) {
       return res.status(400).json({ message: 'Missing credential data' });
     }
+
+    const account = await prisma.user.findUnique({ where: { id: userId }, select: { emailVerified: true } });
+    if (account?.emailVerified !== true) return res.status(403).json(VERIFY_EMAIL_FIRST);
 
     // Retrieve and validate challenge (one-time use)
     const challenge = await getAndValidateChallenge(userId, 'registration');
@@ -161,7 +177,7 @@ export const registerComplete = async (req: AuthRequest, res: Response) => {
           credentialId: credentialIdBase64url,
           publicKey: publicKeyBase64url,
           counter: regCounter,
-          deviceName: deviceName || 'Passkey',
+          deviceName: cleanDeviceName(deviceName),
         },
       });
 
@@ -501,12 +517,11 @@ export const authenticateComplete = async (req: Request, res: Response) => {
         maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days — must match refresh token expiresIn above
       });
 
-      // Return user without password — include role for frontend redirect logic
-      const { password: _, ...userWithoutPassword } = user;
+      // Same trimmed user row as every other sign-in answer; includes role for the frontend redirect logic
       res.json({
         message: 'Authentication successful',
         token,
-        user: userWithoutPassword,
+        user: stripSensitiveUserFields(user),
       });
     } catch (verifyError) {
       console.error('Passkey verification error:', verifyError);

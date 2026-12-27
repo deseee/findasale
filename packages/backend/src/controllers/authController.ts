@@ -24,6 +24,7 @@ import { escapeHtml } from '../utils/htmlEscape';
 import { isSameOriginRedirect, checkAdultDob, passwordProblem, normalizeEmailInput, stripSensitiveUserFields, hashOpaqueToken, tokenLookupCandidates } from '../utils/authSecurity';
 import { issueRefreshToken } from '../services/refreshTokenService';
 import { enforceOAuthAssertion } from '../utils/oauthAssertion';
+import { createNotification } from '../lib/notificationService';
 
 // SECURITY FIX P0: OAuth redirect URI allowlist to prevent open redirect attacks
 const ALLOWED_REDIRECT_URIS = () => {
@@ -952,6 +953,29 @@ async function mintSessionTokens(
   return { token, userWithoutPassword };
 }
 
+/**
+ * A full session for a user who has just proved who they are: loads the organizer claims and sets both cookies.
+ * Used after a password change and when support leaves a "Log in as" session.
+ */
+export async function startSession(
+  req: Request,
+  res: Response,
+  user: NonNullable<Awaited<ReturnType<typeof prisma.user.findUnique>>>
+) {
+  let organizerProfile: Awaited<ReturnType<typeof prisma.organizer.findUnique>> = null;
+  let subscriptionLapsed = false;
+  if (user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER') {
+    organizerProfile = await prisma.organizer.findUnique({ where: { userId: user.id } });
+    const roleSubscription = await prisma.userRoleSubscription.findFirst({
+      where: { userId: user.id, role: 'ORGANIZER' },
+    });
+    if (roleSubscription) {
+      subscriptionLapsed = roleSubscription.tierLapsedAt !== null && roleSubscription.tierResumedAt === null;
+    }
+  }
+  return mintSessionTokens(req, res, user, organizerProfile, subscriptionLapsed);
+}
+
 export const login = async (req: Request, res: Response) => {
   try {
     const { email: rawLoginEmail, password } = req.body;
@@ -1050,6 +1074,23 @@ export const login = async (req: Request, res: Response) => {
   }
 };
 
+/**
+ * The admin's token version recorded in the current support-session token, or null. Read from the token itself because
+ * authenticate() only forwards the names. Same token order as authenticate(): cookie first, then the header.
+ */
+function supportSessionAdminVersion(req: Request, adminUserId: string): number | null {
+  const header = req.headers?.authorization;
+  const raw = req.cookies?.accessToken || (header?.startsWith('Bearer ') ? header.split(' ')[1] : undefined);
+  if (!raw) return null;
+  try {
+    const claims = jwt.verify(raw, process.env.JWT_SECRET!, { algorithms: ['HS256'] }) as any;
+    if (claims?.impersonatedBy !== adminUserId) return null;
+    return typeof claims.impersonatingAdminTokenVersion === 'number' ? claims.impersonatingAdminTokenVersion : null;
+  } catch {
+    return null;
+  }
+}
+
 // Exit an active admin impersonation session and restore the admin's own full session
 // (2026-09-25, exit-impersonation-adr). impersonateUser() (adminController.ts) intentionally
 // issues the impersonated user a 15-minute accessToken with no refreshToken, and clears the
@@ -1058,6 +1099,11 @@ export const login = async (req: Request, res: Response) => {
 // impersonatedBy claim onto req.user, so this route can trust it: it is server-signed on the
 // original "Log in as" token and cannot be forged client-side.
 export const exitImpersonation = async (req: AuthRequest, res: Response) => {
+  // Ends the "Log in as" session without starting another one; the admin signs in again.
+  const refuse = (status: number, message: string) => {
+    res.clearCookie('accessToken', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+    return res.status(status).json({ message });
+  };
   try {
     const adminUserId = (req.user as any)?.impersonatedBy;
     if (!adminUserId) {
@@ -1068,7 +1114,7 @@ export const exitImpersonation = async (req: AuthRequest, res: Response) => {
     if (!admin) {
       // Admin account deleted mid-impersonation -- rare, but there is no session to
       // restore. Frontend should hard-redirect to /login on this response.
-      return res.status(401).json({ message: 'Admin account not found. Please log in again.' });
+      return refuse(401, 'Admin account not found. Please log in again.');
     }
 
     // SECURITY (findasale-hacker adversarial pass, 2026-09-25): mirror login()'s own
@@ -1078,25 +1124,20 @@ export const exitImpersonation = async (req: AuthRequest, res: Response) => {
     // for every other path to a fresh session. findUnique() still returns a suspended row
     // (it isn't removed), so `!admin` alone does not catch this.
     if (admin.deletedAt || admin.suspendedAt) {
-      return res.status(403).json({ message: 'This account is not available. Contact support@finda.sale.' });
+      return refuse(403, 'This account is not available. Contact support@finda.sale.');
     }
 
-    // Mirror login()'s organizer/subscriptionLapsed lookup so the restored session's JWT is
-    // built exactly the way a normal login would build it for this admin.
-    let organizerProfile: Awaited<ReturnType<typeof prisma.organizer.findUnique>> = null;
-    let subscriptionLapsed = false;
-    const hasOrganizerRole = admin.roles?.includes('ORGANIZER') || admin.role === 'ORGANIZER';
-    if (hasOrganizerRole) {
-      organizerProfile = await prisma.organizer.findUnique({ where: { userId: admin.id } });
-      const roleSubscription = await prisma.userRoleSubscription.findFirst({
-        where: { userId: admin.id, role: 'ORGANIZER' },
-      });
-      if (roleSubscription) {
-        subscriptionLapsed = roleSubscription.tierLapsedAt !== null && roleSubscription.tierResumedAt === null;
-      }
+    // 2026-12-27: the admin session comes back only if it would still be valid had they never left it: still an admin
+    // (same test as requireAdmin), and the token version is the one it had when the support session started.
+    const stillAdmin = admin.roles?.includes('ADMIN') || admin.role === 'ADMIN';
+    if (!stillAdmin) {
+      return refuse(403, 'This account is no longer an admin. Please log in again.');
+    }
+    if (supportSessionAdminVersion(req, admin.id) !== admin.tokenVersion) {
+      return refuse(401, 'Your admin session has ended. Please log in again.');
     }
 
-    const { token, userWithoutPassword } = await mintSessionTokens(req, res, admin, organizerProfile, subscriptionLapsed);
+    const { token, userWithoutPassword } = await startSession(req, res, admin);
     res.json({ user: userWithoutPassword, token });
   } catch (error) {
     console.error('[exitImpersonation] error:', error);
@@ -1387,7 +1428,9 @@ export const oauthVerifyAge = async (req: AuthRequest, res: Response) => {
 // (or other) identity to their existing FindA.Sale account. Replaces the
 // silent auto-link that previously happened inside oauthLogin.
 //
-// Expected body: { provider: string, providerId: string, email?: string }
+// Expected body: { provider: string, providerId: string, email?: string, oauthAssertion: string, currentPassword?: string }
+// 2026-12-27: the account's email must be verified, and the provider's (signed) email must be the account's own.
+// Otherwise the owner confirms with the current password. The owner gets a notice either way.
 // Caller MUST be authenticated (route uses `authenticate` middleware).
 export const linkOAuthProvider = async (req: AuthRequest, res: Response) => {
   try {
@@ -1396,7 +1439,7 @@ export const linkOAuthProvider = async (req: AuthRequest, res: Response) => {
       return res.status(401).json({ message: 'Not authenticated' });
     }
 
-    const { provider, providerId, email: linkEmail, oauthAssertion: linkAssertion } = req.body;
+    const { provider, providerId, email: linkEmail, oauthAssertion: linkAssertion, currentPassword } = req.body;
     // 2026-09-29: strings only (Prisma filter-object injection) and a signed assertion, exactly like /auth/oauth.
     if (typeof provider !== 'string' || typeof providerId !== 'string' || !provider || !providerId || provider.length > 40 || providerId.length > 255) {
       return res.status(400).json({ message: 'provider and providerId are required' });
@@ -1440,9 +1483,48 @@ export const linkOAuthProvider = async (req: AuthRequest, res: Response) => {
       return res.json({ success: true, message: 'Provider already linked.' });
     }
 
+    if (currentUser.emailVerified !== true) {
+      return res.status(403).json({
+        code: 'EMAIL_NOT_VERIFIED',
+        message: 'Please verify your email address before linking another sign-in.',
+      });
+    }
+
+    // The email is covered by the assertion checked above, so it really is the provider account's address.
+    const providerEmail = normalizeEmailInput(linkEmail);
+    if (!providerEmail || providerEmail !== normalizeEmailInput(currentUser.email)) {
+      if (!currentUser.password) {
+        return res.status(403).json({
+          code: 'OAUTH_EMAIL_MISMATCH',
+          message: 'That account uses a different email address than your FindA.Sale account, so it cannot be linked.',
+        });
+      }
+      if (typeof currentPassword !== 'string' || !currentPassword) {
+        return res.status(403).json({
+          code: 'PASSWORD_REQUIRED',
+          message: 'That account uses a different email address. Enter your FindA.Sale password to link it.',
+        });
+      }
+      if (!(await bcrypt.compare(currentPassword, currentUser.password))) {
+        return res.status(403).json({ code: 'PASSWORD_INCORRECT', message: 'Current password is incorrect' });
+      }
+    }
+
     await prisma.user.update({
       where: { id: userId },
       data: { oauthProvider: provider, oauthId: providerId },
+    });
+
+    const providerName = provider === 'google' ? 'Google' : provider === 'facebook' ? 'Facebook' : 'social';
+    createNotification({
+      userId,
+      type: 'oauth_linked',
+      title: `${providerName} sign-in was linked to your account`,
+      body: `A ${providerName} account was just linked to your FindA.Sale account and can now be used to sign in. If this was not you, reset your password immediately (that removes the link) and contact support.`,
+      channel: 'OPERATIONAL',
+      sendEmail: true,
+    }).catch((err) => {
+      console.error('[SecurityNotification] Failed to send oauth_linked notification:', err);
     });
 
     res.json({ success: true, message: `${provider} account linked successfully.` });
