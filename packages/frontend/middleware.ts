@@ -448,6 +448,12 @@ export const config = {
     { source: '/api/planner/chat' },
     { source: '/api/digest/subscribe' },
     { source: '/api/notifications/(subscribe|subscribe-guest)' },
+    // Account and admin calls that no current browser made (every one sends Sec-Fetch-Site), so the backend's automatic
+    // watch can tell a script's own address from our proxy's. Page views carry that header and never match.
+    {
+      source: '/api/(admin|internal|disputes|users|square-connect|workspace)/(.*)',
+      missing: [{ type: 'header', key: 'sec-fetch-site' }],
+    },
     // ── Crawler tracking (4 prefixes) + Option B city/company SSR routing ──
     // Regex-in-parens source per Next.js docs — equivalent to OR-ing
     // /sales/:path*, /city/:path*, /this-weekend/:path*, /organizers/:path*,

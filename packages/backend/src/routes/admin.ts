@@ -76,6 +76,7 @@ import {
   emergencyTakedown,
 } from '../controllers/scraperController';
 import { getActivationNudges } from '../controllers/adminActivationNudgesController'; // 2026-10-23: activation nudge log + dry run
+import { listQuarantine, releaseQuarantine } from '../controllers/adminQuarantineController';
 import { isEmailDomainBlocked } from '../services/suppressionService';
 import { sendTestEmailLimiter } from '../middleware/rateLimiter';
 const router = express.Router();
@@ -89,6 +90,8 @@ router.get('/users/:userId', getUserById);
 router.patch('/users/:userId/role', updateUserRole);
 router.patch('/users/:userId/suspend', suspendUser);
 router.patch('/users/:userId/unsuspend', unsuspendUser);
+router.get('/quarantine', listQuarantine);
+router.post('/quarantine/:id/release', releaseQuarantine);
 router.delete('/users/:userId', deleteUser);
 router.delete('/users/:userId/purge', purgeUser);
 router.post('/users/:userId/message', sendDirectMessageToUser);

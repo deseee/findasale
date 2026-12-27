@@ -18,6 +18,7 @@ export function isScriptedClient(header: HeaderReader): boolean {
   const ua = (header('user-agent') || '').trim();
   if (!ua) return true;
   if (COMMAND_LINE_CLIENT.test(ua)) return true;
+  if (/^Mozilla\/[\d.]+$/.test(ua)) return true; // every browser says more than this
   if (header('sec-fetch-site') || header('sec-fetch-mode')) return false;
 
   // Chrome, Edge, Opera, Samsung Internet and Android in-app browsers all carry a Chrome/ version.
