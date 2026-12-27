@@ -1,8 +1,8 @@
 import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import rateLimit from 'express-rate-limit';
-import { isTrustedServerRequest } from '../middleware/rateLimitShared';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import { createRateLimitStore, isTrustedServerRequest } from '../middleware/rateLimitShared';
 import { prisma } from '../index';
 import { saleHasProFeatures } from '../lib/saleProFeatures'; // 2026-10-23: per-sale PRO features ($9.99 a-la-carte upgrade)
 import { authenticate, optionalAuthenticate, AuthRequest, checkTierLapse, requireOrganizer, requireAdmin } from '../middleware/auth';
@@ -43,6 +43,12 @@ import { csvCell } from '../utils/csvSafe';
 import { websiteUrlSchema, socialUrlSchema } from '../utils/safeLinkUrl';
 import { normalizeBusinessName, BUSINESS_NAME_MAX_LENGTH } from '../utils/businessName';
 import { unfollowOrganizerEverywhere } from '../services/organizerFollowService';
+import { escapeHtml, sanitizeHeaderText } from '../utils/htmlEscape';
+import { maskEmail } from '../utils/logMask';
+import { normalizeEmailInput } from '../utils/authSecurity';
+import { isFreeMailDomain } from '../lib/freeMailDomains';
+import { notifyAdminsOfClaim, openSignedInClaim } from '../lib/claimReview';
+import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 
 const router = Router();
 
@@ -59,6 +65,33 @@ const publicDirectoryRateLimiter = rateLimit({
   // pages/organizers/[id].tsx), which shares a few Vercel egress IPs across all crawler
   // traffic -- see isTrustedServerRequest in middleware/rateLimitShared.ts.
   skip: (req) => isTrustedServerRequest(req),
+});
+
+// The claim form sends mail to whatever address is typed in, so it has its own small allowance (2026-12-27): 5 an hour
+// per visitor and 2 a day per recipient. Only requests that went through count, so a typo costs nothing.
+const claimFormVisitorLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  skipFailedRequests: true,
+  keyGenerator: (req) => `claim-ip:${ipKeyGenerator(req.ip ?? 'unknown')}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many claim requests. Please try again in an hour.' },
+  store: createRateLimitStore('rl:claim-form:'),
+});
+const claimFormRecipientLimiter = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  max: 2,
+  skipFailedRequests: true,
+  keyGenerator: (req) => {
+    const email = normalizeEmailInput((req as any).body?.claimantEmail);
+    // name+tag@ reaches the same inbox as name@
+    return email ? `claim-to:${email.replace(/\+[^@]*@/, '@')}` : `claim-to-ip:${ipKeyGenerator(req.ip ?? 'unknown')}`;
+  },
+  standardHeaders: false,
+  legacyHeaders: false,
+  message: { message: 'We already sent claim emails to that address today. Please check its inbox, or try again tomorrow.' },
+  store: createRateLimitStore('rl:claim-form-to:'),
 });
 
 // Organizer profile validation schema
@@ -131,9 +164,9 @@ const awardBadgesSchema = z.object({
 });
 
 const claimRequestSchema = z.object({
-  claimantEmail: z.string().email('Invalid email address'),
-  claimantName: z.string().min(1, 'Name is required'),
-  message: z.string().optional(),
+  claimantEmail: z.string().trim().toLowerCase().max(254, 'Email address is too long').email('Invalid email address'),
+  claimantName: z.string().trim().min(1, 'Name is required').max(100, 'Name must be 100 characters or fewer'),
+  message: z.string().trim().max(1000, 'Message must be 1000 characters or fewer').optional(),
 }).strict();
 
 // Platform stats: per-platform listing counts, coverage score, eBay queue management
@@ -589,9 +622,10 @@ router.post('/me/onboarding-complete', authenticate, async (req: AuthRequest, re
         organizerTokenVersion: updated.tokenVersion ?? 0,
         onboardingComplete: updated.onboardingComplete,
         guildXp: user!.guildXp || 0, // Phase 2a: Explorer's Guild XP
+        ...supportSessionClaims(req.user),
       },
       process.env.JWT_SECRET!,
-      { expiresIn: '7d' }
+      { expiresIn: reissuedTokenTtl(req.user) }
     );
 
     res.json({ success: true, onboardingComplete: updated.onboardingComplete, token });
@@ -2246,8 +2280,10 @@ router.get('/me/broadcasts', authenticate, async (req: AuthRequest, res: Respons
   }
 });
 
+const OPTED_OUT_CLAIM_MESSAGE = 'This business asked us not to list it, so it cannot be claimed here. Contact support@finda.sale if it is yours.';
+
 // Feature #361: POST /organizers/:id/claim — submit claim request for unclaimed listing
-router.post('/:id/claim', publicDirectoryRateLimiter, async (req: Request, res: Response) => {
+router.post('/:id/claim', publicDirectoryRateLimiter, claimFormVisitorLimiter, claimFormRecipientLimiter, async (req: Request, res: Response) => {
   try {
     const { randomBytes } = require('crypto');
     
@@ -2264,14 +2300,14 @@ router.post('/:id/claim', publicDirectoryRateLimiter, async (req: Request, res: 
     // Verify organizer exists
     let foundOrganizer = await prisma.organizer.findUnique({
       where: { id: organizerId },
-      select: { id: true, isClaimed: true, businessName: true },
+      select: { id: true, isClaimed: true, claimStatus: true, businessName: true },
     });
 
     if (!foundOrganizer) {
       // Also try by slug
       foundOrganizer = await prisma.organizer.findUnique({
         where: { customStorefrontSlug: organizerId },
-        select: { id: true, isClaimed: true, businessName: true },
+        select: { id: true, isClaimed: true, claimStatus: true, businessName: true },
       });
 
       if (!foundOrganizer) {
@@ -2280,8 +2316,11 @@ router.post('/:id/claim', publicDirectoryRateLimiter, async (req: Request, res: 
     }
 
     // Check if already claimed
-    if (foundOrganizer.isClaimed) {
+    if (foundOrganizer.isClaimed || foundOrganizer.claimStatus === 'CLAIMED') {
       return res.status(409).json({ message: 'This listing is already claimed' });
+    }
+    if (foundOrganizer.claimStatus === 'OPTED_OUT') {
+      return res.status(403).json({ message: OPTED_OUT_CLAIM_MESSAGE });
     }
 
     // Check if PENDING claim already exists from this email
@@ -2316,6 +2355,10 @@ router.post('/:id/claim', publicDirectoryRateLimiter, async (req: Request, res: 
     
     const frontendUrl = process.env.NEXT_PUBLIC_FRONTEND_URL || 'https://finda.sale';
     const verificationUrl = `${frontendUrl}/claim/verify/${verificationToken}`;
+    // Typed by the visitor or taken from a listing: escaped before it goes into the mail.
+    const listingName = sanitizeHeaderText(foundOrganizer.businessName, BUSINESS_NAME_MAX_LENGTH);
+    const listingNameHtml = escapeHtml(listingName);
+    const claimantNameHtml = escapeHtml(sanitizeHeaderText(claimantName, 100));
 
     // Fire-and-forget — errors must never reach outer catch
     try {
@@ -2328,15 +2371,15 @@ router.post('/:id/claim', publicDirectoryRateLimiter, async (req: Request, res: 
         const sendResult = await transactionalEmailService.emails.send({
         from: process.env.RESEND_FROM_EMAIL || 'FindA.Sale <noreply@finda.sale>',
         to: claimantEmail,
-        subject: `Verify your claim request for ${foundOrganizer.businessName}`,
+        subject: `Verify your claim request for ${listingName}`,
         jobName: 'organizerClaimVerification',
         html: `
-          <p>Hi ${claimantName},</p>
-          <p>Thank you for submitting a claim request for <strong>${foundOrganizer.businessName}</strong>.</p>
+          <p>Hi ${claimantNameHtml},</p>
+          <p>Thank you for submitting a claim request for <strong>${listingNameHtml}</strong>.</p>
           <p>To verify your email address and confirm your claim request, click the link below:</p>
           <p><a href="${verificationUrl}" style="background-color: #b45309; color: white; padding: 10px 20px; border-radius: 5px; text-decoration: none; display: inline-block;">Verify Email Address</a></p>
           <p>Or copy and paste this link in your browser: ${verificationUrl}</p>
-          <p>This link expires in 72 hours.</p>
+          <p>This link expires in 24 hours.</p>
           <p>Once verified, we'll review your claim request within 2-3 business days.</p>
           <p>If you didn't submit this request, you can safely ignore this email.</p>
         `,
@@ -2345,9 +2388,9 @@ router.post('/:id/claim', publicDirectoryRateLimiter, async (req: Request, res: 
         return null;
       });
         if (sendResult && !sendResult.sent) {
-          console.warn(`[organizers] Claim verification email NOT sent to ${claimantEmail} (${sendResult.reason})`);
+          console.warn(`[organizers] Claim verification email NOT sent to ${maskEmail(claimantEmail)} (${sendResult.reason})`);
         }
-      })();
+      })().catch((emailError) => console.error('Failed to send claim verification email:', emailError));
     } catch (emailError) {
       console.error('Failed to send claim verification email (sync):', emailError);
     }
@@ -2417,11 +2460,8 @@ router.get('/claim/verify/:token', async (req: Request, res: Response) => {
 });
 
 
-// BUG FIX (2026-07-20): lightweight, non-blocking ownership signal for 1-click claims.
-// Doesn't block the claim (that would reintroduce the multi-day manual-review friction
-// the old /claim page had, which killed conversion on its own) — just records whether the
-// claiming user's email domain matches a domain already on file for this business, so
-// unverified claims are visible/reviewable instead of indistinguishable from verified ones.
+// The domain of an email address or website. Used to see whether the claiming person's confirmed email address is at
+// the business's own domain.
 function domainOf(value: string | null | undefined): string | null {
   if (!value) return null;
   try {
@@ -2472,6 +2512,18 @@ router.post('/:id/claim-oauth', authenticate, publicDirectoryRateLimiter, async 
       return res.status(409).json({ error: 'ALREADY_CLAIMED' });
     }
 
+    // The business asked not to be listed.
+    if (organizer.claimStatus === 'OPTED_OUT') {
+      return res.status(403).json({ error: 'NOT_CLAIMABLE', message: OPTED_OUT_CLAIM_MESSAGE });
+    }
+    // 2026-12-27: everything below relies on the account's email address, so it has to be confirmed first.
+    if (req.user.emailVerified !== true) {
+      return res.status(403).json({
+        error: 'EMAIL_NOT_VERIFIED',
+        message: 'Please verify your email address first. We will finish your claim after that.',
+      });
+    }
+
     // Check user doesn't already have a different organizer profile
     const existingOrg = await prisma.organizer.findFirst({
       where: { userId: req.user.id, id: { not: id } },
@@ -2480,40 +2532,39 @@ router.post('/:id/claim-oauth', authenticate, publicDirectoryRateLimiter, async 
       return res.status(409).json({ error: 'ALREADY_ORGANIZER' });
     }
 
+    // 2026-12-27: the listing changes hands on the spot only when the confirmed address is at the business's own
+    // domain. A free mail address (lib/freeMailDomains.ts) never matches. Everyone else gets the same pending
+    // ClaimRequest the claim form leaves, for an admin to review.
+    const claimantDomain = domainOf(req.user.email);
+    const knownDomains = [domainOf(organizer.website), domainOf(organizer.scrapedEmail), domainOf(organizer.contactEmail)];
+    const domainMatches = claimantDomain !== null && !isFreeMailDomain(claimantDomain) && knownDomains.includes(claimantDomain);
+    if (!domainMatches) {
+      const isNew = await openSignedInClaim({ organizerId: id, userId: req.user.id, email: req.user.email, name: req.user.name });
+      if (isNew) void notifyAdminsOfClaim(organizer.businessName);
+      return res.status(202).json({
+        success: true,
+        pending: true,
+        organizerId: id,
+        message: 'We received your claim. We review claims within 2-3 business days.',
+      });
+    }
+
     // Build updated roles array — match pattern from users.ts organizer creation
     const currentRoles = req.user.roles || ['USER'];
     const newRoles = [...new Set([...currentRoles, 'ORGANIZER'])];
 
-    // Ownership signal (non-blocking) — does the claiming user's email domain match
-    // any domain already on file for this business?
-    const claimantDomain = domainOf(req.user.email);
-    const knownDomains = [domainOf(organizer.website), domainOf(organizer.scrapedEmail), domainOf(organizer.contactEmail)];
-    const domainMatch = claimantDomain !== null && knownDomains.includes(claimantDomain);
-    const PERSONAL_EMAIL_DOMAINS = new Set(['gmail.com', 'yahoo.com', 'icloud.com', 'hotmail.com', 'aol.com', 'outlook.com', 'comcast.net', 'msn.com', 'live.com', 'me.com']);
-    // Personal-provider domains (gmail/yahoo/etc.) never count as a verifying match —
-    // matching on "gmail.com" proves nothing about which gmail account it is.
-    // SECURITY FIX (findasale-hacker pass, 2026-07-20): a domain match alone is not proof
-    // of ownership if the registering email was never verified — email/password signup
-    // does not require verifying the address before this check runs (emailVerified starts
-    // false and only flips via a link the user may never click), so anyone could type
-    // owner@targetbusiness.com at registration and claim that business with an instant
-    // "VERIFIED" badge without ever proving they control that inbox. OAuth signups are
-    // exempt from this extra gate because the provider (Google/Facebook) already verified
-    // the email before authController.ts ever sees it (emailVerified: true at creation).
-    const isVerifiedMatch = domainMatch && claimantDomain !== null && !PERSONAL_EMAIL_DOMAINS.has(claimantDomain) && req.user.emailVerified === true;
-
     // Atomic claim transaction with optimistic lock (where: { id, isClaimed: false })
     await prisma.$transaction([
       prisma.organizer.update({
-        where: { id, isClaimed: false, claimStatus: { not: 'CLAIMED' } }, // optimistic lock — prevents double-claim
+        where: { id, isClaimed: false, claimStatus: { notIn: ['CLAIMED', 'OPTED_OUT'] } }, // optimistic lock — prevents double-claim
         data: {
           isClaimed: true,
           isUnmanagedListing: false,
           isHiddenFromDirectory: false,
           claimStatus: 'CLAIMED',
           userId: req.user.id,
-          verificationStatus: isVerifiedMatch ? 'VERIFIED' : 'PENDING',
-          verificationSource: isVerifiedMatch ? 'email_domain_match' : 'self_attested_unverified',
+          verificationStatus: 'VERIFIED',
+          verificationSource: 'email_domain_match',
         },
       }),
       prisma.user.update({
@@ -2522,7 +2573,7 @@ router.post('/:id/claim-oauth', authenticate, publicDirectoryRateLimiter, async 
       }),
     ])
 
-    return res.json({ success: true, organizerId: id, verified: isVerifiedMatch });
+    return res.json({ success: true, organizerId: id, verified: true });
   } catch (error: any) {
     // P2025 = Prisma record not found (optimistic lock failed — race condition)
     if (error?.code === 'P2025') {

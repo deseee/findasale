@@ -6,7 +6,9 @@
  * WHAT THIS PROVES
  *   - the system organizer is refused (403 NOT_CLAIMABLE) and nothing is written
  *   - an already-claimed organizer (isClaimed, or claimStatus CLAIMED) is refused (409) and nothing is written
- *   - a real ghost listing is still claimable (legit path), with the optimistic lock on isClaimed/claimStatus
+ *   - a real ghost listing is still claimable (legit path) by a verified address at the business's own domain, with the
+ *     optimistic lock on isClaimed/claimStatus (2026-12-27: any other address leaves a pending claim, see
+ *     claimListingRules.test.ts)
  *   - deliberately NOT asserted: a userId:null condition (ghost organizers always have a synthetic user)
  *
  * Express Router is a recording stub; the handler is invoked directly. Every other import is auto-mocked.
@@ -134,13 +136,13 @@ describe('POST /organizers/:id/claim-oauth', () => {
   });
 
   it('still lets a user claim a real ghost listing that has a synthetic user (legit path)', async () => {
-    mockPrisma.organizer.findUnique.mockResolvedValue(ghost());
+    mockPrisma.organizer.findUnique.mockResolvedValue(ghost({ website: 'https://www.example.com/about' }));
     const res = makeRes();
     await handler()(req(), res);
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual(expect.objectContaining({ success: true, organizerId: 'org-ghost' }));
     const where = mockPrisma.organizer.update.mock.calls[0][0].where;
-    expect(where).toEqual({ id: 'org-ghost', isClaimed: false, claimStatus: { not: 'CLAIMED' } });
+    expect(where).toEqual({ id: 'org-ghost', isClaimed: false, claimStatus: { notIn: ['CLAIMED', 'OPTED_OUT'] } });
     expect(where).not.toHaveProperty('userId');
   });
 });

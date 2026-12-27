@@ -13,6 +13,7 @@ import { useRouter } from 'next/router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { CLAIM_COPY, classifyClaim, forgetClaim, rememberedClaim } from '../../lib/claimOutcome';
 import { useToast } from '../../components/ToastContext';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import { useMyWorkspace } from '../../hooks/useWorkspace';
@@ -253,6 +254,27 @@ const OrganizerDashboard = () => {
       setShowTeamsOnboardingWizard(true);
     }
   }, [isTeams, user?.teamsOnboardingComplete, existingWorkspace, workspaceLoading]);
+
+  // A listing claim made before the email address was verified (pages/register.tsx) is finished here. Until the address
+  // is verified the backend says so and nothing is shown; the claim stays remembered.
+  const claimEmail = user?.email;
+  const claimTried = useRef(false);
+  useEffect(() => {
+    if (claimTried.current) return;
+    const organizerId = rememberedClaim(claimEmail);
+    if (!organizerId) return;
+    claimTried.current = true;
+    api
+      .post(`/organizers/${organizerId}/claim-oauth`)
+      .then((res) => classifyClaim(res.status, res.data))
+      .catch((err: any) => (err?.response ? classifyClaim(err.response.status, err.response.data) : null))
+      .then((claim) => {
+        if (!claim || claim === 'VERIFY_EMAIL') return; // no answer, or not verified yet: try again next time
+        forgetClaim();
+        showToast(CLAIM_COPY[claim].message, CLAIM_COPY[claim].tone);
+        if (claim === 'CLAIMED') queryClient.invalidateQueries();
+      });
+  }, [claimEmail, queryClient, showToast]);
 
   // Fetch organizer's sales
   const { data: salesData = [], isLoading: salesLoading, isError: salesError } = useQuery<Sale[]>({

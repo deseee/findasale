@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { signIn } from 'next-auth/react';
 import api from '../lib/api';
+import { CLAIM_COPY, classifyClaim, rememberClaim } from '../lib/claimOutcome';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/ToastContext';
 
@@ -299,15 +300,15 @@ const RegisterPage = () => {
       const params = new URLSearchParams(window.location.search);
       const inviteToken = params.get('inviteToken');
 
-      if (inviteToken && response.data.user.roles?.includes('ORGANIZER')) {
-        // Accept the magic link invite
+      if (inviteToken) {
+        // Accept the magic link invite. A new account usually has to verify its email first: the invite page explains
+        // that, and any other refusal, and lets them accept from there.
         try {
-          await api.post(`/workspace/invite/accept/${inviteToken}`);
+          await api.post(`/workspace/invite/accept/${encodeURIComponent(inviteToken)}`);
           router.push('/organizer/dashboard?welcomed=workspace');
         } catch (inviteErr: any) {
-          console.error('[register] Failed to accept workspace invite:', inviteErr);
-          // Still redirect to dashboard even if invite acceptance fails
-          router.push('/organizer/dashboard?welcomed=workspace');
+          console.warn('[register] Workspace invite not accepted yet:', inviteErr?.response?.data?.message);
+          router.push(`/join?token=${encodeURIComponent(inviteToken)}`);
         }
       } else if (response.data.user.roles?.includes('ORGANIZER')) {
         // Feature #443: claim flow: fire claim endpoint if arrived from organizer profile page
@@ -315,18 +316,27 @@ const RegisterPage = () => {
         if (storedClaimId) {
           sessionStorage.removeItem('claimOrganizerId');
           try {
-            await api.post(`/organizers/${storedClaimId}/claim-oauth`);
-            router.push('/organizer/dashboard?claimed=true');
+            const claimRes = await api.post(`/organizers/${storedClaimId}/claim-oauth`);
+            const claim = classifyClaim(claimRes.status, claimRes.data);
+            if (claim === 'PENDING') {
+              showToast(CLAIM_COPY.PENDING.message, CLAIM_COPY.PENDING.tone);
+              router.push('/organizer/dashboard');
+            } else {
+              router.push('/organizer/dashboard?claimed=true');
+            }
           } catch (claimErr: any) {
             // BUG FIX (2026-07-20): this used to be swallowed silently: the user landed
             // on the dashboard believing they'd claimed their listing when they hadn't.
             // Account creation still succeeded (they're logged in), so don't block that,
             // but tell them the claim itself didn't go through instead of hiding it.
-            console.error('[register] claim-oauth failed:', claimErr);
-            const claimMsg = claimErr?.response?.data?.error === 'ALREADY_CLAIMED'
-              ? 'This listing was just claimed by someone else. Contact support@finda.sale if that seems wrong.'
-              : "Your account was created, but claiming this listing didn't go through. Contact support@finda.sale and we'll sort it out.";
-            showToast(claimMsg, 'error');
+            const claim = classifyClaim(claimErr?.response?.status, claimErr?.response?.data);
+            if (claim === 'VERIFY_EMAIL') {
+              // A brand-new password account always lands here: the dashboard finishes the claim once the email is verified.
+              rememberClaim(storedClaimId, response.data.user.email);
+            } else {
+              console.error('[register] claim-oauth failed:', claimErr);
+            }
+            showToast(CLAIM_COPY[claim].message, CLAIM_COPY[claim].tone);
             router.push('/organizer/dashboard');
           }
           return;
@@ -368,7 +378,7 @@ const RegisterPage = () => {
                 You're claiming your FindA.Sale storefront.
               </p>
               <p className="text-xs text-amber-600 dark:text-amber-300 mt-1">
-                Create a free account. Once registered, your profile is immediately linked and you're in control.
+                Create a free account and verify your email. If your address is at the business's own domain, the profile is yours right away. Otherwise we review your claim within 2-3 business days.
               </p>
             </div>
           )}
