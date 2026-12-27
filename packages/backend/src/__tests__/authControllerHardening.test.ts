@@ -38,7 +38,7 @@ import { register, login, oauthLogin, linkOAuthProvider, oauthVerifyAge } from '
 import { signOAuthAssertion, __resetOAuthAssertionWarning } from '../utils/oauthAssertion';
 
 function fakeRes() {
-  const res: any = { statusCode: 200, body: undefined, cookies: {} as any };
+  const res: any = { statusCode: 200, body: undefined, cookies: {} as any, locals: {} };
   res.status = (c: number) => { res.statusCode = c; return res; };
   res.json = (b: any) => { res.body = b; return res; };
   res.cookie = (n: string, v: string) => { res.cookies[n] = v; return res; };

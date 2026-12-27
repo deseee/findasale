@@ -58,3 +58,12 @@ test('middleware signs the payment, contact, claim, photo search and sign-up for
   ]) assert.ok(!runs(path), path);
   assert.ok(src.includes("if (pathname.startsWith('/api/')) {"), 'a listed /api path must reach the signing step');
 });
+
+test('middleware also signs account and admin calls, but only ones no current browser sent', () => {
+  const src = readFileSync(join(__dirname, '..', '..', 'middleware.ts'), 'utf8');
+  const m = src.match(/source: '(\/api\/\(admin[^']+)',\s+missing: \[\{ type: 'header', key: 'sec-fetch-site' \}\]/);
+  assert.ok(m, 'no matcher for scripted account and admin calls in middleware.ts');
+  const re = new RegExp(`^${m[1]}$`);
+  for (const path of ['/api/admin/users', '/api/disputes/admin', '/api/users/me', '/api/square-connect/callback']) assert.ok(re.test(path), path);
+  for (const path of ['/api/extension/items', '/api/auth/refresh', '/api/square/webhook', '/api/items/abc123', '/api/upload/photo']) assert.ok(!re.test(path), path);
+});
