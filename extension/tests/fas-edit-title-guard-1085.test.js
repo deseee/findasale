@@ -377,6 +377,42 @@ test('Facebook: a page that says Next agrees to its Shipping Terms is never pres
   await flush();
   assert.strictEqual(r.code, 'shipping_terms_needs_you'); assert.strictEqual(next.clicks, 0);
 });
+// 1.0.112: the organizer's own switch, off by default, for their price changes only.
+test('Facebook: with the switch on, Next is pressed on the Shipping Terms page for a price change, and only then', async () => {
+  const T = "Meta charges a fee for shipping to cover related costs. Learn more about shipping. By selecting Next, you agree to Facebook's Shipping Terms.";
+  const run = async (cfg, item, text) => {
+    const doc = mk(['#document']); const next = add(doc, button('Next', [])); attach(doc);
+    const base = fbCtx();
+    const ctx = Object.assign(base, { cfg: cfg, item: Object.assign({}, base.item, item || {}), scratch: { phase: 'form', nextClicks: 1, formSnap: true, titleOk: true } });
+    const r = await loadEngine(doc, fbLoc, '', text || T).fbStep(ctx);
+    await flush();
+    return { r, clicks: next.clicks };
+  };
+  const on = await run({ FB_SHIP_TERMS_ON_EDITS: true });
+  assert.strictEqual(on.r.state, 'continue', on.r.reason); assert.strictEqual(on.clicks, 1); assert.strictEqual(on.r.scratch.fbTermsAccepted, true);
+  for (const cfg of [undefined, {}, { FB_SHIP_TERMS_ON_EDITS: false }, { FB_SHIP_TERMS_ON_EDITS: 'true' }, { FB_SHIP_TERMS_ON_EDITS: 1 }]) {
+    const off = await run(cfg);
+    assert.strictEqual(off.r.code, 'shipping_terms_needs_you'); assert.strictEqual(off.clicks, 0);
+  }
+  const stock = await run({ FB_SHIP_TERMS_ON_EDITS: true }, { priceDrift: false, quantityDrift: true, quantity: 3 });
+  assert.strictEqual(stock.r.code, 'shipping_terms_needs_you', 'a stock-only change is not covered'); assert.strictEqual(stock.clicks, 0);
+  const more = await run({ FB_SHIP_TERMS_ON_EDITS: true }, null, T + ' By continuing, you agree to the Commerce Terms.');
+  assert.strictEqual(more.r.code, 'shipping_terms_needs_you', 'other terms are not covered'); assert.strictEqual(more.clicks, 0);
+});
+test('the Shipping Terms switch: off until ticked, says what it does, links the terms; new listings never use it', () => {
+  const html = read('popup.html'), pop = read('popup.js'), bg = read('background.js');
+  assert.ok(/<input type="checkbox" id="fbShipTermsOnEdits">/.test(html), 'not checked by default');
+  assert.ok(html.includes('href="https://www.facebook.com/legal/shipping_terms"'));
+  assert.ok(pop.includes('el.checked = st.fasFbShipTermsOnEdits === true;') && bg.includes('.fasFbShipTermsOnEdits === true;'));
+  assert.ok(!/set\(\{ fasFbShipTermsOnEdits/.test(bg), 'only the popup switch writes it');
+  assert.ok(!/ShipTermsOnEdits|SHIP_TERMS_ON_EDITS/.test(read('fas-content.js')));
+});
+test('a price change stopped at the terms waits a day, or until the switch is turned on', () => {
+  const now = 1.8e12, w = C.recordTermsWait(now), e = { priceDrift: true, price: 20 };
+  assert.strictEqual(C.shouldAttempt(w, now + 36e5, e), false); assert.strictEqual(C.shouldAttempt(w, now + 25 * 36e5, e), true);
+  const st = { items: { 'FACEBOOK:a': w, 'FACEBOOK:b': { attempts: 2, nextAt: 9 } } };
+  assert.strictEqual(C.clearTermsWaits(st), 1); assert.deepStrictEqual(Object.keys(st.items), ['FACEBOOK:b']);
+});
 
 // ------------------------------------------------------------------------------------------------ Craigslist (same stubs as fas-cl-pause.test.js)
 function el(o) { return Object.assign({ getBoundingClientRect: () => ({ width: 10, height: 10 }), getAttribute: () => null, classList: { contains: () => false }, tagName: 'DIV', innerText: '', textContent: '', dispatchEvent: () => true, focus() {} }, o || {}); }

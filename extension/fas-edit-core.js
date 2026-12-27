@@ -65,6 +65,25 @@
     return next;
   }
 
+  // 1.0.112: on listings that ship, Facebook's form says "By selecting Next, you agree to Facebook's Shipping Terms". other: the page asks for
+  // agreement to something else as well, which no setting covers.
+  var FB_TERMS_CODE = 'shipping_terms_needs_you';
+  var FB_TERMS_NEEDS_YOU = 'Facebook asks you to accept its Shipping Terms before it changes this price, so nothing was saved';
+  function fbTermsCheck(text) {
+    var t = String(text || '').replace(/\s+/g, ' '), re = /agree to [^.]{0,80}shipping terms/gi;
+    return { shipping: /agree to [^.]{0,80}shipping terms/i.test(t), other: /\byou (?:also )?agree to\b/i.test(t.replace(re, ' ')) };
+  }
+  // Waiting on the organizer, not failing: looked at again once a day, or as soon as they turn the switch on.
+  function recordTermsWait(now) {
+    var t = typeof now === 'number' ? now : Date.now();
+    return { attempts: 0, lastReason: FB_TERMS_CODE, lastAt: t, nextAt: t + PARK_MS, parkedUntil: t + PARK_MS, termsWait: true };
+  }
+  function clearTermsWaits(state) {
+    var items = (state && state.items) || {}, n = 0;
+    Object.keys(items).forEach(function (k) { if (items[k] && items[k].termsWait) { delete items[k]; n++; } });
+    return n;
+  }
+
   // The marketplace's own rule refuses this price (Grailed: "Price cannot be increased after a price drop"). Retrying the same price can
   // never work, so the item waits for a different wanted price. Kept as an ordinary retry state so nothing else has to know about it.
   var PRICE_REFUSED_CODES = ['price_increase_refused'];
@@ -898,6 +917,7 @@
     LIMITS: LIMITS, PLATFORM_ORDER: PLATFORM_ORDER, LABELS: LABELS, QTY_PLATFORMS: QTY_PLATFORMS,
     MAX_ATTEMPTS: MAX_ATTEMPTS, BACKOFF_BASE_MS: BACKOFF_BASE_MS, BACKOFF_CAP_MS: BACKOFF_CAP_MS, PARK_MS: PARK_MS,
     backoffMs: backoffMs, shouldAttempt: shouldAttempt, recordFailure: recordFailure, isPriceRefused: isPriceRefused, recordPriceRefused: recordPriceRefused, freshRetriesFor: freshRetriesFor,
+    FB_TERMS_CODE: FB_TERMS_CODE, FB_TERMS_NEEDS_YOU: FB_TERMS_NEEDS_YOU, fbTermsCheck: fbTermsCheck, recordTermsWait: recordTermsWait, clearTermsWaits: clearTermsWaits,
     POSH_HOLD_MS: POSH_HOLD_MS, poshCertifyReason: poshCertifyReason, poshHoldEligible: poshHoldEligible, poshHoldFor: poshHoldFor, isPoshEditHeld: isPoshEditHeld, prunePoshHolds: prunePoshHolds,
     pruneHourly: pruneHourly, allowance: allowance, jitterDelay: jitterDelay,
     normalizeEntry: normalizeEntry, normalizeTitleGroup: normalizeTitleGroup, resolveDuplicateTitleId: resolveDuplicateTitleId,

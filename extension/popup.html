@@ -94,6 +94,11 @@
         <label class="chk"><input type="checkbox" id="autoRenew"> Automatically renew expiring listings</label>
         <details class="note"><summary>What does this do?</summary>Checked about once a day. When a listing you posted through the extension is close to expiring on Facebook, Craigslist, or Gumtree Australia, FindA.Sale can re-post it for you automatically. This is off by default. If Craigslist or Gumtree Australia asks for phone/email verification during a renewal, or if you're not signed into Gumtree Australia, it stops and sends a notification instead of guessing. Leave unchecked to just get a reminder notification when it's time to renew yourself.</details>
       </div>
+      <div class="fbShipTermsSetting">
+        <label class="chk"><input type="checkbox" id="fbShipTermsOnEdits"> Accept Facebook's Shipping Terms on my price changes</label>
+        <p class="note dim">Off unless you turn it on. For a listing that ships, Facebook's price form says that selecting Next means you agree to its <a href="https://www.facebook.com/legal/shipping_terms" target="_blank" rel="noopener noreferrer">Shipping Terms</a>, every time. With this on, FindA.Sale presses Next there for your own price changes, so you accept those terms each time. With it off, it stops there, saves nothing and tells you. New listings are not covered: you still press Next on those yourself.</p>
+        <p class="note dim" id="fbShipTermsStatus" hidden></p>
+      </div>
       <div class="hideFriendsSetting">
         <label class="chk"><input type="checkbox" id="hideFromFriends" checked> Hide Facebook listings from friends</label>
         <details class="note"><summary>What does this do?</summary>On by default. When posting to Facebook Marketplace, FindA.Sale turns on Facebook's own "Hide from friends" setting for each listing so it doesn't show up in your friends' feeds. This is Facebook only; other channels have no such setting. Uncheck if you want your Facebook friends to see your listings.</details>

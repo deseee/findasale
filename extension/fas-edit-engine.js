@@ -461,22 +461,26 @@
           qtyNote = 'no_quantity_control';   // single-unit composer: nothing to write; reported, not failed
         }
       }
-      // Agreeing to Facebook's Shipping Terms is the organizer's decision: nothing is pressed on a page that says so.
-      if (/agree to [^.]{0,80}shipping terms/i.test(String((document.body && document.body.innerText) || '').replace(/\s+/g, ' '))) {
-        return fail('shipping_terms_needs_you', 'Facebook wants your answer on its Shipping Terms for this listing. Edit it on Facebook yourself if you accept them.', 'form', 'page text', {});
+      // Agreeing to Facebook's Shipping Terms is the organizer's decision: nothing is pressed on a page that says so, unless they turned on
+      // the popup switch for their own price changes (FB_SHIP_TERMS_ON_EDITS, off by default). It covers those terms on a price change only.
+      var fbTerms = C.fbTermsCheck((document.body && document.body.innerText) || '');
+      var termsOk = !!(ctx.cfg && ctx.cfg.FB_SHIP_TERMS_ON_EDITS === true) && W.price != null && !fbTerms.other;
+      if (fbTerms.shipping && !termsOk) {
+        return fail('shipping_terms_needs_you', C.FB_TERMS_NEEDS_YOU, 'form', 'page text', {});
       }
+      var termsNote = fbTerms.shipping || S.fbTermsAccepted ? true : undefined;
       // Save: prefer an explicit Save/Update/Publish, else step through Next.
       var save = findButton(/^(save|update|publish|save changes|update listing|done)$/, root) || findButton(/^(save|update|publish|save changes|update listing|done)$/, document);
       if (!save) {
         var next = findButton(/^next$/, root) || findButton(/^next$/, document);
         var nt = bumpTries(ctx, 'nextClicks', 4);
-        if (next && !nt.over) { var fbCh0 = changedFields(fbSnap); if (fbCh0.length) return fieldsChangedFail(fbCh0, 'Facebook edit dialog'); deferClick(next); return cont(1800, { nextClicks: nt.n, formSnap: true, titleOk: true }, { diag: diag }); }
+        if (next && !nt.over) { var fbCh0 = changedFields(fbSnap); if (fbCh0.length) return fieldsChangedFail(fbCh0, 'Facebook edit dialog'); deferClick(next); return cont(1800, { nextClicks: nt.n, formSnap: true, titleOk: true, fbTermsAccepted: termsNote }, { diag: diag }); }
         return fail('save_control_not_found', 'No Save/Update/Publish/Next control enabled in the edit dialog', 'form', 'button|[role=button] aria-label|text ^(save|update|publish|next)$', {});
       }
       var fbCh = changedFields(fbSnap);
       if (fbCh.length) return fieldsChangedFail(fbCh, 'Facebook edit dialog');
       deferClick(save);
-      return cont(3500, { phase: 'saved', formSnap: true, qtyNote: qtyNote, titleOk: true }, { diag: diag });
+      return cont(3500, { phase: 'saved', formSnap: true, qtyNote: qtyNote, titleOk: true, fbTermsAccepted: termsNote }, { diag: diag });
     }
 
     if (phase === 'saved') {

@@ -273,20 +273,20 @@ function extract(name) {
   for (let k = bg.indexOf(') {', i) + 2; k < bg.length; k++) { if (bg[k] === '{') d++; else if (bg[k] === '}' && --d === 0) return bg.slice(i, k + 1); }
   throw new Error('unbalanced');
 }
-async function runPump(platform, result, server, startState) {
-  const posted = [], logged = [];
+async function runPump(platform, result, server, startState, termsOn) {
+  const posted = [], logged = [], notified = [];
   const state = Object.assign({ items: {}, hourly: {}, platformBackoff: {}, idCache: {} }, startState || {});
   const noop = () => {}, anoop = async () => {};
   const chrome = { runtime: {}, tabs: { query: async () => [], create: async () => ({ id: 5 }), update: (a, b, cb) => cb && cb(), remove: (a, cb) => cb && cb() },
     storage: { local: { get: async () => ({}), set: anoop, remove: anoop } }, notifications: { create: noop } };
   const known = { console, Date, Math, JSON, Promise, Number, String, Object, Set, Array, RegExp, Error, encodeURIComponent, isFinite, parseInt, chrome, FAS_EDIT_CORE: C, FAS_EDIT_RUN_KEY: 'r', FAS_EDIT_KEPT_TAB_KEY: 'k', FAS_EDIT_NEEDS_USER_CODES: [], FAS_EDIT_TARGET_REFUSED_CODES: [],
     apiFetch: async (u, o) => { posted.push([u, o && o.body]); return server; }, sleep: anoop, fasT: noop, fasTOnce: noop,
-    fasEditGetState: async () => state, fasEditApplyItem: async () => result, fasEditLogEntry: async (l, p, e, code) => { logged.push(code); }, fasEditNotifyFailures: noop };
+    fasEditGetState: async () => state, fasEditApplyItem: async () => result, fasEditLogEntry: async (l, p, e, code) => { logged.push(code); }, fasEditNotifyFailures: noop, fasEditNotifyTermsWaits: (t) => { notified.push(...t); }, fasFbShipTermsOnEdits: async () => termsOn, getPlatformUnavailable: async () => null, fasEditConfirm: async () => ({ ok: true }) };
   known.self = known;
   const box = vm.createContext(new Proxy(known, { has: () => true, get: (t, k) => (k in t ? t[k] : (typeof k === 'string' && /^fas[A-Z]/.test(k) ? anoop : undefined)) }));
   const fn = vm.runInContext('(' + extract('fasEditRunPlatform') + ')', box);
   const out = await fn(platform, [{ id: 'i1', title: 'Marlboro sign', newPrice: 250, remoteListingId: 'm44368407781' }]);
-  return { out, posted, logged, state };
+  return { out, posted, logged, state, notified };
 }
 const goneRes = (id) => ({ state: 'fail', code: 'listing_gone_on_marketplace', reason: 'gone', scratch: {}, details: { goneId: id, proof: 'HTTP 410 on its item page' } });
 test('background: a gone listing is recorded as a verified "not found" (so it is not posted again by itself) and leaves the retry list', async () => {
@@ -301,6 +301,16 @@ test('background: when FindA.Sale does not take the report, or the id is not the
   const b = await runPump('MERCARI', goneRes('m1'), { ok: true });
   assert.strictEqual(b.posted.length, 0);
   assert.strictEqual(b.state.items['MERCARI:i1'].attempts, 1);
+});
+test('background: a price change stopped at Facebook\'s Shipping Terms waits for the organizer and says so once; the switch lets it run', async () => {
+  const stop = { state: 'fail', code: 'shipping_terms_needs_you', reason: 'x', scratch: {} };
+  const a = await runPump('FACEBOOK', stop, { ok: true });
+  assert.strictEqual(a.state.items['FACEBOOK:i1'].termsWait, true); assert.deepStrictEqual(a.logged, ['shipping_terms_needs_you']); assert.strictEqual(a.notified.length, 1);
+  const wait = () => ({ items: { 'FACEBOOK:i1': C.recordTermsWait(Date.now()) } });
+  const b = await runPump('FACEBOOK', stop, { ok: true }, wait(), false);
+  assert.strictEqual(b.out, 'nothing_due'); assert.strictEqual(b.logged.length, 0);
+  const c = await runPump('FACEBOOK', { state: 'done', details: {}, scratch: { fbTermsAccepted: true } }, { ok: true }, wait(), true);
+  assert.ok(c.logged.length >= 1 && !c.state.items['FACEBOOK:i1']);
 });
 test('background: a refused price increase is held, not backed off', async () => {
   const r = await runPump('GRAILED', { state: 'fail', code: 'price_increase_refused', reason: 'no', scratch: {} }, { ok: true });
