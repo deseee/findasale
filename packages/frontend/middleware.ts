@@ -64,6 +64,7 @@
  * order, the hasFsa/hasUtm early return) are kept as cheap defense-in-depth, not removed.
  */
 import { NextResponse } from 'next/server';
+import { withSignedVisitorIp } from './lib/visitorIpHeader';
 import type { NextRequest } from 'next/server';
 import { normalizeCitySlug, isCitySlugSafe } from './lib/seo/citySlug';
 
@@ -247,6 +248,14 @@ async function isTombstonedSaleId(saleId: string): Promise<boolean> {
 // ── Main middleware ────────────────────────────────────────────────────────────
 export async function middleware(request: NextRequest) {
   const { searchParams, pathname } = request.nextUrl;
+
+  // Sign-up, login and password requests: pass the visitor's own address to the backend, signed, so its limits count
+  // people and not Vercel's shared proxy. The next.config.js rewrite then forwards the request as before.
+  if (pathname.startsWith('/api/auth/')) {
+    const headers = await withSignedVisitorIp(request.headers, process.env.REVALIDATE_SECRET);
+    return NextResponse.next({ request: { headers } });
+  }
+
   const ua = request.headers.get('user-agent') ?? '';
 
   // ── Sitemap index rewrite (fix/sitemap-stale-lastmod) ──────────────────────
@@ -425,6 +434,9 @@ export const config = {
   matcher: [
     // ── Sitemap rewrite: exactly one path, not every page ──────────────────
     { source: '/sitemap.xml' },
+    // ── Visitor address for the backend's sign-up and login limits. Only the low-volume routes that have a per-address
+    // limit: /me, /refresh and /logout run on ordinary page views and are left out to keep middleware usage down. ──
+    { source: '/api/auth/(register|login|oauth|forgot-password|reset-password|verify-email|resend-verification)' },
     // ── Crawler tracking (4 prefixes) + Option B city/company SSR routing ──
     // Regex-in-parens source per Next.js docs — equivalent to OR-ing
     // /sales/:path*, /city/:path*, /this-weekend/:path*, /organizers/:path*,

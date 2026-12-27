@@ -1,0 +1,43 @@
+/**
+ * visitorIpHeader: the signed visitor address sent to the backend with sign-up, login and password requests.
+ * Run: npm test   (node:test through tsx)
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { signVisitorIp, withSignedVisitorIp, VISITOR_IP_HEADER } from '../visitorIpHeader';
+
+const SECRET = 'unit-test-shared-secret';
+const NOW = Date.UTC(2026, 11, 27, 19, 0, 0);
+
+test('produces the fixed value the backend test accepts', async () => {
+  assert.equal(await signVisitorIp('198.51.100.7', SECRET, false, NOW), 'v1.1798398000.MTk4LjUxLjEwMC43.b.HW3ZfiqospVhMbKZRT5ZkqBT3aZmuOdrTeJ30f8BCm8');
+});
+
+test('replaces a header sent by the visitor and keeps the rest of the request', async () => {
+  const out = await withSignedVisitorIp(
+    new Headers({ 'x-real-ip': '198.51.100.7', [VISITOR_IP_HEADER]: 'forged', cookie: 'a=b', 'content-type': 'application/json' }), SECRET);
+  assert.match(out.get(VISITOR_IP_HEADER) ?? '', /^v1\.\d+\.MTk4LjUxLjEwMC43\./);
+  assert.match(out.get(VISITOR_IP_HEADER) ?? '', /\.s\.[\w-]+$/); // no user agent: not a browser
+  assert.equal(out.get('cookie'), 'a=b');
+  assert.equal(out.get('content-type'), 'application/json');
+});
+
+test('without an address or a secret the request goes through unsigned, and a forged header is still dropped', async () => {
+  for (const [headers, secret] of [
+    [{ [VISITOR_IP_HEADER]: 'forged' }, SECRET],
+    [{ 'x-real-ip': '198.51.100.7', [VISITOR_IP_HEADER]: 'forged' }, undefined],
+  ] as Array<[Record<string, string>, string | undefined]>) {
+    assert.equal((await withSignedVisitorIp(new Headers(headers), secret)).has(VISITOR_IP_HEADER), false);
+  }
+});
+
+test('middleware runs on the sign-up and login routes and not on the ones every page view calls', () => {
+  const src = readFileSync(join(__dirname, '..', '..', 'middleware.ts'), 'utf8');
+  const m = src.match(/source: '\/api\/auth\/\(([^)]+)\)'/);
+  assert.ok(m, 'no /api/auth matcher in middleware.ts');
+  const routes = m[1].split('|');
+  for (const r of ['register', 'login', 'oauth', 'forgot-password', 'verify-email']) assert.ok(routes.includes(r), r);
+  for (const r of ['me', 'refresh', 'logout']) assert.ok(!routes.includes(r), r);
+});

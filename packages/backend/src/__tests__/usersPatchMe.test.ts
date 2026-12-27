@@ -254,3 +254,32 @@ describe('notificationPrefs merged size cap', () => {
     expect(mockPrisma.user.update.mock.calls[0][0].data.notificationPrefs).toEqual({ a: true, b: false });
   });
 });
+
+describe('POST /users/setup-organizer address policy (2026-12-27)', () => {
+  const setup = () => {
+    const r = mockRoutes.find((x) => x.method === 'post' && x.path === '/setup-organizer');
+    return r.handlers[r.handlers.length - 1];
+  };
+  const reqFor = (email: string) => ({
+    body: { businessName: 'Shop' }, headers: {},
+    user: { id: 'u1', email, name: 'Someone', role: 'USER', roles: ['USER'], emailVerified: false },
+  });
+
+  it('refuses an account on a throwaway inbox and creates nothing', async () => {
+    mockPrisma.organizer.findUnique.mockResolvedValue(null);
+    mockPrisma.$transaction.mockClear();
+    const res = makeRes();
+    await setup()(reqFor('someone@maildrop.cc'), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('still lets a real person set up before verifying their email', async () => {
+    mockPrisma.organizer.create = jest.fn();
+    mockPrisma.organizer.findUnique.mockResolvedValue(null);
+    mockPrisma.$transaction.mockReset().mockRejectedValue(new Error('stop here'));
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    await setup()(reqFor('someone@gmail.com'), makeRes());
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+});
