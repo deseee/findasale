@@ -65,7 +65,11 @@ async function sendConfirmationEmail(email: string, term: string, city: string |
     unsubUrl: `${FRONTEND_URL}/api/shopper/waitlist/unsubscribe?token=${encodeURIComponent(unsubToken)}`,
   });
   try {
-    await transactionalEmailService.emails.send({ to: email, subject: content.subject, html: content.html, text: content.text });
+    // Only signed-out requests reach this send (a signed-in shopper's own address needs no confirmation).
+    await transactionalEmailService.emails.send({
+      to: email, subject: content.subject, html: content.html, text: content.text,
+      jobName: 'notifyMeConfirm', category: 'visitor',
+    });
   } catch (err) {
     // The entry stays unconfirmed; never surface send problems (or their absence) to the caller.
     console.error('[searchNotification] confirmation email failed:', err instanceof Error ? err.message : err);

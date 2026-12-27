@@ -3251,7 +3251,7 @@ export const manualCardPayment = async (req: AuthRequest, res: Response) => {
               return `<li>${escapeHtml(describeBulkSaleLine(dbItems[i.itemId]?.title ?? 'Bulk lot', lotPlan.cards, lotPlan.pricePerThousandCents))}: $${i.amount.toFixed(2)}</li>`;
             }
             if (i.consignorTag) return `<li>${formatTagTitle(Math.round(i.amount * 100))}: $${i.amount.toFixed(2)}</li>`;
-            return `<li>${(i.itemId && dbItems[i.itemId]?.title) || i.label || 'Item'}: $${i.amount.toFixed(2)}</li>`;
+            return `<li>${escapeHtml((i.itemId && dbItems[i.itemId]?.title) || i.label || 'Item')}: $${i.amount.toFixed(2)}</li>`;
           })
           .join('');
         const html = buildEmail({

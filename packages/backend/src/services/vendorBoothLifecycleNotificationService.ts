@@ -209,8 +209,8 @@ export async function notifyOrganizerBoothClaimed(boothId: string): Promise<Boot
         : `<p>Booth ${boothNumber} is already confirmed, so there is nothing you need to do.</p>`;
 
       const html = buildEmail({
-        preheader: `${vendorName} claimed Booth ${boothNumber} at ${hubName}.`,
-        headline: needsConfirm ? `Booth ${boothNumber} was claimed` : `Booth ${boothNumber} was claimed`,
+        preheader: `${booth.vendorName} claimed Booth ${booth.boothNumber} at ${booth.hub?.name || 'your market'}.`,
+        headline: needsConfirm ? `Booth ${booth.boothNumber} was claimed` : `Booth ${booth.boothNumber} was claimed`,
         body: `<p>Hi ${organizerName},</p>
         <p>${vendorName} just claimed Booth ${boothNumber} at ${hubName}.</p>
         ${confirmBlock}
@@ -286,7 +286,7 @@ export async function notifyVendorBoothConfirmed(boothId: string): Promise<Booth
           : '';
 
       const html = buildEmail({
-        preheader: `Booth ${boothNumber} at ${hubName} is confirmed and ready to sell.`,
+        preheader: `Booth ${booth.boothNumber} at ${booth.hub?.name || 'the market'} is confirmed and ready to sell.`,
         headline: `Your booth is confirmed`,
         body: `<p>Hi ${vendorName},</p>
         <p>${organizerName} confirmed Booth ${boothNumber} at ${hubName}. Your booth is live, and items can now be rung up and sold at it.</p>
@@ -348,7 +348,7 @@ export async function notifyVendorBoothDecision(boothId: string, decision: strin
     const hubName = escapeHtml(booth.hub?.name || 'the market');
     const organizerName = escapeHtml(booth.hub?.organizer?.businessName || 'the market organizer');
     const wasRejected = decision === 'REJECTED';
-    const headline = wasRejected ? `Booth ${boothNumber} was not confirmed` : `Booth ${boothNumber} has been cancelled`;
+    const headline = wasRejected ? `Booth ${booth.boothNumber} was not confirmed` : `Booth ${booth.boothNumber} has been cancelled`;
 
     if (booth.userId) {
       await createNotification(
@@ -366,7 +366,7 @@ export async function notifyVendorBoothDecision(boothId: string, decision: strin
     let result: BoothNotifyResult = { sent: false, reason: 'No vendor email on file' };
     if (vendorEmail) {
       const html = buildEmail({
-        preheader: `Booth ${boothNumber} at ${hubName} is no longer active.`,
+        preheader: `Booth ${booth.boothNumber} at ${booth.hub?.name || 'the market'} is no longer active.`,
         headline,
         body: `<p>Hi ${vendorName},</p>
         <p>Booth ${boothNumber} at ${hubName} ${wasRejected ? 'was not confirmed' : 'has been cancelled'}, so it is not active. Nothing can be rung up or sold at it.</p>
@@ -440,8 +440,8 @@ export async function notifyOrganizerBoothStripeConnected(boothId: string): Prom
         : `<p>That was the last setup step for this booth. Nothing else is needed from you.</p>`;
 
       const html = buildEmail({
-        preheader: `${vendorName} finished Stripe setup for Booth ${boothNumber}.`,
-        headline: `Booth ${boothNumber} can now take card payments`,
+        preheader: `${booth.vendorName} finished Stripe setup for Booth ${booth.boothNumber}.`,
+        headline: `Booth ${booth.boothNumber} can now take card payments`,
         body: `<p>Hi ${organizerName},</p>
         <p>${vendorName} finished connecting their Stripe account for Booth ${boothNumber} at ${hubName}.</p>
         <p>Card payments rung up at Booth ${boothNumber} now go to ${vendorName}. Your revenue share and the platform fee come off at the time of sale, so you do not have to collect anything after the fact.</p>
@@ -518,8 +518,8 @@ export async function notifyOrganizerBoothSquareConnected(boothId: string): Prom
         : `<p>That was the last setup step for this booth. Nothing else is needed from you.</p>`;
 
       const html = buildEmail({
-        preheader: `${vendorName} finished Square setup for Booth ${boothNumber}.`,
-        headline: `Booth ${boothNumber} can now take card payments`,
+        preheader: `${booth.vendorName} finished Square setup for Booth ${booth.boothNumber}.`,
+        headline: `Booth ${booth.boothNumber} can now take card payments`,
         body: `<p>Hi ${organizerName},</p>
         <p>${vendorName} finished connecting their Square account for Booth ${boothNumber} at ${hubName}.</p>
         <p>Card payments rung up at Booth ${boothNumber} now go to ${vendorName}. Your revenue share and the platform fee come off at the time of sale, so you do not have to collect anything after the fact.</p>
@@ -623,7 +623,7 @@ export async function notifyBoothRentChargeFailed(chargeId: string): Promise<Boo
     let vendorResult: BoothNotifyResult = { sent: false, reason: 'No vendor email on file' };
     if (vendorEmail) {
       const html = buildEmail({
-        preheader: `The rent payment for Booth ${boothNumber} did not go through.`,
+        preheader: `The rent payment for Booth ${booth.boothNumber} did not go through.`,
         headline: `Your booth rent payment did not go through`,
         body: `<p>Hi ${vendorName},</p>
         <p>We tried to charge the $${amount} rent for Booth ${boothNumber} at ${hubName} for ${period}, and the payment did not go through.</p>
@@ -658,8 +658,8 @@ export async function notifyBoothRentChargeFailed(chargeId: string): Promise<Boo
 
       if (organizerEmail) {
         const html = buildEmail({
-          preheader: `Booth ${boothNumber} rent for ${period} was not collected.`,
-          headline: `Booth ${boothNumber} rent was not collected`,
+          preheader: `Booth ${booth.boothNumber} rent for ${period} was not collected.`,
+          headline: `Booth ${booth.boothNumber} rent was not collected`,
           body: `<p>Hi ${escapeHtml(booth.hub?.organizer?.businessName || 'there')},</p>
           <p>We tried to charge ${vendorName} the $${amount} rent for Booth ${boothNumber} at ${hubName} for ${period}, and the payment did not go through. That money has not reached you.</p>
           <p>We have emailed ${vendorName} and asked them to add a working card. The charge will be tried again on the next billing run.</p>
@@ -864,7 +864,7 @@ export async function notifyBoothRentChargeFailedFinal(chargeId: string): Promis
     let vendorResult: BoothNotifyResult = { sent: false, reason: 'No vendor email on file' };
     if (vendorEmail) {
       const html = buildEmail({
-        preheader: `We could not collect Booth ${boothNumber}'s rent for ${period} after several tries.`,
+        preheader: `We could not collect Booth ${booth.boothNumber}'s rent for ${period} after several tries.`,
         headline: `We've stopped trying to collect your booth rent`,
         body: `<p>Hi ${vendorName},</p>
         <p>We tried ${charge.attemptCount} times to charge the $${amount} rent for Booth ${boothNumber} at ${hubName} for ${period}, and it did not go through any of those times.</p>
@@ -898,8 +898,8 @@ export async function notifyBoothRentChargeFailedFinal(chargeId: string): Promis
 
       if (organizerEmail) {
         const html = buildEmail({
-          preheader: `Booth ${boothNumber} rent for ${period} needs manual follow-up.`,
-          headline: `Booth ${boothNumber} rent needs your follow-up`,
+          preheader: `Booth ${booth.boothNumber} rent for ${period} needs manual follow-up.`,
+          headline: `Booth ${booth.boothNumber} rent needs your follow-up`,
           body: `<p>Hi ${escapeHtml(booth.hub?.organizer?.businessName || 'there')},</p>
           <p>We tried ${charge.attemptCount} times to charge ${vendorName} the $${amount} rent for Booth ${boothNumber} at ${hubName} for ${period}, and it did not go through any of those times. That money has not reached you.</p>
           <p>We have stopped retrying this charge automatically. Please follow up with ${vendorName} directly to collect this rent.</p>
@@ -978,8 +978,8 @@ export async function notifyOrganizerBoothAutopayCancelled(boothId: string): Pro
     if (!organizerEmail) return { sent: false, reason: 'No organizer email on file' };
 
     const html = buildEmail({
-      preheader: `${vendorName} turned off rent auto-pay for Booth ${boothNumber}.`,
-      headline: `Booth ${boothNumber} turned off rent auto-pay`,
+      preheader: `${booth.vendorName} turned off rent auto-pay for Booth ${booth.boothNumber}.`,
+      headline: `Booth ${booth.boothNumber} turned off rent auto-pay`,
       body: `<p>Hi ${escapeHtml(booth.hub?.organizer?.businessName || 'there')},</p>
         <p>${vendorName} turned off automatic rent payment for Booth ${boothNumber} at ${hubName}.</p>
         <p>Going forward, you'll need to collect this booth's rent directly -- it will no longer be charged automatically. ${vendorName} can turn auto-pay back on from their booth page at any time.</p>

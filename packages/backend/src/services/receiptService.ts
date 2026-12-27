@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { escapeHtml } from '../utils/htmlEscape';
 
 interface ReceiptItem {
   itemTitle: string;
@@ -155,8 +156,8 @@ export const sendBoothCartReceiptEmail = async (cartTransactionId: string): Prom
 
     const boothSectionsHtml = Array.from(byBooth.values())
       .map((group) => {
-        const itemsHtml = group.items.map((i) => `<li>${i.title}: $${i.amount.toFixed(2)}</li>`).join('');
-        return `<div style="margin-bottom:16px;"><strong>${group.boothName}${group.boothNumber ? ` (Booth ${group.boothNumber})` : ''}: $${group.subtotal.toFixed(2)}</strong><ul>${itemsHtml}</ul></div>`;
+        const itemsHtml = group.items.map((i) => `<li>${escapeHtml(i.title)}: $${i.amount.toFixed(2)}</li>`).join('');
+        return `<div style="margin-bottom:16px;"><strong>${escapeHtml(group.boothName)}${group.boothNumber ? ` (Booth ${escapeHtml(group.boothNumber)})` : ''}: $${group.subtotal.toFixed(2)}</strong><ul>${itemsHtml}</ul></div>`;
       })
       .join('');
 
@@ -180,7 +181,7 @@ export const sendBoothCartReceiptEmail = async (cartTransactionId: string): Prom
     const html = buildEmail({
       preheader: 'Your itemized receipt from FindA.Sale',
       headline: 'Your receipt from FindA.Sale',
-      body: `<p>Thank you for your purchase${cart.hub?.name ? ` at ${cart.hub.name}` : ''}! ${multiVendorIntro}</p>${boothSectionsHtml}<p><strong>Total: $${grandTotal.toFixed(2)}</strong></p>`,
+      body: `<p>Thank you for your purchase${cart.hub?.name ? ` at ${escapeHtml(cart.hub.name)}` : ''}! ${multiVendorIntro}</p>${boothSectionsHtml}<p><strong>Total: $${grandTotal.toFixed(2)}</strong></p>`,
       ctaText: 'View your purchases',
       // Stripe dead-link fix (2026-09-09, findasale-dev BUG MODE): /shopper/purchases is not
       // a real route (404s). Unlike a single-purchase email, this function summarizes an

@@ -45,8 +45,11 @@ const T = {
 // ─────────────────────────────────────────────────────────────────
 
 export interface EmailOptions {
+  /** Plain text, escaped here. Pass the raw value, never pre-escaped HTML. */
   preheader?: string;
+  /** Plain text, escaped here. Pass the raw value, never pre-escaped HTML. */
   headline: string;
+  /** HTML. The caller escapes every value it interpolates (utils/htmlEscape). footerNote and ctaText are HTML too. */
   body: string;
   ctaText?: string;
   ctaUrl?: string;
@@ -518,7 +521,7 @@ export function buildEmail(options: EmailOptions): string {
       : '';
 
   const content = `
-    ${buildHero({ title: headline })}
+    ${buildHero({ title: escapeHtml(headline) })}
     <tr><td style="padding:16px 28px 8px;">
       <div style="font-size:15px; color:${T.inkDim}; line-height:1.6;">${body}</div>
     </td></tr>
@@ -526,7 +529,7 @@ export function buildEmail(options: EmailOptions): string {
     ${ctaRow}
   `;
 
-  return baseWrapper({ preheader, content, unsubLabel, unsubUrl, hideUnsubscribe, footerReason });
+  return baseWrapper({ preheader: escapeHtml(preheader), content, unsubLabel, unsubUrl, hideUnsubscribe, footerReason });
 }
 
 // ─────────────────────────────────────────────────────────────────

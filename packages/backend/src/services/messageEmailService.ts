@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma';
 import { buildEmail } from './emailTemplateService';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService } from './suppressionService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'FindA.Sale <noreply@finda.sale>';
@@ -31,10 +32,10 @@ export async function sendNewMessageEmail(notification: NewMessageNotification):
       headline: `New message from ${notification.senderName}`,
       body: `
 <p style="margin: 0 0 16px; color: #374151;">
-  You have a new message${notification.saleTitle ? ` about <strong>${notification.saleTitle}</strong>` : ''}.
+  You have a new message${notification.saleTitle ? ` about <strong>${escapeHtml(notification.saleTitle)}</strong>` : ''}.
 </p>
 <p style="margin: 0; padding: 16px; background-color: #f3f4f6; border-left: 4px solid #d97706; border-radius: 4px; color: #374151; line-height: 1.6; font-style: italic;">
-  "${notification.messagePreview}"
+  "${escapeHtml(notification.messagePreview)}"
 </p>
       `,
       ctaText: 'Read Message',

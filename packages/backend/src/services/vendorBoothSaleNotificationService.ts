@@ -253,8 +253,8 @@ export async function notifyVendorOfBoothSale(legId: string): Promise<BoothSaleN
         <p>That is what the shopper paid at your booth. The FindA.Sale fee and any revenue share you agreed with ${organizerName} come out of it, along with ${processorName}'s card processing fee, before the rest reaches you. Your booth page shows your current terms.</p>`;
 
     const html = buildEmail({
-      preheader: `${itemCount} ${itemWord} sold at Booth ${boothNumber} at ${hubName}.`,
-      headline: `You just made a sale at Booth ${boothNumber}`,
+      preheader: `${itemCount} ${itemWord} sold at Booth ${booth.boothNumber} at ${hubNameRaw}.`,
+      headline: `You just made a sale at Booth ${booth.boothNumber}`,
       body: `<p>Hi ${vendorName},</p>
         <p>${itemCount === 1 ? 'An item' : `${itemCount} items`} just sold at Booth ${boothNumber} at ${hubName}.</p>
         ${itemsHtml}
@@ -368,8 +368,8 @@ export async function notifyVendorBoothSaleRefunded(purchaseId: string): Promise
     const boothUrl = `${FRONTEND_URL}${boothPath}`;
 
     const html = buildEmail({
-      preheader: `A $${amount} sale at Booth ${boothNumber} was refunded.`,
-      headline: `A sale at Booth ${boothNumber} was refunded`,
+      preheader: `A $${amount} sale at Booth ${booth.boothNumber} was refunded.`,
+      headline: `A sale at Booth ${booth.boothNumber} was refunded`,
       body: `<p>Hi ${vendorName},</p>
         <p>${itemTitle}, which sold for $${amount} at Booth ${boothNumber} at ${hubName}, has been refunded to the shopper.</p>
         <p>The $${amount} comes back out of your own ${processorName} account, because that is where the sale landed in the first place. The FindA.Sale fee and any revenue share taken on that sale are returned to you at the same time, so you are not left paying fees on a sale that was undone.</p>

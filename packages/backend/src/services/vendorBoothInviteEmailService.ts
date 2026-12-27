@@ -112,8 +112,8 @@ export async function sendVendorBoothInviteEmail(boothId: string): Promise<Booth
       boothFee > 0 ? '<li>Set up auto-pay for your booth rent with a card, so you do not have to remember it</li>' : '';
 
     const html = buildEmail({
-      preheader: `${organizerName} saved Booth ${boothNumber} for you at ${hubName}.`,
-      headline: `Claim your booth at ${hubName}`,
+      preheader: `${booth.hub?.organizer?.businessName || 'The market organizer'} saved Booth ${booth.boothNumber} for you at ${booth.hub?.name || 'the market'}.`,
+      headline: `Claim your booth at ${booth.hub?.name || 'the market'}`,
       body: `<p>Hi ${vendorName},</p>
         <p>${organizerName} added you as a vendor at ${hubName} and saved Booth ${boothNumber} for you.</p>
         <p>Use the button below to claim it. You will be asked to log in or create a free FindA.Sale account first. Claiming links Booth ${boothNumber} to your account, so the sales rung up at your booth count as yours.</p>

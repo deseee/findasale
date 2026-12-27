@@ -6,6 +6,7 @@ import { escapeHtml, safeHttpsUrl, safeHttpUrl, sanitizeHeaderText } from '../ut
 import { maskEmail, maskPhoneDisplay, redactPhonesInText } from '../utils/logMask';
 import {
   buildCTAButton,
+  buildEmail,
   buildSaleCardModule,
   buildItemCardModule,
   buildItemCard,
@@ -92,6 +93,16 @@ describe('logMask', () => {
 });
 
 describe('email templates escape untrusted text', () => {
+  it('buildEmail escapes the headline and preheader once, and keeps the body HTML the caller wrote', () => {
+    const html = buildEmail({ headline: EVIL, preheader: EVIL, body: '<p><strong>Total: $5</strong></p>' });
+    assertInert(html);
+    expect(html).toContain('<p><strong>Total: $5</strong></p>');
+    const plain = buildEmail({ headline: "Tom & Ann's sale", preheader: 'Tools & toys', body: '' });
+    expect(plain).toContain('Tom &amp; Ann&#39;s sale');
+    expect(plain).toContain('Tools &amp; toys');
+    expect(plain).not.toContain('&amp;amp;');
+  });
+
   it('buildCTAButton escapes the URL in both branches', () => {
     const html = buildCTAButton('Go', 'https://finda.sale/x?a=1&b="><script>alert(1)</script>');
     assertInert(html);

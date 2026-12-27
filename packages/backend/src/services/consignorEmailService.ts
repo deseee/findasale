@@ -30,14 +30,14 @@ export const sendConsignorItemSold = async (params: {
     const html = buildEmail({
       preheader: `Your consigned item sold - ${params.itemName}`,
       headline: '🎉 Your item sold!',
-      body: `<p>Hi ${params.consignorName},</p>
-        <p>Great news: your <strong>${params.itemName}</strong> just sold for <strong>$${params.itemPrice.toFixed(2)}</strong>.</p>
+      body: `<p>Hi ${escapeHtml(params.consignorName)},</p>
+        <p>Great news: your <strong>${escapeHtml(params.itemName)}</strong> just sold for <strong>$${params.itemPrice.toFixed(2)}</strong>.</p>
         <div style="background: #f3f4f6; padding: 16px; border-radius: 8px; margin: 20px 0;">
           <p style="margin: 8px 0; color: #666;">
             <strong>Your payout (after commission):</strong> $${params.consignorPayout.toFixed(2)}
           </p>
           <p style="margin: 8px 0; color: #666;">
-            Organized by: <strong>${params.organizerName}</strong>
+            Organized by: <strong>${escapeHtml(params.organizerName)}</strong>
           </p>
         </div>
         <p>They'll be in touch about your payout. Thanks for consigning with FindA.Sale!</p>`,
@@ -81,18 +81,18 @@ export const sendConsignorPayout = async (params: {
   }
 
   try {
-    const methodDisplay = params.method ? ` via ${params.method}` : '';
+    const methodDisplay = params.method ? ` via ${escapeHtml(params.method)}` : '';
     const html = buildEmail({
       preheader: `Payout processed: $${params.payoutAmount.toFixed(2)}`,
       headline: '💰 Your payout has been processed',
-      body: `<p>Hi ${params.consignorName},</p>
-        <p>Your payout from <strong>${params.saleName}</strong> has been processed.</p>
+      body: `<p>Hi ${escapeHtml(params.consignorName)},</p>
+        <p>Your payout from <strong>${escapeHtml(params.saleName)}</strong> has been processed.</p>
         <div style="background: #dbeafe; padding: 16px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #3b82f6;">
           <p style="margin: 8px 0; color: #1e40af; font-size: 18px;">
             <strong>$${params.payoutAmount.toFixed(2)}${methodDisplay}</strong>
           </p>
         </div>
-        <p>Thanks for working with ${params.organizerName}! We appreciate your consignments.</p>`,
+        <p>Thanks for working with ${escapeHtml(params.organizerName)}! We appreciate your consignments.</p>`,
       ctaText: 'Back to FindA.Sale',
       ctaUrl: siteUrl,
       accentColor: '#3b82f6',
@@ -141,19 +141,19 @@ export const sendConsignorPaymentSetupInvite = async (params: {
 
   try {
     const markdownNoticeBlock = params.markdownNotice
-      ? `<p style="color: #666; font-size: 13px;">Please note: ${params.organizerName} may apply automatic price markdowns to unsold items over time. A markdown lowers an item's sale price, and your payout is calculated from that lower price. ${params.markdownNotice}</p>`
+      ? `<p style="color: #666; font-size: 13px;">Please note: ${escapeHtml(params.organizerName)} may apply automatic price markdowns to unsold items over time. A markdown lowers an item's sale price, and your payout is calculated from that lower price. ${escapeHtml(params.markdownNotice)}</p>`
       : '';
     const html = buildEmail({
       preheader: `Set up automatic payout from ${params.organizerName}`,
       headline: 'Get paid automatically when your items sell',
-      body: `<p>Hi ${params.consignorName},</p>
-        <p><strong>${params.organizerName}</strong> wants to pay you automatically via bank transfer whenever one of your consigned items sells -- no more waiting on cash or checks.</p>
+      body: `<p>Hi ${escapeHtml(params.consignorName)},</p>
+        <p><strong>${escapeHtml(params.organizerName)}</strong> wants to pay you automatically via bank transfer whenever one of your consigned items sells -- no more waiting on cash or checks.</p>
         <div style="background: #f3f4f6; padding: 16px; border-radius: 8px; margin: 20px 0;">
           <p style="margin: 8px 0; color: #666;">
             Takes about 2 minutes. You'll need your bank or debit card details. No FindA.Sale account required.
           </p>
         </div>
-        <p>If you'd rather be paid the usual way (cash, check, Venmo), just let ${params.organizerName} know -- nothing changes for you.</p>
+        <p>If you'd rather be paid the usual way (cash, check, Venmo), just let ${escapeHtml(params.organizerName)} know -- nothing changes for you.</p>
         ${markdownNoticeBlock}`,
       ctaText: 'Set Up Automatic Payout',
       ctaUrl: params.onboardingUrl,
@@ -204,15 +204,15 @@ export const sendConsignorExpiryNotice = async (params: {
     const dispositionCopy: Record<'RETURN' | 'DONATE' | 'RELIST', { headline: string; message: string }> = {
       RETURN: {
         headline: '📦 Your consigned item is ready to pick up',
-        message: `Per your instructions when you dropped it off, we'll have <strong>${params.itemName}</strong> ready for you to pick up. Swing by within the next 7 days, or contact <strong>${params.organizerName}</strong> to arrange a different time.`,
+        message: `Per your instructions when you dropped it off, we'll have <strong>${escapeHtml(params.itemName)}</strong> ready for you to pick up. Swing by within the next 7 days, or contact <strong>${escapeHtml(params.organizerName)}</strong> to arrange a different time.`,
       },
       DONATE: {
         headline: '💛 Your consigned item will be donated',
-        message: `Per your instructions when you dropped it off, <strong>${params.itemName}</strong> will be donated on your behalf now that it's been listed 60 days. No action is needed from you -- if you've changed your mind, contact <strong>${params.organizerName}</strong> within the next 7 days.`,
+        message: `Per your instructions when you dropped it off, <strong>${escapeHtml(params.itemName)}</strong> will be donated on your behalf now that it's been listed 60 days. No action is needed from you -- if you've changed your mind, contact <strong>${escapeHtml(params.organizerName)}</strong> within the next 7 days.`,
       },
       RELIST: {
         headline: '🏷️ Your consigned item is being marked down',
-        message: `Per your instructions when you dropped it off, <strong>${params.itemName}</strong> is being relisted at a reduced price now that it's been listed 60 days. No action is needed from you -- if you'd rather it be returned or donated instead, contact <strong>${params.organizerName}</strong>.`,
+        message: `Per your instructions when you dropped it off, <strong>${escapeHtml(params.itemName)}</strong> is being relisted at a reduced price now that it's been listed 60 days. No action is needed from you -- if you'd rather it be returned or donated instead, contact <strong>${escapeHtml(params.organizerName)}</strong>.`,
       },
     };
 
@@ -222,8 +222,8 @@ export const sendConsignorExpiryNotice = async (params: {
       ? 'You do not need to do anything unless you want to change this.'
       : "If we don't hear from you in the next 7 days, the item will be delisted.";
     const bodyIntro = chosen
-      ? `<p>Hi ${params.consignorName},</p><p>${chosen.message}</p>`
-      : `<p>Hi ${params.consignorName},</p><p>Your consigned item <strong>${params.itemName}</strong> has been listed for 60 days. Reach out to <strong>${params.organizerName}</strong> to discuss what happens next.</p>`;
+      ? `<p>Hi ${escapeHtml(params.consignorName)},</p><p>${chosen.message}</p>`
+      : `<p>Hi ${escapeHtml(params.consignorName)},</p><p>Your consigned item <strong>${escapeHtml(params.itemName)}</strong> has been listed for 60 days. Reach out to <strong>${escapeHtml(params.organizerName)}</strong> to discuss what happens next.</p>`;
 
     const html = buildEmail({
       preheader: `Item expiring soon: ${params.itemName}`,
@@ -234,7 +234,7 @@ export const sendConsignorExpiryNotice = async (params: {
             ${bannerText}
           </p>
         </div>
-        <p>Contact <a href="mailto:${params.organizerEmail}">${params.organizerName}</a> with any questions.</p>`,
+        <p>Contact <a href="mailto:${escapeHtml(params.organizerEmail)}">${escapeHtml(params.organizerName)}</a> with any questions.</p>`,
       ctaText: 'View Your Items',
       ctaUrl: `${siteUrl}/consignor/items`,
       accentColor: '#f59e0b',
@@ -288,25 +288,25 @@ export const sendConsignorPickupWindowReminder = async (params: {
       ? '\ud83d\udce6 Time to arrange pickup for your consigned item'
       : '\u23f0 Reminder: your consigned item is still waiting for pickup';
     const introLine = isFirst
-      ? `Your consigned item <strong>${params.itemName}</strong> didn't sell, and per your on-file return preference it's ready for you to pick up or arrange a donation.`
-      : `Just a reminder -- <strong>${params.itemName}</strong> is still waiting for you to arrange pickup or donation.`;
+      ? `Your consigned item <strong>${escapeHtml(params.itemName)}</strong> didn't sell, and per your on-file return preference it's ready for you to pick up or arrange a donation.`
+      : `Just a reminder -- <strong>${escapeHtml(params.itemName)}</strong> is still waiting for you to arrange pickup or donation.`;
     const windowLine = isFirst
       ? 'You have 15 days to contact us and arrange a pickup or donation time.'
       : 'The 15-day pickup-arrangement window is about halfway through -- please reach out soon so we can settle this item.';
 
     const bookingBlock = params.pickupAppointmentLinkUrl
-      ? `<p style="margin: 8px 0 0;">Prefer to pick your own time? <a href="${params.pickupAppointmentLinkUrl}">Book a pickup time online</a>.</p>`
+      ? `<p style="margin: 8px 0 0;">Prefer to pick your own time? <a href="${escapeHtml(params.pickupAppointmentLinkUrl)}">Book a pickup time online</a>.</p>`
       : '';
 
     const html = buildEmail({
       preheader: `Arrange pickup: ${params.itemName}`,
       headline,
-      body: `<p>Hi ${params.consignorName},</p><p>${introLine}</p>
+      body: `<p>Hi ${escapeHtml(params.consignorName)},</p><p>${introLine}</p>
         <div style="background: #fef3c7; padding: 16px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #f59e0b;">
           <p style="margin: 0; color: #92400e;">${windowLine}</p>
           ${bookingBlock}
         </div>
-        <p>Contact <a href="mailto:${params.organizerEmail}">${params.organizerName}</a> to arrange pickup or donation.</p>`,
+        <p>Contact <a href="mailto:${escapeHtml(params.organizerEmail)}">${escapeHtml(params.organizerName)}</a> to arrange pickup or donation.</p>`,
       ctaText: params.pickupAppointmentLinkUrl ? 'Book Pickup Time' : 'View Your Items',
       ctaUrl: params.pickupAppointmentLinkUrl || `${siteUrl}/consignor/items`,
       accentColor: '#f59e0b',
@@ -359,7 +359,7 @@ export const sendConsignorIntakeRequestNotice = async (params: {
     const html = buildEmail({
       // 2026-10-06 security pass: requesterName/requesterContact come from the ANONYMOUS public
       // intake form, so every interpolation is HTML-escaped and the subject is forced to one line.
-      preheader: escapeHtml(`New consignor request from ${params.requesterName}`),
+      preheader: `New consignor request from ${params.requesterName}`,
       headline: 'New consignor request',
       body: `<p>Hi ${escapeHtml(params.organizerName)},</p>
         <p><strong>${escapeHtml(params.requesterName)}</strong> just submitted a request to bring items in through your consignor intake link.</p>
@@ -502,7 +502,7 @@ export const sendConsignorStatement = async (params: {
     : '';
 
   const html = buildEmail({
-    preheader: escapeHtml(`Consignment statement ${st.reference}: ${fmtMoney(st.totals.consignorShare)}`),
+    preheader: `Consignment statement ${st.reference}: ${fmtMoney(st.totals.consignorShare)}`,
     headline: 'Your consignment statement',
     body: `<p>Hi ${escapeHtml(st.consignor.name)},</p>
       <p><strong>${escapeHtml(st.organizerName)}</strong> sent you this statement for <strong>${escapeHtml(st.periodLabel)}</strong>.</p>
@@ -570,7 +570,7 @@ export const sendConsignorPaymentRecorded = async (params: {
     .join('');
 
   const html = buildEmail({
-    preheader: escapeHtml(`${params.organizerName} recorded a payment of ${amount}`),
+    preheader: `${params.organizerName} recorded a payment of ${amount}`,
     headline: 'A payment was recorded',
     body: `<p>Hi ${escapeHtml(params.consignorName)},</p>
       <p><strong>${escapeHtml(params.organizerName)}</strong> recorded a payment of <strong>${escapeHtml(amount)}</strong> to you for <strong>${escapeHtml(params.periodLabel)}</strong>.</p>
@@ -648,7 +648,7 @@ export const sendConsignorWelcomeInvite = async (params: {
 
   const html = buildEmail({
     // buildEmail renders preheader raw, so it is escaped here (2026-10-06 security pass).
-    preheader: escapeHtml(`${params.organizerName} added you as a consignor on FindA.Sale`),
+    preheader: `${params.organizerName} added you as a consignor on FindA.Sale`,
     headline: 'Your consignment portal is ready',
     body: `<p>Hi ${escapeHtml(params.consignorName)},</p>
       <p><strong>${organizer}</strong> added you as a consignor on FindA.Sale. Your personal portal shows your items, what has sold, and the payments recorded to you. No FindA.Sale account is needed to use it.</p>
@@ -742,7 +742,7 @@ export const sendOrganizerConsignorSquareConnectedNotice = async (params: {
 }): Promise<ConsignorEmailResult> => {
   const consignor = escapeHtml(params.consignorName);
   const html = buildEmail({
-    preheader: escapeHtml(`${params.consignorName} connected Square for payouts`),
+    preheader: `${params.consignorName} connected Square for payouts`,
     headline: 'A consignor connected Square',
     body: `<p>Hi ${escapeHtml(params.organizerName)},</p>
       <p><strong>${consignor}</strong> connected a Square account from their consignor portal on ${escapeHtml(fmtDate(params.connectedAt))}.</p>
@@ -777,7 +777,7 @@ export const sendOrganizerConsignorSquareDisconnectedNotice = async (params: {
 }): Promise<ConsignorEmailResult> => {
   const consignor = escapeHtml(params.consignorName);
   const html = buildEmail({
-    preheader: escapeHtml(`${params.consignorName} disconnected Square`),
+    preheader: `${params.consignorName} disconnected Square`,
     headline: 'A consignor disconnected Square',
     body: `<p>Hi ${escapeHtml(params.organizerName)},</p>
       <p><strong>${consignor}</strong> disconnected Square. Their records are kept.</p>
@@ -843,7 +843,7 @@ export const sendOrganizerConsignorDataRemovalRequest = async (params: {
     ? `<p style="color:#444;">Their email on file: ${escapeHtml(params.consignorEmail)}</p>`
     : '';
   const html = buildEmail({
-    preheader: escapeHtml(`${params.consignorName} asked for their personal data to be removed or reviewed`),
+    preheader: `${params.consignorName} asked for their personal data to be removed or reviewed`,
     headline: 'A consignor made a data request',
     body: `<p>Hi ${escapeHtml(params.organizerName)},</p>
       <p><strong>${consignor}</strong> asked for their personal data to be removed or reviewed. They sent the request from their consignor portal on ${escapeHtml(fmtDate(params.requestedAt))}.</p>
