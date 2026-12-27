@@ -333,6 +333,25 @@
   function fbTitleInput(root) {
     return inputAfterLabelSpan(/^title$/, root) || findInput(/(^|\|\s*)title(\s*\||$)/i, /search|price/i, root);
   }
+  // 1.0.111: Facebook's Edit link now opens a page of its own, /marketplace/edit/?listing_id=<n>, and <n> is NOT the listing id in
+  // /marketplace/item/<id>/ (live 2026-12-27: item 28182033454761943 -> listing_id 2256394128473518). The two are tied together only by the
+  // Edit link on the listing's own page, so that link's number is remembered there and must be the one the edit page opened with.
+  function fbEditLinkId(el) {
+    var a = el && (el.tagName === 'A' ? el : (el.closest && el.closest('a')));
+    var m = /[?&]listing_id=(\d+)/.exec(String((a && a.getAttribute && a.getAttribute('href')) || ''));
+    return m ? m[1] : '';
+  }
+  function fbTargetId(S) {
+    var onItem = (location.pathname.match(/\/marketplace\/item\/(\d+)/) || [])[1];
+    if (onItem) return onItem;
+    if (/^\/marketplace\/edit\/?$/.test(location.pathname)) {
+      var opened = (/[?&]listing_id=(\d+)/.exec(location.search || '') || [])[1] || '';
+      return opened && S.editListingId === opened ? (S.itemIdFound || '') : '';
+    }
+    return S.itemIdFound || '';
+  }
+  // The form's boxes appear before Facebook fills them in; a blank box is not yet a value.
+  function fbFilled(find, ms) { return waitFor(function () { var el = find(); return el && String(el.value || '').trim() ? el : null; }, ms); }
   function fbCloseDialog() {
     var close = qa('[aria-label="Close"], [aria-label="close"]').filter(visible)[0];
     if (close) { realClick(close).catch(function () {}); }
@@ -353,7 +372,11 @@
           if (opener) { deferClick(opener); return cont(1200, { menuOpened: true }); }
         }
         if (!edit && S.menuOpened) edit = fbEditControl(document);
-        if (edit) { deferClick(edit); return cont(2500, { phase: 'form', editVia: 'item_page' }); }
+        if (edit) {
+          var fbPageId = (location.pathname.match(/\/marketplace\/item\/(\d+)/) || [])[1];
+          deferClick(edit);
+          return cont(2500, { phase: 'form', editVia: 'item_page', itemIdFound: fbPageId, editListingId: fbEditLinkId(edit) });
+        }
         void dlg0;
         if (!S.triedDashboard) return go('https://www.facebook.com/marketplace/you/selling', { triedDashboard: true });
         return fail('edit_control_not_found', 'No Edit control (aria-label/text starting "Edit") found on the listing page or the selling dashboard card', 'locate', '[aria-label^="Edit"] / role=button|menuitem text "Edit listing"', {});
@@ -386,6 +409,7 @@
         if (!t.over) return cont(1500, { formTries: t.n });
         return fail('price_field_not_found', 'Edit form opened but no Price input was found', phase, '//span[text()="Price"]/following-sibling::input[1] | label "Price"', {});
       }
+      if (price && !String(price.value || '').trim()) price = (await fbFilled(function () { return fbPriceInput(root) || fbPriceInput(document); }, 8000)) || price;
       var shown = price ? price.value : '';
       if (isVerify) {
         var okP = W.price == null || C.pricesMatch('FACEBOOK', shown, W.price);
@@ -401,8 +425,9 @@
       }
       // 1.0.85 guard: the dialog must be this item's listing (its saved id, or a listing whose current title equals the item's) before anything is typed.
       if (!S.titleOk) {
-        var fbT = fbTitleInput(root) || fbTitleInput(document);
-        var fbTid = (location.pathname.match(/\/marketplace\/item\/(\d+)/) || [])[1] || S.itemIdFound || '';
+        var fbT = await fbFilled(function () { return fbTitleInput(root) || fbTitleInput(document); }, 8000);
+        if (!fbT) { fbCloseDialog(); return fail('edit_form_not_loaded', 'The Facebook edit form never filled in the listing title, so nothing was typed or saved', 'form', 'Title box in the Facebook edit form', {}); }
+        var fbTid = fbTargetId(S);
         var gF = titleGuard(ctx, fbTid, fbT ? fbT.value : '', 'Title box in the Facebook edit dialog');
         if (gF) { fbCloseDialog(); return gF; }
       }
@@ -1675,6 +1700,7 @@
       payload_would_change_fields: ['The ' + L + ' save would have changed more than the price and quantity.', 'A price or stock edit never changes the title, description, brand, condition or photos, so nothing was saved.', 'FindA.Sale retries later.'],
       login_required: ['You appear to be signed out of ' + L + '.', 'The marketplace showed a sign-in page instead of your listings.', 'Sign in to ' + L + ' in this browser. FindA.Sale pauses ' + L + ' edits for a while and resumes automatically.'],
       captcha_or_verification: [L + ' asked for a security check.', 'Automatic editing stops at captchas and verification screens so your account is not put at risk.', 'Complete the check in ' + L + ' yourself; FindA.Sale pauses ' + L + ' edits and tries again later.'],
+      edit_form_not_loaded: ['The Facebook edit form stayed empty.', 'The form opened but Facebook did not fill in the listing\'s title and price.', 'Nothing was typed or saved. FindA.Sale will retry later.'],
       price_field_not_found: ['The edit form opened but no price box was found.', 'The marketplace page layout may have changed, or this listing type has no price field.', 'Nothing was changed. FindA.Sale will retry later; the page snapshot below shows what was on screen.'],
       edit_confirmed_without_price: ['Craigslist finished the edit but the live listing still shows the old price.', 'The price box was never filled in, so nothing was changed. The listing was not republished and no second post was made.', 'The item is not marked synced, so FindA.Sale tries again on the next retry. The page snapshot below shows what was on screen.'],
       posting_identity_mismatch: ['Craigslist showed a different posting than the one being edited.', 'Craigslist keeps one posting in progress per session, and another Craigslist task had its page open. Editing it would have changed the wrong listing.', 'Nothing was edited. FindA.Sale retries later, after the other Craigslist task is finished.'],
