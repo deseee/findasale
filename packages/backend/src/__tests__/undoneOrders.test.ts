@@ -101,6 +101,15 @@ describe('an order cancelled before it was shipped', () => {
     expect(await stock(again.id)).toEqual(['SOLD', 1]);
   });
 
+  it('closes the record of an item that is for sale again already, without a message', async () => {
+    const { id, title } = await makeItem({ status: 'AVAILABLE', stockSold: 0 });
+    await soldOrder(id, 'relisted-by-hand');
+    expect(await undone('relisted-by-hand', 'CANCELED')).toEqual({ putBack: [], waiting: [] });
+    expect(await stock(id)).toEqual(['AVAILABLE', 0]);
+    expect(await prisma.itemSaleRecord.count({ where: { itemId: id, voidedAt: null } })).toBe(0);
+    expect(await notices(title)).toEqual([]);
+  });
+
   it('another shop cannot undo it', async () => {
     const { id } = await makeItem({ lastSoldVia: 'VINTED' });
     await soldOrder(id, 'mine');
