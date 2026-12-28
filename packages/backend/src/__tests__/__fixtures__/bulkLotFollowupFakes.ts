@@ -13,6 +13,14 @@ function matches(row: Row, where: Row | undefined): boolean {
       if (!(cond as Row[]).some((w) => matches(row, w))) return false;
       continue;
     }
+    if (k === 'AND') {
+      if (!(cond as Row[]).every((w) => matches(row, w))) return false;
+      continue;
+    }
+    if (k === 'NOT') {
+      if (matches(row, cond as Row)) return false;
+      continue;
+    }
     const v = row[k];
     if (cond && typeof cond === 'object' && !(cond instanceof Date) && !Array.isArray(cond)) {
       const c = cond as Row;

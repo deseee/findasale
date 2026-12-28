@@ -187,6 +187,21 @@ export const aiAnalyzeLimiter = rateLimit({
 });
 
 /**
+ * Barcode lookup limiter: 30 per minute per signed-in user. Each lookup is a call to the eBay catalog, whose daily
+ * allowance is shared by the whole app. Redis-backed so the budget is shared across instances.
+ */
+export const barcodeLookupLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 30,
+  keyGenerator: getKeyGenerator,
+  validate: false,
+  message: { message: 'Too many barcode lookups. Wait a minute and try again.' },
+  standardHeaders: false,
+  legacyHeaders: false,
+  store: createRateLimitStore('rl:barcodeLookup:'),
+});
+
+/**
  * Bid limiter: 60 requests per minute per user/IP
  */
 export const bidLimiter = rateLimit({

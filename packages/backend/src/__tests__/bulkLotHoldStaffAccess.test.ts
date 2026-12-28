@@ -86,6 +86,7 @@ function build(env: Record<string, string> = { CARD_BULK_LOTS_ENABLED: 'true' })
     // The same call the controller wires.
     resolveActor: (req: any, res: any) => resolveOrganizerOrTeamMember(req, res, { requireStripe: false }),
     sell: fakeSell(fake) as any,
+    assertShopperAllowed: async () => undefined,
     markPaid: async (invoiceId: string) => {
       paid.push(invoiceId);
       return { recorded: true, alreadyPaid: false };

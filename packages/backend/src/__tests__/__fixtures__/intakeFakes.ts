@@ -84,6 +84,7 @@ export function makeFakeIntakeDb(seed: FakeIntakeSeed = {}) {
       organizerId: null,
       title: 'x',
       sku: null,
+      consignorId: null,
       status: 'AVAILABLE',
       deletedAt: null,
       stockTotal: 1,

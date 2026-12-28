@@ -82,6 +82,8 @@ jest.mock('../routes/ripples', () => ({ __esModule: true, default: {} }));
 jest.mock('../routes/treasureHuntQR', () => ({ __esModule: true, default: {} }));
 
 import salesRouter from '../routes/sales';
+import { authenticate, requireOrganizer } from '../middleware/auth';
+import { aiAnalyzeLimiter } from '../middleware/rateLimiter';
 import { removeExpense } from '../controllers/settlementController';
 import { createPrepTask, updatePrepTask } from '../controllers/briefingController';
 
@@ -104,6 +106,12 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+it('the sale description writer is for organizers, behind the shared hourly limiter', () => {
+  const route = mockRoutes.find((r) => r.method === 'post' && r.path === '/generate-description')!;
+  expect(route.handlers.slice(0, 3)).toEqual([authenticate, requireOrganizer, aiAnalyzeLimiter]);
+  expect(route.handlers).toHaveLength(4);
 });
 
 // ---------------------------------------------------------------------------------------------

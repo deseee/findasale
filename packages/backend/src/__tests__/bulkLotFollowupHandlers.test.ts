@@ -40,6 +40,7 @@ function build(env: Record<string, string> = { CARD_BULK_LOTS_ENABLED: 'true' },
       return { id, ownerUserId: req.user.id, actingUserId: req.user.id, actorKind: 'ORGANIZER', subscriptionTier: 'PRO', squareOnboarded: false, squareMerchantId: null };
     },
     sell: fakeSell(fake) as any,
+    assertShopperAllowed: async () => undefined,
     markPaid: async () => ({} as any),
     createSquareLink: async () => ({ ok: false } as any),
     deleteSquareLink: async () => ({ ok: true }),
@@ -242,6 +243,36 @@ describe('shopper routes', () => {
     db.sale = { findUnique: async () => ({ id: 'sale1', status: 'DRAFT' }) };
     const r = await call(h.placeShopperHold as any, { user: { id: 'u_shop1' }, params: { itemId: lotId }, body: { quantity: 5 } });
     expect(r.status).toBe(404);
+    expect(db.bulkLotHold.rows).toHaveLength(0);
+  });
+
+  const placeAsShopper = (h: any) => call(h.placeShopperHold, { user: { id: 'u_shop1' }, params: { itemId: lotId }, body: { quantity: 5 } });
+
+  it('refuses a shopper hold when the sale has holds turned off, before the checkout guard runs; the shop can still place one', async () => {
+    const guard = jest.fn(async () => undefined);
+    const h = build(undefined, { assertShopperAllowed: guard });
+    db.sale = { findUnique: async () => ({ id: 'sale1', status: 'PUBLISHED', holdsEnabled: false }) };
+    expect(await placeAsShopper(h)).toMatchObject({ status: 403, body: { success: false, code: 'HOLDS_DISABLED' } });
+    expect(guard).not.toHaveBeenCalled();
+    expect(db.stock(lotId).sold).toBe(0);
+    const shop = await call(h.placeOrganizerHold as any, { user: ORG, params: { itemId: lotId }, body: { quantity: 5 } });
+    expect(shop.status).toBe(201);
+  });
+
+  it('refuses a shopper hold the checkout guard refuses, and passes it the shopper, the sale and the lot', async () => {
+    const guard = jest.fn(async () => {
+      throw Object.assign(new Error('This purchase cannot be completed'), { name: 'CheckoutGuardError' });
+    });
+    const h = build(undefined, { assertShopperAllowed: guard });
+    expect(await placeAsShopper(h)).toMatchObject({ status: 403, body: { success: false, error: 'This purchase cannot be completed' } });
+    expect(guard).toHaveBeenCalledWith({ buyerUserId: 'u_shop1', saleId: 'sale1', itemId: lotId });
+    expect(db.bulkLotHold.rows).toHaveLength(0);
+  });
+
+  it('answers 404 for a lot still inside its early-access window', async () => {
+    const h = build();
+    db.item.rows.find((r: any) => r.id === lotId).earlyAccessUntil = new Date(Date.now() + 3_600_000);
+    expect((await placeAsShopper(h)).status).toBe(404);
     expect(db.bulkLotHold.rows).toHaveLength(0);
   });
 });

@@ -34,7 +34,7 @@ export const OUTCOME_LABELS = {
 
 export const NOTES = {
   FIRST_SYNC_DIFFERS: 'First time this card is matched. Its FindA.Sale quantity was not changed. The next update file will correct TCGplayer.',
-  SHORTFALL: 'TCGplayer sold more of this card than FindA.Sale had available. Check that none of it was also sold at the counter.',
+  SHORTFALL: 'TCGplayer sold more of this card than your own stock in FindA.Sale covers. Check that none of it was also sold at the counter or belongs to a consignor.',
   NEEDS_NEW_ITEM: 'TCGplayer shows stock of this card, but this sale has no available item for it. Add it with the regular card import.',
   NOT_IN_FINDASALE: 'On TCGplayer but not in this sale. Add these cards with the regular card import.',
   LISTED_BUT_MISSING: 'FindA.Sale believes TCGplayer holds this card, but your file has no row for it. It may have sold out there. Nothing was changed.',

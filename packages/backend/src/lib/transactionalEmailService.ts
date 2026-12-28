@@ -69,7 +69,7 @@ function resolveFrom(from?: string): string {
 // (default 70, clamped to the cap).
 //
 // 2026-12-27: 'visitor' is mail a signed-out visitor's request causes (contact form, reminder and
-// digest confirmations). It has its own small daily budget, RESEND_DAILY_VISITOR_BUDGET (default 25),
+// digest confirmations) and mail about bulk lot holds. It has its own small daily budget, RESEND_DAILY_VISITOR_BUDGET (default 25),
 // and stops once fewer than RESEND_DAILY_ACCOUNT_RESERVE (default 10) of the day's emails are left, so
 // password resets, sign-up codes and receipts always have room. Refused with 'daily_visitor_budget'.
 // ---------------------------------------------------------------------------

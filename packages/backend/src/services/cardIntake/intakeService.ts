@@ -395,12 +395,12 @@ export async function runPreview(deps: IntakeDeps, input: PreviewInput): Promise
     }
   );
 
-  // Which keyed groups would merge into an existing item of this sale (AVAILABLE, not deleted).
+  // Which keyed groups would merge into an existing item of this sale (AVAILABLE, not deleted, not a consignor's).
   const keys = Array.from(groups.keys());
   const existing = new Map<string, { stockTotal: number | null; stockSold: number }>();
   for (let i = 0; i < keys.length; i += MERGE_LOOKUP_CHUNK) {
     const found = await deps.db.item.findMany({
-      where: { saleId: input.saleId, status: 'AVAILABLE', deletedAt: null, card: { is: { dedupKey: { in: keys.slice(i, i + MERGE_LOOKUP_CHUNK) } } } },
+      where: { saleId: input.saleId, status: 'AVAILABLE', deletedAt: null, consignorId: null, card: { is: { dedupKey: { in: keys.slice(i, i + MERGE_LOOKUP_CHUNK) } } } },
       select: { createdAt: true, stockTotal: true, stockSold: true, card: { select: { dedupKey: true } } },
       orderBy: { createdAt: 'asc' },
     });

@@ -43,6 +43,7 @@ import { requireOrganizer } from '../middleware/auth';
 import { getSaleStatusForViewer } from '../controllers/saleStatusController';
 import { requireTier } from '../middleware/requireTier';
 import { trackScanLimiter } from '../middleware/trackScanLimiter'; // per-IP/per-sale cap for the public track-scan route
+import { aiAnalyzeLimiter } from '../middleware/rateLimiter';
 import { prisma } from '../lib/prisma';
 import { geocodeCityStateWithStatus, type GeocodeCityStateResult } from '../services/geocodingService'; // ADR-091: radius-aware city pages
 import { getSaleOgBuyerCount } from '../services/badgeService'; // Feature #404: OG Buyer count
@@ -621,7 +622,7 @@ router.get('/:id/markdown-config', authenticate, getMarkdownConfig);
 router.put('/:id/markdown-config', authenticate, updateMarkdownConfig);
 
 router.post('/', authenticate, createSale);
-router.post('/generate-description', authenticate, generateSaleDescriptionHandler); // AI sale description generator
+router.post('/generate-description', authenticate, requireOrganizer, aiAnalyzeLimiter, generateSaleDescriptionHandler); // AI sale description generator
 router.post('/:id/visit', authenticate, recordVisit); // Phase 2a: Record visit and award XP
 router.post('/:saleId/checkin', authenticate, checkInToSale); // Award XP for QR check-in
 router.post('/:id/track-scan', trackScanLimiter, trackQrScan); // public, no auth needed; capped per IP + sale (middleware/trackScanLimiter.ts)

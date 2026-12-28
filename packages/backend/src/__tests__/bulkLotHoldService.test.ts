@@ -11,6 +11,7 @@
  */
 import {
   MAX_ACTIVE_HOLDS_PER_LOT,
+  MAX_SHOPPER_HOLDS_PER_DAY,
   SHOPPER_HOLD_MINUTES,
   convertBulkHold,
   listLotHolds,
@@ -115,6 +116,34 @@ describe('placeBulkHold', () => {
     expect(await code(() => placeBulkHold(db as any, deps, shopper, lot.id, { quantity: 5 }))).toBe('BULK_HOLD_LIMIT');
     // a shopper cannot pass hours
     expect(await code(() => placeBulkHold(db as any, deps, { kind: 'SHOPPER', userId: 's2' }, lot.id, { quantity: 5, hours: 100 }))).toBe('BULK_VALIDATION');
+  });
+});
+
+describe('holds one shopper may place in 24 hours', () => {
+  const shopper = { kind: 'SHOPPER' as const, userId: 'shopper1' };
+  const placeAndRelease = async (lotId: string) => {
+    const hold = await placeBulkHold(db as any, deps, shopper, lotId, { quantity: 10 });
+    await releaseBulkHold(db as any, deps, shopper, hold.id);
+    return hold.id;
+  };
+
+  it('stops at 10 even when every one was released, takes no cards, and opens again a day later', async () => {
+    const lot = db.addLot();
+    for (let i = 0; i < MAX_SHOPPER_HOLDS_PER_DAY; i++) await placeAndRelease(lot.id);
+    expect(MAX_SHOPPER_HOLDS_PER_DAY).toBe(10);
+    expect(await code(() => placeBulkHold(db as any, deps, shopper, lot.id, { quantity: 10 }))).toBe('BULK_HOLD_DAILY_LIMIT');
+    expect(db.stock(lot.id).sold).toBe(0);
+    now = new Date(now.getTime() + 25 * 3600_000);
+    expect(await code(() => placeAndRelease(lot.id))).toBe('NO_ERROR');
+  });
+
+  it('does not count another shopper, and never limits the shop itself', async () => {
+    const lot = db.addLot();
+    for (let i = 0; i < MAX_SHOPPER_HOLDS_PER_DAY; i++) await placeAndRelease(lot.id);
+    expect(await code(() => placeBulkHold(db as any, deps, { kind: 'SHOPPER', userId: 'shopper2' }, lot.id, { quantity: 10 }))).toBe('NO_ERROR');
+    for (let i = 0; i < MAX_SHOPPER_HOLDS_PER_DAY + 1; i++) {
+      expect(await code(() => placeBulkHold(db as any, deps, ORG, lot.id, { quantity: 10 }))).toBe('NO_ERROR');
+    }
   });
 });
 

@@ -958,8 +958,13 @@ export function createPriceBookHandlers(deps: PriceBookControllerDeps) {
     return { bookVersion: out.bookVersion, results: out.results.map(suggestionView), unavailable: out.unavailable };
   }
 
-  const hSuggest = handle('suggest', 'read', async ({ ctx, req, res }) => {
+  const hSuggest = handle('suggest', 'read', async ({ ctx, req, res, actor }) => {
     const body = parseBody(suggestBodySchema, req.body);
+    // Buying prices follow the buylistQuote rule: the owner only.
+    if (body.family === 'BUYLIST' && actor.actorKind === 'TEAM_MEMBER') {
+      fail(res, 403, FORBIDDEN_TEXT, 'FORBIDDEN');
+      return;
+    }
     ok(res, await priceCards(ctx, body.family, body.cards));
   });
 

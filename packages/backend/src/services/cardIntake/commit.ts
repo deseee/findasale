@@ -118,6 +118,8 @@ interface ExistingItem {
   stockTotal: number | null;
   stockSold: number;
   sku: string | null;
+  /** Set when the item belongs to a consignor: shop stock is never merged into it. */
+  consignorId?: string | null;
   card: { dedupKey: string } | null;
 }
 
@@ -127,6 +129,7 @@ const ITEM_SELECT = {
   stockTotal: true,
   stockSold: true,
   sku: true,
+  consignorId: true,
   card: { select: { dedupKey: true } },
 } as const;
 
@@ -147,7 +150,8 @@ async function commitChunk(
   const todo = chunk.filter((r) => r.row > fresh.committedThroughRow);
   const stockChangedIds: string[] = [];
 
-  // Prefetch every possible merge target of this chunk: existing, available, undeleted items of THIS sale.
+  // Prefetch every possible merge target of this chunk: existing, available, undeleted shop items of THIS sale. A consignor's
+  // item is only read by sku, to refuse the row; it is never a target.
   const keys: string[] = [];
   const skus: string[] = [];
   for (const r of todo) {
@@ -160,7 +164,7 @@ async function commitChunk(
   const byKey = new Map<string, ExistingItem[]>();
   const bySku = new Map<string, ExistingItem>();
   const register = (item: ExistingItem) => {
-    if (item.card?.dedupKey) {
+    if (item.card?.dedupKey && !item.consignorId) {
       const list = byKey.get(item.card.dedupKey) ?? [];
       if (!list.some((i) => i.id === item.id)) list.push(item);
       byKey.set(item.card.dedupKey, list);
@@ -169,7 +173,7 @@ async function commitChunk(
   };
   if (keys.length > 0) {
     const found: ExistingItem[] = await tx.item.findMany({
-      where: { saleId: p.saleId, status: 'AVAILABLE', deletedAt: null, card: { is: { dedupKey: { in: keys } } } },
+      where: { saleId: p.saleId, status: 'AVAILABLE', deletedAt: null, consignorId: null, card: { is: { dedupKey: { in: keys } } } },
       select: ITEM_SELECT,
     });
     found.forEach(register);
@@ -221,7 +225,7 @@ async function commitChunk(
     let target: ExistingItem | null = null;
     if (g.sku && bySku.has(g.sku)) {
       const bySkuItem = bySku.get(g.sku) as ExistingItem;
-      if (bySkuItem.card?.dedupKey !== g.key) {
+      if (bySkuItem.consignorId || bySkuItem.card?.dedupKey !== g.key) {
         fail(r, { code: 'SKU_CONFLICT', field: 'sku', message: ROW_ERROR_MESSAGES.SKU_CONFLICT });
         continue;
       }

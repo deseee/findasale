@@ -3,6 +3,7 @@ import { AuthRequest } from '../middleware/auth';
 import { getItemSocialProof, getSaleSocialProof } from '../services/socialProofService';
 import { prisma } from '../lib/prisma';
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
+import { canAccessOrganizerSales } from '../utils/saleStaffAccess';
 
 /**
  * GET /api/social-proof/item/:itemId
@@ -75,6 +76,14 @@ export const getSaleSocialProofHandler = async (
 
     if (!saleId) {
       res.status(400).json({ message: 'Sale ID is required' });
+      return;
+    }
+
+    // Same rule as the sale page: PUBLISHED and ENDED sales are public, any other only for its organizer, their team and admins.
+    const sale = await prisma.sale.findUnique({ where: { id: saleId }, select: { status: true, deletedAt: true, organizerId: true } });
+    const isPublic = sale?.status === 'PUBLISHED' || sale?.status === 'ENDED';
+    if (!sale || sale.deletedAt || (!isPublic && !(await canAccessOrganizerSales(req.user, sale.organizerId)))) {
+      res.status(404).json({ message: 'Sale not found' });
       return;
     }
 

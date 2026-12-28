@@ -31,11 +31,11 @@ async function fail(fn: () => Promise<unknown>): Promise<any> {
  * overrides what tx.bulkLotHold.count returns for a call (by the shape of its where clause); the outer db is the plain FakeDb, and
  * outerCount records any count made OUTSIDE the transaction (there must be none).
  */
-function instrument(base: FakeDb, opts: { counts?: { lot?: number; mine?: number; total?: number }; sellThrows?: Error } = {}) {
+function instrument(base: FakeDb, opts: { counts?: { lot?: number; mine?: number; total?: number; day?: number }; sellThrows?: Error } = {}) {
   const events: string[] = [];
   const outerCount: string[] = [];
   const realCount = base.bulkLotHold.count.bind(base.bulkLotHold);
-  const kindOf = (where: any): 'lot' | 'mine' | 'total' => (where.shopperUserId === undefined ? 'lot' : where.itemId === undefined ? 'total' : 'mine');
+  const kindOf = (where: any): 'lot' | 'mine' | 'total' | 'day' => (where.createdAt !== undefined ? 'day' : where.shopperUserId === undefined ? 'lot' : where.itemId === undefined ? 'total' : 'mine');
   const tx: any = {
     $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       events.push(`lock:${String(values[0])}`);
@@ -80,7 +80,7 @@ function instrument(base: FakeDb, opts: { counts?: { lot?: number; mine?: number
 }
 
 describe('placeBulkHold: locks and cap checks inside the transaction', () => {
-  it('a shopper takes the lot lock, then the shopper lock, then reads the three counts, then sells, then creates', async () => {
+  it('a shopper takes the lot lock, then the shopper lock, then reads the four counts, then sells, then creates', async () => {
     const base = new FakeDb();
     const lot = base.addLot();
     const { db, deps, events, outerCount } = instrument(base);
@@ -92,6 +92,7 @@ describe('placeBulkHold: locks and cap checks inside the transaction', () => {
       'count:lot',
       'count:mine',
       'count:total',
+      'count:day',
       'sell',
       'create',
     ]);
@@ -211,6 +212,7 @@ describe('placeBulkHold: locks and cap checks inside the transaction', () => {
       'count:lot',
       'count:mine',
       'count:total',
+      'count:day',
       'sell',
     ]);
     expect(base.bulkLotHold.rows).toHaveLength(0);

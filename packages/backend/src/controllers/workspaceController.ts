@@ -1,8 +1,9 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
-import { Prisma } from '@prisma/client';
+import { Prisma, WorkspaceRole } from '@prisma/client';
 import * as Sentry from '@sentry/node';
 import { AuthRequest } from '../middleware/auth';
+import type { WorkspaceAuthRequest } from '../middleware/workspaceAuth';
 import { TIER_LIMITS } from '../constants/tierLimits';
 import { TASK_TEMPLATES } from '../utils/taskTemplates';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
@@ -89,6 +90,7 @@ export const getMyWorkspace = async (req: AuthRequest, res: Response) => {
       const membership = await prisma.workspaceMember.findFirst({
         where: {
           acceptedAt: { not: null },
+          graceRemovedAt: null, // access that ended with the plan stays off until it is restored; the owner is found above
           OR: [
             ...(organizerId ? [{ organizerId }] : []),
             { userId: req.user.id },
@@ -385,6 +387,7 @@ export const listMembers = async (req: AuthRequest, res: Response) => {
       const membership = await prisma.workspaceMember.findFirst({
         where: {
           acceptedAt: { not: null },
+          graceRemovedAt: null,
           OR: [
             ...(organizerId ? [{ organizerId }] : []),
             { userId: req.user.id },
@@ -434,6 +437,7 @@ export const getPublicWorkspace = async (req: AuthRequest, res: Response) => {
             userId: true,
             role: true,
             acceptedAt: true,
+            graceRemovedAt: true,
             organizer: { select: { id: true, businessName: true, profilePhoto: true, user: { select: { email: true } } } },
             user: { select: { id: true, name: true, email: true } },
           },
@@ -451,7 +455,7 @@ export const getPublicWorkspace = async (req: AuthRequest, res: Response) => {
     const requestingUserId = req.user?.id;
     const isOwner = workspace.owner?.user?.id === requestingUserId;
     const isMember = workspace.members.some(
-      (m: any) => m.userId === requestingUserId && m.acceptedAt !== null
+      (m: any) => m.userId === requestingUserId && m.acceptedAt !== null && !m.graceRemovedAt
     );
     if (!isOwner && !isMember) {
       return res.status(403).json({ error: 'You are not a member of this workspace' });
@@ -650,6 +654,14 @@ export const updateWorkspaceSettings = async (req: AuthRequest, res: Response) =
   }
 };
 
+/** The caller's own role in this workspace when they are not its owner, else undefined. Mounted after requireWorkspaceMember. */
+async function nonOwnerRole(req: WorkspaceAuthRequest, workspaceId: string): Promise<WorkspaceRole | undefined> {
+  const workspace = await prisma.organizerWorkspace.findUnique({ where: { id: workspaceId }, select: { ownerId: true } });
+  const organizerId = req.user?.organizerProfile?.id;
+  if (organizerId && workspace?.ownerId === organizerId) return undefined;
+  return req.workspaceMember?.role as WorkspaceRole | undefined;
+}
+
 export const applyWorkspaceTemplate = async (req: AuthRequest, res: Response) => {
   try {
     const { workspaceId } = req.params;
@@ -660,7 +672,7 @@ export const applyWorkspaceTemplate = async (req: AuthRequest, res: Response) =>
 
     // Import the service and apply template
     const { applyTemplate } = await import('../services/workspacePermissionService');
-    await applyTemplate(workspaceId, template);
+    await applyTemplate(workspaceId, template, await nonOwnerRole(req, workspaceId));
 
     // Update the WorkspaceSettings.templateUsed
     const settings = await prisma.workspaceSettings.upsert({
@@ -736,7 +748,11 @@ export const updateWorkspacePermissions = async (req: AuthRequest, res: Response
     if (!role || typeof role !== 'string') return res.status(400).json({ message: 'Role is required' });
     if (!Array.isArray(permissions)) return res.status(400).json({ message: 'Permissions must be an array' });
 
-    const { setPermissionsForRole } = await import('../services/workspacePermissionService');
+    const { setPermissionsForRole, EDITABLE_ROLES } = await import('../services/workspacePermissionService');
+    if (!EDITABLE_ROLES.includes(role)) return res.status(400).json({ message: "This role's permissions cannot be changed" });
+    if ((await nonOwnerRole(req, workspaceId)) === role) {
+      return res.status(403).json({ message: 'Only the workspace owner can change the permissions of your own role' });
+    }
     await setPermissionsForRole(workspaceId, role as any, permissions);
 
     return res.json({ message: `Permissions updated for role ${role}`, role, permissions });

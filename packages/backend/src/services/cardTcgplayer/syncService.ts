@@ -76,6 +76,7 @@ const ITEM_SELECT = {
   stockTotal: true,
   stockSold: true,
   price: true,
+  consignorId: true,
   bulkLot: { select: { itemId: true } },
   card: {
     select: {
