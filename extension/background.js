@@ -3,7 +3,7 @@
  * Bearer token; (2) fetch item photos cross-origin (Cloudinary + eBay hosts) and
  * hand them to the content script as data URLs; (3) hold the listing queue.
  */
-importScripts('config.js', 'fas-trace.js', 'fas-edit-core.js', 'fas-cl-guard.js', 'fas-listing-ref.js', 'fas-removal-reason.js', 'fas-fb-live.js', 'fas-self-update.js');
+importScripts('config.js', 'fas-trace.js', 'fas-edit-core.js', 'fas-cl-guard.js', 'fas-listing-ref.js', 'fas-removal-reason.js', 'fas-fb-live.js', 'fas-self-update.js', 'fas-sale-orders.js');
 const CFG = self.FAS_CONFIG;
 
 // 1.0.90: the Vinted page-to-extension debug bridge (S-EXT-VINTED-DEBUG-BRIDGE) is removed. Its shared token was in the shipped
@@ -4101,10 +4101,94 @@ async function fasSelfUpdateCheck() {
   return 'reloading';
 }
 
+// 1.0.116: sold prices from the seller's own order pages. FindA.Sale says which marketplaces have sales without a price; this reads
+// that marketplace's order page (fas-sale-orders.js, read only) in an inactive tab, sends the rows and closes the tab. One marketplace
+// at a time, only while nothing else runs, and each group of sales is looked for at most three times, a day apart.
+// Facebook is never opened for this: its orders are read only when its order page is already open.
+const FAS_SALE_ORDERS_KEY = 'fasSaleOrders';   // { askedAt, tab, seen: { VINTED: { key, tries, at } } }
+const FAS_SALE_ORDERS_ASK_MS = 60 * 60 * 1000;
+const FAS_SALE_ORDERS_AGAIN_MS = 20 * 60 * 60 * 1000;
+const FAS_SALE_ORDERS_TRIES = 3;
+async function fasSaleOrdersLoaded(tabId) {
+  for (let i = 0; i < 40; i++) {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status === 'complete') return true;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+async function fasSaleOrdersFrom(tabId, platform, look) {
+  await chrome.scripting.executeScript({ target: { tabId: tabId }, files: ['fas-sale-orders.js'] });
+  const out = await chrome.scripting.executeScript({ target: { tabId: tabId }, args: [platform, look], func: (p, l) => self.FAS_SALE_ORDERS.read(p, document, { look: l }) });
+  return (out && out[0] && out[0].result) || { ok: false, why: 'no_result', orders: [] };
+}
+const fasSendSaleOrders = (platform, orders) => apiFetch('/extension/sale-orders', { method: 'POST', body: { platform: platform, orders: orders } });
+async function fasReadSaleOrders() {
+  const st = (await chrome.storage.local.get([FAS_SALE_ORDERS_KEY]))[FAS_SALE_ORDERS_KEY] || {};
+  const save = (patch) => chrome.storage.local.set({ [FAS_SALE_ORDERS_KEY]: Object.assign(st, patch) });
+  if (st.tab) { await chrome.tabs.remove(st.tab).catch(() => {}); await save({ tab: null }); }   // left behind by a reload
+  if (Date.now() - (Number(st.askedAt) || 0) < FAS_SALE_ORDERS_ASK_MS) return 'asked_recently';
+  if (await fasSelfUpdateBusy()) return 'busy';
+  const r = await apiFetch('/extension/sale-orders');
+  if (!r || !r.ok) return 'not_answered';
+  await save({ askedAt: Date.now() });
+  const wanted = r.data && Array.isArray(r.data.wanted) ? r.data.wanted : [];
+  const seen = st.seen || {};
+  for (const w of wanted) {
+    const pages = self.FAS_SALE_ORDERS.PAGES[w.platform], last = seen[w.platform] || {};
+    if (!pages) continue;
+    const same = last.key === w.key;
+    if (same && last.tries >= FAS_SALE_ORDERS_TRIES) continue;
+    if (Date.now() - (Number(last.at) || 0) < (same ? FAS_SALE_ORDERS_AGAIN_MS : FAS_SALE_ORDERS_ASK_MS)) continue;
+    if (await fasIsPlatformPaused(w.platform)) continue;
+    const own = w.platform === 'FACEBOOK' ? (await chrome.tabs.query({ url: pages[0].split('?')[0] + '*' }))[0] : null;
+    if (w.platform === 'FACEBOOK' && !own) continue;
+
+    let found = [], why = '', orders = [], filled = 0;
+    const send = async (rows) => {
+      const sent = rows.length ? await fasSendSaleOrders(w.platform, rows) : null;
+      const data = sent && sent.ok && sent.data ? sent.data : {};
+      filled += data.summary ? data.summary.filled : 0;
+      return Array.isArray(data.lookUp) ? data.lookUp : [];
+    };
+    try {
+      if (own) found = (await fasSaleOrdersFrom(own.id, w.platform, true)).orders;
+      else {
+        for (const url of pages) {
+          const tab = st.tab ? await chrome.tabs.update(st.tab, { url: url }) : await chrome.tabs.create({ url: url, active: false });
+          await save({ tab: tab.id });
+          await new Promise((res) => setTimeout(res, 1500));
+          if (!(await fasSaleOrdersLoaded(tab.id))) { why = 'not_loaded'; continue; }
+          const got = await fasSaleOrdersFrom(tab.id, w.platform, false);
+          if (!got.ok) why = got.why;
+          found = found.concat(got.orders);
+        }
+      }
+      orders = self.FAS_SALE_ORDERS.finish(found);
+      const ask = await send(orders);
+      if (w.platform === 'VINTED' && ask.length && st.tab) {   // titles that changed since: the order still names its listing
+        const again = await chrome.scripting.executeScript({ target: { tabId: st.tab }, args: [orders.filter((o) => ask.includes(o.orderId))], func: (rows) => self.FAS_SALE_ORDERS.lookUp(rows) });
+        await send((again && again[0] && again[0].result) || []);
+      }
+    } catch (e) { why = String((e && e.message) || e).slice(0, 120); }
+    if (st.tab) { await chrome.tabs.remove(st.tab).catch(() => {}); await save({ tab: null }); }
+
+    seen[w.platform] = { key: w.key, tries: same ? last.tries + 1 : 1, at: Date.now() };
+    await save({ seen: seen });
+    fasLog(why && !orders.length ? 'warn' : 'info', 'saleOrders', w.platform + ': ' + orders.length + ' order(s) read, ' + filled + ' sale(s) filled in' + (why ? ' (' + why + ')' : ''));
+    return w.platform;
+  }
+  return 'nothing_due';
+}
+
 // A batch that came due while Chrome was closed runs once, now; its own break follows.
 chrome.runtime.onStartup.addListener(() => { fasGuardQueueOwner().then(fasFbResumeBatch).catch(() => {}); });
 chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name === FAS_SELF_UPDATE_ALARM) { await fasSelfUpdateCheck().catch(() => {}); return; }   // a missing or half-written file: look again next time
+  if (alarm.name === FAS_SELF_UPDATE_ALARM) {
+    const update = await fasSelfUpdateCheck().catch(() => '');   // a missing or half-written file: look again next time
+    if (update !== 'reloading') await fasReadSaleOrders().catch(() => {});
+    return;
+  }
   await fasGuardQueueOwner();
   if (alarm.name === FAS_FB_BATCH_ALARM) {
     await fasFbResumeBatch();
@@ -5026,6 +5110,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               publishAttempt: fbPending ? { at: fbUnconfirmedAt || fbAttempt.at } : null });
           }
         }
+      } else if (msg.type === 'fasChatSales') {   // 1.0.116: Facebook chats the seller has open whose buyer he sold to (fas-fb-chats.js)
+        const r = await apiFetch('/extension/chat-sales', { method: 'POST', body: { chats: msg.chats } });
+        sendResponse({ ok: !!(r && r.ok) });
       } else if (msg.type === 'fbLiveTitles') {
         await fasSaveFbLiveTitles(msg.cards, sender && sender.tab ? sender.tab.id : null, msg.complete);
         if (msg.complete === true) await fasReportFbPrices(msg.prices).catch(() => {});

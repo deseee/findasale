@@ -22,7 +22,8 @@ export interface FacebookSoldDetails {
 /** What the buyer paid and the day it sold, when the report carries them ("soldPrice" in dollars, "soldOn" YYYY-MM-DD). */
 export function parseReportedSaleFacts(body: any): SaleFacts {
   const soldAt = parseSaleDay(body?.soldOn);
-  return { price: cleanSalePrice(body?.soldPrice), ...(soldAt ? { soldAt } : {}) };
+  const price = cleanSalePrice(body?.soldPrice);
+  return { price, ...(price !== null ? { source: 'ORDER_PAGE' as const } : {}), ...(soldAt ? { soldAt } : {}) };
 }
 
 /** The optional details an extension from 1.0.105 on sends. Anything malformed reads as not sent. */

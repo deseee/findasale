@@ -167,7 +167,7 @@ export async function processMercariSoldEmail(
   const title = fromBody?.title ?? subjectTitle;
   const mercariItemId = fromBody?.mercariItemId ?? null;
 
-  const r = await runWithSaleFacts({ price: parseMercariSoldEmailPrice(email.rawBody) }, () => processReport(organizerId, title, mercariItemId));
+  const r = await runWithSaleFacts({ price: parseMercariSoldEmailPrice(email.rawBody), source: 'ORDER_EMAIL', orderId: mercariItemId }, () => processReport(organizerId, title, mercariItemId));
   switch (r.result) {
     case 'sold':
     case 'alreadySold':

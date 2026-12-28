@@ -1963,11 +1963,14 @@ model ItemSaleRecord {
   item         Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
   channel      String? // EBAY, FACEBOOK, VINTED, IN_PERSON, ... (SALE_CHANNELS). NULL = not recorded, never guessed
   soldAt       DateTime?
-  soldAtBasis  String? // ORDER = the marketplace's own date, DETECTED = when we saw it sold, MARKED = when the organizer marked it, EDITED
+  soldAtBasis  String? // ORDER = the marketplace's own date, DETECTED = when we saw it sold, MARKED = when the organizer marked it, EDITED, BY = on that day or before
   soldPrice    Decimal?  @db.Decimal(10, 2) // what the units of this row sold for, USD, without shipping. NULL = not known
+  priceSource  String? // ORDER_API | ORDER_EMAIL | ORDER_PAGE = read from the marketplace, ORDER_SHARE = share of a bundle, CHAT = agreed in a Facebook chat, ORGANIZER = typed by the organizer. NULL = no price
   quantity     Int       @default(1)
   source       String // MARKETPLACE | MANUAL | EDIT
-  externalKey  String?   @unique // ebay:<order>:<line>, etsy:<transaction>, job:<listing job>, offplatform:<id>, item:<id>
+  externalKey  String?   @unique // ebay:<order>:<line>, etsy:<transaction>, job:<listing job>, offplatform:<id>, item:<id>, order:<orderKey>, purchase:<id> (only says where that payment's buyer came from)
+  orderKey     String?   @unique // <CHANNEL>:<the marketplace's order id>. One order fills one sale, ever
+  orderCanceledAt DateTime? // the marketplace cancelled the order, and the item is still counted as sold here
   voidedAt     DateTime? // the sale was cancelled or undone and the item went back on sale
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt

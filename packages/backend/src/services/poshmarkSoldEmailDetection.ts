@@ -328,7 +328,7 @@ export async function processPoshmarkSoldEmail(
   // the 2nd and later unit sales of a Multi Item listing count (facebookNativeSaleService commitPlatformUnitSale).
   // 2026-11-03: the post id from the listing photo is matched before the title (a listing renamed on Poshmark still resolves);
   // an id on no Poshmark row of this organizer falls back to the title exactly as before (platformSoldDetectionService).
-  const r = await runWithSaleFacts({ price: parsePoshmarkSoldEmailPrice(email.rawBody) }, () => listingId
+  const r = await runWithSaleFacts({ price: parsePoshmarkSoldEmailPrice(email.rawBody), source: 'ORDER_EMAIL', orderId: body.orderId }, () => listingId
     ? processReport(organizerId, title, body.orderId ?? undefined, listingId)
     : body.orderId
       ? processReport(organizerId, title, body.orderId)

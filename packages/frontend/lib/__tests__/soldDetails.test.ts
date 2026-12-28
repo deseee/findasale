@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildSalePatch, channelLabel, channelsFromStatusKeys, liveChannels, saleFormOf, soldChannelChoices, soldDateText, soldPriceText, soldSummaryText,
+  buildSalePatch, channelLabel, channelsFromStatusKeys, hasSales, liveChannels, priceSourceText, saleChannelText, saleFormOf, soldChannelChoices, soldDateText, soldPriceHint, soldPriceText, soldSummaryText,
   type ItemSaleRow,
 } from '../soldDetails';
 
@@ -59,4 +59,47 @@ test('a correction sends only what changed', () => {
 test('"outside FindA.Sale" is not a marketplace choice, so it is left alone unless one is picked', () => {
   const r = row({ channel: 'OFF_PLATFORM' });
   assert.equal(buildSalePatch(r, saleFormOf(r)), null);
+});
+
+test('says where the sold price came from', () => {
+  assert.equal(priceSourceText(row({ priceSource: 'ORDER_PAGE' })), 'from the Vinted order');
+  assert.equal(priceSourceText(row({ priceSource: 'ORDER_API', channel: 'EBAY' })), 'from the eBay order');
+  assert.equal(priceSourceText(row({ priceSource: 'ORDER_EMAIL', channel: 'POSHMARK' })), 'from the Poshmark sale email');
+  assert.equal(priceSourceText(row({ priceSource: 'ORGANIZER' })), 'entered by you');
+  assert.equal(priceSourceText(row({ channel: 'FINDASALE_POS', editable: false })), 'from the payment');
+  assert.equal(priceSourceText(row({ soldPrice: null, priceSource: 'ORDER_PAGE' })), null);
+  assert.equal(priceSourceText(row()), null);
+});
+
+test('hints the listing price as the listing price, and not for several copies', () => {
+  assert.equal(soldPriceHint({ quantity: 1 }, 25), 'Listed at $25.00');
+  assert.equal(soldPriceHint({ quantity: 3 }, 25), 'Not recorded');
+  assert.equal(soldPriceHint({ quantity: 1 }), 'Not recorded');
+});
+
+test('a day we only know as the latest one says so', () => {
+  assert.equal(soldDateText(row({ soldAt: '2026-08-23T12:00:00.000Z', soldAtBasis: 'BY' }), 'UTC'), 'Sold on or before Aug 23, 2026');
+});
+
+test('a canceled order is not shown as money made', () => {
+  const r = row({ canceled: true, soldPrice: 27.99, priceSource: 'ORDER_PAGE' });
+  assert.equal(soldPriceText(r, 40), 'Order canceled ($27.99), so you may still have it');
+  assert.equal(soldPriceText({ ...r, soldPrice: null }), 'Order canceled, so you may still have it');
+  assert.equal(priceSourceText(r), null);
+});
+
+test('names the marketplace a register buyer came from, bundle shares and chat prices', () => {
+  assert.equal(saleChannelText(row({ channel: 'FACEBOOK', paidVia: 'FINDASALE_POS' })), 'Facebook Marketplace, paid at the FindA.Sale register');
+  assert.equal(saleChannelText(row({ channel: 'FACEBOOK', paidVia: 'FINDASALE' })), 'Facebook Marketplace, paid through FindA.Sale checkout');
+  assert.equal(saleChannelText(row({ channel: null })), 'Marketplace not recorded');
+  assert.equal(priceSourceText(row({ priceSource: 'ORDER_SHARE' })), 'its share of a Vinted bundle');
+  assert.equal(priceSourceText(row({ priceSource: 'CHAT', channel: 'FACEBOOK' })), 'from the Facebook chat');
+});
+
+test('the Sold tab has sold items and items with stock left that sold some copies', () => {
+  const soldInfo = { sales: [row()], totalSales: 1 };
+  assert.equal(hasSales({ status: 'SOLD' }), true);
+  assert.equal(hasSales({ status: 'AVAILABLE', soldInfo }), true);
+  assert.equal(hasSales({ status: 'AVAILABLE', soldInfo: null }), false);
+  assert.equal(hasSales(undefined), false);
 });

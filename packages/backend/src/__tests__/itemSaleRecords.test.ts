@@ -38,7 +38,7 @@ describe('buildItemSales', () => {
 
   it('never guesses: a sold item with no record says so', () => {
     expect(buildItemSales(sold(), {})).toEqual([
-      { key: 'item:i1', channel: null, soldAt: null, soldAtBasis: null, soldPrice: null, includesShipping: false, quantity: 1, editable: true },
+      { key: 'item:i1', channel: null, soldAt: null, soldAtBasis: null, soldPrice: null, priceSource: null, includesShipping: false, quantity: 1, editable: true },
     ]);
   });
 
@@ -110,7 +110,7 @@ describe('prices and dates from outside', () => {
 
   it('an extension report without the new fields says nothing', () => {
     expect(parseReportedSaleFacts({ orderId: '1' })).toEqual({ price: null });
-    expect(parseReportedSaleFacts({ soldPrice: 12.5, soldOn: '2026-11-03' })).toEqual({ price: 12.5, soldAt: day('2026-11-03') });
+    expect(parseReportedSaleFacts({ soldPrice: 12.5, soldOn: '2026-11-03' })).toEqual({ price: 12.5, source: 'ORDER_PAGE', soldAt: day('2026-11-03') });
     expect(parseReportedSaleFacts({ soldPrice: 'free', soldOn: 'yesterday' })).toEqual({ price: null });
   });
 });

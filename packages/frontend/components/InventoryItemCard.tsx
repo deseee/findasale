@@ -165,7 +165,7 @@ const InventoryItemCard: React.FC<InventoryItemCardProps> = ({
 
         {/* Action buttons */}
         <div className={`mt-4 flex gap-2 transition-opacity ${showActions || isLoading ? 'opacity-100' : 'md:opacity-0'}`}>
-          {status === 'AVAILABLE' && (
+          {status === 'AVAILABLE' && onPull && (
             <button
               onClick={(e) => { e.stopPropagation(); onPull?.(); }}
               disabled={isLoading}
@@ -186,15 +186,15 @@ const InventoryItemCard: React.FC<InventoryItemCardProps> = ({
             <Clock size={16} />
           </button>
 
-          <button
-            onClick={(e) => { e.stopPropagation(); onDelete?.(); }}
+          {onDelete && <button
+            onClick={(e) => { e.stopPropagation(); onDelete(); }}
             disabled={isLoading}
             className="p-2 hover:bg-red-100 dark:hover:bg-red-900 text-red-600 dark:text-red-400 rounded transition-colors disabled:opacity-50"
             title="Remove from inventory"
             aria-label="Remove item from inventory"
           >
             <Trash2 size={16} />
-          </button>
+          </button>}
         </div>
       </div>
     </div>

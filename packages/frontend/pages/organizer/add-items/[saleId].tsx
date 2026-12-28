@@ -62,7 +62,7 @@ import BulkPublishConfirmModal from '../../../components/BulkPublishConfirmModal
 import ConsignorSearchSelect from '../../../components/ConsignorSearchSelect';
 import BulkStatusModal, { OffPlatformFields } from '../../../components/BulkStatusModal';
 import SoldDetails from '../../../components/SoldDetails';
-import { liveChannels } from '../../../lib/soldDetails';
+import { hasSales, liveChannels } from '../../../lib/soldDetails';
 import { useOffPlatformUsage, markItemSoldOffPlatform, MarkSoldOffPlatformPayload } from '../../../hooks/useOffPlatformSales';
 import BulkPriceModal from '../../../components/BulkPriceModal';
 import { ItemFormSheet } from '../../../components/itemForm/ItemFormSheet';
@@ -1078,7 +1078,7 @@ const AddItemsDetailPage = () => {
     const q = itemSearch.trim().toLowerCase();
     let result = items as any[];
     if (statusFilter === 'sold') {
-      result = result.filter((it: any) => it?.status === 'SOLD');
+      result = result.filter(hasSales); // an item with stock left and copies sold is on both tabs
     } else if (statusFilter === 'active') {
       result = result.filter((it: any) => it?.status !== 'SOLD');
     }
@@ -1595,8 +1595,8 @@ const AddItemsDetailPage = () => {
   const selectedItemsList = items.filter((i: any) => selectedItems.has(i.id));
   const selectedPublishable = selectedItemsList.filter((i: any) => computeDraftStatus(i) !== 'PUBLISHED');
   // Sold vs Active counts for the status filter pill row (Patrick feedback 2026-08-02)
-  const soldItemCount = items.filter((i: any) => i.status === 'SOLD').length;
-  const activeItemCount = items.length - soldItemCount;
+  const soldItemCount = items.filter(hasSales).length;
+  const activeItemCount = items.filter((i: any) => i.status !== 'SOLD').length;
 
   const handlePhotoUpload = (urls: string[]) => {
     setFormData((prev) => ({

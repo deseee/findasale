@@ -54,10 +54,11 @@ const InventoryPage: React.FC = () => {
   const [batchPullProgress, setBatchPullProgress] = useState<{ current: number; total: number } | null>(null);
 
   const { showToast } = useToast();
+  const showSold = statusFilter === 'SOLD';
   const { inventoryItems, loading, isRemovingFromInventory, isPullingFromInventory, removeFromInventory, pullFromInventory, getPriceHistory } =
     // Persistent Inventory is PRO (roadmap #25, GET /api/item-inventory is requireTier('PRO')).
     // Do not fire the list query for SIMPLE organizers: it would 403 behind the upgrade overlay.
-    useInventory(user?.roles?.includes('ORGANIZER') && canAccess('PRO') ? user?.id : undefined);
+    useInventory(user?.roles?.includes('ORGANIZER') && canAccess('PRO') ? user?.id : undefined, showSold);
 
   // Fetch locations for filter
   useEffect(() => {
@@ -83,7 +84,7 @@ const InventoryPage: React.FC = () => {
       const matchesCondition = !conditionFilter || item.condition === conditionFilter;
       const matchesMinPrice = !minPrice || (item.price && item.price >= parseFloat(minPrice));
       const matchesMaxPrice = !maxPrice || (item.price && item.price <= parseFloat(maxPrice));
-      const matchesStatus = !statusFilter || item.status === statusFilter;
+      const matchesStatus = !statusFilter || showSold || item.status === statusFilter; // the sold list is already only what sold
       // Feature #311: Multi-Location Inventory View
       const matchesLocation = !locationFilter || item.locationId === locationFilter;
 
@@ -97,7 +98,7 @@ const InventoryPage: React.FC = () => {
         matchesLocation
       );
     });
-  }, [inventoryItems, searchQuery, categoryFilter, conditionFilter, minPrice, maxPrice, statusFilter, locationFilter]);
+  }, [inventoryItems, searchQuery, categoryFilter, conditionFilter, minPrice, maxPrice, statusFilter, showSold, locationFilter]);
 
   const handlePullClick = (itemId: string, itemTitle: string) => {
     setPullModal({ isOpen: true, inventoryItemId: itemId, itemTitle });
@@ -231,7 +232,7 @@ const InventoryPage: React.FC = () => {
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Status</label>
-                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100">
+                <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setSelectedItemIds(new Set()); }} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100">
                   <option value="">All</option>
                   <option value="AVAILABLE">Available</option>
                   <option value="IN_SALE">In Sale</option>
@@ -267,7 +268,7 @@ const InventoryPage: React.FC = () => {
               <span className="text-sm text-gray-600 dark:text-gray-400">
                 {filteredItems.length} item{filteredItems.length !== 1 ? 's' : ''}
               </span>
-              {filteredItems.length > 0 && (
+              {filteredItems.length > 0 && !showSold && (
                 <button
                   onClick={() => {
                     if (selectedItemIds.size === filteredItems.length) {
@@ -289,8 +290,8 @@ const InventoryPage: React.FC = () => {
             ) : filteredItems.length === 0 ? (
               <EmptyState
                 icon="📦"
-                heading={searchQuery || categoryFilter || conditionFilter || minPrice || maxPrice ? "No items match your filters" : "Your inventory is empty"}
-                subtext={searchQuery || categoryFilter || conditionFilter || minPrice || maxPrice ? "Try adjusting your search terms, category, or price range to find items in your inventory." : "Add items to get started building your inventory."}
+                heading={searchQuery || categoryFilter || conditionFilter || minPrice || maxPrice ? "No items match your filters" : showSold ? "Nothing has sold yet" : "Your inventory is empty"}
+                subtext={searchQuery || categoryFilter || conditionFilter || minPrice || maxPrice ? "Try adjusting your search terms, category, or price range to find items in your inventory." : showSold ? "Items show here with where, when and for how much they sold." : "Add items to get started building your inventory."}
               />
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -298,12 +299,12 @@ const InventoryPage: React.FC = () => {
                   <InventoryItemCard
                     key={item.id}
                     {...item}
-                    onPull={() => handlePullClick(item.id, item.title)}
-                    onDelete={() => removeFromInventory(item.id)}
+                    onPull={showSold ? undefined : () => handlePullClick(item.id, item.title)}
+                    onDelete={showSold ? undefined : () => removeFromInventory(item.id)}
                     onViewHistory={() => handleViewHistory(item.id, item.title)}
                     isLoading={isRemovingFromInventory || isPullingFromInventory}
                     isSelected={selectedItemIds.has(item.id)}
-                    onToggleSelect={() => handleToggleSelect(item.id)}
+                    onToggleSelect={showSold ? undefined : () => handleToggleSelect(item.id)}
                   />
                 ))}
               </div>

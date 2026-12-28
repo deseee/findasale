@@ -368,11 +368,16 @@ export async function processFacebookMarketplaceOrderEmail(
 
   const itemTitleFromSubject = parseItemTitleFromSubject(email.subject);
   const saleTitle = bestSaleTitle(itemTitleFromSubject, email.rawBody);
-  const facts: SaleFacts = { price: parseFacebookSaleEmailPrice(email.rawBody), lateNotice: isLabelEmail };
   const searchTexts = [...(email.links ?? []), ...(email.rawBody ? [email.rawBody] : [])];
 
   const remoteListingId = extractFirstMatch(LISTING_ID_PATTERN, searchTexts);
   const remoteOrderId = extractFirstMatch(ORDER_ID_PATTERN, searchTexts);
+  const facts: SaleFacts = {
+    price: parseFacebookSaleEmailPrice(email.rawBody),
+    lateNotice: isLabelEmail,
+    source: 'ORDER_EMAIL',
+    orderId: remoteOrderId,
+  };
 
   // One sale can send an order email AND, later, a shipping-label email. An item with several units may be listed again in
   // between under a new Facebook listing id, so the second email of the first sale must not take another unit.

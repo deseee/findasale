@@ -66,6 +66,7 @@ import { processPoshmarkSoldEmail, type PoshmarkSoldEmailResult } from './poshma
 import { processGrailedSoldEmail, type GrailedSoldEmailResult } from './grailedSoldEmailDetection';
 import { prisma } from '../lib/prisma';
 import { runWithSoldEmailSource } from './soldEmailSourceGuard';
+import { backfillOneSoldMailbox } from './saleOrderBackfill';
 import { createNotification } from '../lib/notificationService';
 import {
   notifyOrganizerVintedBundleSale,
@@ -904,6 +905,12 @@ export async function pollFacebookMarketplaceSoldEmails(): Promise<FacebookSoldE
     await processMercariBatch(client, result);
     await processPoshmarkBatch(client, result);
     await processGrailedBatch(client, result);
+    // Prices of older sales, from the emails that are still here (2026-12-28).
+    await backfillOneSoldMailbox(client, {
+      parse: parseImapMessageToInboundEmail,
+      info: (c, uids, label) => fetchWindowMessageInfo(c, uids, label, result),
+      eventKey: soldEmailEventKey,
+    });
 
     console.log(
       `[facebookMarketplaceEmailPollService] Done. processed=${result.processed} matched=${result.matched} unmatched=${result.unmatched} ignored=${result.ignored} ` +

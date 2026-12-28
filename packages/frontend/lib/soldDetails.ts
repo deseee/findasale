@@ -8,12 +8,19 @@ export interface ItemSaleRow {
   key: string;
   channel: string | null;
   soldAt: string | null;
-  soldAtBasis: 'ORDER' | 'DETECTED' | 'MARKED' | 'EDITED' | null;
+  /** BY = sold on that day or before. */
+  soldAtBasis: 'ORDER' | 'DETECTED' | 'MARKED' | 'EDITED' | 'BY' | null;
   soldPrice: number | null;
+  /** Where the price came from. Null for no price and for a FindA.Sale payment. */
+  priceSource?: 'ORDER_API' | 'ORDER_EMAIL' | 'ORDER_PAGE' | 'ORDER_SHARE' | 'CHAT' | 'ORGANIZER' | null;
   includesShipping: boolean;
   quantity: number;
   /** False for a sale paid through FindA.Sale: the payment is its record. */
   editable: boolean;
+  /** The marketplace canceled this order after the sale was recorded. */
+  canceled?: boolean;
+  /** The buyer came from `channel` and paid through FindA.Sale. */
+  paidVia?: 'FINDASALE' | 'FINDASALE_POS';
 }
 
 export interface ItemSoldInfo {
@@ -46,6 +53,18 @@ const CHANNEL_LABELS: Record<string, string> = {
 
 export function channelLabel(channel: string | null): string {
   return channel ? CHANNEL_LABELS[channel] ?? channel : NOT_RECORDED;
+}
+
+/** Where one sale was made: "Facebook Marketplace, paid at the FindA.Sale register". */
+export function saleChannelText(row: Pick<ItemSaleRow, 'channel' | 'paidVia'>): string {
+  if (!row.channel) return 'Marketplace not recorded';
+  if (!row.paidVia) return channelLabel(row.channel);
+  return `${channelLabel(row.channel)}, paid ${row.paidVia === 'FINDASALE_POS' ? 'at the' : 'through'} ${channelLabel(row.paidVia)}`;
+}
+
+/** Sales for the Sold tab: a sold item, or one with stock left that has sold some copies. */
+export function hasSales(item: { status?: string | null; soldInfo?: ItemSoldInfo | null } | null | undefined): boolean {
+  return item?.status === 'SOLD' || !!item?.soldInfo?.sales.length;
 }
 
 /** What the organizer can choose, in the order shown. Matches PICKABLE_SALE_CHANNELS on the backend. */
@@ -88,15 +107,34 @@ export function soldDateText(row: Pick<ItemSaleRow, 'soldAt' | 'soldAtBasis'>, t
   const day = d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone });
   if (row.soldAtBasis === 'DETECTED') return `Found sold ${day}`;
   if (row.soldAtBasis === 'MARKED') return `Marked sold ${day}`;
+  if (row.soldAtBasis === 'BY') return `Sold on or before ${day}`;
   return day;
 }
 
 /** What it sold for. The asking price is named as the asking price, never as what it sold for. */
-export function soldPriceText(row: Pick<ItemSaleRow, 'soldPrice' | 'includesShipping' | 'quantity'>, askingPrice?: number | null): string {
+export function soldPriceText(row: Pick<ItemSaleRow, 'soldPrice' | 'includesShipping' | 'quantity' | 'canceled'>, askingPrice?: number | null): string {
+  if (row.canceled) return `Order canceled${row.soldPrice !== null ? ` (${formatDollars(row.soldPrice)})` : ''}, so you may still have it`;
   if (row.soldPrice !== null) {
     return `Sold for ${formatDollars(row.soldPrice)}${row.quantity > 1 ? ' in all' : ''}${row.includesShipping ? ' with shipping' : ''}`;
   }
   return askingPrice ? `Sold price not recorded, listed at ${formatDollars(askingPrice)}` : 'Sold price not recorded';
+}
+
+/** Where the sold price came from, in a few words. Null when there is nothing to say. */
+export function priceSourceText(row: Pick<ItemSaleRow, 'soldPrice' | 'priceSource' | 'channel' | 'editable' | 'canceled'>): string | null {
+  if (row.soldPrice === null || row.canceled) return null;
+  if (!row.editable) return 'from the payment';
+  const place = row.channel ? channelLabel(row.channel) : 'marketplace';
+  if (row.priceSource === 'ORDER_API' || row.priceSource === 'ORDER_PAGE') return `from the ${place} order`;
+  if (row.priceSource === 'ORDER_SHARE') return `its share of a ${place} bundle`;
+  if (row.priceSource === 'CHAT') return `from the ${row.channel === 'FACEBOOK' ? 'Facebook' : place} chat`;
+  if (row.priceSource === 'ORDER_EMAIL') return `from the ${place} sale email`;
+  return row.priceSource === 'ORGANIZER' ? 'entered by you' : null;
+}
+
+/** Hint in the empty sold price field. The asking price is named as that, so it is never taken for what the buyer paid. */
+export function soldPriceHint(row: Pick<ItemSaleRow, 'quantity'>, askingPrice?: number | null): string {
+  return askingPrice && row.quantity === 1 ? `Listed at ${formatDollars(askingPrice)}` : 'Not recorded';
 }
 
 /** One line above the sales of an item with several copies. Null when there is a single sale of one copy. */

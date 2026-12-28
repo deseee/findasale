@@ -413,7 +413,11 @@ export async function runEtsySoldSync(deps: EtsySoldSyncDeps = {}): Promise<Etsy
         deps,
         result
       );
-      if (r === 'polled') result.polled++;
+      if (r === 'polled') {
+        result.polled++;
+        // Sales recorded before their price was kept (2026-12-28).
+        if (!deps.db) await (await import('../services/saleOrderBackfill')).fillEtsyPrices(organizerId);
+      }
       else if (r === 'not-due') result.pollNotDue++;
       else if (r === 'failed') result.pollFailed++;
     } catch (err: any) {

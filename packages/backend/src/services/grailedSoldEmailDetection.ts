@@ -156,7 +156,7 @@ export async function processGrailedSoldEmail(
     return { kind: 'unmatched', organizerId, title: null, reason: 'grailed_unparsed' };
   }
 
-  const r = await runWithSaleFacts({ price: parseGrailedSoldEmailPrice(email.rawBody) }, () => processReport(organizerId, title));
+  const r = await runWithSaleFacts({ price: parseGrailedSoldEmailPrice(email.rawBody), source: 'ORDER_EMAIL' }, () => processReport(organizerId, title));
   switch (r.result) {
     case 'sold':
     case 'alreadySold':
