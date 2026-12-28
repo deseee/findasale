@@ -306,7 +306,7 @@ test('background: a price change stopped at Facebook\'s Shipping Terms waits for
   const stop = { state: 'fail', code: 'shipping_terms_needs_you', reason: 'x', scratch: {} };
   const a = await runPump('FACEBOOK', stop, { ok: true });
   assert.strictEqual(a.state.items['FACEBOOK:i1'].termsWait, true); assert.deepStrictEqual(a.logged, ['shipping_terms_needs_you']); assert.strictEqual(a.notified.length, 1);
-  const wait = () => ({ items: { 'FACEBOOK:i1': C.recordTermsWait(Date.now()) } });
+  const wait = () => ({ items: { 'FACEBOOK:i1': C.recordTermsWait({ price: 250 }, Date.now()) } });
   const b = await runPump('FACEBOOK', stop, { ok: true }, wait(), false);
   assert.strictEqual(b.out, 'nothing_due'); assert.strictEqual(b.logged.length, 0);
   const c = await runPump('FACEBOOK', { state: 'done', details: {}, scratch: { fbTermsAccepted: true } }, { ok: true }, wait(), true);

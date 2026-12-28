@@ -348,7 +348,7 @@ describe('syncService on an in-memory database', () => {
 
   it('apply removes what TCGplayer sold through the stock call, ends the sold-out item and reports it for propagation', async () => {
     const db = seed();
-    const sold: Array<{ itemId: string; fullySoldOut: boolean; remainingStock: number }> = [];
+    const sold: Array<{ itemId: string; units: number; fullySoldOut: boolean; remainingStock: number }> = [];
     const deps = fakeDeps(db, sold);
     const report = await applyReconcile(
       db,
@@ -363,8 +363,8 @@ describe('syncService on an in-memory database', () => {
     expect(db.card('a').tcgplayerQty).toBe(3);
     expect(db.card('b').tcgplayerQty).toBe(0);
     expect(sold).toEqual([
-      { itemId: 'a', fullySoldOut: false, remainingStock: 3 },
-      { itemId: 'b', fullySoldOut: true, remainingStock: 0 },
+      { itemId: 'a', units: 2, fullySoldOut: false, remainingStock: 3 },
+      { itemId: 'b', units: 2, fullySoldOut: true, remainingStock: 0 },
     ]);
     // not touched
     expect(db.find('other-sale').stockSold).toBe(0);
@@ -385,7 +385,7 @@ describe('syncService on an in-memory database', () => {
     };
     const file = fileOf([fileRow(0), fileRow(0, { row: 3, productId: 2002, key: '2002|NM|N' })]);
     await expect(applyReconcile(db, 'sale-1', file, OPTS, deps)).rejects.toThrow('database unavailable');
-    expect(sold).toEqual([{ itemId: 'a', fullySoldOut: true, remainingStock: 0 }]);
+    expect(sold).toEqual([{ itemId: 'a', units: 5, fullySoldOut: true, remainingStock: 0 }]);
   });
 
   it('running the same file twice changes nothing the second time', async () => {

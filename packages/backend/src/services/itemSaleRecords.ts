@@ -1,0 +1,470 @@
+/**
+ * Where, when and for how much an item sold (2026-12-28). Backs the organizer's sold list.
+ *
+ * Sales paid through FindA.Sale (checkout, register) are already Purchase rows and are only read here. Every other sale
+ * writes one ItemSaleRecord: marketplace sales as they are detected, and sales the organizer marks by hand.
+ *
+ * Older sales are read from the records that prove them (an eBay or Etsy ledger row, a sold listing row, an off-platform
+ * sale, the item's lastSoldVia tag). What nothing proves stays null, which the app shows as "Not recorded".
+ *
+ * Writing never blocks or undoes a sale: every write here is best effort, after the stock change has committed.
+ */
+import { prisma } from '../lib/prisma';
+import { cleanSalePrice, getSaleFacts } from './saleFacts';
+import { getSoldEmailSource } from './soldEmailSourceGuard';
+
+/** Marketplaces and places an organizer can choose for a sale they mark or correct by hand. */
+export const PICKABLE_SALE_CHANNELS = [
+  'EBAY', 'FACEBOOK', 'VINTED', 'MERCARI', 'POSHMARK', 'GRAILED', 'CRAIGSLIST', 'ETSY', 'SHOPIFY', 'REVERB', 'DISCOGS',
+  'GUMTREE_AU', 'TCGPLAYER', 'IN_PERSON', 'OTHER',
+] as const;
+export type PickableSaleChannel = (typeof PICKABLE_SALE_CHANNELS)[number];
+
+/** FINDASALE = online checkout, FINDASALE_POS = register, OFF_PLATFORM = marked "outside FindA.Sale" with no place given. */
+export type SaleChannel = PickableSaleChannel | 'FINDASALE' | 'FINDASALE_POS' | 'OFF_PLATFORM';
+
+export type SoldAtBasis = 'ORDER' | 'DETECTED' | 'MARKED' | 'EDITED';
+
+export function isPickableSaleChannel(v: unknown): v is PickableSaleChannel {
+  return typeof v === 'string' && (PICKABLE_SALE_CHANNELS as readonly string[]).includes(v);
+}
+
+const SOLD_VIA_CHANNEL: Record<string, SaleChannel> = {
+  EBAY: 'EBAY',
+  FB_NATIVE: 'FACEBOOK',
+  FB_EMAIL_ORDER: 'FACEBOOK',
+  VINTED: 'VINTED',
+  MERCARI: 'MERCARI',
+  POSHMARK: 'POSHMARK',
+  GRAILED: 'GRAILED',
+  ETSY: 'ETSY',
+  REVERB: 'REVERB',
+  DISCOGS: 'DISCOGS',
+  POS: 'FINDASALE_POS',
+  STRIPE: 'FINDASALE',
+  OFF_PLATFORM_MANUAL: 'OFF_PLATFORM',
+};
+
+/** Item.lastSoldVia to a channel. Null for no tag or one this file does not know. */
+export function channelFromSoldVia(via: string | null | undefined): SaleChannel | null {
+  return SOLD_VIA_CHANNEL[(via ?? '').trim()] ?? null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Writing
+// ---------------------------------------------------------------------------------------------
+
+const validDate = (d: Date | null | undefined): Date | null => (d instanceof Date && !Number.isNaN(d.getTime()) ? d : null);
+
+export interface NewItemSale {
+  itemId: string;
+  channel: SaleChannel | null;
+  soldAt: Date | null;
+  soldAtBasis: SoldAtBasis;
+  soldPrice?: number | null;
+  quantity?: number;
+  source: 'MARKETPLACE' | 'MANUAL';
+  externalKey?: string | null;
+}
+
+/** Saves one sale. A sale already saved under the same key is left as it is. Never throws. */
+export async function recordItemSale(sale: NewItemSale, db: any = prisma): Promise<void> {
+  const table = db.itemSaleRecord;
+  if (!table) return;
+  try {
+    const soldAt = validDate(sale.soldAt);
+    await table.create({
+      data: {
+        itemId: sale.itemId,
+        channel: sale.channel,
+        soldAt,
+        soldAtBasis: soldAt ? sale.soldAtBasis : null,
+        soldPrice: cleanSalePrice(sale.soldPrice),
+        quantity: Math.max(1, Math.floor(sale.quantity ?? 1)),
+        source: sale.source,
+        externalKey: sale.externalKey ?? null,
+      },
+    });
+  } catch (err: any) {
+    if (err?.code === 'P2002') return;
+    console.warn(`[ItemSale] could not record the sale of item ${sale.itemId}:`, err?.message || err);
+  }
+}
+
+const JOB_MATCH_MS = 10 * 60 * 1000;
+
+/**
+ * Saves a marketplace sale that was just committed. The listing row the commit wrote for this sale (sold_on_<platform>)
+ * becomes the key, so the row is not read a second time as an older sale of its own.
+ */
+export async function recordDetectedSale(itemId: string, soldVia: string, orderCreatedAt?: Date | null): Promise<void> {
+  if (!(prisma as any).itemSaleRecord) return;
+  const facts = getSaleFacts();
+  const emailDate = validDate(getSoldEmailSource()?.sentAt);
+  const orderDate = validDate(facts?.soldAt) ?? validDate(orderCreatedAt) ?? (facts?.lateNotice ? null : emailDate);
+  let externalKey: string | null = null;
+  const channel = channelFromSoldVia(soldVia);
+  if (channel) {
+    try {
+      const job = await prisma.marketplaceListingJob.findFirst({
+        where: {
+          itemId,
+          action: 'REMOVE',
+          status: 'REMOVED',
+          lastErrorMessage: { startsWith: `sold_on_${channel.toLowerCase()}` },
+          createdAt: { gte: new Date(Date.now() - JOB_MATCH_MS) },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+      if (job) externalKey = `job:${job.id}`;
+    } catch (err: any) {
+      console.warn(`[ItemSale] sold listing row lookup failed for item ${itemId}:`, err?.message || err);
+    }
+  }
+  await recordItemSale({
+    itemId,
+    channel,
+    soldAt: orderDate ?? emailDate ?? new Date(),
+    soldAtBasis: orderDate ? 'ORDER' : 'DETECTED',
+    soldPrice: facts?.price,
+    source: 'MARKETPLACE',
+    externalKey,
+  });
+}
+
+/** Saves a sale the organizer marked by hand. Without a chosen place the marketplace stays "Not recorded". */
+export async function recordManualSale(sale: {
+  itemId: string;
+  channel: SaleChannel | null;
+  quantity?: number;
+  soldPrice?: number | null;
+  externalKey?: string;
+}): Promise<void> {
+  await recordItemSale({ ...sale, soldAt: new Date(), soldAtBasis: 'MARKED', source: 'MANUAL' });
+}
+
+/** Takes `units` off the newest sales marked by hand (a row with no units left is closed). Never throws. */
+export async function releaseManualSaleUnits(itemId: string, units: number, db: any = prisma): Promise<void> {
+  const table = db.itemSaleRecord;
+  if (!table) return;
+  try {
+    let left = units;
+    const rows = await table.findMany({
+      where: { itemId, source: 'MANUAL', voidedAt: null },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, quantity: true },
+    });
+    for (const r of rows) {
+      if (left <= 0) break;
+      const taken = Math.min(left, r.quantity);
+      left -= taken;
+      await table.update({
+        where: { id: r.id },
+        // The price was for all the units, so it no longer fits the ones that are left.
+        data: taken === r.quantity ? { voidedAt: new Date() } : { quantity: r.quantity - taken, soldPrice: null },
+      });
+    }
+  } catch (err: any) {
+    console.warn(`[ItemSale] could not take back a hand-marked sale of item ${itemId}:`, err?.message || err);
+  }
+}
+
+/**
+ * The sale of a single-unit item was cancelled or undone. Closes its records, and marks the older ledger rows that are
+ * kept on purpose (eBay, Etsy, sold listing rows) so they are not read as the next sale. Never throws.
+ */
+export async function voidItemSales(itemId: string): Promise<void> {
+  const table = (prisma as any).itemSaleRecord;
+  if (!table) return;
+  try {
+    const now = new Date();
+    await table.updateMany({ where: { itemId, voidedAt: null }, data: { voidedAt: now } });
+    const older = await loadLedgerRows([itemId]);
+    const keys = [
+      ...older.ebay.map((e) => ebaySaleKey(e.ebayOrderId, e.ebayLineItemId)),
+      ...older.etsy.map((e) => etsySaleKey(e.transactionId)),
+      ...older.jobs.map((j) => `job:${j.id}`),
+    ];
+    if (keys.length) {
+      await table.createMany({
+        data: keys.map((externalKey) => ({ itemId, source: 'MARKETPLACE', externalKey, voidedAt: now })),
+        skipDuplicates: true,
+      });
+    }
+  } catch (err: any) {
+    console.warn(`[ItemSale] could not close the sales of item ${itemId}:`, err?.message || err);
+  }
+}
+
+/** Closes one sale whose order was cancelled while the item's other sales stand. Never throws. */
+export async function voidSaleByKey(externalKey: string): Promise<void> {
+  const table = (prisma as any).itemSaleRecord;
+  if (!table) return;
+  try {
+    await table.updateMany({ where: { externalKey, voidedAt: null }, data: { voidedAt: new Date() } });
+  } catch (err: any) {
+    console.warn(`[ItemSale] could not close the sale ${externalKey}:`, err?.message || err);
+  }
+}
+
+/** The organizer put a sold item back on sale by hand. `unitsReturned` = units given back to stock by that edit. */
+export async function onSoldItemMadeAvailable(item: { id: string; stockTotal: number | null }, unitsReturned: number): Promise<void> {
+  if ((item.stockTotal ?? 1) <= 1) return voidItemSales(item.id);
+  await releaseManualSaleUnits(item.id, unitsReturned > 0 ? unitsReturned : Number.MAX_SAFE_INTEGER);
+}
+
+export const ebaySaleKey = (orderId: string, lineItemId: string): string => `ebay:${orderId}:${lineItemId}`;
+export const etsySaleKey = (transactionId: string): string => `etsy:${transactionId}`;
+
+// ---------------------------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------------------------
+
+export interface ItemSaleRow {
+  /** Names the sale when it is corrected. */
+  key: string;
+  channel: SaleChannel | null;
+  soldAt: string | null;
+  soldAtBasis: SoldAtBasis | null;
+  soldPrice: number | null;
+  /** The recorded amount is what the buyer paid with shipping in it. */
+  includesShipping: boolean;
+  quantity: number;
+  /** False for sales paid through FindA.Sale: the payment is the record. */
+  editable: boolean;
+}
+
+export interface ItemSoldInfo {
+  sales: ItemSaleRow[];
+  /** All sales, when there are more than `sales` holds. */
+  totalSales: number;
+}
+
+export interface SoldInfoItem {
+  id: string;
+  status: string;
+  lastSoldVia?: string | null;
+  stockTotal?: number | null;
+  stockSold?: number | null;
+  listingType?: string | null;
+}
+
+export interface SaleEvidence {
+  purchases: Array<{
+    id: string; amount: number; source: string; createdAt: Date; bulkQuantity: number | null;
+    deliveryMethod: string | null; buyerPremiumAmount: number | null; organizerAbsorbedPremium: boolean | null;
+  }>;
+  records: Array<{
+    id: string; channel: string | null; soldAt: Date | null; soldAtBasis: string | null; soldPrice: unknown;
+    quantity: number; externalKey: string | null; voidedAt: Date | null; createdAt: Date;
+  }>;
+  ebay: Array<{ ebayOrderId: string; ebayLineItemId: string; quantitySold: number; bulkQuantity: number | null; bulkReleasedAt: Date | null; soldAt: Date }>;
+  etsy: Array<{ transactionId: string; quantity: number; soldAt: Date }>;
+  offPlatform: Array<{ id: string; quantity: number; reportedAmount: unknown; createdAt: Date }>;
+  jobs: Array<{ id: string; platform: string; createdAt: Date }>;
+}
+
+const EMPTY_EVIDENCE: SaleEvidence = { purchases: [], records: [], ebay: [], etsy: [], offPlatform: [], jobs: [] };
+
+const decimalToNumber = (v: unknown): number | null => (v === null || v === undefined ? null : cleanSalePrice(Number(v)));
+
+type Ranked = ItemSaleRow & { at: number };
+
+function ranked(row: Omit<ItemSaleRow, 'includesShipping' | 'editable'> & Partial<ItemSaleRow>, at: Date): Ranked {
+  return { includesShipping: false, editable: true, ...row, at: at.getTime() };
+}
+
+/** Every sale of one item, newest first. Pure. An item that is on sale and has sold nothing gives an empty list. */
+export function buildItemSales(item: SoldInfoItem, evidence: Partial<SaleEvidence>): ItemSaleRow[] {
+  const ev: SaleEvidence = { ...EMPTY_EVIDENCE, ...evidence };
+  const total = item.stockTotal ?? 1;
+  const multi = total > 1;
+  if (item.listingType === 'CONSIGNOR_TAG') return [];
+  if (item.status !== 'SOLD' && !(multi && (item.stockSold ?? 0) > 0)) return [];
+
+  const proven: Ranked[] = [
+    ...ev.purchases.map((p) => {
+      const premium = p.organizerAbsorbedPremium ? 0 : p.buyerPremiumAmount ?? 0;
+      return ranked({
+        key: `purchase:${p.id}`,
+        channel: p.source === 'POS' ? 'FINDASALE_POS' : 'FINDASALE',
+        soldAt: p.createdAt.toISOString(),
+        soldAtBasis: 'ORDER',
+        soldPrice: cleanSalePrice(p.amount - premium),
+        quantity: p.bulkQuantity ?? 1,
+        includesShipping: p.deliveryMethod === 'SHIP',
+        editable: false,
+      }, p.createdAt);
+    }),
+    ...ev.records.filter((r) => !r.voidedAt).map((r) =>
+      ranked({
+        key: r.externalKey ?? `rec:${r.id}`,
+        channel: r.channel as SaleChannel | null,
+        soldAt: r.soldAt ? r.soldAt.toISOString() : null,
+        soldAtBasis: r.soldAt ? (r.soldAtBasis as SoldAtBasis | null) : null,
+        soldPrice: decimalToNumber(r.soldPrice),
+        quantity: r.quantity,
+      }, r.soldAt ?? r.createdAt)
+    ),
+  ];
+
+  const known = new Set(ev.records.map((r) => r.externalKey));
+  const older: Ranked[] = [
+    ...ev.ebay.filter((e) => !e.bulkReleasedAt).map((e) =>
+      ranked({
+        key: ebaySaleKey(e.ebayOrderId, e.ebayLineItemId), channel: 'EBAY', soldAt: e.soldAt.toISOString(), soldAtBasis: 'DETECTED',
+        soldPrice: null, quantity: e.bulkQuantity ?? e.quantitySold,
+      }, e.soldAt)
+    ),
+    ...ev.etsy.map((e) =>
+      ranked({ key: etsySaleKey(e.transactionId), channel: 'ETSY', soldAt: e.soldAt.toISOString(), soldAtBasis: 'ORDER', soldPrice: null, quantity: e.quantity }, e.soldAt)
+    ),
+    ...ev.offPlatform.map((o) =>
+      ranked({
+        key: `offplatform:${o.id}`, channel: 'OFF_PLATFORM', soldAt: o.createdAt.toISOString(), soldAtBasis: 'MARKED',
+        soldPrice: decimalToNumber(o.reportedAmount), quantity: o.quantity,
+      }, o.createdAt)
+    ),
+    ...ev.jobs.map((j) =>
+      ranked({ key: `job:${j.id}`, channel: j.platform as SaleChannel, soldAt: j.createdAt.toISOString(), soldAtBasis: 'DETECTED', soldPrice: null, quantity: 1 }, j.createdAt)
+    ),
+  ].filter((r) => !known.has(r.key));
+
+  const newestFirst = (a: Ranked, b: Ranked) => b.at - a.at;
+  const strip = ({ at: _at, ...row }: Ranked): ItemSaleRow => row;
+  const viaChannel = channelFromSoldVia(item.lastSoldVia);
+  const unknownKey = (): string => {
+    const open = new Set(proven.map((r) => r.key));
+    let key = `item:${item.id}`;
+    for (let n = 2; open.has(key); n++) key = `item:${item.id}:${n}`;
+    return key;
+  };
+  const unknown = (quantity: number, channel: SaleChannel | null): ItemSaleRow => ({
+    key: unknownKey(), channel, soldAt: null, soldAtBasis: null, soldPrice: null, includesShipping: false, quantity, editable: true,
+  });
+
+  if (!multi) {
+    // One unit has one sale. A ledger row of a sale that was cancelled earlier must not speak for the current one, so an
+    // older row counts only when it agrees with the tag of the last sale (or there is no tag).
+    const row = [...proven].sort(newestFirst)[0] ?? older.filter((r) => !viaChannel || r.channel === viaChannel).sort(newestFirst)[0];
+    return [row ? strip(row) : unknown(1, viaChannel)];
+  }
+
+  const rows = [...proven, ...older].sort(newestFirst).map(strip);
+  const counted = rows.reduce((n, r) => n + r.quantity, 0);
+  const missing = Math.max((item.stockSold ?? 0) - counted, 0) || (rows.length === 0 ? total : 0);
+  // The tag names the channel of the last unit only, so it says nothing about several units with no record.
+  return missing > 0 ? [...rows, unknown(missing, missing === 1 && rows.length === 0 ? viaChannel : null)] : rows;
+}
+
+async function loadLedgerRows(itemIds: string[]) {
+  const [ebay, etsy, jobs] = await Promise.all([
+    prisma.ebaySoldEvent.findMany({
+      where: { itemId: { in: itemIds } },
+      select: { itemId: true, ebayOrderId: true, ebayLineItemId: true, quantitySold: true, bulkQuantity: true, bulkReleasedAt: true, soldAt: true },
+    }),
+    prisma.etsySoldEvent.findMany({
+      where: { itemId: { in: itemIds } },
+      select: { itemId: true, transactionId: true, quantity: true, soldAt: true },
+    }),
+    prisma.marketplaceListingJob.findMany({
+      where: { itemId: { in: itemIds }, action: 'REMOVE', status: 'REMOVED', lastErrorMessage: { startsWith: 'sold_on_' } },
+      select: { id: true, itemId: true, platform: true, createdAt: true },
+    }),
+  ]);
+  return { ebay, etsy, jobs };
+}
+
+/** Sale rows per item id. Items that have sold nothing are left out. The caller has already checked who owns the items. */
+export async function loadItemSales(items: SoldInfoItem[]): Promise<Map<string, ItemSaleRow[]>> {
+  const out = new Map<string, ItemSaleRow[]>();
+  const wanted = items.filter((i) => i.listingType !== 'CONSIGNOR_TAG' && (i.status === 'SOLD' || (i.stockSold ?? 0) > 0));
+  if (wanted.length === 0) return out;
+  const ids = wanted.map((i) => i.id);
+  const [purchases, records, ledger, offPlatform] = await Promise.all([
+    prisma.purchase.findMany({
+      where: { itemId: { in: ids }, status: { in: ['PAID', 'DISPUTED'] }, isTestTransaction: false, source: { in: ['ONLINE', 'POS'] } },
+      select: { id: true, itemId: true, amount: true, source: true, createdAt: true, bulkQuantity: true, deliveryMethod: true, buyerPremiumAmount: true, organizerAbsorbedPremium: true },
+    }),
+    prisma.itemSaleRecord.findMany({ where: { itemId: { in: ids } } }),
+    loadLedgerRows(ids),
+    prisma.offPlatformSale.findMany({
+      where: { itemId: { in: ids } },
+      select: { id: true, itemId: true, quantity: true, reportedAmount: true, createdAt: true },
+    }),
+  ]);
+  const by = <T extends { itemId: string | null }>(rows: T[]) => {
+    const m = new Map<string, T[]>();
+    for (const r of rows) if (r.itemId) m.set(r.itemId, [...(m.get(r.itemId) ?? []), r]);
+    return (id: string) => m.get(id) ?? [];
+  };
+  const [p, r, e, t, o, j] = [by(purchases), by(records), by(ledger.ebay), by(ledger.etsy), by(offPlatform), by(ledger.jobs)];
+  for (const item of wanted) {
+    const rows = buildItemSales(item, {
+      purchases: p(item.id), records: r(item.id), ebay: e(item.id), etsy: t(item.id), offPlatform: o(item.id), jobs: j(item.id),
+    });
+    if (rows.length) out.set(item.id, rows);
+  }
+  return out;
+}
+
+/** Most sales sent per item to a list page. A bulk card lot can have hundreds. */
+export const MAX_SALES_IN_LIST = 25;
+
+/** For the item lists. A failure only hides the sale details, never the list. */
+export async function soldInfoByItemId(items: SoldInfoItem[]): Promise<Record<string, ItemSoldInfo>> {
+  try {
+    const out: Record<string, ItemSoldInfo> = {};
+    for (const [id, rows] of await loadItemSales(items)) out[id] = { sales: rows.slice(0, MAX_SALES_IN_LIST), totalSales: rows.length };
+    return out;
+  } catch (err: any) {
+    console.warn('[ItemSale] sale details could not be loaded:', err?.message || err);
+    return {};
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Correcting a sale
+// ---------------------------------------------------------------------------------------------
+
+/** A key left out is not changed. Null clears the value. */
+export interface ItemSalePatch {
+  channel?: PickableSaleChannel | null;
+  soldAt?: Date | null;
+  soldPrice?: number | null;
+}
+
+export type ItemSaleEditResult = { ok: true; sales: ItemSaleRow[] } | { ok: false; status: number; message: string };
+
+/** Changes one sale of an item the caller owns. Only the sale's details change: never stock, status or Item.price. */
+export async function editItemSale(item: SoldInfoItem, key: string, patch: ItemSalePatch): Promise<ItemSaleEditResult> {
+  const row = (await loadItemSales([item])).get(item.id)?.find((r) => r.key === key);
+  if (!row) return { ok: false, status: 404, message: 'That sale is no longer on this item. Refresh and try again.' };
+  if (!row.editable) {
+    return { ok: false, status: 409, message: 'This sale was paid through FindA.Sale, so its details come from the payment and cannot be changed.' };
+  }
+  const data = {
+    channel: row.channel as string | null,
+    soldAt: row.soldAt ? new Date(row.soldAt) : null,
+    soldAtBasis: row.soldAtBasis as string | null,
+    soldPrice: row.soldPrice,
+    ...(patch.channel !== undefined ? { channel: patch.channel } : {}),
+    ...(patch.soldPrice !== undefined ? { soldPrice: patch.soldPrice } : {}),
+    ...(patch.soldAt !== undefined ? { soldAt: patch.soldAt, soldAtBasis: patch.soldAt ? 'EDITED' : null } : {}),
+  };
+  if (key.startsWith('rec:')) {
+    await prisma.itemSaleRecord.updateMany({ where: { id: key.slice(4), itemId: item.id }, data });
+  } else {
+    await prisma.itemSaleRecord.upsert({
+      where: { externalKey: key },
+      update: { ...data, quantity: row.quantity, voidedAt: null },
+      create: { ...data, itemId: item.id, quantity: row.quantity, source: 'EDIT', externalKey: key },
+    });
+    if (key.startsWith('offplatform:') && patch.soldPrice !== undefined) {
+      // Keep the off-platform sales log in step.
+      await prisma.offPlatformSale.updateMany({ where: { id: key.slice('offplatform:'.length), itemId: item.id }, data: { reportedAmount: patch.soldPrice } });
+    }
+  }
+  return { ok: true, sales: (await loadItemSales([item])).get(item.id) ?? [] };
+}

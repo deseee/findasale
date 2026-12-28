@@ -30,6 +30,7 @@ import {
 } from './organizerEmailForwardingService';
 import { verifyInboundEmailAuthentication, GRAILED_DKIM_DOMAINS } from './inboundEmailAuthService';
 import { htmlToPlainText } from './vintedSoldEmailDetection';
+import { runWithSaleFacts, parseUsdText } from './saleFacts';
 import { processPlatformSoldReport, type PlatformSoldResult } from './platformSoldDetectionService';
 
 export const GRAILED_SOLD_EMAIL_SENDER = 'help@grailed.com';
@@ -84,6 +85,12 @@ export function parseGrailedSoldEmailTitle(body: string | null | undefined): str
   if (!m) return null;
   const title = m[1].trim();
   return title ? title.slice(0, MAX_TITLE_LEN) : null;
+}
+
+/** The price in the same sentence the title is read from, or null. */
+export function parseGrailedSoldEmailPrice(body: string | null | undefined): number | null {
+  const sentence = body ? BODY_TITLE_RE.exec(htmlToPlainText(body))?.[0] : null;
+  return sentence ? parseUsdText(/\$[\d,.]+$/.exec(sentence)?.[0].replace(/[.,]+$/, '')) : null;
 }
 
 function isExactSender(from: string): boolean {
@@ -149,7 +156,7 @@ export async function processGrailedSoldEmail(
     return { kind: 'unmatched', organizerId, title: null, reason: 'grailed_unparsed' };
   }
 
-  const r = await processReport(organizerId, title);
+  const r = await runWithSaleFacts({ price: parseGrailedSoldEmailPrice(email.rawBody) }, () => processReport(organizerId, title));
   switch (r.result) {
     case 'sold':
     case 'alreadySold':

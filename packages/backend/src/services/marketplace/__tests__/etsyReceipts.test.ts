@@ -116,6 +116,14 @@ describe('extractEtsyTransactions (acceptance 2: only the five fields survive)',
     expect(Object.keys(out[0]).sort()).toEqual(['listingId', 'paidAt', 'quantity', 'receiptId', 'transactionId']);
   });
 
+  it('gives the price of a one-unit transaction, after coupons and only in US dollars', () => {
+    const one = (over: object) => extractEtsyTransactions({ ...receipt(), transactions: [{ ...receipt().transactions[0], quantity: 1, ...over }] })[0].price;
+    expect(one({})).toBe(12.5);
+    expect(one({ shop_coupon: 2.5 })).toBe(10);
+    expect(one({ price: { amount: 1250, divisor: 100, currency_code: 'EUR' } })).toBeUndefined();
+    expect(one({ price: undefined })).toBeUndefined();
+  });
+
   it('carries no buyer field anywhere in the serialized output', () => {
     const text = JSON.stringify(extractEtsyTransactions(receipt()));
     for (const secret of [BUYER_NAME, BUYER_EMAIL, BUYER_STREET, 'Paw Paw', '49079', 'please wrap it', '424242', 'Brass candlestick', 'grandtotal']) {

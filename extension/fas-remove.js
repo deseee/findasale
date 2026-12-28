@@ -615,7 +615,13 @@
       try {
         T('step', 'Syncing a Facebook sale to FindA.Sale', 'This item shows as Sold on Facebook but is still available on FindA.Sale, so it is marked sold here to avoid selling it twice.', { itemId: candidate.id });
         const r = await chrome.runtime.sendMessage({ type: 'markItemSoldFromFacebook', itemId: candidate.id, orderId: match.orderId, listedOn: match.listedOn, several: match.several });
-        if (r && r.ok === false) T('warn', 'fb_sold_sync_rejected', 'FindA.Sale did not accept the sold update.', { itemId: candidate.id, response: r });
+        // 1.0.115: these two answers come from this extension, before FindA.Sale is asked: we closed that listing ourselves, or Facebook is paused.
+        if (r && (r.error === 'closed_by_extension' || r.error === 'platform_paused')) {
+          T('info', 'fb_sold_not_a_sale', r.error === 'platform_paused' ? 'Facebook is paused, so this sold listing is looked at again later.' : 'FindA.Sale closed this Facebook listing itself, so it is not counted as a sale.', { itemId: candidate.id, reason: r.error });
+          continue;
+        }
+        // Not listed as synced below: nothing was recorded.
+        if (r && r.ok === false) { T('warn', 'fb_sold_sync_rejected', 'FindA.Sale did not accept the sold update.', { itemId: candidate.id, response: r }); continue; }
         else if (r && r.data && r.data.ignored) { T('info', 'fb_sold_not_new', 'This sold listing is older than the current one, so nothing was changed.', { itemId: candidate.id, reason: r.data.ignored }); continue; }
         else T('ok', 'FindA.Sale updated.', { itemId: candidate.id });
         matchedTitles.push(candidate.title);

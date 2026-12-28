@@ -28,6 +28,7 @@ import { createNotification } from '../lib/notificationService';
 import { lotChannelRefusal } from './bulkLot/bulkLotInvariants';
 import { isBulkLotsEnabled } from './bulkLot/bulkLotConfig';
 import { organizerEditStampAlways } from '../utils/organizerEdit';
+import { voidItemSales } from './itemSaleRecords';
 import { REOPEN_MARKER, SOLD_VIA_TO_JOB_PLATFORM } from './saleReopenGuard';
 
 /** Channels whose cancellation the organizer attests to. Label is shown to the organizer. */
@@ -201,6 +202,7 @@ export async function reopenAttestedSale(itemId: string, opts: SaleReopenOptions
   if (!flipped) {
     return fail(409, 'RACE', 'The item changed while it was being reopened. Refresh and try again.');
   }
+  await voidItemSales(itemId);
 
   // Single inventory number (2026-10-13): the unit is back in stock, so kits that contain it are recomputed and every market follows
   // the one in-stock number (an eBay listing that was ended when the item sold is relisted with the right quantity). Fire-and-forget.

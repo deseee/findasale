@@ -963,3 +963,43 @@ describe('POST /items/:id/comps', () => {
     expect(await call('comps_2')).toBe(true);
   });
 });
+
+describe('marking items sold in bulk: where they sold', () => {
+  beforeEach(() => {
+    mockPrisma.itemSaleRecord = { create: jest.fn(async () => ({})) };
+    mockPrisma.item.updateMany.mockResolvedValue({ count: 1 });
+    for (const [module, fn] of [
+      ['../controllers/ebayController', 'endEbayListingIfExists'],
+      ['../services/shopifyService', 'markShopifyItemSold'],
+      ['../services/marketplace/discogsListingConnector', 'withdrawDiscogsListingIfExists'],
+      ['../services/marketplace/reverbConnector', 'withdrawReverbListingIfExists'],
+      ['../services/facebookNudgeService', 'notifyFacebookExportedItemSold'],
+    ]) jest.requireMock(module)[fn].mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    delete mockPrisma.itemSaleRecord;
+  });
+
+  const bulk = async (body: Record<string, unknown>) => {
+    const res = makeRes();
+    await findHandler('post', '/bulk')(makeReq({ operation: 'status', value: 'SOLD', itemIds: ['a'], ...body }), res);
+    return res;
+  };
+
+  it('saves the chosen marketplace, one record per item with its copies', async () => {
+    mockPrisma.item.findMany.mockResolvedValue([saleItem('a', { stockTotal: 3, stockSold: 1, listingType: 'FIXED' })]);
+    const res = await bulk({ soldChannel: 'FACEBOOK' });
+    expect(res.statusCode).toBe(200);
+    expect(mockPrisma.itemSaleRecord.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.itemSaleRecord.create.mock.calls[0][0].data).toMatchObject({ itemId: 'a', channel: 'FACEBOOK', quantity: 2, soldAtBasis: 'MARKED', soldPrice: null, source: 'MANUAL' });
+  });
+
+  it('nothing chosen is saved as not recorded, and an unknown marketplace is refused', async () => {
+    mockPrisma.item.findMany.mockResolvedValue([saleItem('a', { stockTotal: 1, stockSold: 0, listingType: 'FIXED' })]);
+    await bulk({});
+    expect(mockPrisma.itemSaleRecord.create.mock.calls[0][0].data.channel).toBeNull();
+    mockPrisma.item.updateMany.mockClear();
+    expect((await bulk({ soldChannel: 'AMAZON' })).statusCode).toBe(400);
+    expect(mockPrisma.item.updateMany).not.toHaveBeenCalled();
+  });
+});

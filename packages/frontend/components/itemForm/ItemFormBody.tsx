@@ -71,6 +71,8 @@ import { vintedListAgainNoteText } from '../../lib/vintedListAgainNote';
 import { ConditionSelect, ConditionGradePicker } from './ConditionFields';
 import { PushFailureBanner, PushNeedsInfoNotice, SaveOutcomeRow, EbayHoldPanel } from './MarketplaceNotices';
 import { PlatformChipStrip, PlatformStatusList } from './PlatformChips';
+import SoldChannelPicker from '../SoldChannelPicker';
+import { channelsFromStatusKeys } from '../../lib/soldDetails';
 import { KitContentsSection, InKitsNote, MakeThisKit, OneOffKitCheckbox } from './KitContentsSection'; // kits live in the Quantity & setup section
 import { bestOfferPctInputBounds, bestOfferPctRangeNote, moneyInputStep } from '../../lib/storedNumberInputs';
 
@@ -135,6 +137,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
   const { tier } = useOrganizerTier();
   const { connection: etsyConnection } = useEtsyConnection();
 
+  const [soldChannel, setSoldChannel] = useState<string | null>(null); // where it sold, asked only while marking it sold
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -644,7 +647,10 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
   // PUT the current form state. Returns the snapshot that was saved and the response body.
   const commitSave = async (opts?: { skipMarketplaceSync?: boolean }): Promise<{ snapshot: SaveSnapshot; data: any }> => {
     const snapshot = makeCurrentSnapshot();
-    const res = await api.put(`/items/${id}`, buildSavePayload(opts));
+    const res = await api.put(`/items/${id}`, {
+      ...buildSavePayload(opts),
+      ...(soldChannel && formData.status === 'SOLD' && item?.status !== 'SOLD' ? { soldChannel } : {}),
+    });
     return { snapshot, data: res.data };
   };
 
@@ -667,6 +673,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
     }
     setSavedAt(Date.now());
     setSaveError(null);
+    setSoldChannel(null);
     queryClient.invalidateQueries({ queryKey: ['item', id] });
     if (item?.saleId) queryClient.invalidateQueries({ queryKey: ['items', item.saleId] });
   };
@@ -3159,6 +3166,15 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   <option value="SOLD">Sold</option>
                   <option value="UNAVAILABLE">Unavailable</option>
                 </select>
+                {formData.status === 'SOLD' && item?.status !== 'SOLD' && (
+                  <div className="mt-3">
+                    <SoldChannelPicker
+                      live={channelsFromStatusKeys(platformChips.filter((c) => c.listed).map((c) => c.key))}
+                      value={soldChannel}
+                      onChange={setSoldChannel}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Sprint 1: Tag Picker */}

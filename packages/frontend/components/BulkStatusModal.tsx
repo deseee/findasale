@@ -17,8 +17,10 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import AccessibleModal from './AccessibleModal';
+import SoldChannelPicker from './SoldChannelPicker';
 
 export interface OffPlatformFields {
+  soldChannel?: string;
   reportedAmount?: string;
   paymentMethodNote?: string;
   buyerNameNote?: string;
@@ -29,7 +31,7 @@ interface BulkStatusModalProps {
   isOpen: boolean;
   selectedCount: number;
   onClose: () => void;
-  onApply: (status: string) => Promise<void>;
+  onApply: (status: string, soldChannel?: string | null) => Promise<void>;
   loading?: boolean;
   /** Whether the organizer has turned on Off-Platform Sales (free; never charged). */
   offPlatformEnabled?: boolean;
@@ -37,6 +39,8 @@ interface BulkStatusModalProps {
   offPlatformSettingsHref?: string;
   /** Called instead of onApply when "Sold -- outside FindA.Sale" is confirmed. */
   onApplyOffPlatform?: (fields: OffPlatformFields) => Promise<void>;
+  /** Marketplaces the selected items are live on: offered first under "Where did it sell?". */
+  liveChannels?: string[];
 }
 
 const ITEM_STATUSES = [
@@ -59,10 +63,12 @@ const BulkStatusModal: React.FC<BulkStatusModalProps> = ({
   offPlatformEnabled = false,
   offPlatformSettingsHref = '/organizer/settings?tab=subscription',
   onApplyOffPlatform,
+  liveChannels = [],
 }) => {
   const [selectedStatus, setSelectedStatus] = useState('');
   const [isApplying, setIsApplying] = useState(false);
   const [error, setError] = useState('');
+  const [soldChannel, setSoldChannel] = useState<string | null>(null);
   const [reportedAmount, setReportedAmount] = useState('');
   const [paymentMethodNote, setPaymentMethodNote] = useState('');
   const [buyerNameNote, setBuyerNameNote] = useState('');
@@ -81,6 +87,7 @@ const BulkStatusModal: React.FC<BulkStatusModalProps> = ({
 
   const handleClose = () => {
     setSelectedStatus('');
+    setSoldChannel(null);
     setError('');
     resetOffPlatformFields();
     onClose();
@@ -104,8 +111,10 @@ const BulkStatusModal: React.FC<BulkStatusModalProps> = ({
           paymentMethodNote: paymentMethodNote.trim() || undefined,
           buyerNameNote: buyerNameNote.trim() || undefined,
           buyerEmailNote: buyerEmailNote.trim() || undefined,
+          soldChannel: soldChannel ?? undefined,
         });
         setSelectedStatus('');
+        setSoldChannel(null);
         resetOffPlatformFields();
         onClose();
       } catch (err: any) {
@@ -118,8 +127,9 @@ const BulkStatusModal: React.FC<BulkStatusModalProps> = ({
 
     setIsApplying(true);
     try {
-      await onApply(selectedStatus);
+      await onApply(selectedStatus, selectedStatus === 'SOLD' ? soldChannel : null);
       setSelectedStatus('');
+      setSoldChannel(null);
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to update status');
@@ -171,6 +181,12 @@ const BulkStatusModal: React.FC<BulkStatusModalProps> = ({
             <option value={OFF_PLATFORM_STATUS_VALUE}>Sold outside FindA.Sale (cash, Venmo, etc.)</option>
           </select>
         </div>
+
+        {(selectedStatus === 'SOLD' || (isOffPlatform && offPlatformEnabled)) && (
+          <div className="mb-4">
+            <SoldChannelPicker live={liveChannels} value={soldChannel} onChange={setSoldChannel} disabled={isApplying || loading} />
+          </div>
+        )}
 
         {/* Off-platform: not opted in yet -- explain and link out, never hide the option */}
         {isOffPlatform && !offPlatformEnabled && (

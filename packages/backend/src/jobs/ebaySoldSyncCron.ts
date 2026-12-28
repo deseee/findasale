@@ -25,7 +25,8 @@ import { withdrawReverbListingIfExists } from '../services/marketplace/reverbCon
 import { sellItemUnits, InsufficientStockError } from '../services/itemStockService';
 import { inStockOf } from '../services/inventoryStockMath'; // 2026-10-13: the ONE in-stock number (stockTotal - stockSold)
 import { createNotification } from '../lib/notificationService';
-import { classifyEbayOrderLine, type EbayOrderLineItemShape, type EbayOrderShape } from '../services/ebayOrderState'; // 2026-10-01: cancel / payment / refund awareness
+import { ebaySaleKey, recordItemSale, releaseManualSaleUnits, voidSaleByKey } from '../services/itemSaleRecords';
+import { classifyEbayOrderLine, ebayLineSalePrice, type EbayOrderLineItemShape, type EbayOrderShape } from '../services/ebayOrderState'; // 2026-10-01: cancel / payment / refund awareness
 import { reopenEbayCancelledSale } from '../services/ebaySaleReopenService'; // 2026-10-01: explicit logged reopen (ledger rows kept)
 import { retryFailedListingEnds } from '../services/ebayEndRetry';
 import { fetchLiveEbayListings, itemIdFromFasSku } from '../services/ebayLiveListingsService';
@@ -179,6 +180,7 @@ async function releaseCancelledBundleOrders(organizerId: string, organizerUserId
     },
     dead.map((e) => ({ eventId: e.id, itemId: e.itemId, bulkQuantity: e.bulkQuantity as number, bulkShortfall: e.bulkShortfall ?? null }))
   );
+  for (const e of dead) await voidSaleByKey(ebaySaleKey(e.ebayOrderId, e.ebayLineItemId));
   for (const itemId of res.itemIds) {
     reconcileBulkLotEbayInBackgroundIfEnabled(itemId, 'ebay cancelled bundle order');
     await createNotification({
@@ -536,6 +538,19 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
           matchedItem.ebayListingId = linkListingId;
           console.log(`[eBay Sync] Title-matched item ${matchedItem.id} ("${matchedItem.title}") to eBay listing ${linkListingId}, ebayListingId saved`);
         }
+        const absorbedCards = (bundleAbsorb as Awaited<ReturnType<typeof absorbBundleOrderLine>> | null)?.taken;
+        await recordItemSale({
+          itemId: lineItemRow.id,
+          channel: 'EBAY',
+          soldAt: order.creationDate ? new Date(order.creationDate) : null,
+          soldAtBasis: 'ORDER',
+          soldPrice: ebayLineSalePrice(lineItem),
+          quantity: absorbedCards ?? unitQty,
+          source: 'MARKETPLACE',
+          externalKey: ebaySaleKey(order.orderId, lineItemId),
+        });
+        // The units were already counted as sold by hand: this order is that sale.
+        if (stockShort) await releaseManualSaleUnits(lineItemRow.id, unitQty);
         const soldCount = updated.ebayQuantitySold;
         // Units left in the platform's pool after this order is absorbed (null for a bulk lot bundle, which has its own accounting).
         let remainingNow: number | null = null;

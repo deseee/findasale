@@ -45,6 +45,8 @@
     var t = typeof now === 'number' ? now : Date.now();
     // 1.0.110: a price the marketplace itself refuses is not asked for again until the wanted price changes (or 30 days pass).
     if (state.refusedPrice != null && entry && entry.priceDrift && cents(entry.price) !== state.refusedPrice) return true;
+    // 1.0.115: the same for a price that waits on Facebook's Shipping Terms.
+    if (state.termsWait && state.termsPrice != null && entry && entry.priceDrift && cents(entry.price) !== state.termsPrice) return true;
     if (state.parkedUntil && t < state.parkedUntil) return false;
     if (state.nextAt && t < state.nextAt) return false;
     return true;
@@ -73,10 +75,21 @@
     var t = String(text || '').replace(/\s+/g, ' '), re = /agree to [^.]{0,80}shipping terms/gi;
     return { shipping: /agree to [^.]{0,80}shipping terms/i.test(t), other: /\byou (?:also )?agree to\b/i.test(t.replace(re, ' ')) };
   }
-  // Waiting on the organizer, not failing: looked at again once a day, or as soon as they turn the switch on.
-  function recordTermsWait(now) {
-    var t = typeof now === 'number' ? now : Date.now();
-    return { attempts: 0, lastReason: FB_TERMS_CODE, lastAt: t, nextAt: t + PARK_MS, parkedUntil: t + PARK_MS, termsWait: true };
+  // Waiting on the organizer, not failing. 1.0.115: asking Facebook again gets the same page, so the price waits until they turn the switch
+  // on or the wanted price changes (30 days at most, in case they agreed on Facebook itself). It used to be asked again every day.
+  function recordTermsWait(entry, now) {
+    var t = typeof now === 'number' ? now : Date.now(), until = t + PRICE_REFUSED_HOLD_MS;
+    return { attempts: 0, lastReason: FB_TERMS_CODE, lastAt: t, nextAt: until, parkedUntil: until, termsWait: true, termsPrice: entry ? cents(entry.price) : null };
+  }
+  // Waits saved by 1.0.112 to 1.0.114 ran out after a day and hold no price: they get the longer wait without another try.
+  function adoptTermsWaits(state, platform, entries, now) {
+    var n = 0;
+    (entries || []).forEach(function (e) {
+      var key = platform + ':' + e.id, w = state && state.items && state.items[key];
+      if (!w || !w.termsWait || w.termsPrice != null || !e.priceDrift || cents(e.price) == null) return;
+      state.items[key] = Object.assign(recordTermsWait(e, now), { lastAt: w.lastAt }); n++;
+    });
+    return n;
   }
   function clearTermsWaits(state) {
     var items = (state && state.items) || {}, n = 0;
@@ -96,11 +109,12 @@
 
   // 1.0.111: a new version may contain the fix, so failures counted by an older one don't make an item wait up to a day for it: each gets a
   // fresh start once per version. A price the marketplace itself refuses stays held, and nothing here touches the hourly caps or a platform's backoff.
+  // 1.0.115: a price waiting on Facebook's Shipping Terms stays held too; no new version can agree to them.
   function freshRetriesFor(state, version) {
     var s = state || {};
     if (!version || s.retryVer === version) return s;
     var kept = {};
-    Object.keys(s.items || {}).forEach(function (k) { if (s.items[k] && s.items[k].refusedPrice != null) kept[k] = s.items[k]; });
+    Object.keys(s.items || {}).forEach(function (k) { if (s.items[k] && (s.items[k].refusedPrice != null || s.items[k].termsWait)) kept[k] = s.items[k]; });
     s.items = kept;
     s.retryVer = version;
     return s;
@@ -955,7 +969,7 @@
     LIMITS: LIMITS, PLATFORM_ORDER: PLATFORM_ORDER, LABELS: LABELS, QTY_PLATFORMS: QTY_PLATFORMS,
     MAX_ATTEMPTS: MAX_ATTEMPTS, BACKOFF_BASE_MS: BACKOFF_BASE_MS, BACKOFF_CAP_MS: BACKOFF_CAP_MS, PARK_MS: PARK_MS,
     backoffMs: backoffMs, shouldAttempt: shouldAttempt, recordFailure: recordFailure, isPriceRefused: isPriceRefused, recordPriceRefused: recordPriceRefused, freshRetriesFor: freshRetriesFor,
-    FB_TERMS_CODE: FB_TERMS_CODE, FB_TERMS_NEEDS_YOU: FB_TERMS_NEEDS_YOU, fbTermsCheck: fbTermsCheck, recordTermsWait: recordTermsWait, clearTermsWaits: clearTermsWaits,
+    FB_TERMS_CODE: FB_TERMS_CODE, FB_TERMS_NEEDS_YOU: FB_TERMS_NEEDS_YOU, fbTermsCheck: fbTermsCheck, recordTermsWait: recordTermsWait, adoptTermsWaits: adoptTermsWaits, clearTermsWaits: clearTermsWaits,
     POSH_HOLD_MS: POSH_HOLD_MS, poshCertifyReason: poshCertifyReason, poshHoldEligible: poshHoldEligible, poshHoldFor: poshHoldFor, isPoshEditHeld: isPoshEditHeld, prunePoshHolds: prunePoshHolds, poshListingPageState: poshListingPageState, poshHeldToCheck: poshHeldToCheck, poshHeldDone: poshHeldDone,
     pruneHourly: pruneHourly, allowance: allowance, jitterDelay: jitterDelay,
     normalizeEntry: normalizeEntry, normalizeTitleGroup: normalizeTitleGroup, resolveDuplicateTitleId: resolveDuplicateTitleId,

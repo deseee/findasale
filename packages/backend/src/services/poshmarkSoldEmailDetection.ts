@@ -62,6 +62,7 @@ import {
 } from './organizerEmailForwardingService';
 import { verifyInboundEmailAuthentication, POSHMARK_DKIM_DOMAINS } from './inboundEmailAuthService';
 import { htmlToPlainText } from './vintedSoldEmailDetection';
+import { runWithSaleFacts, parseUsdText } from './saleFacts';
 import { processPlatformSoldReport, type PlatformSoldResult } from './platformSoldDetectionService';
 
 export const POSHMARK_SOLD_EMAIL_SENDER = 'orders@poshmark.com';
@@ -156,6 +157,14 @@ export function parsePoshmarkSoldEmailBody(body: string | null | undefined): Pos
   const title = t ? t[1].trim().slice(0, MAX_TITLE_LEN) || null : null;
   const o = ORDER_ID_RE.exec(text);
   return { title, orderId: o ? o[1].toLowerCase() : null, labelOutageNotice: LABEL_OUTAGE_RE.test(text) };
+}
+
+// The item's own row ends with its price, right before the earnings line: "<title> Size: OS $10.00 Your Earnings ...".
+const PRICE_RE = /(\$[\d,]+(?:\.\d{2})?) Your Earnings\b/;
+
+/** What the item sold for, before Poshmark's fee. Null when the row is not in the known shape. */
+export function parsePoshmarkSoldEmailPrice(body: string | null | undefined): number | null {
+  return body ? parseUsdText(PRICE_RE.exec(squash(htmlToPlainText(body)))?.[1]) : null;
 }
 
 // Listing photo of the sold post (2026-11-03, Banker's lamp: listing renamed by hand on Poshmark, so the title did not match):
@@ -319,7 +328,7 @@ export async function processPoshmarkSoldEmail(
   // the 2nd and later unit sales of a Multi Item listing count (facebookNativeSaleService commitPlatformUnitSale).
   // 2026-11-03: the post id from the listing photo is matched before the title (a listing renamed on Poshmark still resolves);
   // an id on no Poshmark row of this organizer falls back to the title exactly as before (platformSoldDetectionService).
-  const r = await (listingId
+  const r = await runWithSaleFacts({ price: parsePoshmarkSoldEmailPrice(email.rawBody) }, () => listingId
     ? processReport(organizerId, title, body.orderId ?? undefined, listingId)
     : body.orderId
       ? processReport(organizerId, title, body.orderId)

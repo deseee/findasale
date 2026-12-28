@@ -61,6 +61,8 @@ import BulkConsignorModal from '../../../components/BulkConsignorModal';
 import BulkPublishConfirmModal from '../../../components/BulkPublishConfirmModal';
 import ConsignorSearchSelect from '../../../components/ConsignorSearchSelect';
 import BulkStatusModal, { OffPlatformFields } from '../../../components/BulkStatusModal';
+import SoldDetails from '../../../components/SoldDetails';
+import { liveChannels } from '../../../lib/soldDetails';
 import { useOffPlatformUsage, markItemSoldOffPlatform, MarkSoldOffPlatformPayload } from '../../../hooks/useOffPlatformSales';
 import BulkPriceModal from '../../../components/BulkPriceModal';
 import { ItemFormSheet } from '../../../components/itemForm/ItemFormSheet';
@@ -1441,13 +1443,13 @@ const AddItemsDetailPage = () => {
     });
 
   const bulkUpdateMutation = useMutation({
-    mutationFn: async (payload: { itemIds: string[]; operation: string; value?: any; priceType?: string; keepSelection?: boolean }) => {
+    mutationFn: async (payload: { itemIds: string[]; operation: string; value?: any; priceType?: string; keepSelection?: boolean; soldChannel?: string | null }) => {
       // keepSelection is a UI-only flag (row-level Publish keeps the toolbar selection); never sent to the API.
-      const body = { itemIds: payload.itemIds, operation: payload.operation, value: payload.value, priceType: payload.priceType };
+      const body = { itemIds: payload.itemIds, operation: payload.operation, value: payload.value, priceType: payload.priceType, ...(payload.soldChannel ? { soldChannel: payload.soldChannel } : {}) };
       return await api.post(`/items/bulk`, body);
     },
     onMutate: () => { inMutationFlight.current = true; },
-    onSuccess: (response: any, variables: { itemIds: string[]; operation: string; value?: any; priceType?: string; keepSelection?: boolean }) => {
+    onSuccess: (response: any, variables: { itemIds: string[]; operation: string; value?: any; priceType?: string; keepSelection?: boolean; soldChannel?: string | null }) => {
       const succeeded = response?.data?.succeeded || [];
       const failed = response?.data?.failed || [];
       const skipped = response?.data?.skipped || []; // P1-B: Handle skipped items from backend
@@ -1674,7 +1676,7 @@ const AddItemsDetailPage = () => {
     });
   };
 
-  const handleBulkStatus = async (status: string) => {
+  const handleBulkStatus = async (status: string, soldChannel?: string | null) => {
     // DRAFT / PENDING_REVIEW / PUBLISHED live on Item.draftStatus; AVAILABLE / SOLD / RESERVED on Item.status.
     // The backend 'status' op only accepts the latter three, so route the publish-state values to 'draftStatus'.
     const isDraftStatusValue = status === 'DRAFT' || status === 'PENDING_REVIEW' || status === 'PUBLISHED';
@@ -1682,6 +1684,7 @@ const AddItemsDetailPage = () => {
       itemIds: Array.from(selectedItems),
       operation: isDraftStatusValue ? 'draftStatus' : 'status',
       value: status,
+      soldChannel,
     });
   };
 
@@ -1743,6 +1746,7 @@ const AddItemsDetailPage = () => {
     if (fields.paymentMethodNote) payload.paymentMethodNote = fields.paymentMethodNote;
     if (fields.buyerNameNote) payload.buyerNameNote = fields.buyerNameNote;
     if (fields.buyerEmailNote) payload.buyerEmailNote = fields.buyerEmailNote;
+    if (fields.soldChannel) payload.soldChannel = fields.soldChannel;
 
     inMutationFlight.current = true;
     const succeeded: string[] = [];
@@ -3785,7 +3789,7 @@ const AddItemsDetailPage = () => {
                             {item.title || 'Untitled'}
                           </span>
                           <p className="text-xs text-warm-500 dark:text-warm-400 truncate">
-                            {item.price != null ? `$${item.price}` : 'No price'} · {formatCategory(item.category) || 'Uncategorized'}
+                            {item.price != null ? `${item.status === 'SOLD' ? 'Listed at ' : ''}$${item.price}` : 'No price'} · {formatCategory(item.category) || 'Uncategorized'}
                           </p>
                           {(() => {
                             // Saved time (2026-10-04): organizer-edit stamp, falls back to the added date.
@@ -3901,6 +3905,11 @@ const AddItemsDetailPage = () => {
                           </button>
                         </div>
                       </div>
+
+                      {/* Sold list (2026-12-28): marketplace, date and price of each sale. Full width so it stays readable on a phone. */}
+                      {item.soldInfo && (
+                        <SoldDetails itemId={item.id} info={item.soldInfo} stockTotal={item.stockTotal} className="px-4 pb-3 sm:pl-[6.75rem]" />
+                      )}
 
                       {/* Expanded edit panel */}
                       {isExpanded && (
@@ -4628,6 +4637,7 @@ const AddItemsDetailPage = () => {
         loading={bulkUpdateMutation.isPending}
         offPlatformEnabled={offPlatformUsage.enabled}
         onApplyOffPlatform={handleApplyOffPlatform}
+        liveChannels={liveChannels((items as any[]).filter((i: any) => selectedItems.has(i.id)))}
       />
 
       <BulkPriceModal

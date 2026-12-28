@@ -5,7 +5,8 @@ import { getWatermarkedUrlWithQR, ensureQrCodeAsset } from '../utils/cloudinaryW
 import { canRemoveWatermark } from '../utils/watermarkPolicy';
 import { applyNeverShippableOverride, computeEffectivePackageWeight } from './ebayController';
 import { commitFacebookNativeSale } from '../services/facebookNativeSaleService';
-import { facebookSoldReportVerdict, parseFacebookSoldDetails } from '../services/facebookSoldReport';
+import { facebookSoldReportVerdict, parseFacebookSoldDetails, parseReportedSaleFacts } from '../services/facebookSoldReport';
+import { runWithSaleFacts } from '../services/saleFacts';
 import { processVintedSoldReport, sanitizeVintedSoldEntries, VINTED_SOLD_MAX_ENTRIES, normalizeListingTitle } from '../services/vintedSoldDetectionService';
 import { hasPendingVintedBundleSale, acknowledgeLegacyVintedBundleSales, listOpenVintedBundleOrders } from '../services/vintedBundleSaleService';
 import { reportVintedBundleOrder } from '../services/vintedBundleOrderService';
@@ -2802,7 +2803,8 @@ export const markItemSoldOnFacebook = async (req: AuthRequest, res: Response): P
     res.json({ ok: true, ignored: verdict });
     return;
   }
-  const sale = await commitFacebookNativeSale(itemId, 'FB_NATIVE', { soldOnPlatform: { platform: 'FACEBOOK', remoteListingId: null, orderId: details.orderId } });
+  const sale = await runWithSaleFacts(parseReportedSaleFacts(req.body), () =>
+    commitFacebookNativeSale(itemId, 'FB_NATIVE', { soldOnPlatform: { platform: 'FACEBOOK', remoteListingId: null, orderId: details.orderId } }));
   res.json({ ok: true, ...(sale?.partial ? { partial: true, remainingStock: sale.remainingStock } : {}) });
 };
 

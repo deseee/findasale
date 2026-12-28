@@ -86,6 +86,7 @@ import {
 } from './organizerEmailForwardingService';
 import { verifyInboundEmailAuthentication, FACEBOOK_DKIM_DOMAINS } from './inboundEmailAuthService';
 import { htmlToPlainText } from './vintedSoldEmailDetection';
+import { runWithSaleFacts, parseUsdText, type SaleFacts } from './saleFacts';
 import { processPlatformSoldReport, closePlatformListingRecord, type PlatformSoldResult } from './platformSoldDetectionService';
 
 export const FACEBOOK_ORDER_EMAIL_SENDER = 'noreply@marketplace.facebook.com';
@@ -276,6 +277,16 @@ export function parseFacebookSaleEmailBodyTitle(body: string | null | undefined)
   return t ? t.slice(0, 500) : null;
 }
 
+const ORDER_BODY_PRICE_RE = /automatically canceled\.\s*.+?\s*((?:US)?\$\d[\d,]*(?:\.\d{2})?)\s*To be shipped/;
+const LABEL_BODY_PRICE_RE = /to avoid cancellation\.\s*.+?\s+(?:Buyer['’]s [A-Za-z]+|Price|Total|Sale price|Sold for):\s*((?:US)?\$\d[\d,]*(?:\.\d{2})?)/;
+
+/** The price printed beside the title in an order or shipping-label email, or null. */
+export function parseFacebookSaleEmailPrice(body: string | null | undefined): number | null {
+  if (!body) return null;
+  const text = htmlToPlainText(body);
+  return parseUsdText((ORDER_BODY_PRICE_RE.exec(text) ?? LABEL_BODY_PRICE_RE.exec(text))?.[1]);
+}
+
 /** Best full title: the subject's (order emails) unless Facebook truncated it with "...",
  * otherwise the body's. */
 function bestSaleTitle(subjectTitle: string | null, rawBody: string | undefined): string | null {
@@ -357,6 +368,7 @@ export async function processFacebookMarketplaceOrderEmail(
 
   const itemTitleFromSubject = parseItemTitleFromSubject(email.subject);
   const saleTitle = bestSaleTitle(itemTitleFromSubject, email.rawBody);
+  const facts: SaleFacts = { price: parseFacebookSaleEmailPrice(email.rawBody), lateNotice: isLabelEmail };
   const searchTexts = [...(email.links ?? []), ...(email.rawBody ? [email.rawBody] : [])];
 
   const remoteListingId = extractFirstMatch(LISTING_ID_PATTERN, searchTexts);
@@ -371,7 +383,7 @@ export async function processFacebookMarketplaceOrderEmail(
   const itemId = remoteListingId ? await resolveItemIdForListingId(remoteListingId, organizerId) : null;
 
   if (itemId) {
-    const { alreadyCommitted } = await commitSale(itemId, SOLD_VIA_FB_EMAIL_ORDER);
+    const { alreadyCommitted } = await runWithSaleFacts(facts, () => commitSale(itemId, SOLD_VIA_FB_EMAIL_ORDER));
     await markListingCounted(organizerId, remoteListingId as string);
     return {
       kind: 'matched',
@@ -393,7 +405,7 @@ export async function processFacebookMarketplaceOrderEmail(
   // before the commit so the extension is not asked to delete the listing that sold.
   let titleReason: string | null = null;
   if (saleTitle) {
-    const r = await processTitleReport(organizerId, saleTitle);
+    const r = await runWithSaleFacts(facts, () => processTitleReport(organizerId, saleTitle));
     if (r.result === 'sold' || r.result === 'alreadySold' || r.result === 'notAvailable') {
       if (remoteListingId) await markListingCounted(organizerId, remoteListingId);
       return {

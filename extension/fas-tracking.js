@@ -62,10 +62,12 @@
   // findOrdersHeading below); inbox stays broadly matched since a tracking dialog could
   // plausibly surface from any inbox thread per a notification-driven entry point
   // (unverified, noted in file header) -- only the /you/ prefix gets narrowed here.
+  const ORDERS_PATH = /\/marketplace\/you\/shipping_orders\b/;
+  const MARKERS_WAIT_MS = 15000;
   function looksLikeOrderSurface() {
     const path = window.location.pathname || '';
     if (/\/marketplace\/inbox\//.test(path)) return true;
-    return /\/marketplace\/you\/shipping_orders\b/.test(path);
+    return ORDERS_PATH.test(path);
   }
 
   // ---- Step 2: on-page text gate (BEST GUESS, unverified -- see file header).
@@ -138,6 +140,7 @@
   }
 
   let warnedThisPage = false;
+  let missingSince = 0; // when the orders page was first seen without its heading
   function scan() {
     if (!looksLikeOrderSurface()) {
       if (bar) dismissOverlay();
@@ -157,15 +160,16 @@
       // navigated within the SPA to an unrelated /you or /inbox sub-page) -- clear the
       // reminder so it doesn't linger somewhere it doesn't apply.
       dismissOverlay();
-    } else if (!warnedThisPage) {
-      // Fail-loud diagnostic (fires once per page, not spammy): the URL matched our
-      // guess but neither of our guessed text markers has ever been found. Most likely
-      // explanation is the selectors in findOrdersHeading/findTrackingDialog above are
-      // wrong for Facebook's real DOM -- see file header, live verification needed.
-      warnedThisPage = true;
-      T('warn', 'fb_tracking_markers_missing', 'On a Facebook order/inbox page but neither the orders heading nor a tracking-number dialog was found; selectors may not match Facebook\'s current layout.');
-      console.warn('[FindA.Sale][fas-tracking] On a marketplace/you or /inbox page, but neither the "Orders with delivery" heading nor a tracking-number dialog was found. The guessed selectors in fas-tracking.js may not match Facebook\'s real DOM -- needs live verification against an actual order (see file header comment).');
+    } else if (ORDERS_PATH.test(window.location.pathname || '')) {
+      // 1.0.115: only the shipping orders page always has the heading, and Facebook draws it after this script starts. A normal message
+      // thread in the inbox never has one, so nothing is reported there. The old check warned on both.
+      if (!missingSince) { missingSince = Date.now(); setTimeout(scan, MARKERS_WAIT_MS + 500); }
+      if (!warnedThisPage && Date.now() - missingSince >= MARKERS_WAIT_MS) {
+        warnedThisPage = true;
+        T('warn', 'fb_tracking_markers_missing', 'Facebook\'s shipping orders page shows neither its "Your orders" heading nor a tracking-number dialog, so the tracking reminder is not shown; the layout may have changed.');
+      }
     }
+    if (onRelevantSurface) missingSince = 0;
   }
 
   if (!looksLikeOrderSurface()) return; // not a plausible order/inbox page at all -- stay fully silent
@@ -186,6 +190,7 @@
     if (window.location.pathname !== lastPath) {
       lastPath = window.location.pathname;
       warnedThisPage = false;
+      missingSince = 0;
       scan();
     }
   }, 1500);

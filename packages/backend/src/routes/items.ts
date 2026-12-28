@@ -71,6 +71,8 @@ import { accountAgeGate } from '../middleware/accountAgeGate'; // #93: Account a
 import { bidRateLimiter } from '../middleware/bidRateLimiter'; // #95: Bidding velocity limits
 import { itemEndpointLimiter, bulkItemsLimiter, ebayRepushLimiter } from '../middleware/rateLimiter'; // #111: Bot rate limiting, P0-S3: Bulk operations rate limiting
 import { getSingleItemLabel } from '../controllers/labelController'; // W2
+import { updateItemSale } from '../controllers/itemSaleController';
+import { onSoldItemMadeAvailable, PICKABLE_SALE_CHANNELS, recordManualSale } from '../services/itemSaleRecords';
 import { reopenItemSale } from '../controllers/saleReopenController'; // reopen-sale (2026-10-10): generic "marketplace sale was cancelled, mark available again"
 import { reanalyzeItemForOrganizer } from '../controllers/reanalyzeController'; // Re-analyze: re-run Smart tagging on stored photos
 import { searchItemsHandler, getItemCategoriesHandler } from '../controllers/searchController'; // Sprint 4a
@@ -87,6 +89,7 @@ const bulkItemsSchema = z.object({
   itemIds: z.array(z.string()).min(1, 'itemIds must be a non-empty array'),
   operation: z.string().min(1, 'operation is required'),
   value: z.any().optional(),
+  soldChannel: z.enum(PICKABLE_SALE_CHANNELS).nullish(), // operation 'status' with SOLD: where the items sold, optional
   dryRun: z.boolean().optional(),
 });
 
@@ -738,6 +741,11 @@ router.post('/bulk', authenticate, requireTier('SIMPLE'), bulkItemsLimiter, asyn
           where: { id: { in: confirmedIds } },
           data: { status: value as string, ...organizerEditStampAlways() },
         });
+        for (const item of confirmedItems) {
+          if (item.listingType === 'CONSIGNOR_TAG' || item.status === value) continue;
+          if (value === 'SOLD') await recordManualSale({ itemId: item.id, channel: validatedData.soldChannel ?? null, quantity: inStockOf(item) });
+          else if (value === 'AVAILABLE' && item.status === 'SOLD') await onSoldItemMadeAvailable(item, 0);
+        }
 
         // Withdraw from eBay for any items that were AVAILABLE → SOLD and have an eBay offer (fire-and-forget)
         if (value === 'SOLD') {
@@ -1361,6 +1369,7 @@ router.put('/:id', authenticate, updateItem);
 router.post('/:id/mark-sold-off-platform', authenticate, markItemSoldOffPlatform); // BYOR (2026-09-06): mark a plain AVAILABLE item sold using the organizer's own payment method
 router.post('/:id/reopen-ebay-cancelled-sale', authenticate, reopenEbayCancelledSale); // eBay sync hardening (2026-10-01): reopen an item whose eBay sale was cancelled/refunded (verified against eBay; 409 otherwise)
 router.post('/:id/undo-sold-off-platform', authenticate, undoItemSoldOffPlatform); // BYOR (2026-09-07): undo a mark-sold-off-platform action, scoped to un-invoiced OFF_PLATFORM_MANUAL items only
+router.patch('/:id/sales', authenticate, updateItemSale); // sold list: set or correct where, when and for how much the item sold
 router.post('/:id/reopen-sale', authenticate, reopenItemSale); // reopen-sale (2026-10-10): dispatches on lastSoldVia (eBay verified, off-platform undo, other marketplaces organizer-confirmed); 409 with reason for STRIPE/POS/paid/multi-qty/bulk lot
 // Item Description Authoring Contract (2026-05-12): voice + auto append with merge
 router.post('/:id/description/append', authenticate, appendDescription);

@@ -37,6 +37,7 @@
 
 import { prisma } from '../lib/prisma';
 import { commitFacebookNativeSale, isMultiStockItem } from './facebookNativeSaleService';
+import { cleanSalePrice, getSaleFacts, parseSaleDay, runWithSaleFacts, type SaleFacts } from './saleFacts';
 import { soldEmailStaleReason } from './soldEmailSourceGuard';
 
 export const SOLD_VIA_VINTED = 'VINTED';
@@ -48,6 +49,10 @@ export const VINTED_SOLD_MIN_TITLE_LEN = 8;
 export interface VintedSoldEntry {
   vintedId: string;
   title: string;
+  /** What the buyer paid for this item, in dollars, when the report carries it. */
+  soldPrice?: number;
+  /** The day it sold (YYYY-MM-DD), when the report carries it. */
+  soldOn?: string;
 }
 
 export interface VintedSoldCandidateItem {
@@ -340,7 +345,9 @@ export function sanitizeVintedSoldEntries(raw: unknown): VintedSoldEntry[] {
     const title = typeof (e as any).title === 'string' ? (e as any).title.slice(0, 500) : '';
     if (!/^\d{1,20}$/.test(vintedId) || seen.has(vintedId)) continue;
     seen.add(vintedId);
-    out.push({ vintedId, title });
+    const soldPrice = cleanSalePrice((e as any).soldPrice);
+    const soldOn = parseSaleDay((e as any).soldOn) ? ((e as any).soldOn as string) : null;
+    out.push({ vintedId, title, ...(soldPrice !== null ? { soldPrice } : {}), ...(soldOn ? { soldOn } : {}) });
     if (out.length >= VINTED_SOLD_MAX_ENTRIES) break;
   }
   return out;
@@ -391,9 +398,14 @@ export async function processVintedSoldReport(
     let noopReason: string | undefined;
     try {
       vintedListingClosed = await closeVintedListingRecord(m.itemId);
-      const c = opts.trustedOrder
-        ? await commitSale(m.itemId, SOLD_VIA_VINTED, entry.vintedId, opts)
-        : await commitSale(m.itemId, SOLD_VIA_VINTED, entry.vintedId);
+      const facts: SaleFacts = {
+        ...getSaleFacts(),
+        ...(entry.soldPrice ? { price: entry.soldPrice } : {}),
+        ...(entry.soldOn ? { soldAt: parseSaleDay(entry.soldOn) } : {}),
+      };
+      const c = await runWithSaleFacts(facts, () => opts.trustedOrder
+        ? commitSale(m.itemId, SOLD_VIA_VINTED, entry.vintedId, opts)
+        : commitSale(m.itemId, SOLD_VIA_VINTED, entry.vintedId));
       ({ alreadyCommitted, partial = false } = c);
       alreadyCounted = c.alreadyCounted === true;
       noopReason = c.noopReason;

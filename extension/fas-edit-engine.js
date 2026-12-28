@@ -744,7 +744,9 @@
       var rt = await res.text(); var rj = null; try { rj = JSON.parse(rt); } catch (e) { /* maybe empty */ }
       var errP = rj && C.isPoshmarkErrorPayload(rj);
       if (res.status === 403 || res.status === 429) return blocked('http_' + res.status, 'POST post returned ' + res.status, 'api');
-      tLog(res.ok && !errP ? 'info' : 'warn', 'posh_post_result', 'Poshmark answered the price save with HTTP ' + res.status + (errP ? ' (' + String(errP).slice(0, 400) + ')' : ''), { status: res.status });
+      // 1.0.115: when Poshmark only sends the edit to its own form, the form does it next, so that answer is not a warning.
+      var poshToForm = !!errP && !S.formFallback && /suspicious|certify_action|certify_reason/i.test(String(errP) + ' ' + rt);
+      tLog((res.ok && !errP) || poshToForm ? 'info' : 'warn', 'posh_post_result', 'Poshmark answered the price save with HTTP ' + res.status + (errP ? ' (' + String(errP).slice(0, 400) + ')' : ''), { status: res.status });
       // 2026-10-20: Poshmark answers some saves with HTTP 200 + PostValidationError { certify_action:true, userMessage:"We have detected that
       // this item is suspicious. Please use our Single Listing Creation form..." } -- its automation check. Retrying (or driving the form) only
       // feeds that flag, so stop the Poshmark run and back off; the price has to be changed by hand on Poshmark.
@@ -1747,6 +1749,7 @@
       listing_not_found_on_dashboard: ['The listing was not found on your ' + L + ' dashboard.', 'I searched your posts and then read every dashboard page (all statuses) and none matched, so it may have a different title there or be missing from this account.', 'FindA.Sale will retry later; if the listing is gone the sync will be cleared by the next removal check.'],
       listing_gone_on_marketplace: ['This item\'s ' + L + ' listing no longer exists there.', r, 'Nothing was changed. FindA.Sale records it as not listed on ' + L + ', stops trying to change its price, and does not post it again by itself.'],
       price_increase_refused: ['Grailed does not allow this price to go up again.', 'Once a Grailed listing\'s price has dropped it can only go lower.', 'The Grailed price stays as it is. FindA.Sale tries again only if you set a different price.'],
+      shipping_terms_needs_you: ['Facebook wants you to accept its Shipping Terms first.', 'Its form says that pressing Next agrees to those terms, and only you can do that.', 'Nothing was saved. This price waits: it is tried again when you turn on "Accept Facebook\'s Shipping Terms on my price changes" under More settings, or set a different price.'],
       listing_not_found_in_closet: ['The listing was not found in your ' + L + ' closet.', 'It may be sold, removed, or titled differently than on FindA.Sale.', 'FindA.Sale will retry later.'],
       edit_control_not_found: ['No Edit control was found for this listing.', 'The marketplace page layout may have changed, or the listing is not editable right now.', 'Nothing was changed. FindA.Sale will retry later.'],
       engine_exception: ['FindA.Sale hit an unexpected error while editing.', r, 'Nothing was confirmed as changed. FindA.Sale will retry later.']

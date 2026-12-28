@@ -45,6 +45,7 @@ import {
   ReverbWithdrawOutcome,
 } from '../services/marketplace/reverbConnector';
 import { commitFacebookNativeSale } from '../services/facebookNativeSaleService';
+import { runWithSaleFacts } from '../services/saleFacts';
 import { createNotification } from '../lib/notificationService';
 
 export const SOLD_VIA_REVERB = 'REVERB';
@@ -157,7 +158,9 @@ export async function syncReverbSoldItemsForOrganizer(
 
   const itemById = new Map(items.map((i) => [i.id, i]));
   for (const m of matchReverbOrdersToItems(orders, items)) {
-    const { alreadyCommitted, partial = false } = await commitSale(m.itemId, m.orderNumber);
+    const order = orders.find((o) => o.orderNumber === m.orderNumber);
+    const facts = { price: order?.price, soldAt: order?.createdAt ? new Date(order.createdAt) : null };
+    const { alreadyCommitted, partial = false } = await runWithSaleFacts(facts, () => commitSale(m.itemId, m.orderNumber));
     if (alreadyCommitted) {
       result.alreadySold++;
       continue;
