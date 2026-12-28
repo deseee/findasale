@@ -3,7 +3,7 @@
  * Bearer token; (2) fetch item photos cross-origin (Cloudinary + eBay hosts) and
  * hand them to the content script as data URLs; (3) hold the listing queue.
  */
-importScripts('config.js', 'fas-trace.js', 'fas-edit-core.js', 'fas-cl-guard.js', 'fas-listing-ref.js', 'fas-removal-reason.js', 'fas-fb-live.js');
+importScripts('config.js', 'fas-trace.js', 'fas-edit-core.js', 'fas-cl-guard.js', 'fas-listing-ref.js', 'fas-removal-reason.js', 'fas-fb-live.js', 'fas-self-update.js');
 const CFG = self.FAS_CONFIG;
 
 // 1.0.90: the Vinted page-to-extension debug bridge (S-EXT-VINTED-DEBUG-BRIDGE) is removed. Its shared token was in the shipped
@@ -4035,9 +4035,75 @@ async function checkRenewals(opts) {
   return await autoRenewDueItems(dueItems);
 }
 
+// ---- Loads its own newer files (1.0.113) ----------------------------------------------------
+// The extension runs from a folder on the organizer's PC, and Chrome keeps the version it loaded until someone presses Reload. Every few
+// minutes: read the folder's manifest.json, and once a newer version has settled, every file it needs is there, and nothing is running,
+// reload. Decisions are in fas-self-update.js. Queues, holds and settings live in chrome.storage.local, which a reload keeps.
+const FAS_SELF_UPDATE_ALARM = 'fasSelfUpdate';
+const FAS_SELF_UPDATE_KEY = 'fasSelfUpdate';      // { version, since, tried: { version, at } }
+const FAS_SELF_UPDATE_PERIOD_MINUTES = 10;
+const FAS_SELF_UPDATE_QUIET_MS = 3 * 60 * 1000;   // no activity recorded by any page or the worker for this long
+// A listing form open in any tab: a reload would cut the extension off from it halfway, and it may hold the organizer's own typing.
+const FAS_SELF_UPDATE_FORM_RE = /facebook\.com\/marketplace\/(create|edit)|post\.craigslist\.org|poshmark\.com\/(create-listing|edit-listing)|mercari\.com\/sell|vinted\.[a-z.]+\/items\/(new|\d+\/edit)|grailed\.com\/(sell|listings\/\d+\/edit)|gumtree\.com\.au\/p-/i;
+
+async function ensureSelfUpdateAlarm() {
+  const existing = await chrome.alarms.get(FAS_SELF_UPDATE_ALARM);
+  if (!existing) chrome.alarms.create(FAS_SELF_UPDATE_ALARM, { delayInMinutes: FAS_SELF_UPDATE_PERIOD_MINUTES, periodInMinutes: FAS_SELF_UPDATE_PERIOD_MINUTES });
+}
+chrome.runtime.onInstalled.addListener(ensureSelfUpdateAlarm);
+chrome.runtime.onStartup.addListener(ensureSelfUpdateAlarm);
+
+async function fasSelfUpdateRead(file) {
+  const r = await fetch(chrome.runtime.getURL(file), { cache: 'no-store' });
+  const text = r.ok ? await r.text() : '';
+  if (!text) throw new Error('unreadable ' + file);
+  return text;
+}
+// -> '' when nothing would be interrupted, else a short reason. Any doubt counts as busy.
+async function fasSelfUpdateBusy() {
+  try {
+    if (fasEditPumping || fasPoshShipRunning || !(await fasEditRunLockFree())) return 'edit';
+    if (await silentRemovalInProgress()) return 'removal';
+    for (const p of Object.keys(FAS_CROSS_PLATFORM_REMOVAL_CONFIG)) if (await silentCrossPlatformRemovalInProgress(p)) return 'removal';
+    const tabs = await chrome.tabs.query({});
+    if (tabs.some((t) => FAS_SELF_UPDATE_FORM_RE.test(String(t.url || t.pendingUrl || '')))) return 'form_open';
+    const key = (self.FAS_TRACE && self.FAS_TRACE.KEY) || 'fasTrace';
+    const trace = (await chrome.storage.local.get([key]))[key] || [];
+    const last = trace.length ? Number(trace[trace.length - 1].t) || 0 : 0;
+    if (Date.now() - last < FAS_SELF_UPDATE_QUIET_MS) return 'recent_work';
+    return '';
+  } catch (e) { return 'unknown'; }
+}
+async function fasSelfUpdateCheck() {
+  const U = self.FAS_SELF_UPDATE;
+  const running = chrome.runtime.getManifest().version;
+  const manifest = JSON.parse(await fasSelfUpdateRead('manifest.json'));
+  const state = (await chrome.storage.local.get([FAS_SELF_UPDATE_KEY]))[FAS_SELF_UPDATE_KEY] || {};
+  const ask = (busy) => U.decide({ running: running, disk: manifest.version, state: state, now: Date.now(), busy: busy });
+  let d = ask('');
+  if (d.action === 'reload') {
+    // Only now look at what is running, and read every file the new version needs.
+    d = ask(await fasSelfUpdateBusy());
+    if (d.action === 'reload') {
+      const files = U.filesOf(manifest);
+      for (const f of files) {
+        const text = await fasSelfUpdateRead(f);
+        if (f === (manifest.background && manifest.background.service_worker)) for (const g of U.importsOf(text)) await fasSelfUpdateRead(g);
+      }
+    }
+  }
+  if (JSON.stringify(d.state) !== JSON.stringify(state)) await chrome.storage.local.set({ [FAS_SELF_UPDATE_KEY]: d.state });
+  if (d.action !== 'reload') return d.reason;
+  fasLog('info', 'fasSelfUpdate', 'Loading version ' + manifest.version + ' (was ' + running + ')');
+  await new Promise((r) => setTimeout(r, 1500));   // let the log line leave
+  chrome.runtime.reload();
+  return 'reloading';
+}
+
 // A batch that came due while Chrome was closed runs once, now; its own break follows.
 chrome.runtime.onStartup.addListener(() => { fasGuardQueueOwner().then(fasFbResumeBatch).catch(() => {}); });
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === FAS_SELF_UPDATE_ALARM) { await fasSelfUpdateCheck().catch(() => {}); return; }   // a missing or half-written file: look again next time
   await fasGuardQueueOwner();
   if (alarm.name === FAS_FB_BATCH_ALARM) {
     await fasFbResumeBatch();
