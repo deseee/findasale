@@ -2375,6 +2375,7 @@ async function fasEditRunPlatform(platform, rawEntries) {
     if (poshHeldIds.size > poshSettled.size) fasTOnce('skip_posh_hold', 30 * 60 * 1000, 'info', 'posh_edit_held', (poshHeldIds.size - poshSettled.size) + ' Poshmark edit(s) are held for you to confirm on Poshmark and are not retried automatically', { platform: platform, flow: 'edit', ctx: { held: poshHeldIds.size } });
   }
   if (platform === 'FACEBOOK' && (await fasFbShipTermsOnEdits())) Core.clearTermsWaits(state);
+  else if (platform === 'FACEBOOK' && Core.adoptTermsWaits(state, platform, all, now)) await fasEditSaveState(state);
   const work = all.filter((e) => Core.hasWork(e) && (e.priceDrift || Core.wantsQuantity(platform, e))).filter((e) => !poshHeldIds.has(e.id)).filter((e) => Core.shouldAttempt(state.items[platform + ':' + e.id], now, e));
   if (!work.length) {
     if (trivial.length) fasT('info', 'stock_acknowledged', trivial.length + ' stock-only change(s) acknowledged on ' + platform + ' (one unit per listing, nothing to edit)', { platform: platform, flow: 'edit', ctx: { count: trivial.length } });
@@ -2499,7 +2500,7 @@ async function fasEditRunPlatform(platform, rawEntries) {
           continue;
         }
         if (res.code === Core.FB_TERMS_CODE) {
-          state.items[key] = Core.recordTermsWait(Date.now());
+          state.items[key] = Core.recordTermsWait(entry, Date.now());
           await fasEditLogEntry('warn', platform, entry, res.code, Core.FB_TERMS_NEEDS_YOU + '. Turn on "Accept Facebook\'s Shipping Terms on my price changes" under More settings, or change this price on Facebook yourself.', { step: res.step, selector: res.selector });
           await fasEditAddDiag(platform, diagRecord);
           if (!prev || !prev.termsWait) termsWaits.push(entry.title);
@@ -5886,7 +5887,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         sendResponse({ ok: true });
       } else if (msg.type === 'fbShipTermsOnEditsChanged') {
-        // The switch was turned on: the price changes that stopped at Facebook's Shipping Terms get their try now instead of in a day.
+        // The switch was turned on: the price changes that stopped at Facebook's Shipping Terms get their try now.
         const cur = await fasEditGetState();
         const waiting = (await fasFbShipTermsOnEdits()) ? FAS_EDIT_CORE.clearTermsWaits(cur) : 0;
         if (waiting) { await fasEditSaveState(cur); checkPendingUpdates().catch(() => { /* the next alarm run picks them up */ }); }

@@ -407,9 +407,11 @@ test('the Shipping Terms switch: off until ticked, says what it does, links the 
   assert.ok(!/set\(\{ fasFbShipTermsOnEdits/.test(bg), 'only the popup switch writes it');
   assert.ok(!/ShipTermsOnEdits|SHIP_TERMS_ON_EDITS/.test(read('fas-content.js')));
 });
-test('a price change stopped at the terms waits a day, or until the switch is turned on', () => {
-  const now = 1.8e12, w = C.recordTermsWait(now), e = { priceDrift: true, price: 20 };
-  assert.strictEqual(C.shouldAttempt(w, now + 36e5, e), false); assert.strictEqual(C.shouldAttempt(w, now + 25 * 36e5, e), true);
+test('a price change stopped at the terms waits until the switch is turned on or the price changes, not a day', () => {
+  const e = { priceDrift: true, price: 20 }, now = 1.8e12, day = 864e5, w = C.recordTermsWait(e, now);
+  assert.strictEqual(C.shouldAttempt(w, now + 36e5, e), false); assert.strictEqual(C.shouldAttempt(w, now + 29 * day, e), false);
+  assert.strictEqual(C.shouldAttempt(w, now + 31 * day, e), true);
+  assert.strictEqual(C.shouldAttempt(w, now + 36e5, { priceDrift: true, price: 18 }), true);
   const st = { items: { 'FACEBOOK:a': w, 'FACEBOOK:b': { attempts: 2, nextAt: 9 } } };
   assert.strictEqual(C.clearTermsWaits(st), 1); assert.deepStrictEqual(Object.keys(st.items), ['FACEBOOK:b']);
 });

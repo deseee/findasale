@@ -58,6 +58,14 @@
   }
   function pagePath() { try { return location.host + location.pathname.replace(/[0-9a-f]{20,}/gi, '<id>'); } catch (e) { return ''; } }
 
+  // 1.0.115: after the extension reloads, the copy still running in an open page can no longer reach it, and every call it makes ends in this
+  // error. That old copy is finished and the page gets a new one on its next load, so this is not a fault to report. Only this exact error.
+  function isOldCopyError(x) { return /Extension context invalidated/i.test(String((x && x.message) || x || '')); }
+  if (IS_PAGE && typeof root.addEventListener === 'function') {
+    root.addEventListener('unhandledrejection', function (e) { if (isOldCopyError(e && e.reason)) e.preventDefault(); });
+    root.addEventListener('error', function (e) { if (isOldCopyError((e && e.error) || (e && e.message))) e.preventDefault(); });
+  }
+
   // ---- record + storage ----------------------------------------------------------------------------------------------
   function makeRecord(level, code, msg, ctx) {
     return {
