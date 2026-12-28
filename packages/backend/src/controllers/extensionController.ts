@@ -1156,11 +1156,16 @@ export const markItemListed = async (req: AuthRequest, res: Response): Promise<v
     remoteListingUrl: req.body?.remoteListingUrl ?? req.body?.listingUrl ?? req.body?.url,
   });
 
-  // A Craigslist posting id already saved on another item means the extension read the wrong page: record nothing.
+  // A Craigslist posting id already saved on another of this organizer's items means the extension read the wrong page: record nothing.
   const craigslistId = platform === 'CRAIGSLIST' && remoteListingId ? extractRemoteId('CRAIGSLIST', remoteListingId) || remoteListingId : '';
   if (/^\d{9,12}$/.test(craigslistId)) {
+    const organizer = await prisma.organizer.findUnique({ where: { userId }, select: { id: true } });
+    if (!organizer) { res.status(404).json({ message: 'Item not found' }); return; }
     const clash = await prisma.marketplaceListingJob.findFirst({
-      where: { platform, action: 'POST', status: 'POSTED', itemId: { not: itemId }, remoteListingId: { contains: craigslistId } },
+      where: {
+        platform, action: 'POST', status: 'POSTED', itemId: { not: itemId }, remoteListingId: { contains: craigslistId },
+        item: { OR: [{ sale: { organizerId: organizer.id } }, { saleId: null, organizerId: organizer.id, listingType: 'KIT' }] },
+      },
       select: { id: true },
     });
     if (clash) {

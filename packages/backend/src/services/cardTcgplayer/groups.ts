@@ -52,6 +52,8 @@ export interface SyncItemRow {
   price: number | string | null;
   /** Present (non-null) when the item is a bulk lot (ADR-136 Addendum C). Lots are never part of the TCGplayer round trip. */
   bulkLot?: { itemId?: string } | null;
+  /** Set when the item belongs to a consignor: it is counted, but a TCGplayer file never changes its stock. */
+  consignorId?: string | null;
   card: {
     game: string | null;
     cardName: string | null;
@@ -76,6 +78,8 @@ export interface SyncUnit {
   stockSold: number;
   /** Units that can be sold now: only an AVAILABLE item counts, held and sold-out items count as 0. */
   available: number;
+  /** A consignor's item. Its stock is never reduced or raised by a file. */
+  consigned: boolean;
   /** Quantity last known on TCGplayer for this item (null = never synced). */
   baseline: number | null;
   /** What the last export would leave on TCGplayer if it was uploaded (null = no export waiting). */
@@ -169,6 +173,7 @@ export function buildGroups(rows: readonly SyncItemRow[]): { groups: Map<string,
       stockTotal: row.stockTotal ?? 1,
       stockSold: row.stockSold,
       available: availableUnits(row),
+      consigned: !!row.consignorId,
       baseline: card.tcgplayerQty,
       pending: card.tcgplayerPendingQty,
       price: toPrice(row.price),

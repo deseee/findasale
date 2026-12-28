@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { resolveOrganizerOrTeamMember } from '../utils/posAuth';
 import { sellItemUnitsInTransaction } from '../services/itemStockService';
+import { assertCheckoutAllowed } from '../services/checkoutGuard';
 import { markHoldInvoicePaid } from '../services/holdInvoicePaymentRecorder';
 import { createHoldInvoiceSquareCheckout } from '../services/holdInvoiceSquareCheckoutHelper';
 import { deleteSquareCheckoutLink } from '../services/squareCheckoutLinkService';
@@ -21,6 +22,7 @@ export const bulkLotFollowupHandlers = createBulkLotFollowupHandlers({
   publicFilter: PUBLIC_ITEM_FILTER as Record<string, unknown>,
   resolveActor: (req, res) => resolveOrganizerOrTeamMember(req, res, { requireStripe: false }),
   sell: (tx, itemId, units) => sellItemUnitsInTransaction(tx, itemId, units),
+  assertShopperAllowed: (p) => assertCheckoutAllowed({ ...p, prisma, context: 'placeBulkLotHold' }),
   markPaid: (invoiceId, ref, opts) => markHoldInvoicePaid(invoiceId, ref, opts),
   createSquareLink: async (organizerId, p) => {
     // Restricted-item card gate (2026-11-06): the bulk lot hold's link charges the whole line. A block creates no link and

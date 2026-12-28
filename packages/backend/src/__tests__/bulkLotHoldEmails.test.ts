@@ -143,6 +143,22 @@ describe('confirmation', () => {
     expect(sent[0].html).toContain('Pay at the register');
   });
 
+  it('gives city and state only until the day before the sale starts, then the street address', async () => {
+    const hold = (over: Record<string, any> = {}) => ({ ...addHold(over) });
+    saleRow.startDate = new Date(Date.now() + 10 * 24 * HOUR);
+    await sendHoldEmail(emailDeps, 'CONFIRMATION', hold({ shopperUserId: 'u_shop1', customerEmail: null }));
+    await sendHoldEmail(emailDeps, 'REMINDER', hold());
+    for (const m of sentTo()) {
+      expect(m.html).toContain('Pick up at Card Show, Paw Paw, MI.');
+      expect(m.html + m.text).not.toContain('1 Main St');
+    }
+    emailDeps.send.mockClear();
+    saleRow.startDate = new Date(Date.now() - HOUR);
+    await sendHoldEmail(emailDeps, 'CONFIRMATION', hold({ shopperUserId: 'u_shop1', customerEmail: null }));
+    await sendHoldEmail(emailDeps, 'REMINDER', hold());
+    for (const m of sentTo()) expect(m.html).toContain('Pick up at Card Show, 1 Main St, Paw Paw, MI.');
+  });
+
   it('sends nothing and does not fail when the hold has no address (organizer without email, shopper without email)', async () => {
     const a = await placeBulkHold(db as any, deps, ORG, lotId, { quantity: 100, customerName: 'Walk-in' });
     const b = await placeBulkHold(db as any, deps, { kind: 'SHOPPER', userId: 'u_noemail' }, lotId, { quantity: 100 });

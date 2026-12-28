@@ -10,6 +10,33 @@ export interface InventoryFilters {
   status?: string;
 }
 
+/** Highest price an item can be pulled into a sale at, in dollars. */
+export const MAX_PULL_PRICE = 1_000_000;
+
+/** An error whose message is written for the organizer. Anything else that is thrown gets a general message. */
+export class InventoryError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'InventoryError';
+  }
+}
+
+const ACTIVE_RESERVATION_STATUSES = ['PENDING', 'CONFIRMED', 'HOLD_IN_CART', 'INVOICE_ISSUED'];
+
+/** Prisma where for an item that is free to move: for sale, not deleted, and not on hold for anyone. */
+const FREE_TO_MOVE = {
+  status: 'AVAILABLE',
+  deletedAt: null,
+  OR: [{ reservation: null }, { reservation: { status: { notIn: ACTIVE_RESERVATION_STATUSES } } }],
+};
+
+const NOT_FREE_MESSAGE = 'This item is on hold, sold or no longer available, so it cannot be moved.';
+
+async function assertNoOpenInvoice(itemId: string): Promise<void> {
+  const open = await prisma.holdInvoice.count({ where: { itemIds: { has: itemId }, status: 'PENDING' } });
+  if (open > 0) throw new InventoryError(NOT_FREE_MESSAGE, 409);
+}
+
 /**
  * Add an item to the organizer's inventory.
  * Sets inInventory=true. saleId may be null for eBay-imported items.
@@ -17,7 +44,7 @@ export interface InventoryFilters {
  */
 export const addToInventory = async (itemId: string, organizerId: string) => {
   const item = await prisma.item.findUnique({ where: { id: itemId } });
-  if (!item) throw new Error('Item not found');
+  if (!item) throw new InventoryError('Item not found', 404);
 
   // Verify ownership directly on item (saleId may be null for eBay-imported items)
   if (item.organizerId !== organizerId) {
@@ -28,20 +55,24 @@ export const addToInventory = async (itemId: string, organizerId: string) => {
         select: { organizerId: true },
       });
       if (!sale || sale.organizerId !== organizerId) {
-        throw new Error('Unauthorized: item does not belong to this organizer');
+        throw new InventoryError('Item not found', 404);
       }
     } else {
-      throw new Error('Unauthorized: item does not belong to this organizer');
+      throw new InventoryError('Item not found', 404);
     }
   }
 
-  return prisma.item.update({
-    where: { id: itemId },
+  await assertNoOpenInvoice(itemId);
+  // Conditional write: a hold or a sale that lands after the read above leaves the item where it is.
+  const added = await prisma.item.updateMany({
+    where: { id: itemId, saleId: item.saleId, ...FREE_TO_MOVE },
     data: {
       inInventory: true,
       libraryId: itemId, // self-referential — deprecated, keep for backward compat
     },
   });
+  if (added.count !== 1) throw new InventoryError(NOT_FREE_MESSAGE, 409);
+  return prisma.item.findUnique({ where: { id: itemId } });
 };
 
 /**
@@ -67,16 +98,19 @@ export const pullFromInventory = async (
   inventoryItemId: string,
   saleId: string,
   organizerId: string,
-  priceOverride?: number
+  priceOverride?: number | null
 ) => {
-  const item = await prisma.item.findUnique({ where: { id: inventoryItemId } });
-
-  if (!item || !item.inInventory) {
-    throw new Error('Inventory item not found or not in inventory');
+  if (
+    priceOverride != null &&
+    (typeof priceOverride !== 'number' || !Number.isFinite(priceOverride) || priceOverride < 0 || priceOverride > MAX_PULL_PRICE)
+  ) {
+    throw new InventoryError('The price must be a number from 0 to 1,000,000.', 400);
   }
 
-  if (item.organizerId !== organizerId) {
-    throw new Error('Unauthorized: inventory item does not belong to this organizer');
+  const item = await prisma.item.findUnique({ where: { id: inventoryItemId } });
+
+  if (!item || !item.inInventory || item.organizerId !== organizerId) {
+    throw new InventoryError('That item was not found in your inventory', 404);
   }
 
   const sale = await prisma.sale.findUnique({
@@ -85,27 +119,30 @@ export const pullFromInventory = async (
   });
 
   if (!sale || sale.organizerId !== organizerId) {
-    throw new Error('Unauthorized: sale does not belong to this organizer');
+    throw new InventoryError('That sale was not found', 404);
   }
 
   // Dedup: item already pulled into this sale
   if (item.saleId === saleId) {
-    throw new Error('This item has already been pulled into this sale');
+    throw new InventoryError('This item has already been pulled into this sale', 409);
   }
 
-  // MOVE (update in place) — no copy created
-  const movedItem = await prisma.item.update({
-    where: { id: inventoryItemId },
+  await assertNoOpenInvoice(inventoryItemId);
+  // MOVE (update in place) — no copy created. Conditional write: a hold, a sale or a second pull that lands after the
+  // read above leaves the item where it is.
+  const moved = await prisma.item.updateMany({
+    where: { id: inventoryItemId, organizerId, inInventory: true, saleId: item.saleId, ...FREE_TO_MOVE },
     data: {
       saleId,
       inInventory: false,
       lastSaleId: item.saleId ?? (item as any).lastSaleId, // preserve history
       price: priceOverride ?? item.price,
-      status: 'AVAILABLE',
     },
   });
+  if (moved.count !== 1) throw new InventoryError(NOT_FREE_MESSAGE, 409);
+  const movedItem = await prisma.item.findUnique({ where: { id: inventoryItemId } });
 
-  if (movedItem.price) {
+  if (movedItem?.price) {
     await prisma.itemPriceHistory.create({
       data: {
         itemId: movedItem.id,
@@ -196,10 +233,17 @@ export const returnItemsToInventory = async (
     // Clear waitlist
     await prisma.itemWaitlist.deleteMany({ where: { itemId: item.id } });
 
+    // Its hold was just released, or its auction ended with no purchase: it is for sale again, so it can be pulled later.
+    const forSaleAgain =
+      item.status === 'RESERVED' ||
+      (item.status === 'AUCTION_ENDED' &&
+        (await prisma.purchase.count({ where: { itemId: item.id, status: { in: ['PENDING', 'PAID'] } } })) === 0);
+
     // Return to inventory
     await prisma.item.update({
       where: { id: item.id },
       data: {
+        ...(forSaleAgain ? { status: 'AVAILABLE' } : {}),
         inInventory: true,
         returnedToInventoryAt: new Date(),
         saleId: null,

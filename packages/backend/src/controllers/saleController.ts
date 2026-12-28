@@ -2291,12 +2291,14 @@ export const generateSaleDescriptionHandler = async (req: AuthRequest, res: Resp
   try {
     const description = await generateSaleDescription({
       title: title.trim(),
-      tags: Array.isArray(tags) ? tags : [],
-      city: typeof city === 'string' ? city : undefined,
+      tags: Array.isArray(tags)
+        ? tags.filter((t): t is string => typeof t === 'string').slice(0, 20).map((t) => t.slice(0, 50))
+        : [],
+      city: typeof city === 'string' ? city.slice(0, 100) : undefined,
       isAuctionSale: typeof isAuctionSale === 'boolean' ? isAuctionSale : false,
-      saleType: typeof saleType === 'string' ? saleType : undefined,
-      startDate: typeof startDate === 'string' ? startDate : undefined,
-      endDate: typeof endDate === 'string' ? endDate : undefined,
+      saleType: typeof saleType === 'string' ? saleType.slice(0, 50) : undefined,
+      startDate: typeof startDate === 'string' ? startDate.slice(0, 50) : undefined,
+      endDate: typeof endDate === 'string' ? endDate.slice(0, 50) : undefined,
     });
 
     if (!description) {

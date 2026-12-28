@@ -18,6 +18,8 @@
  * A negative change removes units with the same call as any other sale on another channel (sellItemUnits, oldest item
  * first); it never goes below the units actually available, and the part it could not remove is reported as a
  * shortfall (TCGplayer sold more than FindA.Sale had: a possible double sale the seller must look at).
+ * A consignor's item is counted in `available` but its stock is never changed here: a sale it would have to cover is a
+ * shortfall, and an increase never lands on it.
  * A positive change raises the stock total of the oldest AVAILABLE item. If the card has no AVAILABLE item (only a
  * sold-out one), nothing is changed and the card is listed as needing a new item through the regular import; reopening
  * a sold item is deliberately not done (a paid purchase on it would make a later sale fail).
@@ -140,20 +142,21 @@ export function planGroup(g: SyncGroup, file: Pick<FileRow, 'total'>, opts: Reco
 
   if (change < 0) {
     const want = -change;
-    let left = Math.min(want, available);
+    // Only the shop's own units are removed. What is left over is a shortfall for the seller to look at.
+    const removed = Math.min(want, g.units.reduce((s, u) => s + (u.consigned ? 0 : u.available), 0));
+    let left = removed;
     for (const u of g.units) {
       if (left <= 0) break;
-      if (u.available <= 0) continue;
+      if (u.consigned || u.available <= 0) continue;
       const take = Math.min(u.available, left);
       plan.sells.push({ itemId: u.itemId, units: take });
       left -= take;
     }
-    const removed = Math.min(want, available);
     plan.kind = 'DECREASE';
     plan.shortfall = want - removed;
     plan.availableAfter = available - removed;
   } else if (change > 0) {
-    const target = g.units.find((u) => u.status === 'AVAILABLE');
+    const target = g.units.find((u) => u.status === 'AVAILABLE' && !u.consigned);
     if (target) {
       plan.kind = 'INCREASE';
       plan.raise = { itemId: target.itemId, units: change };

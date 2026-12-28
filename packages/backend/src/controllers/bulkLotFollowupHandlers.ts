@@ -39,6 +39,7 @@ import {
 } from '../services/bulkLot/bulkLotHoldService';
 import { isBulkRefundError, planExplicitCardRefund } from '../services/bulkLot/bulkLotRefundService';
 import { formatCents } from '../services/bulkLot/bulkLotPricing';
+import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 
 /**
  * What resolveOrganizerOrTeamMember (utils/posAuth) returns, trimmed to what the follow-up routes read. `id` is the RESOLVED
@@ -67,6 +68,8 @@ export interface FollowupDeps {
   publicFilter: Record<string, unknown>;
   resolveActor: (req: AuthRequest, res: Response) => Promise<ResolvedCaller | null>;
   sell: SellUnitsInTx;
+  /** services/checkoutGuard assertCheckoutAllowed for a shopper hold. Throws CheckoutGuardError when the hold must be refused. */
+  assertShopperAllowed: (p: { buyerUserId: string; saleId: string; itemId: string }) => Promise<void>;
   markPaid: NonNullable<HoldDeps['markPaid']>;
   createSquareLink: (organizerId: string, p: { holdInvoiceId: string; amountCents: number; description: string; appFeeCents: number; itemId?: string }) => Promise<SquareLinkResult>;
   deleteSquareLink: (organizerId: string, p: { paymentLinkId: string }) => Promise<{ ok: boolean }>;
@@ -190,12 +193,12 @@ export function createBulkLotFollowupHandlers(deps: FollowupDeps) {
     };
   }
 
-  /** A shopper hold needs the same public view the price list shows: published sale, available lot. */
-  async function publicLotFor(itemId: string): Promise<boolean> {
-    const lot = await getPublicLot(deps.db, itemId, deps.publicFilter);
-    if (!lot || !lot.saleId) return false;
-    const sale = await deps.db.sale.findUnique({ where: { id: lot.saleId }, select: { id: true, status: true } });
-    return !!sale && sale.status === 'PUBLISHED';
+  /** A shopper hold needs the same public view the price list shows: published sale, available lot, not inside an early-access window. */
+  async function publicLotSale(itemId: string): Promise<{ id: string; holdsEnabled: boolean } | null> {
+    const lot = await getPublicLot(deps.db, itemId, { AND: [deps.publicFilter, notEmbargoedForPublicWhere(new Date())] });
+    if (!lot || !lot.saleId) return null;
+    const sale = await deps.db.sale.findUnique({ where: { id: lot.saleId }, select: { id: true, status: true, holdsEnabled: true } });
+    return sale && sale.status === 'PUBLISHED' ? { id: sale.id, holdsEnabled: sale.holdsEnabled !== false } : null;
   }
 
   async function ownLotItem(organizerId: string, itemId: string): Promise<{ id: string; organizerId: string; saleId: string | null } | null> {
@@ -368,7 +371,16 @@ export function createBulkLotFollowupHandlers(deps: FollowupDeps) {
         const userId = req.user?.id;
         if (!userId) return fail(res, 401, 'Sign in to hold cards.', 'UNAUTHORIZED');
         const itemId = idParam(req.params.itemId);
-        if (!itemId || !(await publicLotFor(itemId))) return fail(res, 404, BULK_LOT_MESSAGES.BULK_NOT_FOUND, 'BULK_NOT_FOUND');
+        const sale = itemId ? await publicLotSale(itemId) : null;
+        if (!itemId || !sale) return fail(res, 404, BULK_LOT_MESSAGES.BULK_NOT_FOUND, 'BULK_NOT_FOUND');
+        // The same two rules as a hold on a single item (reservationController.placeHold).
+        if (!sale.holdsEnabled) return fail(res, 403, 'Holds are disabled for this sale.', 'HOLDS_DISABLED');
+        try {
+          await deps.assertShopperAllowed({ buyerUserId: userId, saleId: sale.id, itemId });
+        } catch (guardError) {
+          if ((guardError as { name?: unknown })?.name === 'CheckoutGuardError') return fail(res, 403, (guardError as Error).message, 'FORBIDDEN');
+          throw guardError;
+        }
         const hold = await placeBulkHold(deps.db, holdDeps(), { kind: 'SHOPPER', userId }, itemId, req.body);
         notify(itemId, 'hold placed');
         return ok(res, hold, 201);

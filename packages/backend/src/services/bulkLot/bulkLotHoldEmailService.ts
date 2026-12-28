@@ -28,6 +28,7 @@ import { buildEmail } from '../emailTemplateService';
 import { escapeHtml, sanitizeHeaderText } from '../../utils/htmlEscape';
 import { EnvLike, isBulkLotsEnabled } from './bulkLotConfig';
 import { formatCardCount, formatCents } from './bulkLotPricing';
+import { saleAddressGateForViewer } from '../../lib/saleLocationPrivacy';
 
 export type HoldEmailKind = 'CONFIRMATION' | 'REMINDER' | 'ENDED_EXPIRED' | 'ENDED_RELEASED';
 
@@ -212,10 +213,14 @@ export async function sendHoldEmail(deps: HoldEmailDeps, kind: HoldEmailKind, ho
     try {
       const [item, sale, organizer] = await Promise.all([
         deps.db.item.findUnique({ where: { id: hold.itemId }, select: { title: true } }),
-        deps.db.sale.findUnique({ where: { id: hold.saleId }, select: { id: true, title: true, address: true, city: true, state: true } }),
+        deps.db.sale.findUnique({ where: { id: hold.saleId }, select: { id: true, title: true, address: true, city: true, state: true, startDate: true, lat: true, lng: true } }),
         deps.db.organizer.findUnique({ where: { id: hold.organizerId }, select: { businessName: true, timezone: true } }),
       ]);
-      const address = sale ? [sale.address, sale.city, sale.state].filter((v: unknown) => typeof v === 'string' && v.trim() !== '').join(', ') : '';
+      // Same rule as the sale page: the street address shows from the day before the sale starts, before that city and state only.
+      // The reader is known either way: a signed-in shopper, or a customer whose email the shop entered itself.
+      const viewer = { id: String(hold.shopperUserId ?? hold.id) };
+      const showStreet = !!sale && saleAddressGateForViewer(sale, organizer?.timezone, viewer, false).visible;
+      const address = sale ? [showStreet ? sale.address : null, sale.city, sale.state].filter((v: unknown) => typeof v === 'string' && v.trim() !== '').join(', ') : '';
       facts = {
         kind,
         recipientName: gate.recipient.name,

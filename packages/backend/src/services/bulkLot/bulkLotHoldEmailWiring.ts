@@ -17,7 +17,8 @@ export function liveHoldEmailDeps(): HoldEmailDeps {
     db: prisma as unknown as HoldEmailDeps['db'],
     env: process.env,
     frontendUrl: process.env.FRONTEND_URL || 'https://finda.sale',
-    send: (msg) => transactionalEmailService.emails.send(msg),
+    // The small daily budget, so a run of holds can never use up the day's receipts and password resets.
+    send: (msg) => transactionalEmailService.emails.send({ ...msg, category: 'visitor', jobName: 'bulk_hold' }),
     isBlocked: (email) => suppressionService.isHardSuppressed(email),
     railConfigured: () => !!process.env.RESEND_API_KEY,
     onError: (err, ctx) => {
