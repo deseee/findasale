@@ -1,5 +1,5 @@
 /** services/boothRentPeriod.ts: whole UTC days, the first day counted, periodEnd not. */
-import { daysBetween, formatRentPeriod, latestUtcDay, partPeriodReason, prorateRentCents } from '../services/boothRentPeriod';
+import { daysBetween, formatRentDate, formatRentPeriod, latestUtcDay, nextUtcDay, partPeriodReason, prorateRentCents, utcMonth } from '../services/boothRentPeriod';
 
 const d = (s: string) => new Date(s.length === 10 ? `${s}T00:00:00Z` : s);
 
@@ -42,4 +42,26 @@ it('says why a charge is for part of the period only when the dates explain it',
   expect(partPeriodReason(from, d('2026-10-01'))).toBe('AUTO_PAY');
   expect(partPeriodReason(from, d('2026-12-28'))).toBeNull();
   expect(partPeriodReason(null, d('2026-10-01'))).toBeNull();
+});
+
+it('counts each day at the rent of that day, and stops where it is told to', () => {
+  const [start, end] = [d('2026-12-01'), d('2027-01-01')];
+  const change = (at: string, oldFeeCents: number, newFeeCents: number) => ({ changedAt: d(at), oldFeeCents, newFeeCents });
+  // 31.00 for 10 days, then 15.50 from the day it was lowered on.
+  expect(prorateRentCents(1550, start, start, end, [change('2026-12-11T18:00:00Z', 3100, 1550)])).toBe(1000 + 21 * 50);
+  // Lowered, then raised again; on the day of a change the lower rent counts, in any order of the list.
+  const twice = [change('2026-12-21T09:00:00Z', 1550, 3100), change('2026-12-11T18:00:00Z', 3100, 1550)];
+  expect(prorateRentCents(3100, start, start, end, twice)).toBe(1000 + 11 * 50 + 10 * 100);
+  // Up and down within one day.
+  expect(prorateRentCents(3100, d('2026-12-31'), start, end, [change('2026-12-31T08:00:00Z', 3100, 6200), change('2026-12-31T09:00:00Z', 6200, 3100)])).toBe(100);
+  // A change before the covered days is already in the rent.
+  expect(prorateRentCents(3100, d('2026-12-20'), start, end, [change('2026-12-02', 9999, 3100)])).toBe(1200);
+  expect(prorateRentCents(3100, d('2026-12-05'), start, end, [], d('2026-12-20'))).toBe(1500);
+  expect(prorateRentCents(3100, d('2026-12-20'), start, end, [], d('2026-12-20'))).toBe(0);
+});
+
+it('finds the month and the next day across the change of year', () => {
+  expect(utcMonth(d('2027-01-01T05:00:00Z'), -1)).toEqual({ start: d('2026-12-01'), end: d('2027-01-01') });
+  expect(nextUtcDay(d('2026-12-31T23:59:00Z'))).toEqual(d('2027-01-01'));
+  expect(formatRentDate(d('2027-01-27T23:00:00Z'))).toBe('January 27, 2027');
 });

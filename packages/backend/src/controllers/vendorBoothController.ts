@@ -37,9 +37,14 @@ import {
   notifyOrganizerBoothSquareConnected,
   notifyOrganizerBoothAutopayCancelled,
   notifyVendorBoothFeeChanged,
+  notifyVendorBoothShareChanged,
+  notifyOrganizerShareAccepted,
+  sendShareRaiseNotice,
 } from '../services/vendorBoothLifecycleNotificationService';
 import type { BoothNotifyResult } from '../services/vendorBoothLifecycleNotificationService';
 import { partPeriodReason } from '../services/boothRentPeriod';
+import { canMarkRentPaid, endBoothRent, endRentAutoPay, markRentPaidByHand } from '../services/boothRentOwed';
+import { NO_WAITING_SHARE, currentRevenueShare, planRevenueShareChange, waitingRevenueShare } from '../services/boothRevenueShare';
 
 
 /**
@@ -96,9 +101,19 @@ const BOOTH_PRIVATE_FIELDS = [
   'finixIdentityId', 'finixMerchantId',
 ] as const;
 
+/** The columns the current share and a waiting raise are read from. The pages get revenueSharePercent and pendingRevenueShare instead. */
+const BOOTH_SHARE_SELECT = {
+  revenueSharePercent: true, pendingRevenueSharePercent: true, pendingRevenueShareSetAt: true, pendingRevenueShareStartsAt: true,
+} as const;
+
 function serializeBooth(booth: any) {
-  const safe = { ...booth, boothFee: booth.boothFee?.toString?.() ?? booth.boothFee };
-  for (const field of BOOTH_PRIVATE_FIELDS) delete safe[field];
+  const safe = {
+    ...booth,
+    boothFee: booth.boothFee?.toString?.() ?? booth.boothFee,
+    revenueSharePercent: currentRevenueShare(booth),
+    pendingRevenueShare: waitingRevenueShare(booth),
+  };
+  for (const field of [...BOOTH_PRIVATE_FIELDS, ...Object.keys(NO_WAITING_SHARE)]) delete safe[field];
   return safe;
 }
 
@@ -130,7 +145,7 @@ export const listVendorBooths = async (req: AuthRequest, res: Response) => {
       where: { hubId, deletedAt: null, isHubOwnerBooth: false },
       select: {
         id: true, hubId: true, boothNumber: true, vendorName: true, vendorEmail: true,
-        vendorPhone: true, boothFee: true, revenueSharePercent: true, status: true,
+        vendorPhone: true, boothFee: true, ...BOOTH_SHARE_SELECT, status: true,
         stripeOnboarded: true, boothToken: true, userId: true, confirmedAt: true,
         rejectedAt: true, createdAt: true,
         // Observability (S-booth-invite): "did the invite go out?" answered on the page.
@@ -289,6 +304,7 @@ export const getVendorBooth = async (req: AuthRequest, res: Response) => {
  * Organizer-only. Body: any subset of { boothNumber, vendorName, vendorEmail, vendorPhone,
  * boothFee, revenueSharePercent, notes, status }.
  * A real change of status to CONFIRMED/REJECTED sets confirmedAt/rejectedAt.
+ * On a claimed booth a higher revenueSharePercent does not count yet: it waits for the vendor (services/boothRevenueShare.ts).
  */
 export const updateVendorBooth = async (req: AuthRequest, res: Response) => {
   try {
@@ -327,6 +343,8 @@ export const updateVendorBooth = async (req: AuthRequest, res: Response) => {
       if (typeof parsedFee === 'object') return res.status(400).json({ error: parsedFee.error });
       newFeeCents = parsedFee;
       updateData.boothFee = new Decimal(newFeeCents / 100);
+      // Each day of the month counts at the rent of that day.
+      if (newFeeCents !== oldFeeCents) updateData.rentChanges = { create: { oldFeeCents, newFeeCents, changedAt: new Date() } };
       if (newFeeCents > oldFeeCents) {
         // Also when no card was on file a moment ago: one saved between the read above and this write was for the old amount.
         const { vendorSquareBillingCancelledAt, ...noCard } = autoPayOffData();
@@ -334,10 +352,12 @@ export const updateVendorBooth = async (req: AuthRequest, res: Response) => {
       }
     }
     const autoPayTurnedOff = autoPayWasOn && newFeeCents > oldFeeCents;
+    let shareChange: ReturnType<typeof planRevenueShareChange> = null;
     if (revenueSharePercent !== undefined) {
       const clamped = clampRevenueSharePercent(revenueSharePercent);
       if (typeof clamped === 'object') return res.status(400).json({ error: clamped.error });
-      updateData.revenueSharePercent = clamped;
+      shareChange = planRevenueShareChange(existing, clamped);
+      Object.assign(updateData, shareChange?.data);
     }
 
     if (status !== undefined) {
@@ -353,7 +373,24 @@ export const updateVendorBooth = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    const updated = await prisma.vendorBooth.update({ where: { id: boothId }, data: updateData });
+    // A booth that stops being confirmed ends the vendor's agreement to automatic payment too.
+    const stopsRunning = existing.status === 'CONFIRMED' && status !== undefined && status !== 'CONFIRMED';
+    if (stopsRunning && autoPayWasOn) Object.assign(updateData, autoPayOffData());
+
+    // What the new rent and share were worked out from must still be there: a vendor may claim the booth or accept a raise meanwhile.
+    const unchanged = {
+      ...(newFeeCents !== oldFeeCents ? { boothFee: existing.boothFee } : {}),
+      ...(shareChange
+        ? { userId: existing.userId, revenueSharePercent: existing.revenueSharePercent, pendingRevenueShareSetAt: existing.pendingRevenueShareSetAt }
+        : {}),
+    };
+    let updated;
+    try {
+      updated = await prisma.vendorBooth.update({ where: { id: boothId, ...unchanged }, data: updateData });
+    } catch (err: any) {
+      if (err?.code !== 'P2025') throw err;
+      return res.status(409).json({ error: 'This booth was just changed. Reload the page and try again.', code: 'BOOTH_CHANGED' });
+    }
 
     // Lifecycle notification. Gated on a REAL transition (status actually changed from
     // what was stored), so re-saving an unrelated field, or re-submitting the same status,
@@ -373,6 +410,21 @@ export const updateVendorBooth = async (req: AuthRequest, res: Response) => {
     if (newFeeCents !== oldFeeCents) {
       notifyVendorBoothFeeChanged(boothId, { oldFeeCents, newFeeCents, autoPayWasOn }).catch(err =>
         console.warn('[booth-lifecycle] Fee change notification failed for booth', boothId, err)
+      );
+    }
+    if (stopsRunning) await endBoothRent({ ...updated, confirmedAt: existing.confirmedAt });
+    else if (autoPayTurnedOff) await endRentAutoPay(boothId);
+
+    // A raise is waited for, so the organizer sees at once whether the notice went out and when the new share starts.
+    if (shareChange?.kind === 'RAISE') {
+      await sendShareRaiseNotice(boothId);
+      const told = await prisma.vendorBooth.findUnique({ where: { id: boothId }, select: BOOTH_SHARE_SELECT });
+      if (told) updated = { ...updated, ...told };
+    } else if (shareChange && (shareChange.kind === 'NOW' || existing.pendingRevenueShareStartsAt)) {
+      // A raise the vendor never heard of can be taken back without a word.
+      const { from, to, kind } = shareChange;
+      notifyVendorBoothShareChanged(boothId, { kind: kind === 'NOW' ? 'NOW' : 'WITHDRAWN', from, to }).catch(err =>
+        console.warn('[booth-lifecycle] Share change notification failed for booth', boothId, err)
       );
     }
 
@@ -407,7 +459,11 @@ export const deleteVendorBooth = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ error: 'This booth is system-managed and cannot be edited or removed.' });
     }
 
-    await prisma.vendorBooth.update({ where: { id: boothId }, data: { deletedAt: new Date(), status: 'CANCELLED' } });
+    await prisma.vendorBooth.update({
+      where: { id: boothId },
+      data: { deletedAt: new Date(), status: 'CANCELLED', ...(existing.vendorSquareCardId ? autoPayOffData() : {}) },
+    });
+    if (existing.status === 'CONFIRMED') await endBoothRent(existing);
 
     // A vendor who claimed this booth (or was emailed an invite to it) must not be left
     // wondering why it stopped working. notifyVendorBoothDecision deliberately does not
@@ -792,8 +848,9 @@ export const setHubCashierDiscretionGrant = async (req: AuthRequest, res: Respon
 
 /**
  * GET /api/vendor-booth/:boothToken
- * PUBLIC endpoint (no auth). Field-whitelisted per ADR-017 — never boothFee,
- * revenueSharePercent, stripeAccountId, stripeOnboarded, or payout data.
+ * PUBLIC endpoint (no auth). Field-whitelisted per ADR-017 — never stripeAccountId, stripeOnboarded, or payout data.
+ * While nobody has claimed the booth it also carries the terms (share and rent), because claiming means agreeing to them.
+ * Once claimed they are only shown to the vendor, signed in.
  * If userId already set, the frontend should redirect to normal login instead
  * of re-showing the claim flow.
  */
@@ -804,7 +861,7 @@ export const getPublicBoothSummary = async (req: Request, res: Response) => {
 
     const booth = await prisma.vendorBooth.findUnique({
       where: { boothToken },
-      select: { boothNumber: true, vendorName: true, status: true, userId: true, hubId: true },
+      select: { boothNumber: true, vendorName: true, status: true, userId: true, hubId: true, boothFee: true, ...BOOTH_SHARE_SELECT },
     });
 
     if (!booth || booth.status === 'CANCELLED') {
@@ -816,6 +873,7 @@ export const getPublicBoothSummary = async (req: Request, res: Response) => {
       vendorName: booth.vendorName,
       status: booth.status,
       alreadyClaimed: booth.userId != null,
+      ...(booth.userId == null ? { terms: { revenueSharePercent: currentRevenueShare(booth), boothFee: booth.boothFee.toString() } } : {}),
     });
   } catch (error) {
     console.error('[getPublicBoothSummary] Error:', error);
@@ -827,6 +885,7 @@ export const getPublicBoothSummary = async (req: Request, res: Response) => {
  * POST /api/vendor-booth/:boothToken/claim
  * Authenticated User claims a booth. NO userId in request body — derived
  * exclusively from req.user.id (ADR-017 corrected claim contract).
+ * Body: { revenueSharePercent?, boothFee? }, the terms the page showed. Refused when they have changed since.
  * Rejects if the same User already claimed a DIFFERENT booth in the SAME hub
  * (one User = one booth per hub; a User CAN operate booths across different hubs
  * per ADR-016 — NOT capped to one hub at a time).
@@ -875,12 +934,24 @@ export const claimVendorBooth = async (req: AuthRequest, res: Response) => {
       return res.status(409).json({ error: 'You already operate a different booth in this hub' });
     }
 
-    // Only an unclaimed booth can be claimed, so of two people claiming at once exactly one gets it.
+    const share = currentRevenueShare(booth);
+    const { revenueSharePercent: shownShare, boothFee: shownFee } = (req.body ?? {}) as { revenueSharePercent?: unknown; boothFee?: unknown };
+    const termsChanged = { error: 'The terms of this booth just changed. Reload this page to check them, then claim the booth.', code: 'BOOTH_TERMS_CHANGED' };
+    if (
+      (shownShare !== undefined && Number(shownShare) !== share) ||
+      (shownFee !== undefined && parseBoothFeeCents(shownFee) !== Math.round(Number(booth.boothFee) * 100))
+    ) {
+      return res.status(409).json(termsChanged);
+    }
+
+    // Only an unclaimed booth can be claimed, so of two people claiming at once exactly one gets it. The terms must still be the ones
+    // checked above, and a raise that waited for an earlier vendor says nothing to this one.
     const claim = await prisma.vendorBooth.updateMany({
-      where: { id: booth.id, userId: null, deletedAt: null },
-      data: { userId: req.user.id },
+      where: { id: booth.id, userId: null, deletedAt: null, revenueSharePercent: booth.revenueSharePercent, boothFee: booth.boothFee },
+      data: { userId: req.user.id, ...(booth.pendingRevenueSharePercent != null ? { revenueSharePercent: share, ...NO_WAITING_SHARE } : {}) },
     });
     const claimed = await prisma.vendorBooth.findUnique({ where: { id: booth.id } });
+    if (claimed && claimed.userId === null && !claimed.deletedAt) return res.status(409).json(termsChanged);
     if (!claimed || claimed.userId !== req.user.id) {
       return res.status(409).json({ error: 'This booth has already been claimed by another user' });
     }
@@ -942,7 +1013,7 @@ export const listMyVendorBooths = async (req: AuthRequest, res: Response) => {
       where: { userId: req.user.id, deletedAt: null, isHubOwnerBooth: false },
       select: {
         id: true, hubId: true, boothNumber: true, vendorName: true, status: true,
-        boothFee: true, revenueSharePercent: true, stripeOnboarded: true,
+        boothFee: true, ...BOOTH_SHARE_SELECT, stripeOnboarded: true,
         // Audit sweep fix (2026-09-10): squareOnboarded was missing from this select, so a
         // Square-ready booth's payout status always fell back to the stripeOnboarded=false
         // branch below and displayed "Payouts not set up yet" even after real Square
@@ -974,6 +1045,44 @@ export const listMyVendorBooths = async (req: AuthRequest, res: Response) => {
   } catch (error) {
     console.error('[listMyVendorBooths] Error:', error);
     return res.status(500).json({ error: 'Failed to list your vendor booths' });
+  }
+};
+
+/**
+ * POST /api/vendor-booth/:vendorBoothId/revenue-share/accept
+ * Booth owner only. Body: { revenueSharePercent }, the raise the page showed. Starts a waiting raise now instead of on its date.
+ */
+export const acceptBoothRevenueShare = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+    const { vendorBoothId } = req.params;
+    const shown = Number(req.body?.revenueSharePercent);
+
+    const booth = await prisma.vendorBooth.findUnique({ where: { id: vendorBoothId }, select: { userId: true, deletedAt: true, ...BOOTH_SHARE_SELECT } });
+    if (!booth || booth.deletedAt) return res.status(404).json({ error: 'Booth not found' });
+    if (booth.userId !== req.user.id) return res.status(403).json({ error: 'You do not operate this booth' });
+
+    const waiting = waitingRevenueShare(booth);
+    if (!waiting && currentRevenueShare(booth) === shown) {
+      return res.status(200).json({ revenueSharePercent: shown, pendingRevenueShare: null }); // a second click, or it has started
+    }
+    const accepted =
+      waiting?.percent === shown &&
+      (await prisma.vendorBooth.updateMany({
+        where: { id: vendorBoothId, userId: req.user.id, pendingRevenueSharePercent: shown, pendingRevenueShareSetAt: booth.pendingRevenueShareSetAt },
+        data: { revenueSharePercent: shown, ...NO_WAITING_SHARE },
+      })).count === 1;
+    if (!accepted) {
+      return res.status(409).json({ error: 'The market just changed the share. Reload this page to check it.', code: 'BOOTH_SHARE_CHANGED' });
+    }
+
+    notifyOrganizerShareAccepted(vendorBoothId, shown).catch(err =>
+      console.warn('[booth-lifecycle] Share accepted notification failed for booth', vendorBoothId, err)
+    );
+    return res.status(200).json({ revenueSharePercent: shown, pendingRevenueShare: null });
+  } catch (error) {
+    console.error('[acceptBoothRevenueShare] Error:', error);
+    return res.status(500).json({ error: 'Failed to accept the new share' });
   }
 };
 
@@ -1052,7 +1161,7 @@ export const getVendorBoothPayouts = async (req: AuthRequest, res: Response) => 
     const booth = await prisma.vendorBooth.findUnique({
       where: { id: vendorBoothId },
       select: {
-        id: true, userId: true, boothFee: true, revenueSharePercent: true,
+        id: true, userId: true, boothFee: true, ...BOOTH_SHARE_SELECT,
         // Same tier input the charge path uses (vendorBoothCartController.ts:561/795).
         hub: { select: { organizer: { select: { subscriptionTier: true } } } },
       },
@@ -1087,7 +1196,8 @@ export const getVendorBoothPayouts = async (req: AuthRequest, res: Response) => 
     const feeRange = getInclusiveFeeRangePercent((booth.hub?.organizer?.subscriptionTier as any) ?? null);
     return res.status(200).json({
       boothFee: booth.boothFee.toString(),
-      revenueSharePercent: booth.revenueSharePercent,
+      revenueSharePercent: currentRevenueShare(booth),
+      pendingRevenueShare: waitingRevenueShare(booth),
       // 2026-09-25 (Patrick correction): was a single hardcoded IN_PERSON-only number
       // (e.g. "6%") labeled as flat -- now the real min/max of the platform's fee schedule.
       // platformFeePercent (IN_PERSON, what this booth's register actually charges) is kept
@@ -1244,6 +1354,7 @@ export const cancelVendorBoothFeeBillingSetup = async (req: AuthRequest, res: Re
     });
 
     if (wasConfigured) {
+      await endRentAutoPay(booth.id);
       notifyOrganizerBoothAutopayCancelled(booth.id).catch(err =>
         console.warn('[cancelVendorBoothFeeBillingSetup] Cancellation notification failed for booth', booth.id, err)
       );
@@ -1386,9 +1497,11 @@ export const listHubVendorBoothFeeCharges = async (req: AuthRequest, res: Respon
         periodStart: c.periodStart,
         periodEnd: c.periodEnd,
         coversFrom: c.coversFrom,
-        partPeriodReason: partPeriodReason(c.coversFrom, c.vendorBooth.confirmedAt ?? c.vendorBooth.createdAt),
+        // Only a card charge can start late because of automatic payment.
+        partPeriodReason: c.status === 'UNPAID' || c.unpaidNoticeAt ? null : partPeriodReason(c.coversFrom, c.vendorBooth.confirmedAt ?? c.vendorBooth.createdAt),
         amountCents: c.amountCents,
         status: c.status,
+        canMarkPaid: canMarkRentPaid(c),
         failureReason: c.failureReason,
         createdAt: c.createdAt,
       })),
@@ -1396,6 +1509,32 @@ export const listHubVendorBoothFeeCharges = async (req: AuthRequest, res: Respon
   } catch (error) {
     console.error('[listHubVendorBoothFeeCharges] Error:', error);
     return res.status(500).json({ error: 'Failed to list hub booth fee charges' });
+  }
+};
+
+/**
+ * POST /api/organizer/hubs/:hubId/vendor-booths/fee-charges/:chargeId/mark-paid
+ * Hub owner only, same ownership chain as the list above. The vendor paid this rent directly: closes it, so no card is charged for it.
+ */
+export const markBoothFeeChargePaid = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+    const { hubId, chargeId } = req.params;
+
+    const result = await getOrganizerWorkspace(req.user.id);
+    if (!result) return res.status(404).json({ error: 'Organizer profile not found' });
+    const hub = await prisma.saleHub.findFirst({ where: { id: hubId, organizerId: result.organizer.id } });
+    if (!hub) return res.status(404).json({ error: 'Hub not found' });
+
+    const charge = await prisma.vendorBoothFeeCharge.findFirst({ where: { id: chargeId, hubId }, select: { status: true } });
+    if (!charge) return res.status(404).json({ error: 'Rent charge not found' });
+    if (charge.status !== 'PAID_BY_HAND' && !(await markRentPaidByHand(chargeId, hubId))) {
+      return res.status(409).json({ error: 'This rent is already paid, or a card payment for it is running. Reload the page.' });
+    }
+    return res.status(200).json({ id: chargeId, status: 'PAID_BY_HAND', canMarkPaid: false });
+  } catch (error) {
+    console.error('[markBoothFeeChargePaid] Error:', error);
+    return res.status(500).json({ error: 'Failed to mark the rent as paid' });
   }
 };
 

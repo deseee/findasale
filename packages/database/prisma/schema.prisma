@@ -7777,7 +7777,14 @@ model VendorBooth {
   vendorPhone String?
 
   boothFee            Decimal @default(0) @db.Decimal(10, 2)
-  revenueSharePercent Float   @default(0)
+  revenueSharePercent Float   @default(0) // never read alone: services/boothRevenueShare.ts currentRevenueShare() adds a raise that has started
+
+  // A raise of revenueSharePercent that waits. It starts when the vendor accepts it, or at StartsAt: 30 days after the
+  // notice was sent. StartsAt NULL = the notice has not gone out yet, so no days count.
+  pendingRevenueSharePercent  Float?
+  pendingRevenueShareSetAt    DateTime? // when the organizer set it; also tells one raise from the next
+  pendingRevenueShareStartsAt DateTime?
+  pendingRevenueShareTriedAt  DateTime? // last try to send the notice, so two servers never send it together
 
   // Auto-provisioned synthetic booth for the hub owner's own inventory (2026-08-01,
   // houseBoothService.getOrCreateHouseBooth). At most one per hub -- enforced by a hand-written
@@ -7938,6 +7945,7 @@ model VendorBooth {
   // BoothCartLeg.cashierBoothId, whoever was operating the register for that leg's cart).
   cashierLegs         BoothCartLeg[]         @relation("CashierBoothLegs")
   feeCharges          VendorBoothFeeCharge[]
+  rentChanges         VendorBoothRentChange[]
   // ADR cashier-discretionary-discount (2026-09-25): a grant letting THIS booth (as a
   // roaming cashier at its own hub) apply the checkout-time discretionary discount.
   cashierDiscretionGrants CashierDiscretionGrant[] @relation("BoothCashierDiscretionGrants")
@@ -8300,6 +8308,17 @@ model VendorBoothFeeCharge {
   nextRetryAt   DateTime? // when the daily retry sweep (vendorBoothFeeRetryCron.ts) should next attempt this row; NULL once COMPLETED, CANCELLED, or FAILED_FINAL
   lastAttemptAt DateTime? // distinct from updatedAt -- updatedAt also changes on non-charge-attempt transitions (e.g. a manual status correction)
 
+  // What the current attempt sent to Square, so an attempt that got no answer can be looked up after a card swap.
+  attemptStartedAt  DateTime? // when this attempt was first sent; a repeat of it keeps the date
+  attemptCardId     String?
+  attemptLocationId String?
+
+  // Statuses beside the ones above: UNPAID (days no card is charged for) and PAID_BY_HAND (the organizer marked it paid).
+  laterChargeNoticeAt DateTime? // the vendor was told this amount is charged once the organizer connects Square
+  unpaidNoticeAt      DateTime? // vendor and organizer were told this amount is unpaid
+  noticeTriedAt       DateTime? // last try to send either notice, so two servers never send it together
+  paidByHandAt        DateTime?
+
   // One charge per booth per period -- the cron's own idempotent claim, independent of the
   // Stripe-level idempotencyKey used on the actual charge/transfer calls.
   @@unique([vendorBoothId, periodStart, periodEnd])
@@ -8307,6 +8326,18 @@ model VendorBoothFeeCharge {
   @@index([status])
   @@index([stripeTransferId])
   @@index([nextRetryAt]) // the daily retry sweep's own query
+}
+
+// One row per change of VendorBooth.boothFee, so each day of a month counts at the rent of that day.
+model VendorBoothRentChange {
+  id            String      @id @default(cuid())
+  vendorBoothId String
+  vendorBooth   VendorBooth @relation(fields: [vendorBoothId], references: [id], onDelete: Cascade)
+  oldFeeCents   Int
+  newFeeCents   Int
+  changedAt     DateTime    @default(now())
+
+  @@index([vendorBoothId, changedAt])
 }
 
 

@@ -23,6 +23,11 @@
  *                                                                  -> hub organizer
  *   9. notifyVendorBoothFeeChanged         organizer changes the rent -> vendor (and the hub organizer, in-app
  *                                          only, when that turned auto-pay off)
+ *  10. notifyVendorBoothShareChanged      organizer lowers the share or takes a raise back -> vendor
+ *  11. sendShareRaiseNotice               organizer raises the share -> vendor; its 30 days count from this notice
+ *  12. notifyOrganizerShareAccepted       vendor accepts a raise -> hub organizer, in-app only
+ *  13. notifyBoothRentChargedLater        rent waits for the organizer's Square -> vendor AND hub organizer
+ *  14. notifyBoothRentUnpaid              rent that no card is charged for -> vendor AND hub organizer
  *
  * Each one does TWO things: an in-app notification AND an email.
  *
@@ -57,12 +62,17 @@ import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService } from './suppressionService';
 import { createNotification } from './notificationService';
 import { prisma } from '../lib/prisma';
-import { formatRentDay, formatRentPeriod, partPeriodReason } from './boothRentPeriod';
+import { formatRentDate, formatRentDay, formatRentPeriod, partPeriodReason } from './boothRentPeriod';
+import { currentRevenueShare, shareNoticeEnd } from './boothRevenueShare';
 
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'FindA.Sale <noreply@finda.sale>';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
-export type BoothNotifyResult = { sent: boolean; reason?: string };
+/** `undeliverable`: there is no address we may write to, so trying again cannot help. */
+export type BoothNotifyResult = { sent: boolean; reason?: string; undeliverable?: true };
+
+/** Notices that must arrive are tried again by the daily sweep. Within this time a second server leaves a try alone. */
+const NOTICE_RETRY_MS = 20 * 60 * 60 * 1000;
 
 /** Which stamp column guards which transition. Each is a real nullable VendorBooth column. */
 type StampField = 'claimNotifiedAt' | 'confirmNotifiedAt' | 'decisionNotifiedAt' | 'stripeNotifiedAt' | 'squareNotifiedAt';
@@ -79,13 +89,14 @@ async function deliverEmail(to: string, subject: string, html: string, tag: stri
   try {
     if (await suppressionService.isHardSuppressed(to)) {
       console.log(`[booth-lifecycle] ${tag}: skipping blocked or suppressed address: ${to}`);
-      return { sent: false, reason: 'That email address cannot be emailed by FindA.Sale' };
+      return { sent: false, reason: 'That email address cannot be emailed by FindA.Sale', undeliverable: true };
     }
     if (!process.env.RESEND_API_KEY) {
       console.error(`[booth-lifecycle] ${tag}: RESEND_API_KEY not set, email NOT sent`);
       return { sent: false, reason: 'Email is not configured on this server' };
     }
-    await transactionalEmailService.emails.send({ from: FROM_EMAIL, to, subject, html });
+    const result = await transactionalEmailService.emails.send({ from: FROM_EMAIL, to, subject, html });
+    if (result?.sent === false) return { sent: false, reason: 'Could not send the email' };
     console.log(`[booth-lifecycle] ${tag}: email sent to ${to}`);
     return { sent: true };
   } catch (error) {
@@ -135,6 +146,11 @@ async function loadBooth(boothId: string) {
       vendorEmail: true,
       boothFee: true,
       revenueSharePercent: true,
+      pendingRevenueSharePercent: true,
+      pendingRevenueShareSetAt: true,
+      pendingRevenueShareStartsAt: true,
+      pendingRevenueShareTriedAt: true,
+      confirmedAt: true,
       status: true,
       userId: true,
       boothToken: true,
@@ -278,7 +294,7 @@ export async function notifyVendorBoothConfirmed(boothId: string): Promise<Booth
     let result: BoothNotifyResult = { sent: false, reason: 'No vendor email on file' };
     if (vendorEmail) {
       const boothFee = Number(booth.boothFee) || 0;
-      const revenueShare = Number(booth.revenueSharePercent) || 0;
+      const revenueShare = Number(currentRevenueShare(booth)) || 0;
       const termsHtml =
         boothFee > 0 || revenueShare > 0
           ? `<p><strong>Your terms for this booth</strong></p>
@@ -374,7 +390,11 @@ export async function notifyVendorBoothDecision(boothId: string, decision: strin
         body: `<p>Hi ${vendorName},</p>
         <p>Booth ${boothNumber} at ${hubName} ${wasRejected ? 'was not confirmed' : 'has been cancelled'}, so it is not active. Nothing can be rung up or sold at it.</p>
         <p>This is the market organizer's decision to make, and we do not know the reason for it. If you were expecting to have this booth, contact ${organizerName} at ${hubName} directly. They can set it back up.</p>
-        <p>Booth rent is only billed for confirmed booths, so no rent will be charged for this one.</p>
+        <p>${
+          booth.confirmedAt && Number(booth.boothFee) > 0
+            ? 'No card is charged for this booth any more. If rent for days you already had it is unpaid, we send you a separate message.'
+            : 'Booth rent is only billed for confirmed booths, so no rent will be charged for this one.'
+        }</p>
         <p>Any sales that were already rung up at this booth are unchanged, and you can still see them when you sign in.</p>
         <p>The FindA.Sale Team</p>`,
       });
@@ -982,7 +1002,7 @@ export async function notifyOrganizerBoothAutopayCancelled(boothId: string): Pro
         organizerUserId,
         'vendor_booth',
         `Booth ${booth.boothNumber} turned off rent auto-pay`,
-        `${booth.vendorName} turned off automatic rent payment for Booth ${booth.boothNumber}. You'll need to collect this booth's rent directly going forward.`,
+        `${booth.vendorName} turned off automatic rent payment for Booth ${booth.boothNumber}. You'll need to collect this booth's rent directly from this month on.`,
         boothsPath,
         'OPERATIONAL'
       );
@@ -996,7 +1016,7 @@ export async function notifyOrganizerBoothAutopayCancelled(boothId: string): Pro
       headline: `Booth ${booth.boothNumber} turned off rent auto-pay`,
       body: `<p>Hi ${escapeHtml(booth.hub?.organizer?.businessName || 'there')},</p>
         <p>${vendorName} turned off automatic rent payment for Booth ${boothNumber} at ${hubName}.</p>
-        <p>Going forward, you'll need to collect this booth's rent directly -- it will no longer be charged automatically. ${vendorName} can turn auto-pay back on from their booth page at any time.</p>
+        <p>From this month on, you'll need to collect this booth's rent directly. It is no longer charged automatically, and that includes the days of this month so far. ${vendorName} can turn auto-pay back on from their booth page at any time.</p>
         <p>If the button does not work, copy this link into your browser:<br />${boothsUrl}</p>
         <p>The FindA.Sale Team</p>`,
       ctaText: 'View Vendor Booths',
@@ -1041,7 +1061,7 @@ export async function notifyVendorBoothFeeChanged(
     const boothUrl = `${FRONTEND_URL}${boothPath}`;
 
     const whatNow = autoPayStopped
-      ? `Auto-pay is off, so your card will not be charged for the new rent. To accept it, open your booth page and turn on auto-pay again. You will be asked for your card again.`
+      ? `Auto-pay is off, so your card will not be charged for the new rent. To accept it, open your booth page and turn on auto-pay again. You will be asked for your card again. Rent for the days before that is not charged, so pay it to the organizer directly.`
       : change.autoPayWasOn
         ? `Auto-pay stays on and charges the new, lower amount from now on.`
         : `Nothing is charged automatically for this booth.`;
@@ -1090,5 +1110,356 @@ export async function notifyVendorBoothFeeChanged(
   } catch (error) {
     console.error(`[booth-lifecycle] notifyVendorBoothFeeChanged failed for booth ${boothId}:`, error);
     return { sent: false, reason: 'Could not send the rent change notification' };
+  }
+}
+
+const pct = (n: number) => `${Number(n)}%`;
+
+/**
+ * 10. The market's share went down (at once), a waiting raise was taken back, or the share of a booth nobody has claimed yet
+ * changed -> tell the vendor. Called only for a real change, so no stamp column.
+ */
+export async function notifyVendorBoothShareChanged(
+  boothId: string,
+  change: { kind: 'NOW' | 'WITHDRAWN'; from: number; to: number }
+): Promise<BoothNotifyResult> {
+  try {
+    const booth = await loadBooth(boothId);
+    if (!booth) return { sent: false, reason: 'Booth not found' };
+    if (booth.deletedAt) return { sent: false, reason: 'Booth has been removed' };
+    if (!booth.userId && !booth.inviteSentAt) return { sent: false, reason: 'Nobody has been invited to this booth yet' };
+
+    const marketName = booth.hub?.name || 'the market';
+    const organizerName = booth.hub?.organizer?.businessName || 'The market organizer';
+    const boothPath = `/vendor-booth/${booth.boothToken}`;
+    const boothUrl = `${FRONTEND_URL}${boothPath}`;
+    const withdrawn = change.kind === 'WITHDRAWN';
+    const title = withdrawn ? `The market share for Booth ${booth.boothNumber} stays ${pct(change.to)}` : `The market share for Booth ${booth.boothNumber} is now ${pct(change.to)}`;
+    const what = withdrawn
+      ? `${organizerName} took back the raise to ${pct(change.from)}. The share of sales at Booth ${booth.boothNumber} at ${marketName} stays ${pct(change.to)}.`
+      : `${organizerName} changed the share of sales at Booth ${booth.boothNumber} at ${marketName} from ${pct(change.from)} to ${pct(change.to)}. ${booth.userId ? 'It counts for every sale from now on.' : 'You agree to it only when you claim the booth.'}`;
+
+    if (booth.userId) await createNotification(booth.userId, 'vendor_booth', title, what, boothPath, 'OPERATIONAL');
+
+    const vendorEmail = booth.user?.email || booth.vendorEmail;
+    if (!vendorEmail) return { sent: false, reason: 'No vendor email on file', undeliverable: true };
+    const html = buildEmail({
+      preheader: what,
+      headline: withdrawn ? 'The market share stays the same' : 'The market share for your booth changed',
+      body: `<p>Hi ${escapeHtml(booth.vendorName)},</p>
+        <p>${escapeHtml(what)}</p>
+        <p>The share only comes out of sales that someone else checks out for you.</p>
+        <p>If the button does not work, copy this link into your browser:<br />${boothUrl}</p>
+        <p>The FindA.Sale Team</p>`,
+      ctaText: 'Open your booth page',
+      ctaUrl: boothUrl,
+    });
+    return await deliverEmail(vendorEmail, title, html, 'share-changed');
+  } catch (error) {
+    console.error(`[booth-lifecycle] notifyVendorBoothShareChanged failed for booth ${boothId}:`, error);
+    return { sent: false, reason: 'Could not send the share change notification' };
+  }
+}
+
+/**
+ * 11. The market's share is to go up -> tell the vendor, by mail and in-app. The raise starts 30 days after this mail went out, or
+ * when the vendor accepts it. The start date is written only after the mail was handed over: with no mail, no days count, and the
+ * daily sweep tries again. pendingRevenueShareTriedAt is claimed first, so two servers never send the same notice together.
+ */
+export async function sendShareRaiseNotice(boothId: string): Promise<BoothNotifyResult> {
+  try {
+    const booth = await loadBooth(boothId);
+    if (!booth) return { sent: false, reason: 'Booth not found' };
+    if (booth.deletedAt || !booth.userId) return { sent: false, reason: 'This booth has no vendor to tell' };
+    const raise = booth.pendingRevenueSharePercent;
+    if (raise == null || booth.pendingRevenueShareStartsAt) return { sent: false, reason: 'No raise is waiting for a notice' };
+
+    const now = new Date();
+    const thisRaise = { id: booth.id, pendingRevenueShareSetAt: booth.pendingRevenueShareSetAt, pendingRevenueShareStartsAt: null };
+    const claim = await prisma.vendorBooth.updateMany({
+      where: { ...thisRaise, OR: [{ pendingRevenueShareTriedAt: null }, { pendingRevenueShareTriedAt: { lt: new Date(now.getTime() - NOTICE_RETRY_MS) } }] },
+      data: { pendingRevenueShareTriedAt: now },
+    });
+    if (claim.count !== 1) return { sent: false, reason: 'This notice is already being sent' };
+
+    const startsAt = shareNoticeEnd(now);
+    const startDate = formatRentDate(startsAt);
+    const from = pct(booth.revenueSharePercent);
+    const to = pct(raise);
+    const marketName = booth.hub?.name || 'the market';
+    const organizerName = booth.hub?.organizer?.businessName || 'The market organizer';
+    const boothPath = `/vendor-booth/${booth.boothToken}`;
+    const boothUrl = `${FRONTEND_URL}${boothPath}`;
+    const title = `The market share for Booth ${booth.boothNumber} is to go up to ${to}`;
+    const what = `${organizerName} is raising the share of sales at Booth ${booth.boothNumber} at ${marketName} from ${from} to ${to}.`;
+
+    const vendorEmail = booth.user?.email || booth.vendorEmail;
+    const result: BoothNotifyResult = vendorEmail
+      ? await deliverEmail(
+          vendorEmail,
+          `The market share for Booth ${booth.boothNumber} goes from ${from} to ${to} on ${startDate}`,
+          buildEmail({
+            preheader: `${what} It starts on ${startDate}, or earlier if you accept it.`,
+            headline: 'The market share for your booth is to go up',
+            body: `<p>Hi ${escapeHtml(booth.vendorName)},</p>
+        <p>${escapeHtml(what)}</p>
+        <ul>
+          <li>Share now: ${from}</li>
+          <li>New share: ${to}</li>
+          <li>Starts on: ${startDate}, or as soon as you accept it on your booth page</li>
+        </ul>
+        <p>Until then every sale keeps the ${from} share. The share only comes out of sales that someone else checks out for you.</p>
+        <p>If you do not agree with this, talk to ${escapeHtml(organizerName)} before ${startDate}.</p>
+        <p>If the button does not work, copy this link into your browser:<br />${boothUrl}</p>
+        <p>The FindA.Sale Team</p>`,
+            ctaText: 'Open your booth page',
+            ctaUrl: boothUrl,
+          }),
+          'share-raised'
+        )
+      : { sent: false, reason: 'No vendor email on file', undeliverable: true };
+
+    if (!result.sent) {
+      // In-app once, without a date: the 30 days have not started.
+      if (!booth.pendingRevenueShareTriedAt) {
+        await createNotification(booth.userId, 'vendor_booth', title, `${what} Nothing changes yet. You can accept it on your booth page.`, boothPath, 'OPERATIONAL');
+      }
+      return result;
+    }
+
+    // No row left to write means the raise was accepted, replaced or taken back while the mail went out.
+    await prisma.vendorBooth.updateMany({ where: thisRaise, data: { pendingRevenueShareStartsAt: startsAt } });
+    await createNotification(booth.userId, 'vendor_booth', title, `${what} It starts on ${startDate}, or earlier if you accept it on your booth page.`, boothPath, 'OPERATIONAL');
+    return result;
+  } catch (error) {
+    console.error(`[booth-lifecycle] sendShareRaiseNotice failed for booth ${boothId}:`, error);
+    return { sent: false, reason: 'Could not send the share notice' };
+  }
+}
+
+/** Notices about a raise that did not go out are tried again once a day. */
+export async function retryShareRaiseNotices(): Promise<void> {
+  const booths = await prisma.vendorBooth.findMany({
+    where: { pendingRevenueSharePercent: { not: null }, pendingRevenueShareStartsAt: null, deletedAt: null, userId: { not: null }, status: { in: ['PENDING', 'CONFIRMED'] } },
+    select: { id: true },
+  });
+  for (const booth of booths) await sendShareRaiseNotice(booth.id);
+}
+
+/** 12. The vendor accepted a raise -> tell the hub organizer, in-app only. */
+export async function notifyOrganizerShareAccepted(boothId: string, percent: number): Promise<BoothNotifyResult> {
+  try {
+    const booth = await loadBooth(boothId);
+    const organizerUserId = booth?.hub?.organizer?.userId;
+    if (!booth || !organizerUserId) return { sent: false, reason: 'This hub has no organizer account' };
+    await createNotification(
+      organizerUserId,
+      'vendor_booth',
+      `Booth ${booth.boothNumber} accepted the ${pct(percent)} share`,
+      `${booth.vendorName} accepted the new share. It counts for every sale at Booth ${booth.boothNumber} from now on.`,
+      `/organizer/hubs/${booth.hubId}/vendor-booths`,
+      'OPERATIONAL'
+    );
+    return { sent: true };
+  } catch (error) {
+    console.error(`[booth-lifecycle] notifyOrganizerShareAccepted failed for booth ${boothId}:`, error);
+    return { sent: false, reason: 'Could not send the notification' };
+  }
+}
+
+/** Rent the organizer's missing Square connection holds up is charged at most this long after it was recorded. */
+export const LATER_CHARGE_MAX_DAYS = 60;
+export const laterChargeUntil = (recordedAt: Date): Date => new Date(recordedAt.getTime() + LATER_CHARGE_MAX_DAYS * 24 * 60 * 60 * 1000);
+
+/** One rent charge with both sides' addresses, for the two notices below. */
+async function loadRentCharge(chargeId: string) {
+  return prisma.vendorBoothFeeCharge.findUnique({
+    where: { id: chargeId },
+    select: {
+      id: true, amountCents: true, periodStart: true, periodEnd: true, coversFrom: true, status: true, createdAt: true,
+      laterChargeNoticeAt: true, unpaidNoticeAt: true,
+      vendorBooth: {
+        select: {
+          hubId: true, boothNumber: true, vendorName: true, vendorEmail: true, userId: true, boothToken: true, status: true, deletedAt: true,
+          user: { select: { email: true } },
+          hub: { select: { name: true, organizer: { select: { businessName: true, userId: true, user: { select: { email: true } } } } } },
+        },
+      },
+    },
+  });
+}
+
+/** Takes the one try per day at a rent notice. False when another server has it, or the row has moved on. */
+async function claimRentNotice(chargeId: string, status: string, stampField: 'laterChargeNoticeAt' | 'unpaidNoticeAt'): Promise<boolean> {
+  const now = new Date();
+  const claim = await prisma.vendorBoothFeeCharge.updateMany({
+    where: {
+      id: chargeId,
+      status,
+      ...(stampField === 'unpaidNoticeAt' ? { unpaidNoticeAt: null } : { laterChargeNoticeAt: null }),
+      OR: [{ noticeTriedAt: null }, { noticeTriedAt: { lt: new Date(now.getTime() - NOTICE_RETRY_MS) } }],
+    },
+    data: { noticeTriedAt: now },
+  });
+  return claim.count === 1;
+}
+
+/**
+ * 13. Rent is due and the vendor's card is on file, but the organizer has not connected Square -> tell the vendor the amount and the
+ * days, and that the card is charged for them once Square is connected. The retry sweep charges the row only once this mail went out
+ * (laterChargeNoticeAt). The organizer hears that the rent waits for them.
+ */
+export async function notifyBoothRentChargedLater(chargeId: string): Promise<BoothNotifyResult> {
+  try {
+    const charge = await loadRentCharge(chargeId);
+    if (!charge || charge.status !== 'PENDING_SQUARE_ONBOARDING' || charge.laterChargeNoticeAt) return { sent: false, reason: 'Nothing to tell' };
+    if (!(await claimRentNotice(chargeId, charge.status, 'laterChargeNoticeAt'))) return { sent: false, reason: 'This notice is already being sent' };
+
+    const booth = charge.vendorBooth;
+    const amount = `$${(charge.amountCents / 100).toFixed(2)}`;
+    const period = formatRentPeriod(charge.coversFrom ?? charge.periodStart, charge.periodEnd);
+    const until = formatRentDate(laterChargeUntil(charge.createdAt));
+    const marketName = booth.hub?.name || 'the market';
+    const organizerName = booth.hub?.organizer?.businessName || 'The market organizer';
+    const boothPath = `/vendor-booth/${booth.boothToken}`;
+    const boothUrl = `${FRONTEND_URL}${boothPath}`;
+    const boothsPath = `/organizer/hubs/${booth.hubId}/vendor-booths`;
+    const boothsUrl = `${FRONTEND_URL}${boothsPath}`;
+
+    const vendorEmail = booth.user?.email || booth.vendorEmail;
+    if (!vendorEmail) return { sent: false, reason: 'No vendor email on file', undeliverable: true };
+    const what = `The ${amount} rent for Booth ${booth.boothNumber} at ${marketName}, for ${period}, was not charged yet because ${organizerName} has not finished connecting Square.`;
+    const next = `Once that is done we charge ${amount} for these days to the card you have on file, on ${until} at the latest.`;
+    const result = await deliverEmail(
+      vendorEmail,
+      `Booth ${booth.boothNumber} rent of ${amount} will be charged later`,
+      buildEmail({
+        preheader: `${amount} for ${period} was not charged yet.`,
+        headline: 'Your booth rent will be charged later',
+        body: `<p>Hi ${escapeHtml(booth.vendorName)},</p>
+        <p>${escapeHtml(what)}</p>
+        <p>${next}</p>
+        <p>If you do not want that, turn off auto-pay on your booth page and pay ${escapeHtml(organizerName)} directly.</p>
+        <p>If the button does not work, copy this link into your browser:<br />${boothUrl}</p>
+        <p>The FindA.Sale Team</p>`,
+        ctaText: 'Open your booth page',
+        ctaUrl: boothUrl,
+      }),
+      'rent-later-vendor'
+    );
+    if (!result.sent) return result;
+
+    await prisma.vendorBoothFeeCharge.update({ where: { id: chargeId }, data: { laterChargeNoticeAt: new Date() } });
+    if (booth.userId) {
+      await createNotification(booth.userId, 'vendor_booth', `Booth rent of ${amount} will be charged later`, `${what} ${next}`, boothPath, 'OPERATIONAL');
+    }
+
+    const organizerUserId = booth.hub?.organizer?.userId;
+    const organizerEmail = booth.hub?.organizer?.user?.email;
+    const waiting = `The ${amount} rent from ${booth.vendorName} for Booth ${booth.boothNumber}, for ${period}, could not be charged because your Square account is not connected.`;
+    const todo = `Connect Square by ${until} and we charge it to the vendor's card. After that date, collect it directly.`;
+    if (organizerUserId) {
+      await createNotification(organizerUserId, 'vendor_booth', `Booth ${booth.boothNumber} rent waits for your Square account`, `${waiting} ${todo}`, boothsPath, 'OPERATIONAL');
+    }
+    if (organizerEmail) {
+      await deliverEmail(
+        organizerEmail,
+        `Booth ${booth.boothNumber} rent waits for your Square account`,
+        buildEmail({
+          preheader: `${amount} for ${period} could not be charged.`,
+          headline: `Booth ${booth.boothNumber} rent waits for your Square account`,
+          body: `<p>Hi ${escapeHtml(booth.hub?.organizer?.businessName || 'there')},</p>
+        <p>${escapeHtml(waiting)}</p>
+        <p>${todo}</p>
+        <p>If the vendor has already paid you, mark the rent as paid on your Vendor Booths page.</p>
+        <p>If the button does not work, copy this link into your browser:<br />${boothsUrl}</p>
+        <p>The FindA.Sale Team</p>`,
+          ctaText: 'View Vendor Booths',
+          ctaUrl: boothsUrl,
+        }),
+        'rent-later-organizer'
+      );
+    }
+    return result;
+  } catch (error) {
+    console.error(`[booth-lifecycle] notifyBoothRentChargedLater failed for charge ${chargeId}:`, error);
+    return { sent: false, reason: 'Could not send the rent notice' };
+  }
+}
+
+/**
+ * 14. Rent that no card is charged for: no automatic payment that month, or automatic payment ended before it was charged -> tell
+ * the vendor and the organizer once which days and how much are unpaid. The organizer marks it as paid by hand.
+ */
+export async function notifyBoothRentUnpaid(chargeId: string): Promise<BoothNotifyResult> {
+  try {
+    const charge = await loadRentCharge(chargeId);
+    if (!charge || !['UNPAID', 'PENDING_PAYMENT_METHOD'].includes(charge.status) || charge.unpaidNoticeAt) return { sent: false, reason: 'Nothing to tell' };
+    if (!(await claimRentNotice(chargeId, charge.status, 'unpaidNoticeAt'))) return { sent: false, reason: 'This notice is already being sent' };
+
+    const booth = charge.vendorBooth;
+    const amount = `$${(charge.amountCents / 100).toFixed(2)}`;
+    const period = formatRentPeriod(charge.coversFrom ?? charge.periodStart, charge.periodEnd);
+    const marketName = booth.hub?.name || 'the market';
+    const organizerName = booth.hub?.organizer?.businessName || 'the market organizer';
+    const boothPath = `/vendor-booth/${booth.boothToken}`;
+    const boothUrl = `${FRONTEND_URL}${boothPath}`;
+    const boothsPath = `/organizer/hubs/${booth.hubId}/vendor-booths`;
+    const boothsUrl = `${FRONTEND_URL}${boothsPath}`;
+
+    // An ended booth has no page to open any more.
+    const running = booth.status === 'CONFIRMED' && !booth.deletedAt;
+    const toVendor = `The ${amount} rent for Booth ${booth.boothNumber} at ${marketName}, for ${period}, has not been paid through FindA.Sale. We will not charge a card for it. Please pay ${organizerName} directly.`;
+    const vendorEmail = booth.user?.email || booth.vendorEmail;
+    const result: BoothNotifyResult = vendorEmail
+      ? await deliverEmail(
+          vendorEmail,
+          `Booth ${booth.boothNumber} rent of ${amount} is unpaid`,
+          buildEmail({
+            preheader: `${amount} for ${period} is unpaid.`,
+            headline: 'Booth rent to pay directly',
+            body: `<p>Hi ${escapeHtml(booth.vendorName)},</p>
+        <p>${escapeHtml(toVendor)}</p>
+        <p>If you already paid, ask ${escapeHtml(organizerName)} to mark it as paid.</p>
+        ${running ? `<p>If the button does not work, copy this link into your browser:<br />${boothUrl}</p>` : ''}
+        <p>The FindA.Sale Team</p>`,
+            ...(running ? { ctaText: 'Open your booth page', ctaUrl: boothUrl } : {}),
+          }),
+          'rent-unpaid-vendor'
+        )
+      : { sent: false, reason: 'No vendor email on file', undeliverable: true };
+    // Nothing is stamped, so the daily sweep tries again. An address we may never write to is not worth waiting for.
+    if (!result.sent && !result.undeliverable) return result;
+
+    await prisma.vendorBoothFeeCharge.update({ where: { id: chargeId }, data: { unpaidNoticeAt: new Date() } });
+    if (booth.userId) await createNotification(booth.userId, 'vendor_booth', `Booth rent of ${amount} is unpaid`, toVendor, running ? boothPath : undefined, 'OPERATIONAL');
+
+    const organizerUserId = booth.hub?.organizer?.userId;
+    const organizerEmail = booth.hub?.organizer?.user?.email;
+    const toOrganizer = `The ${amount} rent from ${booth.vendorName} for Booth ${booth.boothNumber}, for ${period}, was not paid automatically, and no card will be charged for it. Collect it directly, then mark it as paid on your Vendor Booths page.`;
+    if (organizerUserId) {
+      await createNotification(organizerUserId, 'vendor_booth', `Booth ${booth.boothNumber} rent of ${amount} is unpaid`, toOrganizer, boothsPath, 'OPERATIONAL');
+    }
+    if (organizerEmail) {
+      await deliverEmail(
+        organizerEmail,
+        `Booth ${booth.boothNumber} rent of ${amount} is unpaid`,
+        buildEmail({
+          preheader: `${amount} for ${period} was not paid automatically.`,
+          headline: `Booth ${booth.boothNumber} rent to collect directly`,
+          body: `<p>Hi ${escapeHtml(booth.hub?.organizer?.businessName || 'there')},</p>
+        <p>${escapeHtml(toOrganizer)}</p>
+        <p>If the button does not work, copy this link into your browser:<br />${boothsUrl}</p>
+        <p>The FindA.Sale Team</p>`,
+          ctaText: 'View Vendor Booths',
+          ctaUrl: boothsUrl,
+        }),
+        'rent-unpaid-organizer'
+      );
+    }
+    return result;
+  } catch (error) {
+    console.error(`[booth-lifecycle] notifyBoothRentUnpaid failed for charge ${chargeId}:`, error);
+    return { sent: false, reason: 'Could not send the rent notice' };
   }
 }

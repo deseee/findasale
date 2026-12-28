@@ -2,6 +2,7 @@
 export {};
 var mockPay: any = jest.fn();
 var mockCustomer: any = jest.fn();
+var mockList: any = jest.fn();
 jest.mock('square', () => ({
   SquareError: class SquareError extends Error {
     statusCode?: number;
@@ -16,7 +17,7 @@ jest.mock('../squarePaymentService', () => ({
 jest.mock('../squareConnectService', () => ({}));
 jest.mock('../../utils/tokenCrypto', () => ({}));
 jest.mock('../../utils/square', () => {
-  const client = () => ({ payments: { create: (...a: any[]) => mockPay(...a) }, customers: { create: (...a: any[]) => mockCustomer(...a) } });
+  const client = () => ({ payments: { create: (...a: any[]) => mockPay(...a), list: (...a: any[]) => mockList(...a) }, customers: { create: (...a: any[]) => mockCustomer(...a) } });
   return { getSquarePlatformClient: client, getSquareClientForMerchant: client };
 });
 
@@ -85,5 +86,33 @@ describe('chargeVendorBoothFeeOnHubOwnerAccount', () => {
       mockPay.mockRejectedValueOnce(err);
       await expect(charge(1)).rejects.toBe(err);
     }
+  });
+});
+
+describe('findVendorBoothFeePayment', () => {
+  const since = new Date('2027-01-01T06:00:05Z');
+  const find = () => booth.findVendorBoothFeePayment({ hubOwnerAccessToken: 't', locationId: 'L1', chargeId: 'ch1', since });
+  const listed = (...payments: Array<[string, string, string]>) =>
+    mockList.mockResolvedValue((async function* () { for (const [id, referenceId, status] of payments) yield { id, referenceId, status }; })());
+
+  it('finds the payment of this row, wherever it stands in the list, and makes none', async () => {
+    listed(['p1', 'other', 'COMPLETED'], ['p2', 'ch1', 'FAILED'], ['p3', 'ch1', 'COMPLETED']);
+    expect(await find()).toEqual({ outcome: 'PAID', paymentId: 'p3' });
+    expect(mockList.mock.calls[0][0]).toMatchObject({ locationId: 'L1', beginTime: '2027-01-01T05:55:05.000Z' });
+    expect(mockPay).not.toHaveBeenCalled();
+  });
+
+  it('tells a declined payment from none at all', async () => {
+    listed(['p2', 'ch1', 'FAILED']);
+    expect(await find()).toEqual({ outcome: 'DECLINED' });
+    listed(['p1', 'other', 'COMPLETED']);
+    expect(await find()).toBeNull();
+  });
+
+  it('says nothing while the payment is still open or Square cannot be read', async () => {
+    listed(['p2', 'ch1', 'PENDING']);
+    await expect(find()).rejects.toThrow('still PENDING');
+    mockList.mockRejectedValue(new Error('timeout'));
+    await expect(find()).rejects.toThrow('timeout');
   });
 });

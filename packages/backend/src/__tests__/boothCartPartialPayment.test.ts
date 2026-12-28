@@ -271,6 +271,22 @@ describe('card capture that works for one booth and fails for the other', () => 
   });
 });
 
+describe('the market share', () => {
+  it('the market share of a sale is the one that applies at that moment: a raise that waits is left out, one that started counts', async () => {
+    legs = [];
+    const raise = (startsAt: Date | null) => ({ revenueSharePercent: 10, pendingRevenueSharePercent: 30, pendingRevenueShareStartsAt: startsAt });
+    db.vendorBooth.findMany.mockImplementation(async () => [
+      { ...BOOTHS[0], ...raise(new Date(Date.now() + 60_000)) },
+      { ...BOOTHS[1], ...raise(new Date(Date.now() - 60_000)) },
+    ]);
+    const res = await call(captureBoothCartCash, { cashReceivedCents: 3500 });
+    expect(res.statusCode).toBe(200);
+    // Beside the share the register bonus of 15% is unchanged: $10 at 10% + 15%, $25 at 30% + 15%.
+    expect(Number(legOf('boothA')!.hubOwnerShareAmount)).toBeCloseTo(2.5, 5);
+    expect(Number(legOf('boothB')!.hubOwnerShareAmount)).toBeCloseTo(11.25, 5);
+  });
+});
+
 describe('answers that got lost', () => {
   it('a capture that timed out but went through counts as paid', async () => {
     captureFails = { pay_legB: 'lost-answer' };

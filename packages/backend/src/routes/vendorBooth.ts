@@ -11,6 +11,7 @@ import {
   deleteVendorBooth,
   getPublicBoothSummary,
   claimVendorBooth,
+  acceptBoothRevenueShare,
   listMyVendorBooths,
   startVendorBoothStripeOnboarding,
   getVendorBoothStripeStatus,
@@ -24,6 +25,7 @@ import {
   getVendorBoothFeeBillingStatus,
   getVendorBoothFeeCharges,
   listHubVendorBoothFeeCharges,
+  markBoothFeeChargePaid,
   resendVendorBoothInvite,
   resendVendorBoothNotification,
   grantBoothRegisterAccess,
@@ -102,6 +104,7 @@ router.get('/api/vendor-booth/:boothToken', getPublicBoothSummary);
 router.post('/api/vendor-booth/:boothToken/claim', authenticate, claimVendorBooth);
 
 // Booth owner only (req.user.id === VendorBooth.userId, enforced in controller)
+router.post('/api/vendor-booth/:vendorBoothId/revenue-share/accept', authenticate, acceptBoothRevenueShare);
 router.post('/api/vendor-booth/:vendorBoothId/stripe/onboard', authenticate, startVendorBoothStripeOnboarding);
 router.get('/api/vendor-booth/:vendorBoothId/stripe/status', authenticate, getVendorBoothStripeStatus);
 // Square migration (2026-09-07, Wave 1 #2): same booth-owner-only auth model as the
@@ -139,6 +142,7 @@ router.post('/api/organizer/hubs/:hubId/vendor-booths', authenticate, requireTie
 // as ":boothId" and Express matches registration order, so a literal route here
 // must come first or every request for it gets swallowed by getVendorBooth.
 router.get('/api/organizer/hubs/:hubId/vendor-booths/fee-charges', authenticate, requireTier('TEAMS'), listHubVendorBoothFeeCharges);
+router.post('/api/organizer/hubs/:hubId/vendor-booths/fee-charges/:chargeId/mark-paid', authenticate, requireTier('TEAMS'), markBoothFeeChargePaid);
 router.get('/api/organizer/hubs/:hubId/vendor-booths/:boothId', authenticate, requireTier('TEAMS'), getVendorBooth);
 router.put('/api/organizer/hubs/:hubId/vendor-booths/:boothId', authenticate, requireTier('TEAMS'), updateVendorBooth);
 router.delete('/api/organizer/hubs/:hubId/vendor-booths/:boothId', authenticate, requireTier('TEAMS'), deleteVendorBooth);

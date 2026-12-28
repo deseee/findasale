@@ -17,7 +17,7 @@ import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import VendorBoothFeeBillingSetup from '../../components/VendorBoothFeeBillingSetup';
 import FinixBoothOnboardingForm from '../../components/FinixBoothOnboardingForm';
-import { formatRentPeriod, rentChargeStatusLabel } from '../../lib/boothRentPeriod';
+import { formatRentPeriod, formatStartDate, rentChargeStatusLabel } from '../../lib/boothRentPeriod';
 
 // Booth rent auto-pay (2026-09-14, claude_docs/feature-notes/
 // booth-rent-autopay-square-design-2026-09-13.md): the Stripe SetupIntent-based stopgap
@@ -38,11 +38,15 @@ interface PublicBoothSummary {
   vendorName: string;
   status: string;
   alreadyClaimed: boolean;
+  /** Only while nobody has claimed the booth: what the vendor agrees to by claiming it. */
+  terms?: { revenueSharePercent: number; boothFee: string };
 }
 
 interface PayoutInfo {
   boothFee: string;
   revenueSharePercent: number;
+  /** A higher share the market set that has not started yet. startsAt is null while its notice has not gone out. */
+  pendingRevenueShare?: { percent: number; startsAt: string | null } | null;
   platformFeePercent: number;
   // 2026-09-25 (Patrick correction): the real min/max of the platform's channel-dependent
   // fee schedule (6-7.5% for PRO/TEAMS, 8-9.5% for SIMPLE), not just the single IN_PERSON
@@ -119,6 +123,7 @@ const VendorBoothTokenPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [claiming, setClaiming] = useState(false);
+  const [acceptingShare, setAcceptingShare] = useState(false);
   const [feeBillingFailed, setFeeBillingFailed] = useState(false);
   const [cancellingAutopay, setCancellingAutopay] = useState(false);
   const [changingCard, setChangingCard] = useState(false);
@@ -162,7 +167,7 @@ const VendorBoothTokenPage: React.FC = () => {
       const response = await api.get(`/vendor-booth/${myBoothId}/fee-billing/status`);
       setFeeBillingStatus(response.data);
       setChangingCard(false);
-      showToast('Booth rent auto-pay turned off', 'success');
+      showToast('Auto-pay is off. Pay your organizer directly for the days you used this month.', 'success');
     } catch (error: any) {
       console.error('Error cancelling booth rent auto-pay:', error);
       showToast(error?.response?.data?.error || 'Failed to turn off auto-pay', 'error');
@@ -184,7 +189,23 @@ const VendorBoothTokenPage: React.FC = () => {
     }
   };
 
-  const rentRetryPending = feeCharges.some((c) => c.status === 'FAILED_RETRYING');
+  const rentRetryPending = feeCharges.some((c) => ['FAILED_RETRYING', 'PROCESSING', 'PENDING_SQUARE_ONBOARDING'].includes(c.status));
+
+  const handleAcceptShare = async () => {
+    const waiting = payoutInfo?.pendingRevenueShare;
+    if (!myBoothId || !waiting) return;
+    setAcceptingShare(true);
+    try {
+      const response = await api.post(`/vendor-booth/${myBoothId}/revenue-share/accept`, { revenueSharePercent: waiting.percent });
+      setPayoutInfo((prev) => prev && { ...prev, revenueSharePercent: response.data.revenueSharePercent, pendingRevenueShare: null });
+      showToast(`You accepted the ${waiting.percent}% share`, 'success');
+    } catch (error: any) {
+      console.error('Error accepting the new share:', error);
+      showToast(error?.response?.data?.error || 'Failed to accept the new share', 'error');
+    } finally {
+      setAcceptingShare(false);
+    }
+  };
 
   const fetchSummary = async () => {
     if (!boothToken || typeof boothToken !== 'string') return;
@@ -266,7 +287,8 @@ const VendorBoothTokenPage: React.FC = () => {
     }
     setClaiming(true);
     try {
-      await api.post(`/vendor-booth/${boothToken}/claim`);
+      // The terms shown above the button; the server refuses if they changed since.
+      await api.post(`/vendor-booth/${boothToken}/claim`, summary?.terms ?? {});
       showToast('Booth claimed!', 'success');
       fetchSummary();
     } catch (error: any) {
@@ -359,6 +381,32 @@ const VendorBoothTokenPage: React.FC = () => {
                 <p className="text-sm text-warm-600 dark:text-warm-400 mb-4">
                   Claim this booth to start tracking your sales and set up payouts.
                 </p>
+                {summary.terms && (
+                  <div className="mb-4 p-4 bg-warm-50 dark:bg-gray-700 rounded-lg">
+                    <h2 className="text-sm font-bold text-warm-700 dark:text-warm-300 uppercase mb-3">
+                      Your terms at this market
+                    </h2>
+                    <dl className="space-y-2 text-sm">
+                      <div className="flex justify-between">
+                        <dt className="text-warm-600 dark:text-warm-400">Market share of your sales</dt>
+                        <dd className="font-bold text-warm-900 dark:text-white">{summary.terms.revenueSharePercent}%</dd>
+                      </div>
+                      {Number(summary.terms.boothFee) > 0 && (
+                        <div className="flex justify-between">
+                          <dt className="text-warm-600 dark:text-warm-400">Booth rent</dt>
+                          <dd className="font-bold text-warm-900 dark:text-white">
+                            ${Number(summary.terms.boothFee).toFixed(2)} a month
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                    <p className="text-xs text-warm-500 dark:text-warm-400 mt-3">
+                      {summary.terms.revenueSharePercent > 0 &&
+                        'The share only comes out of sales that someone else checks out for you. '}
+                      By claiming the booth you agree to these terms with the market.
+                    </p>
+                  </div>
+                )}
                 <button
                   onClick={handleClaim}
                   disabled={claiming}
@@ -406,6 +454,27 @@ const VendorBoothTokenPage: React.FC = () => {
                           <dd className="font-bold text-warm-900 dark:text-white">{payoutInfo.revenueSharePercent}%</dd>
                         </div>
                       </dl>
+                      {payoutInfo.pendingRevenueShare && (
+                        <div className="mt-3 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-800 rounded-lg">
+                          <p className="text-sm font-bold text-amber-900 dark:text-amber-300">
+                            The market is raising its share to {payoutInfo.pendingRevenueShare.percent}%
+                          </p>
+                          <p className="text-sm text-amber-800 dark:text-amber-400 mt-1">
+                            {payoutInfo.pendingRevenueShare.startsAt
+                              ? `It starts on ${formatStartDate(payoutInfo.pendingRevenueShare.startsAt)}, or as soon as you accept it.`
+                              : 'It starts when you accept it, or 30 days after we email you about it.'}{' '}
+                            Until then every sale keeps the {payoutInfo.revenueSharePercent}% share.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={handleAcceptShare}
+                            disabled={acceptingShare}
+                            className="mt-3 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-bold py-2 px-4 rounded-lg transition-colors"
+                          >
+                            {acceptingShare ? 'Accepting...' : `Accept ${payoutInfo.pendingRevenueShare.percent}% now`}
+                          </button>
+                        </div>
+                      )}
                       <p className="text-xs text-warm-500 dark:text-warm-400 mt-3">
                         The platform fee is {payoutInfo.platformFeePercentMin}% on a sale rung up in person at
                         your booth's register and {payoutInfo.platformFeePercentMax}% on a sale completed
@@ -475,12 +544,14 @@ const VendorBoothTokenPage: React.FC = () => {
                         has a flat fee. VendorBooth.vendorPaymentMethodId is what
                         vendorBoothFeeBillingCron.ts checks before it can charge rent --
                         until it's set, real bookings sit at PENDING_PAYMENT_METHOD forever. */}
-                    {Number(payoutInfo.boothFee) > 0 && (
+                    {(Number(payoutInfo.boothFee) > 0 || feeCharges.length > 0) && (
                       <div className="mb-6 p-4 bg-warm-50 dark:bg-gray-700 rounded-lg">
                         <h2 className="text-sm font-bold text-warm-700 dark:text-warm-300 uppercase mb-3">
                           Booth Rent Auto-Pay
                         </h2>
-                        {feeBillingFailed ? (
+                        {Number(payoutInfo.boothFee) <= 0 ? (
+                          <p className="text-sm text-warm-500 dark:text-warm-400">This booth has no rent now.</p>
+                        ) : feeBillingFailed ? (
                           <p className="text-sm text-warm-500 dark:text-warm-400">
                             We could not check your auto-pay setup. Please refresh the page.
                           </p>

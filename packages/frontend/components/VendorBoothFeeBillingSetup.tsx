@@ -33,7 +33,7 @@ interface VendorBoothFeeBillingSetupProps {
   squareLocationId: string;
   /** A card is already on file and this one takes its place, so the charges simply go on. */
   replacing?: boolean;
-  /** An earlier charge failed and is still being tried again; the retry uses whichever card is on file. */
+  /** An earlier charge is still open (failed, unanswered, or waiting for the organizer's Square); it goes to whichever card is on file. */
   retryPending?: boolean;
   onConfigured: () => void;
 }
@@ -182,7 +182,7 @@ export default function VendorBoothFeeBillingSetup({
         {replacing
           ? `The new card takes over from the next charge on. Your $${Number(boothFee).toFixed(2)} monthly rent is still charged on the 1st, for the month before.`
           : `On the 1st of each month we charge this card your $${Number(boothFee).toFixed(2)} booth rent for the month before. The first charge covers only the days from today on.`}
-        {retryPending && ' A rent payment that did not go through earlier will be tried again on this card.'}
+        {retryPending && ' An earlier rent payment that is still open, listed below, will also go to this card.'}
       </p>
       <div className="p-3 border border-warm-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900">
         <div ref={cardContainerRef} />
