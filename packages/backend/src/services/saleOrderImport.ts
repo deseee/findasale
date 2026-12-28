@@ -9,6 +9,7 @@
  * one that is already there, is never replaced.
  */
 import { createHash } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { loadItemSales, saleOrderKey, type ItemSaleRow, type SaleChannel, type SoldAtBasis, type SoldInfoItem, type UndoneState } from './itemSaleRecords';
 import { cleanSalePrice, type SalePriceSource } from './saleFacts';
@@ -306,11 +307,12 @@ export function planSaleFills(
 
     // 2. The same sale heard of twice (email, then order page): same marketplace, same price, a day that fits.
     const priced = item.sales.filter((r) => r.channel === channel && r.soldPrice !== null);
-    const samePriceSale = (i: number) => priced.find((r) => (
+    const gap = (i: number, r: ItemSaleRow) => (orders[i].soldAt && r.soldAt ? Math.abs(gapOf(orders[i], r)) : Infinity);
+    const samePriceSale = (i: number) => priced.filter((r) => (
       !taken.has(r.key) && r.quantity === 1 && !r.canceled && r.soldPrice === cleanSalePrice(orders[i].price) && dayFits(orders[i], r)
       // An order that was undone later may only take a sale that is close to it and that no other order made.
       && (!orders[i].canceled || (r.editable && !!r.soldAt && !item.ordered?.has(r.key) && noticedSoon(orders[i], r)))
-    ));
+    )).reduce<ItemSaleRow | undefined>((best, r) => (best && gap(i, best) <= gap(i, r) ? best : r), undefined);
     for (const undone of [false, true]) {
       left = left.filter((i) => {
         const row = !!orders[i].canceled === undone ? samePriceSale(i) : undefined;
@@ -394,11 +396,11 @@ export async function loadImportItems(organizerId: string): Promise<ImportItem[]
     }),
     prisma.itemSaleRecord.findMany({
       where: { itemId: { in: sold.map((i) => i.id) }, orderKey: { not: null }, voidedAt: null },
-      select: { id: true, itemId: true, externalKey: true },
+      select: { id: true, itemId: true, externalKey: true, orderKey: true },
     }),
   ]);
   const orderedOf = new Map<string, typeof withOrder>();
-  for (const r of withOrder) orderedOf.set(r.itemId, [...(orderedOf.get(r.itemId) ?? []), r]);
+  for (const r of withOrder) if (!namesEmailOnly(r.orderKey)) orderedOf.set(r.itemId, [...(orderedOf.get(r.itemId) ?? []), r]);
   const jobsOf = new Map<string, typeof jobs>();
   for (const j of jobs) jobsOf.set(j.itemId, [...(jobsOf.get(j.itemId) ?? []), j]);
   return items.map((i) => {
@@ -420,6 +422,19 @@ export async function loadImportItems(organizerId: string): Promise<ImportItem[]
   });
 }
 
+/** Older sold emails do not name their order, so the sale has the key of the email instead (saleOrderBackfill.ts). */
+const namesEmailOnly = (orderKey: string | null): boolean => /^[A-Z]+:mail:/.test(orderKey ?? '');
+
+/** Gives a sale its real order. The email's key stays on record as used, so a second reading of the email makes no other sale. */
+async function setOrder(row: { id: string; itemId: string; orderKey: string | null }, data: Prisma.ItemSaleRecordUpdateManyMutationInput & { orderKey: string }): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const kept = await tx.itemSaleRecord.updateMany({ where: { id: row.id, voidedAt: null, orderKey: row.orderKey }, data });
+    if (kept.count !== 1) return false;
+    if (row.orderKey) await tx.itemSaleRecord.create({ data: { itemId: row.itemId, source: 'EDIT', orderKey: row.orderKey, voidedAt: new Date() } });
+    return true;
+  });
+}
+
 /** Saves one planned fill. False when the sale changed in between, which leaves it as it is. */
 async function saveFill(f: SaleFill): Promise<boolean> {
   const data = {
@@ -435,6 +450,7 @@ async function saveFill(f: SaleFill): Promise<boolean> {
     const row = await prisma.itemSaleRecord.findFirst({ where });
     if (row) {
       if (row.voidedAt) return false;
+      if (f.canceledOn && namesEmailOnly(row.orderKey)) return await setOrder(row, { orderKey: f.orderKey, orderCanceledAt: f.canceledOn });
       const kept = await prisma.itemSaleRecord.updateMany({
         where: { id: row.id, voidedAt: null, updatedAt: row.updatedAt, ...(f.soldPrice !== null ? { soldPrice: null } : {}) },
         data: { ...data, ...(row.orderKey ? { orderKey: row.orderKey } : {}) },
@@ -497,16 +513,15 @@ async function moveMisplacedOrders(orders: SaleOrder[]): Promise<void> {
     const near = 5 * MINUTE_MS;
     const own = await prisma.itemSaleRecord.findMany({
       where: {
-        itemId: on.itemId, channel: o.channel, orderKey: null, voidedAt: null, quantity: 1, soldPrice: o.price,
+        itemId: on.itemId, channel: o.channel, voidedAt: null, quantity: 1, soldPrice: o.price,
+        AND: { OR: [{ orderKey: null }, { orderKey: { startsWith: `${o.channel}:mail:` } }] },
         soldAt: { gte: new Date(o.soldAt.getTime() - near), lte: new Date(o.soldAt.getTime() + near) },
       },
-      select: { id: true },
+      select: { id: true, itemId: true, orderKey: true },
     });
     if (own.length !== 1) continue;
-    await prisma.$transaction([
-      prisma.itemSaleRecord.update({ where: { id: on.id }, data: { orderKey: null, orderCanceledAt: null, orderState: null, orderNote: null } }),
-      prisma.itemSaleRecord.update({ where: { id: own[0].id }, data: { orderKey, orderCanceledAt: on.orderCanceledAt } }),
-    ]);
+    await prisma.itemSaleRecord.update({ where: { id: on.id }, data: { orderKey: null, orderCanceledAt: null, orderState: null, orderNote: null } });
+    await setOrder(own[0], { orderKey, orderCanceledAt: on.orderCanceledAt });
     console.log(`[SaleOrders] item ${on.itemId}: a canceled ${o.channel} order moved to its own sale`);
   }
 }

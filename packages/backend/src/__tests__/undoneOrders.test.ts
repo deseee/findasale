@@ -16,6 +16,7 @@ import { getUnmatchedSales, removeUnmatchedSale, reportSaleOrders } from '../con
 import { syncItemStock } from '../services/inventoryStockSync';
 import { recordItemSale, saleOrderKey, soldInfoByItemId } from '../services/itemSaleRecords';
 import { isReportOfCancelledReopenedSale } from '../services/saleReopenGuard';
+import { applySaleOrders } from '../services/saleOrderImport';
 import { settleUndoneOrders } from '../services/undoneOrders';
 import { noteUnmatchedSoldEmail } from '../services/unmatchedSales';
 import { ebayOrderEndedAt } from '../services/ebayOrderState';
@@ -185,12 +186,25 @@ describe('what the order page says', () => {
     const { id, title } = await makeItem({ status: 'AVAILABLE', stockTotal: 9, stockSold: 2 });
     await recordItemSale({ itemId: id, channel: 'VINTED', soldAt: ago(50 * HOUR), soldAtBasis: 'DETECTED', source: 'MARKETPLACE', orderKey: saleOrderKey('VINTED', `${RUN}-w1`) } as any);
     await prisma.itemSaleRecord.updateMany({ where: { itemId: id }, data: { orderCanceledAt: ago(HOUR) } });
-    await recordItemSale({ itemId: id, channel: 'VINTED', soldAt: new Date(at), soldAtBasis: 'ORDER', soldPrice: 1.25, source: 'MARKETPLACE', priceSource: 'ORDER_EMAIL' });
+    await recordItemSale({ itemId: id, channel: 'VINTED', soldAt: new Date(at), soldAtBasis: 'ORDER', soldPrice: 1.25, source: 'MARKETPLACE', priceSource: 'ORDER_EMAIL', orderKey: saleOrderKey('VINTED', `mail:${RUN}-w1`) } as any);
     expect((await page([{ orderId: `${RUN}-w1`, title, price: 1.25, soldOn: at, canceled: true, undone: { state: 'CANCELED', on: at } }])).body.putBack).toBe(1);
     const { sales } = await info(id);
     expect(sales).toEqual([expect.objectContaining({ soldPrice: null, soldAtBasis: 'DETECTED' })]);
     expect(sales[0].canceled).toBeFalsy();
     expect(await stock(id)).toEqual(['AVAILABLE', 1]);
+  });
+
+  it('an older email priced the sale without naming its order: the canceled order takes the nearest one, and the email makes no other', async () => {
+    const { id, title } = await makeItem({ status: 'AVAILABLE', stockTotal: 9, stockSold: 3, createdAt: ago(99 * HOUR) });
+    const mail = (n_: number, h: number) => ({ channel: 'VINTED' as const, title, price: 1, source: 'ORDER_EMAIL' as const, orderId: `mail:${RUN}-e${n_}`, emailKey: `${RUN}-e${n_}`, soldAt: ago(h * HOUR) });
+    for (const h of [30, 20]) await recordItemSale({ itemId: id, channel: 'VINTED', soldAt: ago(h * HOUR), soldAtBasis: 'ORDER', soldPrice: 1, source: 'MARKETPLACE', priceSource: 'ORDER_EMAIL', orderKey: saleOrderKey('VINTED', mail(h, h).orderId) } as any);
+    await recordItemSale({ itemId: id, channel: 'VINTED', soldAt: ago(10 * HOUR), soldAtBasis: 'DETECTED', source: 'MARKETPLACE' } as any);
+    const res = await page([{ orderId: `${RUN}-x30`, title, price: 1, soldOn: ago(30 * HOUR).toISOString(), canceled: true, undone: { state: 'RETURNED', on: at, note: 'Cracked' } }]);
+    expect(res.body).toMatchObject({ summary: { canceled: 1 }, putBack: 0 });
+    const row = (await info(id)).sales.find((r) => r.canceled)!;
+    expect([Math.round((Date.now() - new Date(row.soldAt!).getTime()) / HOUR), row.soldPrice, row.undone?.note]).toEqual([30, 1, 'Cracked']);
+    expect(await applySaleOrders(ORG, [mail(30, 30), mail(20, 20)])).toMatchObject({ known: 2, filled: 0 });
+    expect((await info(id)).sales.filter((r) => r.soldPrice === null)).toHaveLength(1);
   });
 
   it('keeps a sale no item fits until the seller has seen it, the email and the order as one', async () => {
