@@ -6,6 +6,10 @@ const { chromium } = require('playwright'); const fs = require('fs'); const asse
   let sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   const id = sw.url().split('/')[2];
   const ver = () => sw.evaluate(() => chrome.runtime.getManifest().version);
+  const ext = await ctx.newPage(); await ext.goto('chrome://extensions');
+  if (process.env.DEV !== 'off') await ext.evaluate(() => new Promise((r) => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, r)));
+  const info = () => ext.evaluate(() => new Promise((r) => chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true }, (l) => r(l.map((e) => [e.id, e.version, e.state, JSON.stringify(e.disableReasons), (e.manifestErrors || []).length, (e.runtimeErrors || []).map((x) => x.message).join('|').slice(0, 200)].join(' '))))));
+  console.log('before', await info());
   const v0 = await ver(); console.log('running', v0);
   await sw.evaluate(() => new Promise((r) => setTimeout(r, 3000)));
   console.log('alarm', await sw.evaluate(async () => JSON.stringify(await chrome.alarms.get('fasSelfUpdate'))));
@@ -19,9 +23,10 @@ const { chromium } = require('playwright'); const fs = require('fs'); const asse
   const busy = await sw.evaluate(() => fasSelfUpdateCheck()); console.log('with a form open:', busy); assert.ok(/^busy_/.test(busy));
   await page.goto('about:blank');
   await sw.evaluate(async () => { await chrome.storage.local.set({ fasTrace: [] }); });
-  const next = ctx.waitForEvent('serviceworker', { timeout: 60000 });
+  const next = ctx.waitForEvent('serviceworker', { timeout: 15000 });
   sw.evaluate(() => fasSelfUpdateCheck()).then((x) => console.log('check said', x)).catch((e) => console.log('worker ended:', String(e.message).slice(0, 80)));
   sw = await next.catch(async (e) => { console.log('no event', e.message.slice(0, 60)); return null; });
+  console.log('state after', await info());
   if (!sw) { const p = await ctx.newPage(); await p.goto('chrome-extension://' + id + '/popup.html'); console.log('popup version', await p.evaluate(() => chrome.runtime.getManifest().version)); sw = p; }
   const r = await sw.evaluate(async () => ({ v: chrome.runtime.getManifest().version, mark: self.FAS_TEST_MARK, st: await chrome.storage.local.get(['testKeep', 'fasSelfUpdate']) }));
   console.log('after', JSON.stringify(r));
