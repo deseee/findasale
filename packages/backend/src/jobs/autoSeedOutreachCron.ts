@@ -16,6 +16,7 @@
 import { v4 as uuid } from 'uuid';
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
+import { foreignOnlyOrganizerWhere } from '../lib/foreignListings';
 import { isEmailDomainBlocked } from '../services/suppressionService';
 import { isValidOutreachTarget } from '../utils/outreachFilter';
 
@@ -127,7 +128,8 @@ export async function runAutoSeedOutreach(): Promise<void> {
           ],
         },
       ],
-      ...(canadaExclusions.length > 0 ? { NOT: canadaExclusions } : {}),
+      // A Spanish shop in Aragon is on file as ", AR", so the address can't tell it from Arkansas.
+      NOT: [...canadaExclusions, foreignOnlyOrganizerWhere],
       },
       select: {
         id: true,
