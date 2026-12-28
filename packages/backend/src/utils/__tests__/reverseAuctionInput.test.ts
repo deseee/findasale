@@ -1,5 +1,5 @@
 /** Reverse auction amounts are whole cents, the drop is above 0, the lowest price is below the price, and nothing starts unasked. */
-import { reverseAuctionForCreate, reverseAuctionForUpdate, type ReverseAuctionCurrent } from '../reverseAuctionInput';
+import { reverseAuctionForCreate, reverseAuctionForUpdate, type ReverseAuctionCurrent, type ReverseAuctionPriceContext } from '../reverseAuctionInput';
 
 const NOW = new Date('2026-12-28T12:00:00Z');
 const full = { listingType: 'REVERSE_AUCTION', reverseAuction: true, reverseDailyDrop: 150, reverseFloorPrice: 2000 };
@@ -53,7 +53,7 @@ describe('update', () => {
   // Amounts saved without the daily drop ever being started, for example 5 and 20 meant as dollars.
   const neverStarted: ReverseAuctionCurrent = { listingType: 'REVERSE_AUCTION', reverseAuction: false, reverseDailyDrop: 5, reverseFloorPrice: 20, reverseStartDate: null };
   const fixed: ReverseAuctionCurrent = { listingType: 'FIXED', reverseAuction: false, reverseDailyDrop: null, reverseFloorPrice: null, reverseStartDate: null };
-  const live = { price: 50, priceSent: false, priceChanged: false, draft: false };
+  const live: ReverseAuctionPriceContext = { price: 50, priceSent: false, priceChanged: false, draft: false };
   const update = (body: Record<string, unknown>, item: ReverseAuctionCurrent, ctx = live) => reverseAuctionForUpdate(body, item, ctx, NOW);
 
   it('never starts on stored amounts: not on an unrelated save, a resent type, a new price, or the flag alone', () => {
