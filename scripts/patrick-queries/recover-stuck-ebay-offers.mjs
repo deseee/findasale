@@ -59,6 +59,10 @@ function ebayUserHeaders(accessToken) {
 // ebayListingQueueCron.ts documents for mirroring these helpers instead of
 // importing across a module boundary that isn't available here.
 async function refreshAccessToken(connection) {
+  // Encrypted values (services/ebayTokenStore.ts) can only be read by the backend itself.
+  if ([connection.accessToken, connection.refreshToken].some((v) => v.startsWith('enc:'))) {
+    throw new Error('The eBay tokens of this organizer are stored encrypted, which this script can not read');
+  }
   const now = new Date();
   const expiresIn = (new Date(connection.tokenExpiresAt).getTime() - now.getTime()) / 1000;
   if (expiresIn > 300) {

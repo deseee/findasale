@@ -27,6 +27,7 @@
  */
 
 import { prisma } from '../lib/prisma';
+import { storedEbayAccessToken } from './ebayTokenStore';
 import {
   computeCheapestForOrigin,
   ShippingHardBlockError,
@@ -142,7 +143,8 @@ export async function ensureCalculatedFulfillmentPolicy(organizerId: string): Pr
     return conn.calculatedFulfillmentPolicyId;
   }
 
-  const accessToken = conn.accessToken;
+  const accessToken = storedEbayAccessToken(conn, organizerId);
+  if (!accessToken) return null;
   const handlingTimeDays = conn.handlingTimeDays ?? 3;
 
   const body = {
@@ -280,7 +282,8 @@ export async function ensureCalculatedPolicyWithHandling(
   // 20403 LSAS RATE_TABLE_NOT_ALLOWED), so an AK/HI/PR surcharge cannot be expressed here.
   // Every package therefore resolves to the T4 shape: Lower 48 only, AK/HI + US Protectorates
   // + APO/FPO excluded, legacy name "FindA.Sale Calculated HC$X". No rateTableId, ever.
-  const accessToken = conn.accessToken;
+  const accessToken = storedEbayAccessToken(conn, organizerId);
+  if (!accessToken) return null;
   const policyName = `${CALCULATED_HANDLING_POLICY_NAME_PREFIX}${handlingCostStr}`;
 
   const cacheKey = `${organizerId}:${conn.ebayUserId}:calc:${bucketedRateStr}:${handlingCostStr}`;

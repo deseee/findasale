@@ -28,6 +28,7 @@
 // in the environment if the Vercel eBay proxy requires it (same as other scripts).
 
 import { PrismaClient } from '../../database/node_modules/@prisma/client';
+import { ebayTokenForStorage, readEbayToken } from '../src/services/ebayTokenStore';
 import { matchWeightTier, WeightTierMapping } from '../src/utils/ebayPolicyParser';
 
 const prisma = new PrismaClient();
@@ -44,15 +45,15 @@ async function refreshAccessToken(organizerId: string): Promise<string | null> {
   if (!conn) return null;
   const now = new Date();
   const expiresIn = (conn.tokenExpiresAt.getTime() - now.getTime()) / 1000;
-  if (expiresIn > 300) return conn.accessToken;
+  if (expiresIn > 300) return readEbayToken(conn.accessToken);
 
   const clientId = process.env.EBAY_CLIENT_ID;
   const clientSecret = process.env.EBAY_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
     console.warn(`[refresh] organizer=${organizerId} missing EBAY_CLIENT_ID/SECRET in env — using possibly-stale stored token`);
-    return conn.accessToken;
+    return readEbayToken(conn.accessToken);
   }
-  const params = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: conn.refreshToken });
+  const params = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: readEbayToken(conn.refreshToken) });
   const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
   const res = await fetch('https://api.ebay.com/identity/v1/oauth2/token', {
     method: 'POST',
@@ -64,13 +65,13 @@ async function refreshAccessToken(organizerId: string): Promise<string | null> {
   });
   if (!res.ok) {
     console.warn(`[refresh] organizer=${organizerId} token refresh failed HTTP ${res.status} — using stored token`);
-    return conn.accessToken;
+    return readEbayToken(conn.accessToken);
   }
   const data = (await res.json()) as any;
   const newToken = data.access_token as string;
   await prisma.ebayConnection.update({
     where: { organizerId },
-    data: { accessToken: newToken, tokenExpiresAt: new Date(Date.now() + data.expires_in * 1000) },
+    data: { accessToken: ebayTokenForStorage(newToken), tokenExpiresAt: new Date(Date.now() + data.expires_in * 1000) },
   });
   return newToken;
 }

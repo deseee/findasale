@@ -29,6 +29,7 @@ import {
   USPS_CUBIC_RATE_TABLE,
 } from './ebayRateEstimateService';
 import { refreshEbayAccessToken } from './ebayHttp';
+import { storedEbayAccessToken } from './ebayTokenStore';
 
 // roundUpToBucket + applyCharmPricing moved to utils/shippingPriceMath.ts (2026-08-16)
 // when charm pricing was extended to native-checkout shipping, so the native path no
@@ -658,7 +659,8 @@ export async function ensureFvfFlatRatePolicy(
 
   const flatRate = applyCharmPricing(roundUpToBucket(computeFvfFlatRate(cheapest.rate)));
   const flatRateStr = flatRate.toFixed(2);
-  const accessToken = conn.accessToken;
+  const accessToken = storedEbayAccessToken(conn, organizerId);
+  if (!accessToken) return null;
   // Tier decides the name, ship-to exclusions and rate table: a heavy/big (or unmeasured)
   // item is T4 and can never land on a T1-T3 (AK/HI/PR-allowed) policy. FAIL SAFE: a
   // T1-T3 item whose surcharge rate table cannot be resolved is demoted to T4.

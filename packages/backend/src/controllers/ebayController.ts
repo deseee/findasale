@@ -61,6 +61,7 @@ import {
 import { getTierLimit, SubscriptionTier } from '../constants/tierLimits';
 import { domainToL1 } from '../config/ebayCategories';
 import { ensureCalculatedFulfillmentPolicy, ensureCalculatedPolicyWithHandling } from '../services/ebayCalculatedPolicyService';
+import { ebayTokenErrorForLog, ebayTokenForStorage, storedEbayAccessToken } from '../services/ebayTokenStore';
 import { ensureFvfFlatRatePolicy } from '../services/ebayFlatRatePolicyService';
 import {
   computeCheapestForOrigin,
@@ -1667,7 +1668,7 @@ export const ebayOAuthCallback = async (req: Request, res: Response) => {
         }
       }
     } catch (e) {
-      console.warn('[eBay] Could not resolve eBay user identity', e);
+      console.warn(`[eBay] Could not resolve eBay user identity: ${ebayTokenErrorForLog(e)}`);
     }
 
     // A different eBay account: what was read from the previous one (policies, store level) does not belong to it.
@@ -1677,21 +1678,21 @@ export const ebayOAuthCallback = async (req: Request, res: Response) => {
     });
     const accountChanged = !!previous && previous.ebayUserId !== ebayUserId;
 
+    const storedTokens = { accessToken: ebayTokenForStorage(accessToken), refreshToken: ebayTokenForStorage(refreshToken) };
+
     // Upsert EbayConnection
     const connection = await prisma.ebayConnection.upsert({
       where: { organizerId: organizer.id },
       create: {
         organizerId: organizer.id,
-        accessToken,
-        refreshToken,
+        ...storedTokens,
         tokenExpiresAt,
         ebayUserId,
         connectedAt: new Date(),
         lastRefreshedAt: new Date(),
       },
       update: {
-        accessToken,
-        refreshToken,
+        ...storedTokens,
         tokenExpiresAt,
         ebayUserId,
         lastRefreshedAt: new Date(),
@@ -1732,7 +1733,7 @@ export const ebayOAuthCallback = async (req: Request, res: Response) => {
 
     res.redirect(`${siteUrl}/organizer/settings?ebay_connected=true`);
   } catch (error) {
-    console.error('[eBay] OAuth callback error:', error);
+    console.error(`[eBay] OAuth callback error: ${ebayTokenErrorForLog(error)}`);
     res.status(500).json({ message: 'Failed to process OAuth callback' });
   }
 };
@@ -1814,12 +1815,13 @@ export const disconnectEbay = async (req: AuthRequest, res: Response) => {
     }
 
     // Delete eBay ORDER_CONFIRMATION subscription if exists
-    if (organizer.ebaySubscriptionId && organizer.ebayConnection) {
+    const accessToken = organizer.ebaySubscriptionId && organizer.ebayConnection ? storedEbayAccessToken(organizer.ebayConnection, organizer.id) : null;
+    if (accessToken) {
       // Fire-and-forget subscription deletion — non-fatal if this fails
       fetch(ebayProxyUrl(encodeURIComponent(`/commerce/notification/v1/subscription/${organizer.ebaySubscriptionId}`)), {
         method: 'DELETE',
         headers: {
-          Authorization: `Bearer ${organizer.ebayConnection.accessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
           ...ebayProxyHeaders(),
         },
@@ -8187,7 +8189,7 @@ export async function syncEndedListingsForOrganizer(organizerId: string): Promis
     );
 
     // Get organizer's OAuth access token for Trading API (refresh when expired, fall back to the stored one)
-    const accessToken = (await refreshEbayAccessToken(organizerId)) || connection.accessToken;
+    const accessToken = (await refreshEbayAccessToken(organizerId)) || storedEbayAccessToken(connection, organizerId);
     if (!accessToken) {
       console.error(`[eBay EndedSync] Organizer ${organizerId}: no OAuth access token found`);
       return result;
