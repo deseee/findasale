@@ -9,6 +9,7 @@ import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { publicItemWhere } from '../lib/publicSaleGate';
 import { escapeHtml, safeHttpsUrl } from '../utils/htmlEscape';
+import { saleTimeZone } from '../utils/saleDays';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 // Gap between consecutive weekly-picks sends. The Sunday run mails every active shopper back to back;
@@ -26,6 +27,9 @@ interface WeeklyPickItem {
   photoUrls?: string[];
   saleName: string;
   saleStartDate: Date;
+  saleEndDate: Date;
+  saleIsOngoing: boolean;
+  saleTimeZone: string;
   saleCity: string;
   saleId: string;
 }
@@ -65,10 +69,19 @@ const buildPersonalizedPicks = async (
 ): Promise<WeeklyPickItem[]> => {
   const picks: WeeklyPickItem[] = [];
 
-  // Sort sales by start date (nearest first)
-  const sortedSales = [...upcomingSales].sort(
-    (a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime()
-  );
+  // Sales about to start come first (nearest first), then sales already running (ending soonest first,
+  // permanent storefronts last), so a storefront cannot crowd out a sale with a date.
+  const now = Date.now();
+  const rank = (s: any): [number, number] => {
+    const start = new Date(s.startDate).getTime();
+    if (start >= now) return [0, start];
+    return s.isOngoing ? [2, start] : [1, new Date(s.endDate).getTime()];
+  };
+  const sortedSales = [...upcomingSales].sort((a, b) => {
+    const [ga, ta] = rank(a);
+    const [gb, tb] = rank(b);
+    return ga - gb || ta - tb;
+  });
 
   for (const sale of sortedSales) {
     if (picks.length >= limit) break;
@@ -93,6 +106,9 @@ const buildPersonalizedPicks = async (
         photoUrls: photoUrl ? [photoUrl] : undefined,
         saleName: sale.title || 'Sale',
         saleStartDate: new Date(sale.startDate),
+        saleEndDate: new Date(sale.endDate),
+        saleIsOngoing: !!sale.isOngoing,
+        saleTimeZone: saleTimeZone(sale.state, sale.organizer?.timezone),
         saleCity: sale.city || regionConfig.city,
         saleId: sale.id,
       });
@@ -102,17 +118,31 @@ const buildPersonalizedPicks = async (
   return picks;
 };
 
+/** When the sale is on, in its own time zone. A start in the past reads as running, never as "Today". */
+export const formatPickDate = (
+  sale: { saleStartDate: Date; saleEndDate: Date; saleIsOngoing: boolean; saleTimeZone: string },
+  now: Date = new Date(),
+): string => {
+  // Midnight UTC marks a date with no time of day: shifting it into a US zone would show the day before.
+  const zoneFor = (d: Date) => (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 ? 'UTC' : sale.saleTimeZone);
+  const dayKey = (d: Date, timeZone: string) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const label = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: zoneFor(d) });
+  const today = dayKey(now, sale.saleTimeZone);
+  const startDay = dayKey(sale.saleStartDate, zoneFor(sale.saleStartDate));
+  const daysUntil = Math.round((Date.parse(startDay) - Date.parse(today)) / 86400000);
+
+  if (daysUntil < 0 || sale.saleStartDate.getTime() <= now.getTime()) {
+    if (sale.saleIsOngoing) return 'Open now';
+    return dayKey(sale.saleEndDate, zoneFor(sale.saleEndDate)) === today ? 'On now, ends today' : `On now through ${label(sale.saleEndDate)}`;
+  }
+  if (daysUntil === 0) return `${label(sale.saleStartDate)} (Today)`;
+  if (daysUntil === 1) return `${label(sale.saleStartDate)} (Tomorrow)`;
+  return `${label(sale.saleStartDate)} (In ${daysUntil} days)`;
+};
+
 // Build HTML email using the FindA.Sale design system
 export const buildEmailHtml = (name: string, picks: WeeklyPickItem[], unsubToken: string): string => {
-  const formatDate = (d: Date) => {
-    const now = new Date();
-    const daysUntil = Math.ceil((d.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    const dateStr = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    if (daysUntil <= 0) return `${dateStr} (Today)`;
-    if (daysUntil === 1) return `${dateStr} (Tomorrow)`;
-    return `${dateStr} (In ${daysUntil} days)`;
-  };
-
   const itemCardsHtml = picks.map((item) => {
     const price = item.price ? item.price : 0; // Item.price is dollars (Float), not cents
     const priceStr = price > 0 ? `$${price.toFixed(2)}` : '';
@@ -126,7 +156,7 @@ export const buildEmailHtml = (name: string, picks: WeeklyPickItem[], unsubToken
   <div style="font-weight:600; font-size:15px; color:#1A1814; margin-bottom:4px;">${escapeHtml(item.title)}</div>
   ${priceStr ? `<div style="color:#C8552B; font-weight:700; font-size:16px; margin-bottom:4px;">${priceStr}</div>` : ''}
   ${item.category ? `<div style="color:rgba(26,24,20,0.62); font-size:13px; margin-bottom:6px;">${escapeHtml(item.category)}</div>` : ''}
-  <div style="color:rgba(26,24,20,0.62); font-size:12px; margin-bottom:10px;">${escapeHtml(item.saleName)} &middot; ${escapeHtml(item.saleCity)} &middot; ${formatDate(item.saleStartDate)}</div>
+  <div style="color:rgba(26,24,20,0.62); font-size:12px; margin-bottom:10px;">${escapeHtml(item.saleName)} &middot; ${escapeHtml(item.saleCity)} &middot; ${formatPickDate(item)}</div>
   <a href="${FRONTEND_URL}/items/${item.id}" style="display:inline-block; padding:6px 14px; background-color:#C8552B; color:#ffffff; border-radius:6px; text-decoration:none; font-size:13px; font-weight:600;">View Item</a>
 </div>`;
   }).join('');
@@ -220,16 +250,25 @@ export const sendWeeklyEmails = async (): Promise<void> => {
     twoWeeksFromNow.setDate(twoWeeksFromNow.getDate() + 14);
 
     const runAt = new Date();
+    // 2026-10-13: weekly picks never include an item still in an early-access / rarity / Legendary window
+    // (one shared list for every recipient, so the public / no-early-access rule applies).
+    const pickableItem = { AND: [{ status: 'AVAILABLE' }, publicItemWhere(runAt)] };
+    // Sales starting in the next 14 days, plus those already running (including permanent storefronts).
+    // Only sales with something to show are loaded: most published sales are directory listings without items.
     const upcomingSales = await prisma.sale.findMany({
       where: {
         status: 'PUBLISHED',
-        startDate: { gte: runAt, lte: twoWeeksFromNow },
+        deletedAt: null,
+        items: { some: pickableItem },
+        OR: [
+          { startDate: { gte: runAt, lte: twoWeeksFromNow } },
+          { startDate: { lt: runAt }, OR: [{ isOngoing: true }, { endDate: { gte: runAt } }] },
+        ],
       },
       include: {
+        organizer: { select: { timezone: true } },
         items: {
-          // 2026-10-13: weekly picks never include an item still in an early-access / rarity / Legendary window
-          // (one shared list for every recipient, so the public / no-early-access rule applies).
-          where: { AND: [{ status: 'AVAILABLE' }, publicItemWhere(runAt)] },
+          where: pickableItem,
           take: 50,
           select: { id: true, title: true, price: true, category: true, photoUrls: true },
         },
