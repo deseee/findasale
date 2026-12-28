@@ -27,11 +27,12 @@ import { prisma } from '../lib/prisma';
 import { cronGuard } from '../utils/cronGuard';
 import { fetchRecentDiscogsSellerOrders } from '../services/marketplace/discogsListingConnector';
 import { commitFacebookNativeSale } from '../services/facebookNativeSaleService';
+import { runWithSaleFacts } from '../services/saleFacts';
 import { createNotification } from '../lib/notificationService';
 
 export const SOLD_VIA_DISCOGS = 'DISCOGS';
 
-type DiscogsOrder = { id: string; status: string; items: Array<{ id: string }> };
+type DiscogsOrder = { id: string; status: string; created?: string; items: Array<{ id: string; price?: number }> };
 
 export interface DiscogsSoldSyncDeps {
   loadListedItems?: (organizerId: string) => Promise<Array<{ id: string; title: string; saleId: string | null; discogsListingId: string }>>;
@@ -138,7 +139,10 @@ export async function syncDiscogsSoldItemsForOrganizer(
 
   const itemById = new Map(items.map((i) => [i.id, i]));
   for (const m of matchDiscogsOrdersToItems(orders, items)) {
-    const { alreadyCommitted, partial = false } = await commitSale(m.itemId, m.orderId);
+    const order = orders.find((o) => o.id === m.orderId);
+    const line = order?.items.find((li) => String(li.id) === itemById.get(m.itemId)?.discogsListingId);
+    const facts = { price: line?.price, soldAt: order?.created ? new Date(order.created) : null };
+    const { alreadyCommitted, partial = false } = await runWithSaleFacts(facts, () => commitSale(m.itemId, m.orderId));
     if (alreadyCommitted) {
       result.alreadySold++;
       continue;

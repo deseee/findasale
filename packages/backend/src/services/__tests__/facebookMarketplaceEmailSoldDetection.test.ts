@@ -62,6 +62,7 @@ import {
   SOLD_VIA_FB_EMAIL_ORDER,
   InboundFacebookOrderEmail,
   parseFacebookSaleEmailBodyTitle,
+  parseFacebookSaleEmailPrice,
 } from '../facebookMarketplaceEmailSoldDetection';
 import { buildFacebookSoldForwardingAddress } from '../organizerEmailForwardingService';
 
@@ -470,6 +471,12 @@ describe('parseImapMessageToInboundEmail header extraction', () => {
 
 describe('title fallback and the shipping-label email (2026-09-23)', () => {
   const noJobRow = () => jest.fn().mockResolvedValue(null);
+
+  it('reads the price beside the title in both real bodies', () => {
+    expect(parseFacebookSaleEmailPrice(HEART_LABEL_HTML)).toBe(16);
+    expect(parseFacebookSaleEmailPrice(CASIO_ORDER_HTML)).toBe(15);
+    expect(parseFacebookSaleEmailPrice('<p>Buyer sent an offer: $5.00</p>')).toBeNull();
+  });
 
   it('parses the title from the real label body and from the real order body', () => {
     expect(parseFacebookSaleEmailBodyTitle(HEART_LABEL_HTML)).toBe(HEART_TITLE);

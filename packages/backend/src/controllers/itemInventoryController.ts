@@ -9,6 +9,7 @@ import {
   getPricingSuggestion,
   InventoryFilters,
 } from '../services/itemInventoryService';
+import { soldInfoByItemId } from '../services/itemSaleRecords';
 import { prisma } from '../lib/prisma';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
 
@@ -153,7 +154,8 @@ export const listInventoryItems = async (req: AuthRequest, res: Response): Promi
     };
 
     const items = await getInventoryItems(req.user.organizerProfile.id, filters);
-    res.json({ items, total: items.length });
+    const soldInfo = await soldInfoByItemId(items);
+    res.json({ items: items.map((i) => ({ ...i, soldInfo: soldInfo[i.id] ?? null })), total: items.length });
   } catch (error: any) {
     console.error('Error listing inventory items:', error);
     res.status(500).json({ message: 'Internal server error' });

@@ -18,6 +18,7 @@ jest.mock('../organizerEmailForwardingService', () => ({
 import {
   processGrailedSoldEmail,
   parseGrailedSoldEmailTitle,
+  parseGrailedSoldEmailPrice,
   isGrailedSaleSubject,
   GRAILED_SOLD_EMAIL_SENDER,
   SOLD_VIA_GRAILED,
@@ -65,6 +66,11 @@ describe('parsing', () => {
     expect(parseGrailedSoldEmailTitle('<p>You just sold Acne Studios Jeans in size 32 US / EU 48 for $1,020</p>')).toBe('Acne Studios Jeans');
     expect(parseGrailedSoldEmailTitle('<p>Your item has been sold.</p>')).toBeNull();
     expect(parseGrailedSoldEmailTitle(undefined)).toBeNull();
+  });
+  it('reads the price from the same sentence', () => {
+    expect(parseGrailedSoldEmailPrice(saleHtml())).toBe(385);
+    expect(parseGrailedSoldEmailPrice('<p>You just sold Acne Studios Jeans in size 32 US / EU 48 for $1,020</p>')).toBe(1020);
+    expect(parseGrailedSoldEmailPrice('<p>Your item has been sold for $20.</p>')).toBeNull();
   });
   it('applies the provisional subject gate', () => {
     expect(isGrailedSaleSubject('Your item sold!')).toBe(true);

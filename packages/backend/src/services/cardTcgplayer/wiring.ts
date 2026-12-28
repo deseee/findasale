@@ -15,12 +15,15 @@ import { withdrawReverbListingIfExists } from '../marketplace/reverbConnector';
 import { notifyFacebookExportedItemSold } from '../facebookNudgeService';
 import type { SoldResult, SyncDb, SyncDeps, SyncTx } from './syncService';
 import { assertNotBulkLot } from './lotGuard';
+import { recordItemSale } from '../itemSaleRecords';
 
 export const syncDb = prisma as unknown as SyncDb;
 
 /** Same marketplace follow-up a counter sale triggers: withdraw on a full sellout, revise the quantity otherwise. */
 export function propagateSold(result: SoldResult): void {
   const { itemId } = result;
+  // The file says how many are gone, not when they sold or for how much.
+  void recordItemSale({ itemId, channel: 'TCGPLAYER', soldAt: new Date(), soldAtBasis: 'DETECTED', quantity: result.units, source: 'MARKETPLACE' });
   if (result.fullySoldOut) {
     endEbayListingIfExists(itemId).catch((err) => console.error('[cardTcgplayer] eBay withdraw failed:', (err as { name?: string })?.name ?? 'Error'));
     markShopifyItemSold(itemId).catch((err) => console.error('[cardTcgplayer] Shopify mark sold failed:', (err as { name?: string })?.name ?? 'Error'));

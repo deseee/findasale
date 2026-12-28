@@ -1508,6 +1508,7 @@ model Item {
   maxBids                         MaxBidByUser[] // ADR-013 Phase 2: Proxy bidding
   purchases                       Purchase[]
   offPlatformSales                OffPlatformSale[] // Bring-Your-Own-Rails (BYOR, 2026-09-06)
+  soldRecords                     ItemSaleRecord[] // where, when and for how much the item sold (2026-12-28)
   favorites                       Favorite[]
   reservation                     ItemReservation?
   bountyFulfillments              MissingListingBounty[]
@@ -1951,6 +1952,27 @@ model EbaySoldEvent {
   @@unique([ebayOrderId, ebayLineItemId]) // IDEMPOTENCY KEY — one row per eBay sale line
   @@index([itemId])
   @@index([ebayListingId])
+}
+
+// Where, when and for how much an item sold when no FindA.Sale Purchase exists (2026-12-28). One row per sale event:
+// marketplace sales seen by a sync, an email or the extension, and sales the organizer marked by hand. FindA.Sale
+// checkout and register sales stay on Purchase. Read and written only through services/itemSaleRecords.ts.
+model ItemSaleRecord {
+  id           String    @id @default(cuid())
+  itemId       String
+  item         Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  channel      String? // EBAY, FACEBOOK, VINTED, IN_PERSON, ... (SALE_CHANNELS). NULL = not recorded, never guessed
+  soldAt       DateTime?
+  soldAtBasis  String? // ORDER = the marketplace's own date, DETECTED = when we saw it sold, MARKED = when the organizer marked it, EDITED
+  soldPrice    Decimal?  @db.Decimal(10, 2) // what the units of this row sold for, USD, without shipping. NULL = not known
+  quantity     Int       @default(1)
+  source       String // MARKETPLACE | MANUAL | EDIT
+  externalKey  String?   @unique // ebay:<order>:<line>, etsy:<transaction>, job:<listing job>, offplatform:<id>, item:<id>
+  voidedAt     DateTime? // the sale was cancelled or undone and the item went back on sale
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([itemId])
 }
 
 // U1 (2026-10-04): one row per marketplace push attempt triggered from the item editor (or a retry),

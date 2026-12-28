@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/router';
 import { Trash2, Copy, Clock } from 'lucide-react';
 import { getThumbnailUrl } from '../lib/imageUtils';
+import SoldDetails from './SoldDetails';
+import type { ItemSoldInfo } from '../lib/soldDetails';
 
 interface InventoryItemCardProps {
   id: string;
@@ -19,6 +21,8 @@ interface InventoryItemCardProps {
   markdownApplied?: boolean;
   isSelected?: boolean;
   onToggleSelect?: () => void;
+  stockTotal?: number | null;
+  soldInfo?: ItemSoldInfo | null;
 }
 
 /**
@@ -61,6 +65,8 @@ const InventoryItemCard: React.FC<InventoryItemCardProps> = ({
   markdownApplied,
   isSelected = false,
   onToggleSelect,
+  stockTotal,
+  soldInfo,
 }) => {
   const router = useRouter();
   const [showActions, setShowActions] = useState(false);
@@ -134,8 +140,10 @@ const InventoryItemCard: React.FC<InventoryItemCardProps> = ({
           )}
         </div>
 
-        {/* Price */}
-        {price && (
+        {soldInfo && <SoldDetails itemId={id} info={soldInfo} askingPrice={price} stockTotal={stockTotal} className="mt-3" />}
+
+        {/* Price: the asking price, so a sold item shows its sale above instead */}
+        {price && status !== 'SOLD' && (
           <div className="mt-3 flex items-center gap-2">
             {/* 2026-10-29: only a live markdown shows was/now (a manual price or a "Keep out of automatic markdowns" save clears it) */}
             {markdownApplied !== false && priceBeforeMarkdown && priceBeforeMarkdown > price ? (

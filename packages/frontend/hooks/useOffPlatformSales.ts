@@ -19,7 +19,7 @@ import api from '../lib/api';
  * bodies, so the shapes below are read from the real handlers, not guessed:
  *
  *   POST /items/:id/mark-sold-off-platform
- *     body: { quantity?, reportedAmount?, paymentMethodNote?, buyerNameNote?, buyerEmailNote? }
+ *     body: { quantity?, reportedAmount?, paymentMethodNote?, buyerNameNote?, buyerEmailNote?, soldChannel? }
  *     200: { ok, item: { id, status, lastSoldVia }, offPlatformSale }
  *
  *   GET /organizers/off-platform-sales?page=&limit=
@@ -113,6 +113,8 @@ export function useOffPlatformOptIn() {
 }
 
 export interface MarkSoldOffPlatformPayload {
+  /** Where it sold (lib/soldDetails PICKABLE_CHANNELS). */
+  soldChannel?: string;
   reportedAmount?: number;
   paymentMethodNote?: string;
   buyerNameNote?: string;

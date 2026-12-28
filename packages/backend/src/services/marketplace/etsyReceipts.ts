@@ -8,8 +8,8 @@
  * the shared Postgres budget apply. This file names no Etsy host.
  *
  * Data minimization (ADR-135 D6.2, section 7 item 8). A receipt body carries buyer name, address and
- * email. extractEtsyTransactions copies out ONLY transaction_id, listing_id, quantity, receipt id and
- * the paid time into a fresh object; nothing else from the receipt survives this file, nothing from the
+ * email. extractEtsyTransactions copies out ONLY transaction_id, listing_id, quantity, receipt id,
+ * the paid time and the item's own price into a fresh object; nothing else from the receipt survives this file, nothing from the
  * body is logged, and non-OK responses are reduced to their status code.
  *
  * SSRF rule (ADR-135 D6.2). A webhook payload carries a resource_url. It is NEVER fetched. It is
@@ -37,6 +37,7 @@
 import { etsyAuthedRequest } from './etsyAuth';
 import type { EtsyConnectorDeps } from './etsyConnector';
 import type { EtsyRequestOptions, EtsyResponse } from './etsyHttp';
+import { usdAmount } from '../saleFacts';
 
 /** Receipts per page. The spec maximum is 100. */
 export const ETSY_RECEIPT_PAGE_LIMIT = 100;
@@ -52,6 +53,8 @@ export interface EtsyReceiptTransaction {
   quantity: number;
   receiptId: string;
   paidAt: Date;
+  /** What the unit sold for in US dollars, after coupons. Only on a one-unit transaction whose price Etsy gives. */
+  price?: number;
 }
 
 export type EtsyReceiptFetchResult =
@@ -124,11 +127,19 @@ export function parseEtsyReceiptResource(
   return { shopId, receiptId: m[2] };
 }
 
+/** price { amount, divisor, currency_code } less the transaction's coupons. Null when it is missing or not in US dollars. */
+function transactionPrice(tx: Record<string, unknown>): number | null {
+  const p = (tx.price && typeof tx.price === 'object' ? tx.price : {}) as Record<string, unknown>;
+  if (typeof p.amount !== 'number' || typeof p.divisor !== 'number' || p.divisor <= 0) return null;
+  const coupon = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  return usdAmount(p.amount / p.divisor - coupon(tx.buyer_coupon) - coupon(tx.shop_coupon), p.currency_code);
+}
+
 /**
  * Copy the sale facts out of a receipt body. A receipt that says is_paid false yields nothing. A
  * transaction needs a valid transaction_id, listing_id and a positive whole quantity; its paid time is
  * paid_timestamp, or (only when the receipt says is_paid true) the transaction or receipt creation time.
- * The returned objects are fresh and hold only the five fields of EtsyReceiptTransaction.
+ * The returned objects are fresh and hold only the fields of EtsyReceiptTransaction (no buyer data).
  */
 export function extractEtsyTransactions(receipt: unknown): EtsyReceiptTransaction[] {
   if (!receipt || typeof receipt !== 'object') return [];
@@ -157,7 +168,8 @@ export function extractEtsyTransactions(receipt: unknown): EtsyReceiptTransactio
     }
     if (!paidAt) continue;
     seen.add(transactionId);
-    out.push({ transactionId, listingId, quantity, receiptId, paidAt });
+    const price = quantity === 1 ? transactionPrice(tx) : null;
+    out.push({ transactionId, listingId, quantity, receiptId, paidAt, ...(price !== null ? { price } : {}) });
   }
   return out;
 }

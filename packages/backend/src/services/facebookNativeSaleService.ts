@@ -58,6 +58,7 @@ import { lotChannelRefusal } from './bulkLot/bulkLotInvariants'; // ADR-136 Adde
 import { isBulkLotsEnabled } from './bulkLot/bulkLotConfig';
 import { soldEmailStaleReason, soldEmailAlreadyApplied, soldRowMessage, getSoldEmailSource, parseSoldRowSentAtMs } from './soldEmailSourceGuard'; // 2026-10-12: an e-mail replayed after marker loss / relist must not consume a unit twice
 import { isReportOfCancelledReopenedSale } from './saleReopenGuard'; // reopen-sale (2026-10-10): a sold signal for a sale the organizer reopened must not re-sell it
+import { recordDetectedSale } from './itemSaleRecords'; // 2026-12-28: where, when and for how much the item sold
 import { QUANTITY_LISTING_PLATFORMS, isSoldOnPlatformRow, unitsLeftOnQuantityListing } from './singleUnitRepost'; // 2026-10-29: Poshmark Multi Item 2nd+ unit sale
 
 export interface CommitFacebookNativeSaleResult {
@@ -491,6 +492,16 @@ export async function commitFacebookNativeSale(
   itemId: string,
   soldVia: string,
   options: CommitFacebookNativeSaleOptions = {},
+): Promise<CommitFacebookNativeSaleResult> {
+  const result = await commitSaleSeenElsewhere(itemId, soldVia, options);
+  if (!result.alreadyCommitted) await recordDetectedSale(itemId, soldVia, options.soldOnPlatform?.orderCreatedAt);
+  return result;
+}
+
+async function commitSaleSeenElsewhere(
+  itemId: string,
+  soldVia: string,
+  options: CommitFacebookNativeSaleOptions,
 ): Promise<CommitFacebookNativeSaleResult> {
   // ADR-136 Addendum B (#659): a bulk lot has no "sold" state a single outside sale can reach (it sells by card quantity),
   // so an outside sale signal for a lot is ignored. A failed lookup with the flag on throws so the caller retries later

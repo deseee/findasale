@@ -36,6 +36,7 @@ import {
   extractForwardingTokenFromAddress,
 } from './organizerEmailForwardingService';
 import { verifyInboundEmailAuthentication, VINTED_DKIM_DOMAINS } from './inboundEmailAuthService';
+import { runWithSaleFacts, parseUsdText } from './saleFacts';
 import { processVintedSoldTitleReport, SOLD_VIA_VINTED, type VintedSoldEntryResult } from './vintedSoldDetectionService';
 
 export const VINTED_SOLD_EMAIL_SENDER = 'no-reply@vinted.com';
@@ -435,7 +436,7 @@ export async function processVintedSoldEmail(
     return { kind: 'unmatched', organizerId, title: null, reason: 'could not parse the item title from the email body', conversationId };
   }
 
-  const r = await processTitleReport(organizerId, title);
+  const r = await runWithSaleFacts({ price: parseUsdText(parsed.amountText) }, () => processTitleReport(organizerId, title));
   switch (r.result) {
     case 'sold':
     case 'alreadySold':

@@ -53,6 +53,7 @@ import { prisma } from '../../lib/prisma';
 import { encryptToken, decryptToken } from '../../utils/tokenCrypto';
 import { normalizeCondition } from '../../utils/conditionMapping'; // U4: one condition vocabulary
 import type { Item, MarketplaceAccount } from '@prisma/client';
+import { usdAmount } from '../saleFacts';
 import { withKitListingText } from '../itemKitListing'; // a kit's description lists its components
 import { resolveReverbSubcategory, isReverbCaseItself } from './reverbCategoryResolver'; // S-REVERB-SUBCATEGORY 2026-10-05; isReverbCaseItself: S-REVERB-CASE-TOPLEVEL
 import { reverbTopSlug, reverbLeafSlug } from '../../config/reverbCategoryTree';
@@ -825,6 +826,10 @@ export interface ReverbSellerOrder {
   status: string;
   /** Reverb listing id the order is for (product_id; falls back to the _links.listing href). */
   listingId: string;
+  /** What the item sold for (without shipping), in US dollars, when Reverb gives it for a one-unit order. */
+  price?: number;
+  /** When the order was placed. */
+  createdAt?: string;
 }
 
 /** Pure: normalize one raw order from GET /api/my/orders/selling/all. */
@@ -835,10 +840,13 @@ export function normalizeReverbOrder(o: any): ReverbSellerOrder {
     const m = /\/listings\/(\d+)/.exec(href);
     if (m) listingId = m[1];
   }
+  const price = (o?.quantity ?? 1) === 1 ? usdAmount(o?.amount_product?.amount, o?.amount_product?.currency) : null;
   return {
     orderNumber: String(o?.order_number ?? o?.id ?? ''),
     status: String(o?.status ?? ''),
     listingId,
+    ...(price !== null ? { price } : {}),
+    ...(typeof o?.created_at === 'string' ? { createdAt: o.created_at } : {}),
   };
 }
 

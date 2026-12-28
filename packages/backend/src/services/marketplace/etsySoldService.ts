@@ -147,6 +147,8 @@ export interface RecordEtsySaleArgs {
   quantity: number;
   soldAt: Date;
   source: EtsySaleSource;
+  /** What the units sold for, when known. */
+  price?: number;
 }
 
 export type RecordEtsySaleStatus = 'recorded' | 'alreadyRecorded' | 'invalid' | 'failed';
@@ -273,6 +275,21 @@ export async function recordEtsySale(args: RecordEtsySaleArgs, deps: EtsySoldDep
     }
     stockMoved = unitsApplied > 0;
 
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const sales: typeof import('../itemSaleRecords') = require('../itemSaleRecords');
+    await sales.recordItemSale({
+      itemId,
+      channel: 'ETSY',
+      soldAt: args.soldAt,
+      soldAtBasis: 'ORDER',
+      soldPrice: args.price,
+      quantity,
+      source: 'MARKETPLACE',
+      externalKey: sales.etsySaleKey(String(args.transactionId)),
+    }, db);
+    // The units were already counted as sold by hand: this order is that sale.
+    if (oversold) await sales.releaseManualSaleUnits(itemId, quantity, db);
+
     // 4. Fully sold out, or units remain.
     if (outcome.fullySoldOut) {
       // Listing state FIRST so the withdraw self-guard sees SOLD and leaves the listing that just sold alone.
@@ -383,6 +400,7 @@ export async function processEtsyTransactions(
           quantity: tx.quantity,
           soldAt: tx.paidAt,
           source: args.source,
+          ...(tx.price !== undefined ? { price: tx.price } : {}),
         },
         deps
       );

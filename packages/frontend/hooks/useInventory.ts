@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import type { ItemSoldInfo } from '../lib/soldDetails';
 
 export interface InventoryItem {
   id: string;
@@ -14,6 +15,9 @@ export interface InventoryItem {
   locationId?: string | null;
   tagColor?: string | null;
   inInventory: boolean;
+  stockTotal?: number | null;
+  /** Where, when and for how much it sold. Null for an item that has sold nothing. */
+  soldInfo?: ItemSoldInfo | null;
   priceHistory?: Array<{ price: number; changedBy: string; createdAt: string }>;
 }
 
