@@ -24,7 +24,7 @@ jest.mock('../lib/prisma', () => ({
     consignor: { findMany: jest.fn() },
     vendorBooth: { findMany: jest.fn(), findUnique: jest.fn() },
     boothCartTransaction: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
-    boothCartLeg: { create: jest.fn() },
+    boothCartLeg: { create: jest.fn(), findMany: jest.fn() },
     item: { findMany: jest.fn() },
     purchase: { create: jest.fn(), count: jest.fn() },
   },
@@ -60,7 +60,7 @@ jest.mock('../services/receiptService', () => ({ generateReceipt: jest.fn(), sen
 jest.mock('../utils/feeCalculator', () => ({ calculateInclusiveCommissionCents: jest.fn() }));
 jest.mock('../services/vendorBoothSaleNotificationService', () => ({ notifyVendorOfBoothSale: jest.fn() }));
 jest.mock('../services/houseBoothService', () => ({ getOrCreateHouseBooth: jest.fn() }));
-jest.mock('../services/vendorBoothCartLifecycleService', () => ({ releasePendingCartHold: jest.fn() }));
+jest.mock('../services/vendorBoothCartLifecycleService', () => ({ releasePendingCartHold: jest.fn(), voidOpenCartLeg: jest.fn() }));
 jest.mock('../services/connectAccountGuard', () => ({ isPayoutFlaggedForReview: jest.fn() }));
 jest.mock('../services/cashierDiscretionService', () => ({
   computeCashierDiscretionCap: jest.fn(),
@@ -265,6 +265,7 @@ beforeEach(() => {
     legs.push(row);
     return row;
   });
+  db.boothCartLeg.findMany.mockImplementation(async () => legs.map((l) => ({ ...l })));
   db.item.findMany.mockResolvedValue([]);
   db.purchase.create.mockImplementation(async ({ data }: any) => {
     const row = { id: `purchase_${purchases.length + 1}`, ...data };
@@ -272,7 +273,7 @@ beforeEach(() => {
     return row;
   });
   db.purchase.count.mockResolvedValue(0);
-  db.$transaction.mockImplementation(async (cb: any) => cb(makeTx()));
+  db.$transaction.mockImplementation(async (cb: any) => (Array.isArray(cb) ? Promise.all(cb) : cb(makeTx())));
 
   asMock(getOrCreateHouseBooth).mockResolvedValue({ id: 'boothHouse', userId: 'uHub', stripeAccountId: 'acct_hub' });
   asMock(assertBoothCartCheckoutAllowed).mockResolvedValue(undefined);

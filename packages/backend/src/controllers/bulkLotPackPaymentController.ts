@@ -34,7 +34,7 @@ import { assertCheckoutAllowed, assertGuestCheckoutAllowed, recordConfirmedSigna
 import { assertSaleCanAcceptSquarePayment } from '../services/squarePaymentEligibilityService';
 import { checkGuestCheckoutVelocity, recordGuestCheckoutFailure, hashForVelocity } from '../services/guestCheckoutVelocityGuard';
 import { getClientIp } from '../utils/getClientIp';
-import { resolveOrganizerSquareAccessToken, SquareOnboardingIncompleteError, buildSquareIdempotencyKey, createSquareCharge } from '../services/squarePaymentService';
+import { resolveOrganizerSquareAccessToken, SquareOnboardingIncompleteError, buildSquareIdempotencyKey, createSquareCharge, readSquarePaymentState } from '../services/squarePaymentService';
 import { applyCashDebtToAppFee, settleCashDebtCollection, releaseCashDebtClaim } from '../services/cashFeeService';
 import { recordAffiliateConversion, resolveAffiliateAttribution } from '../services/creatorAffiliateService';
 import { fireSquarePurchaseEngagement } from '../services/squarePurchaseEngagementService';
@@ -53,6 +53,15 @@ import { fireSquarePurchaseEngagement } from '../services/squarePurchaseEngageme
  *   - one lot per payment (the cart checkout still refuses lots, see createSquareCartPayment)
  * The money rules, duplicate protection and the failure handling live in services/bulkLot/bulkLotPackCheckout.ts.
  */
+
+/** The charge call failed twice without an answer: the card may or may not have been charged. */
+class PackChargeUnconfirmedError extends Error {}
+
+/** What an already recorded purchase bought, from its own row (never from the numbers of the request that repeats it). */
+function recordedPackSummary(purchase: any, packSize: number) {
+  const cards = Number(purchase.bulkQuantity ?? 0);
+  return { packs: cards / packSize, packSize, cards, amountCents: Math.round(Number(purchase.amount ?? 0) * 100) };
+}
 
 function sendBulkError(res: Response, err: { status: number; message: string; code: string; extra?: Record<string, unknown> }) {
   return res.status(err.status).json({ message: err.message, code: err.code, ...(err.extra ?? {}) });
@@ -116,6 +125,22 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
           code: 'GUEST_CHECKOUT_THROTTLED',
         });
       }
+    }
+
+    const buyerKey = packBuyerKey(req.user?.id ?? null, normalizedGuestEmail);
+    const txnKey = packClientTransactionId(buyerKey, clientToken);
+    // This attempt is recorded already (its answer got lost): say so before the checks below, which would now call a lot sold out that
+    // this very purchase emptied. A retry token belongs to one lot.
+    const recordedBefore = await findPackReplay(prisma as unknown as PackCheckoutDb, txnKey);
+    if (recordedBefore) {
+      if (recordedBefore.itemId && recordedBefore.itemId !== itemId) return sendBulkError(res, { status: 400, message: BULK_LOT_MESSAGES.BULK_PACK_RETRY_TOKEN, code: 'BULK_PACK_RETRY_TOKEN' });
+      return res.status(200).json({
+        purchaseId: recordedBefore.id,
+        squarePaymentId: recordedBefore.squarePaymentId ?? null,
+        status: recordedBefore.status ?? 'PAID',
+        replay: true,
+        ...recordedPackSummary(recordedBefore, packSize),
+      });
     }
 
     const item = await prisma.item.findUnique({
@@ -214,8 +239,6 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
       throw err;
     }
 
-    const buyerKey = packBuyerKey(req.user?.id ?? null, normalizedGuestEmail);
-    const txnKey = packClientTransactionId(buyerKey, clientToken);
     const idempotencyKey = buildSquareIdempotencyKey(['sqpack', item.id, buyerKey, clientToken, String(plan.packs), String(plan.cards), String(plan.cents)]);
     const organizerProfileId = sale.organizerId;
     const organizerUserId = sale.organizer.userId;
@@ -226,19 +249,45 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
       sell: (tx, id, units) => sellItemUnitsInTransaction(tx, id, units),
       applyDebt: ({ baseAppFeeCents, saleAmountCents }) => applyCashDebtToAppFee({ organizerId: organizerProfileId, baseAppFeeCents, saleAmountCents }),
       releaseDebt: (debtAppliedCents) => releaseCashDebtClaim({ organizerId: organizerProfileId, debtAppliedCents }),
-      charge: ({ amountCents, appFeeCents, idempotencyKey: key }) =>
-        createSquareCharge({
-          organizerAccessToken,
-          idempotencyKey: key,
-          sourceId,
-          amountCents,
-          appFeeCents,
-          locationId: sale.organizer.squareLocationId,
-          referenceId: item.id,
-          note: item.title ? item.title.slice(0, 80) : undefined,
-          buyerEmailAddress: !req.user && normalizedGuestEmail ? normalizedGuestEmail : undefined,
-          verificationToken: typeof verificationToken === 'string' ? verificationToken : undefined,
-        }),
+      charge: async ({ amountCents, appFeeCents, idempotencyKey: key }) => {
+        const attempt = () =>
+          createSquareCharge({
+            organizerAccessToken,
+            idempotencyKey: key,
+            sourceId,
+            amountCents,
+            appFeeCents,
+            locationId: sale.organizer.squareLocationId,
+            referenceId: item.id,
+            note: item.title ? item.title.slice(0, 80) : undefined,
+            buyerEmailAddress: !req.user && normalizedGuestEmail ? normalizedGuestEmail : undefined,
+            verificationToken: typeof verificationToken === 'string' ? verificationToken : undefined,
+          });
+        let charged: Awaited<ReturnType<typeof attempt>>;
+        try {
+          charged = await attempt();
+        } catch (firstErr) {
+          // No answer. The same key again is not a second charge: Square answers with the first payment if there was one.
+          console.warn('[bulkLotPackPayment] no answer from the charge, asking again with the same key:', firstErr);
+          try {
+            charged = await attempt();
+          } catch (secondErr) {
+            throw new PackChargeUnconfirmedError(secondErr instanceof Error ? secondErr.message : String(secondErr));
+          }
+        }
+        if (!charged.ok) return charged;
+        // The same request sent again gets the same payment back, also after that payment was refunded (packs ran out, order not saved).
+        // A refunded payment must never buy packs.
+        try {
+          const live = await readSquarePaymentState(organizerAccessToken, charged.paymentId);
+          if (live.refundedCents > 0 || live.status === 'CANCELED' || live.status === 'FAILED') {
+            return { ok: false as const, code: 'PAYMENT_ALREADY_REFUNDED', message: 'That payment was already refunded. Close this window, open it again and enter your card once more.' };
+          }
+        } catch (stateErr) {
+          console.warn('[bulkLotPackPayment] could not re-read the payment (recording it as charged):', stateErr);
+        }
+        return charged;
+      },
       refund: (args) =>
         refundPackPayment({
           ...args,
@@ -273,7 +322,7 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
       if (!gate.ok) return res.status(gate.status).json(gate.body);
     }
 
-    const result = await executePackCheckout(deps, {
+    let result = await executePackCheckout(deps, {
       itemId: item.id,
       saleId: sale.id,
       txnKey,
@@ -285,6 +334,13 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
       buyer: { userId: req.user?.id ?? null, email: normalizedGuestEmail, name: normalizedGuestName },
     });
 
+    // Saved although the database reported an error: same purchase, so the work after a sale (fee debt, marketplaces, receipt) still runs.
+    if (result.outcome === 'REPLAY' && result.recovered) {
+      const stock = await prisma.item.findUnique({ where: { id: item.id }, select: { stockTotal: true, stockSold: true } }).catch(() => null);
+      const remainingStock = stock ? Math.max((stock.stockTotal ?? 1) - stock.stockSold, 0) : plan.cards;
+      result = { outcome: 'RECORDED', purchase: result.purchase, ...result.recovered, appFeeCents: 0, fullySoldOut: !!stock && remainingStock === 0, remainingStock };
+    }
+
     const packSummary = { packs: plan.packs, packSize: plan.packSize, cards: plan.cards, amountCents: plan.cents };
 
     switch (result.outcome) {
@@ -294,7 +350,7 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
           squarePaymentId: result.purchase.squarePaymentId ?? null,
           status: result.purchase.status ?? 'PAID',
           replay: true,
-          ...packSummary,
+          ...recordedPackSummary(result.purchase, packSize),
         });
 
       case 'DECLINED':
@@ -310,7 +366,7 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
           duplicateRefunded: result.refund.status === 'REFUNDED',
           code: 'BULK_PACK_DUPLICATE_PAYMENT',
           message: BULK_LOT_MESSAGES.BULK_PACK_DUPLICATE_PAYMENT,
-          ...packSummary,
+          ...recordedPackSummary(result.purchase, packSize),
         });
 
       case 'SOLD_OUT_AFTER_PAYMENT': {
@@ -427,6 +483,17 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
     console.error('[bulkLotPackPayment] Error creating pack payment:', msg);
+    if (error instanceof PackChargeUnconfirmedError) {
+      try {
+        Sentry.captureException(error, { tags: { area: 'bulk-pack-online-unconfirmed' }, level: 'error', extra: { itemId: req.body?.itemId } });
+      } catch {
+        // Sentry may not be initialized
+      }
+      return res.status(502).json({
+        code: 'BULK_PAYMENT_UNCONFIRMED',
+        message: 'We got no answer about your payment, so we do not know if your card was charged. Please do not pay again. Check your card first, and contact the shop if you see a charge.',
+      });
+    }
     return res.status(500).json({ message: 'Failed to process payment' });
   }
 }

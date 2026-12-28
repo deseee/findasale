@@ -1,7 +1,57 @@
 import { prisma } from '../lib/prisma';
-import { resolveVendorBoothSquareAccessToken, cancelSquareBoothCartLeg } from './squareVendorBoothCartService'; // vendor-booth-cart-checkout dispatch (2026-09-07)
+import { resolveVendorBoothSquareAccessToken, cancelSquareBoothCartLeg, getSquareBoothCartLegStatus } from './squareVendorBoothCartService'; // vendor-booth-cart-checkout dispatch (2026-09-07)
 import { releaseAllCartLotLines, type CartLotDb } from './bulkLot/bulkLotBoothCartService'; // ADR-136 Addendum B (#659): a cancelled or abandoned cart gives its lot cards back
 
+/** A Square leg still carrying this placeholder id has no confirmed payment yet (authorize is running, or stopped half way). */
+const SQUARE_CLAIM_PREFIX = 'claim_square_';
+const SQUARE_CLAIM_FRESH_MS = 2 * 60 * 1000;
+
+export interface OpenCartLeg {
+  id: string;
+  vendorBoothId: string;
+  processor: string;
+  squarePaymentId: string | null;
+  createdAt?: Date;
+}
+
+/**
+ * Give back the card hold of one open (PENDING / REQUIRES_CAPTURE) leg and record the outcome on the leg.
+ *   CANCELED  nothing is held or charged any more
+ *   CAPTURED  Square says the payment had already completed: the booth is paid, its items must not go back on sale
+ *   UNKNOWN   neither could be confirmed; the leg is left as it was
+ */
+export async function voidOpenCartLeg(leg: OpenCartLeg): Promise<'CANCELED' | 'CAPTURED' | 'UNKNOWN'> {
+  const mark = async (status: 'CANCELED' | 'CAPTURED') => {
+    await prisma.boothCartLeg.update({ where: { id: leg.id }, data: { status } });
+    return status;
+  };
+  // A historical Stripe leg has nothing to cancel: Stripe is retired (2026-11-04) and its authorization can no longer be captured.
+  if (leg.processor !== 'SQUARE') return mark('CANCELED');
+  if (!leg.squarePaymentId || leg.squarePaymentId.startsWith(SQUARE_CLAIM_PREFIX)) {
+    const age = leg.createdAt ? Date.now() - new Date(leg.createdAt).getTime() : Infinity;
+    return age < SQUARE_CLAIM_FRESH_MS ? 'UNKNOWN' : mark('CANCELED');
+  }
+  // Square migration, vendor-booth-cart-checkout dispatch (2026-09-07): resolve THIS booth's own Square access token (the
+  // client is scoped to that booth's own OAuth token, see squareVendorBoothCartService.ts's file header).
+  const booth = await prisma.vendorBooth.findUnique({
+    where: { id: leg.vendorBoothId },
+    select: { id: true, userId: true, squareAccountId: true, squareOnboarded: true },
+  });
+  if (!booth) throw new Error(`[voidOpenCartLeg] Booth ${leg.vendorBoothId} not found for Square leg ${leg.id}`);
+  const boothAccessToken = await resolveVendorBoothSquareAccessToken(booth);
+  try {
+    await cancelSquareBoothCartLeg(boothAccessToken, leg.squarePaymentId);
+  } catch (cancelErr) {
+    // Square refuses to cancel a payment that already ended. Ask how it ended.
+    const live = await getSquareBoothCartLegStatus(boothAccessToken, leg.squarePaymentId);
+    if (live === 'COMPLETED') return mark('CAPTURED');
+    if (live !== 'CANCELED' && live !== 'FAILED') {
+      console.error(`[voidOpenCartLeg] Could not cancel leg ${leg.id} (live status ${live}):`, cancelErr);
+      return 'UNKNOWN';
+    }
+  }
+  return mark('CANCELED');
+}
 
 /**
  * vendorBoothCartLifecycleService.ts
@@ -14,8 +64,12 @@ import { releaseAllCartLotLines, type CartLotDb } from './bulkLot/bulkLotBoothCa
  * guards (auth, COMPLETED/FAILED/CAPTURING status checks) -- those remain the caller's
  * responsibility (see cancelBoothCart, which now delegates to this function for the
  * shared core after running its own guards).
+ *
+ * Booths that already paid (a CAPTURED leg) are left alone: their items and lot lines stay with the cart, and the cart ends
+ * COMPLETED instead of FAILED because part of it was sold. `paidLegIds` names those legs; the caller runs
+ * finalizePaidCartLegs (vendorBoothCartController) for them in case a Purchase row is still missing.
  */
-export async function releasePendingCartHold(cart: { id: string; status: string }): Promise<{ cancelledLegIds: string[]; released: boolean }> {
+export async function releasePendingCartHold(cart: { id: string; status: string }): Promise<{ cancelledLegIds: string[]; released: boolean; paidLegIds: string[] }> {
   // findasale-hacker fix-and-reverify (2026-08-01): atomically CLAIM the release by
   // flipping PENDING/IN_PROGRESS -> FAILED with a conditional updateMany BEFORE doing
   // any leg-cancel or item-release work -- the same compare-and-swap idiom
@@ -44,7 +98,7 @@ export async function releasePendingCartHold(cart: { id: string; status: string 
     data: { status: 'FAILED' },
   });
   if (claim.count !== 1) {
-    return { cancelledLegIds: [], released: false };
+    return { cancelledLegIds: [], released: false, paidLegIds: [] };
   }
 
   const legs = await prisma.boothCartLeg.findMany({
@@ -54,38 +108,26 @@ export async function releasePendingCartHold(cart: { id: string; status: string 
   const cancelledLegIds: string[] = [];
   for (const leg of legs) {
     try {
-      if (leg.processor === 'SQUARE') {
-        // Square migration, vendor-booth-cart-checkout dispatch (2026-09-07): resolve THIS
-        // booth's own Square access token (the client is scoped to that booth's own OAuth
-        // token, see squareVendorBoothCartService.ts's file header).
-        const booth = await prisma.vendorBooth.findUnique({
-          where: { id: leg.vendorBoothId },
-          select: { id: true, userId: true, squareAccountId: true, squareOnboarded: true },
-        });
-        if (!booth) throw new Error(`[releasePendingCartHold] Booth ${leg.vendorBoothId} not found for Square leg ${leg.id}`);
-        const boothAccessToken = await resolveVendorBoothSquareAccessToken(booth);
-        await cancelSquareBoothCartLeg(boothAccessToken, leg.squarePaymentId!);
-      }
-      // A historical Stripe leg has nothing to cancel: Stripe is retired (2026-11-04) and its authorization
-      // can no longer be captured. The leg is simply marked CANCELED below.
-      await prisma.boothCartLeg.update({ where: { id: leg.id }, data: { status: 'CANCELED' } });
-      cancelledLegIds.push(leg.id);
+      if ((await voidOpenCartLeg(leg)) === 'CANCELED') cancelledLegIds.push(leg.id);
     } catch (err) {
-      // Already-captured or already-expired legs will fail to cancel -- log and
-      // continue; this is best-effort cleanup, not a hard guarantee. Note the claim
-      // above already guarantees we only reach here for a cart WE atomically won, so
-      // an already-captured leg here means the leg itself raced ahead of the cart's
-      // status (shouldn't happen given the capture lock, but this remains best-effort
-      // defense in depth, not a correctness dependency).
+      // Best-effort cleanup, not a hard guarantee: a hold that cannot be reached now expires on its own.
       console.error(`[releasePendingCartHold] Failed to cancel leg ${leg.id}:`, err);
     }
   }
 
+  // Read after the loop above, so a leg just found to be captured counts too.
+  const paidLegs = await prisma.boothCartLeg.findMany({
+    where: { cartTransactionId: cart.id, status: 'CAPTURED' },
+    select: { id: true, vendorBoothId: true },
+  });
+  const paidBoothIds = Array.from(new Set<string>(paidLegs.map((l) => l.vendorBoothId)));
+
   // Release THIS cart's reserved items back to AVAILABLE and drop the cart link.
   // Scoped to boothCartTransactionId so it can only ever touch its own reservations
   // (see the 2026-07-28 P0 cart-scope fix note on Item.boothCartTransactionId).
+  // Items of a booth that was already paid are sold, not abandoned.
   await prisma.item.updateMany({
-    where: { status: 'RESERVED', boothCartTransactionId: cart.id },
+    where: { status: 'RESERVED', boothCartTransactionId: cart.id, ...(paidBoothIds.length > 0 ? { vendorBoothId: { notIn: paidBoothIds } } : {}) },
     data: {
       status: 'AVAILABLE',
       boothCartTransactionId: null,
@@ -104,7 +146,7 @@ export async function releasePendingCartHold(cart: { id: string; status: string 
   // compare-and-swap, so a line settled by a racing capture is never touched). Best effort and never fatal: before the
   // follow-up migration is applied the table does not exist, and then there are no lines to release.
   try {
-    const lotItemIds = await releaseAllCartLotLines(prisma as unknown as CartLotDb, cart.id);
+    const lotItemIds = await releaseAllCartLotLines(prisma as unknown as CartLotDb, cart.id, paidBoothIds);
     if (lotItemIds.length > 0) {
       import('./bulkLot/bulkLotEbayWiring')
         .then((m) => { for (const id of new Set(lotItemIds)) m.reconcileBulkLotEbayInBackgroundIfEnabled(id, 'hub cart released'); })
@@ -114,7 +156,10 @@ export async function releasePendingCartHold(cart: { id: string; status: string 
     console.warn(`[releasePendingCartHold] could not release bulk lot lines for cart ${cart.id} (ignored):`, lotErr instanceof Error ? lotErr.message : lotErr);
   }
 
-  // Status already flipped to FAILED by the claim above -- no separate write needed.
+  // Status already flipped to FAILED by the claim above. A cart that was partly paid is a finished sale, not a failed one.
+  if (paidLegs.length > 0) {
+    await prisma.boothCartTransaction.update({ where: { id: cart.id }, data: { status: 'COMPLETED' } });
+  }
 
-  return { cancelledLegIds, released: true };
+  return { cancelledLegIds, released: true, paidLegIds: paidLegs.map((l) => l.id) };
 }

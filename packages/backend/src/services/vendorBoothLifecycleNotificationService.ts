@@ -21,6 +21,8 @@
  *                                          §6.3/§9 item 3)         -> vendor AND hub organizer
  *   8. notifyOrganizerBoothAutopayCancelled tenant cancels auto-pay (2026-09-14, §6.1/§8.2)
  *                                                                  -> hub organizer
+ *   9. notifyVendorBoothFeeChanged         organizer changes the rent -> vendor (and the hub organizer, in-app
+ *                                          only, when that turned auto-pay off)
  *
  * Each one does TWO things: an in-app notification AND an email.
  *
@@ -998,5 +1000,83 @@ export async function notifyOrganizerBoothAutopayCancelled(boothId: string): Pro
   } catch (error) {
     console.error(`[booth-lifecycle] notifyOrganizerBoothAutopayCancelled failed for booth ${boothId}:`, error);
     return { sent: false, reason: 'Could not send the auto-pay cancellation notification' };
+  }
+}
+
+/**
+ * 9. The organizer changed the booth's rent -> tell the vendor the old and the new amount. When the rent went UP while automatic
+ * payment was on, updateVendorBooth turned it off in the same write; this tells the vendor that and how to turn it on again, which is
+ * how they accept the new amount. The organizer is told in-app that this booth is no longer charged automatically.
+ * No stamp column: every change is news, and the caller only calls this when the amount really changed.
+ */
+export async function notifyVendorBoothFeeChanged(
+  boothId: string,
+  change: { oldFeeCents: number; newFeeCents: number; autoPayWasOn: boolean }
+): Promise<BoothNotifyResult> {
+  try {
+    const booth = await loadBooth(boothId);
+    if (!booth) return { sent: false, reason: 'Booth not found' };
+    if (booth.deletedAt) return { sent: false, reason: 'Booth has been removed' };
+    if (!booth.userId) return { sent: false, reason: 'Nobody has claimed this booth yet' };
+
+    const oldFee = `$${(change.oldFeeCents / 100).toFixed(2)}`;
+    const newFee = `$${(change.newFeeCents / 100).toFixed(2)}`;
+    const wentUp = change.newFeeCents > change.oldFeeCents;
+    const autoPayStopped = wentUp && change.autoPayWasOn;
+    const marketName = booth.hub?.name || 'the market';
+    const organizerName = booth.hub?.organizer?.businessName || 'The market organizer';
+    const boothPath = `/vendor-booth/${booth.boothToken}`;
+    const boothUrl = `${FRONTEND_URL}${boothPath}`;
+
+    const whatNow = autoPayStopped
+      ? `Auto-pay is off, so your card will not be charged for the new rent. To accept it, open your booth page and turn on auto-pay again. You will be asked for your card again.`
+      : change.autoPayWasOn
+        ? `Auto-pay stays on and charges the new, lower amount from now on.`
+        : `Nothing is charged automatically for this booth.`;
+
+    await createNotification(
+      booth.userId,
+      'vendor_booth',
+      `Rent for Booth ${booth.boothNumber} changed to ${newFee}`,
+      `${organizerName} changed the monthly rent for Booth ${booth.boothNumber} at ${marketName} from ${oldFee} to ${newFee}. ${whatNow}`,
+      boothPath,
+      'OPERATIONAL'
+    );
+
+    const organizerUserId = booth.hub?.organizer?.userId;
+    if (autoPayStopped && organizerUserId) {
+      await createNotification(
+        organizerUserId,
+        'vendor_booth',
+        `Rent auto-pay for Booth ${booth.boothNumber} is off`,
+        `You raised the rent for Booth ${booth.boothNumber} from ${oldFee} to ${newFee}. ${booth.vendorName} has to turn auto-pay on again to accept it. Until then, collect this booth's rent directly.`,
+        `/organizer/hubs/${booth.hubId}/vendor-booths`,
+        'OPERATIONAL'
+      );
+    }
+
+    const vendorEmail = booth.user?.email || booth.vendorEmail;
+    if (!vendorEmail) return { sent: false, reason: 'No vendor email on file' };
+
+    const html = buildEmail({
+      preheader: `The rent for Booth ${booth.boothNumber} at ${marketName} changed from ${oldFee} to ${newFee} a month.`,
+      headline: `Your booth rent changed`,
+      body: `<p>Hi ${escapeHtml(booth.vendorName)},</p>
+        <p>${escapeHtml(organizerName)} changed the monthly rent for Booth ${escapeHtml(booth.boothNumber)} at ${escapeHtml(marketName)}.</p>
+        <ul>
+          <li>Old rent: ${oldFee}</li>
+          <li>New rent: ${newFee}</li>
+        </ul>
+        <p>${whatNow}</p>
+        <p>If you did not expect this change, contact ${escapeHtml(organizerName)}.</p>
+        <p>If the button does not work, copy this link into your browser:<br />${boothUrl}</p>
+        <p>The FindA.Sale Team</p>`,
+      ctaText: 'Open your booth page',
+      ctaUrl: boothUrl,
+    });
+    return await deliverEmail(vendorEmail, `Rent for Booth ${booth.boothNumber} changed from ${oldFee} to ${newFee}`, html, 'rent-changed');
+  } catch (error) {
+    console.error(`[booth-lifecycle] notifyVendorBoothFeeChanged failed for booth ${boothId}:`, error);
+    return { sent: false, reason: 'Could not send the rent change notification' };
   }
 }

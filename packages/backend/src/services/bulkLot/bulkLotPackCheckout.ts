@@ -153,7 +153,8 @@ export interface PackCheckoutInput {
 }
 
 export type PackCheckoutOutcome =
-  | { outcome: 'REPLAY'; purchase: any; commitRecovered?: boolean }
+  /** `recovered`: this very attempt did commit although the database reported an error, so its after-sale work is still to do. */
+  | { outcome: 'REPLAY'; purchase: any; commitRecovered?: boolean; recovered?: { paymentId: string; cardFingerprint: string | null; debtAppliedCents: number; attributedAffiliateLinkId: string | null } }
   | { outcome: 'DECLINED'; code: string; message: string }
   | {
       outcome: 'RECORDED';
@@ -292,7 +293,9 @@ export async function executePackCheckout(deps: PackCheckoutDeps, input: PackChe
     } catch {
       verified = false;
     }
-    if (verified && found) return { outcome: 'REPLAY', purchase: found, commitRecovered: true };
+    if (verified && found) {
+      return { outcome: 'REPLAY', purchase: found, commitRecovered: true, recovered: { paymentId, cardFingerprint: paid.cardFingerprint, debtAppliedCents, attributedAffiliateLinkId } };
+    }
     if (verified) {
       await deps.releaseDebt(debtAppliedCents);
       const refund = await deps.refund({ paymentId, amountCents: plan.cents, reason: 'RECORD_FAILED' });

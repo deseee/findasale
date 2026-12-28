@@ -160,6 +160,7 @@ export default function VendorBoothFeeBillingSetup({
 
       await api.post(`/vendor-booth/${vendorBoothId}/fee-billing/square-setup`, {
         sourceId: result.token,
+        boothFee, // the rent shown above; the server refuses if it changed since
       });
 
       onConfigured();

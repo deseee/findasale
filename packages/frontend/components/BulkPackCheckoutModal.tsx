@@ -102,8 +102,8 @@ const BulkPackCheckoutModal: React.FC<BulkPackCheckoutModalProps> = ({ itemId, i
     } catch (err) {
       const data = (err as { response?: { data?: { charged?: unknown } } })?.response?.data;
       const readable = describeBulkError(err);
-      if (data && data.charged === true) {
-        // The card was charged. Never invite a second payment.
+      if ((data && data.charged === true) || readable.code === 'BULK_PAYMENT_UNCONFIRMED') {
+        // The card was charged, or may have been. Never invite a second payment.
         setLockedMessage(readable.message);
         if (onPaid) onPaid();
       } else if (readable.code === 'PRICE_CHANGED' || readable.code === 'INSUFFICIENT_STOCK') {

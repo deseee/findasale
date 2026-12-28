@@ -33,7 +33,8 @@ import {
   type TagLineInput,
 } from '../services/consignorTagService'; // consignor price tags at the hub register: each rides on the leg of the booth of the organizer who printed the tag
 import { getOrCreateHouseBooth } from '../services/houseBoothService'; // Fix 2 (2026-08-01): hub owner's own items sell through a synthetic booth
-import { releasePendingCartHold } from '../services/vendorBoothCartLifecycleService'; // extracted cart-release-and-fail core, shared with the abandonment sweep job
+import { releasePendingCartHold, voidOpenCartLeg } from '../services/vendorBoothCartLifecycleService'; // extracted cart-release-and-fail core, shared with the abandonment sweep job
+import type { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { isPayoutFlaggedForReview } from '../services/connectAccountGuard'; // S1198 (2026-09-06): bank-fingerprint collusion hold, VendorBooth wiring
 import { computeCashierDiscretionCap, resolveCashierDiscretion, isCashierDiscretionGrantedTo, CashierActorType } from '../services/cashierDiscretionService'; // ADR cashier-discretionary-discount (2026-09-25)
@@ -54,6 +55,28 @@ import {
 // ADR-136 Addendum B (#659): thrown inside a lot-line transaction when the cart is no longer PENDING, so the whole transaction
 // (cards taken or returned) rolls back.
 class CartNotOpenError extends Error {}
+
+/** Thrown inside the add-items transaction when an item stopped being available after it was read; the whole add rolls back. */
+class ItemsTakenError extends Error {
+  constructor(public readonly items: Array<{ id: string; title: string }>) {
+    super('Items were taken by another sale');
+  }
+}
+
+/**
+ * Add an amount and booths to a cart that is still PENDING, inside the caller's transaction. Throws CartNotOpenError when it is not.
+ * Same advisory lock as the price tag routes: two adds at once must not overwrite each other's booth list or total.
+ */
+async function addToOpenCart(tx: any, cartId: string, addCents: number, boothIds: string[]) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'boothcart-tags:' + cartId}))`;
+  const cas = await tx.boothCartTransaction.updateMany({ where: { id: cartId, status: 'PENDING' }, data: { totalAmount: { increment: addCents / 100 } } });
+  if (cas.count !== 1) throw new CartNotOpenError();
+  const fresh = await tx.boothCartTransaction.findFirstOrThrow({ where: { id: cartId }, select: { boothsRepresented: true } });
+  return tx.boothCartTransaction.update({
+    where: { id: cartId },
+    data: { boothsRepresented: Array.from(new Set([...fresh.boothsRepresented, ...boothIds])) },
+  });
+}
 
 /** After a lot's cards change in a hub cart: let the eBay bundle catch up. Never throws, never blocks the sale. */
 function notifyLotStockChanged(itemId: string, why: string): void {
@@ -679,7 +702,7 @@ export const addBoothCartItems = async (req: BoothAuthRequest, res: Response) =>
     const items = await prisma.item.findMany({
       where: { id: { in: itemIds } },
       select: {
-        id: true, title: true, price: true, status: true, organizerId: true, boothEligible: true,
+        id: true, title: true, price: true, status: true, organizerId: true, boothEligible: true, listingType: true,
         stockTotal: true, stockSold: true, // ADR-136 Addendum B: a lot line is priced and checked against these
       },
     });
@@ -723,7 +746,7 @@ export const addBoothCartItems = async (req: BoothAuthRequest, res: Response) =>
       items.map((i) => i.organizerId).filter((id): id is string => !!id)
     );
 
-    const rejected: Array<{ itemId: string; reason: string }> = [];
+    const rejected: Array<{ itemId: string; reason: string; message?: string }> = [];
     const accepted: Array<{ id: string; title: string; price: number | null; vendorBoothId: string }> = [];
     const acceptedLots: Array<{ item: (typeof items)[number]; vendorBoothId: string }> = [];
 
@@ -742,17 +765,57 @@ export const addBoothCartItems = async (req: BoothAuthRequest, res: Response) =>
         acceptedLots.push({ item, vendorBoothId: booth.id });
         continue;
       }
+      if (item.listingType === 'AUCTION') {
+        rejected.push({ itemId: item.id, reason: 'AUCTION_ITEM', message: `"${item.title}" is an auction item. It is sold to the highest bidder, not at the register.` });
+        continue;
+      }
+      if (!(Math.round((item.price ?? 0) * 100) > 0)) {
+        rejected.push({ itemId: item.id, reason: 'ITEM_HAS_NO_PRICE', message: `"${item.title}" has no price. Set a price first, then add it to the cart.` });
+        continue;
+      }
       accepted.push({ id: item.id, title: item.title, price: item.price, vendorBoothId: booth.id });
     }
 
     if (accepted.length === 0 && acceptedLots.length === 0) {
-      return res.status(409).json({ error: 'No items could be added to the cart', rejected });
+      return res.status(409).json({ error: rejected.find((r) => r.message)?.message ?? 'No items could be added to the cart', rejected });
     }
 
-    const newBoothIds = Array.from(new Set(accepted.map((i) => i.vendorBoothId)));
-    const mergedBoothsRepresented = Array.from(new Set([...cart.boothsRepresented, ...newBoothIds]));
+    const acceptedCents = accepted.reduce((sum, i) => sum + Math.round((i.price ?? 0) * 100), 0);
+    const acceptedBoothIds = Array.from(new Set(accepted.map((i) => i.vendorBoothId)));
 
-    const newTotal = accepted.reduce((sum, i) => sum + (i.price || 0), 0) + Number(cart.totalAmount);
+    // Reserve items against this cart so a second concurrent cart can't also grab
+    // them, AND persist BOTH the resolved vendorBoothId and this cart's own id.
+    // boothCartTransactionId (P0 fix, 2026-07-28) is what makes a reservation
+    // cart-scoped: resolveBoothLegItems and the cancel path below now key off it, so a
+    // second cart on the same hub can never sum or release this cart's items.
+    // Each write only matches an item that is still AVAILABLE, in the same transaction as the cart
+    // update: the status read above may be stale. (AVAILABLE alone means "in no cart". A multi-unit
+    // item keeps the id of the last cart that sold one of its units, so that column proves nothing.)
+    const reserveAccepted = async (tx: any) => {
+      const taken: Array<{ id: string; title: string }> = [];
+      for (const i of [...accepted].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+        const claim = await tx.item.updateMany({
+          where: { id: i.id, status: 'AVAILABLE' },
+          data: { status: 'RESERVED', vendorBoothId: i.vendorBoothId, boothCartTransactionId: cart.id },
+        });
+        if (claim.count !== 1) taken.push({ id: i.id, title: i.title });
+      }
+      if (taken.length > 0) throw new ItemsTakenError(taken);
+    };
+    const answerAddConflict = async (err: unknown) => {
+      if (err instanceof ItemsTakenError) {
+        return res.status(409).json({
+          error: `No longer available: ${err.items.map((i) => `"${i.title}"`).join(', ')}. Another sale took ${err.items.length === 1 ? 'it' : 'them'} first. Nothing was added.`,
+          code: 'ITEMS_TAKEN',
+          rejected: [...rejected, ...err.items.map((i) => ({ itemId: i.id, reason: 'ITEM_NOT_AVAILABLE' }))],
+        });
+      }
+      if (err instanceof CartNotOpenError) {
+        const freshCart = await prisma.boothCartTransaction.findFirst({ where: { id: cart.id } });
+        return res.status(409).json({ error: `Cart is not open for edits (status: ${freshCart?.status ?? 'unknown'})` });
+      }
+      throw err;
+    };
 
     // ADR-136 Addendum B (#659): take the cards for each lot line and update the cart in ONE transaction. The cart update is a
     // compare-and-swap on PENDING; if checkout started meanwhile it throws and every card goes back.
@@ -776,22 +839,14 @@ export const addBoothCartItems = async (req: BoothAuthRequest, res: Response) =>
             }),
           },
           async (tx, added) => {
-            const withLots = Array.from(new Set([...mergedBoothsRepresented, ...added.vendorBoothIds]));
-            const cas = await tx.boothCartTransaction.updateMany({
-              where: { id: cart.id, status: 'PENDING' },
-              data: { boothsRepresented: withLots, totalAmount: newTotal + added.totalCents / 100 },
-            });
-            if (cas.count !== 1) throw new CartNotOpenError();
+            await reserveAccepted(tx);
+            await addToOpenCart(tx, cart.id, acceptedCents + added.totalCents, [...acceptedBoothIds, ...added.vendorBoothIds]);
           }
         );
         addedLotLines = reserved.added;
         for (const r of reserved.rejected) rejected.push({ itemId: r.itemId, reason: r.code });
       } catch (lotErr) {
-        if (lotErr instanceof CartNotOpenError) {
-          const freshCart = await prisma.boothCartTransaction.findFirst({ where: { id: cart.id } });
-          return res.status(409).json({ error: `Cart is not open for edits (status: ${freshCart?.status ?? 'unknown'})` });
-        }
-        throw lotErr;
+        return await answerAddConflict(lotErr);
       }
       for (const l of addedLotLines) notifyLotStockChanged(l.itemId, 'hub cart line added');
       if (accepted.length === 0 && addedLotLines.length === 0) {
@@ -799,39 +854,20 @@ export const addBoothCartItems = async (req: BoothAuthRequest, res: Response) =>
       }
     }
 
-    const updated =
-      addedLotLines.length > 0
-        ? await prisma.boothCartTransaction.findFirstOrThrow({ where: { id: cart.id } })
-        : await prisma.boothCartTransaction.update({
-            where: { id: cart.id },
-            data: {
-              boothsRepresented: mergedBoothsRepresented,
-              totalAmount: newTotal,
-            },
-          });
-    // (lot lines already wrote boothsRepresented and totalAmount, plain items included, in their own transaction above)
-
-    // Reserve items against this cart so a second concurrent cart can't also grab
-    // them, AND persist BOTH the resolved vendorBoothId and this cart's own id.
-    // boothCartTransactionId (P0 fix, 2026-07-28) is what makes a reservation
-    // cart-scoped: resolveBoothLegItems and the cancel path below now key off it, so a
-    // second cart on the same hub can never sum or release this cart's items.
-    // Grouped by resolved booth since one addBoothCartItems call can legitimately
-    // span multiple different vendors' items in one shared cart.
-    const acceptedByBooth = new Map<string, string[]>();
-    for (const i of accepted) {
-      const list = acceptedByBooth.get(i.vendorBoothId) ?? [];
-      list.push(i.id);
-      acceptedByBooth.set(i.vendorBoothId, list);
+    // With lot lines, the plain items and the cart were already written in the transaction above.
+    let updated;
+    if (addedLotLines.length > 0) {
+      updated = await prisma.boothCartTransaction.findFirstOrThrow({ where: { id: cart.id } });
+    } else {
+      try {
+        updated = await prisma.$transaction(async (tx) => {
+          await reserveAccepted(tx);
+          return addToOpenCart(tx, cart.id, acceptedCents, acceptedBoothIds);
+        });
+      } catch (addErr) {
+        return await answerAddConflict(addErr);
+      }
     }
-    await Promise.all(
-      Array.from(acceptedByBooth.entries()).map(([boothId, ids]) =>
-        prisma.item.updateMany({
-          where: { id: { in: ids } },
-          data: { status: 'RESERVED', vendorBoothId: boothId, boothCartTransactionId: cart.id },
-        })
-      )
-    );
 
     return res.status(200).json({
       cart: updated,
@@ -1807,7 +1843,7 @@ export const authorizeBoothCartSquareLegs = async (req: BoothAuthRequest, res: R
 
     const claimedSourceId = cart.squarePendingSourceId;
     const claim = await prisma.boothCartTransaction.updateMany({
-      where: { id: cart.id, squarePendingSourceId: claimedSourceId },
+      where: { id: cart.id, status: 'IN_PROGRESS', squarePendingSourceId: claimedSourceId },
       data: { squarePendingSourceId: null, squarePendingSourceIdSetAt: null },
     });
     if (claim.count !== 1) {
@@ -2045,6 +2081,18 @@ async function finalizeCartTagLine(
     boothCartTransactionId: cartId,
     ...(sentAppFeeCents !== null ? { squareAppFeeSentCents: sentAppFeeCents } : {}), // 2026-10-12: app fee actually sent to Square for this row
   };
+  // An earlier attempt may have recorded this tag without an item (see the fallback below). Once this payment has as many rows without an
+  // item as there are tags at this price, every one of them is recorded.
+  const samePriceTags = allTagLines.filter((t) => t.priceCents === line.priceCents).length;
+  const recordedWithoutItem = await prisma.purchase.count({
+    where: {
+      boothCartTransactionId: cartId,
+      itemId: null,
+      priceOriginalCents: line.priceCents,
+      ...(isSquareLeg ? { squarePaymentId: leg.squarePaymentId } : { stripePaymentIntentId: leg.stripePaymentIntentId }),
+    },
+  });
+  if (recordedWithoutItem >= samePriceTags) return null;
   try {
     return await prisma.$transaction(async (tx) => {
       const { itemId } = await mintTagItemInTx(tx, {
@@ -2099,6 +2147,10 @@ async function finalizeCartTagLine(
  * loop, AFTER calling this function -- exactly where the original inline code ran it,
  * just now a separate step instead of interleaved with the Purchase-creation loop.
  * captureBoothCartCash never calls transferHubOwnerShareForLeg at all.
+ *
+ * Safe to call again for a leg that is already finalized: only goods still RESERVED in the cart are looked at, and each
+ * Purchase row is unique per payment and item. With `complete: false` (some booths are not paid yet) the paid booths' sales are
+ * recorded and the cart stays open for the rest.
  */
 async function finalizeCapturedLegs(
   cart: { id: string; boothsRepresented: string[] },
@@ -2118,7 +2170,8 @@ async function finalizeCapturedLegs(
     stripeAccountId: string | null;
     amountCents?: number | null;
     platformFeeCents?: number | null;
-  }>
+  }>,
+  opts: { complete: boolean } = { complete: true }
 ): Promise<string[]> {
   // Finalize: create Purchase rows (real per-booth PaymentIntent id, or the cash_...
   // placeholder for a cash leg -- stripePaymentIntentId is @unique and non-null either
@@ -2128,10 +2181,17 @@ async function finalizeCapturedLegs(
     const items = await resolveBoothLegItems(cart.id, cart.boothsRepresented, leg.vendorBoothId);
     // 2026-10-12: a Square leg's platform app fee ACTUALLY SENT (the platform's portion, net of Square's processing cost; the hub
     // owner's share is excluded, same as resolveSquareAppFeeParams) split across the leg's rows by price. Null for non-Square legs.
+    let legSentTotalCents: number | null = null;
+    if (items.length > 0 && leg.processor === 'SQUARE' && leg.rail !== 'CASH' && leg.platformFeeCents != null && leg.amountCents != null) {
+      // Rows an earlier attempt already wrote for this payment keep their share; only the rest is split now.
+      const recorded = await prisma.purchase.findMany({ where: { squarePaymentId: leg.squarePaymentId }, select: { squareAppFeeSentCents: true } });
+      const recordedCents = recorded.reduce((sum, r) => sum + (r.squareAppFeeSentCents ?? 0), 0);
+      legSentTotalCents = Math.max(0, squareAppFeeNetOfProcessingCents(leg.platformFeeCents, leg.amountCents) - recordedCents);
+    }
     const legSentShares =
-      leg.processor === 'SQUARE' && leg.rail !== 'CASH' && leg.platformFeeCents != null && leg.amountCents != null
+      legSentTotalCents !== null
         ? allocateCentsProportionally(
-            squareAppFeeNetOfProcessingCents(leg.platformFeeCents, leg.amountCents),
+            legSentTotalCents,
             items.map((it) => (it.tagLine ? it.tagLine.priceCents : it.netPriceCents))
           )
         : null;
@@ -2236,39 +2296,48 @@ async function finalizeCapturedLegs(
         // discretion scratch columns back to null/0 "in the same transaction" -- batched
         // here via prisma.$transaction so the clear can never land without the audit
         // columns it's clearing the STAGING copy of (or vice versa).
-        const [purchase] = await prisma.$transaction([
-          prisma.purchase.create({
-            data: {
-              userId: null, // walk-in POS: no server-derived shopper identity exists (P0 fix, 2026-07-28)
-              itemId: item.id,
-              amount: item.netPriceCents / 100,
-              priceOriginalCents: item.discretionCap.originalCents,
-              priceBeforeDiscretionCents,
-              ...(legSentCents !== null ? { squareAppFeeSentCents: legSentCents } : {}),
-              ...cashierDiscretionFields,
-              processor: isSquareLeg ? 'SQUARE' : 'STRIPE',
-              ...(isSquareLeg
-                ? { squarePaymentId: leg.squarePaymentId }
-                : {
-                    stripePaymentIntentId: leg.stripePaymentIntentId,
-                    chargeType: legIsRealDirectCharge ? 'DIRECT' : 'DESTINATION',
-                    ...(legIsRealDirectCharge ? { stripeAccountId: leg.stripeAccountId! } : {}),
-                  }),
-              source: 'POS',
-              status: 'PAID',
-              boothCartTransactionId: cart.id,
-            },
-          }),
-          prisma.item.update({
-            where: { id: item.id },
-            data: {
-              pendingCashierDiscretionAppliedCents: 0,
-              pendingCashierDiscretionAppliedByType: null,
-              pendingCashierDiscretionAppliedById: null,
-            },
-          }),
-        ]);
-        purchaseIds.push(purchase.id);
+        let purchaseId: string | null = null;
+        try {
+          const [purchase] = await prisma.$transaction([
+            prisma.purchase.create({
+              data: {
+                userId: null, // walk-in POS: no server-derived shopper identity exists (P0 fix, 2026-07-28)
+                itemId: item.id,
+                amount: item.netPriceCents / 100,
+                priceOriginalCents: item.discretionCap.originalCents,
+                priceBeforeDiscretionCents,
+                ...(legSentCents !== null ? { squareAppFeeSentCents: legSentCents } : {}),
+                ...cashierDiscretionFields,
+                processor: isSquareLeg ? 'SQUARE' : 'STRIPE',
+                ...(isSquareLeg
+                  ? { squarePaymentId: leg.squarePaymentId }
+                  : {
+                      stripePaymentIntentId: leg.stripePaymentIntentId,
+                      chargeType: legIsRealDirectCharge ? 'DIRECT' : 'DESTINATION',
+                      ...(legIsRealDirectCharge ? { stripeAccountId: leg.stripeAccountId! } : {}),
+                    }),
+                source: 'POS',
+                status: 'PAID',
+                boothCartTransactionId: cart.id,
+              },
+            }),
+            prisma.item.update({
+              where: { id: item.id },
+              data: {
+                pendingCashierDiscretionAppliedCents: 0,
+                pendingCashierDiscretionAppliedByType: null,
+                pendingCashierDiscretionAppliedById: null,
+              },
+            }),
+          ]);
+          purchaseId = purchase.id;
+          purchaseIds.push(purchase.id);
+        } catch (purchaseErr) {
+          // 2026-11-05 (schema review #2): this item already has its Purchase row for this leg's payment. It is still RESERVED
+          // here, so the earlier attempt stopped before the stock write: finish that part, never a second row.
+          if (!isPurchaseKeyViolation(purchaseErr)) throw purchaseErr;
+          console.warn(`[finalizeCapturedLegs] item ${item.id} already recorded for cart ${cart.id}; finishing its stock.`);
+        }
 
         // ADR-085 Track B Phase 1 Step 4: atomic, race-safe stock decrement replaces the
         // old unconditional status update. Downstream cross-channel-removal hooks only
@@ -2277,7 +2346,8 @@ async function finalizeCapturedLegs(
         let fullySoldOut: boolean;
         let remainingStock: number;
         try {
-          ({ fullySoldOut, remainingStock } = await sellItemUnits(item.id, 1));
+          // One transaction: a stock count that moved without its status change would be taken a second time on a retry.
+          ({ fullySoldOut, remainingStock } = await prisma.$transaction((tx) => sellItemUnits(item.id, 1, tx)));
         } catch (stockErr: any) {
           if (stockErr instanceof InsufficientStockError) {
             console.error(`[finalizeCapturedLegs] Oversold race on item ${item.id} despite captured payment:`, stockErr.message);
@@ -2299,11 +2369,9 @@ async function finalizeCapturedLegs(
             console.error('[eBay ReviseQty] sync failed for item', item.id, err)
           );
         }
-        generateReceipt(purchase.id).catch((err) => console.error('[receipt] Failed to generate receipt:', err));
+        if (purchaseId) generateReceipt(purchaseId).catch((err) => console.error('[receipt] Failed to generate receipt:', err));
       } catch (err: any) {
         if (isPurchaseKeyViolation(err)) {
-          // 2026-11-05 (schema review #2): this item already has its Purchase row for this leg's payment (a retried or concurrent
-          // finalize). Already recorded, not a failure; the create threw before any stock was taken.
           console.warn(`[finalizeCapturedLegs] item ${item.id} already recorded for cart ${cart.id}; skipping.`);
         } else {
           console.error(`[finalizeCapturedLegs] Failed to finalize item ${item.id}:`, err);
@@ -2312,11 +2380,13 @@ async function finalizeCapturedLegs(
     }
   }
 
-  await prisma.boothCartTransaction.update({ where: { id: cart.id }, data: { status: 'COMPLETED' } });
+  if (opts.complete) {
+    await prisma.boothCartTransaction.update({ where: { id: cart.id }, data: { status: 'COMPLETED' } });
 
-  sendBoothCartReceiptEmail(cart.id).catch((err) =>
-    console.error('[finalizeCapturedLegs] Failed to send itemized cart receipt email:', err)
-  );
+    sendBoothCartReceiptEmail(cart.id).catch((err) =>
+      console.error('[finalizeCapturedLegs] Failed to send itemized cart receipt email:', err)
+    );
+  }
 
   // Tell each vendor their own goods sold. The line above emails the SHOPPER a receipt;
   // until this existed, the vendor whose items just sold was told nothing on any channel.
@@ -2333,6 +2403,36 @@ async function finalizeCapturedLegs(
   }
 
   return purchaseIds;
+}
+
+/**
+ * Record the sales of every booth of a cart that was already paid, and close the cart. For a cart that is being cancelled or swept
+ * after part of it was paid (see releasePendingCartHold): normally there is nothing left to record.
+ */
+export async function finalizePaidCartLegs(cartId: string): Promise<string[]> {
+  const cart = await prisma.boothCartTransaction.findUnique({ where: { id: cartId }, select: { id: true, boothsRepresented: true } });
+  if (!cart) return [];
+  const paidLegs = await prisma.boothCartLeg.findMany({ where: { cartTransactionId: cartId, status: 'CAPTURED' } });
+  return paidLegs.length > 0 ? finalizeCapturedLegs(cart, paidLegs) : [];
+}
+
+/** Booths of the cart that still have something to pay and no captured leg. */
+async function findUnpaidBoothIds(cart: { id: string; boothsRepresented: string[] }, paidBoothIds: Set<string>): Promise<string[]> {
+  const unpaid: string[] = [];
+  for (const boothId of cart.boothsRepresented) {
+    if (paidBoothIds.has(boothId)) continue;
+    const items = await resolveBoothLegItems(cart.id, cart.boothsRepresented, boothId);
+    if (items.reduce((sum, i) => sum + i.netPriceCents, 0) > 0) unpaid.push(boothId);
+  }
+  return unpaid;
+}
+
+/** Plain words for the cashier when a card went through for some booths only. */
+async function describePartialPayment(paidBoothIds: string[], unpaidBoothIds: string[]): Promise<string> {
+  const booths = await prisma.vendorBooth.findMany({ where: { id: { in: [...paidBoothIds, ...unpaidBoothIds] } }, select: { id: true, vendorName: true } });
+  const names = (ids: string[]) => ids.map((id) => booths.find((b) => b.id === id)?.vendorName ?? 'a booth').join(', ');
+  if (paidBoothIds.length === 0) return `The card payment did not go through for ${names(unpaidBoothIds)}.`;
+  return `Paid: ${names(paidBoothIds)}. Those items are sold. Not paid: ${names(unpaidBoothIds)}. Those items are not sold.`;
 }
 
 /**
@@ -2435,16 +2535,19 @@ export const captureBoothCart = async (req: BoothAuthRequest, res: Response) => 
       throw guardError;
     }
 
-    const legs = await prisma.boothCartLeg.findMany({
-      where: { cartTransactionId: cart.id, status: { in: ['PENDING', 'REQUIRES_CAPTURE'] } },
+    const cartLegs = await prisma.boothCartLeg.findMany({
+      where: { cartTransactionId: cart.id, status: { in: ['PENDING', 'REQUIRES_CAPTURE', 'CAPTURED'] } },
     });
-    if (legs.length === 0) {
+    const openLegs = cartLegs.filter((l) => l.status !== 'CAPTURED');
+    // Booths an earlier attempt already captured. They are never charged again, only recorded if a Purchase row is missing.
+    const paidLegs = cartLegs.filter((l) => l.status === 'CAPTURED');
+    const legs: typeof cartLegs = [];
+    if (cartLegs.length === 0) {
       await releaseCaptureLock();
       return res.status(400).json({ error: 'No authorized legs to capture on this cart' });
     }
 
-    // Re-verify every leg's LIVE status before capturing any of them — all-or-nothing,
-    // never a partial capture. A leg still 'PENDING' here means its tap hasn't
+    // Re-verify every open leg's LIVE status before capturing any of them. A leg still 'PENDING' here means its tap hasn't
     // succeeded yet (cashier called authorize but the physical tap didn't complete).
     const notReady: string[] = [];
     // Booth Square-token cache for this request -- resolved at most once per booth even
@@ -2463,7 +2566,7 @@ export const captureBoothCart = async (req: BoothAuthRequest, res: Response) => 
       squareBoothTokenCache.set(vendorBoothId, token);
       return token;
     }
-    for (const leg of legs) {
+    for (const leg of openLegs) {
       if (leg.processor === 'SQUARE') {
         // Square migration, vendor-booth-cart-checkout dispatch (2026-09-07): mirrors the
         // Stripe branch's live re-verification (never trust the DB-cached leg.status alone),
@@ -2472,7 +2575,12 @@ export const captureBoothCart = async (req: BoothAuthRequest, res: Response) => 
         try {
           const boothAccessToken = await resolveCachedSquareBoothToken(leg.vendorBoothId);
           const status = await getSquareBoothCartLegStatus(boothAccessToken, leg.squarePaymentId!);
-          if (status !== 'APPROVED') notReady.push(leg.vendorBoothId);
+          if (status === 'COMPLETED') {
+            // Captured by an earlier attempt whose answer never reached us.
+            await prisma.boothCartLeg.update({ where: { id: leg.id }, data: { status: 'CAPTURED' } });
+            paidLegs.push(leg);
+          } else if (status === 'APPROVED') legs.push(leg);
+          else notReady.push(leg.vendorBoothId);
         } catch (err) {
           console.error(`[captureBoothCart] Failed to retrieve Square leg ${leg.id} for re-verification:`, err);
           notReady.push(leg.vendorBoothId);
@@ -2485,16 +2593,18 @@ export const captureBoothCart = async (req: BoothAuthRequest, res: Response) => 
       notReady.push(leg.vendorBoothId);
     }
     if (notReady.length > 0) {
+      if (paidLegs.length > 0) await finalizeCapturedLegs(cart, paidLegs, { complete: false });
       await releaseCaptureLock();
-      return res.status(409).json({ error: 'Not every booth has authorized yet', vendorBoothIds: notReady });
+      return res.status(409).json({
+        error: paidLegs.length > 0 ? await describePartialPayment(paidLegs.map((l) => l.vendorBoothId), notReady) : 'Not every booth has authorized yet',
+        vendorBoothIds: notReady,
+      });
     }
 
-    // All legs verified requires_capture — capture every one. A capture failure at
-    // this point is a genuine rare edge (Stripe outage / the 2-day authorization
-    // window expired) — money already captured on earlier legs in this loop can't be
-    // silently uncaptured, so this is reported for manual reconciliation rather than
-    // pretending the whole cart rolled back (flagged in the dev report, not built
-    // out further here — no reconciliation tooling in this pass).
+    // All open legs verified as authorized — capture every one. A capture failure at
+    // this point is a rare edge (processor outage / the authorization window expired).
+    // Money captured on the other legs can't be silently uncaptured, so those booths'
+    // sales are recorded right away and the cart stays open for the rest only.
     const captured: typeof legs = [];
     const captureFailed: Array<{ vendorBoothId: string; message: string }> = [];
     for (const leg of legs) {
@@ -2513,16 +2623,35 @@ export const captureBoothCart = async (req: BoothAuthRequest, res: Response) => 
         captured.push(leg);
       } catch (err: any) {
         console.error(`[captureBoothCart] Failed to capture leg ${leg.id}:`, err);
+        // A lost answer is not a failed capture: ask how the payment stands before calling it one.
+        try {
+          const live = await getSquareBoothCartLegStatus(await resolveCachedSquareBoothToken(leg.vendorBoothId), leg.squarePaymentId!);
+          if (live === 'COMPLETED') {
+            await prisma.boothCartLeg.update({ where: { id: leg.id }, data: { status: 'CAPTURED' } });
+            captured.push(leg);
+            continue;
+          }
+        } catch (statusErr) {
+          console.error(`[captureBoothCart] Could not re-read leg ${leg.id} after a failed capture:`, statusErr);
+        }
         captureFailed.push({ vendorBoothId: leg.vendorBoothId, message: err.message || 'Capture failed' });
       }
     }
 
-    if (captureFailed.length > 0) {
+    const allPaidLegs = [...paidLegs, ...captured];
+    const paidBoothIds = Array.from(new Set(allPaidLegs.map((l) => l.vendorBoothId)));
+    const unpaidBoothIds = Array.from(new Set([...captureFailed.map((f) => f.vendorBoothId), ...(await findUnpaidBoothIds(cart, new Set(paidBoothIds)))]));
+    if (unpaidBoothIds.length > 0) {
+      const recordedIds = allPaidLegs.length > 0 ? await finalizeCapturedLegs(cart, allPaidLegs, { complete: false }) : [];
       await releaseCaptureLock();
-      return res.status(207).json({
-        error: 'Some booths captured, others did not: needs manual reconciliation',
-        captured: captured.map((l) => l.vendorBoothId),
+      // Not a 2xx: the register treats any 2xx here as "the whole sale is paid".
+      return res.status(409).json({
+        error: await describePartialPayment(paidBoothIds, unpaidBoothIds),
+        code: 'BOOTH_CART_PARTLY_PAID',
+        captured: paidBoothIds,
         failed: captureFailed,
+        vendorBoothIds: unpaidBoothIds,
+        purchaseIds: recordedIds,
       });
     }
 
@@ -2531,7 +2660,7 @@ export const captureBoothCart = async (req: BoothAuthRequest, res: Response) => 
     // no composite placeholder), marks items SOLD, fires the same downstream hooks the
     // old confirmBoothCart ran, marks the cart COMPLETED, and sends the itemized shopper
     // receipt + per-vendor sale notifications.
-    const purchaseIds = await finalizeCapturedLegs(cart, captured);
+    const purchaseIds = await finalizeCapturedLegs(cart, allPaidLegs);
     lockedCartId = null; // terminal state reached -- no lock left to release
 
     // Hub-owner revenue share: a Square leg's share was already settled at authorize time through
@@ -2641,11 +2770,20 @@ export const captureBoothCartCash = async (req: BoothAuthRequest, res: Response)
       include: { hub: { select: { organizer: { select: { id: true, squareMerchantId: true, subscriptionTier: true, stripeConnectId: true, stripeOnboarded: true, stripeAccountType: true, squareOnboarded: true, squareLocationId: true } } } } },
     });
 
+    // Cash is due only for booths that no card (or earlier cash) leg has paid yet.
+    const cartLegs = await prisma.boothCartLeg.findMany({
+      where: { cartTransactionId: cart.id, status: { in: ['PENDING', 'REQUIRES_CAPTURE', 'CAPTURED'] } },
+    });
+    const paidLegs = cartLegs.filter((l) => l.status === 'CAPTURED');
+    const openLegs = cartLegs.filter((l) => l.status !== 'CAPTURED');
+    const paidBoothIds = new Set(paidLegs.map((l) => l.vendorBoothId));
+
     // Resolve every represented booth's items + amount BEFORE validating the cash
     // received, so the cashier is told the real total, not a stale cart.totalAmount.
     const boothAmounts: Array<{ booth: (typeof booths)[number]; amountCents: number }> = [];
     let totalCents = 0;
     for (const booth of booths) {
+      if (paidBoothIds.has(booth.id)) continue;
       const items = await resolveBoothLegItems(cart.id, cart.boothsRepresented, booth.id);
       // ADR cashier-discretionary-discount (2026-09-25): netPriceCents already reflects
       // markdown + cashier discretion, freshly clamped on this same read -- see
@@ -2657,6 +2795,12 @@ export const captureBoothCartCash = async (req: BoothAuthRequest, res: Response)
       totalCents += amountCents;
     }
 
+    if (boothAmounts.length === 0 && paidLegs.length > 0) {
+      // Everything was paid already: record what is missing, close the cart, take no cash.
+      const recordedIds = await finalizeCapturedLegs(cart, paidLegs);
+      lockedCartId = null;
+      return res.status(200).json({ success: true, itemsSold: recordedIds.length, purchaseIds: recordedIds, totalCents: 0, cashReceivedCents, changeCents: cashReceivedCents });
+    }
     if (boothAmounts.length === 0) {
       await releaseCaptureLock();
       return res.status(400).json({ error: 'The venue cart is empty.' });
@@ -2671,8 +2815,39 @@ export const captureBoothCartCash = async (req: BoothAuthRequest, res: Response)
     }
     const changeCents = cashReceivedCents - totalCents;
 
-    // findasale-hacker fix (2026-08-09): widened to include rail + stripeAccountId so this array's type stays compatible with finalizeCapturedLegs' widened parameter type below -- the actual pushed objects (real BoothCartLeg rows from prisma.boothCartLeg.create) always had both fields already, this only fixes the local type annotation. Widened again (2026-09-07, vendor-booth-cart-checkout dispatch) for processor/squarePaymentId -- a cash leg is always processor:'STRIPE' (schema default, unchanged by this dispatch) and squarePaymentId:null, this too only fixes the local type annotation to match finalizeCapturedLegs' now-wider parameter type.
-    const legs: Array<{ id: string; vendorBoothId: string; stripePaymentIntentId: string | null; squarePaymentId: string | null; processor: string; hubOwnerShareAmount: any; rail: string; stripeAccountId: string | null }> = [];
+    // Give the card holds back before any cash is recorded, so nobody pays twice.
+    const foundPaid: typeof openLegs = [];
+    let holdStuck = false;
+    for (const leg of openLegs) {
+      let outcome: Awaited<ReturnType<typeof voidOpenCartLeg>> = 'UNKNOWN';
+      try {
+        outcome = await voidOpenCartLeg(leg);
+      } catch (voidErr) {
+        console.error(`[captureBoothCartCash] Could not release the card hold of leg ${leg.id}:`, voidErr);
+      }
+      if (outcome === 'CAPTURED') foundPaid.push(leg);
+      else if (outcome === 'UNKNOWN') holdStuck = true;
+    }
+    if (foundPaid.length > 0) {
+      await finalizeCapturedLegs(cart, foundPaid, { complete: false });
+      const foundPaidIds = new Set(foundPaid.map((l) => l.vendorBoothId));
+      const dueCents = boothAmounts.filter((b) => !foundPaidIds.has(b.booth.id)).reduce((sum, b) => sum + b.amountCents, 0);
+      await releaseCaptureLock();
+      return res.status(409).json({
+        error: `Part of this cart was already paid by card. No cash was recorded. The cash total is now $${(dueCents / 100).toFixed(2)}.`,
+        code: 'BOOTH_CART_PARTLY_PAID',
+        totalCents: dueCents,
+      });
+    }
+    if (holdStuck) {
+      await releaseCaptureLock();
+      return res.status(409).json({
+        error: 'The card hold on this cart could not be released, so no cash was recorded. Wait a moment and try again, or cancel this cart and start a new one.',
+        code: 'CARD_HOLD_NOT_RELEASED',
+      });
+    }
+
+    const legRows: Prisma.BoothCartLegUncheckedCreateInput[] = [];
     for (const { booth, amountCents } of boothAmounts) {
       // Cash-only variant: computes platformFeeCents/hubOwnerShareCents for reporting
       // WITHOUT blocking on the hub owner's Stripe onboarding readiness -- see
@@ -2701,37 +2876,36 @@ export const captureBoothCartCash = async (req: BoothAuthRequest, res: Response)
         return res.status(500).json({ error: `Unexpected fee-split failure for booth "${booth.vendorName}"` });
       }
 
-      const leg = await prisma.boothCartLeg.create({
-        data: {
-          cartTransactionId: cart.id,
-          vendorBoothId: booth.id,
-          stripeAccountId: booth.stripeAccountId ?? '',
-          // Mirrors terminalController.ts's existing cash-sale placeholder pattern
-          // (stripePaymentIntentId is @unique and non-null) -- no real Stripe object
-          // backs a cash leg.
-          stripePaymentIntentId: `cash_${randomUUID()}`,
-          amountCents,
-          rail: 'CASH',
-          status: 'CAPTURED',
-          hubOwnerShareAmount: feeSplit.hubOwnerShareCents > 0 ? new Decimal(feeSplit.hubOwnerShareCents / 100) : null,
-          platformFeeCents: feeSplit.applicationFeeAmountCents - feeSplit.hubOwnerShareCents,
-          // ADR-127 cashier-bonus/self-checkout-fee-waiver build spec (2026-09-25):
-          // snapshot who cashiered this leg's cart + the bonus portion of
-          // hubOwnerShareAmount above, so the mall has a queryable record of what it
-          // owes the cashiering vendor out-of-band.
-          cashierBoothId: cart.cashierBoothId,
-          cashierBonusCents: feeSplit.cashierBonusCents,
-        },
+      legRows.push({
+        cartTransactionId: cart.id,
+        vendorBoothId: booth.id,
+        stripeAccountId: booth.stripeAccountId ?? '',
+        // Mirrors terminalController.ts's existing cash-sale placeholder pattern
+        // (stripePaymentIntentId is @unique and non-null) -- no real Stripe object
+        // backs a cash leg.
+        stripePaymentIntentId: `cash_${randomUUID()}`,
+        amountCents,
+        rail: 'CASH',
+        status: 'CAPTURED',
+        hubOwnerShareAmount: feeSplit.hubOwnerShareCents > 0 ? new Decimal(feeSplit.hubOwnerShareCents / 100) : null,
+        platformFeeCents: feeSplit.applicationFeeAmountCents - feeSplit.hubOwnerShareCents,
+        // ADR-127 cashier-bonus/self-checkout-fee-waiver build spec (2026-09-25):
+        // snapshot who cashiered this leg's cart + the bonus portion of
+        // hubOwnerShareAmount above, so the mall has a queryable record of what it
+        // owes the cashiering vendor out-of-band.
+        cashierBoothId: cart.cashierBoothId,
+        cashierBonusCents: feeSplit.cashierBonusCents,
       });
-      legs.push(leg);
     }
+    // All or none: a leg without the others would read as "this booth has paid" on the next attempt.
+    const legs = await prisma.$transaction(legRows.map((data) => prisma.boothCartLeg.create({ data })));
 
     // Finalize exactly like captureBoothCart does (Purchase rows, stock decrement,
     // cross-channel hooks, receipt, mark cart COMPLETED, notify each vendor) --
     // deliberately WITHOUT the hub-owner Transfer loop captureBoothCart runs right
     // after this same call. See this function's own doc-comment and
     // finalizeCapturedLegs' doc-comment for why that call must never appear here.
-    const purchaseIds = await finalizeCapturedLegs(cart, legs);
+    const purchaseIds = await finalizeCapturedLegs(cart, [...paidLegs, ...legs]);
     lockedCartId = null; // terminal state reached -- no lock left to release
 
     return res.status(200).json({
@@ -2784,7 +2958,16 @@ export const cancelBoothCart = async (req: BoothAuthRequest, res: Response) => {
     // extracted into vendorBoothCartLifecycleService.ts (2026-08-01) so the abandonment
     // sweep job can reuse it -- this function keeps only its own HTTP-request-specific
     // guards above (auth, COMPLETED/FAILED/CAPTURING status checks).
-    const { cancelledLegIds } = await releasePendingCartHold(cart);
+    const { cancelledLegIds, paidLegIds } = await releasePendingCartHold(cart);
+    if (paidLegIds.length > 0) {
+      await finalizePaidCartLegs(cart.id);
+      return res.status(200).json({
+        success: true,
+        cancelledLegIds,
+        paidLegIds,
+        message: 'Booths that were already paid stay sold. Everything else in the cart was released.',
+      });
+    }
 
     return res.status(200).json({ success: true, cancelledLegIds });
   } catch (error) {

@@ -213,6 +213,13 @@ export type SquareChargeResult = SquareChargeSuccess | SquareChargeFailure;
 
 const DECLINE_MESSAGE = "Your card was declined. Please check your card details or try a different card.";
 
+/** How a payment stands at Square right now. */
+export async function readSquarePaymentState(organizerAccessToken: string, paymentId: string): Promise<{ status: string | null; refundedCents: number }> {
+  const response = await getSquareClientForMerchant(organizerAccessToken).payments.get({ paymentId });
+  const payment = (response as any)?.payment;
+  return { status: payment?.status ?? null, refundedCents: Number(payment?.refundedMoney?.amount ?? 0) };
+}
+
 /**
  * Single choke point for every synchronous Square CreatePayment call this checkout
  * surface makes (single-item and cart both route through here). Square returns declines
