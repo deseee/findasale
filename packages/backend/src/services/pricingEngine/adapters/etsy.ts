@@ -36,6 +36,7 @@ import { PricingRequest, SourceResult } from '../types';
 import { resetFailureCounter, recordAdapterFailure, checkQuota, recordApiUsage } from '../circuit-breaker';
 import { prisma } from '../../../lib/prisma';
 import axios from 'axios';
+import { safeErrorForLog } from '../../../utils/logMask';
 
 // Real eBay L1 category names (see packages/backend/src/config/ebayCategories.ts's
 // EBAY_L1_CATEGORIES -- the single source of truth for item.category). CORRECTED
@@ -178,7 +179,7 @@ export class EtsyAdapter implements PricingAdapter {
 
       return results;
     } catch (error) {
-      console.error('[Etsy] Error:', error);
+      console.error(`[Etsy] Error: ${safeErrorForLog(error)}`); // not the error object: it holds the request, key included
       await recordAdapterFailure(this.sourceId);
       return [];
     }

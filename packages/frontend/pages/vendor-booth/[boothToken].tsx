@@ -28,6 +28,10 @@ import FinixBoothOnboardingForm from '../../components/FinixBoothOnboardingForm'
 // full architecture. Flipped on now that steps 1-7 of that doc's task breakdown are built.
 const ENABLE_BOOTH_FEE_AUTOPAY = true;
 
+// Finix onboarding form: shown only when this is exactly 'true'. The backend has its own switch
+// (FINIX_BOOTH_ONBOARDING_ENABLED) and answers 404 while that is off, so turn both on together.
+const ENABLE_FINIX_BOOTH_ONBOARDING = process.env.NEXT_PUBLIC_FINIX_BOOTH_ONBOARDING_ENABLED === 'true';
+
 interface PublicBoothSummary {
   boothNumber: string;
   vendorName: string;
@@ -596,9 +600,9 @@ const VendorBoothTokenPage: React.FC = () => {
                 )}
 
                 {/* Finix hub payments (ADR-127 SS5.3, 2026-09-19) -- additive, sandbox-only,
-                    separate from the Square payout setup above. Only rendered once we know
-                    which booth this vendor operates. */}
-                {myBoothId && <FinixBoothOnboardingForm vendorBoothId={myBoothId} />}
+                    separate from the Square payout setup above. Only rendered when switched on
+                    and once we know which booth this vendor operates. */}
+                {ENABLE_FINIX_BOOTH_ONBOARDING && myBoothId && <FinixBoothOnboardingForm vendorBoothId={myBoothId} />}
               </div>
             )}
           </div>

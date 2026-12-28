@@ -69,11 +69,23 @@ function clampRevenueSharePercent(raw: unknown): number | { error: string } {
   return parsed;
 }
 
+/** Stored credentials, saved-card ids and processor account ids. The booth pages read none of them (they use the *Onboarded flags). */
+const BOOTH_PRIVATE_FIELDS = [
+  'squareAccessTokenEncrypted', 'squareRefreshTokenEncrypted', 'squareTokenExpiresAt',
+  'vendorStripeCustomerId', 'vendorPaymentMethodId', 'vendorSquarePlatformCustomerId', 'vendorSquareCardId',
+  'finixIdentityId', 'finixMerchantId',
+] as const;
+
 function serializeBooth(booth: any) {
-  return {
-    ...booth,
-    boothFee: booth.boothFee?.toString?.() ?? booth.boothFee,
-  };
+  const safe = { ...booth, boothFee: booth.boothFee?.toString?.() ?? booth.boothFee };
+  for (const field of BOOTH_PRIVATE_FIELDS) delete safe[field];
+  return safe;
+}
+
+/** What the vendor who claims a booth gets back: the same, without the organizer's private notes. */
+function serializeBoothForVendor(booth: any) {
+  const { notes, ...safe } = serializeBooth(booth);
+  return safe;
 }
 
 /**
@@ -799,7 +811,7 @@ export const claimVendorBooth = async (req: AuthRequest, res: Response) => {
     }
     if (booth.userId === req.user.id) {
       // Idempotent — already claimed by this same user
-      return res.status(200).json(serializeBooth(booth));
+      return res.status(200).json(serializeBoothForVendor(booth));
     }
 
     // One User = one booth per hub (not across hubs — a User may operate booths in
@@ -811,10 +823,19 @@ export const claimVendorBooth = async (req: AuthRequest, res: Response) => {
       return res.status(409).json({ error: 'You already operate a different booth in this hub' });
     }
 
-    const claimed = await prisma.vendorBooth.update({
-      where: { id: booth.id },
+    // Only an unclaimed booth can be claimed, so of two people claiming at once exactly one gets it.
+    const claim = await prisma.vendorBooth.updateMany({
+      where: { id: booth.id, userId: null, deletedAt: null },
       data: { userId: req.user.id },
     });
+    const claimed = await prisma.vendorBooth.findUnique({ where: { id: booth.id } });
+    if (!claimed || claimed.userId !== req.user.id) {
+      return res.status(409).json({ error: 'This booth has already been claimed by another user' });
+    }
+    if (claim.count === 0) {
+      // The same user's second click: already theirs, and the organizer has been told.
+      return res.status(200).json(serializeBoothForVendor(claimed));
+    }
 
     // Tell the hub organizer. This is the gap that stranded a real vendor: the claim
     // above sets ONLY userId, so the booth stays PENDING and addBoothCartItems still
@@ -826,7 +847,7 @@ export const claimVendorBooth = async (req: AuthRequest, res: Response) => {
       console.warn('[booth-lifecycle] Claim notification failed for booth', claimed.id, err)
     );
 
-    return res.status(200).json(serializeBooth(claimed));
+    return res.status(200).json(serializeBoothForVendor(claimed));
   } catch (error) {
     console.error('[claimVendorBooth] Error:', error);
     return res.status(500).json({ error: 'Failed to claim vendor booth' });

@@ -79,7 +79,8 @@ export interface FinixTransferParams {
    * needs to build the splits array as primary-merchant-inclusive and sum-exact, not additive-on-top.
    */
   splitTransfers?: FinixSplitTransfer[];
-  idempotencyKey?: string; // CONFIRMED 2026-09-18: sent as an `idempotency_id` field in the request body (NOT an Idempotency-Key header -- that was tested and does not dedupe at all). A duplicate idempotencyKey on a second call returns a 422 ("Duplicate transfer <id> already exists...") rather than transparently replaying the original success like Stripe/Square. RECOVERY IMPLEMENTED 2026-09-19: createFinixTransfer()'s catch block now detects this specific error shape, fetches the original transfer via GET, and returns its real ok/state instead of a generic failure -- see the recovery block in createFinixTransfer() below and the feature note referenced in this file's header.
+  /** One key per intended charge, reused on every retry of it. */
+  idempotencyKey: string; // CONFIRMED 2026-09-18: sent as an `idempotency_id` field in the request body (NOT an Idempotency-Key header -- that was tested and does not dedupe at all). A duplicate idempotencyKey on a second call returns a 422 ("Duplicate transfer <id> already exists...") rather than transparently replaying the original success like Stripe/Square. RECOVERY IMPLEMENTED 2026-09-19: createFinixTransfer()'s catch block now detects this specific error shape, fetches the original transfer via GET, and returns its real ok/state instead of a generic failure -- see the recovery block in createFinixTransfer() below and the feature note referenced in this file's header.
   tags?: Record<string, string>;
 }
 
@@ -103,6 +104,15 @@ export type FinixTransferResult = FinixTransferSuccess | FinixTransferFailure;
 
 const DECLINE_MESSAGE = 'Your card was declined. Please check your card details or try a different card.';
 
+/** Finix gave no usable answer: the money may or may not have moved, so it must never read as a decline. */
+const OUTCOME_UNKNOWN_CODE = 'FINIX_OUTCOME_UNKNOWN';
+const unknownOutcome = (message: string, raw?: unknown): FinixTransferFailure => ({ ok: false, code: OUTCOME_UNKNOWN_CODE, message, raw });
+const CHARGE_UNKNOWN_MESSAGE = "We couldn't confirm whether your card was charged. Please don't pay again until this payment has been checked.";
+const REFUND_UNKNOWN_MESSAGE = "We couldn't confirm whether the refund went through. Check it in Finix before trying again.";
+
+/** No response at all (timeout, dropped connection) or a server-side error: the request may still have been processed. */
+const isUnknownOutcome = (err: any): boolean => !err?.response || err.response.status >= 500;
+
 /**
  * Single choke point for every Finix transfer/charge call, mirroring
  * squarePaymentService.ts's createSquareCharge(). Supports an optional real-time
@@ -125,6 +135,9 @@ const DECLINE_MESSAGE = 'Your card was declined. Please check your card details 
  * test suite)", "Idempotency-duplicate error shape" for the exact confirmed evidence.
  */
 export async function createFinixTransfer(params: FinixTransferParams): Promise<FinixTransferResult> {
+  if (typeof params.idempotencyKey !== 'string' || !params.idempotencyKey.trim()) {
+    return { ok: false, code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'A Finix transfer needs an idempotency key.' };
+  }
   // RESTRICTED-ITEM GATE (2026-11-06): runs before getFinixClient() so a blocked transfer never touches Finix.
   if (!params.organizerId || !Array.isArray(params.lines) || params.lines.length === 0) {
     return { ok: false, code: 'CARD_GATE_LINES_REQUIRED', message: 'A Finix transfer must name its organizer and item lines.' };
@@ -152,7 +165,7 @@ export async function createFinixTransfer(params: FinixTransferParams): Promise<
   const decision = await assertCardAllowedForItems('FINIX', params.lines, params.organizerId, {
     path: params.gateContext?.path || 'finix.transfer',
     buyerUserId: params.gateContext?.buyerUserId ?? null,
-    sessionRef: params.gateContext?.sessionRef ?? params.idempotencyKey ?? null,
+    sessionRef: params.gateContext?.sessionRef ?? params.idempotencyKey,
   });
   if (!decision.allCardAllowed) {
     const body = cardGateResponseBody(decision);
@@ -191,7 +204,7 @@ export async function createFinixTransfer(params: FinixTransferParams): Promise<
           }
         : {}),
       // Confirmed field name/behavior 2026-09-18 -- see idempotencyKey's JSDoc above.
-      ...(params.idempotencyKey ? { idempotency_id: params.idempotencyKey } : {}),
+      idempotency_id: params.idempotencyKey,
       ...(params.tags ? { tags: params.tags } : {}),
     });
 
@@ -207,6 +220,7 @@ export async function createFinixTransfer(params: FinixTransferParams): Promise<
     // failure_code: 'DO_NOT_HONOR'. Checking only `data?.id` above would have silently
     // treated a declined charge as successful. See claude_docs/feature-notes/
     // finix-sandbox-smoke-test-results-2026-09-18.md "Update (same session, third pass)".
+    if (data.state === 'PENDING') return unknownOutcome(CHARGE_UNKNOWN_MESSAGE, data);
     if (data.state !== 'SUCCEEDED') {
       return {
         ok: false,
@@ -241,6 +255,16 @@ export async function createFinixTransfer(params: FinixTransferParams): Promise<
         const recovered = await client.get(`/transfers/${duplicateTransferId}`);
         const recoveredData = recovered.data as any;
         if (recoveredData?.id) {
+          // The key may have been used for another charge: only a transfer with this amount and merchant is this one.
+          if (recoveredData.amount !== toFinixAmountCents(params.amountCents) || recoveredData.merchant !== params.merchantId) {
+            return {
+              ok: false,
+              code: 'IDEMPOTENCY_KEY_MISMATCH',
+              message: "We couldn't match this payment. Please don't pay again until it has been checked.",
+              raw: recoveredData,
+            };
+          }
+          if (recoveredData.state === 'PENDING') return unknownOutcome(CHARGE_UNKNOWN_MESSAGE, recoveredData);
           if (recoveredData.state !== 'SUCCEEDED') {
             return {
               ok: false,
@@ -257,10 +281,12 @@ export async function createFinixTransfer(params: FinixTransferParams): Promise<
           };
         }
       } catch {
-        // Best-effort recovery only -- if the GET itself fails (network issue, unexpected id,
-        // etc.), fall through to the generic failure below rather than throwing.
+        // The GET itself failed (network issue, unexpected id, etc.): answered just below.
       }
+      // Finix holds a transfer under this key but its state couldn't be read.
+      return unknownOutcome(CHARGE_UNKNOWN_MESSAGE, raw);
     }
+    if (isUnknownOutcome(err)) return unknownOutcome(CHARGE_UNKNOWN_MESSAGE, raw);
 
     return {
       ok: false,
@@ -317,6 +343,7 @@ export async function createFinixReversal(
     };
   } catch (err: any) {
     const raw = err?.response?.data ?? err?.message ?? err;
+    if (isUnknownOutcome(err)) return unknownOutcome(REFUND_UNKNOWN_MESSAGE, raw);
     return {
       ok: false,
       code: 'FINIX_REQUEST_FAILED',

@@ -6,7 +6,7 @@
  */
 var mockPrisma: any;
 var mockUpsertDiscogs: jest.Mock;
-var mockCreateReverb: jest.Mock;
+var mockUpsertReverb: jest.Mock;
 jest.mock('../lib/prisma', () => {
   mockPrisma = { organizer: { findUnique: jest.fn() }, item: { findFirst: jest.fn() } };
   return { prisma: mockPrisma };
@@ -25,16 +25,15 @@ jest.mock('../services/marketplace/discogsListingConnector', () => {
   };
 });
 jest.mock('../services/marketplace/reverbConnector', () => {
-  mockCreateReverb = jest.fn();
+  mockUpsertReverb = jest.fn();
   class ReverbApiError extends Error {}
   return {
     connectReverbAccount: jest.fn(), disconnectReverbAccount: jest.fn(), checkReverbConnection: jest.fn(),
-    createReverbListing: (...a: unknown[]) => mockCreateReverb(...a),
+    upsertReverbListingForItem: (...a: unknown[]) => mockUpsertReverb(...a),
     endOrDeleteReverbListing: jest.fn(),
     ReverbApiError,
   };
 });
-jest.mock('../services/itemKitListing', () => ({ withKitListingText: jest.fn(async (_id: string, d: string) => d) }));
 
 import { pushItemToDiscogs } from '../controllers/discogsMarketplaceController';
 import { pushItemToReverb } from '../controllers/reverbMarketplaceController';
@@ -47,7 +46,7 @@ function mockRes() {
 }
 const req = () => ({ user: { id: 'u1', emailVerified: true }, params: { id: 'i1' }, body: {} }) as any;
 const row = (draftStatus: string) => ({
-  id: 'i1', organizerId: 'org1', saleId: 's1', draftStatus, title: 'Fender Stratocaster', category: 'Musical Instruments & Gear',
+  id: 'i1', organizerId: 'org1', saleId: 's1', status: 'AVAILABLE', draftStatus, title: 'Fender Stratocaster', category: 'Musical Instruments & Gear',
   price: 500, photoUrls: ['a.jpg'], description: 'Guitar', discogsListingId: null, reverbListingId: null,
 });
 
@@ -55,7 +54,7 @@ beforeEach(() => {
   mockPrisma.organizer.findUnique.mockReset().mockResolvedValue({ id: 'org1' });
   mockPrisma.item.findFirst.mockReset();
   mockUpsertDiscogs.mockClear();
-  mockCreateReverb.mockReset();
+  mockUpsertReverb.mockReset().mockResolvedValue({ action: 'created', listingId: 'r1', listing: { id: 'r1' } });
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -64,7 +63,7 @@ afterEach(() => jest.restoreAllMocks());
 
 describe.each([
   ['Discogs', pushItemToDiscogs, () => mockUpsertDiscogs],
-  ['Reverb', pushItemToReverb, () => mockCreateReverb],
+  ['Reverb', pushItemToReverb, () => mockUpsertReverb],
 ])('%s push', (name, handler, connector) => {
   it.each(['DRAFT', 'PENDING_REVIEW'])('a %s item is refused with 409 ITEM_NOT_PUBLISHED, nothing sent', async (status) => {
     mockPrisma.item.findFirst.mockResolvedValue(row(status));
