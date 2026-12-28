@@ -559,7 +559,7 @@ export async function editItemSale(item: SoldInfoItem, key: string, patch: ItemS
 /**
  * A sale on the list that did not happen: a cancelled order, or one sale recorded twice. Takes the row off and gives its copy
  * back to stock. One copy at a time. Kits and card lots count their stock elsewhere, and a FindA.Sale payment is refunded instead.
- * `unasked`: nobody pressed a button, so it is refused when the stock no longer adds up (someone already gave the copy back).
+ * `unasked`: nobody pressed anything, so a single item that has sold somewhere else since is left alone.
  */
 export async function removeItemSale(item: SoldInfoItem, key: string, opts: { unasked?: boolean } = {}): Promise<ItemSaleEditResult> {
   const rows = (await loadItemSales([item])).get(item.id) ?? [];
@@ -571,24 +571,24 @@ export async function removeItemSale(item: SoldInfoItem, key: string, opts: { un
     return { ok: false, status: 409, message: 'This sale cannot be taken off here. Change the number in stock on the item instead.' };
   }
   const single = (item.stockTotal ?? 1) <= 1;
-  if (opts.unasked) {
-    const recorded = rows.reduce((n, r) => n + r.quantity, 0);
-    const lastSoldElsewhere = item.lastSoldVia ? channelFromSoldVia(item.lastSoldVia) !== row.channel : false;
-    if (single ? lastSoldElsewhere : recorded > (item.stockSold ?? 0)) return { ok: false, status: 409, message: 'The stock of this item was changed since.' };
+  if (opts.unasked && single && item.lastSoldVia && channelFromSoldVia(item.lastSoldVia) !== row.channel) {
+    return { ok: false, status: 409, message: 'This item has sold somewhere else since.' };
   }
+  // More sales on record than the stock counts: this copy is back in stock already, so only its record is closed.
+  const alreadyBack = !single && rows.reduce((n, r) => n + r.quantity, 0) > (item.stockSold ?? 0);
   // The marketplace can go on reporting the listing of this sale as sold. The marker keeps that from selling the item again.
   const markerOn = single && item.status === 'SOLD' ? SOLD_VIA_TO_JOB_PLATFORM[(item.lastSoldVia ?? '').trim()] : undefined;
   const done = await prisma.$transaction(async (tx) => {
     // Only while the item is as it was read: a sale that lands in between is never undone by this.
     const back = await tx.item.updateMany({
       where: { id: item.id, status: item.status as any, stockSold: item.stockSold ?? 0, deletedAt: null },
-      data: {
+      data: alreadyBack ? { stockSold: item.stockSold ?? 0 } : {
         stockSold: Math.max((item.stockSold ?? 0) - 1, 0),
         ...(item.status === 'SOLD' ? { status: 'AVAILABLE' as const, lastSoldVia: null } : {}),
       },
     });
     if (back.count !== 1) return false;
-    if (row.channel === 'EBAY') await tx.$executeRaw`UPDATE "Item" SET "ebayQuantitySold" = GREATEST("ebayQuantitySold" - 1, 0) WHERE "id" = ${item.id}`;
+    if (row.channel === 'EBAY' && !alreadyBack) await tx.$executeRaw`UPDATE "Item" SET "ebayQuantitySold" = GREATEST("ebayQuantitySold" - 1, 0) WHERE "id" = ${item.id}`;
     if (markerOn) {
       await tx.marketplaceListingJob.create({
         data: { itemId: item.id, action: 'REMOVE', status: 'REMOVED', platform: markerOn, lastAttemptAt: new Date(), lastErrorMessage: REOPEN_MARKER },

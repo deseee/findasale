@@ -90,8 +90,9 @@ describe('an order cancelled before it was shipped', () => {
     const many = await makeItem({ status: 'AVAILABLE', stockTotal: 10, stockSold: 1 }); // two sales on record, one already given back by hand
     await soldOrder(many.id, 'h1');
     await soldOrder(many.id, 'h2');
-    expect(await undone('h1', 'CANCELED')).toEqual({ putBack: [], waiting: [many.id] });
+    expect(await undone('h1', 'CANCELED')).toEqual({ putBack: [many.id], waiting: [] });
     expect(await stock(many.id)).toEqual(['AVAILABLE', 1]);
+    expect((await info(many.id)).sales).toHaveLength(1);
 
     const again = await makeItem({ lastSoldVia: 'EBAY' });
     await soldOrder(again.id, 'old');
