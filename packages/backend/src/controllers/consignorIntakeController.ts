@@ -31,6 +31,12 @@ import { ConsignorIntakeAppointment } from '@prisma/client';
 
 const siteUrl = process.env.FRONTEND_URL || 'https://finda.sale';
 
+/** Longest value the public form accepts per field, in characters. Mirrored by maxLength on pages/consign/[token].tsx. */
+const INTAKE_FIELD_LIMITS = { name: 120, email: 254, phone: 40, message: 2000 } as const;
+
+/** 409 for a request someone else (or another tab) already approved or declined. */
+const ALREADY_REVIEWED = 'Request has already been reviewed. Reload the page to see it.';
+
 function generateIntakeLinkToken(): string {
   // Unguessable, permanent-until-rotated capability token -- same role as
   // Consignor.portalToken, just generated in code (WorkspaceSettings.intakeLinkToken has
@@ -268,6 +274,15 @@ export const submitIntakeRequest = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'email or phone is required' });
     }
 
+    const trimmedName = name.trim();
+    const trimmedMessage = typeof message === 'string' && message.trim() ? message.trim() : null;
+    const lengths = { name: trimmedName, email: trimmedEmail, phone: trimmedPhone, message: trimmedMessage ?? '' };
+    for (const field of Object.keys(INTAKE_FIELD_LIMITS) as (keyof typeof INTAKE_FIELD_LIMITS)[]) {
+      if (lengths[field].length > INTAKE_FIELD_LIMITS[field]) {
+        return res.status(400).json({ error: `${field} must be ${INTAKE_FIELD_LIMITS[field]} characters or fewer` });
+      }
+    }
+
     let parsedStartsAt: Date | null = null;
     if (requestedStartsAt !== undefined && requestedStartsAt !== null && requestedStartsAt !== '') {
       const candidate = new Date(requestedStartsAt);
@@ -279,9 +294,6 @@ export const submitIntakeRequest = async (req: Request, res: Response) => {
       }
       parsedStartsAt = candidate;
     }
-
-    const trimmedName = name.trim();
-    const trimmedMessage = typeof message === 'string' && message.trim() ? message.trim() : null;
 
     // Transaction: the request and its (optional) linked appointment are created together --
     // never a request left with a half-created appointment.
@@ -426,6 +438,13 @@ export const approveIntakeRequest = async (req: AuthRequest, res: Response) => {
     let consignorId: string;
     try {
       const txResult = await prisma.$transaction(async (tx) => {
+        // Claim the request first: two approvals at once cannot both create a consignor. Anything that throws below undoes it.
+        const claimed = await tx.consignorIntakeRequest.updateMany({
+          where: { id: intakeRequest.id, status: 'PENDING' },
+          data: { status: 'APPROVED', reviewedAt: new Date(), reviewedByUserId: req.user!.id },
+        });
+        if (claimed.count === 0) throw new ConsignorValidationError(ALREADY_REVIEWED, 409);
+
         const consignor = await createConsignorCore(
           {
             workspaceId: workspace.id,
@@ -442,12 +461,7 @@ export const approveIntakeRequest = async (req: AuthRequest, res: Response) => {
 
         await tx.consignorIntakeRequest.update({
           where: { id: intakeRequest.id },
-          data: {
-            status: 'APPROVED',
-            reviewedAt: new Date(),
-            reviewedByUserId: req.user!.id,
-            resultingConsignorId: consignor.id,
-          },
+          data: { resultingConsignorId: consignor.id },
         });
 
         let appointment: ConsignorIntakeAppointment | null = null;
@@ -527,9 +541,9 @@ export const declineIntakeRequest = async (req: AuthRequest, res: Response) => {
 
     const { reason } = req.body;
 
-    await prisma.$transaction(async (tx) => {
-      await tx.consignorIntakeRequest.update({
-        where: { id: intakeRequest.id },
+    const declined = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.consignorIntakeRequest.updateMany({
+        where: { id: intakeRequest.id, status: 'PENDING' },
         data: {
           status: 'DECLINED',
           declineReason: typeof reason === 'string' && reason.trim() ? reason.trim() : null,
@@ -537,6 +551,7 @@ export const declineIntakeRequest = async (req: AuthRequest, res: Response) => {
           reviewedByUserId: req.user!.id,
         },
       });
+      if (claimed.count === 0) return false;
 
       if (intakeRequest.appointment) {
         await tx.consignorIntakeAppointment.update({
@@ -544,7 +559,9 @@ export const declineIntakeRequest = async (req: AuthRequest, res: Response) => {
           data: { status: 'CANCELLED' },
         });
       }
+      return true;
     });
+    if (!declined) return res.status(409).json({ error: ALREADY_REVIEWED });
 
     return res.status(200).json({ id: intakeRequest.id, status: 'DECLINED' });
   } catch (error) {

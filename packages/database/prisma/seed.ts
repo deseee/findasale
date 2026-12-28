@@ -303,16 +303,25 @@ const salePhotoUrls = [
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
-  // ── PRODUCTION GUARD (defense-in-depth) ───────────────────────────────────
-  // This seed CLEARS data and upserts real founder/test accounts. Running it
-  // against the production database would wipe live organizer/shopper records.
-  // Refuse to run in production unless ALLOW_PROD_SEED=true is explicitly set.
-  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PROD_SEED !== 'true') {
+  // ── LOCAL DATABASES ONLY ──────────────────────────────────────────────────
+  // This seed CLEARS data and upserts accounts, so it only runs against a database on this machine. The address decides,
+  // not NODE_ENV: packages/database/.env can point at the live database. There is no override.
+  let databaseHost = '';
+  try {
+    databaseHost = new URL(process.env.DATABASE_URL || '').hostname;
+  } catch { /* unset or unreadable: refused below */ }
+  if (process.env.NODE_ENV === 'production' || !['localhost', '127.0.0.1', '[::1]'].includes(databaseHost)) {
     console.error(
-      '\n❌ REFUSING TO SEED: NODE_ENV=production detected.\n' +
-      '   This seed clears data and upserts accounts — it must never run against prod.\n' +
-      '   If you are absolutely certain, set ALLOW_PROD_SEED=true to override.\n'
+      '\n❌ REFUSING TO SEED: this seed clears data and only runs against a database on this machine.\n' +
+      '   Set DATABASE_URL to your local database (localhost) and run it again.\n'
     );
+    process.exit(1);
+  }
+
+  // The password every seeded account gets. It is never written in the code: this repository is public.
+  const seedPassword = process.env.SEED_PASSWORD || '';
+  if (seedPassword.length < 12) {
+    console.error('\n❌ REFUSING TO SEED: set SEED_PASSWORD to a password of your own, 12 characters or more.\n');
     process.exit(1);
   }
 
@@ -330,7 +339,7 @@ async function main() {
   }
 
   console.log('🌱 Starting database seed...');
-  const defaultPassword = await bcrypt.hash('Seedy2025!', 10);
+  const defaultPassword = await bcrypt.hash(seedPassword, 10);
 
   // ── Clear data, preserving the protected admin + test organizer accounts ───
   console.log('🗑️  Clearing existing data (preserving protected accounts)...');
@@ -1230,7 +1239,7 @@ async function main() {
 
   // ─── REAL ACCOUNTS (survive database nuke) ───────────────────────────────
   // These are Patrick's production accounts. Always seeded so local dev
-  // matches the real account structure. Passwords: password123 (local only).
+  // matches the real account structure. They get SEED_PASSWORD too.
 
   const patrickAdmin = await prisma.user.upsert({
     where: { email: adminSeedEmail },
@@ -1304,13 +1313,13 @@ async function main() {
   console.log(`  • User streaks:     4 records`);
   console.log(`  • Points tx:        6`);
   console.log(`  • Conversations:    up to 2 | Messages: up to 5`);
-  console.log('\n🔑 Test accounts (all passwords: Seedy2025!):');
+  console.log('\n🔑 Test accounts (password: the SEED_PASSWORD you set):');
   console.log('   user1@example.com     — TEAMS organizer (no admin)');
   console.log('   user2@example.com     — PRO organizer [TD-01: Stripe acct_test_user2]');
   console.log('   user3@example.com     — SIMPLE organizer [TD-01: Stripe acct_test_user3]');
   console.log('   user11@example.com    — Unclaimed organizer [#361 test: isClaimed=false, isUnmanagedListing=true]');
   console.log('   user12@example.com    — Shopper [TD-02: 6+ purchases, 10+ likes, badges, trail, reviews, holds]');
-  console.log('\n🔑 Real accounts (password: Seedy2025! locally):');
+  console.log('\n🔑 Real accounts (password: the SEED_PASSWORD you set):');
   console.log(`   ${adminSeedEmail}      — ADMIN + TEAMS organizer`);
   console.log(`   ${testOrganizerEmail}  — TEAMS organizer (Artifact MI)`);
 }

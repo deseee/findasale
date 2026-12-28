@@ -8,6 +8,9 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { lookupByBarcode, EbayCatalogResult } from '../services/ebayCatalogLookup';
+import { isEbayRateLimited, trackEbayCall } from '../lib/ebayRateLimiter';
+
+const MAX_CODE_LENGTH = 64;
 
 // Numeric barcodes: UPC-A (12), EAN-13 (13), EAN-8 (8), ISBN-13 (13), ISBN-10 (10)
 const NUMERIC_CODE_TYPES = new Set([
@@ -30,6 +33,10 @@ export const lookupBarcode = async (req: AuthRequest, res: Response): Promise<vo
   }
 
   const trimmedCode = code.trim();
+  if (trimmedCode.length > MAX_CODE_LENGTH) {
+    res.status(400).json({ message: 'That code is too long to look up.' });
+    return;
+  }
   const upperType = codeType.toUpperCase();
 
   // Numeric barcode types must consist solely of digits
@@ -39,8 +46,14 @@ export const lookupBarcode = async (req: AuthRequest, res: Response): Promise<vo
   }
 
   // ── Lookup ────────────────────────────────────────────────────────────────
+  if (isEbayRateLimited()) {
+    res.status(429).json({ code: 'EBAY_RATE_LIMITED', message: 'Daily eBay API limit reached. Try again tomorrow, or fill in the item manually.' });
+    return;
+  }
+
   let result: EbayCatalogResult | null;
   try {
+    trackEbayCall(); // counted for every attempt: a lookup with no match still uses the daily allowance
     result = await lookupByBarcode(trimmedCode, codeType);
   } catch (err: any) {
     console.error('[barcodeController] Lookup error:', err?.message ?? err);

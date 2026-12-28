@@ -1398,3 +1398,185 @@ describe('buildBatchCsv keeps money numeric (P2, 2026-09-29)', () => {
     expect(ledger.csvCell(-2)).toBe('-2');
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────────────────
+describe('lines are checked against the sale before approve and mark paid (LINES_CHANGED)', () => {
+  const at = (msFromNow: number) => new Date(Date.now() + msFromNow);
+  async function draftWithPurchase(over: any = {}) {
+    const c = fake.seedConsignor(ws.workspaceId);
+    const item = fake.seedItem(c.id, { price: 20, saleId: sale.id, title: 'Vase' });
+    const purchase = fake.seedPurchase(item.id, { amount: 20, ...over });
+    const { batch } = await ledger.createSettlementRun(db, { workspaceId: ws.workspaceId, actorUserId: ws.userId, saleId: sale.id });
+    return { c, item, purchase, batch };
+  }
+  const approve = (batchId: string, acknowledgeVariance = false) =>
+    ledger.approveRun(db, { workspaceId: ws.workspaceId, batchId, actorUserId: ws.userId, acknowledgeVariance });
+  const pay = (payoutId: string) =>
+    ledger.markPayoutPaid(db, { workspaceId: ws.workspaceId, payoutId, actorUserId: ws.userId, input: ledger.validateMarkPaidInput({ method: 'CASH', paidAt: paidAtIso() }) });
+  const refresh = (batchId: string) => ledger.refreshDraftRun(db, { workspaceId: ws.workspaceId, batchId, actorUserId: ws.userId });
+
+  const changes: [string, (x: any) => void][] = [
+    ['the purchase was refunded', (x) => { x.purchase.status = 'REFUNDED'; }],
+    ['the purchase is disputed', (x) => { x.purchase.status = 'DISPUTED'; }],
+    ['the purchase was partly refunded', (x) => { x.purchase.refundedAmount = 5; x.purchase.refundedAt = at(60_000); }],
+    ['the item is back on sale', (x) => { x.item.status = 'AVAILABLE'; }],
+  ];
+
+  it.each(changes)('approve is refused when %s after the snapshot, and the run stays a draft', async (_n, change) => {
+    const x = await draftWithPurchase();
+    change(x);
+    await expect(approve(x.batch.id)).rejects.toMatchObject({ status: 409, code: 'LINES_CHANGED', extra: { changedLineCount: 1, changedItemIds: [x.item.id] } });
+    expect(fake.store.consignorSettlementBatch[0].status).toBe('DRAFT');
+    expect(fake.store.consignorPayoutEvent.filter((e: any) => e.type === 'APPROVED')).toHaveLength(0);
+  });
+
+  it.each(changes)('mark paid is refused when %s after approval, and nothing is recorded', async (_n, change) => {
+    const x = await draftWithPurchase();
+    await approve(x.batch.id);
+    change(x);
+    const p = payoutsOf(x.batch.id)[0];
+    await expect(pay(p.id)).rejects.toMatchObject({ status: 409, code: 'LINES_CHANGED' });
+    expect(fake.store.consignorPayout[0].status).toBe('PENDING');
+    expect(eventsOf(p.id, 'MARKED_PAID')).toHaveLength(0);
+  });
+
+  it('a partial refund made before the snapshot is already in the amounts, so it does not block', async () => {
+    const x = await draftWithPurchase({ refundedAmount: 5, refundedAt: at(-60_000) });
+    await approve(x.batch.id, true);
+    const r = await pay(payoutsOf(x.batch.id)[0].id);
+    expect(r.payout.status).toBe('PAID');
+    expect(ledger.money(r.payout.paidAmount)).toBe('7.50'); // 50% of the net $15
+  });
+
+  it('refresh clears it: the line follows a partial refund and the run can then be approved', async () => {
+    const x = await draftWithPurchase();
+    x.purchase.refundedAmount = 5;
+    x.purchase.refundedAt = new Date();
+    await new Promise((r) => setTimeout(r, 5));
+    const { diff } = await refresh(x.batch.id);
+    expect(diff.changed).toHaveLength(1);
+    expect(fake.store.consignorPayoutItem[0].basisSource).toBe('PURCHASE');
+    expect((await approve(x.batch.id, true)).noop).toBe(false);
+  });
+
+  it('refresh clears it: refunded then sold again for the same money points the line at the new purchase', async () => {
+    const x = await draftWithPurchase();
+    x.purchase.status = 'REFUNDED';
+    const again = fake.seedPurchase(x.item.id, { amount: 20 });
+    await expect(approve(x.batch.id)).rejects.toMatchObject({ code: 'LINES_CHANGED' });
+    const { diff } = await refresh(x.batch.id);
+    expect(diff).toMatchObject({ unchanged: 1, changed: [] });
+    expect(fake.store.consignorPayoutItem[0].purchaseId).toBe(again.id);
+    expect((await approve(x.batch.id)).noop).toBe(false);
+  });
+
+  it('voiding the payout lets the consignor be settled again with fresh amounts', async () => {
+    const x = await draftWithPurchase();
+    await approve(x.batch.id);
+    x.purchase.refundedAmount = 5;
+    x.purchase.refundedAt = new Date();
+    await ledger.voidPayout(db, { workspaceId: ws.workspaceId, payoutId: payoutsOf(x.batch.id)[0].id, actorUserId: ws.userId, reason: 'Partly refunded' });
+    const r = await ledger.loadUnsettled(db, { workspaceId: ws.workspaceId });
+    expect(r.consignors[0].net.toFixed(2)).toBe('7.50');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────
+describe('basis after a partial refund', () => {
+  const load = () => ledger.loadUnsettled(db, { workspaceId: ws.workspaceId });
+
+  it('leaves test purchases out of the net amount', async () => {
+    const c = fake.seedConsignor(ws.workspaceId);
+    const item = fake.seedItem(c.id, { price: 50 });
+    fake.seedPurchase(item.id, { amount: 1, isTestTransaction: true });
+    fake.seedPurchase(item.id, { amount: 50, refundedAmount: 20 });
+    const line = (await load()).consignors[0].lines[0];
+    expect(line.collectedAmount!.toFixed(2)).toBe('30.00');
+    expect(line.consignorShare.toFixed(2)).toBe('15.00');
+  });
+
+  it('a newer refunded test purchase does not hide a real sale', async () => {
+    const c = fake.seedConsignor(ws.workspaceId);
+    const item = fake.seedItem(c.id, { price: 50 });
+    const real = fake.seedPurchase(item.id, { amount: 50 });
+    fake.seedPurchase(item.id, { amount: 1, status: 'REFUNDED', isTestTransaction: true });
+    const r = await load();
+    expect(r.excluded).toHaveLength(0);
+    expect(r.consignors[0].lines[0].purchaseId).toBe(real.id);
+  });
+
+  it('an item with only a refunded test purchase stays excluded', async () => {
+    const c = fake.seedConsignor(ws.workspaceId);
+    const item = fake.seedItem(c.id, { price: 50 });
+    fake.seedPurchase(item.id, { amount: 50, status: 'REFUNDED', isTestTransaction: true });
+    expect((await load()).excluded.map((e) => e.reason)).toEqual(['REFUNDED']);
+  });
+
+  it('never goes above the item price: a purchase that included shipping pays on the tag price', async () => {
+    const c = fake.seedConsignor(ws.workspaceId);
+    const item = fake.seedItem(c.id, { price: 50 });
+    fake.seedPurchase(item.id, { amount: 65, refundedAmount: 5 }); // $50 item + $15 shipping
+    const line = (await load()).consignors[0].lines[0];
+    expect(line.collectedAmount!.toFixed(2)).toBe('60.00');
+    expect(line.consignorShare.toFixed(2)).toBe('25.00');
+    expect(line.organizerShare.toFixed(2)).toBe('25.00');
+    expect(line.basisSource).toBe('ITEM_PRICE');
+    expect(line.varianceFlag).toBe(true);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────
+describe('items the ledger cannot work out are excluded with a reason', () => {
+  it('a sold item listed with more than one unit is MULTI_UNIT, a single unit is owed as before', async () => {
+    const c = fake.seedConsignor(ws.workspaceId);
+    const many = fake.seedItem(c.id, { price: 10, stockTotal: 5, title: 'Mugs' });
+    const one = fake.seedItem(c.id, { price: 10, stockTotal: 1 });
+    const r = await ledger.loadUnsettled(db, { workspaceId: ws.workspaceId });
+    expect(r.consignors[0].lines.map((l) => l.itemId)).toEqual([one.id]);
+    expect(r.excluded).toEqual([expect.objectContaining({ itemId: many.id, reason: 'MULTI_UNIT' })]);
+    expect(r.excluded[0].detail).toMatch(/by hand/);
+  });
+
+  it('an item sold again after its paid payout is RESOLD_AFTER_PAYOUT, not skipped silently', async () => {
+    const c = fake.seedConsignor(ws.workspaceId);
+    const item = fake.seedItem(c.id, { price: 20 });
+    const first = fake.seedPurchase(item.id, { amount: 20 });
+    await ledger.recordDirectPayout(db, {
+      workspaceId: ws.workspaceId, actorUserId: ws.userId, consignorId: c.id,
+      input: ledger.validateMarkPaidInput({ method: 'CASH', paidAt: paidAtIso() }),
+    });
+    expect((await ledger.loadUnsettled(db, { workspaceId: ws.workspaceId })).excluded).toHaveLength(0);
+    first.status = 'REFUNDED';
+    expect((await ledger.loadUnsettled(db, { workspaceId: ws.workspaceId })).excluded).toHaveLength(0); // refunded, not sold again
+    fake.seedPurchase(item.id, { amount: 20 });
+    const r = await ledger.loadUnsettled(db, { workspaceId: ws.workspaceId });
+    expect(r.consignors).toHaveLength(0);
+    expect(r.excluded).toEqual([expect.objectContaining({ itemId: item.id, reason: 'RESOLD_AFTER_PAYOUT' })]);
+  });
+
+  it('an older paid purchase next to a refunded newer one is not a resale', async () => {
+    const c = fake.seedConsignor(ws.workspaceId);
+    const item = fake.seedItem(c.id, { price: 20 });
+    fake.seedPurchase(item.id, { amount: 20 });
+    const settled = fake.seedPurchase(item.id, { amount: 20, status: 'REFUNDED' });
+    fake.store.consignorPayoutItem.push({ id: 'line_r', payoutId: 'payout_r', itemId: item.id, activeItemKey: item.id, purchaseId: settled.id, createdAt: new Date() });
+    expect((await ledger.loadUnsettled(db, { workspaceId: ws.workspaceId })).excluded).toHaveLength(0);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────
+describe('recordDirectPayout variance gate', () => {
+  it('needs acknowledgeVariance when an item sold for a different amount, and writes nothing without it', async () => {
+    const c = fake.seedConsignor(ws.workspaceId);
+    const off = fake.seedItem(c.id, { price: 40 });
+    fake.seedPurchase(off.id, { amount: 30 });
+    const direct = (acknowledgeVariance?: boolean) =>
+      ledger.recordDirectPayout(db, {
+        workspaceId: ws.workspaceId, actorUserId: ws.userId, consignorId: c.id, acknowledgeVariance,
+        input: ledger.validateMarkPaidInput({ method: 'CASH', paidAt: paidAtIso() }),
+      });
+    await expect(direct()).rejects.toMatchObject({ status: 409, code: 'VARIANCE_ACK_REQUIRED', extra: { varianceLineCount: 1 } });
+    expect(fake.store.consignorPayout).toHaveLength(0);
+    expect((await direct(true)).payout.status).toBe('PAID');
+  });
+});

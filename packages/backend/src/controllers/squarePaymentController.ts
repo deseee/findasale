@@ -35,6 +35,7 @@ import {
   SquareOnboardingIncompleteError,
   buildSquareIdempotencyKey,
   createSquareCharge,
+  unansweredChargeMessage,
   toSquareMoney,
 } from '../services/squarePaymentService';
 import { applyCashDebtToAppFee, settleCashDebtCollection, releaseCashDebtClaim } from '../services/cashFeeService'; // Stripe-removal cash-fee-debt recoupment (2026-09-12)
@@ -743,6 +744,8 @@ export const createSquarePayment = async (req: AuthRequest, res: Response) => {
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
     console.error('[squarePayment] Error creating Square payment:', msg);
+    const unanswered = unansweredChargeMessage?.(error);
+    if (unanswered) return res.status(502).json({ message: unanswered, code: 'PAYMENT_UNCONFIRMED' });
     return res.status(500).json({ message: 'Failed to process payment' });
   }
 };
@@ -1192,7 +1195,9 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
     console.error('[squareCartPayment] Error creating Square cart payment:', msg);
-    return res.status(500).json({ error: 'Failed to process cart payment', details: msg });
+    const unanswered = unansweredChargeMessage?.(error);
+    if (unanswered) return res.status(502).json({ error: unanswered, code: 'PAYMENT_UNCONFIRMED' });
+    return res.status(500).json({ error: 'Failed to process cart payment' });
   }
 };
 

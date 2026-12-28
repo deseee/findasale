@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { requestStarted, requestEnded, formatEventLoopSnapshot } from '../lib/eventLoopMonitor';
+import { redactPath } from '../utils/redactPath';
 
 // A request that finishes but took at least this long is logged with the event-loop snapshot,
 // so a slow dependency (DB, Redis, a remote API) can be told apart from a blocked event loop.
@@ -36,7 +37,7 @@ export function suppressLateResponse(req: Request, res: Response): void {
     r[name] = function lateResponseNoop() {
       if (!warned) {
         warned = true;
-        console.warn(`[requestTimeout] late response suppressed after 503: ${req.method} ${req.originalUrl || req.path} (res.${name})`);
+        console.warn(`[requestTimeout] late response suppressed after 503: ${req.method} ${redactPath(req.originalUrl || req.path)} (res.${name})`);
       }
       return res;
     };
@@ -85,7 +86,7 @@ export const requestTimeout = (timeoutMs: number = 30000) => {
         // 2026-11-01: say whether the event loop was blocked (maxGap in seconds) or the handler was
         // waiting on I/O (maxGap near 0) -- FINDASALE-NODEJS-91 / -93 were a blocked loop.
         console.error(
-          `[requestTimeout] 503 after ${timeoutMs}ms: ${req.method} ${req.originalUrl || req.path}; ${formatEventLoopSnapshot()}`
+          `[requestTimeout] 503 after ${timeoutMs}ms: ${req.method} ${redactPath(req.originalUrl || req.path)}; ${formatEventLoopSnapshot()}`
         );
       }
     }, timeoutMs);
@@ -100,7 +101,7 @@ export const requestTimeout = (timeoutMs: number = 30000) => {
       requestEnded();
       const ms = Date.now() - startedAt;
       if (ms >= slowRequestLogMs() && !(req as any).timedout) {
-        console.warn(`[slowRequest] ${ms}ms: ${req.method} ${req.originalUrl || req.path}; ${formatEventLoopSnapshot()}`);
+        console.warn(`[slowRequest] ${ms}ms: ${req.method} ${redactPath(req.originalUrl || req.path)}; ${formatEventLoopSnapshot()}`);
       }
     };
 

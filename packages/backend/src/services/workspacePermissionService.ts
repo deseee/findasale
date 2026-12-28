@@ -8,6 +8,9 @@ import { prisma } from '../lib/prisma';
 import { WorkspaceRole } from '@prisma/client';
 import { DEFAULT_ROLE_PERMISSIONS, WORKSPACE_PERMISSIONS } from '../utils/workspacePermissions';
 
+/** The roles whose permissions can be changed. The owner always has every permission. */
+export const EDITABLE_ROLES: readonly string[] = ['ADMIN', 'MANAGER', 'MEMBER', 'VIEWER'];
+
 /**
  * Check if a role has a specific permission in a workspace
  * Returns true if role has permission (via custom override or default)
@@ -17,6 +20,8 @@ export const checkPermission = async (
   role: WorkspaceRole,
   permission: string
 ): Promise<boolean> => {
+  // The owner has every permission, whatever is stored for the role.
+  if (role === 'OWNER') return true;
   try {
     // First check for custom override
     const customOverride = await prisma.workspacePermission.findUnique({
@@ -52,6 +57,7 @@ export const getPermissionsForRole = async (
   workspaceId: string,
   role: WorkspaceRole
 ): Promise<string[]> => {
+  if (role === 'OWNER') return DEFAULT_ROLE_PERMISSIONS.OWNER;
   try {
     // Get custom permissions for this role in this workspace
     const customPerms = await prisma.workspacePermission.findMany({
@@ -86,6 +92,7 @@ export const setPermissionsForRole = async (
   role: WorkspaceRole,
   permissions: string[]
 ): Promise<void> => {
+  if (!EDITABLE_ROLES.includes(role)) throw new Error(`Permissions for role '${role}' cannot be changed`);
   try {
     // Delete all existing custom permissions for this role in this workspace
     await prisma.workspacePermission.deleteMany({
@@ -122,12 +129,12 @@ export const setPermissionsForRole = async (
 
 /**
  * Reset all custom permissions for a workspace to system defaults
- * Removes all WorkspacePermission records, falling back to defaults
+ * Removes all WorkspacePermission records, falling back to defaults. keepRole leaves that role's records alone.
  */
-export const resetToDefaults = async (workspaceId: string): Promise<void> => {
+export const resetToDefaults = async (workspaceId: string, keepRole?: WorkspaceRole): Promise<void> => {
   try {
     await prisma.workspacePermission.deleteMany({
-      where: { workspaceId },
+      where: { workspaceId, ...(keepRole ? { role: { not: keepRole } } : {}) },
     });
   } catch (error) {
     console.error(
@@ -140,11 +147,13 @@ export const resetToDefaults = async (workspaceId: string): Promise<void> => {
 
 /**
  * Apply a workspace template's permissions to a workspace
- * Loads the template from WorkspaceRoleTemplate, sets permissions for each role
+ * Loads the template from WorkspaceRoleTemplate, sets permissions for each role.
+ * keepRole: a role to leave as it is (the caller's own, when the caller is not the owner).
  */
 export const applyTemplate = async (
   workspaceId: string,
-  templateName: string
+  templateName: string,
+  keepRole?: WorkspaceRole
 ): Promise<void> => {
   try {
     // Find the template
@@ -160,11 +169,11 @@ export const applyTemplate = async (
     const templatePermActions = template.permissions || [];
 
     // Delete existing custom permissions for this workspace
-    await resetToDefaults(workspaceId);
+    await resetToDefaults(workspaceId, keepRole);
 
     // Apply template permissions as custom overrides for the MEMBER role
     // (templates define what non-owner roles can do)
-    if (templatePermActions.length > 0) {
+    if (templatePermActions.length > 0 && keepRole !== 'MEMBER') {
       await setPermissionsForRole(workspaceId, 'MEMBER' as WorkspaceRole, templatePermActions);
     }
   } catch (error) {

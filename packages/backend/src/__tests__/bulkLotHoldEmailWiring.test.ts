@@ -66,7 +66,8 @@ describe('live hold email wiring', () => {
     const msg = send.mock.calls[0][0];
     expect(msg.to).toBe('sam@example.com');
     expect(msg.subject).toBe('Your hold at Cards & Co: 1,500 cards');
-    expect(Object.keys(msg).sort()).toEqual(['html', 'subject', 'text', 'to']);
+    expect(Object.keys(msg).sort()).toEqual(['category', 'html', 'jobName', 'subject', 'text', 'to']);
+    expect(msg.category).toBe('visitor'); // the small daily budget, never the receipts' own room
     expect(p.organizer.findUnique).toHaveBeenCalledWith({ where: { id: 'org1' }, select: { businessName: true, timezone: true } });
   });
 

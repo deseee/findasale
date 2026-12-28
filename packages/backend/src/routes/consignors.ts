@@ -11,6 +11,7 @@ import {
   archiveConsignor,
   unarchiveConsignor,
   resendConsignorInvite,
+  rotateConsignorPortalLink,
 } from '../controllers/consignorController';
 import {
   getPortalSquare,
@@ -78,6 +79,9 @@ router.post('/:id/unarchive', unarchiveConsignor);
 
 // Resend the welcome invite (portal link + Square payout setup), 2026-10-06
 router.post('/:id/send-invite', consignorInviteResendLimiter, resendConsignorInvite);
+
+// New portal link; the old one stops working
+router.post('/:id/rotate-portal-link', consignorWriteLimiter, rotateConsignorPortalLink);
 
 // Run a payout for this consignor
 router.post('/:id/payout', runPayout);

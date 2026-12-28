@@ -24,6 +24,7 @@ export interface RowHandlers {
   onHold: (row: PayoutRow) => void;
   onRelease: (row: PayoutRow) => void;
   onUndo: (row: PayoutRow) => void;
+  onVoid: (row: PayoutRow) => void;
   onPrint: (row: PayoutRow) => void;
 }
 
@@ -57,6 +58,7 @@ const RowActions: React.FC<{ row: PayoutRow; phase: RunPhase; busy: boolean } & 
   onHold,
   onRelease,
   onUndo,
+  onVoid,
   onPrint,
 }) => {
   if (phase !== 'live' || !row.payoutId || row.legacy) return null;
@@ -74,6 +76,9 @@ const RowActions: React.FC<{ row: PayoutRow; phase: RunPhase; busy: boolean } & 
           <button type="button" disabled={busy} onClick={() => onHold(row)} className={actionQuiet}>
             Put on hold
           </button>
+          <button type="button" disabled={busy} onClick={() => onVoid(row)} className={actionQuiet}>
+            Void
+          </button>
           <button type="button" disabled={busy} onClick={() => onPrint(row)} className={actionQuiet}>
             Print statement
           </button>
@@ -83,6 +88,9 @@ const RowActions: React.FC<{ row: PayoutRow; phase: RunPhase; busy: boolean } & 
         <>
           <button type="button" disabled={busy} onClick={() => onRelease(row)} className={actionPrimary}>
             Release hold
+          </button>
+          <button type="button" disabled={busy} onClick={() => onVoid(row)} className={actionQuiet}>
+            Void
           </button>
           <button type="button" disabled={busy} onClick={() => onSendStatement(row)} className={actionQuiet}>
             Send statement
@@ -170,6 +178,7 @@ const PayoutRowsTable: React.FC<Props> = (props) => {
     onHold: props.onHold,
     onRelease: props.onRelease,
     onUndo: props.onUndo,
+    onVoid: props.onVoid,
     onPrint: props.onPrint,
   };
 

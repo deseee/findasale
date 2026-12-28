@@ -7,6 +7,7 @@ import { PricingRequest, SourceResult } from '../types';
 import { resetFailureCounter, recordAdapterFailure, checkQuota, recordApiUsage } from '../circuit-breaker';
 import { prisma } from '../../../lib/prisma';
 import axios from 'axios';
+import { safeErrorForLog } from '../../../utils/logMask';
 
 /**
  * Standalone audio-format detector (records/vinyl/CD/cassette), exported so
@@ -143,7 +144,7 @@ export class DiscogsAdapter implements PricingAdapter {
 
       return results;
     } catch (error) {
-      console.error('[Discogs] Error:', error);
+      console.error(`[Discogs] Error: ${safeErrorForLog(error)}`); // not the error object: it holds the request, key included
       await recordAdapterFailure(this.sourceId);
       return [];
     }

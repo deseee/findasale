@@ -37,7 +37,9 @@ import {
   buildSquareAttemptIdempotencyKey,
   buildSquareIdempotencyKey,
   createSquareCharge,
+  unansweredChargeMessage,
 } from '../services/squarePaymentService';
+import { SquareError } from 'square';
 import { createAndCapturePayment, createAndCaptureSandboxPayment } from '../services/squarePosPaymentAdapter';
 
 beforeEach(() => {
@@ -149,5 +151,22 @@ describe('createAndCaptureSandboxPayment (QA sandbox)', () => {
     await createAndCaptureSandboxPayment({ amountCents: 100, posRequestId: 'req_1', sourceId: 'cnon:card-nonce-ok' });
     const keys = mockPaymentsCreate.mock.calls.map((c) => c[0].idempotencyKey);
     expect(keys[0]).not.toBe(keys[1]);
+  });
+});
+
+describe('createSquareCharge without a clear answer', () => {
+  const charge = () => createSquareCharge({ organizerAccessToken: 't', idempotencyKey: 'k', sourceId: 'cnon:a', amountCents: 100, appFeeCents: 0 } as any);
+  const squareError = (statusCode: number) => Object.assign(new (SquareError as any)('x'), { statusCode, errors: [{ code: 'CARD_DECLINED' }] });
+
+  it('a decline is a decline', async () => {
+    mockPaymentsCreate.mockRejectedValueOnce(squareError(402));
+    expect(await charge()).toMatchObject({ ok: false, code: 'CARD_DECLINED' });
+  });
+
+  it.each([['a lost connection', () => new Error('socket hang up')], ['a server error at Square', () => squareError(503)]])('%s never reads as a decline', async (_what, make) => {
+    mockPaymentsCreate.mockRejectedValueOnce(make());
+    const err = await charge().catch((e) => e);
+    expect(unansweredChargeMessage(err)).toMatch(/do not know if your card was charged/);
+    expect(unansweredChargeMessage(new Error('something else'))).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { ItemRarity } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { sendConsignorPaymentRecorded } from '../services/consignorEmailService';
 import { seedDefaultCommissionTiers, getConsignorMarkdownPolicyNotice } from '../services/commissionCalcService';
 import {
@@ -25,7 +26,7 @@ import {
 import { renderConsignorAgreementForConsignor } from '../services/consignorAgreementService';
 import { classifyEbayShipping } from '../utils/ebayShippingClassifier';
 import { canPublish } from '../lib/publishGate'; // 2026-10-23: verify to publish
-import { findLinkableUserId, sendWelcomeInviteNonBlocking, sendWelcomeInviteForConsignor } from '../services/consignorInviteService';
+import { findLinkableUserId, normalizeConsignorEmail, sendWelcomeInviteNonBlocking, sendWelcomeInviteForConsignor } from '../services/consignorInviteService';
 import { CONSIGNOR_SQUARE_CLEARED_FIELDS, consignorHasSquareData, consignorSquareStatus } from '../utils/consignorSquareStatus';
 
 // Consignor intake follow-up (2026-09-24): tiny, deliberately-duplicated mirror of
@@ -115,6 +116,11 @@ export function toOrganizerConsignorView<T extends Record<string, any>>(row: T) 
   };
 }
 
+/** The access token in a consignor's portal link. Same shape as the intake link token. */
+const newPortalToken = () => randomBytes(24).toString('hex');
+/** A fresh portal link: the old one stops working, and the invite counts as not sent because it carried the old link. */
+const freshPortalLink = () => ({ portalToken: newPortalToken(), inviteEmailSentAt: null });
+
 type ConsignorTxClient =
   | Prisma.TransactionClient
   | Omit<typeof prisma, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>;
@@ -183,6 +189,7 @@ export async function createConsignorCore(
       unsoldItemDisposition: (unsoldItemDisposition as string) || null,
       notes: notes || null,
       userId,
+      portalToken: newPortalToken(),
     },
   });
 
@@ -618,6 +625,8 @@ export const updateConsignor = async (req: AuthRequest, res: Response) => {
       // Consignor account link (2026-10-06): re-evaluate when the email changes so the link
       // always reflects the current address (exactly-one, case-insensitive match, else null).
       updateData.userId = await findLinkableUserId(prisma as unknown as Prisma.TransactionClient, email);
+      // The portal link was sent to the old address, so a real change of address gets a new link and a new invite.
+      if (normalizeConsignorEmail(email) !== normalizeConsignorEmail(consignor.email)) Object.assign(updateData, freshPortalLink());
     }
     if (phone !== undefined) updateData.phone = phone;
     if (notes !== undefined) updateData.notes = notes;
@@ -716,6 +725,12 @@ export const deleteConsignor = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    // Same as archive: revoke the consignor's Square connection first, while the stored token still exists (never throws).
+    if (consignorHasSquareData(consignor)) {
+      const { revokeConsignorSquareConnection } = await import('../services/consignorSquareDisconnectService');
+      await revokeConsignorSquareConnection(consignor);
+    }
+
     // Delete the consignor (cascade will handle items)
     await prisma.consignor.delete({
       where: { id },
@@ -783,6 +798,7 @@ async function setConsignorArchived(req: AuthRequest, res: Response, archive: bo
       where: { id: consignor.id },
       data: {
         archivedAt: archive ? (consignor.archivedAt ?? new Date()) : null,
+        ...(archive ? freshPortalLink() : {}), // the link they had stops working; after a restore the organizer sends the new one
         ...(hasSquare ? CONSIGNOR_SQUARE_CLEARED_FIELDS : {}),
       },
       select: { id: true, archivedAt: true },
@@ -836,13 +852,52 @@ export const resendConsignorInvite = async (req: AuthRequest, res: Response) => 
   }
 };
 
+/**
+ * POST /api/consignors/:id/rotate-portal-link
+ * Gives the consignor a new portal link; the old one stops working at once. Nothing is emailed: the organizer sends the
+ * new link with send-invite or by copying it. Same checks as every other :id route (organizer auth, TEAMS, own workspace).
+ */
+export const rotateConsignorPortalLink = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    const { id } = req.params;
+    const result = await getOrganizerWorkspace(req.user.id);
+    if (!result) {
+      return res.status(404).json({ error: 'Organizer profile not found' });
+    }
+    const { organizer, workspace } = result;
+    if (organizer.subscriptionTier !== 'TEAMS') {
+      return res.status(403).json({ error: 'TEAMS subscription required' });
+    }
+    const consignor = await prisma.consignor.findFirst({
+      where: { id, workspaceId: workspace.id },
+      select: { id: true },
+    });
+    if (!consignor) {
+      return res.status(404).json({ error: 'Consignor not found' });
+    }
+    const updated = await prisma.consignor.update({
+      where: { id: consignor.id },
+      data: freshPortalLink(),
+      select: { id: true, portalToken: true, inviteEmailSentAt: true },
+    });
+    return res.status(200).json(updated);
+  } catch (error) {
+    console.error('[rotateConsignorPortalLink] Error:', error);
+    return res.status(500).json({ error: 'Failed to create a new portal link' });
+  }
+};
+
 export const archiveConsignor = (req: AuthRequest, res: Response) => setConsignorArchived(req, res, true);
 export const unarchiveConsignor = (req: AuthRequest, res: Response) => setConsignorArchived(req, res, false);
 
 /**
  * POST /api/consignors/:id/payout
  * Record a payout to a consignor. Body: { saleId?, method, notes?, notifyConsignor?, paidAt?, reference?,
- * acknowledgeLegacyOverlap? }
+ * acknowledgeLegacyOverlap?, acknowledgeVariance? }  (acknowledgeVariance is required, 409 VARIANCE_ACK_REQUIRED, when an
+ * item sold for a different amount than its tag price, the same as approving a run)
  *
  * Organizer-settles ledger (2026-09-29): FindA.Sale never sends this money. The organizer paid the
  * consignor themselves and this records it. The endpoint and the modal's request/response contract are
@@ -915,6 +970,7 @@ export const runPayout = async (req: AuthRequest, res: Response) => {
       saleId: saleId || null,
       input,
       acknowledgeLegacyOverlap: req.body.acknowledgeLegacyOverlap === true,
+      acknowledgeVariance: req.body.acknowledgeVariance === true,
     });
 
     // Optional, opt-in email: says a payment was recorded, never "Payout received".

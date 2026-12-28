@@ -65,6 +65,21 @@ const ShopifyPage: React.FC = () => {
     return null;
   }
 
+  const handleDisconnect = async () => {
+    try {
+      setDisconnecting(true);
+      await api.delete('/shopify/connect');
+      showToast('Shopify disconnected', 'success');
+      setDisconnectConfirm(false);
+      await fetchStatus();
+    } catch (error: any) {
+      console.error('Failed to disconnect Shopify:', error);
+      showToast('Failed to disconnect Shopify', 'error');
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
   // Non-TEAMS: show tier upgrade wall
   if (!authLoading && tier !== 'TEAMS') {
     return (
@@ -96,6 +111,18 @@ const ShopifyPage: React.FC = () => {
             >
               Upgrade to TEAMS
             </Link>
+            {status?.connected && (
+              <div className="mt-8 text-sm text-warm-700 dark:text-gray-400">
+                <p className="mb-2">{status.shopDomain} is still connected.</p>
+                <button
+                  onClick={handleDisconnect}
+                  disabled={disconnecting}
+                  className="font-medium text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
+                >
+                  {disconnecting ? 'Disconnecting...' : 'Disconnect Shopify'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </>
@@ -133,21 +160,6 @@ const ShopifyPage: React.FC = () => {
       showToast(error.response?.data?.error || 'Failed to connect Shopify', 'error');
     } finally {
       setConnecting(false);
-    }
-  };
-
-  const handleDisconnect = async () => {
-    try {
-      setDisconnecting(true);
-      await api.delete('/shopify/connect');
-      showToast('Shopify disconnected', 'success');
-      setDisconnectConfirm(false);
-      await fetchStatus();
-    } catch (error: any) {
-      console.error('Failed to disconnect Shopify:', error);
-      showToast('Failed to disconnect Shopify', 'error');
-    } finally {
-      setDisconnecting(false);
     }
   };
 

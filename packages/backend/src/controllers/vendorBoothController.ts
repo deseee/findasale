@@ -36,6 +36,7 @@ import {
   notifyOrganizerBoothStripeConnected,
   notifyOrganizerBoothSquareConnected,
   notifyOrganizerBoothAutopayCancelled,
+  notifyVendorBoothFeeChanged,
 } from '../services/vendorBoothLifecycleNotificationService';
 import type { BoothNotifyResult } from '../services/vendorBoothLifecycleNotificationService';
 
@@ -69,11 +70,41 @@ function clampRevenueSharePercent(raw: unknown): number | { error: string } {
   return parsed;
 }
 
+// Monthly booth rent. The ceiling only catches typing mistakes (a missing decimal point): this amount is charged to a saved card.
+const BOOTH_FEE_MAX_DOLLARS = 10000;
+
+/** Dollars (number or numeric text) to whole cents, or the reason it is refused. */
+function parseBoothFeeCents(raw: unknown): number | { error: string } {
+  const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+  if (!Number.isFinite(parsed)) return { error: 'Booth fee must be a number' };
+  if (parsed < 0 || parsed > BOOTH_FEE_MAX_DOLLARS) {
+    return { error: `Booth fee must be between $0 and $${BOOTH_FEE_MAX_DOLLARS.toLocaleString('en-US')} a month` };
+  }
+  return Math.round(parsed * 100);
+}
+
+/** What turning automatic rent payment off writes. The next billing run then finds no card and charges nothing. */
+function autoPayOffData() {
+  return { vendorSquarePlatformCustomerId: null, vendorSquareCardId: null, vendorSquareBillingCancelledAt: new Date() };
+}
+
+/** Stored credentials, saved-card ids and processor account ids. The booth pages read none of them (they use the *Onboarded flags). */
+const BOOTH_PRIVATE_FIELDS = [
+  'squareAccessTokenEncrypted', 'squareRefreshTokenEncrypted', 'squareTokenExpiresAt',
+  'vendorStripeCustomerId', 'vendorPaymentMethodId', 'vendorSquarePlatformCustomerId', 'vendorSquareCardId',
+  'finixIdentityId', 'finixMerchantId',
+] as const;
+
 function serializeBooth(booth: any) {
-  return {
-    ...booth,
-    boothFee: booth.boothFee?.toString?.() ?? booth.boothFee,
-  };
+  const safe = { ...booth, boothFee: booth.boothFee?.toString?.() ?? booth.boothFee };
+  for (const field of BOOTH_PRIVATE_FIELDS) delete safe[field];
+  return safe;
+}
+
+/** What the vendor who claims a booth gets back: the same, without the organizer's private notes. */
+function serializeBoothForVendor(booth: any) {
+  const { notes, ...safe } = serializeBooth(booth);
+  return safe;
 }
 
 /**
@@ -172,6 +203,13 @@ export const createVendorBooth = async (req: AuthRequest, res: Response) => {
       clampedRevenueSharePercent = clamped;
     }
 
+    let boothFeeCents = 0;
+    if (boothFee !== undefined) {
+      const parsedFee = parseBoothFeeCents(boothFee);
+      if (typeof parsedFee === 'object') return res.status(400).json({ error: parsedFee.error });
+      boothFeeCents = parsedFee;
+    }
+
     const booth = await prisma.vendorBooth.create({
       data: {
         hubId,
@@ -179,7 +217,7 @@ export const createVendorBooth = async (req: AuthRequest, res: Response) => {
         vendorName,
         vendorEmail: vendorEmail || null,
         vendorPhone: vendorPhone || null,
-        boothFee: boothFee !== undefined ? new Decimal(boothFee) : new Decimal(0),
+        boothFee: new Decimal(boothFeeCents / 100),
         revenueSharePercent: clampedRevenueSharePercent,
         notes: notes || null,
         status: 'PENDING',
@@ -278,7 +316,23 @@ export const updateVendorBooth = async (req: AuthRequest, res: Response) => {
     if (vendorEmail !== undefined) updateData.vendorEmail = vendorEmail;
     if (vendorPhone !== undefined) updateData.vendorPhone = vendorPhone;
     if (notes !== undefined) updateData.notes = notes;
-    if (boothFee !== undefined) updateData.boothFee = new Decimal(boothFee);
+    // The vendor agreed to automatic payment of the amount they were shown. A higher one needs a new yes: the same write that raises
+    // the fee turns automatic payment off, so no billing run can charge the new amount to the saved card.
+    const oldFeeCents = Math.round(Number(existing.boothFee) * 100);
+    let newFeeCents = oldFeeCents;
+    const autoPayWasOn = !!existing.vendorSquareCardId;
+    if (boothFee !== undefined) {
+      const parsedFee = parseBoothFeeCents(boothFee);
+      if (typeof parsedFee === 'object') return res.status(400).json({ error: parsedFee.error });
+      newFeeCents = parsedFee;
+      updateData.boothFee = new Decimal(newFeeCents / 100);
+      if (newFeeCents > oldFeeCents) {
+        // Also when no card was on file a moment ago: one saved between the read above and this write was for the old amount.
+        const { vendorSquareBillingCancelledAt, ...noCard } = autoPayOffData();
+        Object.assign(updateData, noCard, autoPayWasOn ? { vendorSquareBillingCancelledAt } : {});
+      }
+    }
+    const autoPayTurnedOff = autoPayWasOn && newFeeCents > oldFeeCents;
     if (revenueSharePercent !== undefined) {
       const clamped = clampRevenueSharePercent(revenueSharePercent);
       if (typeof clamped === 'object') return res.status(400).json({ error: clamped.error });
@@ -312,7 +366,13 @@ export const updateVendorBooth = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    return res.status(200).json(serializeBooth(updated));
+    if (newFeeCents !== oldFeeCents) {
+      notifyVendorBoothFeeChanged(boothId, { oldFeeCents, newFeeCents, autoPayWasOn }).catch(err =>
+        console.warn('[booth-lifecycle] Fee change notification failed for booth', boothId, err)
+      );
+    }
+
+    return res.status(200).json({ ...serializeBooth(updated), ...(autoPayTurnedOff ? { autoPayTurnedOff: true } : {}) });
   } catch (error) {
     console.error('[updateVendorBooth] Error:', error);
     return res.status(500).json({ error: 'Failed to update vendor booth' });
@@ -799,7 +859,7 @@ export const claimVendorBooth = async (req: AuthRequest, res: Response) => {
     }
     if (booth.userId === req.user.id) {
       // Idempotent — already claimed by this same user
-      return res.status(200).json(serializeBooth(booth));
+      return res.status(200).json(serializeBoothForVendor(booth));
     }
 
     // One User = one booth per hub (not across hubs — a User may operate booths in
@@ -811,10 +871,19 @@ export const claimVendorBooth = async (req: AuthRequest, res: Response) => {
       return res.status(409).json({ error: 'You already operate a different booth in this hub' });
     }
 
-    const claimed = await prisma.vendorBooth.update({
-      where: { id: booth.id },
+    // Only an unclaimed booth can be claimed, so of two people claiming at once exactly one gets it.
+    const claim = await prisma.vendorBooth.updateMany({
+      where: { id: booth.id, userId: null, deletedAt: null },
       data: { userId: req.user.id },
     });
+    const claimed = await prisma.vendorBooth.findUnique({ where: { id: booth.id } });
+    if (!claimed || claimed.userId !== req.user.id) {
+      return res.status(409).json({ error: 'This booth has already been claimed by another user' });
+    }
+    if (claim.count === 0) {
+      // The same user's second click: already theirs, and the organizer has been told.
+      return res.status(200).json(serializeBoothForVendor(claimed));
+    }
 
     // Tell the hub organizer. This is the gap that stranded a real vendor: the claim
     // above sets ONLY userId, so the booth stays PENDING and addBoothCartItems still
@@ -826,7 +895,7 @@ export const claimVendorBooth = async (req: AuthRequest, res: Response) => {
       console.warn('[booth-lifecycle] Claim notification failed for booth', claimed.id, err)
     );
 
-    return res.status(200).json(serializeBooth(claimed));
+    return res.status(200).json(serializeBoothForVendor(claimed));
   } catch (error) {
     console.error('[claimVendorBooth] Error:', error);
     return res.status(500).json({ error: 'Failed to claim vendor booth' });
@@ -1090,7 +1159,7 @@ export const squareSetupVendorBoothFeeBilling = async (req: AuthRequest, res: Re
   try {
     if (!req.user) return res.status(401).json({ error: 'Authentication required' });
     const { vendorBoothId } = req.params;
-    const { sourceId } = req.body as { sourceId?: string };
+    const { sourceId, boothFee: shownBoothFee } = req.body as { sourceId?: string; boothFee?: unknown };
     if (!sourceId) return res.status(400).json({ error: 'sourceId is required' });
 
     const booth = await prisma.vendorBooth.findUnique({
@@ -1099,6 +1168,13 @@ export const squareSetupVendorBoothFeeBilling = async (req: AuthRequest, res: Re
     });
     if (!booth || booth.deletedAt) return res.status(404).json({ error: 'Booth not found' });
     if (booth.userId !== req.user.id) return res.status(403).json({ error: 'You do not operate this booth' });
+    // The page sends the rent it showed. If the rent went up since that page loaded, the vendor has not agreed to it.
+    if (shownBoothFee !== undefined && parseBoothFeeCents(shownBoothFee) !== Math.round(Number(booth.boothFee) * 100)) {
+      return res.status(409).json({
+        error: `The booth rent is now $${Number(booth.boothFee).toFixed(2)} a month. Reload this page to check it, then turn on auto-pay.`,
+        code: 'BOOTH_FEE_CHANGED',
+      });
+    }
 
     const hubOwnerOrganizer = booth.hub.organizer;
     if (!hubOwnerOrganizer.squareOnboarded || !hubOwnerOrganizer.squareLocationId) {
@@ -1114,14 +1190,18 @@ export const squareSetupVendorBoothFeeBilling = async (req: AuthRequest, res: Re
       sourceId,
     });
 
-    await prisma.vendorBooth.update({
-      where: { id: booth.id },
+    // Only while the rent is still the one checked above: a raise that landed meanwhile must not find a fresh card.
+    const saved = await prisma.vendorBooth.updateMany({
+      where: { id: booth.id, boothFee: booth.boothFee },
       data: {
         vendorSquarePlatformCustomerId: platformCustomerId,
         vendorSquareCardId: sharedCardId,
         vendorSquareBillingCancelledAt: null,
       },
     });
+    if (saved.count !== 1) {
+      return res.status(409).json({ error: 'The booth rent just changed. Reload this page to check it, then turn on auto-pay.', code: 'BOOTH_FEE_CHANGED' });
+    }
 
     return res.status(200).json({ configured: true });
   } catch (error) {
@@ -1154,11 +1234,7 @@ export const cancelVendorBoothFeeBillingSetup = async (req: AuthRequest, res: Re
 
     await prisma.vendorBooth.update({
       where: { id: booth.id },
-      data: {
-        vendorSquarePlatformCustomerId: null,
-        vendorSquareCardId: null,
-        vendorSquareBillingCancelledAt: new Date(),
-      },
+      data: autoPayOffData(),
     });
 
     if (wasConfigured) {

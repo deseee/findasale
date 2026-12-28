@@ -45,6 +45,32 @@ describe('planGroup: three-way merge', () => {
     expect(p.shortfall).toBe(0);
   });
 
+  describe("a consignor's item of the same card", () => {
+    const consigned = (over: Record<string, any> = {}) => ({ ...fakeItem('theirs', over), consignorId: 'con-1' }) as FakeItemRow;
+
+    it('is never reduced: only the shop units are removed and the rest is a shortfall', () => {
+      const g = groupOf(consigned({ stockTotal: 2, card: { tcgplayerQty: 2 } }), fakeItem('ours', { stockTotal: 1, card: { tcgplayerQty: 1 } }));
+      const p = planGroup(g, fileRow(0), OPTS);
+      expect(p.sells).toEqual([{ itemId: 'ours', units: 1 }]);
+      expect(p.shortfall).toBe(2);
+      expect(p.availableAfter).toBe(2);
+    });
+
+    it('is never raised: the oldest shop item is, and with no shop item the card needs the regular import', () => {
+      const theirs = consigned({ stockTotal: 1, card: { tcgplayerQty: 1 } });
+      const ours = fakeItem('ours', { stockTotal: 1, card: { tcgplayerQty: 0 } });
+      expect(planGroup(groupOf(theirs, ours), fileRow(3), OPTS).raise).toEqual({ itemId: 'ours', units: 2 });
+      expect(planGroup(groupOf(theirs), fileRow(3), OPTS)).toMatchObject({ kind: 'NEEDS_NEW_ITEM', raise: null });
+    });
+
+    it('keeps its stock when a whole file is applied', async () => {
+      const db = new FakeSyncDb([consigned({ stockTotal: 2, card: { tcgplayerQty: 2 } })]);
+      const report = await applyReconcile(db, 'sale-1', { rows: [fileRow(0)], problems: [], problemCount: 0, rowsTotal: 1 }, OPTS, fakeDeps(db));
+      expect(db.find('theirs')).toMatchObject({ stockTotal: 2, stockSold: 0, status: 'AVAILABLE' });
+      expect(report.totals).toMatchObject({ unitsRemoved: 0, shortfallUnits: 2 });
+    });
+  });
+
   it('is a no-op when the file matches the baseline', () => {
     const g = groupOf(fakeItem('a', { stockTotal: 3, card: { tcgplayerQty: 5 } }));
     const p = planGroup(g, fileRow(5), OPTS);

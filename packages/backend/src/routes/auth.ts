@@ -14,7 +14,7 @@ import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { EMAIL_VERIFICATION_TTL_MS, reportVerificationSendFailure } from '../utils/emailVerificationSend'; // 2026-10-23
 import { createNotification } from '../lib/notificationService';
 import { escapeHtml } from '../utils/htmlEscape';
-import { normalizeEmailInput, stripSensitiveUserFields, hashOpaqueToken, tokenLookupCandidates } from '../utils/authSecurity';
+import { normalizeEmailInput, passwordProblem, stripSensitiveUserFields, hashOpaqueToken, tokenLookupCandidates } from '../utils/authSecurity';
 import { requireSameSiteOrigin } from '../middleware/requireSameSiteOrigin'; // 2026-09-30: Origin/Referer allowlist for the CSRF-exempt cookie POSTs /logout and /refresh
 import { signSocketToken, SOCKET_TOKEN_TTL_SECONDS } from '../lib/socketToken';
 import { rotateRefreshToken, revokeAllRefreshTokensForUser, revokeFamilyOfToken, setRefreshCookie } from '../services/refreshTokenService';
@@ -280,6 +280,8 @@ router.post('/change-password', authenticate, async (req: AuthRequest, res: Resp
     if (!isMatch) {
       return res.status(400).json({ message: 'Current password is incorrect' });
     }
+    const problem = passwordProblem(newPassword);
+    if (problem) return res.status(400).json({ message: problem });
 
     const hashed = await bcrypt.hash(newPassword, 10);
     // 2026-12-27: a new password replaces every other way in. Passkeys and the linked social login go with the old
@@ -399,6 +401,8 @@ router.post('/reset-password', resetPasswordLimiter, async (req: Request, res: R
     const validatedData = resetPasswordSchema.parse(req.body);
     const { token } = validatedData;
     const newPassword = (validatedData.newPassword ?? validatedData.password) as string;
+    const problem = passwordProblem(newPassword);
+    if (problem) return res.status(400).json({ message: problem });
 
     // 2026-09-30: tokens are stored as 'sha256:<hex>'. Match the hashed form first, then a legacy plaintext row written
     // before this change (valid for at most its original 1h). A presented value that starts with the hash marker

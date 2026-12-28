@@ -9,7 +9,8 @@
  *            behind the same address use a browser and notice nothing.
  *
  * Never acted on: admins, INTERNAL_EMAILS_CSV accounts (once their address is verified), ACCOUNT_WATCH_EXEMPT_USER_IDS,
- * our own proxies, and addresses our own tools use. Until the QuarantineAction table exists, or with ACCOUNT_WATCH_OBSERVE_ONLY=1, it only reports.
+ * our own proxies, and addresses our own tools use. An account that is never acted on is still watched: the admins are
+ * told when it reaches the limit, and services/signInWatch.ts tells them about unusual sign-ins to it. Until the QuarantineAction table exists, or with ACCOUNT_WATCH_OBSERVE_ONLY=1, it only reports.
  */
 import * as Sentry from '@sentry/node';
 import { prisma } from '../lib/prisma';
@@ -88,6 +89,23 @@ function report(what: string, verdict: Verdict, extra: Record<string, unknown>):
 }
 
 // ── Accounts ──────────────────────────────────────────────────────────────────
+/** Accounts the quarantine never acts on: admins, our own (with a confirmed address), and the ones listed by id. */
+export const isExempt = (userId: string, user: { email: string; emailVerified: boolean; role: string; roles: string[] }): boolean =>
+  user.role === 'ADMIN' || user.roles.includes('ADMIN')
+  || (user.emailVerified && list('INTERNAL_EMAILS_CSV').includes(user.email.toLowerCase()))
+  || list('ACCOUNT_WATCH_EXEMPT_USER_IDS').includes(userId.toLowerCase());
+
+/** An exempt account did something the admins should look at. Nothing is changed on it. */
+export async function reportExempt(title: string, userId: string, reasons: string[]): Promise<void> {
+  console.warn(`[accountWatch] ${title}: ${userId}`);
+  Sentry.captureMessage(`accountWatch: ${title}`, { level: 'warning', extra: { userId, reasons } });
+  const account = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } });
+  await tellAdmins(title, `${account?.name || account?.email || userId}: ${reasons.join(', ')}. Nothing was locked. If this was not you, change its password and sign it out everywhere.`);
+}
+
+const exemptToldAt = new Map<string, number>();
+const EXEMPT_QUIET = 6 * HOUR;
+
 export async function quarantineAccount(userId: string, verdict: Verdict): Promise<Outcome> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -97,8 +115,13 @@ export async function quarantineAccount(userId: string, verdict: Verdict): Promi
     },
   });
   if (!user || user.suspendedAt || user.deletedAt) return 'already';
-  if (user.role === 'ADMIN' || user.roles.includes('ADMIN') || (user.emailVerified && list('INTERNAL_EMAILS_CSV').includes(user.email.toLowerCase()))
-    || list('ACCOUNT_WATCH_EXEMPT_USER_IDS').includes(userId.toLowerCase())) return 'exempt';
+  if (isExempt(userId, user)) {
+    if (Date.now() - (exemptToldAt.get(userId) ?? 0) >= EXEMPT_QUIET) {
+      exemptToldAt.set(userId, Date.now());
+      await reportExempt('A protected account behaved unusually', userId, verdict.reasons);
+    }
+    return 'exempt';
+  }
   const established = Date.now() - user.createdAt.getTime() >= ESTABLISHED_AFTER || Boolean(user.organizer?.squareMerchantId)
     || (await prisma.purchase.count({ where: { userId, status: 'PAID', isTestTransaction: false } })) > 0;
   if (observeOnly() || !underCap(established ? 'established' : 'account')) {

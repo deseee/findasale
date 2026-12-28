@@ -23,6 +23,7 @@ import { AuthRequest } from '../middleware/auth';
 import { escapeHtml } from '../utils/htmlEscape';
 import { isSameOriginRedirect, checkAdultDob, passwordProblem, normalizeEmailInput, stripSensitiveUserFields, hashOpaqueToken, tokenLookupCandidates } from '../utils/authSecurity';
 import { issueRefreshToken } from '../services/refreshTokenService';
+import { finishApprovedClaim } from '../services/claimRequestService';
 import { enforceOAuthAssertion } from '../utils/oauthAssertion';
 import { createNotification } from '../lib/notificationService';
 
@@ -1369,6 +1370,7 @@ export const verifyEmail = async (req: Request, res: Response) => {
     if (claimed.count !== 1) {
       return res.status(400).json({ message: 'Invalid or expired verification token' });
     }
+    await finishApprovedClaim(user.id); // a listing an admin approved for this address is theirs now
 
     res.status(200).json({
       message: 'Email verified successfully! You can now publish your sales.',

@@ -64,6 +64,7 @@ import rateLimit from 'express-rate-limit';
 import { createRateLimitStore, resilientLimiter, isWhitelistedIP, isTrustedServerRequest, createBurstAlerter, getVerifiedSessionUserId } from './middleware/rateLimitShared'; // rate-limit hardening (2026-08-27): Redis store/whitelist/burst-alert helpers extracted here so routes/auth.ts and middleware/rateLimiter.ts can reach them without a circular import back to this file. getVerifiedSessionUserId added 2026-09-05 -- see its definition for the globalLimiter cookie-session recognition fix.
 import { csrfTokenCookie, validateCsrfToken } from './middleware/csrf';
 import { isCrawlerLogAuthorized } from './utils/crawlerLogAuth';
+import { redactPath } from './utils/redactPath';
 import { isExtensionBearerRequest } from './middleware/extensionBearerOnly';
 import authRoutes from './routes/auth';
 import passkeyRoutes from './routes/passkey';
@@ -503,7 +504,7 @@ const globalLimiter = rateLimit({
   // default response entirely, so it must still send the same 429 JSON body itself.
   handler: (req, res) => {
     const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip;
-    console.warn(`[rateLimit] 429 ${req.method} ${req.path} ip=${ip} ua="${req.headers['user-agent'] || ''}"`);
+    console.warn(`[rateLimit] 429 ${req.method} ${redactPath(req.path)} ip=${ip} ua="${req.headers['user-agent'] || ''}"`);
     globalLimiterBurstAlert(req); // rate-limit hardening Item 3
     res.status(429).json({ error: 'Too many requests, please try again later.' });
   },

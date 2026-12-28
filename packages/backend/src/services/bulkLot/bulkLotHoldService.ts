@@ -39,6 +39,8 @@ export const ORGANIZER_HOLD_MAX_HOURS = 168;
 export const SHOPPER_HOLD_MINUTES = 120;
 export const MAX_ACTIVE_HOLDS_PER_LOT = 25;
 export const MAX_ACTIVE_SHOPPER_HOLDS = 5;
+/** Holds one shopper may place in any 24 hours, whatever became of them (released, expired and paid ones count). */
+export const MAX_SHOPPER_HOLDS_PER_DAY = 10;
 export const HOLD_STATUSES = ['ACTIVE', 'CONVERTED', 'RELEASED', 'EXPIRED'] as const;
 
 /**
@@ -55,6 +57,7 @@ export type BulkHoldErrorCode =
   | 'BULK_HOLD_NOT_FOUND'
   | 'BULK_HOLD_NOT_ACTIVE'
   | 'BULK_HOLD_LIMIT'
+  | 'BULK_HOLD_DAILY_LIMIT'
   | 'BULK_HOLD_HAS_INVOICE'
   | 'BULK_HOLD_LINK_FAILED'
   | 'BULK_HOLD_PAYMENT_FAILED'
@@ -64,6 +67,7 @@ export const BULK_HOLD_MESSAGES: Record<BulkHoldErrorCode, string> = {
   BULK_HOLD_NOT_FOUND: 'That hold was not found.',
   BULK_HOLD_NOT_ACTIVE: 'That hold is no longer active.',
   BULK_HOLD_LIMIT: 'There are too many holds on this lot right now. Try again after one is released.',
+  BULK_HOLD_DAILY_LIMIT: 'You have placed as many holds as you can in one day. Try again tomorrow, or ask the shop.',
   BULK_HOLD_HAS_INVOICE: 'A payment request is already open for this hold. Finish it or cancel it first.',
   BULK_HOLD_LINK_FAILED: 'The payment link could not be cancelled. The cards stay held. Try again in a moment.',
   BULK_HOLD_PAYMENT_FAILED: 'The payment could not be recorded. The cards stay held. Try again in a moment.',
@@ -271,7 +275,7 @@ export async function placeBulkHold(db: HoldDb, deps: HoldDeps, actor: HoldActor
     plan = planBulkLine(row, input.quantity, null);
   }
 
-  // The hold caps (25 active holds per lot; for a shopper, 1 per lot and 5 in all) are checked INSIDE the transaction below, under
+  // The hold caps (25 active holds per lot; for a shopper, 1 per lot, 5 in all and 10 placed in 24 hours) are checked INSIDE the transaction below, under
   // advisory locks. Counting out here, before the lock, let concurrent requests (a double-click, two staff at the counter) all
   // read the same count, all pass, and all take cards.
 
@@ -297,6 +301,8 @@ export async function placeBulkHold(db: HoldDb, deps: HoldDeps, actor: HoldActor
         if (mineOnLot >= 1) throw new BulkHoldError('BULK_HOLD_LIMIT', 409);
         const mineTotal = await tx.bulkLotHold.count({ where: { status: 'ACTIVE', shopperUserId: actor.userId } });
         if (mineTotal >= MAX_ACTIVE_SHOPPER_HOLDS) throw new BulkHoldError('BULK_HOLD_LIMIT', 409);
+        const placedToday = await tx.bulkLotHold.count({ where: { shopperUserId: actor.userId, createdAt: { gte: new Date(now.getTime() - 24 * 3_600_000) } } });
+        if (placedToday >= MAX_SHOPPER_HOLDS_PER_DAY) throw new BulkHoldError('BULK_HOLD_DAILY_LIMIT', 429);
       }
 
       await deps.sell(tx, itemId, plan.cards);

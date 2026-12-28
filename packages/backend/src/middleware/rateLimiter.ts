@@ -107,6 +107,21 @@ export const ebayRepushLimiter = rateLimit({
 });
 
 /**
+ * Buying pool limiter: 10 creates, joins and cancels an hour per signed-in user, together. Mounted AFTER authenticate so
+ * the key is the user id, not the IP. Redis-backed so the budget is shared across instances.
+ */
+export const buyingPoolLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 10,
+  keyGenerator: getKeyGenerator,
+  validate: false,
+  message: { message: 'Too many buying pool changes. Please try again in an hour.' },
+  standardHeaders: false,
+  legacyHeaders: false,
+  store: createRateLimitStore('rl:buyingPool:'),
+});
+
+/**
  * Feed limiter: 100 requests per minute per IP
  */
 export const feedLimiter = rateLimit({
@@ -169,6 +184,21 @@ export const aiAnalyzeLimiter = rateLimit({
   message: 'Too many smart-tagging requests. Maximum 50 per hour.',
   standardHeaders: false,
   legacyHeaders: false,
+});
+
+/**
+ * Barcode lookup limiter: 30 per minute per signed-in user. Each lookup is a call to the eBay catalog, whose daily
+ * allowance is shared by the whole app. Redis-backed so the budget is shared across instances.
+ */
+export const barcodeLookupLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 30,
+  keyGenerator: getKeyGenerator,
+  validate: false,
+  message: { message: 'Too many barcode lookups. Wait a minute and try again.' },
+  standardHeaders: false,
+  legacyHeaders: false,
+  store: createRateLimitStore('rl:barcodeLookup:'),
 });
 
 /**

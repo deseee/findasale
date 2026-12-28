@@ -125,8 +125,13 @@ export const csApi = {
     return res.data;
   },
 
-  hold: async (payoutId: string) => {
-    const res = await api.post(`${CS_BASE}/payouts/${enc(payoutId)}/hold`, {});
+  voidPayout: async (payoutId: string, reason: string) => {
+    const res = await api.post(`${CS_BASE}/payouts/${enc(payoutId)}/void`, { reason });
+    return res.data;
+  },
+
+  hold: async (payoutId: string, reason: string) => {
+    const res = await api.post(`${CS_BASE}/payouts/${enc(payoutId)}/hold`, { reason });
     return res.data;
   },
 

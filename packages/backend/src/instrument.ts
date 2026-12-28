@@ -5,6 +5,7 @@ import path from 'path';
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 import * as Sentry from '@sentry/node';
+import { redactSentryEvent } from './utils/redactPath';
 
 // Must be imported as the very first module in index.ts.
 // Initializes Sentry before any other code runs so all errors are captured.
@@ -32,6 +33,7 @@ Sentry.init({
     ) {
       return null;
     }
-    return event;
+    return redactSentryEvent(event);
   },
+  beforeSendTransaction: (event) => redactSentryEvent(event),
 });

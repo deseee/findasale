@@ -33,6 +33,7 @@ const mockPrisma: any = {
   $transaction: jest.fn(),
   organizer: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn((a: any) => ({ op: 'organizer.update', a })) },
   user: { update: jest.fn((a: any) => ({ op: 'user.update', a })) },
+  claimRequest: { findFirst: jest.fn().mockResolvedValue(null) },
 };
 jest.mock('../index', () => ({ __esModule: true, prisma: mockPrisma }));
 jest.mock('../lib/prisma', () => ({ __esModule: true, prisma: mockPrisma }));

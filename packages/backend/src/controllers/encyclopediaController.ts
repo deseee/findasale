@@ -192,12 +192,23 @@ export const updateEntry = async (req: AuthRequest, res: Response) => {
 export const getEntryRevisions = async (req: AuthRequest, res: Response) => {
   try {
     const { entryId } = req.params;
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 20;
+    const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 20, 1), 50);
+
+    // Same visibility as the entry itself: published, or the caller's own, or an admin.
+    const entry = await encyclopediaService.getEntry(entryId);
+    const isAdmin = req.user?.role === 'ADMIN' || (Array.isArray(req.user?.roles) && req.user.roles.includes('ADMIN'));
+    const isAuthor = !!req.user?.id && entry.authorId === req.user.id;
+    if (entry.status !== 'PUBLISHED' && !isAuthor && !isAdmin) {
+      return res.status(404).json({ message: 'Entry not found' });
+    }
 
     const revisions = await encyclopediaService.getEntryRevisions(entryId, limit);
 
     res.json({ revisions });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.message?.includes('not found')) {
+      return res.status(404).json({ message: 'Entry not found' });
+    }
     console.error('[Encyclopedia] Error fetching revisions:', error);
     res.status(500).json({ message: 'Failed to fetch revisions' });
   }

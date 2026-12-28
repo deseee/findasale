@@ -44,11 +44,21 @@ const PENDING_TTL_MINUTES = Number(process.env.BOOTH_CART_ABANDON_TTL_MINUTES) |
 const IN_PROGRESS_TTL_MINUTES =
   Number(process.env.BOOTH_CART_INPROGRESS_ABANDON_TTL_MINUTES) || PENDING_TTL_MINUTES * 4;
 
+const STUCK_CAPTURE_MINUTES = 15;
+
 export const sweepAbandonedBoothCarts = async (): Promise<void> => {
   if (process.env.BOOTH_CART_SWEEP_DISABLED === '1') {
     console.log('[booth-cart-sweep] Disabled via BOOTH_CART_SWEEP_DISABLED=1 -- skipping run.');
     return;
   }
+
+  // A server restart in the middle of a capture leaves the cart locked with nobody working on it. Unlock it, so the cashier can retry or
+  // cancel it and this job can pick it up later. A real capture takes seconds.
+  const unlocked = await prisma.boothCartTransaction.updateMany({
+    where: { status: 'CAPTURING', updatedAt: { lt: new Date(Date.now() - STUCK_CAPTURE_MINUTES * 60 * 1000) } },
+    data: { status: 'IN_PROGRESS' },
+  });
+  if (unlocked.count > 0) console.warn(`[booth-cart-sweep] Unlocked ${unlocked.count} cart(s) left behind by an interrupted capture`);
 
   const pendingCutoff = new Date(Date.now() - PENDING_TTL_MINUTES * 60 * 1000);
   const inProgressCutoff = new Date(Date.now() - IN_PROGRESS_TTL_MINUTES * 60 * 1000);
@@ -67,7 +77,11 @@ export const sweepAbandonedBoothCarts = async (): Promise<void> => {
 
   for (const cart of stale) {
     try {
-      const { released } = await releasePendingCartHold(cart);
+      const { released, paidLegIds } = await releasePendingCartHold(cart);
+      if (paidLegIds.length > 0) {
+        const { finalizePaidCartLegs } = await import('../controllers/vendorBoothCartController');
+        await finalizePaidCartLegs(cart.id);
+      }
       if (released) {
         console.log(`[booth-cart-sweep] Released abandoned cart ${cart.id} (hub ${cart.hubId}, was ${cart.status})`);
       } else {

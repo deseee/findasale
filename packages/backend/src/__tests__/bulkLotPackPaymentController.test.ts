@@ -63,6 +63,7 @@ jest.mock('../services/squarePaymentService', () => {
     resolveOrganizerSquareAccessToken: jest.fn(async () => 'organizer-token'),
     buildSquareIdempotencyKey: (parts: Array<string | null | undefined>) => parts.filter(Boolean).join('|').slice(0, 45),
     createSquareCharge: jest.fn(),
+    readSquarePaymentState: jest.fn(async () => ({ status: 'COMPLETED', refundedCents: 0 })),
   };
 });
 jest.mock('../services/cashFeeService', () => ({
@@ -89,7 +90,7 @@ jest.mock('../services/oversoldPaymentRefundService', () => {
 
 import { handleBulkPackPayment, tryHandleBulkPackPayment } from '../controllers/bulkLotPackPaymentController';
 import { prisma } from '../lib/prisma';
-import { createSquareCharge } from '../services/squarePaymentService';
+import { createSquareCharge, readSquarePaymentState } from '../services/squarePaymentService';
 import { settleOversoldPayment, notifyOversoldSettlement } from '../services/oversoldPaymentRefundService';
 import { fireSquarePurchaseEngagement } from '../services/squarePurchaseEngagementService';
 import { fanOutItemSoldWithdrawals } from '../services/soldFanOutService';
@@ -305,6 +306,63 @@ describe('declines, replays and lost races', () => {
     expect(charge).toHaveBeenCalledTimes(1);
     expect(db.purchase.rows).toHaveLength(1);
     expect(db.stock(lot).sold).toBe(1000);
+  });
+
+  it('a repeat answers with what was really bought, also when that purchase emptied the lot, and a token is good for one lot only', async () => {
+    db.item.rows.find((x: any) => x.id === lot).stockSold = 8000;
+    await buy({ packs: 2 });
+    const again = await buy({ packs: 1, sourceId: 'cnon:card-2' });
+    expect(again.statusCode).toBe(200);
+    expect(again.body).toMatchObject({ replay: true, packs: 2, cards: 2000, amountCents: 1600 });
+    const other = db.addPackLot({ title: 'Other', price: 8, stockTotal: 10000, isActive: true, draftStatus: 'PUBLISHED', listingType: 'FIXED_PRICE', auctionStartPrice: null, organizerDiscountAmount: null, sale: sale() }, 1000).id;
+    const wrongLot = await buy({ itemId: other });
+    expect(wrongLot.statusCode).toBe(400);
+    expect(charge).toHaveBeenCalledTimes(1);
+  });
+
+  it('sending a refunded attempt again does not buy a pack with the refunded payment', async () => {
+    const row = () => db.item.rows.find((x: any) => x.id === lot);
+    charge.mockImplementation(async () => ({ ok: true, paymentId: 'pay_same', status: 'COMPLETED', cardFingerprint: 'fp_1', riskLevel: null }));
+    charge.mockImplementationOnce(async () => {
+      row().stockSold = 9500;
+      return { ok: true, paymentId: 'pay_same', status: 'COMPLETED', cardFingerprint: 'fp_1', riskLevel: null };
+    });
+    expect((await buy({ packs: 1 })).body.refunded).toBe(true);
+    row().stockSold = 0; // cards came back
+    (readSquarePaymentState as jest.Mock).mockResolvedValueOnce({ status: 'COMPLETED', refundedCents: 800 });
+    const res = await buy({ packs: 1 });
+    expect(res.statusCode).toBe(402);
+    expect(db.purchase.rows).toHaveLength(0);
+    expect(db.stock(lot).sold).toBe(0);
+  });
+
+  it('a charge without an answer is asked again with the same key, and is never called failed when it stays unanswered', async () => {
+    charge.mockRejectedValueOnce(new Error('socket hang up'));
+    const ok = await buy({ packs: 1 });
+    expect(ok.statusCode).toBe(200);
+    expect(charge.mock.calls[0][0].idempotencyKey).toBe(charge.mock.calls[1][0].idempotencyKey);
+    charge.mockRejectedValue(new Error('socket hang up'));
+    const unknown = await buy({ packs: 1, clientToken: 'token-cccc-3333' });
+    expect(unknown.statusCode).toBe(502);
+    expect(unknown.body.code).toBe('BULK_PAYMENT_UNCONFIRMED');
+    expect(unknown.body.message).toContain('do not pay again');
+  });
+
+  it('a sale that was saved although the database reported an error still gets its after-sale work', async () => {
+    const realTx = db.$transaction;
+    db.$transaction = async (fn: any) => {
+      await realTx.call(db, fn);
+      throw new Error('lost the commit acknowledgement');
+    };
+    try {
+      const res = await buy({ packs: 1 });
+      expect(res.statusCode).toBe(200);
+      expect(settleCashDebtCollection).toHaveBeenCalledTimes(1);
+      expect(syncMarketplaceStock).toHaveBeenCalledWith(lot, { fullySoldOut: false, remainingStock: 9000 });
+      expect(settleOversoldPayment).not.toHaveBeenCalled();
+    } finally {
+      db.$transaction = realTx;
+    }
   });
 
   it('a new retry token is a new order', async () => {

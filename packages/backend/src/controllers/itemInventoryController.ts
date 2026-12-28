@@ -12,6 +12,15 @@ import {
 import { prisma } from '../lib/prisma';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
 
+/** Answers with the message of an InventoryError (written for the organizer), and with a general one for anything else. */
+function sendInventoryError(res: Response, error: any, fallback: string): void {
+  if (error?.name === 'InventoryError') {
+    res.status(error.status).json({ message: error.message });
+    return;
+  }
+  res.status(500).json({ message: fallback });
+}
+
 /**
  * Ownership gate for the handlers that take :itemId from the URL and hand it straight to a service that does
  * not check the caller (remove, price-history, pricing-advice). Loads the item with what
@@ -50,7 +59,7 @@ export const addItemToInventory = async (req: AuthRequest, res: Response): Promi
     }
 
     const { itemId } = req.body;
-    if (!itemId) {
+    if (!itemId || typeof itemId !== 'string') {
       res.status(400).json({ message: 'itemId is required' });
       return;
     }
@@ -59,7 +68,7 @@ export const addItemToInventory = async (req: AuthRequest, res: Response): Promi
     res.json({ item });
   } catch (error: any) {
     console.error('Error adding item to inventory:', error);
-    res.status(error.message.includes('not found') ? 404 : 400).json({ message: error.message });
+    sendInventoryError(res, error, 'Could not add the item to your inventory. Please try again.');
   }
 };
 
@@ -90,7 +99,7 @@ export const removeItemFromInventory = async (req: AuthRequest, res: Response): 
     res.json({ item });
   } catch (error: any) {
     console.error('Error removing item from inventory:', error);
-    res.status(400).json({ message: error.message });
+    res.status(500).json({ message: 'Could not remove the item from your inventory. Please try again.' });
   }
 };
 
@@ -109,7 +118,7 @@ export const pullItemFromInventory = async (req: AuthRequest, res: Response): Pr
     const { itemId } = req.params;
     const { saleId, priceOverride } = req.body;
 
-    if (!itemId || !saleId) {
+    if (!itemId || !saleId || typeof saleId !== 'string') {
       res.status(400).json({ message: 'itemId and saleId are required' });
       return;
     }
@@ -118,7 +127,7 @@ export const pullItemFromInventory = async (req: AuthRequest, res: Response): Pr
     res.json({ item: newItem });
   } catch (error: any) {
     console.error('Error pulling item from inventory:', error);
-    res.status(error.message.includes('Unauthorized') ? 403 : 400).json({ message: error.message });
+    sendInventoryError(res, error, 'Could not pull the item into the sale. Please try again.');
   }
 };
 
@@ -212,6 +221,6 @@ export const getItemPricingAdvice = async (req: AuthRequest, res: Response): Pro
     res.json({ suggestion });
   } catch (error: any) {
     console.error('Error getting pricing advice:', error);
-    res.status(error.message.includes('not found') ? 404 : 500).json({ message: error.message });
+    res.status(500).json({ message: 'Internal server error' });
   }
 };

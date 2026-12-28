@@ -97,7 +97,7 @@ export default function SignupFunnelPage() {
             {queue.oldestWaitingSince
               ? `, the oldest since ${new Date(queue.oldestWaitingSince).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
               : ''}
-            .
+            . <Link href="/admin/claims" className="font-medium underline">Answer them</Link>
           </div>
         )}
 

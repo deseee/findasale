@@ -21,7 +21,7 @@ const mockMatches = (row: any, where: any): boolean =>
     return row[key] === want;
   });
 const mockPrisma: any = {
-  workspaceMember: { findFirst: jest.fn(async ({ where }: any) => (mockMatches(mockMember, where) ? mockMember : null)) },
+  workspaceMember: { findFirst: jest.fn(async ({ where }: any) => (mockMatches(mockMember, where) ? mockMember : null)), findMany: jest.fn(async () => []) },
   organizerWorkspace: { findUnique: jest.fn(async () => ({ id: 'ws-1', ownerId: 'org-owner' })) },
   saleHub: { findUnique: jest.fn(async () => ({ id: 'hub-1', organizerId: 'org-owner' })) },
   organizer: {
@@ -31,6 +31,9 @@ const mockPrisma: any = {
 const mockRegisterList = jest.fn();
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@sentry/node', () => ({ captureException: jest.fn() }));
+jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService: { emails: { send: jest.fn() } } }));
+jest.mock('../services/squareBillingService', () => ({ chargeStoredCard: jest.fn(), computeSeatQuote: jest.fn(), friendlyChargeFailureMessage: jest.fn() }));
+jest.mock('../services/organizerBillingLedger', () => ({ claimBillingCharge: jest.fn(), completeBillingCharge: jest.fn(), failBillingCharge: jest.fn() }));
 jest.mock('../services/staffService', () =>
   new Proxy({ __esModule: true } as any, { get: (o, p) => (typeof p === 'symbol' ? undefined : p in o ? o[p] : (o[p] = (...a: unknown[]) => mockRegisterList(...a))) })
 );
@@ -39,6 +42,7 @@ import { requireWorkspaceMember } from '../middleware/workspaceAuth';
 import { requireBoothTokenOrTeamMember } from '../middleware/requireBoothAuth';
 import { getRegisterAccess } from '../controllers/staffController';
 import { resolveOrganizerOrTeamMember } from '../utils/posAuth';
+import { getMyWorkspace, listMembers } from '../controllers/workspaceController';
 
 const makeRes = () => {
   const res: any = { statusCode: 200, body: undefined };
@@ -53,6 +57,8 @@ const gates: Array<[string, (req: any) => Promise<boolean>]> = [
   ['workspace routes', async (req) => { const next = jest.fn(); await requireWorkspaceMember()(req, makeRes(), next); return next.mock.calls.length === 1; }],
   ['the booth register', async (req) => { const next = jest.fn(); await requireBoothTokenOrTeamMember()(req, makeRes(), next); return next.mock.calls.length === 1; }],
   ['the register-access list', async (req) => { const res = makeRes(); await getRegisterAccess(req, res); return res.statusCode === 200; }],
+  ['my workspace', async (req) => { const res = makeRes(); await getMyWorkspace(req, res); return res.statusCode === 200; }],
+  ['the member list', async (req) => { const res = makeRes(); await listMembers(req, res); return res.statusCode === 200; }],
   ['the POS', async (req) => (await resolveOrganizerOrTeamMember(req, makeRes(), { requireStripe: false })) !== null],
 ];
 

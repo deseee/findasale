@@ -7,6 +7,7 @@ import { PricingRequest, SourceResult } from '../types';
 import { prisma } from '../../../lib/prisma';
 import { recordAdapterFailure, resetFailureCounter, checkQuota, recordApiUsage } from '../circuit-breaker';
 import axios from 'axios';
+import { safeErrorForLog } from '../../../utils/logMask';
 import * as cheerio from 'cheerio';
 
 /**
@@ -131,7 +132,7 @@ export class EbthAdapter implements PricingAdapter {
 
       return results;
     } catch (error) {
-      console.error('[EBTH] Error:', error);
+      console.error(`[EBTH] Error: ${safeErrorForLog(error)}`); // not the error object: it holds the request, key included
       await recordAdapterFailure(this.sourceId);
       return [];
     }

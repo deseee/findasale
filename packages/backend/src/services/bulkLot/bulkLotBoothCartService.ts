@@ -169,11 +169,12 @@ async function releaseOne(db: Pick<CartLotDb, '$transaction'>, line: { id: strin
   });
 }
 
-/** Cancelled or abandoned cart: every RESERVED line goes back. Returns the item ids whose card count changed. */
-export async function releaseAllCartLotLines(db: CartLotDb, cartId: string): Promise<string[]> {
+/** Cancelled or abandoned cart: every RESERVED line goes back, except lines of `paidBoothIds`. Returns the item ids whose card count changed. */
+export async function releaseAllCartLotLines(db: CartLotDb, cartId: string, paidBoothIds: ReadonlyArray<string> = []): Promise<string[]> {
   const rows = await db.boothCartBulkLine.findMany({ where: { boothCartTransactionId: cartId, status: 'RESERVED' } });
   const changed: string[] = [];
   for (const row of rows) {
+    if (paidBoothIds.includes(String(row.vendorBoothId))) continue;
     try {
       if (await releaseOne(db, { id: row.id, itemId: row.itemId, quantity: Number(row.quantity) })) changed.push(String(row.itemId));
     } catch (err) {
