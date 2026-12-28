@@ -50,6 +50,12 @@ describe('sendWeeklyEmails pacing and quota handling', () => {
     expect(weeklySendPacing.sleep).toHaveBeenCalledWith(600);
   });
 
+  it('asks only for shoppers whose address is confirmed', async () => {
+    mockUsers.mockResolvedValue([]);
+    await sendWeeklyEmails();
+    expect(mockUsers.mock.calls[0][0].where).toMatchObject({ role: 'USER', emailVerified: true });
+  });
+
   it('stops the loop on QuotaExceededError instead of attempting the rest', async () => {
     mockUsers.mockResolvedValue(users(5));
     mockSend.mockResolvedValueOnce({ id: 'ok' }).mockRejectedValueOnce(new MockQuotaExceededError('Daily Gmail quota exceeded: 1800/1800. Send blocked.'));

@@ -188,6 +188,8 @@ export const sendWeeklyEmails = async (): Promise<void> => {
       where: {
         role: 'USER', // Only regular shoppers, not organizers
         updatedAt: { gte: thirtyDaysAgo },
+        // Only addresses their owner has confirmed: unconfirmed ones may be mistyped, dead or not theirs
+        emailVerified: true,
       },
       select: {
         id: true,
