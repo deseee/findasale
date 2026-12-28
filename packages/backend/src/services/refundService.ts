@@ -2,6 +2,7 @@ import { prisma } from '../lib/prisma';
 import { restockKitIfKit, recomputeKitsForComponents } from './itemKitStock'; // Kits (2026-10-16): a refunded kit sale gives its components back
 import * as Sentry from '@sentry/node';
 import { notifyVendorBoothSaleRefunded } from './vendorBoothSaleNotificationService'; // tell the vendor their booth sale was refunded
+import { noteRefundAfterPaidPayout } from './consignorPayoutRefundNotice'; // a refund on a sale already paid out to a consignor
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { createNotification } from '../lib/notificationService'; // organizer clawback notification (see below)
 import {
@@ -270,6 +271,7 @@ async function executeBulkCashRefund(
   notifyVendorBoothSaleRefunded(purchaseId).catch(err =>
     console.error(`[executeBulkCashRefund] Vendor refund notification failed for purchase ${purchaseId} (non-fatal):`, err)
   );
+  void noteRefundAfterPaidPayout(purchaseId); // never throws
 
   return {
     refundedAmount: refundAmount,
@@ -676,6 +678,7 @@ export async function executeVerifiedRefund(
   notifyVendorBoothSaleRefunded(purchaseId).catch(err =>
     console.error(`[executeVerifiedRefund] Vendor refund notification failed for purchase ${purchaseId} (non-fatal):`, err)
   );
+  void noteRefundAfterPaidPayout(purchaseId); // never throws
 
   return {
     refundedAmount: refundAmount,

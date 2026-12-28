@@ -411,7 +411,13 @@ const ConsignorsPage: React.FC = () => {
         setConsignors(prev =>
           prev.map(c => (c.id === editingConsignor.id ? response.data : c))
         );
-        showToast('Consignor updated', 'success');
+        // A changed email gets a new portal link on the server; the link sent to the old address stops working.
+        showToast(
+          response.data.portalToken !== editingConsignor.portalToken
+            ? 'Consignor updated. The email changed, so they have a new portal link. Send them a new invite.'
+            : 'Consignor updated',
+          'success'
+        );
       }
 
       handleCloseModal();
@@ -1717,7 +1723,7 @@ const ConsignorsPage: React.FC = () => {
       <ConfirmDialog
         isOpen={archiveOffer.open}
         title="Archive instead?"
-        message={`${archiveOffer.message}\n\nArchiving "${archiveOffer.name}" hides them from the pickers and takes no new price tags. Their sales, payouts and ledger stay exactly as they are, and you can unarchive them any time.`}
+        message={`${archiveOffer.message}\n\nArchiving "${archiveOffer.name}" hides them from the pickers and takes no new price tags. Their sales, payouts and ledger stay exactly as they are, and you can unarchive them any time. Their portal link stops working; send a new invite if you unarchive them.`}
         confirmLabel="Archive"
         onConfirm={() => performArchive(archiveOffer.id, true)}
         onCancel={() => setArchiveOffer({ open: false, id: '', name: '', message: '' })}

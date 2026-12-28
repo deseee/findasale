@@ -15,6 +15,7 @@ import Link from 'next/link';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
 import { useToast } from '../../../components/ToastContext';
+import ConfirmDialog from '../../../components/ConfirmDialog';
 import ConsignorPayoutModal from '../../../components/ConsignorPayoutModal';
 import LockedPlaceholder from '../../../components/consignor-payouts/LockedPlaceholder';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
@@ -57,6 +58,8 @@ const ConsignorDetailPage: React.FC = () => {
   const [consignor, setConsignor] = useState<Consignor | null>(null);
   const [loading, setLoading] = useState(true);
   const [showPayoutModal, setShowPayoutModal] = useState(false);
+  const [confirmNewLink, setConfirmNewLink] = useState(false);
+  const [rotatingLink, setRotatingLink] = useState(false);
   const [activeTab, setActiveTab] = useState<'items' | 'payouts'>('items');
 
   const fetchConsignor = async () => {
@@ -88,6 +91,19 @@ const ConsignorDetailPage: React.FC = () => {
   const handlePayoutSuccess = () => {
     setShowPayoutModal(false);
     fetchConsignor(); // Refresh to show new payout
+  };
+
+  const handleNewPortalLink = async () => {
+    setConfirmNewLink(false);
+    setRotatingLink(true);
+    try {
+      await api.post(`/consignors/${id}/rotate-portal-link`);
+      showToast('New portal link created. Send it from the Consignors page.', 'success');
+    } catch (error: any) {
+      showToast(error.response?.data?.error || 'Failed to create a new portal link', 'error');
+    } finally {
+      setRotatingLink(false);
+    }
   };
 
   if (authLoading || tierLoading) {
@@ -161,6 +177,14 @@ const ConsignorDetailPage: React.FC = () => {
               className="mt-4 min-h-[44px] bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded-lg transition-colors"
             >
               Record a payment
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmNewLink(true)}
+              disabled={rotatingLink}
+              className="mt-4 ml-3 min-h-[44px] text-sm font-bold text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50"
+            >
+              {rotatingLink ? 'Creating link...' : 'New portal link'}
             </button>
           </div>
 
@@ -347,6 +371,15 @@ const ConsignorDetailPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={confirmNewLink}
+        title="Create a new portal link?"
+        message={`The link ${consignor.name} has now stops working right away. You will need to send them the new one from the Consignors page.`}
+        confirmLabel="Create new link"
+        onConfirm={handleNewPortalLink}
+        onCancel={() => setConfirmNewLink(false)}
+      />
 
       {/* Payout Modal */}
       {showPayoutModal && (

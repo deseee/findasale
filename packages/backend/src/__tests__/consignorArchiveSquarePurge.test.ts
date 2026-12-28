@@ -107,7 +107,7 @@ describe('archive removes the Square connection, keeps the records', () => {
     expect(res.status).toHaveBeenCalledWith(500);
   });
 
-  it('archiving a consignor with no Square connection does not call Square and writes only archivedAt', async () => {
+  it('archiving a consignor with no Square connection does not call Square and writes only archivedAt and a new portal link', async () => {
     mockPrisma.consignor.findFirst.mockResolvedValue(
       connected({ squareAccountId: null, squareOnboarded: false, squareAccessTokenEncrypted: null, squareRefreshTokenEncrypted: null })
     );
@@ -115,7 +115,9 @@ describe('archive removes the Square connection, keeps the records', () => {
     await ctl.archiveConsignor(req(), res);
     expect(mockRevoke).not.toHaveBeenCalled();
     const data = mockPrisma.consignor.update.mock.calls[0][0].data;
-    expect(Object.keys(data)).toEqual(['archivedAt']);
+    expect(Object.keys(data)).toEqual(['archivedAt', 'portalToken', 'inviteEmailSentAt']);
+    expect(data.portalToken).toMatch(/^[0-9a-f]{48}$/);
+    expect(data.inviteEmailSentAt).toBeNull();
     expect(res.json.mock.calls[0][0]).not.toHaveProperty('squareConnectionRemoved');
   });
 

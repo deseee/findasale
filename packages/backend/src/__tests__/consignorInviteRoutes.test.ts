@@ -25,6 +25,7 @@ jest.mock('../controllers/consignorController', () => {
     'archiveConsignor',
     'unarchiveConsignor',
     'resendConsignorInvite',
+    'rotateConsignorPortalLink',
   ];
   return Object.fromEntries(names.map((n) => [n, jest.fn()]));
 });

@@ -331,6 +331,13 @@ const OWNER_ORGANIZER_SELECT = { id: true, userId: true, subscriptionTier: true,
 // so existing importers keep working.
 export { normalizeFccId };
 
+// A SOLD item with a consignor on it is what that consignor is owed for. Its consignor and price stay as sold and it is
+// not deleted, the same as the bulk edits in routes/items.ts (SOLD is never eligible there for price, consignor or delete).
+const consignedItemSoldBody = (action: string) => ({
+  message: `This item sold for a consignor, so ${action}. If the sale fell through, make the item available again first.`,
+  code: 'CONSIGNED_ITEM_SOLD',
+});
+
 const fieldValueChanged = (existing: unknown, next: unknown): boolean => {
   const norm = (v: unknown): unknown => (v === undefined || v === '' ? null : v);
   const a = norm(existing);
@@ -2364,6 +2371,12 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
         ? nextPriceNum !== currentPriceNum
         : Math.abs(nextPriceNum - currentPriceNum) >= 0.005;
     }
+    if (
+      item.status === 'SOLD' && item.consignorId &&
+      (priceChanged || (consignorId !== undefined && fieldValueChanged(item.consignorId, consignorId)))
+    ) {
+      return res.status(409).json(consignedItemSoldBody('its price and consignor cannot be changed'));
+    }
     if (price !== undefined) {
       updateData.price = price ? parseFloat(price) : null;
       // ADR markdown-cycle-ebay-price-sync (2026-09-15), Dev Instructions step 8: stamp
@@ -3962,6 +3975,10 @@ export const deleteItem = async (req: AuthRequest, res: Response) => {
         message: 'This is a kit. Remove it with the kit removal (the Delete button on a kit uses it) so the items inside are freed.',
         code: 'KIT_USE_KIT_REMOVAL',
       });
+    }
+
+    if (item.status === 'SOLD' && item.consignorId) {
+      return res.status(409).json(consignedItemSoldBody('it cannot be deleted'));
     }
 
     // ADR-136 Addendum B (#659): a lot with cards out on a hold or in a hub cart cannot be deleted from under them.

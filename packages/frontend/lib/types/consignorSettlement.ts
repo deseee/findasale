@@ -207,6 +207,13 @@ export interface RunSummary {
   payoutCount: number;
 }
 
+/** A sold item the server left out of what is owed. `detail` is its plain-words reason, shown as is. */
+export interface ExcludedLine {
+  itemId: string;
+  title: string;
+  detail: string;
+}
+
 export interface SettlementPreview {
   mode: string | null;
   saleTitle: string | null;
@@ -216,6 +223,7 @@ export interface SettlementPreview {
   openBatchId: string | null;
   /** In consignor mode: this consignor already has an unpaid payout sitting in a run. */
   hasOpenPayout: boolean;
+  excluded: ExcludedLine[];
 }
 
 export interface BatchPayout {
@@ -371,6 +379,11 @@ export const normalizePreview = (raw: any): SettlementPreview => {
     priorRuns,
     openBatchId,
     hasOpenPayout,
+    excluded: arr(r.excluded).map((x) => ({
+      itemId: String(firstDefined(x && x.itemId, '')),
+      title: String(firstDefined(x && x.title, 'Item')),
+      detail: String(firstDefined(x && x.detail, x && x.reason, '')),
+    })),
   };
 };
 

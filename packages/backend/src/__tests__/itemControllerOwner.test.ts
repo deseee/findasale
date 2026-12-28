@@ -95,6 +95,7 @@ jest.mock('../services/marketplace/reverbConnector', () => ({ withdrawReverbList
 // Required AFTER the mocks above (imports are hoisted, so a plain import would load the real modules first).
 const {
   getCompSummary, publishItem, publishItemForUser, applyOrganizerDiscount, removeOrganizerDiscount, addItemPhoto, updateItem, appendDescription, getBids,
+  deleteItem,
 } = require('../controllers/itemController');
 
 function makeRes() {
@@ -737,5 +738,45 @@ describe('updateItem: expanded-row fields (2026-10-08)', () => {
     expect(res.statusCode).toBe(403);
     expect(res.body.code).toBe('EMAIL_NOT_VERIFIED');
     expect(mockPrisma.item.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('a SOLD consigned item keeps its price and consignor, and is not deleted', () => {
+  const soldConsigned = (over: Record<string, unknown> = {}) => saleItem({ draftStatus: 'PUBLISHED', status: 'SOLD', price: 20, consignorId: 'c1', ...over });
+  const put = async (item: any, body: any) => {
+    mockPrisma.item.update.mockResolvedValue({ id: 'i1' });
+    mockPrisma.item.findUnique.mockResolvedValue(item);
+    mockPrisma.sale.findUnique.mockResolvedValue({ organizerId: 'org_sale' });
+    const res = makeRes();
+    await updateItem({ user: asUser(OWNER_USER), params: { id: 'i1' }, body }, res);
+    return res;
+  };
+
+  it.each([
+    ['a new price', { price: '15' }],
+    ['the consignor cleared', { consignorId: null }],
+  ])('refuses %s with 409 CONSIGNED_ITEM_SOLD and writes nothing', async (_n, body) => {
+    const res = await put(soldConsigned(), body);
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('CONSIGNED_ITEM_SOLD');
+    expect(mockPrisma.item.update).not.toHaveBeenCalled();
+  });
+
+  it('a resave that echoes the same price and consignor is not refused', async () => {
+    const res = await put(soldConsigned(), { title: 'Blue lamp', price: '20.00', consignorId: 'c1' });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('items without a consignor, or not sold yet, are not affected', async () => {
+    expect((await put(soldConsigned({ consignorId: null }), { price: '15' })).statusCode).toBe(200);
+    expect((await put(soldConsigned({ status: 'AVAILABLE' }), { price: '15' })).statusCode).toBe(200);
+  });
+
+  it('delete is refused with 409 CONSIGNED_ITEM_SOLD', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(soldConsigned());
+    const res = makeRes();
+    await deleteItem({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: {} }, res);
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('CONSIGNED_ITEM_SOLD');
   });
 });

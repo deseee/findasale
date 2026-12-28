@@ -15,13 +15,18 @@ import { csvCell as safeCsvCell } from '../utils/csvSafe';
  *
  * INDUSTRY-STANDARD DEFAULTS (v1, recorded here so they are not re-litigated):
  *  - Payout basis is Item.price (the tag price), EXCEPT when the purchase was partly refunded
- *    (refundedAmount > 0): then the basis is the net sold amount (collectedAmount) and basisSource
- *    is PURCHASE. collectedAmount (paid purchases net of refunds) and basisSource are stored on every
- *    line and a variance flag is raised when collected and the tag price differ; a run with any
- *    variance line needs an explicit acknowledgement to be approved (approveRun).
+ *    (refundedAmount > 0): then the basis is the net sold amount (collectedAmount), never more than
+ *    the tag price, and basisSource is PURCHASE when the net amount is the lower one.
+ *    collectedAmount (paid purchases net of refunds) and basisSource are stored on every line and a
+ *    variance flag is raised when collected and the tag price differ; a run with any variance line
+ *    needs an explicit acknowledgement to be approved (approveRun).
  *  - Items whose latest purchase is refunded, being refunded or disputed are excluded from a
  *    snapshot (reported as `excluded`, not silently dropped) and reappear if they become
  *    payable again.
+ *  - An item listed with more than one unit is excluded (MULTI_UNIT): the ledger holds one line per
+ *    item, so it cannot say how many units are owed. The organizer settles those by hand.
+ *  - A run cannot be approved, and a payout cannot be marked paid, once the sale behind one of its
+ *    lines changed (assertLinesCurrent, 409 LINES_CHANGED).
  *  - No partial payments and no adjustments in v1: a payout is paid in full (paidAmount =
  *    netPayout) or not at all.
  *  - A run may have no sale (consignment inventory, Item.saleId null) and may span sales.
@@ -340,7 +345,7 @@ export interface ExcludedItem {
   title: string;
   consignorId: string;
   saleId: string | null;
-  reason: string; // REFUNDED | REFUND_IN_PROGRESS | DISPUTED | DISPUTE_LOST | NO_PRICE | LEGACY_PAYOUT_OVERLAP
+  reason: string; // REFUNDED | REFUND_IN_PROGRESS | DISPUTED | DISPUTE_LOST | NO_PRICE | LEGACY_PAYOUT_OVERLAP | MULTI_UNIT | RESOLD_AFTER_PAYOUT
   detail: string;
 }
 
@@ -359,10 +364,31 @@ const EXCLUSION_DETAIL: Record<string, string> = {
   NO_PRICE: 'The item has no sale price recorded.',
   LEGACY_PAYOUT_OVERLAP:
     'A payout recorded before the ledger existed may already cover this item. Include it only after checking that payout.',
+  MULTI_UNIT: 'This item was listed with more than one unit, so the amount owed cannot be worked out here. Settle it with the consignor by hand.',
+  RESOLD_AFTER_PAYOUT:
+    'This item sold again after an earlier sale was put in a payout. If that payout is not paid yet, refresh or void it so the new sale is picked up. If it is already paid, settle the new sale with the consignor by hand.',
 };
 
+/** Purchases that count for the ledger: test purchases are left out as soon as the item has a real one. */
+function ledgerPurchases(item: any): any[] {
+  const all: any[] = item.purchases || [];
+  const real = all.filter((p) => !p.isTestTransaction);
+  return real.length ? real : all;
+}
+
+/** True when the item has a PAID purchase newer than the sale its live payout line was made for. */
+function soldAgainAfterLine(item: any, line: any): boolean {
+  const purchases = ledgerPurchases(item);
+  const newest = purchases
+    .filter((p) => p.status === 'PAID' && p.createdAt)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+  if (!newest || newest.id === line.purchaseId) return false;
+  const since = purchases.find((p) => p.id === line.purchaseId)?.createdAt ?? line.createdAt;
+  return Boolean(since) && new Date(newest.createdAt).getTime() > new Date(since).getTime();
+}
+
 function soldAtFor(item: any): Date | null {
-  const paid = (item.purchases || []).filter((p: any) => p.status === 'PAID' && p.createdAt);
+  const paid = ledgerPurchases(item).filter((p: any) => p.status === 'PAID' && p.createdAt);
   if (paid.length) {
     return paid.map((p: any) => new Date(p.createdAt)).sort((a: Date, b: Date) => b.getTime() - a.getTime())[0];
   }
@@ -405,7 +431,8 @@ export async function loadUnsettled(db: LedgerDb, opts: LoadUnsettledOptions): P
       priceBeforeMarkdown: true,
       updatedAt: true,
       consignorId: true,
-      purchases: { select: { id: true, amount: true, status: true, refundedAmount: true, createdAt: true } },
+      stockTotal: true,
+      purchases: { select: { id: true, amount: true, status: true, refundedAmount: true, createdAt: true, isTestTransaction: true } },
     },
   });
   if (items.length === 0) return { consignors: [], excluded: [] };
@@ -413,10 +440,10 @@ export async function loadUnsettled(db: LedgerDb, opts: LoadUnsettledOptions): P
   const itemIds = items.map((i) => i.id);
   const activeRows: any[] = await db.consignorPayoutItem.findMany({
     where: { activeItemKey: { in: itemIds } },
-    select: { activeItemKey: true, payoutId: true },
+    select: { activeItemKey: true, payoutId: true, purchaseId: true, createdAt: true },
   });
   const released = new Set(opts.releasePayoutIds ?? []);
-  const alreadySettled = new Set(activeRows.filter((r) => !released.has(r.payoutId)).map((r) => r.activeItemKey));
+  const liveLineByItem = new Map<string, any>(activeRows.filter((r) => !released.has(r.payoutId)).map((r) => [r.activeItemKey, r]));
 
   const legacyRows: any[] = await db.consignorPayout.findMany({
     where: {
@@ -450,7 +477,8 @@ export async function loadUnsettled(db: LedgerDb, opts: LoadUnsettledOptions): P
   >();
 
   for (const item of items) {
-    if (alreadySettled.has(item.id)) continue; // already in a live payout: not owed again
+    const liveLine = liveLineByItem.get(item.id);
+    if (liveLine && !soldAgainAfterLine(item, liveLine)) continue; // already in a live payout: not owed again
 
     const soldAt = soldAtFor(item);
     if (opts.asOf && soldAt && soldAt.getTime() > opts.asOf.getTime()) continue;
@@ -465,6 +493,15 @@ export async function loadUnsettled(db: LedgerDb, opts: LoadUnsettledOptions): P
         detail: EXCLUSION_DETAIL[reason] ?? reason,
       });
 
+    if (liveLine) {
+      exclude('RESOLD_AFTER_PAYOUT');
+      continue;
+    }
+    if (Number(item.stockTotal) > 1) {
+      exclude('MULTI_UNIT');
+      continue;
+    }
+
     const rawPrice = item.price === null || item.price === undefined ? null : new Decimal(item.price);
     if (rawPrice === null || !rawPrice.isFinite() || rawPrice.lessThanOrEqualTo(0)) {
       exclude('NO_PRICE');
@@ -474,7 +511,7 @@ export async function loadUnsettled(db: LedgerDb, opts: LoadUnsettledOptions): P
     let price = listPrice;
     let basisSource: 'ITEM_PRICE' | 'PURCHASE' = 'ITEM_PRICE';
 
-    const relevant = (item.purchases || [])
+    const relevant = ledgerPurchases(item)
       .filter((p: any) => PURCHASE_RELEVANT.has(p.status))
       .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     const latest = relevant[0];
@@ -494,16 +531,19 @@ export async function loadUnsettled(db: LedgerDb, opts: LoadUnsettledOptions): P
 
       // PARTIAL REFUNDS (2026-09-30): a PAID purchase that carries a refundedAmount was partly refunded, so the
       // consignor must not be paid a share of money the buyer got back. The basis becomes the NET sold amount
-      // (paid minus refunded) and basisSource records that (PURCHASE). A purchase with nothing refunded keeps
-      // the tag-price basis exactly as before (variance is still flagged when they differ).
+      // (paid minus refunded) and basisSource records that (PURCHASE). It is capped at the tag price, because what
+      // the buyer paid can include shipping, which is not shared. A purchase with nothing refunded keeps the
+      // tag-price basis exactly as before (variance is still flagged when they differ).
       const anyRefunded = paid.some((p: any) => D(p.refundedAmount).greaterThan(0));
       if (anyRefunded) {
         if (collected.lessThanOrEqualTo(0)) {
           exclude('REFUNDED');
           continue;
         }
-        price = collected;
-        basisSource = 'PURCHASE';
+        if (collected.lessThan(listPrice)) {
+          price = collected;
+          basisSource = 'PURCHASE';
+        }
       }
     }
 
@@ -777,7 +817,9 @@ interface EventInput {
     | 'HELD'
     | 'RELEASED'
     | 'VOIDED'
-    | 'CANCELLED';
+    | 'CANCELLED'
+    | 'PURCHASE_REFUNDED' // a paid line's purchase was refunded later (consignorPayoutRefundNotice.ts)
+    | 'PURCHASE_DISPUTED';
   actorUserId?: string | null;
   fromStatus?: string | null;
   toStatus?: string | null;
@@ -935,6 +977,7 @@ function alreadySettledError(clash: { batchId: string | null; payoutId: string |
  * Returns the loaded batch plus the items that were excluded from the snapshot.
  */
 export async function createSettlementRun(db: LedgerDb, p: CreateRunParams) {
+  const now = new Date(); // snapshotAt: taken before the read, so a refund landing during it counts as "after the snapshot"
   const unsettled = await loadUnsettled(db, {
     workspaceId: p.workspaceId,
     saleId: p.saleId === null ? undefined : p.saleId,
@@ -957,7 +1000,6 @@ export async function createSettlementRun(db: LedgerDb, p: CreateRunParams) {
       async (tx: LedgerDb) => {
         const runNumber =
           (await tx.consignorSettlementBatch.count({ where: { workspaceId: p.workspaceId, saleId: p.saleId ?? null } })) + 1;
-        const now = new Date();
         const batch = await tx.consignorSettlementBatch.create({
           data: {
             saleId: p.saleId ?? null,
@@ -1043,6 +1085,7 @@ export async function refreshDraftRun(db: LedgerDb, p: { workspaceId: string; ba
   const currentItems: any[] = livePayouts.flatMap((x) => x.items.filter((i: any) => i.activeItemKey != null));
   const scope: string[] = Array.isArray(batch.scopeConsignorIds) ? batch.scopeConsignorIds : [];
 
+  const now = new Date(); // snapshotAt: taken before the read (see createSettlementRun)
   const unsettled = await loadUnsettled(db, {
     workspaceId: p.workspaceId,
     saleId: batch.saleId ?? undefined,
@@ -1083,6 +1126,13 @@ export async function refreshDraftRun(db: LedgerDb, p: { workspaceId: string; ba
       D(cur.ratePct).equals(next.line.ratePct);
     if (same) {
       diff.unchanged += 1;
+      // Same money, but the sale behind the line moved (for example refunded, then sold again): keep the row pointing at it.
+      const collectedOf = (v: unknown) => (v === null || v === undefined ? null : D(v).toFixed(2));
+      const sameSale =
+        (cur.purchaseId ?? null) === next.line.purchaseId &&
+        cur.basisSource === next.line.basisSource &&
+        collectedOf(cur.collectedAmount) === collectedOf(next.line.collectedAmount);
+      if (!sameSale) changedRows.push({ id: cur.id, line: next.line });
     } else {
       changedRows.push({ id: cur.id, line: next.line });
       diff.changed.push({
@@ -1116,7 +1166,6 @@ export async function refreshDraftRun(db: LedgerDb, p: { workspaceId: string; ba
         if (!(await lockBatch(tx, batch.id, p.workspaceId, ['DRAFT']))) {
           throw new LedgerError(409, 'NOT_DRAFT', 'This run is no longer a draft, so it cannot be refreshed.');
         }
-        const now = new Date();
         const livePayoutByConsignor = new Map<string, any>(livePayouts.map((x) => [x.consignorId, x]));
 
         if (removedRowIds.length) await tx.consignorPayoutItem.deleteMany({ where: { id: { in: removedRowIds } } });
@@ -1129,6 +1178,7 @@ export async function refreshDraftRun(db: LedgerDb, p: { workspaceId: string; ba
               priceBeforeMarkdown: ch.line.priceBeforeMarkdown,
               collectedAmount: ch.line.collectedAmount,
               purchaseId: ch.line.purchaseId,
+              basisSource: ch.line.basisSource,
               varianceFlag: ch.line.varianceFlag,
               soldAt: ch.line.soldAt,
               ratePct: ch.line.ratePct,
@@ -1241,6 +1291,55 @@ export async function refreshDraftRun(db: LedgerDb, p: { workspaceId: string; ba
   return { batch: refreshed, diff };
 }
 
+/**
+ * Refuse (409 LINES_CHANGED) when the sale behind a live line no longer matches what the line was made for: its
+ * purchase is no longer PAID, it was refunded (even partly) after the snapshot, or the item is no longer SOLD.
+ * Runs inside the caller's transaction, under the batch lock, before the status write.
+ */
+async function assertLinesCurrent(
+  tx: LedgerDb,
+  p: { where: Record<string, unknown>; snapshotAt?: Date | string | null; nextStep: string }
+): Promise<void> {
+  const lines: any[] = await tx.consignorPayoutItem.findMany({
+    where: { ...p.where, activeItemKey: { not: null } },
+    select: { id: true, itemId: true, purchaseId: true, titleSnapshot: true, createdAt: true },
+  });
+  if (lines.length === 0) return; // pre-ledger payout: no lines to check
+  const itemIds = lines.map((l) => l.itemId).filter(Boolean);
+  const purchaseIds = lines.map((l) => l.purchaseId).filter(Boolean);
+  const items: any[] = await tx.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, status: true } });
+  const purchases: any[] = purchaseIds.length
+    ? await tx.purchase.findMany({
+        where: { id: { in: purchaseIds } },
+        select: { id: true, status: true, refundedAmount: true, refundedAt: true },
+      })
+    : [];
+  const itemStatus = new Map(items.map((i) => [i.id, i.status]));
+  const purchaseById = new Map(purchases.map((x) => [x.id, x]));
+
+  const changed = lines.filter((l) => {
+    if (itemStatus.get(l.itemId) !== 'SOLD') return true;
+    if (!l.purchaseId) return false; // cash or manual sale with no purchase row
+    const purchase = purchaseById.get(l.purchaseId);
+    if (!purchase || purchase.status !== 'PAID') return true;
+    const snapshotAt = p.snapshotAt ?? l.createdAt;
+    return (
+      D(purchase.refundedAmount).greaterThan(0) &&
+      Boolean(purchase.refundedAt) &&
+      new Date(purchase.refundedAt).getTime() > new Date(snapshotAt).getTime()
+    );
+  });
+  if (changed.length === 0) return;
+  const names = changed.slice(0, 3).map((l) => `"${l.titleSnapshot}"`).join(', ');
+  const more = changed.length > 3 ? ` and ${changed.length - 3} more` : '';
+  throw new LedgerError(
+    409,
+    'LINES_CHANGED',
+    `${names}${more} ${changed.length === 1 ? 'was' : 'were'} refunded, disputed or put back on sale after these amounts were worked out. ${p.nextStep}`,
+    { changedLineCount: changed.length, changedItemIds: changed.map((l) => l.itemId) }
+  );
+}
+
 // ── Approve / cancel ───────────────────────────────────────────────────────────────────────
 
 /**
@@ -1261,6 +1360,14 @@ export async function approveRun(
   const outcome = await db.$transaction(
     async (tx: LedgerDb) => {
       const now = new Date();
+      if (await lockBatch(tx, p.batchId, p.workspaceId, ['DRAFT'])) {
+        const locked = await tx.consignorSettlementBatch.findUnique({ where: { id: p.batchId }, select: { snapshotAt: true } });
+        await assertLinesCurrent(tx, {
+          where: { payout: { settlementBatchId: p.batchId } },
+          snapshotAt: locked?.snapshotAt,
+          nextStep: 'Refresh the sales in this run, check the new amounts, then approve it.',
+        });
+      }
       const r = await tx.consignorSettlementBatch.updateMany({
         where: { id: p.batchId, workspaceId: p.workspaceId, status: 'DRAFT' },
         data: { status: 'APPROVED', approvedAt: now, approvedByUserId: p.actorUserId },
@@ -1382,7 +1489,7 @@ export async function loadPayoutForWorkspace(db: LedgerDb, workspaceId: string, 
       consignor: {
         select: { id: true, name: true, email: true, workspaceId: true, stripeOnboarded: true, squareOnboarded: true, preferredPayoutMethod: true },
       },
-      settlementBatch: { select: { id: true, status: true } },
+      settlementBatch: { select: { id: true, status: true, snapshotAt: true } },
       items: { orderBy: [{ soldAt: 'asc' }, { titleSnapshot: 'asc' }] },
     },
   });
@@ -1438,6 +1545,11 @@ export async function markPayoutPaid(
         const ok = await lockBatch(tx, payout.settlementBatchId, p.workspaceId, [...BATCH_OPEN_STATUSES, 'PAID']);
         if (!ok) throw new LedgerError(409, 'BATCH_NOT_OPEN', 'This run is not open for payments (it may have been cancelled).');
       }
+      await assertLinesCurrent(tx, {
+        where: { payoutId: payout.id },
+        snapshotAt: payout.settlementBatch?.snapshotAt,
+        nextStep: 'Void this payout, then settle this consignor again so the amounts are right.',
+      });
       const r = await tx.consignorPayout.updateMany({
         where: { id: payout.id, status: { in: PAYOUT_UNPAID_STATUSES } },
         data: {
@@ -1638,6 +1750,8 @@ export async function recordDirectPayout(
     saleId?: string | null;
     input: MarkPaidInput;
     acknowledgeLegacyOverlap?: boolean;
+    /** Required when a line sold for a different amount than the tag price, the same gate approveRun has. */
+    acknowledgeVariance?: boolean;
   }
 ) {
   const unsettled = await loadUnsettled(db, {
@@ -1651,6 +1765,15 @@ export async function recordDirectPayout(
     throw new LedgerError(409, 'NOTHING_OWED', 'There are no unsettled sold items for this consignor. Nothing to pay.', {
       excluded: unsettled.excluded.map(serializeExcluded),
     });
+  }
+  const varianceLines = c.lines.filter((l) => l.varianceFlag).length;
+  if (varianceLines > 0 && p.acknowledgeVariance !== true) {
+    throw new LedgerError(
+      409,
+      'VARIANCE_ACK_REQUIRED',
+      `${varianceLines} item${varianceLines === 1 ? '' : 's'} sold for a different amount than the tag price. Review ${varianceLines === 1 ? 'it' : 'them'}, then confirm you have checked the variance to record this payout.`,
+      { varianceLineCount: varianceLines }
+    );
   }
   const now = new Date();
   let payoutId: string;

@@ -6,6 +6,7 @@ import { SquareClient, SquareEnvironment } from 'square';
 import { RefundError } from './refundService'; // SAME error class Stripe's refund path throws -- see file comment below for why this is not redeclared here.
 import { notifyVendorBoothSaleRefunded } from './vendorBoothSaleNotificationService';
 import { createNotification } from '../lib/notificationService';
+import { noteRefundAfterPaidPayout } from './consignorPayoutRefundNotice'; // a refund or dispute on a sale already paid out to a consignor
 import { resolveOrganizerSquareAccessToken, SquareOnboardingIncompleteError } from './squarePaymentService'; // Wave 0.5 (2026-09-07): reuse the SAME token-resolve/refresh seam checkout/POS already use rather than re-implementing it here -- see resolveSquareAccessToken() below.
 import { resolveVendorBoothSquareAccessToken, SquareBoothOnboardingIncompleteError } from './squareVendorBoothCartService'; // vendor-booth-cart-checkout dispatch (2026-09-07): resolves the booth's OWN token for a booth-cart Square refund (see the extended purchase.boothCartTransactionId branch below).
 import { resolveSplitRefund, roundMoney } from './cashFeeService'; // Split tender (2026-09-29): cap the processor refund at the card leg; the cash leg is refunded by hand
@@ -529,6 +530,7 @@ async function runPostRefundBookkeeping(args: {
   notifyVendorBoothSaleRefunded(purchaseId).catch((err) =>
     console.error(`[executeVerifiedSquareRefund] Vendor refund notification failed for purchase ${purchaseId} (non-fatal):`, err)
   );
+  void noteRefundAfterPaidPayout(purchaseId); // never throws
 }
 
 /**
@@ -1455,6 +1457,9 @@ export async function handleSquareDisputeWebhook(event: SquareDisputeWebhookEven
         data: { status: 'DISPUTED' },
       });
       console.log(`[squareRefundService] ${claim.count} purchase row(s) marked DISPUTED: payment_id=${paymentId}, dispute_id=${dispute.id}`);
+      if (claim.count > 0) {
+        for (const r of rows.filter((x: any) => x.status === 'PAID')) void noteRefundAfterPaidPayout(r.id); // never throws
+      }
 
       // Rows we deliberately did not flip: surface them, because the organizer may be out the money twice.
       const unflipped = rows.filter((r: any) => r.status === 'REFUNDING' || r.status === 'REFUNDED');
@@ -1591,6 +1596,7 @@ export async function handleSquareDisputeWebhook(event: SquareDisputeWebhookEven
         }
         return;
       }
+      for (const r of rows.filter((x: any) => x.status === 'DISPUTED')) void noteRefundAfterPaidPayout(r.id); // never throws
 
       // NO PLATFORM-SIDE REVERSAL OF THE DISPUTED PRINCIPAL -- by direct analogy to
       // stripeController.ts's own charge.dispute.closed(lost) handling of a Stripe DIRECT
@@ -1823,6 +1829,7 @@ export async function syncSquareRefundWebhookStatus(refund: {
 
   for (const row of untouched) {
     const restock: { itemId: string | null } = { itemId: null };
+    let applied = false;
     try {
       await prisma.$transaction(async (tx) => {
         const flipped = await tx.purchase.updateMany({
@@ -1835,6 +1842,7 @@ export async function syncSquareRefundWebhookStatus(refund: {
           },
         });
         if (flipped.count === 0) return; // raced with something else since the read above -- a later delivery/sweep reconciles
+        applied = true;
 
         if (row.itemId) {
           const stockGivenBack = await tx.item.updateMany({
@@ -1855,6 +1863,7 @@ export async function syncSquareRefundWebhookStatus(refund: {
         }
       });
       if (restock.itemId) fireRefundStockSync(restock.itemId);
+      if (applied) void noteRefundAfterPaidPayout(row.id); // never throws
       console.log(`[squareRefundService] Purchase ${row.id} marked REFUNDED from external Square refund ${refundId} (payment ${paymentId}).`);
       Sentry.captureMessage('Square refund.updated: external refund applied (no FindA.Sale-initiated flow saw it first)', {
         level: 'info',

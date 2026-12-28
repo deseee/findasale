@@ -13,6 +13,7 @@ import {
   fmtMoney,
   methodLabel,
 } from '../lib/types/consignorSettlement';
+import ExcludedItems from './consignor-payouts/ExcludedItems';
 import MarkPaidFields from './consignor-payouts/MarkPaidFields';
 import { ModalShell, btnOutline, btnPrimary } from './consignor-payouts/ui';
 
@@ -209,6 +210,7 @@ const ConsignorPayoutModal: React.FC<ConsignorPayoutModalProps> = ({
             Nothing is owed to {consignorName} right now. When an item you are holding for them sells, it
             shows up here.
           </p>
+          <ExcludedItems items={preview.data ? preview.data.excluded : []} />
           <button type="button" onClick={close} className={btnPrimary + ' w-full'}>
             Close
           </button>
