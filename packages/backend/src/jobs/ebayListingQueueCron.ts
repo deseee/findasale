@@ -52,6 +52,7 @@ import { refreshEbayAccessToken } from '../controllers/ebayController';
 import { invalidatePlatformStatsCache } from '../services/platformStatsService';
 import { checkEbayListingFee } from '../lib/ebayListingFeeCheck';
 import { recordFreeEbayInsertion } from '../lib/ebayInsertionsQuotaTracker';
+import { isItemStillForSale, withdrawEbayOffer } from '../services/ebayPublishService';
 
 const EBAY_API_DELAY_MS = 200;
 const MAX_WITHDRAWALS_PER_RUN = 25;
@@ -103,6 +104,9 @@ async function pushQueuedItem(
       where: { id: itemId },
       select: {
         id: true,
+        status: true,
+        draftStatus: true,
+        ebayQueuedAt: true,
         ebayOfferId: true,
         ebayListingId: true,
         ebayListedAt: true,
@@ -119,6 +123,12 @@ async function pushQueuedItem(
 
     if (!item) {
       console.warn(`[eBay Queue] Item ${itemId} not found`);
+      return false;
+    }
+
+    // The run picked its items minutes ago: skip one that has sold, was unpublished or was taken out of the queue since.
+    if (item.status !== 'AVAILABLE' || item.draftStatus !== 'PUBLISHED' || !item.ebayQueuedAt) {
+      console.log(`[eBay Queue] Item ${itemId} is no longer waiting in the queue, skipped`);
       return false;
     }
 
@@ -204,6 +214,12 @@ async function pushQueuedItem(
       return false;
     }
 
+    // Sold while it was being published: the sale had no live listing to end yet, so end it here.
+    if (!(await isItemStillForSale(itemId)) && (await withdrawEbayOffer(item.ebayOfferId, accessToken))) {
+      console.warn(`[eBay Queue] Item ${itemId} sold while it was being published, listing ${listingId} withdrawn`);
+      return false;
+    }
+
     await prisma.item.update({
       where: { id: itemId },
       data: {
@@ -221,6 +237,13 @@ async function pushQueuedItem(
       },
     });
     await recordFreeEbayInsertion(organizerId);
+    // The offer keeps the quantity it was queued with, so units sold since then are taken off now.
+    try {
+      const { syncItemStock } = await import('../services/inventoryStockSync');
+      await syncItemStock(itemId, 'ebay queue published');
+    } catch (stockErr) {
+      console.warn(`[eBay Queue] quantity check after publishing item ${itemId} failed (non-fatal):`, (stockErr as Error).message);
+    }
 
     console.log(`[eBay Queue] Item ${itemId} published — listingId ${listingId}`);
     return true;
@@ -316,10 +339,9 @@ async function processOrganizer(
     draftStatus: 'PUBLISHED',
   };
 
-  // Count currently active eBay listings
-  const activeListings = await prisma.item.count({
-    where: { ...availableBase, ebayOfferId: { not: null } },
-  });
+  // Live on eBay now. An item waiting in the queue keeps its offer after it was withdrawn, so the offer alone does not say so.
+  const liveListing = { ...availableBase, ebayOfferId: { not: null }, ebayListingId: { not: null } };
+  const activeListings = await prisma.item.count({ where: liveListing });
 
   // Count queued items (ADR-115: includes items with an offerId already set,
   // e.g. rotation-requeued items — matches the toFill/replacementCandidates
@@ -385,7 +407,7 @@ async function processOrganizer(
     } else {
       // Oldest active listings first (ebayListedAt ASC, nulls last)
       const oldest = await prisma.item.findMany({
-        where: { ...availableBase, ebayOfferId: { not: null } },
+        where: liveListing,
         select: { id: true, ebayOfferId: true, ebayListedAt: true },
         orderBy: [{ ebayListedAt: 'asc' }, { createdAt: 'asc' }],
         take: rotateN,

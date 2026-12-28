@@ -346,7 +346,8 @@ export async function processCashSaleCore(params: {
   // Recomputed AFTER discount resolution -- see the removed early check above. This is the
   // authoritative, server-computed total (never the client's own display total).
   const totalAmount = chargedItems.reduce((sum, i) => sum + i.amount, 0);
-  if (cashReceived < totalAmount) {
+  // Compared in cents: summed dollar amounts can land a hair above the exact cash.
+  if (Math.round(cashReceived * 100) < Math.round(totalAmount * 100)) {
     throw new CashSaleError('Insufficient cash received', 400, false, 'VALIDATION');
   }
 

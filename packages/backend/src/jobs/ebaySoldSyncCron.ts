@@ -25,9 +25,11 @@ import { withdrawReverbListingIfExists } from '../services/marketplace/reverbCon
 import { sellItemUnits, InsufficientStockError } from '../services/itemStockService';
 import { inStockOf } from '../services/inventoryStockMath'; // 2026-10-13: the ONE in-stock number (stockTotal - stockSold)
 import { createNotification } from '../lib/notificationService';
-import { classifyEbayOrderLine, type EbayOrderShape } from '../services/ebayOrderState'; // 2026-10-01: cancel / payment / refund awareness
+import { classifyEbayOrderLine, type EbayOrderLineItemShape, type EbayOrderShape } from '../services/ebayOrderState'; // 2026-10-01: cancel / payment / refund awareness
 import { reopenEbayCancelledSale } from '../services/ebaySaleReopenService'; // 2026-10-01: explicit logged reopen (ledger rows kept)
-import { fetchLiveEbayListings } from '../services/ebayLiveListingsService';
+import { retryFailedListingEnds } from '../services/ebayEndRetry';
+import { fetchLiveEbayListings, itemIdFromFasSku } from '../services/ebayLiveListingsService';
+import { isUniqueViolation } from '../utils/uniqueViolation';
 // ADR-136 Addendum C (#659): an eBay order line for a bulk lot bundle takes bundles x bundleSize cards from the lot.
 import { isBulkLotsEnabled } from '../services/bulkLot/bulkLotConfig';
 import { cardsForBundles, describeBundleSale } from '../services/bulkLot/bulkLotEbayBundle';
@@ -46,6 +48,20 @@ interface EbayItem {
   ebayQuantitySold: number; // ADR ebay-multiquantity: units already sold via eBay
   /** ADR-136 Addendum C: cards per bundle when this item is a bulk lot listed as bundles; null for every other item. */
   bundleSize?: number | null;
+  createdAt?: Date | null;
+}
+
+/** eBay returns at most 200 orders per page. */
+const ORDER_PAGE_SIZE = 200;
+const MAX_ORDER_PAGES = 10;
+/** An order this much older than the item it matches by listing id was placed before the item was brought in. */
+const PRE_IMPORT_GRACE_MS = 30 * 60 * 1000;
+
+/** True when the order was placed before this item existed here, so its units were never part of the item's stock. */
+function orderPredatesItem(order: EbayOrderShape, item: EbayItem): boolean {
+  const orderedAt = order.creationDate ? Date.parse(order.creationDate) : NaN;
+  const createdAt = item.createdAt ? new Date(item.createdAt).getTime() : NaN;
+  return Number.isFinite(orderedAt) && Number.isFinite(createdAt) && orderedAt < createdAt - PRE_IMPORT_GRACE_MS;
 }
 
 interface SyncResult {
@@ -107,13 +123,20 @@ async function reverseReconcileCancelledSales(
   console.log(`[eBay Sync] Organizer ${organizerId}: ${reopenable.length} SOLD item(s) whose eBay order was cancelled/refunded: ${reopenable.join(', ')}`);
   const live = await fetchLiveEbayListings(accessToken);
   for (const itemId of reopenable) {
-    const r = await reopenEbayCancelledSale(itemId, {
-      source: 'cron',
-      organizerId,
-      accessToken,
-      prefetchedOrders: ordersById,
-      prefetchedLive: live,
-    });
+    let r: Awaited<ReturnType<typeof reopenEbayCancelledSale>>;
+    try {
+      r = await reopenEbayCancelledSale(itemId, {
+        source: 'cron',
+        organizerId,
+        accessToken,
+        prefetchedOrders: ordersById,
+        prefetchedLive: live,
+      });
+    } catch (reopenErr: any) {
+      out.leftSold.push({ itemId, code: 'ERROR' });
+      console.error(`[eBay Sync] Item ${itemId} could not be reopened after a cancelled eBay order:`, reopenErr?.message ?? reopenErr);
+      continue;
+    }
     if (r.ok) {
       out.reopened.push(itemId);
     } else {
@@ -183,6 +206,8 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
     unmatched: 0,
     alreadyRecorded: 0,
     noLineItemId: 0,
+    beforeImport: 0,
+    lineErrors: 0,
     skipped: { CANCELLED: [] as string[], CANCEL_PENDING: [] as string[], REFUNDED: [] as string[], UNPAID: [] as string[] },
     soldApplied: 0,
   };
@@ -221,13 +246,14 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
     const availableRows = await prisma.item.findMany({
       where: {
         AND: [
-          // AVAILABLE single-unit items, PLUS multi-quantity items even once flipped to SOLD
+          // Single-unit items that are for sale, on hold or invoiced (a hold here does not take the eBay listing down, so
+          // the item can still sell there), PLUS multi-quantity items even once flipped to SOLD
           // (so the idempotent ledger can still absorb re-runs of an already-counted order).
           // ADR-136 Addendum C: PLUS bulk lot bundles whatever their status (a lot the counter sold out can still have a
           // bundle order in flight; its shortfall must be recorded, not lost).
           // 2026-10-13 (single inventory number): "multi-quantity" is read from the platform's own unit ledger (stockTotal), NOT from
           // Item.ebayQuantityAvailable, which is only a mirror of the last quantity confirmed on eBay.
-          { OR: [ { status: 'AVAILABLE' }, { stockTotal: { gt: 1 } }, ...(isBundleSync ? [{ ebayBundle: { isNot: null } }] : []) ] },
+          { OR: [ { status: { in: ['AVAILABLE', 'RESERVED', 'INVOICE_ISSUED'] } }, { stockTotal: { gt: 1 } }, ...(isBundleSync ? [{ ebayBundle: { isNot: null } }] : []) ] },
           // Both sale items and inventory items (saleId=null) imported from eBay.
           { OR: [ { sale: { organizerId } }, { organizerId, saleId: null } ] },
         ],
@@ -240,6 +266,7 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
         saleId: true,
         ebayQuantityAvailable: true,
         ebayQuantitySold: true,
+        createdAt: true,
         ...(isBundleSync ? { ebayBundle: { select: { bundleSize: true } } } : {}),
       },
     });
@@ -251,6 +278,7 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
       saleId: r.saleId,
       ebayQuantityAvailable: r.ebayQuantityAvailable,
       ebayQuantitySold: r.ebayQuantitySold,
+      createdAt: r.createdAt ?? null,
       bundleSize: typeof r.ebayBundle?.bundleSize === 'number' ? r.ebayBundle.bundleSize : null,
     }));
 
@@ -281,8 +309,8 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
     // Call eBay Fulfillment API
     const frontendUrl = process.env.FRONTEND_URL ?? 'https://finda.sale';
     const proxySecret = process.env.EBAY_PROXY_SECRET;
-    const ebayResponse = await fetch(
-      `${frontendUrl}/api/proxy/ebay?path=${encodeURIComponent(`/sell/fulfillment/v1/order?filter=${encodeURIComponent(filter)}&limit=50`)}`,
+    const fetchOrderPage = (offset: number) => fetch(
+      `${frontendUrl}/api/proxy/ebay?path=${encodeURIComponent(`/sell/fulfillment/v1/order?filter=${encodeURIComponent(filter)}&limit=${ORDER_PAGE_SIZE}${offset > 0 ? `&offset=${offset}` : ''}`)}`,
       {
         method: 'GET',
         headers: {
@@ -290,8 +318,10 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
           'Content-Language': 'en-US',
           ...(proxySecret ? { 'X-Proxy-Secret': proxySecret } : {}),
         },
+        signal: AbortSignal.timeout(30000),
       }
     );
+    const ebayResponse = await fetchOrderPage(0);
 
     if (!ebayResponse.ok) {
       const errorMsg = `eBay Fulfillment API error: ${ebayResponse.status}`;
@@ -303,8 +333,23 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
       return result;
     }
 
-    const ebayData = (await ebayResponse.json()) as { orders?: EbayOrderShape[] };
-    const orders = ebayData.orders || [];
+    const ebayData = (await ebayResponse.json()) as { orders?: EbayOrderShape[]; total?: number };
+    const orders = [...(ebayData.orders || [])];
+    // A busy seller has more than one page in the window. A page that cannot be read is left for the next run.
+    const totalOrders = typeof ebayData.total === 'number' ? ebayData.total : 0;
+    for (let page = 1; page < MAX_ORDER_PAGES && page * ORDER_PAGE_SIZE < totalOrders; page++) {
+      let more: EbayOrderShape[] = [];
+      try {
+        const pageRes = await fetchOrderPage(page * ORDER_PAGE_SIZE);
+        if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status}`);
+        more = ((await pageRes.json()) as { orders?: EbayOrderShape[] }).orders || [];
+      } catch (pageErr: any) {
+        console.warn(`[eBay Sync] Organizer ${organizerId}: order page ${page + 1} could not be read:`, pageErr?.message);
+        break;
+      }
+      if (more.length === 0) break;
+      orders.push(...more);
+    }
     const ordersById = new Map<string, EbayOrderShape>(orders.map((o) => [o.orderId, o]));
     diag.ordersSeen = orders.length;
 
@@ -312,11 +357,10 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
       `[eBay Sync] Organizer ${organizerId}: ${orders.length} orders (90-day window) from eBay, ${availableItems.length} local items to check`
     );
 
-    // Process each order's line items
+    // Process each order's line items. One line that fails must not stop the lines after it.
+    let firstLineError: unknown = null;
     for (const order of orders) {
-      const lineItems = order.lineItems || [];
-
-      for (const lineItem of lineItems) {
+      const recordOrderLine = async (lineItem: EbayOrderLineItemShape): Promise<void> => {
         const sku = lineItem.sku || '';
         const legacyItemId = lineItem.legacyItemId || '';
         diag.linesSeen++;
@@ -333,11 +377,12 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
             bucket.push(order.orderId);
             console.log(`[eBay Sync] SKIP order ${order.orderId}: ${verdict.kind} (${verdict.reason}) -- not treated as a sale`);
           }
-          continue;
+          return;
         }
 
         // Match by SKU first (format: FAS-{itemId})
         let matchedItem: EbayItem | undefined;
+        let linkListingId: string | null = null;
 
         if (sku.startsWith('FAS-')) {
           // Re-listed items carry a date-appended SKU (e.g. "FAS-<id> 2026-05-21").
@@ -348,30 +393,48 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
 
         // Fall back to matching by legacyItemId (eBay listing ID)
         if (!matchedItem && legacyItemId) {
-          matchedItem = availableItems.find((item) => item.ebayListingId === legacyItemId);
+          const listed = availableItems.find((item) => item.ebayListingId === legacyItemId);
+          if (listed && orderPredatesItem(order, listed)) {
+            diag.beforeImport++;
+            return; // sold before this listing was imported: the imported quantity already excludes it
+          }
+          matchedItem = listed;
         }
 
         // Final fallback: title-based match for items without an ebayListingId.
         // Handles items the organizer listed directly on eBay (not via FindA.Sale push flow).
         // Only matches if exactly one local item shares the same title — ambiguous matches are skipped.
-        if (!matchedItem && lineItem.title) {
+        // A line that is already recorded, or that names another item by its SKU or listing id (one that has since sold,
+        // for example), belongs to that item: a second item with the same title must not be sold for it.
+        if (!matchedItem && lineItem.title && lineItem.lineItemId) {
+          const recorded = await prisma.ebaySoldEvent.findUnique({
+            where: { ebayOrderId_ebayLineItemId: { ebayOrderId: order.orderId, ebayLineItemId: lineItem.lineItemId } },
+            select: { id: true },
+          });
+          if (recorded) {
+            diag.alreadyRecorded++;
+            return;
+          }
+          const skuItemId = itemIdFromFasSku(sku);
+          const namedItem =
+            skuItemId || legacyItemId
+              ? await prisma.item.findFirst({
+                  where: { OR: [...(skuItemId ? [{ id: skuItemId }] : []), ...(legacyItemId ? [{ ebayListingId: legacyItemId }] : [])] },
+                  select: { id: true },
+                })
+              : null;
+          if (namedItem) {
+            diag.unmatched++;
+            return;
+          }
           const normalizedTitle = lineItem.title.toLowerCase().trim();
           const titleMatches = availableItems.filter(
             (item) => item.ebayListingId === null && item.title.toLowerCase().trim() === normalizedTitle
           );
           if (titleMatches.length === 1) {
             matchedItem = titleMatches[0];
-            // Backfill ebayListingId so future cron runs use the faster ID-based match
-            if (legacyItemId) {
-              await prisma.item.update({
-                where: { id: matchedItem.id },
-                data: { ebayListingId: legacyItemId },
-              });
-              console.log(
-                `[eBay Sync] Title-matched item ${matchedItem.id} ("${matchedItem.title}") to eBay listing ${legacyItemId} — ebayListingId backfilled`
-              );
-              matchedItem = { ...matchedItem, ebayListingId: legacyItemId };
-            }
+            // Backfill ebayListingId (saved together with the ledger row below) so future runs use the ID-based match
+            linkListingId = legacyItemId || null;
           } else if (titleMatches.length > 1) {
             console.warn(
               `[eBay Sync] Ambiguous title match for "${lineItem.title}" — ${titleMatches.length} candidates, skipping`
@@ -381,7 +444,7 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
 
         if (!matchedItem) {
           diag.unmatched++;
-          continue; // Not our item — belongs to a different organizer or untracked listing
+          return; // Not our item — belongs to a different organizer or untracked listing
         }
         diag.matched++;
 
@@ -400,106 +463,128 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
           console.warn(
             `[eBay Sync] Order ${order.orderId} line for item ${matchedItem.id} has no lineItemId — skipping (cannot dedupe)`
           );
-          continue;
+          return;
         }
 
-        try {
-          await prisma.ebaySoldEvent.create({
+        // The ledger row, the eBay counter and the stock decrement are one transaction: a row without its decrement would
+        // make every later run skip the order while the item stays for sale.
+        const lineItemRow = matchedItem;
+        const recordLine = async (tx: any): Promise<{ ebayQuantitySold: number; status: string }> => {
+          await tx.ebaySoldEvent.create({
             data: {
-              itemId: matchedItem.id,
-              ebayListingId: matchedItem.ebayListingId || legacyItemId || '',
+              itemId: lineItemRow.id,
+              ebayListingId: lineItemRow.ebayListingId || legacyItemId || '',
               ebayOrderId: order.orderId,
               ebayLineItemId: lineItemId,
               quantitySold: unitQty,
               ...(bundleCards !== null ? { bulkQuantity: bundleCards } : {}),
             },
           });
+          // Atomic increment on the eBay-specific idempotency ledger (this stays the source of truth for the
+          // "X of Y sold on eBay" copy below).
+          return tx.item.update({
+            where: { id: lineItemRow.id },
+            data: { ebayQuantitySold: { increment: unitQty }, ...(linkListingId ? { ebayListingId: linkListingId } : {}) },
+            select: { ebayQuantitySold: true, status: true },
+          });
+        };
+        let updated: { ebayQuantitySold: number; status: string };
+        let stockResult: Awaited<ReturnType<typeof sellItemUnits>> | null = null;
+        let bundleAbsorb: Awaited<ReturnType<typeof absorbBundleOrderLine>> | null = null;
+        let stockShort: InsufficientStockError | null = null;
+        try {
+          try {
+            updated = await prisma.$transaction(async (tx: any) => {
+              const row = await recordLine(tx);
+              // ADR-085 Track B: draw the SAME units down from the general cross-channel stock pool -- this is what makes an
+              // eBay sale and a POS/Stripe/etc. sale share one inventory count. Its fullySoldOut (not the eBay-specific
+              // counter above) is the authoritative signal for the status flip + "remove everywhere" hooks.
+              if (bundleSize !== null) {
+                // Bulk lot bundle: take bundles x bundleSize cards through the same guarded decrement. A shortfall (the
+                // counter sold the cards first) never drops the sale: it takes what is left and records the gap.
+                bundleAbsorb = await absorbBundleOrderLine(
+                  {
+                    sellUnits: (id, units) => sellItemUnits(id, units, tx),
+                    remainingCards: async (id) => {
+                      const lot = await tx.item.findUnique({ where: { id }, select: { stockTotal: true, stockSold: true } });
+                      return Math.max((lot?.stockTotal ?? 1) - (lot?.stockSold ?? 0), 0);
+                    },
+                    isInsufficientStock: (e) => e instanceof InsufficientStockError,
+                  },
+                  { itemId: lineItemRow.id, bundleSize, bundles: unitQty }
+                );
+              } else {
+                stockResult = await sellItemUnits(lineItemRow.id, unitQty, tx);
+              }
+              return row;
+            });
+          } catch (err) {
+            if (!(err instanceof InsufficientStockError)) throw err;
+            // The sale is real even though the pool has no units for it: record the order without a decrement.
+            stockShort = err;
+            updated = await prisma.$transaction(recordLine);
+          }
         } catch (err: any) {
           // P2002 = unique (orderId+lineItemId) already processed → idempotent no-op
-          if (err?.code === 'P2002') {
+          if (err?.code === 'P2002' && !isUniqueViolation(err, ['ebayListingId'])) {
             diag.alreadyRecorded++;
-            continue;
+            return;
           }
           throw err;
         }
-
-        // Atomic increment on the eBay-specific idempotency ledger (unchanged --
-        // this stays the source of truth for "X of Y sold on eBay" copy below).
-        const updated = await prisma.item.update({
-          where: { id: matchedItem.id },
-          data: { ebayQuantitySold: { increment: unitQty } },
-          select: { ebayQuantitySold: true, status: true },
-        });
+        if (linkListingId) {
+          matchedItem.ebayListingId = linkListingId;
+          console.log(`[eBay Sync] Title-matched item ${matchedItem.id} ("${matchedItem.title}") to eBay listing ${linkListingId}, ebayListingId saved`);
+        }
         const soldCount = updated.ebayQuantitySold;
         // Units left in the platform's pool after this order is absorbed (null for a bulk lot bundle, which has its own accounting).
         let remainingNow: number | null = null;
 
-        // ADR-085 Track B: draw the SAME units down from the general cross-channel
-        // stock pool -- this is what makes an eBay sale and a POS/Stripe/etc. sale
-        // correctly share one inventory count instead of two disconnected counters.
-        // Its fullySoldOut (not the eBay-specific avail/soldCount above) is the
-        // authoritative signal for the status flip + "remove everywhere" hooks.
         let fullySold = false;
-        let bundleAbsorb: Awaited<ReturnType<typeof absorbBundleOrderLine>> | null = null;
-        if (bundleSize !== null) {
-          // Bulk lot bundle: take bundles x bundleSize cards through the same guarded decrement. A shortfall (the counter
-          // sold the cards first) never drops the sale: it takes what is left, records the gap and tells the organizer.
+        // Assigned inside the transaction callback above, which TypeScript does not follow.
+        const absorbed = bundleAbsorb as Awaited<ReturnType<typeof absorbBundleOrderLine>> | null;
+        const sold = stockResult as Awaited<ReturnType<typeof sellItemUnits>> | null;
+        if (absorbed !== null) {
           const lotId = matchedItem.id;
-          bundleAbsorb = await absorbBundleOrderLine(
-            {
-              sellUnits: (id, units) => sellItemUnits(id, units),
-              remainingCards: async (id) => {
-                const row = await prisma.item.findUnique({ where: { id }, select: { stockTotal: true, stockSold: true } });
-                return Math.max((row?.stockTotal ?? 1) - (row?.stockSold ?? 0), 0);
-              },
-              isInsufficientStock: (e) => e instanceof InsufficientStockError,
-            },
-            { itemId: lotId, bundleSize, bundles: unitQty }
-          );
-          fullySold = bundleAbsorb.fullySoldOut;
-          if (bundleAbsorb.shortfall > 0) {
+          fullySold = absorbed.fullySoldOut;
+          if (absorbed.shortfall > 0) {
             console.error(
-              `[eBay Sync] BUNDLE SHORTFALL item ${lotId} order ${order.orderId}: owed ${bundleAbsorb.cards} cards, supplied ${bundleAbsorb.taken}`
+              `[eBay Sync] BUNDLE SHORTFALL item ${lotId} order ${order.orderId}: owed ${absorbed.cards} cards, supplied ${absorbed.taken}`
             );
             await prisma.ebaySoldEvent
               .update({
                 where: { ebayOrderId_ebayLineItemId: { ebayOrderId: order.orderId, ebayLineItemId: lineItemId } },
-                data: { bulkShortfall: bundleAbsorb.shortfall },
+                data: { bulkShortfall: absorbed.shortfall },
               })
               .catch((e: any) => console.error(`[eBay Sync] could not record bundle shortfall for order ${order.orderId}:`, e?.message));
             await createNotification({
               userId: organizer.userId,
               type: 'SALE_UPDATE',
               title: 'eBay bundle order is short on cards',
-              body: shortfallMessage(matchedItem.title, order.orderId, bundleAbsorb.cards, bundleAbsorb.shortfall),
+              body: shortfallMessage(matchedItem.title, order.orderId, absorbed.cards, absorbed.shortfall),
               link: matchedItem.saleId ? `/organizer/sales/${matchedItem.saleId}` : `/organizer/inventory`,
               sendEmail: true,
             }).catch((e: any) => console.error(`[eBay Sync] shortfall notification failed for item ${lotId}:`, e));
           }
-        } else try {
-          const stockResult = await sellItemUnits(matchedItem.id, unitQty);
-          fullySold = stockResult.fullySoldOut;
-          remainingNow = stockResult.remainingStock;
-        } catch (err) {
-          if (err instanceof InsufficientStockError) {
-            // Real money already changed hands on eBay -- the general pool
-            // disagreeing means it's stale/desynced (e.g. stockTotal was never
-            // set for this item), not that the sale didn't happen. Don't lose
-            // the sale: fall back to the eBay-specific ledger's own fullySold
-            // check so the listing doesn't stay phantom-available, but log
-            // loudly so the desync gets investigated.
-            console.error(
-              `[eBay Sync] STOCK POOL DESYNC for item ${matchedItem.id} ("${matchedItem.title}"): ` +
-              `eBay confirmed a real sale but the general stock pool shows no remaining units. ` +
-              `Falling back to eBay-ledger-only fullySold check. ${err.message}`
-            );
-            // 2026-10-13: decided from the platform's own number (a fresh read), not from the eBay mirror.
-            const freshStock = await prisma.item.findUnique({ where: { id: matchedItem.id }, select: { stockTotal: true, stockSold: true } });
-            remainingNow = freshStock ? inStockOf(freshStock) : 0;
-            fullySold = remainingNow === 0;
-          } else {
-            throw err;
-          }
+        } else if (sold !== null) {
+          fullySold = sold.fullySoldOut;
+          remainingNow = sold.remainingStock;
+        } else {
+          // Real money already changed hands on eBay -- the general pool
+          // disagreeing means it's stale/desynced (e.g. stockTotal was never
+          // set for this item), not that the sale didn't happen. Don't lose
+          // the sale: fall back to the eBay-specific ledger's own fullySold
+          // check so the listing doesn't stay phantom-available, but log
+          // loudly so the desync gets investigated.
+          console.error(
+            `[eBay Sync] STOCK POOL DESYNC for item ${matchedItem.id} ("${matchedItem.title}"): ` +
+            `eBay confirmed a real sale but the general stock pool shows no remaining units. ` +
+            `Falling back to eBay-ledger-only fullySold check. ${stockShort?.message ?? ''}`
+          );
+          // 2026-10-13: decided from the platform's own number (a fresh read), not from the eBay mirror.
+          const freshStock = await prisma.item.findUnique({ where: { id: matchedItem.id }, select: { stockTotal: true, stockSold: true } });
+          remainingNow = freshStock ? inStockOf(freshStock) : 0;
+          fullySold = remainingNow === 0;
         }
 
         // eBay already took this order's units off its own listing, so the mirror ("last quantity confirmed on eBay") becomes the
@@ -551,8 +636,8 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
           type: 'SALE_UPDATE',
           title: 'Item sold on eBay',
           body:
-            bundleAbsorb !== null && bundleSize !== null
-              ? `"${matchedItem.title}": ${describeBundleSale(unitQty, bundleSize)} ${formatCardCount(bundleAbsorb.remainingCards)} cards left in the lot.`
+            absorbed !== null && bundleSize !== null
+              ? `"${matchedItem.title}": ${describeBundleSale(unitQty, bundleSize)} ${formatCardCount(absorbed.remainingCards)} cards left in the lot.`
               : soldCount + (remainingNow ?? 0) > 1
               ? `"${matchedItem.title}" sold a unit on eBay (${soldCount} of ${soldCount + (remainingNow ?? 0)}).`
               : `"${matchedItem.title}" was purchased on eBay and has been marked as sold.`,
@@ -567,7 +652,7 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
         );
 
         // ADR-136 Addendum C: line the eBay quantity up with the cards that are left (END below one bundle). Fire and forget.
-        if (bundleAbsorb !== null) reconcileBulkLotEbayInBackgroundIfEnabled(matchedItem.id, 'ebay sold sync');
+        if (absorbed !== null) reconcileBulkLotEbayInBackgroundIfEnabled(matchedItem.id, 'ebay sold sync');
 
         result.synced++;
         diag.soldApplied++;
@@ -576,6 +661,15 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
           title: matchedItem.title,
           ebayOrderId: order.orderId,
         });
+      };
+      for (const lineItem of order.lineItems || []) {
+        try {
+          await recordOrderLine(lineItem);
+        } catch (lineErr: any) {
+          diag.lineErrors++;
+          firstLineError ??= lineErr;
+          console.error(`[eBay Sync] Order ${order.orderId} line ${lineItem.lineItemId ?? '?'} could not be recorded, will retry next run:`, lineErr?.message ?? lineErr);
+        }
       }
     }
 
@@ -606,6 +700,8 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
         unmatched: diag.unmatched,
         alreadyRecorded: diag.alreadyRecorded,
         noLineItemId: diag.noLineItemId,
+        beforeImport: diag.beforeImport,
+        lineErrors: diag.lineErrors,
         skippedCounts: {
           CANCELLED: diag.skipped.CANCELLED.length,
           CANCEL_PENDING: diag.skipped.CANCEL_PENDING.length,
@@ -617,6 +713,9 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
         reopened: result.itemsReopened,
       })}`
     );
+
+    // The run is only complete when every line was handled: callers wait for that before raising a quantity on eBay.
+    if (firstLineError) throw firstLineError;
 
     // Update lastEbaySoldSyncAt for deduplication on next run
     await prisma.ebayConnection.update({
@@ -667,6 +766,12 @@ async function syncEbaySoldItems(): Promise<void> {
           error
         );
         // Continue — one failure shouldn't block other organizers
+      }
+      // Listings of items that sold here and that eBay refused to end the first time.
+      try {
+        await retryFailedListingEnds(organizerId, (itemId) => endEbayListingIfExists(itemId));
+      } catch (error) {
+        console.error(`[eBay Sync ERROR] Retrying listing ends failed for organizer ${organizerId}:`, error);
       }
     }
 

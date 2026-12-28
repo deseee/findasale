@@ -65,6 +65,9 @@ export async function runOrganizerWebsiteAddressEnrichment(): Promise<{
     WHERE "website" IS NOT NULL
       AND "website" <> ''
       AND "websiteEnrichmentExhausted" = false
+      -- Directory rows only: a claimed or self-registered organizer keeps the address they typed.
+      AND "isClaimed" = false
+      AND "isUnmanagedListing" = true
       AND (
         "address" IS NULL
         OR "address" = ''

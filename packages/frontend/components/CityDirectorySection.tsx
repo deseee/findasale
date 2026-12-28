@@ -9,6 +9,8 @@
  * a private home. Both stay optional props so the component still supports them if the terms
  * are ever cleared, but the city page never sends them.
  */
+import { safeHref, UNTRUSTED_LINK_REL } from '@/lib/safeUrl';
+
 interface DirectoryOrganizer {
   id: string;
   businessName: string;
@@ -126,11 +128,11 @@ export function CityDirectorySection({
 
               {/* Footer: website + claim CTA */}
               <div className="flex items-center gap-3 mt-auto pt-1 flex-wrap">
-                {org.website && (
+                {safeHref(org.website, { assumeHttps: true }) && (
                   <a
-                    href={org.website.startsWith('http') ? org.website : `https://${org.website}`}
+                    href={safeHref(org.website, { assumeHttps: true }) as string}
                     target="_blank"
-                    rel="noopener noreferrer"
+                    rel={UNTRUSTED_LINK_REL}
                     className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
                   >
                     Visit website

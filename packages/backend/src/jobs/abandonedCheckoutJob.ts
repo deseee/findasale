@@ -11,6 +11,9 @@ const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 // 2026-10-25: aligned Resend rail (finda.sale) instead of the Gmail outreach mailbox.
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'FindA.Sale <noreply@finda.sale>';
 
+/** Older checkouts are never mailed, so switching bulk email on does not reach back in time. */
+const MAX_CHECKOUT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
 // Send abandoned checkout recovery email to a single user
 const sendAbandonedCheckoutEmail = async (
   email: string,
@@ -80,12 +83,14 @@ export const processAbandonedCheckouts = async (): Promise<void> => {
     // Calculate 2 hours ago
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
 
-    // Find CheckoutAttempts created more than 2 hours ago that haven't been completed or had recovery email sent
+    const oldestAllowed = new Date(Date.now() - MAX_CHECKOUT_AGE_MS);
+
+    // Find CheckoutAttempts created 2 hours to 7 days ago that haven't been completed or had recovery email sent
     const abandonedCheckouts = await prisma.checkoutAttempt.findMany({
       where: {
         completedAt: null,
         recoveryEmailSent: false,
-        createdAt: { lte: twoHoursAgo },
+        createdAt: { lte: twoHoursAgo, gte: oldestAllowed },
       },
       include: {
         user: { select: { id: true, email: true, name: true } },

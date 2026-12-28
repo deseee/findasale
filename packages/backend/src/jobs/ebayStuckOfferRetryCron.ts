@@ -83,6 +83,16 @@ interface StuckItem {
   card: EbayCardInput | null;
 }
 
+/** The offer keeps the quantity it was created with, so units sold since then are taken off right after publishing. */
+async function alignPublishedQuantity(itemId: string): Promise<void> {
+  try {
+    const { syncItemStock } = await import('../services/inventoryStockSync');
+    await syncItemStock(itemId, 'ebay stuck offer published');
+  } catch (err) {
+    console.warn(`[eBay StuckOfferRetry] item=${itemId} quantity check after publish failed (non-fatal):`, (err as Error).message);
+  }
+}
+
 async function retryStuckOffer(item: StuckItem, accessToken: string): Promise<boolean> {
   try {
     // Weight/dims guard (2026-08-08) — mirrors validateItemForEbayPublish Guards 2/2b
@@ -148,6 +158,7 @@ async function retryStuckOffer(item: StuckItem, accessToken: string): Promise<bo
           ...(item.draftStatus !== 'PUBLISHED' ? { draftStatus: 'PUBLISHED' } : {}),
         },
       });
+      await alignPublishedQuantity(item.id);
       console.log(
         `[eBay StuckOfferRetry] item=${item.id} offer=${item.ebayOfferId} recovered — listingId=${healResult.listingId}`
       );
@@ -192,6 +203,8 @@ async function runEbayStuckOfferRetryCron(): Promise<void> {
       ebayOfferId: { not: null },
       ebayListingId: null,
       ebayNeedsReview: false,
+      // An item waiting in eBay Queue Mode has the same shape on purpose. Only the queue publishes it, after its fee check.
+      ebayQueuedAt: null,
       saleId: { not: null },
       updatedAt: { lt: staleCutoff },
       // ADR-136 Addendum C: a bulk lot bundle is listed or relisted only by its own flow, which re-checks stock and price.

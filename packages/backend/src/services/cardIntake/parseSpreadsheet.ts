@@ -48,6 +48,17 @@ export function sha256OfFile(filePath: string): Promise<string> {
 
 const SNIFF_BYTES = 64 * 1024;
 
+/** Most columns a file may have. Real card exports have a few dozen; every pass costs rows times columns. */
+export const MAX_COLUMNS = 500;
+
+/** The header cells as text. A header row with more than MAX_COLUMNS cells is not a card export and is refused. */
+export function headerCells(header: readonly unknown[]): string[] {
+  if (header.length > MAX_COLUMNS) {
+    throw new IntakeFileError('PARSE_ERROR', 400, 'too many columns', { limit: MAX_COLUMNS });
+  }
+  return header.map((h) => String(h));
+}
+
 async function readHead(filePath: string): Promise<Buffer> {
   const handle = await fs.promises.open(filePath, 'r');
   try {
@@ -118,7 +129,7 @@ export async function* streamRecords(filePath: string, options: StreamOptions = 
   let headers: string[] = [];
   const parser = parse({
     columns: (header: string[]) => {
-      headers = header.map((h) => String(h));
+      headers = headerCells(header);
       options.onHeader?.(headers, delimiter);
       return headers;
     },

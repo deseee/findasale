@@ -84,3 +84,30 @@ describe('fetchEbayCompsForItem organizer-set price guard', () => {
     expect(mockItemUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe('fetchEbayCompsForItem when eBay has no listings', () => {
+  // The comps service answers "no listings" with count 0 and a sample median; it is not a price for the item.
+  beforeEach(() => {
+    mockFetchEbayPriceComps.mockResolvedValue({ count: 0, median: 45, suggestedPrice: 45, listings: [], isMockData: false });
+    mockItemFindUnique.mockResolvedValue(item({ price: null }));
+  });
+
+  it('does not write a suggested price', async () => {
+    await fetchEbayCompsForItem('it1');
+    expect(mockItemUpdate).not.toHaveBeenCalled();
+  });
+
+  it('caches the lookup without an eBay price', async () => {
+    await fetchEbayCompsForItem('it1');
+    expect(mockCompUpsert).toHaveBeenCalledTimes(1);
+    expect((mockCompUpsert.mock.calls[0][0] as any).create.ebayPrice).toBeNull();
+  });
+
+  it('still uses a price from PriceCharting', async () => {
+    const { searchPriceCharting } = jest.requireMock('../../services/priceChartingService') as { searchPriceCharting: jest.Mock };
+    searchPriceCharting.mockResolvedValueOnce({ confidence: 'HIGH', cibPrice: 1250, loosePrice: null, pcId: 'pc1' });
+    await fetchEbayCompsForItem('it1');
+    expect(mockItemUpdate).toHaveBeenCalledWith({ where: { id: 'it1' }, data: { aiSuggestedPrice: 12.5 } });
+    expect((mockCompUpsert.mock.calls[0][0] as any).create.ebayPrice).toBeNull();
+  });
+});

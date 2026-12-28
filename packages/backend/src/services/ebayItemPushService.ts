@@ -619,6 +619,7 @@ export async function pushItemToEbay(params: PushItemToEbayParams): Promise<Ebay
         ebayOfferId: true,
         ebayListingId: true,
         ebayContentDirtyAt: true,
+        ebayQueuedAt: true,
         status: true,
         listingType: true,
       },
@@ -955,7 +956,11 @@ export async function pushItemToEbay(params: PushItemToEbayParams): Promise<Ebay
 
         // Bug #469: only a (re)publish makes the pushed inventory/offer changes visible to shoppers. The
         // self-heal loop (ADR 2026-06-30) repairs 25101/25021/25002/25005 reactively.
-        if (republishNeeded) {
+        // An item waiting in eBay Queue Mode is not live yet: its offer now holds the edit, and only the queue publishes it,
+        // after its fee check.
+        if (republishNeeded && item.ebayQueuedAt && !item.ebayListingId) {
+          for (const f of [...priceFieldsPushedByPut, ...pendingAfterRepublish]) pushed.add(f);
+        } else if (republishNeeded) {
           let published = false;
           try {
             // ADR-134 B5b: a graded card keeps its grader, grade and cert descriptors on heal. null for non-cards.
@@ -982,6 +987,13 @@ export async function pushItemToEbay(params: PushItemToEbayParams): Promise<Ebay
               accessToken,
             });
             published = !!healResult.published;
+            // A first publish through this path makes a live listing, which has to be linked so a sale can end it.
+            if (published && healResult.listingId && !item.ebayListingId) {
+              await prisma.item.updateMany({
+                where: { id: item.id, ebayListingId: null },
+                data: { ebayListingId: healResult.listingId, listedOnEbayAt: new Date(), ebayRenewalAnchorAt: new Date(), ebayNeedsReview: false },
+              });
+            }
             if (!published) {
               fail(
                 healResult.lastErrorId ? `EBAY_${healResult.lastErrorId}` : 'REPUBLISH_FAILED',

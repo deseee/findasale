@@ -16,7 +16,10 @@ jest.mock('../services/marketplace/discogsListingConnector', () => ({ withdrawDi
 jest.mock('../services/marketplace/reverbConnector', () => ({ withdrawReverbListingIfExists: jest.fn(async () => undefined) }));
 jest.mock('../lib/notificationService', () => ({ createNotification: jest.fn(async () => undefined) }));
 jest.mock('../services/ebaySaleReopenService', () => ({ reopenEbayCancelledSale: jest.fn(async () => ({ reopened: false, code: 'X' })) }));
-jest.mock('../services/ebayLiveListingsService', () => ({ fetchLiveEbayListings: jest.fn(async () => []) }));
+jest.mock('../services/ebayLiveListingsService', () => ({
+  fetchLiveEbayListings: jest.fn(async () => []),
+  itemIdFromFasSku: (sku: string | null | undefined) => (sku?.startsWith('FAS-') ? sku.substring(4).split(/\s+/)[0] || null : null),
+}));
 jest.mock('../services/bulkLot/bulkLotEbayWiring', () => ({ reconcileBulkLotEbayInBackgroundIfEnabled: jest.fn() }));
 
 import { createNotification } from '../lib/notificationService';
@@ -127,5 +130,83 @@ describe('ebaySoldSyncCron reads the platform number', () => {
     expect(store.item('u1').status).toBe('AVAILABLE');
     expect(store.item('u1').ebayQuantityAvailable).toBe(2);
     expect(endEbayListingIfExists).not.toHaveBeenCalled();
+  });
+});
+
+describe('ebaySoldSyncCron: one order line, one item', () => {
+  const single = (over: Partial<FakeLot>) => unit({ stockTotal: 1, stockSold: 0, ebayQuantityAvailable: 1, ...over });
+  const line = (over: Record<string, unknown> = {}) => ({ sku: '', lineItemId: 'LI-1', quantity: 1, title: 'Brass lamp', legacyItemId: 'L1', ...over });
+  const paid = (orderId: string, lineItems: any[], over: Record<string, unknown> = {}) => ({ orderId, orderPaymentStatus: 'PAID', lineItems, ...over });
+
+  it('a second item with the same title is not sold for an order that belongs to the first', async () => {
+    store.items = [
+      single({ id: 'sold', status: 'SOLD', stockSold: 1, ebayListingId: 'L1' }),
+      single({ id: 'twin', ebayListingId: null, ebayOfferId: null }),
+      single({ id: 'other', title: 'Oak chair', ebayListingId: 'L9' }),
+    ];
+    setOrders([
+      paid('ORD-1', [line({ sku: 'FAS-sold' })]), // named by SKU
+      paid('ORD-2', [line()]), // named by listing id
+      paid('ORD-3', [line({ title: 'Oak chair', legacyItemId: 'L9' })]),
+    ]);
+    await syncSoldItemsForOrganizer('org1');
+    expect(store.item('twin')).toMatchObject({ status: 'AVAILABLE', stockSold: 0, ebayListingId: null });
+    expect(store.item('other').status).toBe('SOLD'); // the lines after it are still handled
+  });
+
+  it('an item listed directly on eBay is still matched by title, and linked', async () => {
+    store.items = [single({ id: 'direct', ebayListingId: null, ebayOfferId: null })];
+    setOrders([paid('ORD-1', [line({ legacyItemId: 'L77' })])]);
+    await syncSoldItemsForOrganizer('org1');
+    expect(store.item('direct')).toMatchObject({ status: 'SOLD', ebayListingId: 'L77' });
+  });
+
+  it('a failure while taking the unit leaves no ledger row, so the next run records the sale', async () => {
+    store.items = [single({ id: 'a' }), single({ id: 'b', ebayListingId: 'L2' })];
+    setOrders([paid('ORD-1', [line({ sku: 'FAS-a' })]), paid('ORD-2', [line({ sku: 'FAS-b', legacyItemId: 'L2' })])]);
+    store.beforeStockUpdate = (id) => {
+      if (id === 'a') throw new Error('connection lost');
+    };
+    await expect(syncSoldItemsForOrganizer('org1')).rejects.toThrow('connection lost'); // the run is reported as incomplete
+    expect(store.ledger.map((r) => r.itemId)).toEqual(['b']);
+    expect(store.item('b').status).toBe('SOLD');
+    expect(store.item('a')).toMatchObject({ status: 'AVAILABLE', ebayQuantitySold: 0 });
+
+    store.beforeStockUpdate = null;
+    await syncSoldItemsForOrganizer('org1');
+    expect(store.item('a').status).toBe('SOLD');
+    expect(store.ledger).toHaveLength(2);
+  });
+
+  it('an item on hold here still sells when eBay sells it', async () => {
+    store.items = [single({ id: 'held', status: 'RESERVED' })];
+    setOrders([paid('ORD-1', [line({ sku: 'FAS-held' })])]);
+    await syncSoldItemsForOrganizer('org1');
+    expect(store.item('held').status).toBe('SOLD');
+  });
+
+  it('orders from before a listing was imported do not take from the imported quantity', async () => {
+    store.items = [unit({ id: 'imp', stockTotal: 2, createdAt: new Date('2026-12-10T12:00:00Z') })];
+    setOrders([
+      paid('ORD-old', [line()], { creationDate: '2026-12-01T12:00:00.000Z' }),
+      paid('ORD-new', [line({ lineItemId: 'LI-2' })], { creationDate: '2026-12-11T12:00:00.000Z' }),
+    ]);
+    await syncSoldItemsForOrganizer('org1');
+    expect(store.item('imp')).toMatchObject({ stockSold: 1, status: 'AVAILABLE' });
+    expect(store.ledger.map((r) => r.ebayOrderId)).toEqual(['ORD-new']);
+  });
+
+  it('reads every page of orders', async () => {
+    store.items = [single({ id: 'late' })];
+    const urls: string[] = [];
+    (global as any).fetch = jest.fn(async (url: string) => {
+      const path = decodeURIComponent(url);
+      urls.push(path);
+      const orders = path.includes('offset=200') ? [paid('ORD-201', [line({ sku: 'FAS-late' })])] : [paid('ORD-1', [line({ title: 'x', legacyItemId: 'none' })])];
+      return { ok: true, status: 200, json: async () => ({ orders, total: 201 }) };
+    });
+    await syncSoldItemsForOrganizer('org1');
+    expect(urls).toHaveLength(2);
+    expect(store.item('late').status).toBe('SOLD');
   });
 });

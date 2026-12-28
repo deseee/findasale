@@ -10,6 +10,7 @@
 const mockPrisma: any = {
   processedWebhookEvent: { findMany: jest.fn(), create: jest.fn() },
   organizer: { findUnique: jest.fn() },
+  item: { findUnique: jest.fn() },
 };
 jest.mock('../../lib/prisma', () => ({ prisma: mockPrisma }));
 const mockCreateNotification = jest.fn();
@@ -135,6 +136,36 @@ describe('processVintedBatch -- window search, read or unread', () => {
     await processVintedBatch(client as any, newResult());
     expect(client.fetchOne).not.toHaveBeenCalled();
     expect(mockPrisma.processedWebhookEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('applies the per-run cap to NEW messages only: handled ones never push a newer sale out of the run', async () => {
+    const uids = Array.from({ length: 700 }, (_v, i) => i + 1);
+    const handled = uids.slice(0, 699).map((u) => ({ eventId: `sold-email:Vinted:<m${u}@mail.example>` }));
+    mockPrisma.processedWebhookEvent.findMany.mockResolvedValue(handled);
+    mockProcessVinted.mockResolvedValue({ kind: 'ignored', reason: 'x' });
+    const client = fakeClient(uids);
+    const result = newResult();
+    await processVintedBatch(client as any, result);
+    expect(result.vinted.processed).toBe(1);
+    expect((client.fetchOne.mock.calls as any[])[0][0]).toBe(700);
+
+    mockPrisma.processedWebhookEvent.findMany.mockResolvedValue([]);
+    const all = newResult();
+    await processVintedBatch(fakeClient(uids) as any, all);
+    expect(all.vinted.processed).toBe(500);
+  });
+
+  it.each([
+    ['RESERVED', 1],
+    ['INVOICE_ISSUED', 1],
+    ['SOLD', 0],
+    ['AVAILABLE', 0],
+  ])('a sale of an item that is %s here sends %s notice(s)', async (status, notices) => {
+    mockPrisma.item.findUnique.mockResolvedValue({ status, title: 'Oak chair' });
+    mockProcessVinted.mockResolvedValue({ kind: 'matched', organizerId: 'o1', itemId: 'i1', title: 't', soldVia: 'VINTED', alreadySold: true, result: 'notAvailable' });
+    await processVintedBatch(fakeClient([5]) as any, newResult());
+    expect(mockCreateNotification).toHaveBeenCalledTimes(notices);
+    if (notices) expect(mockCreateNotification.mock.calls[0][0]).toMatchObject({ userId: 'u1', type: 'sold_email_needs_reconciliation' });
   });
 
   it('a processing failure leaves NO marker so the next poll retries, and the batch continues', async () => {

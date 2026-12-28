@@ -1,4 +1,5 @@
-import { Router, Response } from 'express';
+import { Request, Router, Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import { authenticate, requireOrganizer, AuthRequest } from '../middleware/auth';
 import {
   connectEbayAccount,
@@ -42,8 +43,30 @@ import {
   presetReadLimiter,
 } from '../controllers/ebayShippingPresetController';
 import { syncSoldItemsForOrganizer } from '../jobs/ebaySoldSyncCron';
+import { createRateLimitStore } from '../middleware/rateLimitShared';
 
 const router = Router();
+
+// eBay calls count against one daily allowance for the whole app (lib/ebayRateLimiter.ts), and pushes stop for every
+// seller once it is used up. So each account gets its own share. All are mounted after authenticate: the key is the user.
+const perUserLimiter = (name: string, windowMs: number, max: number) =>
+  rateLimit({
+    windowMs,
+    max,
+    keyGenerator: (req: Request) => (req as any).user?.id ?? req.ip ?? '0.0.0.0',
+    validate: false,
+    message: { message: 'Too many eBay requests. Please wait a while and try again.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRateLimitStore(`rl:${name}:`),
+  });
+const HOUR_MS = 60 * 60 * 1000;
+/** Settings data and the policy check read four policy and location lists each time. */
+const ebaySettingsReadLimiter = perUserLimiter('ebaySettingsRead', HOUR_MS, 150);
+/** Shipping previews can read the policy list. The form asks for two at a time. */
+const ebayShippingPreviewLimiter = perUserLimiter('ebayShippingPreview', 15 * 60 * 1000, 200);
+/** Syncs started by hand. These can make one call per listing. */
+const ebayManualSyncLimiter = perUserLimiter('ebayManualSync', HOUR_MS, 20);
 
 // Feature #244 Phase 2: eBay OAuth connection
 // OAuth flow
@@ -55,7 +78,7 @@ router.get('/connection', authenticate, checkEbayConnection);
 router.delete('/connection', authenticate, disconnectEbay);
 
 // Feature #244 Phase 2c: eBay Policy Routing — per-organizer policy configuration
-router.get('/setup-data', authenticate, getEbaySetupData);
+router.get('/setup-data', authenticate, ebaySettingsReadLimiter, getEbaySetupData);
 router.post('/policy-mapping', authenticate, saveEbayPolicyMapping);
 
 // (2026-08-16, Patrick-authorised removal) The S-gap-fill "Fill gaps automatically"
@@ -79,10 +102,10 @@ router.post('/shipping-presets', authenticate, requireOrganizer, presetCreateLim
 router.post('/shipping-presets/bind-item', authenticate, requireOrganizer, presetReadLimiter, bindPresetToItem);
 
 // Calculated-shipping: estimated buyer rate + net proceeds preview
-router.post('/shipping-preview', authenticate, requireOrganizer, getShippingNetPreview);
-router.post('/shipping-preview/suggest-price', authenticate, requireOrganizer, getSuggestedPriceForMargin);
+router.post('/shipping-preview', authenticate, requireOrganizer, ebayShippingPreviewLimiter, getShippingNetPreview);
+router.post('/shipping-preview/suggest-price', authenticate, requireOrganizer, ebayShippingPreviewLimiter, getSuggestedPriceForMargin);
 
-router.post('/sync-policies', authenticate, async (req: AuthRequest, res: Response) => {
+router.post('/sync-policies', authenticate, ebayManualSyncLimiter, async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id;
     if (!userId) {
@@ -154,11 +177,11 @@ router.get('/organizer/unconfirmed-weight-listings', authenticate, requireOrgani
 // Read-only, organizer-scoped, reuse existing eBay-fetch logic -- see handler
 // docblocks in ebayController.ts for full detail + citations.
 router.get('/organizer/unknown-classification-count', authenticate, requireOrganizer, getUnknownShippingClassificationCount);
-router.get('/organizer/check-policies', authenticate, requireOrganizer, checkEbayPolicyLiveness);
+router.get('/organizer/check-policies', authenticate, requireOrganizer, ebaySettingsReadLimiter, checkEbayPolicyLiveness);
 
 // Feature #244 Phase 2b: eBay Inventory Import
 // Import eBay inventory items into FindA.Sale
-router.post('/import-inventory', authenticate, importInventoryFromEbay);
+router.post('/import-inventory', authenticate, ebayManualSyncLimiter, importInventoryFromEbay);
 
 // eBay Marketplace Account Deletion — required for production keyset
 // GET: challenge verification handshake
@@ -174,7 +197,7 @@ router.post('/notifications', handleEbayNotification);
 
 
 // Feature #244 Phase 3: Manual trigger for eBay sold sync (testing only)
-router.get('/sync-sold', authenticate, async (req: AuthRequest, res: Response) => {
+router.get('/sync-sold', authenticate, ebayManualSyncLimiter, async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id;
     if (!userId) {
@@ -204,7 +227,7 @@ router.get('/sync-sold', authenticate, async (req: AuthRequest, res: Response) =
 });
 
 // Feature #244 Phase 3: Manual trigger for eBay ended listings sync (organizer-initiated)
-router.get('/sync-ended-listings', authenticate, async (req: AuthRequest, res: Response) => {
+router.get('/sync-ended-listings', authenticate, ebayManualSyncLimiter, async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id;
     if (!userId) {

@@ -10,7 +10,14 @@ import {
   BILLING_INTERVAL_DAYS,
   createPlatformBillingCard,
   chargeStoredCard,
+  unconfirmedBillingMessage,
 } from '../services/squareBillingService';
+import {
+  completeBillingCharge,
+  failBillingCharge,
+  findUnansweredHuntPassSignup,
+  recordUnansweredHuntPassSignup,
+} from '../services/organizerBillingLedger';
 
 const router = Router();
 
@@ -330,17 +337,26 @@ router.post('/subscribe-huntpass', authenticate, paymentLimiter, async (req: Aut
       return res.status(400).json({ message: 'Could not save that card. Please check the details and try again.' });
     }
 
-    const chargeResult = await chargeStoredCard({
+    // An earlier sign-up charge that Square never answered is repeated as it was (same key), never followed by a second one.
+    const repeat = await findUnansweredHuntPassSignup(userId);
+    const chargeRequest = repeat?.charge ?? {
       customerId: squareCustomerId,
       cardId: squareCardId,
       amountCents: HUNT_PASS_PRICE_CENTS,
       idempotencyParts: ['huntpass-signup', userId, sourceId],
       note: 'FindA.Sale Hunt Pass subscription -- first charge',
       referenceId: userId,
-    });
+    };
+    const chargeResult = await chargeStoredCard(chargeRequest);
 
     if (!chargeResult.ok) {
       await prisma.user.update({ where: { id: userId }, data: { huntPassActive: false } });
+      if (chargeResult.unanswered) {
+        console.error(`[streaks] subscribe-huntpass got no answer from Square for user ${userId}`);
+        if (!repeat) await recordUnansweredHuntPassSignup(userId, chargeRequest);
+        return res.status(502).json({ code: 'PAYMENT_UNCONFIRMED', message: unconfirmedBillingMessage('Your Hunt Pass is not active yet.') });
+      }
+      if (repeat) await failBillingCharge(repeat.id, chargeResult.message);
       return res.status(400).json({ message: `Your card was declined: ${chargeResult.message}` });
     }
 
@@ -360,6 +376,8 @@ router.post('/subscribe-huntpass', authenticate, paymentLimiter, async (req: Aut
         huntPassLastFailureReason: null,
       },
     });
+    // After the grant: a retry whose grant failed must still find this row and repeat the same charge.
+    if (repeat) await completeBillingCharge(repeat.id, chargeResult.paymentId).catch((err) => console.error('[streaks] ledger update failed:', err));
 
     res.json({
       huntPassActive: true,

@@ -15,6 +15,7 @@ import ReputationBadge from '../../components/ReputationBadge'; // Feature #71
 import Skeleton from '../../components/Skeleton';
 import ReviewsSection from '../../components/ReviewsSection';
 import { useAuth } from '../../components/AuthContext';
+import { safeHref, UNTRUSTED_LINK_REL } from '@/lib/safeUrl';
 import { toPublicOrganizer, toPublicSaleList } from '@/lib/seo/publicSaleLocation';
 
 interface ScrapedMetadata {
@@ -411,7 +412,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer }: OrganizerPageProps
                   )}
                   {organizer.website && (
                     <a
-                      href={organizer.website.startsWith('http') ? organizer.website : `https://${organizer.website}`}
+                      href={safeHref(organizer.website, { assumeHttps: true }) ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer nofollow"
                       className="flex items-center hover:text-amber-600 dark:hover:text-amber-400 transition-colors break-all"
@@ -476,7 +477,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer }: OrganizerPageProps
                     <div className="mb-3 flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
                       <span>🌐</span>
                       <a
-                        href={organizer.website.startsWith('http') ? organizer.website : `https://${organizer.website}`}
+                        href={safeHref(organizer.website, { assumeHttps: true }) ?? undefined}
                         target="_blank"
                         rel="noopener noreferrer nofollow"
                         className="text-orange-500 hover:underline break-all"
@@ -763,12 +764,13 @@ const UnclaimedReviewsSection = () => (
 );
 
 const SocialLink = ({ href, label, children }: { href: string; label: string; children: React.ReactNode }) => {
-  const safeHref = href.startsWith('http') ? href : `https://${href}`;
+  const url = safeHref(href, { assumeHttps: true });
+  if (!url) return null;
   return (
     <a
-      href={safeHref}
+      href={url}
       target="_blank"
-      rel="noopener noreferrer nofollow"
+      rel={UNTRUSTED_LINK_REL}
       aria-label={label}
       title={label}
       className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-warm-100 dark:bg-gray-700 text-warm-600 dark:text-gray-300 hover:bg-amber-100 hover:text-amber-700 dark:hover:bg-amber-900/30 dark:hover:text-amber-300 transition-colors"

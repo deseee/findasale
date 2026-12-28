@@ -73,7 +73,9 @@ const resolveMx = promisify(dns.resolveMx);
 
 const BATCH_SIZE = 500;       // Organizers to process per run
 const CONCURRENCY = 5;        // Concurrent SMTP workers (connections are heavier than HTTP)
-const SMTP_TIMEOUT_MS = 8000; // Per-connection timeout
+const SMTP_TIMEOUT_MS = 8000; // Per-connection idle timeout
+const SMTP_TOTAL_TIMEOUT_MS = 30000; // Whole-check deadline, however often the server sends data
+const SMTP_MAX_REPLY_CHARS = 64 * 1024;
 const SMTP_VERIFY = (process.env.SMTP_VERIFY ?? 'true') !== 'false';
 
 // Prefixes in priority order — most likely to exist first
@@ -242,7 +244,11 @@ async function getMxHost(domain: string): Promise<string | null> {
 
 type SmtpResult = 'accepted' | 'rejected' | 'timeout' | 'error';
 
-function smtpCheck(email: string, mxHost: string): Promise<SmtpResult> {
+export function smtpCheck(
+  email: string,
+  mxHost: string,
+  totalTimeoutMs: number = SMTP_TOTAL_TIMEOUT_MS
+): Promise<SmtpResult> {
   return new Promise((resolve) => {
     const socket = new net.Socket();
     let buffer = '';
@@ -252,6 +258,7 @@ function smtpCheck(email: string, mxHost: string): Promise<SmtpResult> {
     function done(result: SmtpResult) {
       if (settled) return;
       settled = true;
+      clearTimeout(deadline);
       try {
         socket.write('QUIT\r\n');
       } catch { /* ignore */ }
@@ -259,11 +266,18 @@ function smtpCheck(email: string, mxHost: string): Promise<SmtpResult> {
       resolve(result);
     }
 
+    // The socket timeout only fires on silence, so a server that keeps sending needs its own limit.
+    const deadline = setTimeout(() => done('timeout'), totalTimeoutMs);
+
     socket.setTimeout(SMTP_TIMEOUT_MS);
     socket.connect(25, mxHost);
 
     socket.on('data', (chunk) => {
       buffer += chunk.toString();
+      if (buffer.length > SMTP_MAX_REPLY_CHARS) {
+        done('error');
+        return;
+      }
 
       // Only process complete lines
       if (!buffer.includes('\n')) return;

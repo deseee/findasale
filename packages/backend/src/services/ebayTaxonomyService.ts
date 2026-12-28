@@ -390,15 +390,15 @@ export async function suggestCategories(
       return [];
     }
 
-    // Check cache first
-    const cached = getCachedSuggestions(query);
+    // Check cache first (keyed by what is sent to eBay)
+    const q = query.slice(0, 100);
+    const cached = getCachedSuggestions(q);
     if (cached) {
       return cached;
     }
 
     // Fetch from eBay Taxonomy API
     const treeId = '0'; // EBAY_US
-    const q = query.slice(0, 100);
     // q must be embedded in the path query string — Vercel proxy forwards `path` only and drops other params
     const taxonomyPath = `/commerce/taxonomy/v1/category_tree/${treeId}/get_category_suggestions?q=${encodeURIComponent(q)}`;
     const response = await axios.get(
@@ -428,7 +428,7 @@ export async function suggestCategories(
     }));
 
     // Cache the result
-    setCachedSuggestions(query, results);
+    setCachedSuggestions(q, results);
 
     return results;
   } catch (error: any) {

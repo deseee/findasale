@@ -487,6 +487,19 @@ function applyScrapedWebsite(
   if (listingUrl) updates.listingUrl = listingUrl;
 }
 
+/** Fields a scrape may still write on a claimed organizer: license facts and source bookkeeping. */
+const CLAIMED_ORGANIZER_SCRAPE_FIELDS = new Set([
+  'isStateLicensed', 'licenseState', 'licenseNumber',
+  'directoryMostRecentSource', 'directoryMostRecentAt',
+  'sourceCount', 'sourcesJson', 'corroborationScore', 'updatedAt',
+]);
+
+/** A claimed organizer's profile (contact, links, category, map pin, source IDs) belongs to its owner. */
+function ownerSafeUpdates(isClaimed: boolean, updates: Record<string, unknown>): Record<string, unknown> {
+  if (!isClaimed) return updates;
+  return Object.fromEntries(Object.entries(updates).filter(([field]) => CLAIMED_ORGANIZER_SCRAPE_FIELDS.has(field)));
+}
+
 /**
  * Gate a scraped contact email (from a directory listing) before storing it.
  * Rejects generic mailboxes (info@/admin@/…) and wrong-entity domains (no match to the
@@ -758,7 +771,7 @@ export async function getOrCreateScrapedOrganizer(
   if (googlePlaceId) {
     const byPlaceId = await prisma.organizer.findFirst({
       where: { googlePlaceId },
-      select: { id: true, googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true, osmNodeId: true, contactEmail: true, phone: true, website: true, sourceCount: true, sourcesJson: true, lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true },
+      select: { id: true, isClaimed: true, googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true, osmNodeId: true, contactEmail: true, phone: true, website: true, sourceCount: true, sourcesJson: true, lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true },
     });
     if (byPlaceId) {
       // Backfill missing source IDs and email, merge corroboration data
@@ -803,7 +816,7 @@ export async function getOrCreateScrapedOrganizer(
       updates.updatedAt = new Date();
 
       if (Object.keys(updates).length > 0) {
-        await prisma.organizer.update({ where: { id: byPlaceId.id }, data: updates });
+        await prisma.organizer.update({ where: { id: byPlaceId.id }, data: ownerSafeUpdates(byPlaceId.isClaimed, updates) });
       }
       return byPlaceId.id;
     }
@@ -813,7 +826,7 @@ export async function getOrCreateScrapedOrganizer(
   if (foursquareVenueId) {
     const byFoursquare = await prisma.organizer.findFirst({
       where: { foursquareVenueId },
-      select: { id: true, googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true, osmNodeId: true, contactEmail: true, phone: true, website: true, sourceCount: true, sourcesJson: true, lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true },
+      select: { id: true, isClaimed: true, googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true, osmNodeId: true, contactEmail: true, phone: true, website: true, sourceCount: true, sourcesJson: true, lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true },
     });
     if (byFoursquare) {
       const updates: Record<string, unknown> = {};
@@ -857,7 +870,7 @@ export async function getOrCreateScrapedOrganizer(
       updates.updatedAt = new Date();
 
       if (Object.keys(updates).length > 0) {
-        await prisma.organizer.update({ where: { id: byFoursquare.id }, data: updates });
+        await prisma.organizer.update({ where: { id: byFoursquare.id }, data: ownerSafeUpdates(byFoursquare.isClaimed, updates) });
       }
       return byFoursquare.id;
     }
@@ -867,7 +880,7 @@ export async function getOrCreateScrapedOrganizer(
   if (hereBusinessId) {
     const byHere = await prisma.organizer.findFirst({
       where: { hereBusinessId },
-      select: { id: true, googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true, osmNodeId: true, contactEmail: true, phone: true, website: true, sourceCount: true, sourcesJson: true, lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true },
+      select: { id: true, isClaimed: true, googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true, osmNodeId: true, contactEmail: true, phone: true, website: true, sourceCount: true, sourcesJson: true, lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true },
     });
     if (byHere) {
       const updates: Record<string, unknown> = {};
@@ -911,7 +924,7 @@ export async function getOrCreateScrapedOrganizer(
       updates.updatedAt = new Date();
 
       if (Object.keys(updates).length > 0) {
-        await prisma.organizer.update({ where: { id: byHere.id }, data: updates });
+        await prisma.organizer.update({ where: { id: byHere.id }, data: ownerSafeUpdates(byHere.isClaimed, updates) });
       }
       return byHere.id;
     }
@@ -936,7 +949,7 @@ export async function getOrCreateScrapedOrganizer(
   if (esnOrgId) {
     const byEsnOrgId = await prisma.organizer.findFirst({
       where: { esnOrgId },
-      select: { id: true, googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true, osmNodeId: true, contactEmail: true, phone: true, website: true, sourceCount: true, sourcesJson: true, lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true },
+      select: { id: true, isClaimed: true, googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true, osmNodeId: true, contactEmail: true, phone: true, website: true, sourceCount: true, sourcesJson: true, lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true },
     });
     if (byEsnOrgId) {
       const updates: Record<string, unknown> = {};
@@ -980,7 +993,7 @@ export async function getOrCreateScrapedOrganizer(
       updates.updatedAt = new Date();
 
       if (Object.keys(updates).length > 0) {
-        await prisma.organizer.update({ where: { id: byEsnOrgId.id }, data: updates });
+        await prisma.organizer.update({ where: { id: byEsnOrgId.id }, data: ownerSafeUpdates(byEsnOrgId.isClaimed, updates) });
       }
       return byEsnOrgId.id;
     }
@@ -1060,7 +1073,7 @@ export async function getOrCreateScrapedOrganizer(
   const dedupeKey = generateDedupeKey(businessName, city);
   const byDedupeKey = await prisma.organizer.findFirst({
     where: { dedupeKey },
-    select: { id: true, businessName: true, googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true, osmNodeId: true, contactEmail: true, phone: true, website: true, sourceCount: true, sourcesJson: true, lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true },
+    select: { id: true, isClaimed: true, businessName: true, googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true, osmNodeId: true, contactEmail: true, phone: true, website: true, sourceCount: true, sourcesJson: true, lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true },
   });
 
   if (byDedupeKey) {
@@ -1106,9 +1119,11 @@ export async function getOrCreateScrapedOrganizer(
     updates.updatedAt = new Date();
 
     if (Object.keys(updates).length > 0) {
-      await prisma.organizer.update({ where: { id: byDedupeKey.id }, data: updates });
+      await prisma.organizer.update({ where: { id: byDedupeKey.id }, data: ownerSafeUpdates(byDedupeKey.isClaimed, updates) });
     }
-    return byDedupeKey.id;
+    // Same name and city is not proof that this listing is the claimed organizer's own, so it is
+    // not attached to their account. A source-issued company ID (tiers above) still is.
+    return byDedupeKey.isClaimed ? null : byDedupeKey.id;
   }
 
   // Fallback: Try to find existing organizer by normalized businessName + city
@@ -1589,7 +1604,7 @@ export async function batchUpsertScrapedOrganizers(
     const existing = await prisma.organizer.findMany({
       where: { dedupeKey: { in: dedupeKeys } },
       select: {
-        id: true, dedupeKey: true, sourceCount: true, sourcesJson: true,
+        id: true, isClaimed: true, dedupeKey: true, sourceCount: true, sourcesJson: true,
         contactEmail: true, phone: true, website: true,
         googlePlaceId: true, foursquareVenueId: true, hereBusinessId: true,
         lat: true, lng: true, isStateLicensed: true, licenseState: true, licenseNumber: true,
@@ -1693,7 +1708,10 @@ export async function batchUpsertScrapedOrganizers(
 
       if (Object.keys(updates).length > 1) { // >1 because updatedAt is always set
         try {
-          await prisma.organizer.update({ where: { id: existingRecord.id }, data: updates });
+          await prisma.organizer.update({
+            where: { id: existingRecord.id },
+            data: ownerSafeUpdates(existingRecord.isClaimed, updates),
+          });
         } catch (err) {
           console.error(`[batchUpsert] Update failed for ${row.businessName}:`, err);
         }
@@ -1968,6 +1986,15 @@ async function syncScrapedSaleDays(saleId: string, listing: ScrapedItem, existin
   }
 }
 
+/** True when the sale is on a claimed organizer's account (or can't be read), so a rescrape must not rewrite it. */
+async function saleBelongsToClaimedOrganizer(saleId: string): Promise<boolean> {
+  const sale = await prisma.sale.findUnique({
+    where: { id: saleId },
+    select: { organizer: { select: { isClaimed: true } } },
+  });
+  return !sale || sale.organizer?.isClaimed === true;
+}
+
 export async function ingestScrapedListing(
   listing: ScrapedItem,
   organizerId?: string
@@ -2027,7 +2054,11 @@ export async function ingestScrapedListing(
     );
 
     if (dupeResult.isDuplicate) {
-      if (dupeResult.action === 'rollForward' && dupeResult.existingSaleId) {
+      if (
+        dupeResult.action === 'rollForward' &&
+        dupeResult.existingSaleId &&
+        !(await saleBelongsToClaimedOrganizer(dupeResult.existingSaleId))
+      ) {
         try {
           await prisma.sale.update({
             where: { id: dupeResult.existingSaleId },
@@ -2112,9 +2143,17 @@ export async function ingestScrapedListing(
           city: listing.city,
           state: listing.state,
           saleType: 'RETAIL',
+          // Without a street address this only says "same city", so never match an organizer's own sale.
+          ...(listing.address ? {} : { sourceName: { not: null }, organizer: { isClaimed: false } }),
         },
+        include: { organizer: { select: { isClaimed: true } } },
       });
-      
+
+      // An organizer's own sale at this address: the listing is a duplicate, their text and dates stay.
+      if (existing && (!existing.sourceName || existing.organizer?.isClaimed)) {
+        return { saleId: existing.id, status: 'skipped', reason: "Duplicate: organizer's own sale at this address" };
+      }
+
       if (existing) {
         // Update existing record with better data
         const updates: any = {};
@@ -2177,11 +2216,11 @@ export async function ingestScrapedListing(
         orgLat,
         orgLng
       );
-      // ADR-075: If organizer was rejected due to off-target category, skip this listing
+      // ADR-075: off-target category, or the name matches a claimed organizer -- skip this listing
       if (createdOrgId === null) {
         return {
           status: 'skipped',
-          reason: 'Organizer rejected — off-target business category',
+          reason: 'Organizer rejected — off-target business category or claimed by its owner',
         };
       }
       finalOrganizerId = createdOrgId;

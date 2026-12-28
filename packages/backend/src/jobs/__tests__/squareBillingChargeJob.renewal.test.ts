@@ -212,3 +212,20 @@ describe('failure handling never overwrites COMPLETED', () => {
     expect(pk[0]).toEqual(pk[1]);
   });
 });
+
+describe('no answer from Square', () => {
+  it('is no decline: nothing is marked failed, nobody is told, and the next run repeats the same attempt', async () => {
+    const end = new Date(Date.now() - 1 * DAY);
+    mockOrgFindMany.mockResolvedValueOnce([dueOrg(end)]).mockResolvedValueOnce([dueOrg(end)]);
+    mockChargeStoredCard.mockResolvedValueOnce({ ok: false, message: 'x', unanswered: true });
+    await processOrganizerBilling();
+    expect(mockFail).not.toHaveBeenCalled();
+    expect(mockOrgUpdate).not.toHaveBeenCalled();
+    expect(mockOrgUpdateMany).not.toHaveBeenCalled();
+    expect(mockNotify).not.toHaveBeenCalled();
+    await processOrganizerBilling();
+    const [first, second] = mockChargeStoredCard.mock.calls.map((c: any[]) => c[0].idempotencyParts);
+    expect(second).toEqual(first);
+    expect(mockComplete).toHaveBeenCalledWith('chg_1', 'pay_1');
+  });
+});

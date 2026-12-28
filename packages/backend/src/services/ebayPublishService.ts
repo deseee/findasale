@@ -921,7 +921,7 @@ async function attemptPublish(ctx: EbayPublishContext): Promise<{ ok: boolean; l
           const offerGetRes = await ebayFetch(`/sell/inventory/v1/offer/${ctx.offerId}`, ctx.accessToken, { method: 'GET' });
           if (offerGetRes.ok) {
             const offerData = (await offerGetRes.json().catch(() => ({}))) as any;
-            listingId = (offerData?.listingId ?? null) as string | null;
+            listingId = (offerData?.listing?.listingId ?? offerData?.listingId ?? null) as string | null;
             if (listingId) {
               console.log(`[eBay Publish] offer ${ctx.offerId}: recovered listingId ${listingId} via GET after empty publish response`);
             } else {
@@ -1792,6 +1792,51 @@ export interface EbayPublishResult {
  * to this and deletes their inline heal blocks.
  */
 export async function ebayPublishWithSelfHeal(input: EbayPublishInput): Promise<EbayPublishResult> {
+  // Callers read the item long before this point (a push of many items runs for minutes), so it is read again here:
+  // an item that has sold in the meantime is not listed.
+  if (input.item.ebayOfferId && !(await isItemStillForSale(input.item.id))) {
+    return { published: false, listingId: null, offerId: input.item.ebayOfferId, lastErrorId: null, lastErrorMessage: NOT_FOR_SALE_MESSAGE };
+  }
+  const result = await publishLoop(input);
+  // Sold while the publish was running: the sale had no live listing to end yet, so end it here. When eBay refuses, the
+  // result stays "published" and the caller stores the listing id, which the nightly reconciliation reports.
+  if (result.published && !(await isItemStillForSale(input.item.id)) && result.offerId) {
+    const accessToken = input.accessToken ?? (await getEbayAccessToken());
+    if (accessToken && (await withdrawEbayOffer(result.offerId, accessToken))) {
+      return { ...result, published: false, listingId: null, lastErrorMessage: NOT_FOR_SALE_MESSAGE };
+    }
+  }
+  return result;
+}
+
+const NOT_FOR_SALE_STATUSES: ReadonlySet<string> = new Set(['SOLD', 'DONATED', 'AUCTION_ENDED']);
+const NOT_FOR_SALE_MESSAGE = 'This item is no longer for sale, so it was not listed on eBay.';
+
+/** Fresh read of whether an item can still be sold. A read that fails answers true, so it never blocks a publish by itself. */
+export async function isItemStillForSale(itemId: string): Promise<boolean> {
+  try {
+    const row = await prisma.item.findUnique({ where: { id: itemId }, select: { status: true, deletedAt: true } });
+    if (!row) return false;
+    return !row.deletedAt && !NOT_FOR_SALE_STATUSES.has(row.status);
+  } catch (err) {
+    console.warn(`[eBay Publish] could not re-read item ${itemId} before publishing:`, (err as Error).message);
+    return true;
+  }
+}
+
+/** Withdraws a published offer. Never throws. */
+export async function withdrawEbayOffer(offerId: string, accessToken: string): Promise<boolean> {
+  try {
+    const res = await ebayFetch(`/sell/inventory/v1/offer/${encodeURIComponent(offerId)}/withdraw`, accessToken, { method: 'POST', body: {} });
+    if (!res.ok) console.error(`[eBay Publish] offer ${offerId}: withdraw failed (HTTP ${res.status}) for an item that is no longer for sale`);
+    return res.ok;
+  } catch (err) {
+    console.error(`[eBay Publish] offer ${offerId}: withdraw threw:`, (err as Error).message);
+    return false;
+  }
+}
+
+async function publishLoop(input: EbayPublishInput): Promise<EbayPublishResult> {
   const item = input.item;
   const offerId = item.ebayOfferId;
   if (!offerId) {

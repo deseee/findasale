@@ -14,6 +14,7 @@
 
 import { defaultRateLimiter } from '../rateLimiter';
 import { batchUpsertScrapedOrganizers, ScrapedOrganizerRow } from '../index';
+import { isAllowedPageLink, fetchPageLink, bodyText } from '../pageFileLink';
 
 const DPOR_DOMAIN = 'www.dpor.virginia.gov';
 const VA_OPEN_DATA_DOMAIN = 'data.virginia.gov';
@@ -197,10 +198,27 @@ async function tryFetch(
   }
 }
 
+/** tryFetch for a link found on a page: same result, through the guarded fetch. */
+async function tryFetchPageLink(url: string, domain: string, acceptHeader: string): Promise<string | null> {
+  try {
+    await defaultRateLimiter.waitBeforeRequest(domain);
+    const response = await fetchPageLink(url, { headers: { Accept: acceptHeader }, timeoutMs: 45000 });
+    if (!response.ok) {
+      console.log(`[Virginia Phase2] ${url} -> HTTP ${response.status} (skipping)`);
+      return null;
+    }
+    return bodyText(response);
+  } catch (err) {
+    console.log(`[Virginia Phase2] ${url} -> fetch error (skipping):`, err);
+    return null;
+  }
+}
+
 /**
  * Discover auction-related .txt/.csv download links from the DPOR RegulantLists page.
+ * Links to other sites are dropped.
  */
-function discoverAuctionLinks(html: string): string[] {
+export function discoverAuctionLinks(html: string): string[] {
   const links: string[] = [];
   const hrefRegex = /href="([^"]*(?:auction)[^"]*\.(?:txt|csv)[^"]*)"/gi;
   let match: RegExpExecArray | null;
@@ -212,7 +230,7 @@ function discoverAuctionLinks(html: string): string[] {
       links.push(`https://www.dpor.virginia.gov${href}`);
     }
   }
-  return [...new Set(links)];
+  return [...new Set(links)].filter((link) => isAllowedPageLink(link, DPOR_REGULANT_LIST_PAGE));
 }
 
 /**
@@ -418,7 +436,7 @@ export async function runVirginiaPhase2Scraper(): Promise<void> {
 
       for (const link of links) {
         console.log(`[Virginia Phase2] Trying discovered link: ${link}`);
-        const text = await tryFetch(link, DPOR_DOMAIN, 'text/plain,*/*');
+        const text = await tryFetchPageLink(link, DPOR_DOMAIN, 'text/plain,*/*');
         if (text && text.trim().length > 0) {
           const { matched, upserted } = await processDporTabDelimited(text, 'VirginiaDPORDiscovered');
           totalMatched += matched;

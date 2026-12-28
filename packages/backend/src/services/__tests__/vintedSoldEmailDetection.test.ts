@@ -483,6 +483,21 @@ describe('Vinted bundle email under an unknown subject (2026-10-12)', () => {
     expect(noToken.kind).toBe('ignored');
   });
 
+  it('a message / review / comment email is never read as a bundle sale, whatever its body quotes', async () => {
+    const warn = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      for (const subject of ['New message about your item', 'You have 2 new messages', 'duck212 replied to you', 'You received a new review', 'New comment on your item']) {
+        const processTitleReport = soldReport('sold', { itemId: 'must_not_be_used' });
+        const r = await processVintedSoldEmail(soldEmail({ subject, rawBody: bundleHtml() }), { processTitleReport });
+        expect(r.kind).toBe('ignored');
+        expect(processTitleReport).not.toHaveBeenCalled();
+        expect(await inspectVintedBundleEmail(soldEmail({ subject, rawBody: bundleHtml() }))).toBeNull();
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('a non-bundle sale body under an unrecognized subject is still ignored (never marks a single item sold)', async () => {
     const processTitleReport = soldReport('sold', { itemId: 'item_mr' });
     const r = await processVintedSoldEmail(soldEmail({ subject: 'Your item sold', rawBody: soldHtml() }), { processTitleReport });

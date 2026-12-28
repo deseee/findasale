@@ -36,6 +36,7 @@ export interface EbayOrderLineItemShape {
 
 export interface EbayOrderShape {
   orderId: string;
+  creationDate?: string;
   cancelStatus?: { cancelState?: string };
   orderPaymentStatus?: string;
   paymentSummary?: { refunds?: Array<{ amount?: EbayOrderMoney }> };
@@ -91,7 +92,7 @@ export async function fetchEbayOrder(accessToken: string, orderId: string): Prom
   try {
     const res = await fetch(
       ebayProxyUrl(encodeURIComponent(`/sell/fulfillment/v1/order/${encodeURIComponent(orderId)}`)),
-      { method: 'GET', headers: { ...ebayUserHeaders(accessToken), ...ebayProxyHeaders() } }
+      { method: 'GET', headers: { ...ebayUserHeaders(accessToken), ...ebayProxyHeaders() }, signal: AbortSignal.timeout(15000) }
     );
     if (!res.ok) {
       console.warn(`[eBay Order] GET order ${orderId} failed: HTTP ${res.status}`);

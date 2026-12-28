@@ -500,16 +500,15 @@ const sendOutreachEmailsInner = async (): Promise<void> => {
 
     // Fallback: fill remaining quota with ENTERPRISE or untiered (leadTier IS NULL)
     if (untieredQuota > 0) {
-      // baseWhere.organizer already owns an `OR` (the businessCategory filter).
-      // A second top-level `OR` here would silently overwrite it, so the leadTier
-      // condition is combined via `AND` to preserve the category filter.
+      // baseWhere.organizer owns an `AND` (the source exclusion and the businessCategory filter). A second `AND` here would
+      // silently overwrite it, so the leadTier condition is appended to it.
       const untieredRecords = await prisma.directoryClaimEmail.findMany({
         where: {
           ...baseWhere,
           ...exhaustedFilter,
           organizer: {
             ...baseWhere.organizer,
-            AND: [{ OR: [{ leadTier: 'ENTERPRISE' }, { leadTier: null }] }],
+            AND: [...baseWhere.organizer.AND, { OR: [{ leadTier: 'ENTERPRISE' }, { leadTier: null }] }],
           },
         },
         select: OUTREACH_SELECT,

@@ -48,9 +48,8 @@
  * ebayStoreSubscriptionService.ts. The parser below is intentionally
  * defensive (keys on the word "insertion" appearing in either the entry's
  * type or description field, case-insensitively, rather than a specific
- * assumed enum value) and logs the full raw AccountEntry list on every call
- * so the real shape can be confirmed from production and the filter
- * tightened later. On any failure or a response that yields zero matched
+ * assumed enum value) and logs the entry types with their counts, so the
+ * filter can be tightened later. On any failure or a response that yields zero matched
  * entries where entries clearly exist, this fails closed (leaves the
  * existing value untouched) rather than writing a guessed number.
  *
@@ -326,15 +325,15 @@ export async function reconcileEbayInsertionsUsage(
 
     const entries = xmlAll(text, 'AccountEntry');
 
-    // TEMPORARY (remove once the real shape is confirmed from production,
-    // per this file's header comment): log every entry's raw XML so the
-    // actual field names/values can be inspected directly.
-    console.log(
-      `[eBay Insertions Reconcile] organizer ${organizerId}: GetAccount returned ${entries.length} AccountEntry row(s), raw dump follows for shape confirmation:`
-    );
+    // Entry types and counts only: the entries themselves are the seller's billing history.
+    const typeCounts: Record<string, number> = {};
     for (const entry of entries) {
-      console.log(`[eBay Insertions Reconcile]   entry: ${entry.slice(0, 500)}`);
+      const type = (xmlVal(entry, 'AccountDetailsEntryType') ?? 'none').slice(0, 60);
+      typeCounts[type] = (typeCounts[type] ?? 0) + 1;
     }
+    console.log(
+      `[eBay Insertions Reconcile] organizer ${organizerId}: GetAccount returned ${entries.length} AccountEntry row(s): ${JSON.stringify(typeCounts)}`
+    );
 
     if (entries.length === 0) {
       // A genuine 200/Success with zero entries is plausible (no account

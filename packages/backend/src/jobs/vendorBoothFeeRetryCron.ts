@@ -30,6 +30,7 @@ import { cronGuard } from '../utils/cronGuard';
 import { notifyBoothRentChargeFailed, notifyBoothRentChargeFailedFinal, notifyBoothRentCharged } from '../services/vendorBoothLifecycleNotificationService';
 import { resolveOrganizerSquareAccessToken, SquareOnboardingIncompleteError } from '../services/squarePaymentService';
 import { chargeVendorBoothFeeOnHubOwnerAccount } from '../services/squareVendorBoothCartService';
+import { isPayoutFlaggedForReview } from '../services/connectAccountGuard';
 import { computeNextBoothFeeRetryAt, MAX_BOOTH_FEE_ATTEMPTS } from './vendorBoothFeeBillingCron';
 
 // P1 fix (2026-09-14 security review): a VendorBoothFeeCharge row is set to PROCESSING
@@ -40,7 +41,7 @@ import { computeNextBoothFeeRetryAt, MAX_BOOTH_FEE_ATTEMPTS } from './vendorBoot
 // query used to only look at FAILED_RETRYING, so nothing would ever look at it again. A live
 // Square API call should never legitimately take this long, so a PROCESSING row older than
 // this TTL is treated as abandoned and picked back up below. This is safe ONLY because
-// chargeVendorBoothFeeOnHubOwnerAccount's idempotency key is now keyed on chargeId alone
+// attemptCount moves on after an answered attempt alone, and the idempotency key follows it
 // (see squareVendorBoothCartService.ts) -- if the original attempt actually succeeded at
 // Square, retrying with the same key returns that same success instead of double-charging.
 const STUCK_PROCESSING_RETRY_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
@@ -153,6 +154,12 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
           where: { id: charge.id },
           data: { status: 'PENDING_PAYMENT_METHOD', nextRetryAt: null },
         });
+        continue;
+      }
+
+      // Same hold the monthly run checks before it charges a vendor. The row stays due and is picked up once the hold is lifted.
+      if (await isPayoutFlaggedForReview('ORGANIZER', hubOwnerOrganizer.id)) {
+        console.warn(`[vendor-booth-fee-retry] Charge ${charge.id} skipped: the hub owner's payout is on hold pending review`);
         continue;
       }
 

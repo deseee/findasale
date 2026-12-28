@@ -22,8 +22,9 @@
  * calls Square. No advisory lock is needed (a lock would have to span a network call to Square).
  */
 import { prisma } from '../lib/prisma';
+import type { ChargeStoredCardParams } from './squareBillingService';
 
-export type BillingChargeKind = 'RENEWAL' | 'SUBSCRIBE' | 'UPGRADE' | 'HUNT_PASS_RENEWAL' | 'SEAT_ADD';
+export type BillingChargeKind = 'RENEWAL' | 'SUBSCRIBE' | 'UPGRADE' | 'HUNT_PASS_RENEWAL' | 'HUNT_PASS_SIGNUP' | 'SEAT_ADD';
 
 /**
  * Hunt Pass renewals (2026-09-29) reuse this ledger without a schema change: the `organizerId`
@@ -37,8 +38,64 @@ export function huntPassPeriodKey(userId: string, periodStart: Date): string {
 
 export const PENDING_STALE_MS = 10 * 60 * 1000;
 
+/**
+ * A charge Square never answered: the card may or may not have been charged. The PENDING row keeps the exact request in
+ * failureReason, so whoever claims the row next sends that same request (same card, amount and idempotency key) and
+ * Square returns the first result instead of charging again.
+ */
+export interface UnansweredCharge {
+  charge: ChargeStoredCardParams;
+  tier: string;
+}
+export const UNANSWERED_PREFIX = 'unanswered:';
+
+/** Never throws: the person still has to be told that the charge is unconfirmed. */
+export async function noteUnansweredCharge(id: string, charge: ChargeStoredCardParams): Promise<void> {
+  try {
+    await prisma.organizerBillingCharge.updateMany({
+      where: { id, status: 'PENDING' },
+      data: { failureReason: UNANSWERED_PREFIX + JSON.stringify(charge) },
+    });
+  } catch (err) {
+    console.error(`[organizerBillingLedger] could not note the unanswered charge on row ${id}:`, err);
+  }
+}
+
+/** The Hunt Pass sign-up has no ledger row of its own: one is written only when its charge got no answer. Never throws. */
+export async function recordUnansweredHuntPassSignup(userId: string, charge: ChargeStoredCardParams): Promise<void> {
+  try {
+    await prisma.organizerBillingCharge.create({
+      data: {
+        organizerId: userId,
+        periodKey: `huntpass-signup:${userId}:${new Date().toISOString()}`,
+        kind: 'HUNT_PASS_SIGNUP',
+        tier: 'HUNT_PASS',
+        amountCents: charge.amountCents,
+        status: 'PENDING',
+        failureReason: UNANSWERED_PREFIX + JSON.stringify(charge),
+      },
+    });
+  } catch (err) {
+    console.error(`[organizerBillingLedger] could not record the unanswered Hunt Pass charge of user ${userId}:`, err);
+  }
+}
+
+export async function findUnansweredHuntPassSignup(userId: string): Promise<{ id: string; charge: ChargeStoredCardParams } | null> {
+  const row = await prisma.organizerBillingCharge.findFirst({
+    where: { organizerId: userId, kind: 'HUNT_PASS_SIGNUP', status: 'PENDING', failureReason: { startsWith: UNANSWERED_PREFIX } },
+    select: { id: true, tier: true, failureReason: true },
+  });
+  const unanswered = row && readUnansweredCharge(row);
+  return unanswered ? { id: row.id, charge: unanswered.charge } : null;
+}
+
+export function readUnansweredCharge(row: { tier: string; failureReason?: string | null }): UnansweredCharge | null {
+  if (!row.failureReason?.startsWith(UNANSWERED_PREFIX)) return null;
+  return { charge: JSON.parse(row.failureReason.slice(UNANSWERED_PREFIX.length)), tier: row.tier };
+}
+
 export type BillingChargeClaim =
-  | { state: 'claimed'; id: string }
+  | { state: 'claimed'; id: string; /** Send this request instead of a new one. */ repeat?: UnansweredCharge }
   | {
       state: 'already_completed';
       id: string;
@@ -78,7 +135,7 @@ export async function claimBillingCharge(params: ClaimBillingChargeParams): Prom
 
   const row = await prisma.organizerBillingCharge.findUnique({
     where: { organizerId_periodKey: { organizerId, periodKey } },
-    select: { id: true, status: true, squarePaymentId: true, updatedAt: true, tier: true, amountCents: true, kind: true },
+    select: { id: true, status: true, squarePaymentId: true, updatedAt: true, tier: true, amountCents: true, kind: true, failureReason: true },
   });
   if (!row) return { state: 'in_progress' };
 
@@ -104,11 +161,13 @@ export async function claimBillingCharge(params: ClaimBillingChargeParams): Prom
   // PENDING: a live attempt, or a crashed one.
   const ageMs = Date.now() - new Date(row.updatedAt).getTime();
   if (ageMs > PENDING_STALE_MS) {
+    const repeat = readUnansweredCharge(row);
     const reclaimed = await prisma.organizerBillingCharge.updateMany({
       where: { id: row.id, status: 'PENDING', updatedAt: row.updatedAt },
-      data: { tier, amountCents, attempts: { increment: 1 } },
+      data: { ...(repeat ? {} : { tier, amountCents }), attempts: { increment: 1 } },
     });
-    return reclaimed.count === 1 ? { state: 'claimed', id: row.id } : { state: 'in_progress' };
+    if (reclaimed.count !== 1) return { state: 'in_progress' };
+    return { state: 'claimed', id: row.id, ...(repeat ? { repeat } : {}) };
   }
   return { state: 'in_progress' };
 }
@@ -129,6 +188,8 @@ export const SUBSCRIBE_REAPPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
  * that paid tier instead of charging a new period. Because the period end is part of the key, a plan
  * that WAS activated (its period end moved) never matches. Matching is by `contains ':<periodEnd>:'` so
  * rows written before the tier was dropped from the key (`subscribe:<TIER>:<periodEnd>:<day>`) still match.
+ * With no COMPLETED row, a PENDING one whose charge Square never answered is returned (of any age), so the retry
+ * repeats that charge instead of sending a new one.
  */
 export async function findRecentCompletedSubscribeCharge(params: {
   organizerId: string;
@@ -137,17 +198,19 @@ export async function findRecentCompletedSubscribeCharge(params: {
 }): Promise<{ id: string; periodKey: string; paymentId: string | null; tier: string; amountCents: number } | null> {
   const { organizerId, periodEndKey } = params;
   const since = new Date((params.now ?? new Date()).getTime() - SUBSCRIBE_REAPPLY_WINDOW_MS);
-  const row = await prisma.organizerBillingCharge.findFirst({
-    where: {
-      organizerId,
-      kind: 'SUBSCRIBE',
-      status: 'COMPLETED',
-      periodKey: { startsWith: 'subscribe:', contains: `:${periodEndKey}:` },
-      createdAt: { gte: since },
-    },
-    orderBy: { createdAt: 'desc' },
-    select: { id: true, periodKey: true, squarePaymentId: true, tier: true, amountCents: true },
-  });
+  const base = { organizerId, kind: 'SUBSCRIBE', periodKey: { startsWith: 'subscribe:', contains: `:${periodEndKey}:` } };
+  const select = { id: true, periodKey: true, squarePaymentId: true, tier: true, amountCents: true } as const;
+  const row =
+    (await prisma.organizerBillingCharge.findFirst({
+      where: { ...base, status: 'COMPLETED', createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+      select,
+    })) ??
+    (await prisma.organizerBillingCharge.findFirst({
+      where: { ...base, status: 'PENDING', failureReason: { startsWith: UNANSWERED_PREFIX } },
+      orderBy: { createdAt: 'desc' },
+      select,
+    }));
   return row
     ? { id: row.id, periodKey: row.periodKey, paymentId: row.squarePaymentId ?? null, tier: row.tier, amountCents: row.amountCents }
     : null;

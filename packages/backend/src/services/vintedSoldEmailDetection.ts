@@ -214,6 +214,15 @@ function isExactSender(from: string): boolean {
 const SOLD_SUBJECT_RE =
   /^(?:You sold|You've sold|You have sold) (?:an item|a bundle|your bundle|\d{1,3} items|a bundle of \d{1,3} items|\d{1,3} items in a bundle|an item bundle) on Vinted$/;
 
+// Mail that is known not to announce a sale and whose body can quote text another member wrote. The body-based bundle
+// route below never applies to it: a real bundle sale also sends its own sold email, which is accepted on its own.
+const NOT_A_SALE_SUBJECT_RE = /\b(?:messages?|repl(?:y|ied|ies)|reviews?|reviewed|feedback|comments?|commented|questions?)\b/i;
+
+/** True for a message / review / comment style subject (see NOT_A_SALE_SUBJECT_RE). Accepted sold subjects never are. */
+export function isMemberTextSubject(subject: string): boolean {
+  return !isSoldSubject(subject) && NOT_A_SALE_SUBJECT_RE.test(String(subject ?? ''));
+}
+
 function isSoldSubject(subject: string): boolean {
   const s = String(subject ?? '').trim();
   return s === VINTED_SOLD_EMAIL_SUBJECT || SOLD_SUBJECT_RE.test(s);
@@ -302,6 +311,7 @@ export async function inspectVintedBundleEmail(
 ): Promise<VintedBundleOrderInfo | null> {
   const resolveOrganizerIdByToken = deps.resolveOrganizerIdByToken ?? resolveOrganizerIdByForwardingToken;
   if (!isExactSender(email.from)) return null;
+  if (isMemberTextSubject(email.subject)) return null;
   const parsed = parseVintedSoldEmail(email.rawBody);
   const countFromTitle = parsed ? parseVintedBundleItemCount(parsed.title) : null;
   const lenient = countFromTitle === null ? parseVintedBundleFromBody(email.rawBody) : null;
@@ -351,7 +361,7 @@ export async function processVintedSoldEmail(
   // sender + DKIM + organizer-token guards below.
   let bundleViaBody: ParsedVintedBundleBody | null = null;
   if (!isSoldSubject(email.subject)) {
-    bundleViaBody = parseVintedBundleFromBody(email.rawBody);
+    bundleViaBody = isMemberTextSubject(email.subject) ? null : parseVintedBundleFromBody(email.rawBody);
     console.log(
       `[VintedSoldEmailDetection] subject not accepted as a sold subject: "${subjectForLog(email.subject)}"` +
         (bundleViaBody ? ' -- but the body is a bundle sale, continuing to the guards' : ' -- ignored'),

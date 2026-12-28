@@ -530,12 +530,10 @@ export interface SquareBoothFeeChargeParams {
   hubId: string;
   /** VendorBoothFeeCharge.id -- the SAME row across every retry attempt (no new row per retry). */
   chargeId: string;
-  /** 1 on the first (cron) attempt, 2/3 on retry-cron re-attempts. Diagnostic/logging only as
-   *  of the 2026-09-14 P1 fix below -- NOT part of the Square idempotency key (see
-   *  chargeVendorBoothFeeOnHubOwnerAccount's idempotencyKey, which is now keyed on chargeId
-   *  alone) so that a genuinely-ambiguous retry (the first attempt's response was lost, but the
-   *  charge may have actually landed at Square) safely resolves to Square's ORIGINAL result
-   *  instead of risking a second live charge. */
+  /** 1 on the first (cron) attempt, 2/3 on retry-cron re-attempts. Callers move it on ONLY after
+   *  Square answered the previous attempt with a decline. After an unanswered attempt (this
+   *  function throws) the number stays, so the repeat carries the same idempotency key and
+   *  resolves to Square's ORIGINAL result instead of risking a second live charge. */
   attemptNumber: number;
 }
 
@@ -551,10 +549,15 @@ export interface SquareBoothFeeChargeFailure {
 }
 export type SquareBoothFeeChargeResult = SquareBoothFeeChargeSuccess | SquareBoothFeeChargeFailure;
 
+// No answer: a lost connection, a server error, or a key Square already holds for another request. Whether the card was
+// charged is open, so these are thrown to the caller and never reported as a decline.
+const boothFeeOutcomeUnknown = (err: unknown): boolean =>
+  !(err instanceof SquareError) ||
+  !(Number((err as any).statusCode) < 500) ||
+  (err as any).errors?.[0]?.code === 'IDEMPOTENCY_KEY_REUSED';
+
 /**
- * The one Square call this design needs (§4/§6.2): create (or, per this implementation,
- * always freshly create -- same "small accepted amount of Customer clutter" trade-off
- * authorizeSquareBoothCartLeg above already makes per leg) a Customer in the HUB OWNER's
+ * The one Square call this design needs (§4/§6.2): create (one per charge row) a Customer in the HUB OWNER's
  * own connected account, then CreatePayment scoped to the hub owner's own access token
  * using the vendor's shared card as sourceId. Immediate capture (autocomplete omitted,
  * i.e. Square's own default of true) -- booth rent has no hold/authorize-then-capture
@@ -569,7 +572,10 @@ export async function chargeVendorBoothFeeOnHubOwnerAccount(
   let hubOwnerCustomerId: string;
   try {
     const customerResponse = await client.customers.create({
+      // One customer per charge row, so a repeated payment request is identical to the first one.
+      idempotencyKey: buildSquareIdempotencyKey(['boothfeecustomer', params.chargeId]),
       referenceId: params.chargeId,
+      companyName: `FindA.Sale booth ${params.vendorBoothId}`.slice(0, 255), // Square requires a name field
       note: `FindA.Sale booth rent auto-pay -- booth ${params.vendorBoothId}, hub ${params.hubId}`,
     });
     hubOwnerCustomerId = (customerResponse as any)?.customer?.id;
@@ -577,7 +583,7 @@ export async function chargeVendorBoothFeeOnHubOwnerAccount(
       return { ok: false, code: 'NO_CUSTOMER_IN_RESPONSE', message: DECLINE_MESSAGE };
     }
   } catch (err) {
-    if (err instanceof SquareError) {
+    if (err instanceof SquareError && !boothFeeOutcomeUnknown(err)) {
       const first = (err as any).errors?.[0];
       console.warn(
         `[squareVendorBoothCartService] Square CreateCustomer (hub owner account, booth-fee) failed: ${first?.code || 'SQUARE_ERROR'} -- ${first?.detail || err.message}`
@@ -589,13 +595,16 @@ export async function chargeVendorBoothFeeOnHubOwnerAccount(
 
   try {
     const paymentResponse = await client.payments.create({
-      // P1 fix (2026-09-14 security review): keyed on chargeId ALONE -- never attemptNumber.
-      // Square's idempotency key exists precisely so a retried request with an ambiguous
-      // outcome (timeout/connection-drop AFTER Square captured the charge but BEFORE this code
-      // read the response) is safe to retry: reusing the SAME key means Square hands back the
-      // ORIGINAL result instead of creating a brand-new charge. Varying the key per attempt (the
-      // prior behavior) defeated that guarantee entirely.
-      idempotencyKey: buildSquareIdempotencyKey(['boothfeecharge', params.chargeId]),
+      // P1 fix (2026-09-14 security review): a request with an ambiguous outcome
+      // (timeout/connection-drop AFTER Square captured the charge but BEFORE this code read the
+      // response) must be repeated with the SAME key, so Square hands back the ORIGINAL result
+      // instead of creating a brand-new charge. The callers keep attemptNumber for such a repeat.
+      // An attempt that follows an answered decline needs a new key, or Square repeats the decline.
+      idempotencyKey: buildSquareIdempotencyKey([
+        'boothfeecharge',
+        params.chargeId,
+        ...(params.attemptNumber > 1 ? [`try${params.attemptNumber}`] : []),
+      ]),
       sourceId: params.sharedCardId,
       customerId: hubOwnerCustomerId,
       amountMoney: toSquareMoney(params.amountCents),
@@ -610,7 +619,7 @@ export async function chargeVendorBoothFeeOnHubOwnerAccount(
     }
     return { ok: true, paymentId: payment.id, status: payment.status ?? 'UNKNOWN' };
   } catch (err) {
-    if (err instanceof SquareError) {
+    if (err instanceof SquareError && !boothFeeOutcomeUnknown(err)) {
       const first = (err as any).errors?.[0];
       console.warn(
         `[squareVendorBoothCartService] Square CreatePayment decline/error (booth-fee): ${first?.code || 'SQUARE_ERROR'} -- ${first?.detail || err.message}`

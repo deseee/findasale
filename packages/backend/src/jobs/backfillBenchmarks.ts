@@ -104,10 +104,12 @@ async function backfillBatch(skip: number): Promise<{
     const infoStr = `[backfillBenchmarks] Item ${item.id}: category=${category}, condition=${condition}, price=$${(priceInCents / 100).toFixed(2)}`;
 
     // Create or retrieve encyclopedia entry for this category
+    // The auto entry is also found by its slug: once reviewed it is no longer AUTO_GENERATED, and creating it again under the
+    // same slug would stop the whole run.
+    const autoSlug = `${category.toLowerCase().replace(/\s+/g, '-')}-auto`;
     let entry = await prisma.encyclopediaEntry.findFirst({
       where: {
-        category,
-        status: 'AUTO_GENERATED',
+        OR: [{ category, status: 'AUTO_GENERATED' }, { slug: autoSlug }],
       },
       include: {
         benchmarks: {
@@ -123,7 +125,7 @@ async function backfillBatch(skip: number): Promise<{
       // Create a minimal encyclopedia entry stub
       entry = await prisma.encyclopediaEntry.create({
         data: {
-          slug: `${category.toLowerCase().replace(/\s+/g, '-')}-auto`,
+          slug: autoSlug,
           title: `${category} (auto-generated)`,
           category,
           status: 'AUTO_GENERATED',
@@ -152,8 +154,10 @@ async function backfillBatch(skip: number): Promise<{
       const existingBench = entry.benchmarks.find(
         (b) =>
           b.condition === condition &&
-          Math.abs(b.priceRangeLow / 100 - priceInDollars) <= 10 &&
-          Math.abs(b.priceRangeHigh / 100 - priceInDollars) <= 10
+          // Compared with the range this item would get: compared with the price itself, no range above $33 ever matched and
+          // every weekly run added the same rows again.
+          Math.abs(b.priceRangeLow - Math.round(priceInCents * 0.7)) <= 1000 &&
+          Math.abs(b.priceRangeHigh - Math.round(priceInCents * 1.3)) <= 1000
       );
 
       if (existingBench) {

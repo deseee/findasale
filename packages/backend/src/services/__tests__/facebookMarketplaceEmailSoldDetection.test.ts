@@ -24,7 +24,22 @@
  * cases for both guards live in the two describe blocks at the end of this file.
  */
 
-jest.mock('../../lib/prisma', () => ({ prisma: {} }));
+const mockMarkers = new Set<string>();
+const mockJobFindFirst = jest.fn();
+jest.mock('../../lib/prisma', () => ({
+  prisma: {
+    processedWebhookEvent: {
+      findUnique: jest.fn(async ({ where }: any) => (mockMarkers.has(where.eventId) ? { eventId: where.eventId } : null)),
+      create: jest.fn(async ({ data }: any) => {
+        if (mockMarkers.has(data.eventId)) throw Object.assign(new Error('unique'), { code: 'P2002' });
+        mockMarkers.add(data.eventId);
+        return data;
+      }),
+    },
+    marketplaceListingJob: { findFirst: (...a: any[]) => mockJobFindFirst(...a) },
+  },
+}));
+beforeEach(() => mockMarkers.clear());
 jest.mock('../facebookNativeSaleService', () => ({
   commitFacebookNativeSale: jest.fn(),
 }));
@@ -32,6 +47,7 @@ jest.mock('../facebookNativeSaleService', () => ({
 // their original unmatched outcome; the title-fallback tests at the bottom override per call.
 jest.mock('../platformSoldDetectionService', () => ({
   processPlatformSoldReport: jest.fn(async () => ({ result: 'notFound', reason: 'no_match' })),
+  closePlatformListingRecord: jest.fn(async () => true),
 }));
 jest.mock('../organizerEmailForwardingService', () => ({
   ...jest.requireActual('../organizerEmailForwardingService'),
@@ -525,5 +541,53 @@ describe('title fallback and the shipping-label email (2026-09-23)', () => {
     );
     expect(result.kind).toBe('ignored');
     expect(processTitleReport).not.toHaveBeenCalled();
+  });
+});
+
+describe('one sale, two emails (order, then shipping label)', () => {
+  const LABEL = 'Shipping label for your Marketplace order';
+
+  it('the label email of a listing whose order email was counted takes nothing more', async () => {
+    const commitSale = jest.fn().mockResolvedValue({ alreadyCommitted: false });
+    const deps = { resolveItemIdForListingId: jest.fn().mockResolvedValue('item_multi'), commitSale };
+    expect((await processFacebookMarketplaceOrderEmail(orderEmail(), deps)).kind).toBe('matched');
+    const label = await processFacebookMarketplaceOrderEmail(orderEmail({ subject: LABEL }), deps);
+    expect(label.kind).toBe('ignored');
+    expect(commitSale).toHaveBeenCalledTimes(1);
+  });
+
+  it('the same holds when the order email was counted through its title', async () => {
+    const processTitleReport = jest.fn().mockResolvedValue({ platform: 'FACEBOOK', remoteListingId: '', title: 't', result: 'sold', itemId: 'item_multi', via: 'title' });
+    const deps = { resolveItemIdForListingId: jest.fn().mockResolvedValue(null), processTitleReport };
+    await processFacebookMarketplaceOrderEmail(orderEmail(), deps);
+    const label = await processFacebookMarketplaceOrderEmail(orderEmail({ subject: LABEL }), deps);
+    expect(label.kind).toBe('ignored');
+    expect(processTitleReport).toHaveBeenCalledTimes(1);
+  });
+
+  it('a label email with no counted order email (accepted offer) still counts, and an unmatched order email blocks nothing', async () => {
+    const commitSale = jest.fn().mockResolvedValue({ alreadyCommitted: false });
+    await processFacebookMarketplaceOrderEmail(orderEmail(), { resolveItemIdForListingId: jest.fn().mockResolvedValue(null), commitSale });
+    const label = await processFacebookMarketplaceOrderEmail(orderEmail({ subject: LABEL }), {
+      resolveItemIdForListingId: jest.fn().mockResolvedValue('item_offer'),
+      commitSale,
+    });
+    expect(label.kind).toBe('matched');
+    expect(commitSale).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('listing-id match with the default commit', () => {
+  it('closes the Facebook listing record before the item is committed, so the sold listing is not queued for removal', async () => {
+    const { closePlatformListingRecord } = require('../platformSoldDetectionService');
+    const { commitFacebookNativeSale } = require('../facebookNativeSaleService');
+    const order: string[] = [];
+    closePlatformListingRecord.mockImplementation(async () => { order.push('close'); return true; });
+    commitFacebookNativeSale.mockImplementation(async () => { order.push('commit'); return { ok: true, alreadyCommitted: false }; });
+    mockJobFindFirst.mockResolvedValue({ itemId: 'item_one' });
+    const result = await processFacebookMarketplaceOrderEmail(orderEmail());
+    expect(result).toMatchObject({ kind: 'matched', itemId: 'item_one', via: 'listingId' });
+    expect(order).toEqual(['close', 'commit']);
+    expect(closePlatformListingRecord).toHaveBeenCalledWith('item_one', 'FACEBOOK');
   });
 });

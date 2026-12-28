@@ -13,9 +13,10 @@ import {
   createPlatformBillingCard,
   chargeStoredCard,
   computeUpgradeProrationCents,
+  unconfirmedBillingMessage,
   type BillableOrganizerTier,
 } from '../services/squareBillingService';
-import { claimBillingCharge, completeBillingCharge, failBillingCharge, findRecentCompletedSubscribeCharge } from '../services/organizerBillingLedger';
+import { claimBillingCharge, completeBillingCharge, failBillingCharge, findRecentCompletedSubscribeCharge, noteUnansweredCharge } from '../services/organizerBillingLedger';
 import { addDaysUtc, renewalPeriodKey } from '../utils/billingPeriod'; // 2026-09-30: every period / trial end is exact UTC-millisecond arithmetic, same as the renewal job
 import { dropUserSockets } from '../lib/dropUserSockets';
 
@@ -454,7 +455,7 @@ export const createSquareBillingSubscription = async (req: AuthRequest, res: Res
           now,
         });
         if (prior) {
-          console.warn(`[Billing] createSquareBillingSubscription found a recent COMPLETED-but-unactivated charge for organizer ${organizer.id} (${prior.periodKey}) -- re-applying it instead of charging a new period`);
+          console.warn(`[Billing] createSquareBillingSubscription found a recent paid-but-unactivated or unanswered charge for organizer ${organizer.id} (${prior.periodKey}) -- using it instead of charging a new period`);
           periodKey = prior.periodKey;
         }
       }
@@ -484,7 +485,16 @@ export const createSquareBillingSubscription = async (req: AuthRequest, res: Res
         }
         console.warn(`[Billing] createSquareBillingSubscription re-applying an already COMPLETED charge for organizer ${organizer.id} (period ${periodKey}) without a new charge`);
       } else {
-        const charge = await chargeStoredCard({
+        const { repeat } = claim;
+        if (repeat) {
+          // Square never answered an earlier attempt for this period: find out what became of that one, never start another.
+          amountCents = repeat.charge.amountCents;
+          if ((repeat.tier === 'PRO' || repeat.tier === 'TEAMS') && repeat.tier !== validatedTier) {
+            grantTier = repeat.tier;
+            tierAdjusted = true;
+          }
+        }
+        const chargeRequest = repeat?.charge ?? {
           customerId: squareCustomerId,
           cardId: squareCardId,
           amountCents,
@@ -492,7 +502,14 @@ export const createSquareBillingSubscription = async (req: AuthRequest, res: Res
           note: mode === 'upgrade' ? `FindA.Sale upgrade to ${validatedTier} (prorated)` : `FindA.Sale ${validatedTier} subscription`,
           referenceId: organizer.id,
           requireCompleted: true,
-        });
+        };
+        const charge = await chargeStoredCard(chargeRequest);
+        if (!charge.ok && charge.unanswered) {
+          // The card may have been charged: the ledger row stays PENDING with this request, for the next try to repeat.
+          console.error(`[Billing] createSquareBillingSubscription got no answer from Square for organizer ${organizer.id} period ${periodKey}`);
+          await noteUnansweredCharge(claim.id, chargeRequest);
+          return res.status(502).json({ code: 'PAYMENT_UNCONFIRMED', message: unconfirmedBillingMessage('Your plan has not changed yet.') });
+        }
         if (!charge.ok) {
           const marked = await failBillingCharge(claim.id, charge.message);
           if (!marked) {

@@ -364,6 +364,15 @@ describe('5xx and network errors', () => {
     expect(h.sleeps).toEqual([1000]);
   });
 
+  it('never repeats an API POST after a 5xx or a network error (it may already have created the object)', async () => {
+    const down = makeHarness([fakeResponse(503, 'down'), fakeResponse(200, {})]);
+    expect((await etsyRequest({ ...basic('INTERACTIVE'), method: 'POST' }, down.deps)).status).toBe(503);
+    expect(down.fetch).toHaveBeenCalledTimes(1);
+    const cut = makeHarness([new Error('socket hang up'), fakeResponse(200, {})]);
+    await expect(etsyRequest({ ...basic('INTERACTIVE'), method: 'POST' }, cut.deps)).rejects.toMatchObject({ code: 'ETSY_NETWORK' });
+    expect(cut.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('BACKGROUND throws ETSY_NETWORK immediately', async () => {
     const h = makeHarness([new Error('boom'), fakeResponse(200, {})]);
     await expect(etsyRequest(basic('BACKGROUND'), h.deps)).rejects.toMatchObject({ code: 'ETSY_NETWORK' });

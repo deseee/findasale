@@ -9,6 +9,10 @@ import { prepareItemForDeletion, recordItemDeletion } from '../services/itemDele
  *   - draftStatus = 'DRAFT' (user started rapid-fire tagging but abandoned it)
  *   - createdAt < NOW() - MAX_AGE_HOURS
  *
+ *   - nobody has filled it in: it still has a capture placeholder title, no price and no organizer edits.
+ *     DRAFT is also the status of imported rows, card intake, unpublished items and items of organizers
+ *     who are not verified yet; those are real work and are kept.
+ *
  * Does NOT delete PENDING_REVIEW items — those have completed AI analysis
  * and the organizer is reviewing them. Only DRAFT items are truly abandoned.
  *
@@ -21,6 +25,9 @@ import { prepareItemForDeletion, recordItemDeletion } from '../services/itemDele
  * Configurable age via DRAFT_CLEANUP_MAX_AGE_HOURS env var (default: 7 days).
  * In dev, set DRAFT_CLEANUP_MAX_AGE_HOURS=1 for 1-hour cleanup window.
  */
+
+// Titles the capture screens give an item before anything is known about it (uploadController, batchAnalyzeController).
+const CAPTURE_PLACEHOLDER_TITLES = ['Untitled Item', 'Item'];
 
 // Configurable max age in hours (default 7 days = 168 hours)
 const DRAFT_CLEANUP_MAX_AGE_HOURS = process.env.DRAFT_CLEANUP_MAX_AGE_HOURS
@@ -37,6 +44,11 @@ export const cleanupStaleDrafts = async (): Promise<void> => {
       where: {
         draftStatus: 'DRAFT',
         createdAt: { lt: cutoffTime },
+        title: { in: CAPTURE_PLACEHOLDER_TITLES },
+        price: null,
+        userEditedFields: { isEmpty: true },
+        status: 'AVAILABLE',
+        purchases: { none: {} },
       },
       select: {
         id: true,
@@ -87,11 +99,15 @@ export const cleanupStaleDrafts = async (): Promise<void> => {
     // never-listed draft) + snapshot, delete, then one ItemDeletionLog row each.
     let deletedCount = 0;
     for (const draft of staleDrafts) {
-      const snapshot = await prepareItemForDeletion(draft.id, { organizerId: draft.organizerId ?? null });
-      const res = await prisma.item.deleteMany({ where: { id: draft.id } });
-      if (res.count > 0) {
-        deletedCount += res.count;
-        await recordItemDeletion(snapshot, 'cleanup_stale_drafts', null);
+      try {
+        const snapshot = await prepareItemForDeletion(draft.id, { organizerId: draft.organizerId ?? null });
+        const res = await prisma.item.deleteMany({ where: { id: draft.id } });
+        if (res.count > 0) {
+          deletedCount += res.count;
+          await recordItemDeletion(snapshot, 'cleanup_stale_drafts', null);
+        }
+      } catch (err) {
+        console.error(`[cleanupStaleDrafts] Could not delete draft ${draft.id}, continuing with the next one:`, err);
       }
     }
     const deleteResult = { count: deletedCount };

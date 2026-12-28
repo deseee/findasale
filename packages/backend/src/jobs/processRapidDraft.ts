@@ -740,8 +740,8 @@ export async function processRapidDraft(itemId: string): Promise<void> {
       await prisma.item.update({
         where: { id: itemId },
         data: {
-          aiErrorLog: updatedErrors,
-          draftStatus: 'DRAFT'
+          // draftStatus is left alone: the organizer may have published the item while the AI was running.
+          aiErrorLog: updatedErrors
         }
       });
 

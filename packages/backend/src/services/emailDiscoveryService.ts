@@ -21,6 +21,7 @@ import {
   createRunDedupGuard,
   type RunDedupGuard,
 } from './scraper/domainFetchState';
+import { fetchPublicUrl } from './scraper/publicPageFetch';
 import { getCronCursor, saveCronCursor, clearCronCursor } from '../lib/cronCursor';
 
 /**
@@ -242,22 +243,18 @@ async function scrapeWebsiteEmails(domain: string): Promise<{ emails: string[]; 
   for (const path of contactPaths) {
     try {
       const url = `https://${domain}${path}`;
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000); // 5s timeout
-
-      const response = await fetch(url, {
-        signal: controller.signal,
+      const response = await fetchPublicUrl(url, {
+        timeoutMs: 5000,
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         },
       });
-      clearTimeout(timeoutId);
 
       if (!response.ok) continue;
       fetchOk = true;
 
-      const html = await response.text();
+      const html = response.body.toString('utf8');
       const $ = cheerio.load(html);
 
       // Extract mailto links (highest confidence)
@@ -352,14 +349,10 @@ async function lookupRdapEmail(domain: string): Promise<string | null> {
   try {
     // rdap.org auto-routes to the correct RDAP server for any TLD
     const rdapUrl = `https://rdap.org/domain/${encodeURIComponent(domain)}`;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
-
-    const response = await fetch(rdapUrl, {
-      signal: controller.signal,
+    const response = await fetchPublicUrl(rdapUrl, {
+      timeoutMs: 8000,
       headers: { 'Accept': 'application/rdap+json, application/json' },
     });
-    clearTimeout(timeoutId);
 
     if (!response.ok) return null;
 
@@ -369,7 +362,7 @@ async function lookupRdapEmail(domain: string): Promise<string | null> {
         vcardArray?: unknown;
         entities?: Array<{ vcardArray?: unknown }>;
       }>;
-    } = await response.json();
+    } = JSON.parse(response.body.toString('utf8'));
 
     // Try registrant first (owner), then admin, then technical
     const priorityRoles = ['registrant', 'admin', 'technical'];

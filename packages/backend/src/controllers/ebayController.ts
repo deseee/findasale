@@ -12,6 +12,7 @@ import { bulkChannelRefusal, findBulkLotItemIds, isBulkLotError, type BulkLotDb 
 import { isBulkEbayEnabled } from '../services/bulkLot/bulkLotEbayConfig'; // ADR-136 Addendum C (#659): bulk lots list on eBay as fixed-size bundles behind CARD_BULK_EBAY_ENABLED
 import { applyBulkBundleOverlay, type PushAdapterDb } from '../services/bulkLot/bulkLotEbayPushAdapter';
 import { ebayProxyUrl, ebayProxyHeaders, ebayUserHeaders, getEbayAccessToken, refreshEbayAccessToken, getEbayNotificationPublicKey } from '../services/ebayHttp';
+import { noteFailedListingEnd } from '../services/ebayEndRetry';
 import { checkEbayListingFee } from '../lib/ebayListingFeeCheck';
 import { canonicalFromEbayCondition, fillBlankCondition } from '../utils/ebayConditionImport'; // inbound eBay condition: grade only when eBay supplies a level
 import { planEnrichWrites, needsEnrichFetch } from '../utils/ebayEnrichPlan'; // background enrich: organizer intent wins, held/dirty never touched
@@ -1431,6 +1432,10 @@ async function createEbayOrderSubscription(organizerId: string, userAccessToken:
   }
 }
 
+/** Short-lived cookie that ties an eBay connection to the browser that started it. Holds the state's nonce. */
+export const EBAY_CONNECT_COOKIE = 'ebay_connect';
+const EBAY_CONNECT_MAX_AGE_MS = 10 * 60 * 1000;
+
 /**
  * GET /api/ebay/connect
  * Redirect organizer to eBay OAuth authorization URL
@@ -1499,6 +1504,13 @@ export const connectEbayAccount = async (req: AuthRequest, res: Response) => {
     authUrl.searchParams.set('state', stateToken);
     authUrl.searchParams.set('prompt', 'login');
 
+    res.cookie(EBAY_CONNECT_COOKIE, nonce, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: EBAY_CONNECT_MAX_AGE_MS,
+    });
     res.json({ redirectUrl: authUrl.toString() });
   } catch (error) {
     console.error('[eBay] Connect error:', error);
@@ -1566,9 +1578,24 @@ export const ebayOAuthCallback = async (req: Request, res: Response) => {
 
     // Validate state freshness (max 10 minutes old)
     const stateAge = Date.now() - statePayload.iat;
-    if (stateAge > 10 * 60 * 1000) {
+    if (stateAge > EBAY_CONNECT_MAX_AGE_MS) {
       return res.status(400).json({ message: 'State parameter expired' });
     }
+
+    // The browser that comes back must be the one that started the connection. The cookie lives on the site's own
+    // address, so when eBay returns to the API's address instead, hand over to the site once before deciding.
+    const siteUrl = process.env.FRONTEND_URL ?? 'https://finda.sale';
+    const cookieNonce = req.cookies?.[EBAY_CONNECT_COOKIE];
+    if (!statePayload.nonce || cookieNonce !== statePayload.nonce) {
+      if (!cookieNonce && req.query.handoff !== '1') {
+        const handoff = new URLSearchParams({ code, state, handoff: '1' });
+        return res.redirect(`${siteUrl}/api/ebay/callback?${handoff.toString()}`);
+      }
+      return res.status(400).json({
+        message: 'This eBay connection was not started in this browser. Go to Settings and connect eBay again.',
+      });
+    }
+    res.clearCookie(EBAY_CONNECT_COOKIE, { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
 
     // Get organizer by ID from state
     const organizer = await prisma.organizer.findUnique({
@@ -1643,6 +1670,13 @@ export const ebayOAuthCallback = async (req: Request, res: Response) => {
       console.warn('[eBay] Could not resolve eBay user identity', e);
     }
 
+    // A different eBay account: what was read from the previous one (policies, store level) does not belong to it.
+    const previous = await prisma.ebayConnection.findUnique({
+      where: { organizerId: organizer.id },
+      select: { ebayUserId: true },
+    });
+    const accountChanged = !!previous && previous.ebayUserId !== ebayUserId;
+
     // Upsert EbayConnection
     const connection = await prisma.ebayConnection.upsert({
       where: { organizerId: organizer.id },
@@ -1663,6 +1697,19 @@ export const ebayOAuthCallback = async (req: Request, res: Response) => {
         lastRefreshedAt: new Date(),
         lastErrorAt: null,
         lastErrorMessage: null,
+        ...(accountChanged
+          ? {
+              paymentPolicyId: null,
+              fulfillmentPolicyId: null,
+              returnPolicyId: null,
+              policiesFetchedAt: null,
+              calculatedFulfillmentPolicyId: null,
+              calculatedPolicyProvisionedAt: null,
+              storeSubscriptionLevel: null,
+              freeInsertionsCap: null,
+              storeSubscriptionCheckedAt: null,
+            }
+          : {}),
       },
     });
 
@@ -1683,8 +1730,7 @@ export const ebayOAuthCallback = async (req: Request, res: Response) => {
       console.warn('[eBay Notify] Subscription creation failed:', err.message)
     );
 
-    const frontendUrl = process.env.FRONTEND_URL ?? 'https://finda.sale';
-    res.redirect(`${frontendUrl}/organizer/settings?ebay_connected=true`);
+    res.redirect(`${siteUrl}/organizer/settings?ebay_connected=true`);
   } catch (error) {
     console.error('[eBay] OAuth callback error:', error);
     res.status(500).json({ message: 'Failed to process OAuth callback' });
@@ -2778,6 +2824,27 @@ export const pushSaleToEbay = async (req: AuthRequest, res: Response) => {
         }
 
         const sku = buildCustomLabel(item.id, organizer, item);
+
+        // The items were read before the first one was pushed, and a long push runs for minutes. Read this one's stock
+        // again so an item that has sold since is skipped and the quantity sent is the current one.
+        const current = await prisma.item.findUnique({
+          where: { id: item.id },
+          select: { status: true, stockTotal: true, stockSold: true },
+        });
+        if (current && current.status && current.status !== 'AVAILABLE') {
+          results.push({
+            itemId: item.id,
+            sku,
+            status: 'error',
+            code: 'ITEM_NOT_AVAILABLE',
+            message: 'This item is no longer available, so it was not sent to eBay.',
+          });
+          continue;
+        }
+        if (current && !bundleLot && typeof current.stockSold === 'number') {
+          item.stockTotal = current.stockTotal;
+          item.stockSold = current.stockSold;
+        }
 
         // Never-shippable structural classification (tankless water heater, RO/whole-
         // house filtration, water softener, etc.) -- persisted, kept as-is. Split out of
@@ -4166,6 +4233,7 @@ export const publishItemOffer = async (req: AuthRequest, res: Response) => {
       where: { id: itemId },
       select: {
         id: true,
+        status: true,
         ebayOfferId: true,
         ebayListingId: true,
         ebayListedAt: true,
@@ -4227,6 +4295,9 @@ export const publishItemOffer = async (req: AuthRequest, res: Response) => {
     }
     if (publishOwnerId !== organizer.id) {
       return res.status(403).json({ message: 'Not authorized to publish this item' });
+    }
+    if (['SOLD', 'DONATED', 'AUCTION_ENDED'].includes(item.status)) {
+      return res.status(409).json({ code: 'ITEM_NOT_AVAILABLE', message: 'This item is no longer for sale, so it cannot be listed on eBay.' });
     }
 
     // Already live? Idempotent — but re-pin shipping first (Part B).
@@ -4598,6 +4669,11 @@ export const publishItemOffer = async (req: AuthRequest, res: Response) => {
         ...(item.draftStatus !== 'PUBLISHED' ? { draftStatus: 'PUBLISHED' } : {}),
       },
     });
+
+    // The offer keeps the quantity it was created with, so units sold since then are taken off now.
+    import('../services/inventoryStockSync')
+      .then((m) => m.syncItemStock(item.id, 'ebay publish'))
+      .catch((err: unknown) => console.warn(`[eBay PublishNow] item=${item.id} quantity check after publish failed (non-fatal):`, (err as Error)?.message));
 
     // ADR-115: record the free-insertion count for the dashboard, and build the
     // organizer-facing fee warning from the check made before publish above.
@@ -6473,6 +6549,8 @@ async function endListingViaTradingApi(accessToken: string, ebayListingId: strin
  */
 export async function endEbayListingIfExists(itemId: string, reason: 'sold' | 'delete' = 'sold'): Promise<boolean | null> {
   const outcome = await endEbayListingIfExistsCore(itemId, reason);
+  // Refused: the 15 minute sold sync tries again (services/ebayEndRetry.ts).
+  if (outcome === false && reason === 'sold') await noteFailedListingEnd(itemId);
   // ADR-136 Addendum C: when the listing of a bulk lot bundle is withdrawn (sold out at the register or on eBay), record
   // that this app ended it, so bundles relist when cards return. Flag-gated and fail-open: with the flag off nothing here
   // touches the database, and a missing table (migration not applied) only logs.
@@ -7024,6 +7102,10 @@ export const importInventoryFromEbay = async (req: AuthRequest, res: Response) =
           continue;
         }
 
+        // eBay keeps an inventory item after its last unit sells, with quantity 0. That is not stock to put up for sale here.
+        const availableQty = ebayItem.availability?.shipToLocationAvailability?.quantity;
+        if (typeof availableQty === 'number' && availableQty <= 0) { skipped++; continue; }
+
         // Map eBay fields → Item
         const product = ebayItem.product || {};
         const title: string = product.title || sku;
@@ -7156,10 +7238,10 @@ export const importInventoryFromEbay = async (req: AuthRequest, res: Response) =
           });
 
           const titleRaw = xmlVal(itemBlock, 'Title') || ebayItemId;
-          // Listing quantity (2026-10-01): total units = max(Quantity, QuantityAvailable + QuantitySold) so it is
-          // right whether eBay reports Quantity as the original total or as the remaining count.
-          const qtyNum = (t: string): number => { const n = parseInt(xmlVal(itemBlock, t) || '', 10); return Number.isFinite(n) ? n : 0; };
-          const listingQty = Math.max(qtyNum('Quantity'), qtyNum('QuantityAvailable') + qtyNum('QuantitySold'));
+          // Units still for sale: QuantityAvailable. Quantity is the listing's original total and counts units already sold,
+          // so without QuantityAvailable the sold units are taken off it.
+          const qtyNum = (t: string): number | null => { const n = parseInt(xmlVal(itemBlock, t) || '', 10); return Number.isFinite(n) ? n : null; };
+          const listingQty = qtyNum('QuantityAvailable') ?? Math.max((qtyNum('Quantity') ?? 0) - (qtyNum('QuantitySold') ?? 0), 0);
           const priceRaw = xmlVal(itemBlock, 'CurrentPrice') || xmlVal(itemBlock, 'BuyItNowPrice');
           const price = priceRaw ? parseFloat(priceRaw) : null;
           // OutputSelector includes PictureDetails with multiple PictureURL tags; GalleryURL is fallback
@@ -7527,6 +7609,14 @@ export const handleEbayNotificationVerification = (req: express.Request, res: Re
  * or decrements the stock pool. It logs the raw payload for future schema
  * confirmation. Actual sale reconciliation is owned by ebaySoldSyncCron.ts.
  */
+/** The shape of a payload without its values: field names, nested, with one entry per array. */
+export function payloadFieldNames(value: unknown, depth = 0): unknown {
+  if (Array.isArray(value)) return value.length > 0 ? [payloadFieldNames(value[0], depth + 1)] : [];
+  if (value === null || typeof value !== 'object') return typeof value;
+  if (depth >= 8) return '...';
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).slice(0, 60).map(([k, v]) => [k.slice(0, 60), payloadFieldNames(v, depth + 1)]));
+}
+
 export const handleEbayNotification = async (req: express.Request, res: Response): Promise<void> => {
   // ── Signature gate (synchronous, BEFORE ACK) ──────────────────────────────
   // The route is public; eBay signs each payload with SHA1withECDSA. Verify the
@@ -7550,7 +7640,7 @@ export const handleEbayNotification = async (req: express.Request, res: Response
     res.status(412).json({ error: 'malformed signature' });
     return;
   }
-  if (!kid || !signature) {
+  if (typeof kid !== 'string' || typeof signature !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(kid)) {
     res.status(412).json({ error: 'incomplete signature' });
     return;
   }
@@ -7613,7 +7703,8 @@ export const handleEbayNotification = async (req: express.Request, res: Response
       'Acknowledge-only (ADR-087 D3 payload shape unconfirmed) — no item mutated, no stock decremented. ' +
       'Sale reconciliation happens via ebaySoldSyncCron.ts (15-min poll).'
     );
-    console.log('[eBay Notify] Raw ORDER_CONFIRMATION payload (captured for future D3 schema confirmation):', JSON.stringify(body));
+    // Field names only: the payload carries the buyer's name and address.
+    console.log(`[eBay Notify] ORDER_CONFIRMATION fields: ${JSON.stringify(payloadFieldNames(body))}`);
   } catch (err: any) {
     console.error('[eBay Notify] Error processing notification:', err.message);
     // Response already sent — just log
@@ -8218,8 +8309,8 @@ export async function syncEndedListingsForOrganizer(organizerId: string): Promis
           const newOfferId = relisted.sku
             ? await lookupOfferIdForSku(accessToken, relisted.sku, relisted.itemId)
             : null;
-          await prisma.item.update({
-            where: { id: item.id },
+          const adopted = await prisma.item.updateMany({
+            where: { id: item.id, ebayListingId: item.ebayListingId },
             data: {
               ebayListingId: relisted.itemId,
               // The old offer belongs to the old listing; keep only an offer verified for the new one.
@@ -8228,6 +8319,7 @@ export async function syncEndedListingsForOrganizer(organizerId: string): Promis
               ebayNextRenewalAt: null, // recomputed by ebayRenewalForecastCron
             },
           });
+          if (adopted.count === 0) continue; // the item was linked to another listing while this run was going
           console.log(
             `[eBay EndedSync] ADOPTED relist: item ${item.id} ("${item.title}") ${item.ebayListingId} (${status}) -> ${relisted.itemId} (sku="${relisted.sku}", offer=${newOfferId ?? 'none readable'})`
           );
@@ -8277,9 +8369,9 @@ export async function syncEndedListingsForOrganizer(organizerId: string): Promis
           `[eBay EndedSync] Item ${item.id} ("${item.title}"): listing ${status} (unsold) — clearing eBay link`
         );
 
-        // Clear eBay fields
-        await prisma.item.update({
-          where: { id: item.id },
+        // Clear eBay fields, unless the item was listed again (a new listing id) while this run was going
+        const cleared = await prisma.item.updateMany({
+          where: { id: item.id, ebayListingId: item.ebayListingId },
           data: {
             ebayListingId: null,
             listedOnEbayAt: null,
@@ -8290,6 +8382,7 @@ export async function syncEndedListingsForOrganizer(organizerId: string): Promis
             ebayNextRenewalAt: null,
           },
         });
+        if (cleared.count === 0) continue;
 
         // Create notification
         await prisma.notification.create({

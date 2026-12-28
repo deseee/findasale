@@ -13,6 +13,7 @@ import { calculateApplicationFee, getInclusivePlatformFeeRate, applyInclusiveFlo
 import { evaluateAuctionReserve } from '../utils/auctionRules'; // Shared with services/auctionService.closeAuction — see that file's header
 import { lotChannelRefusal } from '../services/bulkLot/bulkLotInvariants'; // ADR-136 Addendum B (#659): a bulk lot is never an auction
 import { isBulkLotsEnabled } from '../services/bulkLot/bulkLotConfig';
+import { escapeHtml } from '../utils/htmlEscape';
 
 
 export const endAuctions = async () => {
@@ -417,7 +418,7 @@ export const endAuctions = async () => {
                 html: `
                   <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
                     <h2>Congratulations, you won the auction!</h2>
-                    <p>Your winning bid of <strong>$${result.price.toFixed(2)}</strong> was accepted for <strong>${result.item.title}</strong>.</p>
+                    <p>Your winning bid of <strong>$${result.price.toFixed(2)}</strong> was accepted for <strong>${escapeHtml(result.item.title)}</strong>.</p>
                     ${paymentSectionHtml}
                     <p style="margin-top:24px;color:#666;font-size:13px">
                       If you have questions, contact the sale organizer directly.

@@ -39,7 +39,9 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
       setErrorMessage(
         err.response?.data?.message ?? 'Could not activate Hunt Pass. Please try again.'
       );
-      showToast?.('Failed to activate Hunt Pass. Please try again.', 'error');
+      if (err.response?.data?.code !== 'PAYMENT_UNCONFIRMED') {
+        showToast?.('Failed to activate Hunt Pass. Please try again.', 'error');
+      }
     } finally {
       setIsSubmitting(false);
     }

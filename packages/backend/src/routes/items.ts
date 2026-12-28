@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
+import rateLimit from 'express-rate-limit';
+import { createRateLimitStore } from '../middleware/rateLimitShared';
 import { UPLOAD_FIELD_LIMITS, UploadTypeError } from '../middleware/uploadErrors';
 import { z } from 'zod';
 import {
@@ -245,7 +247,18 @@ router.post('/:id/release-analysis', authenticate, releaseAnalysis);
 
 // Feature #229: eBay price comps
 // Declared before /:id to prevent param capture
-router.post('/:id/comps', authenticate, getComps);
+// Each lookup counts against the daily eBay allowance all sellers share, so each account gets its own share (see routes/ebay.ts).
+const ebayCompsLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 60,
+  keyGenerator: (req) => (req as AuthRequest).user?.id ?? req.ip ?? '0.0.0.0',
+  validate: false,
+  message: { message: 'Too many eBay requests. Please wait a while and try again.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('rl:ebayComps:'),
+});
+router.post('/:id/comps', authenticate, ebayCompsLimiter, getComps);
 
 // D-XP-003: Organizer-funded item discounts
 // Declared before /:id to prevent param capture
