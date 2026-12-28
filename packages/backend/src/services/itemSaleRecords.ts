@@ -478,17 +478,20 @@ export const MAX_SALES_IN_LIST = 25;
 const PUT_BACK_SHOWN_MS = 60 * 24 * 60 * 60 * 1000;
 const MAX_PUT_BACK_SHOWN = 3;
 
+const loadPutBack = async (itemIds: string[]) =>
+  prisma.itemSaleRecord.findMany({
+    where: { itemId: { in: itemIds }, orderState: { not: null }, voidedAt: { gte: new Date(Date.now() - PUT_BACK_SHOWN_MS) } },
+    orderBy: { voidedAt: 'desc' },
+    select: { id: true, itemId: true, channel: true, orderState: true, orderCanceledAt: true, voidedAt: true },
+  });
+
 /** For the item lists. A failure only hides the sale details, never the list. */
 export async function soldInfoByItemId(items: SoldInfoItem[]): Promise<Record<string, ItemSoldInfo>> {
   try {
     const out: Record<string, ItemSoldInfo> = {};
     const [sales, back] = await Promise.all([
       loadItemSales(items),
-      prisma.itemSaleRecord.findMany({
-        where: { itemId: { in: items.map((i) => i.id) }, orderState: { not: null }, voidedAt: { gte: new Date(Date.now() - PUT_BACK_SHOWN_MS) } },
-        orderBy: { voidedAt: 'desc' },
-        select: { id: true, itemId: true, channel: true, orderState: true, orderCanceledAt: true, voidedAt: true },
-      }),
+      loadPutBack(items.map((i) => i.id)),
     ]);
     for (const [id, rows] of sales) out[id] = { sales: rows.slice(0, MAX_SALES_IN_LIST), totalSales: rows.length };
     for (const r of back) {
