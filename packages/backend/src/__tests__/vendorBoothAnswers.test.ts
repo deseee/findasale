@@ -1,4 +1,4 @@
-/** Vendor booth answers (controllers/vendorBoothController.ts): no stored credentials, and a booth is claimed by one person. */
+/** Vendor booth answers (controllers/vendorBoothController.ts): no stored credentials, and a booth is claimed by one person, and its dates move only on a real change of status. */
 const mockState: { booth: any } = { booth: null };
 const mockNotify = jest.fn(async (..._a: unknown[]) => ({ sent: true }));
 const mockPrisma: any = {
@@ -13,7 +13,9 @@ const mockPrisma: any = {
       Object.assign(mockState.booth, data);
       return { count: 1 };
     }),
+    update: jest.fn(async ({ data }: any) => ({ ...Object.assign(mockState.booth, data) })),
   },
+  vendorBoothFeeCharge: { findMany: jest.fn() },
 };
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('../middleware/auth', () => ({}));
@@ -23,22 +25,22 @@ jest.mock('../services/squareConnectService', () => ({ buildSquareAuthorizeUrl: 
 jest.mock('../services/squareVendorBoothCartService', () => ({ createSquareSharedCardForBoothFee: jest.fn() }));
 jest.mock('../services/vendorBoothInviteEmailService', () => ({ sendVendorBoothInviteEmail: jest.fn() }));
 jest.mock('../services/vendorBoothLifecycleNotificationService', () => ({
-  notifyOrganizerBoothClaimed: (...a: unknown[]) => mockNotify(...a), notifyVendorBoothConfirmed: jest.fn(), notifyVendorBoothDecision: jest.fn(),
+  notifyOrganizerBoothClaimed: (...a: unknown[]) => mockNotify(...a), notifyVendorBoothConfirmed: jest.fn(async () => undefined), notifyVendorBoothDecision: jest.fn(async () => undefined),
   notifyOrganizerBoothStripeConnected: jest.fn(), notifyOrganizerBoothSquareConnected: jest.fn(), notifyOrganizerBoothAutopayCancelled: jest.fn(),
 }));
 
-import { claimVendorBooth, getVendorBooth } from '../controllers/vendorBoothController';
+import { claimVendorBooth, getVendorBooth, listHubVendorBoothFeeCharges, updateVendorBooth } from '../controllers/vendorBoothController';
 
 const PRIVATE = {
   squareAccessTokenEncrypted: 'private', squareRefreshTokenEncrypted: 'private', squareTokenExpiresAt: 'private',
   vendorStripeCustomerId: 'private', vendorPaymentMethodId: 'private', vendorSquarePlatformCustomerId: 'private', vendorSquareCardId: 'private',
   finixIdentityId: 'private', finixMerchantId: 'private',
 };
-const call = async (handler: any, userId: string, params: Record<string, string>) => {
+const call = async (handler: any, userId: string, params: Record<string, string>, body: unknown = {}) => {
   const res: any = { statusCode: 200 };
   res.status = (c: number) => { res.statusCode = c; return res; };
   res.json = (b: unknown) => { res.body = b; return res; };
-  await handler({ user: { id: userId }, params }, res);
+  await handler({ user: { id: userId }, params, body }, res);
   return res;
 };
 const claim = (userId: string) => call(claimVendorBooth, userId, { boothToken: 't1' });
@@ -77,4 +79,32 @@ it('the same person clicking twice gets it once, without a second notice', async
   const codes = (await Promise.all([claim('a'), claim('a')])).map((r) => r.statusCode);
   expect(codes).toEqual([200, 200]);
   expect(mockNotify).toHaveBeenCalledTimes(1);
+});
+
+it('sending the same status again leaves confirmedAt and rejectedAt alone; a real change sets them', async () => {
+  const setStatus = (status: string) => call(updateVendorBooth, 'owner', { hubId: 'h1', boothId: 'b1' }, { status });
+  const then = new Date('2026-06-10T15:00:00Z');
+  Object.assign(mockState.booth, { confirmedAt: then, rejectedAt: null });
+  expect((await setStatus('CONFIRMED')).statusCode).toBe(200);
+  expect(mockState.booth.confirmedAt).toBe(then);
+
+  await setStatus('REJECTED');
+  const rejectedAt = mockState.booth.rejectedAt;
+  expect(rejectedAt).toBeInstanceOf(Date);
+  await setStatus('REJECTED');
+  expect(mockState.booth.rejectedAt).toBe(rejectedAt);
+
+  await setStatus('CONFIRMED');
+  expect(mockState.booth.confirmedAt.getTime()).toBeGreaterThan(then.getTime());
+});
+
+it('the hub owner\'s charge list carries the first covered day and why, and no saved-card ids', async () => {
+  const charge = { id: 'ch1', periodStart: new Date('2026-12-01T00:00:00Z'), periodEnd: new Date('2027-01-01T00:00:00Z'), amountCents: 4000, status: 'COMPLETED' };
+  const vendorBooth = { boothNumber: '12', vendorName: 'Sam', confirmedAt: new Date('2026-06-10T15:00:00Z'), createdAt: new Date('2026-06-01T15:00:00Z'), ...PRIVATE };
+  const coversFrom = new Date('2026-12-28T00:00:00Z');
+  mockPrisma.vendorBoothFeeCharge.findMany.mockResolvedValue([{ ...charge, coversFrom, vendorBooth }, { ...charge, id: 'ch2', coversFrom: null, vendorBooth }]);
+  const { body } = await call(listHubVendorBoothFeeCharges, 'owner', { hubId: 'h1' });
+  expect(body.charges[0]).toMatchObject({ coversFrom, partPeriodReason: 'AUTO_PAY' });
+  expect(body.charges[1]).toMatchObject({ coversFrom: null, partPeriodReason: null });
+  expect(JSON.stringify(body)).not.toContain('private');
 });

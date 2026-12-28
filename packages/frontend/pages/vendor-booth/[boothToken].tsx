@@ -17,6 +17,7 @@ import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import VendorBoothFeeBillingSetup from '../../components/VendorBoothFeeBillingSetup';
 import FinixBoothOnboardingForm from '../../components/FinixBoothOnboardingForm';
+import { formatRentPeriod, rentChargeStatusLabel } from '../../lib/boothRentPeriod';
 
 // Booth rent auto-pay (2026-09-14, claude_docs/feature-notes/
 // booth-rent-autopay-square-design-2026-09-13.md): the Stripe SetupIntent-based stopgap
@@ -73,6 +74,7 @@ interface FeeCharge {
   id: string;
   periodStart: string;
   periodEnd: string;
+  coversFrom?: string | null;
   amountCents: number;
   status: string;
   failureReason: string | null;
@@ -119,6 +121,7 @@ const VendorBoothTokenPage: React.FC = () => {
   const [claiming, setClaiming] = useState(false);
   const [feeBillingFailed, setFeeBillingFailed] = useState(false);
   const [cancellingAutopay, setCancellingAutopay] = useState(false);
+  const [changingCard, setChangingCard] = useState(false);
 
   // Square is the sole payout processor for vendor booths. Stripe onboarding removed
   // 2026-09-09 -- the Stripe platform account is permanently closed. Supersedes the
@@ -158,6 +161,7 @@ const VendorBoothTokenPage: React.FC = () => {
       await api.post(`/vendor-booth/${myBoothId}/fee-billing/cancel`);
       const response = await api.get(`/vendor-booth/${myBoothId}/fee-billing/status`);
       setFeeBillingStatus(response.data);
+      setChangingCard(false);
       showToast('Booth rent auto-pay turned off', 'success');
     } catch (error: any) {
       console.error('Error cancelling booth rent auto-pay:', error);
@@ -166,6 +170,21 @@ const VendorBoothTokenPage: React.FC = () => {
       setCancellingAutopay(false);
     }
   };
+
+  // The card is saved by now, so a failed refresh only loses its brand and last four digits.
+  const handleCardSaved = async (message: string) => {
+    showToast(message, 'success');
+    setChangingCard(false);
+    try {
+      const response = await api.get(`/vendor-booth/${myBoothId}/fee-billing/status`);
+      setFeeBillingStatus(response.data);
+    } catch (error: any) {
+      console.error('Error refreshing booth rent auto-pay status:', error);
+      setFeeBillingStatus((prev) => prev && { ...prev, configured: true, brand: undefined, last4: undefined });
+    }
+  };
+
+  const rentRetryPending = feeCharges.some((c) => c.status === 'FAILED_RETRYING');
 
   const fetchSummary = async () => {
     if (!boothToken || typeof boothToken !== 'string') return;
@@ -477,14 +496,38 @@ const VendorBoothTokenPage: React.FC = () => {
                                 ? `. ${feeBillingStatus.brand} ending in ${feeBillingStatus.last4}`
                                 : ''}
                             </p>
-                            <button
-                              type="button"
-                              onClick={handleCancelAutopay}
-                              disabled={cancellingAutopay}
-                              className="mt-2 text-xs font-medium text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
-                            >
-                              {cancellingAutopay ? 'Turning off...' : 'Cancel auto-pay'}
-                            </button>
+                            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                              {feeBillingStatus.squareReady && feeBillingStatus.squareLocationId && myBoothId && (
+                                <button
+                                  type="button"
+                                  onClick={() => setChangingCard((open) => !open)}
+                                  aria-expanded={changingCard}
+                                  className="text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline"
+                                >
+                                  {changingCard ? 'Keep my current card' : 'Use a different card'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={handleCancelAutopay}
+                                disabled={cancellingAutopay}
+                                className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
+                              >
+                                {cancellingAutopay ? 'Turning off...' : 'Cancel auto-pay'}
+                              </button>
+                            </div>
+                            {changingCard && feeBillingStatus.squareLocationId && myBoothId && (
+                              <div className="mt-3">
+                                <VendorBoothFeeBillingSetup
+                                  vendorBoothId={myBoothId}
+                                  boothFee={payoutInfo.boothFee}
+                                  squareLocationId={feeBillingStatus.squareLocationId}
+                                  replacing
+                                  retryPending={rentRetryPending}
+                                  onConfigured={() => handleCardSaved('Your new card is saved')}
+                                />
+                              </div>
+                            )}
                           </div>
                         ) : !ENABLE_BOOTH_FEE_AUTOPAY ? (
                           <p className="text-sm text-warm-500 dark:text-warm-400">
@@ -502,10 +545,8 @@ const VendorBoothTokenPage: React.FC = () => {
                             vendorBoothId={myBoothId}
                             boothFee={payoutInfo.boothFee}
                             squareLocationId={feeBillingStatus.squareLocationId}
-                            onConfigured={() => {
-                              showToast('Booth rent auto-pay is set up', 'success');
-                              setFeeBillingStatus({ ...feeBillingStatus, configured: true });
-                            }}
+                            retryPending={rentRetryPending}
+                            onConfigured={() => handleCardSaved('Booth rent auto-pay is set up')}
                           />
                         ) : null}
 
@@ -518,9 +559,9 @@ const VendorBoothTokenPage: React.FC = () => {
                           ) : (
                             <ul className="divide-y divide-warm-200 dark:divide-gray-600">
                               {feeCharges.map((c) => (
-                                <li key={c.id} className="py-2 flex justify-between text-sm">
+                                <li key={c.id} className="py-2 flex justify-between gap-3 text-sm">
                                   <span className="text-warm-700 dark:text-warm-300">
-                                    {new Date(c.periodStart).toLocaleDateString()} · {c.status}
+                                    {formatRentPeriod(c)} · {rentChargeStatusLabel(c.status)}
                                   </span>
                                   <span className="font-bold text-warm-900 dark:text-white">
                                     ${(c.amountCents / 100).toFixed(2)}
