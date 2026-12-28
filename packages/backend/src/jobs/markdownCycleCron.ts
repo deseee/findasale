@@ -172,6 +172,7 @@ export function scheduleMarkdownCycleCron(): void {
             status: 'AVAILABLE',
             price: { gt: 0 }, // Only items with a price
             excludeFromMarkdown: false, // ADR item-exclude-from-markdown (2026-09-28): organizer opt-out
+            reverseAuction: false, // a running daily drop has its own steps and lowest price
             deletedAt: null,
             // 2026-10-30: one mechanism per item -- never an item the free Day-2/Day-3 cron (markdownCron.ts) has
             // already tiered. That cron in turn skips items a cycle step has been applied to, and both writes

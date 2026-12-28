@@ -3,7 +3,7 @@
  *
  * Provides three services for eBay listing data parity:
  * 1. getAspectsForCategory — fetch item aspect schema for a category
- * 2. searchCatalogProduct — find EPID by UPC/ISBN/MPN/brand
+ * 2. searchCatalogProduct, findCertainCatalogMatch — find EPID by UPC/EAN/ISBN or brand+MPN
  * 3. suggestIdentifiersFromItem — extract identifiers using Claude Haiku
  *
  * Uses in-memory caching with TTL for aspects.
@@ -13,6 +13,7 @@ import { prisma } from '../lib/prisma';
 import { isAnthropicAvailable } from './cloudAIService';
 import axios from 'axios';
 import { isAICostCeilingExceeded, trackAITokens, estimateTokensForRequest, recordApiUsage, ANTHROPIC_COST_PER_M_TOKENS, recordAnthropicUsageOrEstimate, isAIDailyCallCapAvailable, trackAICall } from '../lib/aiCostTracker';
+import { isEbayRateLimited, trackEbayCall } from '../lib/ebayRateLimiter';
 
 // ── Vercel Proxy Helpers ────────────────────────────────────────────────────
 // Railway DNS cannot resolve api.ebay.com directly, so all eBay API calls route
@@ -127,72 +128,127 @@ interface CatalogProduct {
   brand?: string;
 }
 
+interface CatalogProductDetail extends CatalogProduct {
+  gtins: string[];
+  mpns: string[];
+}
+
+/** Products asked for per lookup. A full page may not be the whole answer, so it never counts as a certain match. */
+const CATALOG_PAGE_SIZE = 50;
+
 /**
- * Search eBay's Catalog API for a product by UPC, ISBN, EAN, MPN, or brand+MPN.
- * Returns top 3 matches (if multiple found) with epid, title, image, brand.
- *
- * @param accessToken eBay OAuth access token
- * @param params Search parameters (at least one required)
- * @returns Array of matching products or empty array
+ * A UPC, EAN or ISBN as 14 digits, so the same product number compares equal however it was written; null when its check
+ * digit is wrong. An ISBN-10 becomes its ISBN-13.
  */
-export async function searchCatalogProduct(
-  accessToken: string,
-  params: CatalogSearchParams
-): Promise<CatalogProduct[]> {
+export function normalizeGtin(raw: string | null | undefined): string | null {
+  let code = String(raw ?? '').replace(/[\s-]/g, '').toUpperCase();
+  if (/^\d{9}[\dX]$/.test(code)) {
+    const sum = code.split('').reduce((acc, ch, i) => acc + (ch === 'X' ? 10 : Number(ch)) * (10 - i), 0);
+    if (sum % 11 !== 0) return null;
+    const body = `978${code.slice(0, 9)}`;
+    const s = body.split('').reduce((acc, ch, i) => acc + Number(ch) * (i % 2 ? 3 : 1), 0);
+    code = `${body}${(10 - (s % 10)) % 10}`;
+  }
+  if (!/^(\d{8}|\d{12,14})$/.test(code)) return null;
+  const padded = code.padStart(14, '0');
+  const sum = padded.split('').reduce((acc, ch, i) => acc + Number(ch) * (i % 2 ? 1 : 3), 0);
+  return sum % 10 === 0 && /[1-9]/.test(padded) ? padded : null;
+}
+
+const sameText = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  !!a?.trim() && a.trim().toLowerCase() === b?.trim().toLowerCase();
+const asList = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === 'string' && x.trim() !== '');
+
+/**
+ * One product_summary/search call. eBay's Catalog API spec (developer.ebay.com, catalog_api.json): the call "must include
+ * at least the q parameter, or the category_ids, gtin, or mpn parameter"; it has no brand parameter; it takes a seller's
+ * token with the sell.inventory scope, not the application token. Null when no answer came back. Never throws.
+ */
+async function fetchCatalogProducts(accessToken: string, query: { gtin: string } | { mpn: string }): Promise<CatalogProductDetail[] | null> {
+  if (isEbayRateLimited()) return null; // the daily eBay call limit shared with the other eBay features
+  const [name, value] = 'gtin' in query ? ['gtin', query.gtin] : ['mpn', query.mpn];
   try {
-    // Validate at least one param provided
-    if (!params.upc && !params.isbn && !params.ean && !params.mpn && !params.brand) {
-      console.warn('[ebayTaxonomy] searchCatalogProduct: no search parameters provided');
-      return [];
-    }
-
-    // Determine endpoint and query param
-    let searchUrl = 'https://api.ebay.com/commerce/catalog/v1_beta/product_summary/search';
-    let queryParam: any = {};
-
-    // Priority: GTIN (UPC/ISBN/EAN) > MPN+brand
-    if (params.upc || params.isbn || params.ean) {
-      const gtin = params.upc || params.isbn || params.ean;
-      queryParam.gtin = gtin;
-    } else if (params.mpn && params.brand) {
-      queryParam.mpn = params.mpn;
-      queryParam.brand = params.brand;
-    } else if (params.mpn) {
-      queryParam.mpn = params.mpn;
-    }
-
+    trackEbayCall();
     const response = await axios.get(
       `${process.env.FRONTEND_URL ?? 'https://finda.sale'}/api/proxy/ebay`,
       {
-        params: {
-          path: '/commerce/catalog/v1_beta/product_summary/search',
-          ...queryParam,
-          limit: 3,
-        },
+        // The proxy forwards only `path`, so the search itself has to be part of it.
+        params: { path: `/commerce/catalog/v1_beta/product_summary/search?${name}=${encodeURIComponent(value)}&limit=${CATALOG_PAGE_SIZE}` },
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
+          'X-EBAY-C-MARKETPLACE-ID': 'EBAY_US',
           ...ebayProxyHeaders(),
         },
         timeout: 10000,
       }
     );
-
-    const products = response.data.productSummaries ?? [];
-
-    // Parse each product: extract epid, title, image, brand
-    const results: CatalogProduct[] = products.slice(0, 3).map((p: any) => ({
+    const products: any[] = Array.isArray(response.data?.productSummaries) ? response.data.productSummaries : [];
+    return products.map((p) => ({
       epid: p.epid,
       title: p.title,
-      image: p.imageUrl,
+      image: p.image?.imageUrl,
       brand: p.brand,
+      gtins: [...asList(p.gtin), ...asList(p.upc), ...asList(p.ean), ...asList(p.isbn)],
+      mpns: asList(p.mpn),
     }));
-
-    return results;
   } catch (error: any) {
-    console.error('[ebayTaxonomy] searchCatalogProduct error:', error.message || error);
+    console.warn('[ebayTaxonomy] catalog search failed:', error?.response?.status ?? error?.message ?? error);
+    return null;
+  }
+}
+
+/**
+ * Search eBay's Catalog API for a product by UPC, ISBN or EAN, or by MPN (narrowed to the brand when one is given).
+ *
+ * @param accessToken The seller's eBay OAuth access token
+ * @param params Search parameters (a product number or an MPN is required)
+ * @returns Up to 3 matching products or empty array
+ */
+export async function searchCatalogProduct(
+  accessToken: string,
+  params: CatalogSearchParams
+): Promise<CatalogProduct[]> {
+  const gtin = params.upc || params.isbn || params.ean;
+  if (!gtin && !params.mpn) {
+    console.warn('[ebayTaxonomy] searchCatalogProduct: no product number or MPN provided');
     return [];
   }
+  const products = await fetchCatalogProducts(accessToken, gtin ? { gtin } : { mpn: params.mpn as string });
+  return (products ?? [])
+    .filter((p) => !!gtin || !params.brand || sameText(p.brand, params.brand))
+    .slice(0, 3)
+    .map(({ epid, title, image, brand }) => ({ epid, title, image, brand }));
+}
+
+/**
+ * The one catalog product that is certainly this item, or null. Certain means: exactly one catalog product carries the
+ * item's UPC, EAN or ISBN, and its brand does not contradict the item's; or, for an item with no product number, exactly
+ * one product carries both its brand and its part number. Anything else (no match, several, a full page) is null.
+ */
+export async function findCertainCatalogMatch(
+  accessToken: string,
+  item: { gtin?: string | null; brand?: string | null; mpn?: string | null }
+): Promise<{ epid: string; title: string; brand?: string } | null> {
+  const brand = item.brand?.trim();
+  const mpn = item.mpn?.trim();
+  let matches: CatalogProductDetail[] = [];
+  if (item.gtin?.trim()) {
+    const gtin = normalizeGtin(item.gtin);
+    if (!gtin) return null;
+    // eBay takes the number as printed, without padding; an ISBN-10 goes as its ISBN-13.
+    const printed = item.gtin.replace(/[\s-]/g, '');
+    const products = await fetchCatalogProducts(accessToken, { gtin: /^(\d{8}|\d{12,14})$/.test(printed) ? printed : gtin.slice(1) });
+    if (!products || products.length >= CATALOG_PAGE_SIZE) return null;
+    matches = products.filter((p) => p.gtins.some((g) => normalizeGtin(g) === gtin));
+    if (matches.length === 1 && brand && matches[0].brand && !sameText(matches[0].brand, brand)) return null;
+  } else if (brand && mpn) {
+    const products = await fetchCatalogProducts(accessToken, { mpn });
+    if (!products || products.length >= CATALOG_PAGE_SIZE) return null;
+    matches = products.filter((p) => sameText(p.brand, brand) && p.mpns.some((m) => sameText(m, mpn)));
+  }
+  if (matches.length !== 1 || !matches[0].epid) return null;
+  return { epid: String(matches[0].epid), title: matches[0].title, brand: matches[0].brand };
 }
 
 // ── AI Suggest: Extract identifiers from item data ───────────────────────────

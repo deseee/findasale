@@ -5,7 +5,7 @@
  * shared item form (Edit, and later the Add and Review sheets) saves identically, including the
  * "touched" gating. This is a pure extraction: for the same inputs the object it returns is identical
  * to the old closure, key for key and in the same key order, so JSON.stringify output is byte-identical.
- * It has no React, no imports and no side effects. Nothing imports it yet.
+ * It has no React and no side effects.
  *
  * Semantics worth knowing (all inherited from the original):
  * - `price` is NOT converted here. The payload carries formData.price exactly as held in state (a string).
@@ -16,6 +16,8 @@
  * - Anything else on `formData` is spread through unchanged, so a field added to the form state later is
  *   sent automatically unless it is listed as an override here.
  */
+
+import { dollarsToCents, reverseAuctionFields } from './reverseAuction';
 
 /** Form state shape the editor keeps. Extra keys on the real object are allowed and are sent as-is. */
 export interface ItemFormData {
@@ -33,6 +35,9 @@ export interface ItemFormData {
   tags: string[];
   status: string;
   listingType: string;
+  /** Dollar text as typed. Never sent as is: a reverse auction sends whole cents (see lib/reverseAuction.ts). */
+  reverseDailyDrop?: string;
+  reverseFloorPrice?: string;
   /** Naive local string from a datetime-local input, or ''. */
   auctionEndTime: string;
   qrEmbedEnabled: boolean;
@@ -138,7 +143,13 @@ export type ItemSavePayload = Omit<
   | 'bestOfferAcceptPct'
   | 'bestOfferDeclinePct'
   | 'consignorId'
+  | 'reverseDailyDrop'
+  | 'reverseFloorPrice'
 > & {
+  /** Whole cents, sent with reverseAuction: true only for a reverse auction with both amounts. */
+  reverseAuction?: true;
+  reverseDailyDrop?: number;
+  reverseFloorPrice?: number;
   quantity: number;
   /** Never sent by the item form any more: the one stock number goes as `inStock`. Always undefined here. */
   stockTotal: undefined;
@@ -222,8 +233,11 @@ export function buildItemSavePayload(
   const keepAccept = !!formData.allowBestOffer && !!stored && keepsStoredAmount(stored.acceptAmt, stored.acceptEdited);
   const keepMinimum = !!formData.allowBestOffer && !!stored && keepsStoredAmount(stored.minimumAmt, stored.declineEdited);
 
+  // The typed dollar text is never sent; the whole-cent amounts are added at the end.
+  const { reverseDailyDrop, reverseFloorPrice, ...sentAsHeld } = formData;
+
   const payload: ItemSavePayload = {
-    ...formData,
+    ...sentAsHeld,
     // A value typed but not yet blurred must still be saved, so clamp the raw text here.
     quantity: parseCount(quantityText),
     // The old total/sold pair is gone from the organizer UI: the item form sends only `inStock` (and only when it was
@@ -265,6 +279,7 @@ export function buildItemSavePayload(
     bestOfferDeclinePct: undefined,
     // Only sent when the consignor picker was touched. '' means clear the attribution, sent as null.
     consignorId: consignorTouched ? (formData.consignorId || null) : undefined,
+    ...(reverseAuctionFields(formData.listingType, dollarsToCents(reverseDailyDrop), dollarsToCents(reverseFloorPrice)) ?? {}),
   };
 
   if (opts && opts.skipMarketplaceSync === true) {

@@ -156,6 +156,13 @@ describe('upc and ean', () => {
     expect(r.product.upc).toEqual(['012345678905']);
   });
 
+  it('a product number replaced by a different one drops the catalog number of the old product', () => {
+    const r = mergeEbayIdentifiers({ epid: '12345', upc: ['036000291452'] }, { upc: '4006381333931' }, ['upc'], { categoryId: null, mpnRequired: null });
+    expect(r.product).toEqual({ upc: ['4006381333931'] });
+    const same = mergeEbayIdentifiers({ epid: '12345', upc: ['036000291452'] }, { upc: '036000291452' }, ['upc'], { categoryId: null, mpnRequired: null });
+    expect(same.product.epid).toBe('12345');
+  });
+
   it('clearing upc or ean deletes the arrays', () => {
     const p = { ...base(), upc: ['012345678905'], ean: ['4006381333931'] };
     const r = mergeEbayIdentifiers(p, { upc: '', ean: null }, ['upc', 'ean'], ctx());
