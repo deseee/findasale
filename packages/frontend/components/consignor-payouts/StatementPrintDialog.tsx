@@ -78,7 +78,7 @@ const StatementSheet: React.FC<{ s: StatementView; forPrint?: boolean }> = ({ s,
               <th className="py-1 pr-2 font-bold">Item</th>
               <th className="py-1 pr-2 font-bold">Date</th>
               <th className="py-1 pr-2 font-bold text-right">Sold for</th>
-              <th className="py-1 pr-2 font-bold text-right">Paid on</th>
+              <th className="py-1 pr-2 font-bold text-right">Share based on</th>
               <th className="py-1 pr-2 font-bold text-right">Rate</th>
               <th className="py-1 font-bold text-right">Your share</th>
             </tr>

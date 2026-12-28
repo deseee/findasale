@@ -82,7 +82,7 @@ export const STATEMENT_FOOTER =
 
 /** Says what the two amounts on a statement line are. */
 export const AMOUNTS_NOTE =
-  'Sold for is what the buyer paid, less refunds. It can include shipping or fees. Paid on is the amount your share was worked out on.';
+  '"Sold for" is what the buyer paid, less refunds. It can include shipping or fees. "Share based on" is the amount your share was worked out on.';
 
 /** Batch statuses under which payouts may be marked paid / statements sent. */
 const BATCH_OPEN_STATUSES = ['APPROVED', 'PARTIALLY_PAID', 'COMPLETED', 'PARTIAL', 'PROCESSING'];
@@ -2175,7 +2175,7 @@ export const CSV_HEADERS = [
   'Payment method',
   'Date paid',
   'Payment reference',
-  'Share worked out on',
+  'Share based on',
 ];
 
 export function buildBatchCsv(batch: any): string {

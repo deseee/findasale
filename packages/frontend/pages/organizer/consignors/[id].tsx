@@ -368,7 +368,7 @@ const ConsignorDetailPage: React.FC = () => {
                           <th className="px-4 py-3 text-left text-xs font-bold text-warm-700 dark:text-warm-300 uppercase">
                             Price
                           </th>
-                          {['Sold for', 'Paid on', 'Rate'].map(h => (
+                          {['Sold for', 'Share based on', 'Rate'].map(h => (
                             <th
                               key={h}
                               className="px-4 py-3 text-left text-xs font-bold text-warm-700 dark:text-warm-300 uppercase whitespace-nowrap"

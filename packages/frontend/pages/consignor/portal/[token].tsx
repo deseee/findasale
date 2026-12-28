@@ -725,7 +725,7 @@ const ConsignorPortalPage: React.FC = () => {
                           <th className="px-4 py-3 text-left text-xs font-bold text-warm-700 dark:text-warm-300 uppercase">
                             Price
                           </th>
-                          {['Sold for', 'Paid on', 'Rate'].map(h => (
+                          {['Sold for', 'Share based on', 'Rate'].map(h => (
                             <th
                               key={h}
                               className="px-4 py-3 text-left text-xs font-bold text-warm-700 dark:text-warm-300 uppercase whitespace-nowrap"
@@ -866,7 +866,7 @@ const ConsignorPortalPage: React.FC = () => {
                                       <li key={idx}>
                                         <span className="font-medium text-warm-900 dark:text-white">{line.title}</span>
                                         <span className="block text-xs">
-                                          Sold for {soldForLabel(line.soldFor)}. Paid on {fmtMoney(line.paidOn)}
+                                          Sold for {soldForLabel(line.soldFor)}. Share based on {fmtMoney(line.paidOn)}
                                           {line.ratePct ? ` at ${ratePctLabel(line.ratePct)}` : ''}. Your share {fmtMoney(line.consignorShare)}.
                                         </span>
                                       </li>

@@ -155,7 +155,7 @@ describe('sendConsignorStatement content', () => {
     expect(m.html).toContain('Spring Sale');
     expect(m.html).toContain('Marked down lamp');
     expect(m.html).toContain('Sold for');
-    expect(m.html).toContain('Paid on');
+    expect(m.html).toContain('Share based on');
     expect(m.html).toContain('$18.00');
     expect(m.html).toContain('$20.00 (was $30.00)');
     expect(m.html).toContain('Not recorded'); // the chair has no payment on record

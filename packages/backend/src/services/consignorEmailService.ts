@@ -496,7 +496,7 @@ export const sendConsignorStatement = async (params: {
   const table = shown.length
     ? `<table style="width:100%;border-collapse:collapse;font-size:13px;margin:16px 0;">
         <thead><tr style="text-align:left;background:#f3f4f6;">
-          <th style="padding:6px 8px;">Item</th><th style="padding:6px 8px;">Date</th><th style="padding:6px 8px;">Sold for</th><th style="padding:6px 8px;">Paid on</th><th style="padding:6px 8px;">Rate</th><th style="padding:6px 8px;text-align:right;">Your share</th>
+          <th style="padding:6px 8px;">Item</th><th style="padding:6px 8px;">Date</th><th style="padding:6px 8px;">Sold for</th><th style="padding:6px 8px;">Share based on</th><th style="padding:6px 8px;">Rate</th><th style="padding:6px 8px;text-align:right;">Your share</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>

@@ -145,7 +145,7 @@ const ItemList: React.FC<{ items: ItemLine[] }> = ({ items }) => {
           <span className="text-right flex-shrink-0">
             <span className="block text-warm-900 dark:text-white">Sold for {soldForLabel(i.soldFor)}</span>
             <span className="block text-xs text-warm-500 dark:text-warm-400">
-              Paid on {fmtMoney(i.paidOn ?? i.salePrice)}
+              Share based on {fmtMoney(i.paidOn ?? i.salePrice)}
               {i.ratePct !== null ? ` at ${ratePctLabel(i.ratePct)}` : ''}
             </span>
             {i.net !== null && (

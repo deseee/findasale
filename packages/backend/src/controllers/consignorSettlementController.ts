@@ -523,7 +523,7 @@ export async function renderStatementPdf(st: Statement): Promise<Buffer> {
       doc.text('Item', cols.item, y, { width: 158 });
       doc.text('Date', cols.sold, y, { width: 60 });
       doc.text('Sold for', cols.soldFor, y, { width: 58 });
-      doc.text('Paid on', cols.paidOn, y, { width: 100 });
+      doc.text('Share based on', cols.paidOn, y, { width: 100 });
       doc.text('Rate', cols.rate, y, { width: 42 });
       doc.text('Your share', cols.share, y, { width: 84, align: 'right' });
       doc.moveTo(48, y + 13).lineTo(564, y + 13).strokeColor('#999999').stroke();
