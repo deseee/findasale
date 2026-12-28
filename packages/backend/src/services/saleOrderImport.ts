@@ -310,8 +310,10 @@ export function planSaleFills(
     const gap = (i: number, r: ItemSaleRow) => (orders[i].soldAt && r.soldAt ? Math.abs(gapOf(orders[i], r)) : Infinity);
     const samePriceSale = (i: number) => priced.filter((r) => (
       !taken.has(r.key) && r.quantity === 1 && !r.canceled && r.soldPrice === cleanSalePrice(orders[i].price) && dayFits(orders[i], r)
-      // An order that was undone later may only take a sale that is close to it and that no other order made.
-      && (!orders[i].canceled || (r.editable && !!r.soldAt && !item.ordered?.has(r.key) && noticedSoon(orders[i], r)))
+      // An order that was undone later may only take a sale that is close to it and that no other order made. When both times
+      // are known it is the same moment or another sale: taking a neighbour would put a copy back that really sold.
+      && (!orders[i].canceled || (r.editable && !!r.soldAt && !item.ordered?.has(r.key) && noticedSoon(orders[i], r)
+        && (r.soldAtBasis !== 'ORDER' || !hasTime(orders[i].soldAt!) || !hasTime(new Date(r.soldAt)) || gap(i, r) <= SAME_TIME_MS)))
     )).reduce<ItemSaleRow | undefined>((best, r) => (best && gap(i, best) <= gap(i, r) ? best : r), undefined);
     for (const undone of [false, true]) {
       left = left.filter((i) => {
@@ -422,8 +424,11 @@ export async function loadImportItems(organizerId: string): Promise<ImportItem[]
   });
 }
 
-/** Older sold emails do not name their order, so the sale has the key of the email instead (saleOrderBackfill.ts). */
-const namesEmailOnly = (orderKey: string | null): boolean => /^[A-Z]+:mail:/.test(orderKey ?? '');
+/**
+ * A sold email that does not name its order leaves the key of the email on the sale (saleOrderBackfill.ts). Vinted's emails
+ * until November 2026 name it by an old number that its order page no longer knows, which is no better.
+ */
+const namesEmailOnly = (orderKey: string | null): boolean => /^(?:[A-Z]+:mail:|VINTED:\d+$)/.test(orderKey ?? '');
 
 /** Gives a sale its real order. The email's key stays on record as used, so a second reading of the email makes no other sale. */
 async function setOrder(row: { id: string; itemId: string; orderKey: string | null }, data: Prisma.ItemSaleRecordUpdateManyMutationInput & { orderKey: string }): Promise<boolean> {
@@ -511,19 +516,36 @@ async function moveMisplacedOrders(orders: SaleOrder[]): Promise<void> {
     const on = await prisma.itemSaleRecord.findFirst({ where: { orderKey, voidedAt: null, soldPrice: null }, select: { id: true, itemId: true, soldAt: true, orderCanceledAt: true } });
     if (!on?.soldAt || Math.abs(on.soldAt.getTime() - o.soldAt.getTime()) <= SAME_TIME_MS) continue;
     const near = 5 * MINUTE_MS;
-    const own = await prisma.itemSaleRecord.findMany({
+    const own = (await prisma.itemSaleRecord.findMany({
       where: {
         itemId: on.itemId, channel: o.channel, voidedAt: null, quantity: 1, soldPrice: o.price,
-        AND: { OR: [{ orderKey: null }, { orderKey: { startsWith: `${o.channel}:mail:` } }] },
         soldAt: { gte: new Date(o.soldAt.getTime() - near), lte: new Date(o.soldAt.getTime() + near) },
       },
       select: { id: true, itemId: true, orderKey: true },
-    });
+    })).filter((r) => !r.orderKey || namesEmailOnly(r.orderKey));
     if (own.length !== 1) continue;
     await prisma.itemSaleRecord.update({ where: { id: on.id }, data: { orderKey: null, orderCanceledAt: null, orderState: null, orderNote: null } });
     await setOrder(own[0], { orderKey, orderCanceledAt: on.orderCanceledAt });
     console.log(`[SaleOrders] item ${on.itemId}: a canceled ${o.channel} order moved to its own sale`);
   }
+}
+
+/** Canceled orders whose own sale the seller took off before the order was read: they have nothing left to undo. */
+async function alreadyTakenOff(organizerId: string, orders: SaleOrder[]): Promise<SaleOrder[]> {
+  const near = 5 * MINUTE_MS;
+  const canceled = orders.filter((o) => o.canceled && o.soldAt && hasTime(o.soldAt));
+  if (!canceled.length) return [];
+  const off = await prisma.itemSaleRecord.findMany({
+    where: {
+      item: ownItems(organizerId) as Prisma.ItemWhereInput, voidedAt: { not: null }, soldPrice: { not: null },
+      OR: canceled.map((o) => ({ channel: o.channel, soldAt: { gte: new Date(o.soldAt!.getTime() - near), lte: new Date(o.soldAt!.getTime() + near) } })),
+    },
+    select: { channel: true, soldAt: true, soldPrice: true, item: { select: { title: true } } },
+  });
+  return canceled.filter((o) => off.some((r) => (
+    r.channel === o.channel && Number(r.soldPrice) === cleanSalePrice(o.price) && Math.abs(r.soldAt!.getTime() - o.soldAt!.getTime()) <= near
+    && titleKeys(r.item.title).some((k) => titleKeys(o.title).includes(k))
+  )));
 }
 
 export async function importSaleOrders(organizerId: string, orders: SaleOrder[]): Promise<{ summary: SaleOrderSummary; outcomes: SaleOrderOutcome[]; undone: UndoneResult }> {
@@ -542,6 +564,7 @@ export async function importSaleOrders(organizerId: string, orders: SaleOrder[])
   const usedKeys = new Set(used.map((u) => u.orderKey));
   const closed = new Set(used.map((u) => u.externalKey));
   for (const o of orders) if (o.saleKey && closed.has(o.saleKey)) usedKeys.add(saleOrderKey(o.channel, o.orderId));
+  for (const o of await alreadyTakenOff(organizerId, orders)) usedKeys.add(saleOrderKey(o.channel, o.orderId));
   const { fills, outcomes } = planSaleFills(items, orders, new Set([...usedKeys].filter((k): k is string => !!k)));
   for (const o of outcomes) summary[o]++;
   for (const f of fills) {

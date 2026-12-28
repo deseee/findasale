@@ -4134,7 +4134,11 @@ async function fasReadSaleOrders() {
   if (!r || !r.ok) return 'not_answered';
   await save({ askedAt: Date.now() });
   const wanted = r.data && Array.isArray(r.data.wanted) ? r.data.wanted : [];
+  // 1.0.118: an open Facebook order page is read first, and beside another marketplace: it opens no tab, and it came last in line
+  // behind marketplaces that ask again every day.
+  wanted.sort((a, b) => (b.platform === 'FACEBOOK') - (a.platform === 'FACEBOOK'));
   const seen = st.seen || {};
+  let done = '';
   for (const w of wanted) {
     const pages = self.FAS_SALE_ORDERS.PAGES[w.platform], last = seen[w.platform] || {};
     if (!pages) continue;
@@ -4178,9 +4182,10 @@ async function fasReadSaleOrders() {
     seen[w.platform] = { key: w.key, tries: same ? last.tries + 1 : 1, at: Date.now() };
     await save({ seen: seen });
     fasLog(why && !orders.length ? 'warn' : 'info', 'saleOrders', w.platform + ': ' + orders.length + ' order(s) read, ' + filled + ' sale(s) filled in' + (back ? ', ' + back + ' back on sale' : '') + (why ? ' (' + why + ')' : ''));
-    return w.platform;
+    done = done ? done + ', ' + w.platform : w.platform;
+    if (!own) return done;
   }
-  return 'nothing_due';
+  return done || 'nothing_due';
 }
 
 // A batch that came due while Chrome was closed runs once, now; its own break follows.
@@ -4959,6 +4964,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             throttledCheckPendingRemovals().catch(() => {});
           }
         }
+      } else if (msg.type === 'reportVintedLive') {
+        // 1.0.118: the organizer's whole Vinted wardrobe (listing id, title, state) after a complete read; the server closes records of
+        // listings that are gone and records the ones it did not know.
+        const fromVinted = /^https:\/\/www\.vinted\.com\//.test(String((sender && (sender.url || (sender.tab && sender.tab.url))) || ''));
+        const listings = (Array.isArray(msg.listings) ? msg.listings : [])
+          .filter((e) => e && /^\d{1,20}$/.test(String(e.vintedId)) && typeof e.title === 'string' && /^(live|hidden|sold|unsettled)$/.test(e.state))
+          .slice(0, 3000)
+          .map((e) => ({ vintedId: String(e.vintedId), title: e.title.slice(0, 200), state: e.state }));
+        if (!fromVinted || !listings.length) { sendResponse({ ok: false, status: 400, error: 'invalid_request' }); return; }
+        const r = await apiFetch('/extension/vinted-live', { method: 'POST', body: { complete: true, listings: listings } });
+        console.log('[FAS reportVintedLive]', JSON.stringify({ sent: listings.length, status: r.status, summary: r.data && r.data.summary }));
+        sendResponse(r);
       } else if (msg.type === 'reportVintedBundleOrder') {
         // 2026-10-12 (automatic Vinted bundle reconciliation): fas-vinted.js read the bundle order from Vinted
         // (conversation id served by pending-sold-checks as vintedBundleOrders) and reports the Vinted item ids.

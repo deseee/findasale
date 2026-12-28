@@ -75,6 +75,11 @@ export async function settleUndoneOrders(organizerId: string, orders: UndoneOrde
         await prisma.itemSaleRecord.update({ where: { id: row.id }, data: { orderCanceledAt: o.at, orderState: state, orderNote: note } });
       }
       const recent = Date.now() - o.at.getTime() < NOTICE_WITHIN_MS;
+      if (state === 'CANCELED' && !row.notSellableAt && row.item.status === 'AVAILABLE' && (row.item.stockTotal ?? 1) <= 1) {
+        // The one copy is for sale already, so only its record is left to close.
+        await prisma.itemSaleRecord.update({ where: { id: row.id }, data: { voidedAt: o.at } });
+        continue;
+      }
       if (state === 'CANCELED' && !row.notSellableAt) {
         const r = await removeItemSale(row.item, row.externalKey ?? `rec:${row.id}`, { unasked: true });
         if (r.ok) {

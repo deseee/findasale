@@ -7,6 +7,7 @@ import { applyNeverShippableOverride, computeEffectivePackageWeight } from './eb
 import { commitFacebookNativeSale } from '../services/facebookNativeSaleService';
 import { facebookSoldReportVerdict, parseFacebookSoldDetails, parseReportedSaleFacts } from '../services/facebookSoldReport';
 import { runWithSaleFacts } from '../services/saleFacts';
+import { recordVintedLive, sanitizeVintedListings, vintedKitOverlaps } from '../services/vintedLiveListings';
 import { processVintedSoldReport, sanitizeVintedSoldEntries, VINTED_SOLD_MAX_ENTRIES, normalizeListingTitle } from '../services/vintedSoldDetectionService';
 import { hasPendingVintedBundleSale, acknowledgeLegacyVintedBundleSales, listOpenVintedBundleOrders } from '../services/vintedBundleSaleService';
 import { reportVintedBundleOrder } from '../services/vintedBundleOrderService';
@@ -655,6 +656,9 @@ export const getExtensionItems = async (req: AuthRequest, res: Response): Promis
       removedByItemPlatform.add(key);
     }
   }
+  // Only a mark in the popup: the item list never fails over it.
+  const vintedOverlaps = await vintedKitOverlaps(itemIds, new Set(itemIds.filter((id) => postedByItemPlatform.has(`${id}:VINTED`))))
+    .catch((err: any) => { console.warn('[extension items] kit overlap check failed:', err?.message || err); return new Map<string, string>(); });
 
   // BUG FIX 2026-09-14 (Patrick-directed, Q12E Chromatic Guitar Tuner Mercari $30-shipping
   // incident, live-verified this session): an unconfirmed AI/SEED-sourced package weight or
@@ -977,6 +981,8 @@ export const getExtensionItems = async (req: AuthRequest, res: Response): Promis
     marketplaceListedPoshmark: postedByItemPlatform.has(`${it.id}:POSHMARK`) && !removedByItemPlatform.has(`${it.id}:POSHMARK`),
     marketplaceListedMercari: postedByItemPlatform.has(`${it.id}:MERCARI`) && !removedByItemPlatform.has(`${it.id}:MERCARI`),
     marketplaceListedVinted: postedByItemPlatform.has(`${it.id}:VINTED`) && !removedByItemPlatform.has(`${it.id}:VINTED`),
+    // Already covered on Vinted by a kit it is part of (or by one of its parts): Vinted removes the second listing as a duplicate.
+    vintedDuplicateOf: vintedOverlaps.get(it.id) ?? null,
     marketplaceListedGrailed: postedByItemPlatform.has(`${it.id}:GRAILED`) && !removedByItemPlatform.has(`${it.id}:GRAILED`),
     // Craigslist ZIP/area autofill (2026-08-06) -- fas-craigslist.js reads these exact field
     // names (item.saleCity / item.saleZip) and only fills when present, never invents a value.
@@ -2254,6 +2260,25 @@ export const reportVintedSold = async (req: AuthRequest, res: Response): Promise
   } catch (err: any) {
     console.error('[VintedSoldDetection] report failed:', err?.message || err);
     res.status(500).json({ message: 'Vinted sold report failed' });
+  }
+};
+
+// POST /api/extension/vinted-live { complete: true, listings: [{ vintedId, title, state }] } -- the whole Vinted wardrobe, sent
+// after its sales were handled. See services/vintedLiveListings.ts.
+export const reportVintedLive = async (req: AuthRequest, res: Response): Promise<void> => {
+  const userId = req.user?.id;
+  if (!userId) { res.status(401).json({ message: 'Authentication required' }); return; }
+  const organizer = await prisma.organizer.findUnique({ where: { userId }, select: { id: true } });
+  if (!organizer) { res.status(404).json({ message: 'Organizer profile not found' }); return; }
+  if (req.body?.complete !== true || !Array.isArray(req.body?.listings)) { res.status(400).json({ message: 'A complete list of listings is required', reason: 'invalid_listings' }); return; }
+  try {
+    const plan = await recordVintedLive(organizer.id, userId, sanitizeVintedListings(req.body.listings));
+    const summary = { closed: plan.close.length, added: plan.add.length, hidden: plan.hidden.length, ...(plan.refused ? { refused: plan.refused } : {}) };
+    console.log('[VintedLive]', JSON.stringify({ organizerId: organizer.id, listings: req.body.listings.length, ...summary, closedItems: plan.close.map((c) => c.itemId), addedItems: plan.add.map((a) => a.itemId) }));
+    res.json({ ok: true, summary });
+  } catch (err: any) {
+    console.error('[VintedLive] report failed:', err?.message || err);
+    res.status(500).json({ message: 'Vinted listing report failed' });
   }
 };
 

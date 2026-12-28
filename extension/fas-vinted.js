@@ -5803,6 +5803,7 @@
   const VINT_SOLD_FORCED_MIN_GAP_MS = 2 * 60 * 60 * 1000;
   const VINT_SOLD_PER_PAGE = 96;
   const VINT_SOLD_MAX_PAGES = 30;
+  const VINT_LIVE_LAST_KEY = 'fasVintedLiveReportedAt'; // 1.0.118: when the whole wardrobe was last sent to FindA.Sale
 
   // Complete read of the wardrobe -> { ok: true, sold: [{ vintedId, title }], total } or
   // { ok: false, why }. Any failed/odd page, or hitting the page cap, is { ok: false }.
@@ -5819,6 +5820,7 @@
   }
   async function vintSoldReadWardrobe(memberId) {
     const sold = [];
+    const listings = []; // every listing with its state, for the "what is really live on Vinted" report
     let total = 0;
     for (let page = 1; page <= VINT_SOLD_MAX_PAGES; page++) {
       const url = location.origin + '/api/v2/wardrobe/' + encodeURIComponent(memberId) +
@@ -5850,16 +5852,30 @@
         recognized++;
         total++;
         if (it.is_closed === true && it.item_closing_action === 'sold') sold.push({ vintedId: id, title: it.title });
+        const state = FVD ? FVD.wardrobeState(it) : null;
+        if (state) listings.push({ vintedId: id, title: it.title, state: state });
       }
       if (items.length > 0 && recognized === 0) return { ok: false, why: 'unrecognized_item_shape' };
       const totalPages = data.pagination ? Number(data.pagination.total_pages) : NaN;
       const lastPage = (Number.isFinite(totalPages) && totalPages > 0)
         ? page >= totalPages
         : items.length < VINT_SOLD_PER_PAGE;
-      if (lastPage) return { ok: true, sold, total };
+      if (lastPage) return { ok: true, sold, listings, total };
       await sleep(400 + Math.floor(Math.random() * 400));
     }
     return { ok: false, why: 'incomplete_page_cap' };
+  }
+
+  // 1.0.118: tells FindA.Sale which listings Vinted really has up, hides or closed, after the sales were handled. A sold listing
+  // FindA.Sale has not settled yet is sent as unsettled, so its record stays for the sale to find.
+  async function vintSendLive(read, settledSoldIds) {
+    if (!FVD) return;
+    try {
+      const listings = read.listings.map((l) => (l.state === 'sold' && !settledSoldIds.has(l.vintedId) ? { vintedId: l.vintedId, title: l.title, state: 'unsettled' } : l));
+      const r = await chrome.runtime.sendMessage({ type: 'reportVintedLive', listings: listings });
+      console.log('[FAS Vinted] live-check: ' + listings.length + ' listing(s) sent:', JSON.stringify((r && r.data && r.data.summary) || (r && (r.error || r.status)) || 'no response'));
+      if (r && r.ok) await vintRemStorageSet(VINT_LIVE_LAST_KEY, Date.now());
+    } catch (e) { console.warn('[FAS Vinted] live-check threw:', e && e.message); }
   }
 
   async function vintSoldMaybeCheck() {
@@ -5882,8 +5898,10 @@
             if (forced) await vintRemStorageSet(VINT_SOLD_LAST_FORCED_KEY, Date.now());
           }
         } catch (e) { forced = false; }
-        if (!forced) return;
-        console.log('[FAS Vinted] sold-check: bundle sale pending -- running an early wardrobe check.');
+        // 1.0.118: the first live report does not wait for the daily read.
+        const firstLive = !forced && !Number(await vintRemStorageGet(VINT_LIVE_LAST_KEY));
+        if (!forced && !firstLive) return;
+        console.log('[FAS Vinted] sold-check: ' + (forced ? 'bundle sale pending' : 'nothing sent about live listings yet') + ' -- running an early wardrobe check.');
       }
       const memberId = await vintCapOwnMemberId();
       if (!memberId) {
@@ -5906,6 +5924,7 @@
       console.log('[FAS Vinted] sold-check: ' + read.total + ' wardrobe listing(s), ' + read.sold.length + ' sold, ' + fresh.length + ' not yet reported.');
       if (!fresh.length) {
         await vintRemStorageSet(VINT_SOLD_LAST_OUTCOME_KEY, { at: Date.now(), outcome: 'nothing_new', total: read.total, sold: read.sold.length });
+        await vintSendLive(read, reported);
         return;
       }
       let resp = null;
@@ -5936,6 +5955,7 @@
       }
       await vintRemStorageSet(VINT_SOLD_REPORTED_KEY, Array.from(reported).slice(-VINT_SOLD_REPORTED_CAP));
       await vintRemStorageSet(VINT_SOLD_LAST_OUTCOME_KEY, { at: Date.now(), outcome: 'reported', summary: resp.data.summary || null });
+      await vintSendLive(read, reported);
     } catch (e) {
       console.warn('[FAS Vinted] sold-check threw:', e && e.message);
     }

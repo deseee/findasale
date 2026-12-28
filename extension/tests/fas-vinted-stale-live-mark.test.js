@@ -30,7 +30,7 @@ test('the popup Select-all set comes from that mark, so the fix lets the item ba
   const p = rd('popup.js');
   assert.ok(/const blocked = .*\|\| vintedLiveOnVinted\(it\);/.test(p), 'Select all skips items marked live on Vinted');
   const i = p.indexOf('async function loadVintedPresence()');
-  const j = p.indexOf('const VINTED_POST_AGAIN_NOTE');
+  const j = p.indexOf('function vintedPostAgainNote');
   const api = new Function('self', 'currentChannel', 'chrome', 'VINTED_PRESENT', p.slice(i, j) + '\nreturn { vintedLiveOnVinted };')(
     { FAS_VINTED_DRAFTS: D }, () => 'vinted', {}, { [MUGIG.id]: { kind: 'live', remoteId: null, at: RESET_AT - 1000 } });
   assert.strictEqual(api.vintedLiveOnVinted(MUGIG), false);

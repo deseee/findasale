@@ -101,6 +101,15 @@ describe('an order cancelled before it was shipped', () => {
     expect(await stock(again.id)).toEqual(['SOLD', 1]);
   });
 
+  it('closes the record of an item that is for sale again already, without a message', async () => {
+    const { id, title } = await makeItem({ status: 'AVAILABLE', stockSold: 0 });
+    await soldOrder(id, 'relisted-by-hand');
+    expect(await undone('relisted-by-hand', 'CANCELED')).toEqual({ putBack: [], waiting: [] });
+    expect(await stock(id)).toEqual(['AVAILABLE', 0]);
+    expect(await prisma.itemSaleRecord.count({ where: { itemId: id, voidedAt: null } })).toBe(0);
+    expect(await notices(title)).toEqual([]);
+  });
+
   it('another shop cannot undo it', async () => {
     const { id } = await makeItem({ lastSoldVia: 'VINTED' });
     await soldOrder(id, 'mine');
@@ -175,7 +184,7 @@ describe('what the order page says', () => {
   it('an undone order takes the sale the email priced, never one that another order made', async () => {
     const { id, title } = await makeItem({ status: 'AVAILABLE', stockTotal: 9, stockSold: 2 });
     await soldOrder(id, 'kept', { soldPrice: 1.25, soldAt: ago(2 * HOUR) });
-    await recordItemSale({ itemId: id, channel: 'VINTED', soldAt: ago(HOUR), soldAtBasis: 'ORDER', soldPrice: 1.25, source: 'MARKETPLACE', priceSource: 'ORDER_EMAIL' });
+    await recordItemSale({ itemId: id, channel: 'VINTED', soldAt: ago(2 * HOUR - 60000), soldAtBasis: 'ORDER', soldPrice: 1.25, source: 'MARKETPLACE', priceSource: 'ORDER_EMAIL' });
     const order = (id_: string) => ({ orderId: `${RUN}-${id_}`, title, price: 1.25, soldOn: at, canceled: true, undone: { state: 'CANCELED', on: at } });
     expect((await page([order('q1')])).body.putBack).toBe(1);
     expect((await page([order('q2')])).body.putBack).toBe(0); // the only sale left is the kept order's
@@ -205,6 +214,22 @@ describe('what the order page says', () => {
     expect([Math.round((Date.now() - new Date(row.soldAt!).getTime()) / HOUR), row.soldPrice, row.undone?.note]).toEqual([30, 1, 'Cracked']);
     expect(await applySaleOrders(ORG, [mail(30, 30), mail(20, 20)])).toMatchObject({ known: 2, filled: 0 });
     expect((await info(id)).sales.filter((r) => r.soldPrice === null)).toHaveLength(1);
+  });
+
+  it('Vinted emails that name the order by its old number: the right copy goes back, and one taken off by hand is not given back twice', async () => {
+    const { id, title } = await makeItem({ status: 'AVAILABLE', stockTotal: 9, stockSold: 3, createdAt: ago(99 * HOUR) });
+    const email = (h: number, price: number, number: string) =>
+      recordItemSale({ itemId: id, channel: 'VINTED', soldAt: ago(h * HOUR), soldAtBasis: 'ORDER', soldPrice: price, source: 'MARKETPLACE', priceSource: 'ORDER_EMAIL', orderKey: saleOrderKey('VINTED', number) } as any);
+    const num = String(Date.now());
+    for (const [h, price, n_] of [[40, 1, `${num}1`], [35, 1, `${num}2`], [30, 1.25, `${num}3`], [26, 1.25, `${num}4`]] as const) await email(h, price, n_);
+    // The seller took the last one off by hand; three sales are left.
+    await prisma.itemSaleRecord.updateMany({ where: { itemId: id, orderKey: saleOrderKey('VINTED', `${num}4`) }, data: { voidedAt: new Date() } });
+    const canceled = (h: number, price: number) => ({ orderId: `${RUN}-uuid-${h}`, title, price, soldOn: ago(h * HOUR).toISOString(), canceled: true, undone: { state: 'CANCELED', on: at } });
+    for (const putBack of [1, 0]) {
+      expect((await page([canceled(40, 1), canceled(26, 1.25)])).body).toMatchObject({ putBack });
+      expect(await stock(id)).toEqual(['AVAILABLE', 2]);
+      expect((await info(id)).sales.map((r) => r.soldPrice).sort()).toEqual([1, 1.25]);
+    }
   });
 
   it('keeps a sale no item fits until the seller has seen it, the email and the order as one', async () => {

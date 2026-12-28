@@ -118,6 +118,9 @@ const V = { platform: 'VINTED', sales: 3, key: 'k1' };
   w = world({ wanted: [F] }); assert.strictEqual(await w.run(), 'nothing_due'); assert.strictEqual(w.created.length, 0);
   w = world({ wanted: [F], open: [{ id: 5 }] }); assert.strictEqual(await w.run(), 'FACEBOOK');
   assert.deepStrictEqual([w.created.length, w.removed.length, w.reads], [0, 0, [['FACEBOOK', true]]]);
+  // the open page does not wait behind marketplaces that ask again every day
+  w = world({ wanted: [V, { platform: 'MERCARI', key: 'm' }, F], open: [{ id: 5 }] }); assert.strictEqual(await w.run(), 'FACEBOOK, VINTED');
+  assert.deepStrictEqual([w.posts.map((x) => x.platform), w.created.length, w.removed], [['FACEBOOK', 'VINTED'], 1, [77]]);
   // Mercari has two pages and one tab
   w = world({ wanted: [{ platform: 'MERCARI', key: 'm' }] }); await w.run(); assert.deepStrictEqual([w.created.length, w.updated.length, w.removed.length, w.posts[0].orders.length], [1, 1, 1, 1]);
   // a page that cannot be read still closes, sends nothing and says why; a tab left by a reload is closed first
