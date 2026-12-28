@@ -196,6 +196,23 @@ describe('sanitizePushErrorMessage', () => {
 });
 
 describe('pushItemToEbay', () => {
+  it('an item waiting in eBay Queue Mode is updated but not published by an edit', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(ITEM_ROW({ ebayListingId: null, ebayQueuedAt: new Date(), status: 'AVAILABLE' }));
+    const out = await pushItemToEbay({ itemId: 'i1', organizerId: 'org1', trigger: 'SAVE', fields: ['title', 'price'] });
+    expect(out.status).toBe('SUCCESS');
+    expect(fetchCalls.some((c) => c.method === 'PUT')).toBe(true);
+    expect(mockHeal).not.toHaveBeenCalled();
+  });
+
+  it('a first publish through an edit saves the new listing id', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(ITEM_ROW({ ebayListingId: null, status: 'AVAILABLE' }));
+    mockHeal.mockResolvedValue({ published: true, listingId: 'list9', offerId: 'offer1', lastErrorId: null, lastErrorMessage: null });
+    await pushItemToEbay({ itemId: 'i1', organizerId: 'org1', trigger: 'SAVE', fields: ['title'] });
+    const link = mockPrisma.item.updateMany.mock.calls.map((c: any[]) => c[0]).find((a: any) => a.data.ebayListingId);
+    expect(link.where).toEqual({ id: 'i1', ebayListingId: null });
+    expect(link.data.ebayListingId).toBe('list9');
+  });
+
   it('SUCCESS: pushes price and inventory fields, republishes, records one SAVE row, clears the dirty flag', async () => {
     mockPrisma.item.findUnique.mockResolvedValue(ITEM_ROW({ ebayContentDirtyAt: new Date() }));
     const out = await pushItemToEbay({ itemId: 'i1', organizerId: 'org1', trigger: 'SAVE', fields: ['price', 'title', 'condition'], dirtyBefore: null });

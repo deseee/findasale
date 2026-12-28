@@ -38,62 +38,73 @@ const job = cron.schedule('6 6 * * *', cronGuard({ jobName: 'reverseAuctionJob' 
     console.log(`[reverseAuctionJob] Found ${reverseItems.length} active reverse auction items`);
 
     for (const item of reverseItems) {
-      if (
-        !item.reverseStartDate ||
-        !item.reverseDailyDrop ||
-        item.reverseFloorPrice == null
-      ) {
-        console.warn(
-          `[reverseAuctionJob] Item ${item.id} missing required fields, skipping`
+      try {
+        if (
+          !item.reverseStartDate ||
+          !item.reverseDailyDrop ||
+          item.reverseFloorPrice == null
+        ) {
+          console.warn(
+            `[reverseAuctionJob] Item ${item.id} missing required fields, skipping`
+          );
+          continue;
+        }
+
+        // Calculate days elapsed since reverse auction start
+        const now = new Date();
+        const startDate = new Date(item.reverseStartDate);
+        const daysElapsed = Math.floor(
+          (now.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
         );
-        continue;
-      }
 
-      // Calculate days elapsed since reverse auction start
-      const now = new Date();
-      const startDate = new Date(item.reverseStartDate);
-      const daysElapsed = Math.floor(
-        (now.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
-      );
+        // item.price already holds the drops of earlier runs, so only the days since the last recorded drop are taken off.
+        if (!item.price) {
+          console.warn(
+            `[reverseAuctionJob] Item ${item.id} has no original price, skipping`
+          );
+          continue;
+        }
 
-      // Calculate new price: originalPrice - (days * dailyDrop)
-      // Use price field as the original price
-      if (!item.price) {
-        console.warn(
-          `[reverseAuctionJob] Item ${item.id} has no original price, skipping`
-        );
-        continue;
-      }
-
-      const originalPrice = item.price; // in dollars (float)
-      const dailyDropDollars = item.reverseDailyDrop / 100; // convert cents to dollars
-      const floorPriceDollars = item.reverseFloorPrice! / 100; // convert cents to dollars
-      let newPrice = originalPrice - daysElapsed * dailyDropDollars;
-
-      // Enforce floor price
-      if (newPrice < floorPriceDollars) {
-        newPrice = floorPriceDollars;
-      }
-
-      // Update item price only if it changed
-      if (newPrice !== item.price) {
-        await prisma.item.update({
-          where: { id: item.id },
-          data: { price: newPrice },
+        const lastDrop = await prisma.itemPriceHistory.findFirst({
+          where: { itemId: item.id, changedBy: 'reverseAuction', createdAt: { gte: startDate } },
+          orderBy: { createdAt: 'desc' },
+          select: { note: true },
         });
-        await recordItemPriceHistory(prisma, { itemId: item.id, price: newPrice, changedBy: 'reverseAuction', note: `Reverse auction daily drop (day ${daysElapsed})` });
+        const daysTaken = Number(lastDrop?.note?.match(/\(day (\d+)\)/)?.[1] ?? 0);
+        const daysDue = Math.max(0, daysElapsed - daysTaken);
 
-        console.log(
-          `[reverseAuctionJob] Item ${item.id} (${item.title}): ${item.price} → ${newPrice}`
-        );
-      }
+        const dailyDropDollars = item.reverseDailyDrop / 100; // convert cents to dollars
+        const floorPriceDollars = item.reverseFloorPrice! / 100; // convert cents to dollars
+        let newPrice = Math.round((item.price - daysDue * dailyDropDollars) * 100) / 100;
 
-      // Optionally notify organizer when item reaches floor price
-      if (newPrice === floorPriceDollars) {
-        console.log(
-          `[reverseAuctionJob] Item ${item.id} has reached floor price ($${floorPriceDollars})`
-        );
-        // Could queue a notification or email to organizer here
+        // Enforce floor price
+        if (newPrice < floorPriceDollars) {
+          newPrice = floorPriceDollars;
+        }
+
+        // Only ever lower the price, and only if the item is still for sale at the price read above
+        if (newPrice < item.price) {
+          const updated = await prisma.item.updateMany({
+            where: { id: item.id, status: 'AVAILABLE', price: item.price },
+            data: { price: newPrice },
+          });
+          if (updated.count === 0) continue;
+          await recordItemPriceHistory(prisma, { itemId: item.id, price: newPrice, changedBy: 'reverseAuction', note: `Reverse auction daily drop (day ${daysElapsed})` });
+
+          console.log(
+            `[reverseAuctionJob] Item ${item.id} (${item.title}): ${item.price} → ${newPrice}`
+          );
+        }
+
+        // Optionally notify organizer when item reaches floor price
+        if (newPrice === floorPriceDollars) {
+          console.log(
+            `[reverseAuctionJob] Item ${item.id} has reached floor price ($${floorPriceDollars})`
+          );
+          // Could queue a notification or email to organizer here
+        }
+      } catch (itemError) {
+        console.error(`[reverseAuctionJob] Item ${item.id} failed, continuing with the next one:`, itemError);
       }
     }
 

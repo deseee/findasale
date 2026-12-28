@@ -392,6 +392,23 @@ describe('ensureFvfFlatRatePolicy / ensureCalculatedPolicyWithHandling (rate tab
     });
   });
 
+  it.each([
+    ['flat', ensureFvfFlatRatePolicy],
+    ['calculated', ensureCalculatedPolicyWithHandling],
+  ])('%s: a policy found for one eBay account is not reused after the seller connects another one', async (label, ensure) => {
+    const connectedAs = (ebayUserId: string) =>
+      mockFindUnique.mockResolvedValue({ lat: 1, lng: 2, ebayConnection: { accessToken: 't', handlingTimeDays: 3, ebayUserId } });
+    connectedAs('seller-a');
+    const first = await ensure(`org-switch-${label}`, 16, dims, '49079');
+    const again = await ensure(`org-switch-${label}`, 16, dims, '49079');
+    expect(again?.policyId).toBe(first?.policyId);
+    expect(posted).toHaveLength(1);
+    connectedAs('seller-b');
+    const other = await ensure(`org-switch-${label}`, 16, dims, '49079');
+    expect(posted).toHaveLength(2);
+    expect(other?.policyId).not.toBe(first?.policyId);
+  });
+
   describe('ensureCalculatedPolicyWithHandling (no rate tables on calculated policies)', () => {
     it('T1-T3 package resolves to T4 shape: legacy name, full exclusions, NO rateTableId, no table lookup', async () => {
       const r = await ensureCalculatedPolicyWithHandling('org-calc', 16, dims, '49079');

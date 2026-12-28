@@ -75,7 +75,7 @@ export function computeCalculatedWithHandling(
   return { bucketedRate, handlingCost };
 }
 
-// In-process cache: `${organizerId}:${bucketedRateStr}` → eBay fulfillmentPolicyId
+// In-process cache: organizer + eBay account + rate + handling → eBay fulfillmentPolicyId
 const handlingPolicyCache = new Map<string, string>();
 
 const ebayProxyUrl = (path: string): string =>
@@ -283,7 +283,7 @@ export async function ensureCalculatedPolicyWithHandling(
   const accessToken = conn.accessToken;
   const policyName = `${CALCULATED_HANDLING_POLICY_NAME_PREFIX}${handlingCostStr}`;
 
-  const cacheKey = `${organizerId}:calc:${bucketedRateStr}:${handlingCostStr}`;
+  const cacheKey = `${organizerId}:${conn.ebayUserId}:calc:${bucketedRateStr}:${handlingCostStr}`;
   const cached = handlingPolicyCache.get(cacheKey);
   if (cached) {
     console.log(

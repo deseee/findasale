@@ -38,7 +38,7 @@ import { refreshEbayAccessToken } from './ebayHttp';
 import { roundUpToBucket, applyCharmPricing } from '../utils/shippingPriceMath';
 export { roundUpToBucket, applyCharmPricing };
 
-// In-process cache: `${organizerId}:${flatRateStr}` → eBay fulfillmentPolicyId
+// In-process cache: organizer + eBay account + tier + basis + price → eBay fulfillmentPolicyId
 const policyCache = new Map<string, string>();
 
 const POLICY_NAME_PREFIX = 'FindA.Sale Flat $';
@@ -668,7 +668,7 @@ export async function ensureFvfFlatRatePolicy(
   const policyNames = flatPolicyNameCandidates(tier, flatRateStr, basis);
   const policyName = policyNames[0];
 
-  const cacheKey = `${organizerId}:${tier}:${priceBasisKey(tier, basis)}:${flatRateStr}`;
+  const cacheKey = `${organizerId}:${conn.ebayUserId}:${tier}:${priceBasisKey(tier, basis)}:${flatRateStr}`;
   const cached = policyCache.get(cacheKey);
   if (cached) {
     console.log(

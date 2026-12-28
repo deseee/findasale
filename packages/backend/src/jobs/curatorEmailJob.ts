@@ -9,6 +9,7 @@ import { regionConfig } from '../config/regionConfig';
 import { emailService } from '../lib/emailService';
 import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { suppressionService } from '../services/suppressionService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 const FROM_EMAIL   = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
@@ -40,10 +41,10 @@ const buildDigestHtml = (
         <td style="padding: 14px 0; border-bottom: 1px solid #e8e0d8;">
           <a href="${FRONTEND_URL}/sales/${s.id}"
              style="font-size:15px; font-weight:600; color:#1a1a1a; text-decoration:none;">
-            ${s.title}
+            ${escapeHtml(s.title)}
           </a><br/>
           <span style="font-size:13px; color:#6b5f52;">
-            📍 ${s.city}, ${s.state} &nbsp;·&nbsp;
+            📍 ${escapeHtml(s.city)}, ${escapeHtml(s.state)} &nbsp;·&nbsp;
             ${s.isOngoing ? 'Always open' : `${formatDate(s.startDate)} – ${formatDate(s.endDate)}`}
           </span>
         </td>
@@ -75,7 +76,7 @@ const buildDigestHtml = (
             <td style="background:#d97706; padding:24px 32px;">
               <span style="font-size:22px; font-weight:700; color:#fff;">FindA.Sale</span>
               <p style="margin:6px 0 0; font-size:14px; color:#fde68a;">
-                Weekly picks from ${organizerName}
+                Weekly picks from ${escapeHtml(organizerName)}
               </p>
             </td>
           </tr>
@@ -85,7 +86,7 @@ const buildDigestHtml = (
             <td style="padding:28px 32px;">
               <p style="font-size:16px; color:#3d342a; margin:0 0 20px;">
                 Here are the upcoming sales from
-                <strong>${organizerName}</strong> this week:
+                <strong>${escapeHtml(organizerName)}</strong> this week:
               </p>
 
               <table width="100%" cellpadding="0" cellspacing="0">
@@ -104,7 +105,7 @@ const buildDigestHtml = (
           <tr>
             <td style="padding:20px 32px; background:#f9f7f4; border-top:1px solid #e8e0d8;">
               <p style="font-size:12px; color:#9e8f82; margin:0;">
-                You're receiving this because you follow ${organizerName} on FindA.Sale.<br/>
+                You're receiving this because you follow ${escapeHtml(organizerName)} on FindA.Sale.<br/>
                 <a href="${FRONTEND_URL}/unsubscribe?token=${unsubToken}"
                    style="color:#9e8f82;">Unsubscribe</a>
               </p>
@@ -146,7 +147,7 @@ export const sendWeeklyCuratorDigest = async (): Promise<void> => {
       followers: {
         where: { notifyEmail: true },
         include: {
-          user: { select: { email: true } },
+          user: { select: { email: true, notificationPrefs: true } },
         },
       },
       sales: {
@@ -192,6 +193,8 @@ export const sendWeeklyCuratorDigest = async (): Promise<void> => {
       const recipientEmail = follow.user?.email;
       const recipientId = follow.userId;
       if (!recipientEmail) continue;
+      // The unsubscribe link in this mail switches this preference off.
+      if ((follow.user.notificationPrefs as Record<string, unknown> | null)?.emailNewSalesFromFollowed === false) continue;
 
       if (await suppressionService.isSuppressed(recipientEmail)) {
         console.log(`[curatorEmailJob] Skipping suppressed recipient: ${recipientEmail}`);

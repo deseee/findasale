@@ -527,3 +527,13 @@ describe('processCashSaleCore, bulk lot lines (flag off)', () => {
     expect(asMock(sellItemUnits)).not.toHaveBeenCalled();
   });
 });
+
+describe('exact cash', () => {
+  it('is accepted when the summed lines carry a rounding tail, and one cent less is refused', async () => {
+    setDefaults([], []);
+    const sell = (cashReceived: number) =>
+      processCashSaleCore({ organizer: ORGANIZER, saleId: 'sale1', items: [{ amount: 1.1, label: 'a' }, { amount: 2.2, label: 'b' }], cashReceived } as any);
+    await expect(sell(3.3)).resolves.toMatchObject({ purchaseIds: expect.any(Array) });
+    await expect(sell(3.29)).rejects.toThrow('Insufficient cash received');
+  });
+});

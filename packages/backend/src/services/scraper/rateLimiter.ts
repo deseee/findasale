@@ -6,6 +6,7 @@
 
 import robotsParser from 'robots-parser';
 import { getRandomUserAgent } from './userAgents';
+import { fetchPublicUrl } from './publicPageFetch';
 
 const DEBUG = process.env.LOG_LEVEL === 'debug';
 
@@ -36,12 +37,12 @@ export class RateLimiter {
     try {
       const url = new URL(baseUrl);
       const robotsUrl = `${url.protocol}//${url.host}/robots.txt`;
-      const response = await fetch(robotsUrl, {
+      const response = await fetchPublicUrl(robotsUrl, {
         headers: { 'User-Agent': getRandomUserAgent() },
-        signal: AbortSignal.timeout(5000),
+        timeoutMs: 5000,
       });
       if (response.ok) {
-        const text = await response.text();
+        const text = response.body.toString('utf8');
         this.robotsTxt.set(url.host, robotsParser(robotsUrl, text));
       }
     } catch (error) {

@@ -275,24 +275,15 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
         );
       } catch (chargeErr: any) {
         summary.failed += 1;
-        const now = new Date();
-        const nextRetryAt = computeNextBoothFeeRetryAt(now, 1);
+        // No answer, so the rent may have been taken. The row stays PROCESSING with no attempt counted and nobody is told
+        // it failed: the daily retry sweep repeats this same attempt (same idempotency key) and records what Square says.
         await prisma.vendorBoothFeeCharge
           .update({
             where: { id: charge.id },
-            data: {
-              status: 'FAILED_RETRYING',
-              failureReason: chargeErr?.message?.slice(0, 500) || 'Square charge failed',
-              attemptCount: 1,
-              lastAttemptAt: now,
-              nextRetryAt,
-            },
+            data: { failureReason: chargeErr?.message?.slice(0, 500) || 'No answer from Square', lastAttemptAt: new Date() },
           })
           .catch(() => {});
-        notifyBoothRentChargeFailed(charge.id).catch(err =>
-          console.warn('[booth-lifecycle] Rent failure notification failed for charge', charge.id, err)
-        );
-        console.error(`[vendor-booth-fee-billing] Booth ${booth.id} charge failed:`, chargeErr);
+        console.error(`[vendor-booth-fee-billing] Booth ${booth.id} charge got no answer:`, chargeErr);
       }
     } catch (err) {
       summary.failed += 1;

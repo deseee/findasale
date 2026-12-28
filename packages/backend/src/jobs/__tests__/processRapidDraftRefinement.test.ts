@@ -164,3 +164,15 @@ describe('processRapidDraft comp-based price refinement', () => {
     expect(writtenPrice()).toBe(99);
   });
 });
+
+describe('AI failure', () => {
+  it('logs the error and leaves draftStatus alone', async () => {
+    mockItemUpdateMany.mockRejectedValue(new Error('write failed'));
+    mockAnalyzeItemImage.mockResolvedValue(aiResult());
+    mockSuggestPrice.mockResolvedValue(null);
+    await processRapidDraft('it1');
+    const logged = mockItemUpdate.mock.calls.map((c: any[]) => c[0].data).filter((d: any) => d.aiErrorLog);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).not.toHaveProperty('draftStatus');
+  });
+});

@@ -86,7 +86,7 @@ import {
 } from './organizerEmailForwardingService';
 import { verifyInboundEmailAuthentication, FACEBOOK_DKIM_DOMAINS } from './inboundEmailAuthService';
 import { htmlToPlainText } from './vintedSoldEmailDetection';
-import { processPlatformSoldReport, type PlatformSoldResult } from './platformSoldDetectionService';
+import { processPlatformSoldReport, closePlatformListingRecord, type PlatformSoldResult } from './platformSoldDetectionService';
 
 export const FACEBOOK_ORDER_EMAIL_SENDER = 'noreply@marketplace.facebook.com';
 export const FACEBOOK_ORDER_EMAIL_SUBJECT_PREFIX = 'New Marketplace order for';
@@ -173,6 +173,34 @@ export interface FacebookOrderEmailDeps {
    * title among the organizer's items, then commit. Defaults to processPlatformSoldReport
    * ('FACEBOOK', 'FB_EMAIL_ORDER'). Override in tests. */
   processTitleReport?: (organizerId: string, title: string) => Promise<PlatformSoldResult>;
+  /** True when an earlier sale email for this Facebook listing was already counted. Only asked for label emails. */
+  isListingCounted?: (organizerId: string, remoteListingId: string) => Promise<boolean>;
+  /** Remembers that a sale email for this Facebook listing was counted. Best effort: must not throw. */
+  markListingCounted?: (organizerId: string, remoteListingId: string) => Promise<void>;
+}
+
+/** Marker (ProcessedWebhookEvent.eventId, pruned with the others) for a Facebook listing whose sale email was counted. */
+export function facebookListingCountedKey(organizerId: string, remoteListingId: string): string {
+  return `fb-sold-email-listing:${organizerId}:${remoteListingId}`;
+}
+
+async function defaultIsListingCounted(organizerId: string, remoteListingId: string): Promise<boolean> {
+  const row = await prisma.processedWebhookEvent.findUnique({
+    where: { eventId: facebookListingCountedKey(organizerId, remoteListingId) },
+    select: { eventId: true },
+  });
+  return !!row;
+}
+
+async function defaultMarkListingCounted(organizerId: string, remoteListingId: string): Promise<void> {
+  try {
+    await prisma.processedWebhookEvent.create({
+      data: { eventId: facebookListingCountedKey(organizerId, remoteListingId), status: 'COMPLETED' },
+    });
+  } catch (err: any) {
+    if (err?.code === 'P2002') return; // already remembered
+    console.warn('[FacebookMarketplaceEmailSoldDetection] could not remember a counted listing:', err?.message || err);
+  }
 }
 
 async function defaultResolveItemIdForListingId(remoteListingId: string, organizerId: string): Promise<string | null> {
@@ -195,6 +223,8 @@ async function defaultResolveItemIdForListingId(remoteListingId: string, organiz
 async function defaultCommitSale(itemId: string, soldVia: string): Promise<{ alreadyCommitted: boolean }> {
   // 2026-10-13 (S-SINGLE-INVENTORY-NUMBER): name the platform so a MULTI-unit item takes exactly one unit (the live FACEBOOK listing row is the
   // idempotency key, so a duplicate order / label e-mail cannot take a second one). Single-unit items run the legacy whole-item SOLD path.
+  // Listing record first, as the title path does: the listing that just sold must not be queued for removal once the item is SOLD.
+  await closePlatformListingRecord(itemId, 'FACEBOOK');
   const result = await commitFacebookNativeSale(itemId, soldVia, { soldOnPlatform: { platform: 'FACEBOOK', remoteListingId: null } });
   return { alreadyCommitted: result.alreadyCommitted };
 }
@@ -268,6 +298,8 @@ export async function processFacebookMarketplaceOrderEmail(
   const resolveItemIdForListingId = deps.resolveItemIdForListingId ?? defaultResolveItemIdForListingId;
   const resolveOrganizerIdByToken = deps.resolveOrganizerIdByToken ?? resolveOrganizerIdByForwardingToken;
   const commitSale = deps.commitSale ?? defaultCommitSale;
+  const isListingCounted = deps.isListingCounted ?? defaultIsListingCounted;
+  const markListingCounted = deps.markListingCounted ?? defaultMarkListingCounted;
   const processTitleReport =
     deps.processTitleReport ??
     ((orgId: string, title: string) =>
@@ -330,10 +362,17 @@ export async function processFacebookMarketplaceOrderEmail(
   const remoteListingId = extractFirstMatch(LISTING_ID_PATTERN, searchTexts);
   const remoteOrderId = extractFirstMatch(ORDER_ID_PATTERN, searchTexts);
 
+  // One sale can send an order email AND, later, a shipping-label email. An item with several units may be listed again in
+  // between under a new Facebook listing id, so the second email of the first sale must not take another unit.
+  if (isLabelEmail && remoteListingId && (await isListingCounted(organizerId, remoteListingId))) {
+    return { kind: 'ignored', reason: `a sale email for Facebook listing ${remoteListingId} was already counted` };
+  }
+
   const itemId = remoteListingId ? await resolveItemIdForListingId(remoteListingId, organizerId) : null;
 
   if (itemId) {
     const { alreadyCommitted } = await commitSale(itemId, SOLD_VIA_FB_EMAIL_ORDER);
+    await markListingCounted(organizerId, remoteListingId as string);
     return {
       kind: 'matched',
       organizerId,
@@ -356,6 +395,7 @@ export async function processFacebookMarketplaceOrderEmail(
   if (saleTitle) {
     const r = await processTitleReport(organizerId, saleTitle);
     if (r.result === 'sold' || r.result === 'alreadySold' || r.result === 'notAvailable') {
+      if (remoteListingId) await markListingCounted(organizerId, remoteListingId);
       return {
         kind: 'matched',
         organizerId,

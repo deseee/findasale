@@ -310,3 +310,15 @@ describe('cancel at period end', () => {
     expect(mockChargeStoredCard).not.toHaveBeenCalled();
   });
 });
+
+describe('no answer from Square', () => {
+  it('is no decline: the pass, the attempt number and the ledger row stay as they are', async () => {
+    mockUserFindMany.mockResolvedValueOnce([dueUser(new Date(Date.now() - DAY))]);
+    mockChargeStoredCard.mockResolvedValueOnce({ ok: false, message: 'x', unanswered: true });
+    await processHuntPassBilling();
+    expect(mockFail).not.toHaveBeenCalled();
+    expect(mockUserUpdate).not.toHaveBeenCalled();
+    expect(mockUserUpdateMany).not.toHaveBeenCalled();
+    expect(mockNotify).not.toHaveBeenCalled();
+  });
+});

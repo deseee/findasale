@@ -28,6 +28,7 @@
 import * as cheerio from 'cheerio';
 import { RateLimiter } from '../rateLimiter';
 import { getRandomUserAgent, jitterDelay } from '../userAgents';
+import { fetchPublicUrl } from '../publicPageFetch';
 
 export interface ExtractedAddress {
   address: string;
@@ -190,22 +191,21 @@ function normalizeBase(websiteRaw: string): string | null {
  */
 async function fetchHtml(url: string): Promise<string | null> {
   try {
-    const res = await fetch(url, {
+    const res = await fetchPublicUrl(url, {
       headers: {
         'User-Agent': getRandomUserAgent(),
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9',
       },
-      signal: AbortSignal.timeout(15000),
-      redirect: 'follow',
+      timeoutMs: 15000,
     });
     if (!res.ok) return null;
-    const ct = res.headers.get('content-type') || '';
+    const ct = res.contentType;
     if (!ct.includes('text/html') && !ct.includes('xml') && ct.length > 0) {
       // Skip binary content (PDFs, images, etc.)
       return null;
     }
-    return await res.text();
+    return res.body.toString('utf8');
   } catch {
     return null;
   }

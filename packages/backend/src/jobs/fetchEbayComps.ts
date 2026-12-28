@@ -196,6 +196,9 @@ export async function fetchEbayCompsForItem(itemId: string): Promise<void> {
     // never from eBay's fabricated median (that requires comps.count>0, which mock data never
     // has). Only treat this run as having a real price signal if eBay itself returned real
     // data, or PriceCharting independently supplied one.
+    // A real answer with no listings (count 0) also carries that placeholder median, so the median counts only
+    // when there are listings. Such a run is still cached, so the item is not looked up again for 7 days.
+    const ebayMedian: number | null = comps.count > 0 && !comps.isMockData ? comps.median || null : null;
     const hasRealPriceSignal = !comps.isMockData || blendedPrice !== null;
 
     if (!hasRealPriceSignal) {
@@ -218,7 +221,7 @@ export async function fetchEbayCompsForItem(itemId: string): Promise<void> {
       const updateData = {
         // Never persist eBay's fabricated mock median — null it out even when the overall
         // record is otherwise legitimate because PriceCharting independently supplied blendedPrice.
-        ebayPrice: comps.isMockData ? null : (comps.median || null),
+        ebayPrice: ebayMedian,
         ebayCondition: item.conditionGrade || null,
         ebayCategory: item.category || null,
         ebayImageUrl: firstListingImageUrl,
@@ -244,7 +247,7 @@ export async function fetchEbayCompsForItem(itemId: string): Promise<void> {
       // "Organizer-set" means item.userEditedFields includes 'price' (D-006). A non-null item.price alone is NOT
       // the signal: the rapid-draft pipeline itself writes item.price, and this job never writes item.price.
       const organizerSetPrice = Array.isArray(item.userEditedFields) && item.userEditedFields.includes('price');
-      const finalPrice = blendedPrice !== null ? blendedPrice : comps.median;
+      const finalPrice = blendedPrice !== null ? blendedPrice : ebayMedian;
       if (!organizerSetPrice && finalPrice && finalPrice > 0) {
         // Compare: if final price > current AI suggestion, update
         const currentSuggested = item.aiSuggestedPrice ? parseFloat(item.aiSuggestedPrice.toString()) : 0;

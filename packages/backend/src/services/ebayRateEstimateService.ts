@@ -1445,14 +1445,15 @@ const coverageZoneCache = new Map<string, ZoneKey>();
  * conservative z6.
  */
 export function coverageZoneForOrigin(origin: { zip?: string | null; lat?: number | null; lng?: number | null }): ZoneKey {
-  const key = `${origin.lat ?? ''},${origin.lng ?? ''},${origin.zip ?? ''}`;
+  // A ZIP needs one table lookup, so it is not cached: the preview endpoints take it from the request body.
+  if (origin.zip && /^\d/.test(origin.zip)) return ZIP1_MAX_ZONE[origin.zip[0]] ?? 'z6';
+
+  const key = `${origin.lat ?? ''},${origin.lng ?? ''}`;
   const cached = coverageZoneCache.get(key);
   if (cached) return cached;
 
   let zone: ZoneKey;
-  if (origin.zip && /^\d/.test(origin.zip)) {
-    zone = ZIP1_MAX_ZONE[origin.zip[0]] ?? 'z6';
-  } else if (origin.lat != null && origin.lng != null && !isNaN(origin.lat) && !isNaN(origin.lng)) {
+  if (origin.lat != null && origin.lng != null && !isNaN(origin.lat) && !isNaN(origin.lng)) {
     const maxMiles = Math.max(...CONUS_CORNERS.map((c) => haversineMiles(origin.lat!, origin.lng!, c.lat, c.lng)));
     zone = milesToZone(maxMiles);
   } else {

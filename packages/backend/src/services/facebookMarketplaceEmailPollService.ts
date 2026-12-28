@@ -89,7 +89,7 @@ import {
  * Best-effort: never throws, never blocks the \Seen mark or the rest of the poll.
  */
 async function notifyOrganizerVintedReconciliationNeeded(
-  label: 'Vinted' | 'Mercari' | 'Poshmark' | 'Grailed',
+  label: 'Vinted' | 'Mercari' | 'Poshmark' | 'Grailed' | 'Facebook',
   organizerId: string,
   title: string | null,
   detail: string,
@@ -108,6 +108,32 @@ async function notifyOrganizerVintedReconciliationNeeded(
     });
   } catch (err: any) {
     console.error(`[facebookMarketplaceEmailPollService] Failed to notify organizer ${organizerId} of ${label} reconciliation need:`, err?.message || err);
+  }
+}
+
+/**
+ * A sold email whose item is on hold, invoiced or otherwise not for sale here cannot mark it sold (only an AVAILABLE item can
+ * be), so nothing would tell the organizer that the same item now has two buyers. Tells them once per email (`key`). An item
+ * that is SOLD (a repeat of a counted sale) or AVAILABLE (a replay that was refused) stays quiet. Never throws.
+ */
+async function notifyIfSoldItemIsHeld(
+  label: 'Vinted' | 'Mercari' | 'Poshmark' | 'Grailed' | 'Facebook',
+  organizerId: string,
+  itemId: string,
+  key: string,
+): Promise<void> {
+  try {
+    const item = await prisma.item.findUnique({ where: { id: itemId }, select: { status: true, title: true } });
+    if (!item || item.status === 'AVAILABLE' || item.status === 'SOLD') return;
+    if (!(await claimProcessed(key))) return;
+    await notifyOrganizerVintedReconciliationNeeded(
+      label,
+      organizerId,
+      item.title ?? null,
+      'it is on hold, invoiced or no longer for sale in FindA.Sale, so it may now have two buyers',
+    );
+  } catch (err: any) {
+    console.error(`[facebookMarketplaceEmailPollService] Held-item check failed for a ${label} sold email:`, err?.message || err);
   }
 }
 
@@ -208,6 +234,10 @@ const GRAILED_SOLD_EMAIL_SEARCH_QUERY =
 // actually bind; it exists only so a search-query regression can't process an unbounded
 // backlog in a single run.
 const MAX_UIDS_PER_RUN = 500;
+// The window branches (Vinted, Mercari, Poshmark, Grailed) search every message of the window, handled or not, so their
+// search is bounded much higher and MAX_UIDS_PER_RUN is applied to the messages that still need handling. Capping the
+// search itself would let already handled messages use up the run and leave newer sales waiting.
+const MAX_WINDOW_UIDS = 20000;
 
 interface ImapSession {
   client: ImapFlow;
@@ -322,10 +352,12 @@ async function searchUnread(
   query: string,
   label: string,
   result: FacebookSoldEmailPollResult,
+  window = false,
 ): Promise<number[] | null> {
   try {
     const found = await client.search({ gmraw: query }, { uid: true });
     let uids = found === false ? [] : found;
+    if (window) return uids.length > MAX_WINDOW_UIDS ? uids.slice(-MAX_WINDOW_UIDS) : uids;
     if (uids.length > MAX_UIDS_PER_RUN) {
       console.warn(
         `[facebookMarketplaceEmailPollService] ${label} IMAP search returned ${uids.length} UIDs -- capping at ${MAX_UIDS_PER_RUN} for this run.`
@@ -450,7 +482,7 @@ async function processTitleEmailBatch(
   counts: VintedSoldEmailPollCounts,
   process: (email: ParsedInboundEmail) => Promise<TitleEmailOutcome>,
 ): Promise<void> {
-  const found = await searchUnread(client, query, label, result);
+  const found = await searchUnread(client, query, label, result, true);
   if (!found) return;
   if (found.length === 0) {
     console.log(`[facebookMarketplaceEmailPollService] No ${label} sold-candidate emails in the last ${SOLD_EMAIL_WINDOW_DAYS} days.`);
@@ -467,7 +499,13 @@ async function processTitleEmailBatch(
     console.error(`[facebookMarketplaceEmailPollService] ${label} processed-marker lookup failed -- skipping this run:`, err.message);
     return;
   }
-  const fresh = infos.filter((i) => !done.has(soldEmailEventKey(label, i)));
+  let fresh = infos.filter((i) => !done.has(soldEmailEventKey(label, i)));
+  if (fresh.length > MAX_UIDS_PER_RUN) {
+    console.warn(
+      `[facebookMarketplaceEmailPollService] ${fresh.length} new ${label} sold-candidate emails -- capping at ${MAX_UIDS_PER_RUN} for this run.`,
+    );
+    fresh = fresh.slice(0, MAX_UIDS_PER_RUN);
+  }
   if (fresh.length === 0) {
     console.log(`[facebookMarketplaceEmailPollService] No new ${label} sold-candidate emails (${found.length} in window, all already processed).`);
     return;
@@ -502,6 +540,7 @@ async function processTitleEmailBatch(
         console.log(
           `[facebookMarketplaceEmailPollService] MATCHED ${label} UID ${uid}: itemId=${outcome.itemId} soldVia=${outcome.soldVia} result=${outcome.result} alreadySold=${outcome.alreadySold}`
         );
+        if (outcome.result === 'notAvailable') await notifyIfSoldItemIsHeld(label, outcome.organizerId, outcome.itemId, key);
         break;
       case 'unmatched':
         counts.unmatched++;
@@ -611,7 +650,7 @@ export async function reattachVintedBundleConversations(client: ImapFlow, result
     orphans = orphans.filter((o) => !done.has(vintedRetroEventKey(o.id, now)));
     if (orphans.length === 0) return 0;
 
-    const found = await searchUnread(client, VINTED_RETRO_SEARCH_QUERY, 'VintedRetro', result);
+    const found = await searchUnread(client, VINTED_RETRO_SEARCH_QUERY, 'VintedRetro', result, true);
     const uids = (found ?? []).slice(-VINTED_RETRO_MAX_UIDS);
     const organizerUserCache = new Map<string, string | null>();
     let remaining = orphans.slice();
@@ -679,7 +718,7 @@ export function vintedSoldRetryDoneKey(emailKey: string): string {
 export async function retryTokenMatchVintedSoldEmails(client: ImapFlow, result: FacebookSoldEmailPollResult): Promise<number> {
   let sold = 0;
   try {
-    const found = await searchUnread(client, VINTED_RETRO_SEARCH_QUERY, 'VintedRetry', result);
+    const found = await searchUnread(client, VINTED_RETRO_SEARCH_QUERY, 'VintedRetry', result, true);
     const uids = (found ?? []).slice(-VINTED_RETRO_MAX_UIDS);
     if (uids.length === 0) return 0;
     const infos = await fetchWindowMessageInfo(client, uids, 'VintedRetry', result);
@@ -711,6 +750,8 @@ export async function retryTokenMatchVintedSoldEmails(client: ImapFlow, result: 
           if (!outcome.alreadySold) {
             sold++;
             console.log(`[facebookMarketplaceEmailPollService] VintedRetry: token-matched an unmatched sold e-mail to item ${outcome.itemId} (result=${outcome.result})`);
+          } else if (outcome.result === 'notAvailable') {
+            await notifyIfSoldItemIsHeld('Vinted', outcome.organizerId, outcome.itemId, `${key}:held`);
           }
           await claimProcessed(vintedSoldRetryDoneKey(key));
         } else if (outcome.kind === 'unmatched' || outcome.kind === 'ambiguous') {
@@ -821,6 +862,7 @@ export async function pollFacebookMarketplaceSoldEmails(): Promise<FacebookSoldE
           console.log(
             `[facebookMarketplaceEmailPollService] MATCHED UID ${uid}: itemId=${outcome.itemId} remoteListingId=${outcome.remoteListingId} soldVia=${outcome.soldVia} alreadyCommitted=${outcome.alreadyCommitted}`
           );
+          if (outcome.alreadyCommitted) await notifyIfSoldItemIsHeld('Facebook', outcome.organizerId, outcome.itemId, `sold-email:Facebook:uid:${uid}:held`);
           break;
         case 'unmatched':
           result.unmatched++;

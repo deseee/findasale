@@ -6,7 +6,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { detectImporter, applyColumnOverride, getImporter } from '../services/cardIntake/importers';
-import { inspectFile, IntakeFileError, looksBinary, sha256OfFile, sniffDelimiter, streamRecords } from '../services/cardIntake/parseSpreadsheet';
+import { headerCells, inspectFile, IntakeFileError, MAX_COLUMNS, looksBinary, sha256OfFile, sniffDelimiter, streamRecords } from '../services/cardIntake/parseSpreadsheet';
 import { proposeCondition, resolveCondition, parseConditionChoices, conditionKey } from '../services/cardIntake/conditionMap';
 import {
   catalogFinishToVocab,
@@ -99,7 +99,34 @@ describe('importer detection from headers (ADR-134 section 4.4)', () => {
   });
 });
 
+describe('column limit', () => {
+  it('keeps a header of up to MAX_COLUMNS cells and refuses a wider one as unreadable', () => {
+    expect(headerCells(['Name', 2])).toEqual(['Name', '2']);
+    expect(headerCells(new Array(MAX_COLUMNS).fill('x'))).toHaveLength(MAX_COLUMNS);
+    let caught: any;
+    try {
+      headerCells(new Array(MAX_COLUMNS + 1).fill('x'));
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(IntakeFileError);
+    expect(caught).toMatchObject({ code: 'PARSE_ERROR', status: 400 });
+  });
+});
+
 describe('streaming reader', () => {
+  it('refuses a file with too many columns before reading a row', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'card-columns-'));
+    try {
+      const file = path.join(dir, 'wide.csv');
+      const names = Array.from({ length: MAX_COLUMNS + 1 }, (_v, i) => `c${i}`).join(',');
+      fs.writeFileSync(file, `${names}\na,b\n`);
+      await expect(inspectFile(file, 100)).rejects.toMatchObject({ name: 'IntakeFileError', code: 'PARSE_ERROR' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('sniffs comma, semicolon and tab delimiters (quotes protect a comma)', async () => {
     expect(sniffDelimiter(Buffer.from('a,b,c\n1,2,3'))).toBe(',');
     expect(sniffDelimiter(Buffer.from('a;b;c\n1;2;3'))).toBe(';');

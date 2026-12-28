@@ -372,6 +372,22 @@ describe('syncService on an in-memory database', () => {
     expect(db.find('slab').stockSold).toBe(0);
   });
 
+  it('a card that fails later in the file does not lose the report of cards already sold out', async () => {
+    const db = seed();
+    const sold: any[] = [];
+    const base = fakeDeps(db, sold);
+    const deps = {
+      ...base,
+      sellUnits: async (itemId: string, units: number, tx: any) => {
+        if (itemId === 'b') throw new Error('database unavailable');
+        return base.sellUnits(itemId, units, tx);
+      },
+    };
+    const file = fileOf([fileRow(0), fileRow(0, { row: 3, productId: 2002, key: '2002|NM|N' })]);
+    await expect(applyReconcile(db, 'sale-1', file, OPTS, deps)).rejects.toThrow('database unavailable');
+    expect(sold).toEqual([{ itemId: 'a', fullySoldOut: true, remainingStock: 0 }]);
+  });
+
   it('running the same file twice changes nothing the second time', async () => {
     const db = seed();
     const sold: any[] = [];

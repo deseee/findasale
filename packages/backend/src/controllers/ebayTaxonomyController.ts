@@ -7,8 +7,10 @@
  * POST /api/ebay/suggest/identifiers
  */
 
-import { Response } from 'express';
-import { AuthRequest, requireOrganizer } from '../middleware/auth';
+import { Request, RequestHandler, Response } from 'express';
+import rateLimit from 'express-rate-limit';
+import { AuthRequest } from '../middleware/auth';
+import { createRateLimitStore } from '../middleware/rateLimitShared';
 import { prisma } from '../lib/prisma';
 import {
   getAspectsForCategory,
@@ -16,8 +18,37 @@ import {
   suggestIdentifiersFromItem,
   suggestCategories,
 } from '../services/ebayTaxonomyService';
-import { getEbayAccessToken } from './ebayController';
+import { getEbayAccessToken, refreshEbayAccessToken } from '../services/ebayHttp';
 import { ebayFetch } from '../services/ebayPublishService';
+
+// ── Rate limiters ───────────────────────────────────────────────────────────
+// eBay's daily allowance and the daily AI allowance are shared by every seller, so each account gets its own share.
+
+const keyByUserOrIp = (req: Request) => (req as any).user?.id ?? req.ip ?? '0.0.0.0';
+
+/** Category, aspect, catalog and listing lookups: 300 an hour per user, together. */
+export const ebayLookupLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 300,
+  keyGenerator: keyByUserOrIp,
+  validate: false,
+  message: { error: 'Too many eBay lookups. Please try again in an hour.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('rl:ebayLookup:'),
+});
+
+/** Smart identifier suggestions (one AI call each): 50 an hour per user. */
+export const identifierSuggestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 50,
+  keyGenerator: keyByUserOrIp,
+  validate: false,
+  message: { error: 'Too many smart suggestions. Maximum 50 per hour.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('rl:ebayIdentifierSuggest:'),
+});
 
 // ── Vercel Proxy Helpers ────────────────────────────────────────────────────
 // Railway DNS cannot resolve api.ebay.com directly, so all eBay API calls route
@@ -31,70 +62,6 @@ const ebayProxyHeaders = (): Record<string, string> => {
   return secret ? { 'X-Proxy-Secret': secret } : {};
 };
 
-// ── Helper: Get organizer's eBay connection + refresh token if needed ────────
-
-async function getOrganizerEbayToken(organizerId: string): Promise<string | null> {
-  const connection = await prisma.ebayConnection.findUnique({
-    where: { organizerId },
-  });
-
-  if (!connection) {
-    return null;
-  }
-
-  // Check if token is expired, refresh if needed
-  const now = new Date();
-  if (connection.tokenExpiresAt <= now) {
-    // Token expired — attempt refresh
-    const clientId = process.env.EBAY_CLIENT_ID;
-    const clientSecret = process.env.EBAY_CLIENT_SECRET;
-
-    if (!clientId || !clientSecret) {
-      console.warn('[ebayTaxonomy] EBAY_CLIENT_ID or EBAY_CLIENT_SECRET not configured');
-      return null;
-    }
-
-    try {
-      const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
-      const response = await fetch(ebayProxyUrl('/identity/v1/oauth2/token'), {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${credentials}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-          ...ebayProxyHeaders(),
-        },
-        body: `grant_type=refresh_token&refresh_token=${connection.refreshToken}&scope=https://api.ebay.com/oauth/api_scope`,
-      });
-
-      if (!response.ok) {
-        console.error(`[ebayTaxonomy] Token refresh failed: ${response.status}`);
-        return null;
-      }
-
-      const data = (await response.json()) as any;
-      const expiresIn = data.expires_in || 7200;
-
-      // Update connection with new token
-      await prisma.ebayConnection.update({
-        where: { organizerId },
-        data: {
-          accessToken: data.access_token,
-          tokenExpiresAt: new Date(Date.now() + (expiresIn - 300) * 1000),
-          lastRefreshedAt: new Date(),
-        },
-      });
-
-      return data.access_token;
-    } catch (error) {
-      console.error('[ebayTaxonomy] Token refresh error:', error);
-      return null;
-    }
-  }
-
-  // Token still valid
-  return connection.accessToken;
-}
-
 // ── Handler 1: GET /api/ebay/taxonomy/aspects/:categoryId ───────────────────
 
 /**
@@ -107,10 +74,10 @@ async function getOrganizerEbayToken(organizerId: string): Promise<string | null
  * separate BuyItNowPrice field our revise call never touches, left stale below the new
  * accept threshold. Read-only -- no eBay or DB mutation. Item must belong to the calling
  * organizer (same OR-scoping pattern platformStatsController.ts's getEbaySyncIssues uses).
- * Token never leaves the server -- fetched via the existing getOrganizerEbayToken helper,
+ * Token never leaves the server -- fetched via refreshEbayAccessToken,
  * same as every other handler in this file.
  */
-export async function getListingDebugInfo(req: AuthRequest, res: Response): Promise<void> {
+async function getListingDebugInfoRequest(req: AuthRequest, res: Response): Promise<void> {
   try {
     if (!req.user) {
       res.status(401).json({ error: 'Unauthorized' });
@@ -132,7 +99,7 @@ export async function getListingDebugInfo(req: AuthRequest, res: Response): Prom
       return;
     }
 
-    const token = await getOrganizerEbayToken(organizerId);
+    const token = await refreshEbayAccessToken(organizerId);
     if (!token) {
       res.status(401).json({ error: 'eBay connection not authorized' });
       return;
@@ -195,7 +162,7 @@ export async function getListingDebugInfo(req: AuthRequest, res: Response): Prom
  * convention -- mirrors exactly how ebayPriceRevisionService.ts's reviseEbayOfferPrice
  * resolves sku today.
  */
-export async function getInventoryItemDebugInfo(req: AuthRequest, res: Response): Promise<void> {
+async function getInventoryItemDebugInfoRequest(req: AuthRequest, res: Response): Promise<void> {
   try {
     if (!req.user) {
       res.status(401).json({ error: 'Unauthorized' });
@@ -217,7 +184,7 @@ export async function getInventoryItemDebugInfo(req: AuthRequest, res: Response)
       return;
     }
 
-    const token = await getOrganizerEbayToken(organizerId);
+    const token = await refreshEbayAccessToken(organizerId);
     if (!token) {
       res.status(401).json({ error: 'eBay connection not authorized' });
       return;
@@ -258,7 +225,7 @@ export async function getInventoryItemDebugInfo(req: AuthRequest, res: Response)
   }
 }
 
-export async function getAspectsHandler(req: AuthRequest, res: Response): Promise<void> {
+async function getAspectsRequest(req: AuthRequest, res: Response): Promise<void> {
   try {
     if (!req.user) {
       res.status(401).json({ error: 'Unauthorized' });
@@ -306,7 +273,7 @@ export async function getAspectsHandler(req: AuthRequest, res: Response): Promis
 
 // ── Handler 2: GET /api/ebay/catalog/search ──────────────────────────────────
 
-export async function catalogSearchHandler(req: AuthRequest, res: Response): Promise<void> {
+async function catalogSearchRequest(req: AuthRequest, res: Response): Promise<void> {
   try {
     if (!req.user) {
       res.status(401).json({ error: 'Unauthorized' });
@@ -336,7 +303,7 @@ export async function catalogSearchHandler(req: AuthRequest, res: Response): Pro
     }
 
     // Get eBay access token
-    const token = await getOrganizerEbayToken(organizerId);
+    const token = await refreshEbayAccessToken(organizerId);
     if (!token) {
       res.status(401).json({ error: 'eBay connection not authorized' });
       return;
@@ -358,7 +325,7 @@ interface SuggestIdentifiersBody {
   itemId: string;
 }
 
-export async function suggestIdentifiersHandler(req: AuthRequest, res: Response): Promise<void> {
+async function suggestIdentifiersRequest(req: AuthRequest, res: Response): Promise<void> {
   try {
     if (!req.user) {
       res.status(401).json({ error: 'Unauthorized' });
@@ -411,7 +378,7 @@ export async function suggestIdentifiersHandler(req: AuthRequest, res: Response)
 
 // ── Handler 4: GET /api/ebay/taxonomy/suggest ────────────────────────────────
 
-export async function suggestCategoriesHandler(req: AuthRequest, res: Response): Promise<void> {
+async function suggestCategoriesRequest(req: AuthRequest, res: Response): Promise<void> {
   try {
     if (!req.user) {
       res.status(401).json({ error: 'Unauthorized' });
@@ -441,3 +408,11 @@ export async function suggestCategoriesHandler(req: AuthRequest, res: Response):
     res.status(500).json({ error: 'Internal server error' });
   }
 }
+
+// Each handler is mounted together with its limiter (routes/ebayTaxonomy.ts puts authenticate in front of both).
+export const getAspectsHandler: RequestHandler[] = [ebayLookupLimiter, getAspectsRequest];
+export const catalogSearchHandler: RequestHandler[] = [ebayLookupLimiter, catalogSearchRequest];
+export const suggestCategoriesHandler: RequestHandler[] = [ebayLookupLimiter, suggestCategoriesRequest];
+export const suggestIdentifiersHandler: RequestHandler[] = [identifierSuggestLimiter, suggestIdentifiersRequest];
+export const getListingDebugInfo: RequestHandler[] = [ebayLookupLimiter, getListingDebugInfoRequest];
+export const getInventoryItemDebugInfo: RequestHandler[] = [ebayLookupLimiter, getInventoryItemDebugInfoRequest];

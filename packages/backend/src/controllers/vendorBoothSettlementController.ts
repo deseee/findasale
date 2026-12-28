@@ -550,6 +550,7 @@ export const recordHubOwnerShareManualPayout = async (req: AuthRequest, res: Res
       where: {
         id: { in: legIds },
         processor: 'SQUARE',
+        status: 'CAPTURED', // a leg that was never captured took no money, so it owes no share
         hubOwnerShareAmount: { not: null },
         hubOwnerShareSettledAt: null,
         hubOwnerShareManualPayoutId: null,
@@ -582,10 +583,12 @@ export const recordHubOwnerShareManualPayout = async (req: AuthRequest, res: Res
           createdByUserId: req.user!.id,
         },
       });
-      await tx.boothCartLeg.updateMany({
-        where: { id: { in: legs.map((l) => l.id) } },
+      const claimed = await tx.boothCartLeg.updateMany({
+        where: { id: { in: legs.map((l) => l.id) }, hubOwnerShareManualPayoutId: null },
         data: { hubOwnerShareManualPayoutId: created.id },
       });
+      // Another payout claimed one of these legs in the meantime: roll this one back.
+      if (claimed.count !== legs.length) throw new Error('HUB_SHARE_LEGS_ALREADY_CLAIMED');
       return created;
     });
 
@@ -601,6 +604,9 @@ export const recordHubOwnerShareManualPayout = async (req: AuthRequest, res: Res
       legIds: legs.map((l) => l.id),
     });
   } catch (error) {
+    if (error instanceof Error && error.message === 'HUB_SHARE_LEGS_ALREADY_CLAIMED') {
+      return res.status(409).json({ error: 'One or more of these legs were just claimed by another payout. Reload the list and try again.' });
+    }
     console.error('[recordHubOwnerShareManualPayout] Error:', error);
     return res.status(500).json({ error: 'Failed to record hub-owner-share manual payout' });
   }
@@ -622,6 +628,7 @@ export const listUnsettledHubOwnerShareLegs = async (req: AuthRequest, res: Resp
     const legs = await prisma.boothCartLeg.findMany({
       where: {
         processor: 'SQUARE',
+        status: 'CAPTURED',
         hubOwnerShareAmount: { not: null },
         hubOwnerShareSettledAt: null,
         hubOwnerShareManualPayoutId: null,

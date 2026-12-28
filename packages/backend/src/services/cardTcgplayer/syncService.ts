@@ -422,7 +422,6 @@ export async function applyReconcile(
   const plan = reconcile(groups, file.rows, opts);
   const fileByKey = new Map<string, FileRow>();
   for (const r of file.rows) fileByKey.set(r.key, r);
-  const sold: SoldResult[] = [];
 
   // 1. Cards whose stock moves: one transaction each, re-planned from fresh rows inside it.
   // 2. Cards that only need their baseline stored: batched, no stock change, nothing to re-plan.
@@ -434,7 +433,7 @@ export async function applyReconcile(
     const f = fileByKey.get(p.key);
     if (!g || !f) continue;
     if (p.sells.length > 0 || p.raise) {
-      const result = await applyStockGroup(db, saleId, f, opts, deps, sold);
+      const result = await applyStockGroup(db, saleId, f, opts, deps);
       if (result) plan.plans[i] = result;
     } else if ((p.baselineWrites && p.baselineWrites.length > 0) || hasPendingUnits(g)) {
       baselineOnly.push(p);
@@ -456,13 +455,6 @@ export async function applyReconcile(
   }
   await writeBaselines(db, writes, clearIds, deps.now());
 
-  for (const s of sold) {
-    try {
-      deps.onSold?.(s);
-    } catch {
-      // propagation is best effort and must never fail the reconcile
-    }
-  }
   return buildReport(plan, groups, file, true);
 }
 
@@ -494,8 +486,7 @@ async function applyStockGroup(
   saleId: string,
   file: FileRow,
   opts: ReconcileOptions,
-  deps: SyncDeps,
-  soldOut: SoldResult[]
+  deps: SyncDeps
 ): Promise<GroupPlan | null> {
   const result = await db.$transaction(
     async (tx): Promise<{ plan: GroupPlan; removed: SoldResult[] } | null> => {
@@ -546,8 +537,15 @@ async function applyStockGroup(
     { timeout: GROUP_TX_TIMEOUT_MS }
   );
   if (!result) return null;
-  // Only after the transaction committed is the stock change reported for marketplace propagation.
-  soldOut.push(...result.removed);
+  // Only after the transaction committed is the stock change reported for marketplace propagation, and at once: a later
+  // card that fails ends the run, and a repeat of the file does not report cards that were already counted.
+  for (const s of result.removed) {
+    try {
+      deps.onSold?.(s);
+    } catch {
+      // propagation is best effort and must never fail the reconcile
+    }
+  }
   const raised = result.plan.raise;
   if (raised && raised.units > 0) {
     try {

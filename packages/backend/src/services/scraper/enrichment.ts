@@ -7,6 +7,7 @@
 import * as Sentry from '@sentry/node';
 import { prisma } from '../../lib/prisma';
 import { getRandomUserAgent, getRandomReferer } from './userAgents';
+import { fetchPublicUrl } from './publicPageFetch';
 import {
   isGenericEmail,
   calibrateConfidence,
@@ -377,18 +378,16 @@ async function scrapeWebsiteForEmail(website: string): Promise<string | null> {
 
   for (const pageUrl of pagesToTry) {
     try {
-      const response = await fetch(pageUrl, {
+      const response = await fetchPublicUrl(pageUrl, {
         headers: { 'User-Agent': getRandomUserAgent(), Accept: 'text/html' },
-        signal: AbortSignal.timeout(8000),
-        redirect: 'follow',
+        timeoutMs: 8000,
       });
 
       if (!response.ok) continue;
 
-      const contentType = response.headers.get('content-type') ?? '';
-      if (!contentType.includes('text/html')) continue;
+      if (!response.contentType.includes('text/html')) continue;
 
-      const html = await response.text();
+      const html = response.body.toString('utf8');
 
       // Priority 1: mailto: href attributes
       // 2026-08-12 fix: decode URL-encoding before use — see decodeMailtoCandidate()

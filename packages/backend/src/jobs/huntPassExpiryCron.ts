@@ -26,7 +26,8 @@ cron.schedule('0 3 * * *', cronGuard({ jobName: 'huntPassExpiryCron' }, async ()
       // grace window (explicit "don't revoke on the first failure" requirement) -- this
       // legacy sweep must not race that job and cut access early. It stays authoritative
       // only for pre-Square one-time-purchase passes (huntPassBillingProcessor null).
-      huntPassBillingProcessor: { not: 'square' },
+      // `not: 'square'` alone matches no row whose processor is null, so null is named.
+      OR: [{ huntPassBillingProcessor: null }, { huntPassBillingProcessor: { not: 'square' } }],
     },
     data: {
       huntPassActive: false,

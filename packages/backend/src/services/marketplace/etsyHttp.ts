@@ -18,7 +18,8 @@
  *   6. Classifies 429: QPD (x-remaining-today is 0, or retry-after over 120 s) writes a block for
  *      every process and replica and never retries; QPS retries URGENT and INTERACTIVE up to 3
  *      times with delay max(retry-after, 2^n s) plus 0-250 ms jitter, BACKGROUND aborts.
- *   7. 5xx and network errors: URGENT and INTERACTIVE retry once after 1 s, BACKGROUND does not.
+ *   7. 5xx and network errors: URGENT and INTERACTIVE retry once after 1 s, BACKGROUND does not. An API POST
+ *      (create a draft, upload a photo) is never repeated: it may have worked, and a repeat makes a second one.
  *
  * Sources checked while building (fetched 2026-10-03):
  *   - Authentication (authorize host, PKCE S256, token host, header format, token lifetimes):
@@ -461,6 +462,8 @@ interface PreparedCall {
   endpoint: string;
   priority: EtsyPriority;
   organizerId?: string;
+  /** True when a repeat after an unknown outcome (network error, 5xx) could create a second object. */
+  createsObject?: boolean;
 }
 
 async function executeEtsyCall(call: PreparedCall, deps: EtsyHttpDeps): Promise<EtsyResponse> {
@@ -474,7 +477,7 @@ async function executeEtsyCall(call: PreparedCall, deps: EtsyHttpDeps): Promise<
   const { priority } = call;
 
   let qpsRetries = 0;
-  let serverRetried = false;
+  let serverRetried = call.createsObject === true;
 
   for (;;) {
     await gate.acquire(priority);
@@ -589,6 +592,7 @@ export async function etsyRequest(opts: EtsyRequestOptions, deps: EtsyHttpDeps =
       endpoint: opts.endpoint ?? labelEtsyEndpoint(opts.method, opts.path),
       priority: opts.priority,
       organizerId: opts.organizerId,
+      createsObject: opts.method === 'POST',
     },
     deps
   );

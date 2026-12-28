@@ -15,12 +15,14 @@ import { defaultRateLimiter } from './rateLimiter';
 import { prepareImageForPublicUpload } from '../../utils/imageMetadata';
 import { getCachedHeaders, setCachedHeaders, extractCacheHeaders } from './httpCache';
 import { getBreakerDecision, recordOutcome } from './domainFetchState';
-import axios from 'axios';
+import { fetchPublicUrl } from './publicPageFetch';
 import { v2 as cloudinary } from 'cloudinary';
 import { chromium } from 'playwright-extra';
 import StealthPlugin from 'puppeteer-extra-plugin-stealth';
 
 const DEBUG = process.env.LOG_LEVEL === 'debug';
+
+const MAX_MIRROR_IMAGE_BYTES = 15 * 1024 * 1024;
 
 // Stealth plugin registration — deferred to first browser launch to avoid
 // crashing at module import time if playwright-extra isn't fully initialised.
@@ -133,21 +135,18 @@ async function mirrorImagesToCloudinary(imageUrls: string[], saleId: string): Pr
     if (!imageUrl) continue;
 
     try {
-      // Fetch image with axios — no browser Referer, bypasses hotlink protection
-      const response = await axios.get(imageUrl, {
-        responseType: 'arraybuffer',
-        timeout: 10000,
-      });
+      // Fetched server-side with no browser Referer, bypasses hotlink protection
+      const response = await fetchPublicUrl(imageUrl, { timeoutMs: 10000, maxBytes: MAX_MIRROR_IMAGE_BYTES });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-      const imageBuffer = Buffer.from(response.data);
-      const mimeType = response.headers['content-type'] || 'image/jpeg';
+      const imageBuffer = response.body;
 
       // Upload to Cloudinary
       const publicImage = prepareImageForPublicUpload(imageBuffer); // no embedded metadata on a public photo URL
       const cloudinaryUrl = await new Promise<string>((resolve, reject) => {
         const stream = cloudinary.uploader.upload_stream(
           {
-            resource_type: 'auto',
+            resource_type: 'image',
             folder: 'findasale/scraped',
             ...publicImage.uploadOptions,
           },
@@ -393,15 +392,23 @@ export async function enrichSaleDetails(saleId: string, sourceUrl: string): Prom
       return false;
     }
 
+    // Only fill what is missing. A claimed organizer's sale belongs to them, so it is left alone.
+    const sale = await prisma.sale.findUnique({
+      where: { id: saleId },
+      select: { description: true, photoUrls: true, organizer: { select: { isClaimed: true } } },
+    });
+    if (!sale || sale.organizer?.isClaimed) return false;
+    const needsPhotos = sale.photoUrls.length === 0;
+
     // Mirror images to Cloudinary
     let photoUrls: string[] = [];
-    if (images.length > 0) {
+    if (needsPhotos && images.length > 0) {
       photoUrls = await mirrorImagesToCloudinary(images, saleId);
     }
 
     // Update sale in database
     const updateData: Record<string, unknown> = {};
-    if (description) updateData.description = description;
+    if (description && !sale.description) updateData.description = description;
     if (photoUrls.length > 0) updateData.photoUrls = photoUrls;
 
     if (Object.keys(updateData).length > 0) {
@@ -491,6 +498,7 @@ export async function runEnrichmentBatch(options: { limit?: number } = {}): Prom
         // Anti-abuse: exclude sales whose sourceUrl fetch has permanently failed so we never
         // re-hammer dead/403/404 pages. sourceUrl itself is NEVER nulled — only this marker.
         sourceUrlFetchFailedAt: null,
+        organizer: { isClaimed: false },
         OR: [
           { description: null },
           { photoUrls: { isEmpty: true } },

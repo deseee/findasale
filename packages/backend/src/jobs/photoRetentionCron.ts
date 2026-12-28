@@ -84,6 +84,17 @@ async function deleteFromCloudinary(publicId: string): Promise<boolean> {
   return false;
 }
 
+/** True when another item or a sale still shows this photo: a shared photo must outlive the expired item. */
+async function isPhotoUsedElsewhere(publicId: string, itemId: string): Promise<boolean> {
+  const rows = await prisma.$queryRaw<Array<{ used: boolean }>>`
+    SELECT (
+      EXISTS (SELECT 1 FROM "Item" WHERE "id" <> ${itemId} AND position(${publicId} in array_to_string("photoUrls", ' ')) > 0)
+      OR EXISTS (SELECT 1 FROM "Sale" WHERE position(${publicId} in array_to_string("photoUrls", ' ')) > 0)
+    ) AS used
+  `;
+  return rows[0]?.used !== false;
+}
+
 export function schedulePhotoRetentionCron(): void {
   // Daily at 3:00 AM UTC (adjustable via cron expression)
   cron.schedule('6 3 * * *', cronGuard({ jobName: 'photoRetentionCron' }, async () => { // staggered off huntPassExpiryCron's 0 3 * * * 2026-08-04 cost-optimization batch
@@ -158,6 +169,10 @@ export function schedulePhotoRetentionCron(): void {
         for (const photoUrl of item.photoUrls) {
           const publicId = extractCloudinaryPublicId(photoUrl);
           if (publicId) {
+            if (await isPhotoUsedElsewhere(publicId, item.id)) {
+              allDeleted = false;
+              continue;
+            }
             const success = await deleteFromCloudinary(publicId);
             if (!success) {
               allDeleted = false;

@@ -236,6 +236,8 @@ export interface ChargeStoredCardFailure {
   message: string;
   /** Square's first error code (e.g. CARD_DECLINED, NOT_FOUND) when the failure came from Square. */
   code?: string;
+  /** True when Square gave no answer (lost connection, timeout, server error): the card may or may not have been charged. */
+  unanswered?: true;
 }
 
 /**
@@ -303,6 +305,8 @@ export async function chargeStoredCard(params: ChargeStoredCardParams): Promise<
     // that isn't a genuine Square decline -- see extractDeclineMessage's own comment.
     console.warn(`[squareBillingService] chargeStoredCard decline/error (ref ${params.referenceId}):`, err);
     const code = err instanceof SquareError ? ((err as any).errors?.[0]?.code as string | undefined) : undefined;
-    return { ok: false, message, code };
+    // Only a 4xx from Square is an answer. Anything else leaves open whether the card was charged.
+    const answered = err instanceof SquareError && Number((err as any).statusCode) < 500;
+    return { ok: false, message, code, ...(answered ? {} : { unanswered: true as const }) };
   }
 }

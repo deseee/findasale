@@ -370,6 +370,11 @@ export async function processOrganizerBilling(): Promise<void> {
           } catch (ledgerErr) {
             console.error(`[squareBillingChargeJob] CRITICAL: payment ${result.paymentId} COMPLETED for organizer ${org.id} but the ledger write failed:`, ledgerErr);
           }
+        } else if (result.unanswered) {
+          // No answer from Square, so the card may have been charged. The ledger row, the credit and the attempt number stay
+          // as they are: the next run repeats this same attempt with the same key and Square returns the first result.
+          console.error(`[squareBillingChargeJob] No answer from Square for organizer ${org.id} period ${periodKey} -- repeating the same attempt on the next run`);
+          continue;
         } else {
           const markedFailed = await failBillingCharge(claim.id, result.message);
           if (markedFailed) {
@@ -691,6 +696,10 @@ export async function processHuntPassBilling(): Promise<void> {
           } catch (ledgerErr) {
             console.error(`[squareBillingChargeJob] CRITICAL: payment ${result.paymentId} COMPLETED for Hunt Pass user ${u.id} but the ledger write failed:`, ledgerErr);
           }
+        } else if (result.unanswered) {
+          // Same as the organizer renewal above: keep the attempt number so the next run repeats this attempt.
+          console.error(`[squareBillingChargeJob] No answer from Square for Hunt Pass user ${u.id} period ${periodKey} -- repeating the same attempt on the next run`);
+          continue;
         } else {
           const markedFailed = await failBillingCharge(claim.id, result.message);
           if (markedFailed) {
