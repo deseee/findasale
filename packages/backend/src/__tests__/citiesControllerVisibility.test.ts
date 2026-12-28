@@ -100,6 +100,18 @@ describe('getCityDirectory', () => {
     expect(body.organizers.map((o: any) => o.claimable)).toEqual([true, true, false]);
   });
 
+  it('leaves out an unclaimed business whose only listings were taken off as being abroad', async () => {
+    mockOrganizerFindMany.mockResolvedValue([]);
+    await getCityDirectory({ params: { slug: 'zaragoza-ar' }, query: {} } as any, makeRes());
+    expect(mockOrganizerFindMany.mock.calls[0][0].where.NOT).toEqual({
+      isUnmanagedListing: true,
+      AND: [
+        { sales: { some: { cancellationReason: { startsWith: 'NON_US_CA_CLEANUP|' } } } },
+        { sales: { none: { deletedAt: null } } },
+      ],
+    });
+  });
+
   it('NaN-guards and clamps limit', async () => {
     mockOrganizerFindMany.mockResolvedValue([]);
     await getCityDirectory({ params: { slug: 'grand-rapids-mi' }, query: { limit: 'abc' } } as any, makeRes());

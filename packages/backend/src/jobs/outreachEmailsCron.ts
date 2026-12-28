@@ -2,6 +2,7 @@ import { google } from 'googleapis';
 import { v4 as uuid } from 'uuid';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma';
+import { foreignOnlyOrganizerWhere } from '../lib/foreignListings';
 import { suppressionService, isEmailDomainBlocked } from '../services/suppressionService';
 import { isGenericEmail } from '../services/emailProvenance';
 import { domainCanReceiveMail } from '../lib/mxValidator';
@@ -405,6 +406,8 @@ const sendOutreachEmailsInner = async (): Promise<void> => {
             { address: { contains: 'Alberta', mode: 'insensitive' } },
             { address: { contains: 'Canada', mode: 'insensitive' } },
           ] as const),
+          // Never a business whose only listings were taken off as being abroad.
+          foreignOnlyOrganizerWhere,
         ],
       },
     };
