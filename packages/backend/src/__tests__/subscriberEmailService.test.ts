@@ -63,6 +63,13 @@ describe('subscriberEmailService', () => {
     expect(mockGmailSend).not.toHaveBeenCalled();
   });
 
+  it('treats a used-up Resend quota like the bulk budget', async () => {
+    mockTxnSend.mockRejectedValue(new Error('Resend send failed: You have reached your daily email sending quota.'));
+    await expect(subscriberEmailService.emails.send(message)).resolves.toEqual({ sent: true });
+    expect(mockGmailSend).toHaveBeenCalledTimes(1);
+    await expect(subscriberEmailService.emails.send({ ...message, overflow: 'defer' })).rejects.toBeInstanceOf(QuotaExceededError);
+  });
+
   it('retries a per-second rate limit', async () => {
     mockTxnSend.mockRejectedValueOnce(new Error('Resend send failed: Too many requests'));
     await expect(subscriberEmailService.emails.send(message)).resolves.toEqual({ sent: true });
