@@ -3,13 +3,13 @@
  * undo it. Nothing is ever deleted. Every action is one QuarantineAction row holding its reasons and what to put back.
  *
  *  ACCOUNT   suspended, signed out everywhere, its organizer page hidden and its live sales moved to draft.
- *  SESSIONS  an established account's first strike: signed out everywhere, nothing hidden. A second one within a day
+ *  SESSIONS  an established account's first strike: signed out everywhere, nothing hidden. A second one within a week
  *            suspends it, with its listings left up.
  *  SOURCE    for a day, longer each time it repeats, requests from that address made by a SCRIPT are refused. People
  *            behind the same address use a browser and notice nothing.
  *
- * Never acted on: admins, INTERNAL_EMAILS_CSV accounts, ACCOUNT_WATCH_EXEMPT_USER_IDS, our own proxies, and addresses our
- * own tools use. Until the QuarantineAction table exists, or with ACCOUNT_WATCH_OBSERVE_ONLY=1, it only reports.
+ * Never acted on: admins, INTERNAL_EMAILS_CSV accounts (once their address is verified), ACCOUNT_WATCH_EXEMPT_USER_IDS,
+ * our own proxies, and addresses our own tools use. Until the QuarantineAction table exists, or with ACCOUNT_WATCH_OBSERVE_ONLY=1, it only reports.
  */
 import * as Sentry from '@sentry/node';
 import { prisma } from '../lib/prisma';
@@ -25,7 +25,9 @@ const DAY = 24 * HOUR;
 const ESTABLISHED_AFTER = 30 * DAY;
 const MAX_BLOCK = 7 * DAY;
 // More than this in an hour means the rules are wrong, not that this many intruders turned up: stop acting and say so.
-const HOURLY_CAP = { account: 10, source: 50 };
+// Established accounts have the lowest limit; new accounts and addresses are counted apart from them.
+const HOURLY_CAP = { established: 5, account: 30, source: 300 };
+const STRIKES_COUNT_FOR = 7 * DAY;
 
 interface Undo { organizerId?: string; hidOrganizer?: boolean; saleIds?: string[] }
 type Outcome = 'acted' | 'exempt' | 'already' | 'observed';
@@ -53,13 +55,22 @@ async function isOwnAddress(ip: string): Promise<boolean> {
 }
 
 // ── Reporting ─────────────────────────────────────────────────────────────────
-const recent = { account: [] as number[], source: [] as number[] };
+type Kind = keyof typeof HOURLY_CAP;
+const recent: Record<Kind, number[]> = { established: [], account: [], source: [] };
+const toldAboutCap: Record<Kind, number> = { established: 0, account: 0, source: 0 };
 
-function underCap(kind: 'account' | 'source'): boolean {
-  recent[kind] = recent[kind].filter((at) => Date.now() - at < HOUR);
-  if (recent[kind].length >= HOURLY_CAP[kind]) return false;
-  recent[kind].push(Date.now());
-  return true;
+function underCap(kind: Kind): boolean {
+  const now = Date.now();
+  recent[kind] = recent[kind].filter((at) => now - at < HOUR);
+  if (recent[kind].length < HOURLY_CAP[kind]) {
+    recent[kind].push(now);
+    return true;
+  }
+  if (now - toldAboutCap[kind] >= HOUR) {
+    toldAboutCap[kind] = now;
+    void tellAdmins('Automatic quarantine reached its hourly limit', `It stopped at ${HOURLY_CAP[kind]} this hour and only reports for now. Please look at what it acted on.`);
+  }
+  return false;
 }
 
 async function tellAdmins(title: string, body: string): Promise<void> {
@@ -81,24 +92,23 @@ export async function quarantineAccount(userId: string, verdict: Verdict): Promi
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
-      email: true, role: true, roles: true, createdAt: true, suspendedAt: true, deletedAt: true,
+      email: true, emailVerified: true, role: true, roles: true, createdAt: true, suspendedAt: true, deletedAt: true,
       organizer: { select: { id: true, isHiddenFromDirectory: true, squareMerchantId: true } },
     },
   });
   if (!user || user.suspendedAt || user.deletedAt) return 'already';
-  if (user.role === 'ADMIN' || user.roles.includes('ADMIN') || list('INTERNAL_EMAILS_CSV').includes(user.email.toLowerCase())
+  if (user.role === 'ADMIN' || user.roles.includes('ADMIN') || (user.emailVerified && list('INTERNAL_EMAILS_CSV').includes(user.email.toLowerCase()))
     || list('ACCOUNT_WATCH_EXEMPT_USER_IDS').includes(userId.toLowerCase())) return 'exempt';
-  if (observeOnly() || !underCap('account')) {
+  const established = Date.now() - user.createdAt.getTime() >= ESTABLISHED_AFTER || Boolean(user.organizer?.squareMerchantId)
+    || (await prisma.purchase.count({ where: { userId, status: 'PAID', isTestTransaction: false } })) > 0;
+  if (observeOnly() || !underCap(established ? 'established' : 'account')) {
     report('would quarantine an account', verdict, { userId });
     return 'observed';
   }
-
-  const established = Date.now() - user.createdAt.getTime() >= ESTABLISHED_AFTER || Boolean(user.organizer?.squareMerchantId)
-    || (await prisma.purchase.count({ where: { userId, status: 'PAID', isTestTransaction: false } })) > 0;
   const log = { userId, score: verdict.score, reasons: verdict.reasons };
   try {
     const firstStrike = established
-      && !(await prisma.quarantineAction.findFirst({ where: { userId, kind: 'SESSIONS', createdAt: { gte: new Date(Date.now() - DAY) } }, select: { id: true } }));
+      && !(await prisma.quarantineAction.findFirst({ where: { userId, kind: 'SESSIONS', releasedAt: null, createdAt: { gte: new Date(Date.now() - STRIKES_COUNT_FOR) } }, select: { id: true } }));
     const hidden = await prisma.$transaction(async (tx) => {
       const { count } = await tx.user.updateMany({
         where: { id: userId, suspendedAt: null },

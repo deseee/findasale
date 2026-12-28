@@ -225,8 +225,9 @@ export const register = async (req: Request, res: Response) => {
     const userReferralCode = randomUUID().substring(0, 8).toUpperCase();
 
     // 2026-12-27: a sign-up that no browser sent is created locked, for an admin to release (Admin > Users). The answer
-    // is the same as for anyone else. An invited person is known to us and is never held.
-    const heldForReview = !validatedInvite && !hasQaBypass(req) && isScriptedRequest(req);
+    // is the same as for anyone else. An invited person is known to us and is never held. A sign-up from an address that
+    // is blocked right now (middleware/accountWatch.ts) is held too, browser or not.
+    const heldForReview = !validatedInvite && !hasQaBypass(req) && (isScriptedRequest(req) || res.locals?.fromBlockedAddress === true);
 
     // Whitelist role — never allow client to self-assign ADMIN
     const safeRole = ['USER', 'ORGANIZER'].includes(role) ? role : 'USER';

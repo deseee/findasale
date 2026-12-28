@@ -54,7 +54,7 @@ async function sendConfirmationEmail(email: string, term: string, city: string |
   const confirmToken = signNotifyConfirmToken(email);
   const unsubToken = signNotifyMeToken(email);
   if (!confirmToken || !unsubToken) {
-    console.error('[searchNotification] No HMAC secret configured (JWT_SECRET / NOTIFY_ME_UNSUB_SECRET); cannot send confirmation email.');
+    console.error('[searchNotification] No HMAC secret configured (JWT_SECRET); cannot send confirmation email.');
     return;
   }
   if (!(await allowConfirmationEmail(email))) return;

@@ -27,7 +27,7 @@ import { createNotification } from '../lib/notificationService';
 const VERDICT = { score: 120, reasons: ['4 admin routes refused to a script'] };
 const DAY = 24 * 60 * 60 * 1000;
 const account = (over: Record<string, unknown> = {}) => ({
-  email: 'someone@example.com', role: 'USER', roles: ['USER'], createdAt: new Date(), suspendedAt: null, deletedAt: null, organizer: null, ...over,
+  email: 'someone@example.com', emailVerified: true, role: 'USER', roles: ['USER'], createdAt: new Date(), suspendedAt: null, deletedAt: null, organizer: null, ...over,
 });
 const ENV = ['ACCOUNT_WATCH_OBSERVE_ONLY', 'ACCOUNT_WATCH_EXEMPT_USER_IDS', 'INTERNAL_EMAILS_CSV', 'RATE_LIMIT_WHITELIST_IPS'];
 
@@ -84,6 +84,25 @@ describe('quarantineAccount', () => {
     mockPrisma.user.findUnique.mockResolvedValue(account({ suspendedAt: new Date() }));
     expect(await quarantineAccount('d', VERDICT)).toBe('already');
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not spare an account that only says it has one of our addresses', async () => {
+    process.env.INTERNAL_EMAILS_CSV = 'ours@example.com';
+    mockPrisma.user.findUnique.mockResolvedValue(account({ email: 'ours@example.com', emailVerified: false }));
+    expect(await quarantineAccount('e', VERDICT)).toBe('acted');
+  });
+
+  it('stops at established accounts long before new ones, and tells the admins once', async () => {
+    const seller = account({ createdAt: new Date(Date.now() - 90 * DAY) });
+    mockPrisma.user.findUnique.mockResolvedValue(seller);
+    const outcomes: string[] = [];
+    for (let i = 0; i < 8; i += 1) outcomes.push(await quarantineAccount(`s${i}`, VERDICT));
+    expect(outcomes.slice(-2)).toEqual(['observed', 'observed']);
+    await new Promise((r) => setImmediate(r));
+    const told = (createNotification as jest.Mock).mock.calls.filter(([n]) => /hourly limit/.test(n.title));
+    expect(told).toHaveLength(1);
+    mockPrisma.user.findUnique.mockResolvedValue(account());
+    expect(await quarantineAccount('new-1', VERDICT)).toBe('acted');
   });
 
   it('only reports while switched to observing or before its table exists', async () => {
