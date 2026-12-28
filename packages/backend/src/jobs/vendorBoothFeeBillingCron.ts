@@ -62,6 +62,11 @@
  * FAILED_RETRYING with a nextRetryAt, and jobs/vendorBoothFeeRetryCron.ts (new, daily)
  * re-attempts it per the resolved retry/dunning cadence (2 retries at +3/+7 days after
  * the original failure, then FAILED_FINAL).
+ *
+ * *** PART MONTHS (2026-12-28) ***
+ * The amount covers only the days since the booth was confirmed and, when a card is charged, since the vendor turned
+ * auto-pay on (VendorBooth.rentAutoPaySince). periodStart/periodEnd stay the calendar month, because the unique key on
+ * them is what stops a second charge; coversFrom records the first day covered.
  */
 
 import cron from 'node-cron';
@@ -76,6 +81,8 @@ import { isPayoutFlaggedForReview } from '../services/connectAccountGuard'; // S
 // (never the platform's, never the vendor's) to charge on their own connected account.
 import { resolveOrganizerSquareAccessToken, SquareOnboardingIncompleteError } from '../services/squarePaymentService';
 import { chargeVendorBoothFeeOnHubOwnerAccount } from '../services/squareVendorBoothCartService';
+import { latestUtcDay, prorateRentCents } from '../services/boothRentPeriod';
+import { MIN_CARD_SALE_CENTS } from '../utils/feeCalculator';
 
 /**
  * Retry/dunning cadence (2026-09-14, resolved default per the design doc's §9 item 1 --
@@ -108,6 +115,10 @@ export interface BoothFeeBillingSummary {
   pendingPaymentMethod: number;
   pendingOnboarding: number;
   failed: number;
+  /** Confirmed only after the period ended: nothing owed for it. */
+  notStarted: number;
+  /** A part month below the smallest card charge: recorded, not charged. */
+  tooSmall: number;
 }
 
 /**
@@ -124,6 +135,8 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
     pendingPaymentMethod: 0,
     pendingOnboarding: 0,
     failed: 0,
+    notStarted: 0,
+    tooSmall: 0,
   };
 
   const booths = await prisma.vendorBooth.findMany({
@@ -134,6 +147,26 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
   for (const booth of booths) {
     summary.checked += 1;
     try {
+      const boothStart = booth.confirmedAt ?? booth.createdAt;
+      if (boothStart >= periodEnd) {
+        summary.notStarted += 1;
+        continue;
+      }
+
+      const hasCard = !!booth.vendorSquarePlatformCustomerId && !!booth.vendorSquareCardId;
+      let autoPaySince = booth.rentAutoPaySince;
+      if (hasCard && !autoPaySince) {
+        // A card saved without a start date: never bill the past, count from the end of this period.
+        autoPaySince = periodEnd;
+        await prisma.vendorBooth.updateMany({
+          where: { id: booth.id, rentAutoPaySince: null, vendorSquareCardId: booth.vendorSquareCardId },
+          data: { rentAutoPaySince: periodEnd },
+        });
+      }
+      const chargeableSince = hasCard && autoPaySince && autoPaySince < periodEnd ? autoPaySince : null;
+      const coversFrom = latestUtcDay(periodStart, boothStart, ...(chargeableSince ? [chargeableSince] : []));
+      const isPartPeriod = coversFrom > periodStart;
+
       let charge;
       try {
         charge = await prisma.vendorBoothFeeCharge.create({
@@ -142,7 +175,8 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
             hubId: booth.hubId,
             periodStart,
             periodEnd,
-            amountCents: Math.round(Number(booth.boothFee) * 100),
+            coversFrom: isPartPeriod ? coversFrom : null,
+            amountCents: prorateRentCents(Math.round(Number(booth.boothFee) * 100), coversFrom, periodStart, periodEnd),
             status: 'PENDING',
             // Square path (2026-09-14): every NEW charge row this cron creates is
             // Square-only going forward -- Stripe's platform account is permanently
@@ -206,9 +240,20 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
         continue;
       }
 
-      if (!booth.vendorSquarePlatformCustomerId || !booth.vendorSquareCardId) {
+      // No card, or automatic payment only began after this period.
+      if (!chargeableSince) {
         summary.pendingPaymentMethod += 1;
         await prisma.vendorBoothFeeCharge.update({ where: { id: charge.id }, data: { status: 'PENDING_PAYMENT_METHOD' } });
+        continue;
+      }
+
+      // A day or two of a low rent can fall below the smallest card charge. Trying it would only fail and mail both sides.
+      if (isPartPeriod && charge.amountCents < MIN_CARD_SALE_CENTS) {
+        summary.tooSmall += 1;
+        await prisma.vendorBoothFeeCharge.update({
+          where: { id: charge.id },
+          data: { status: 'CANCELLED', failureReason: 'Too small to charge to a card' },
+        });
         continue;
       }
 

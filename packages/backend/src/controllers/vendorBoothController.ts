@@ -39,6 +39,7 @@ import {
   notifyVendorBoothFeeChanged,
 } from '../services/vendorBoothLifecycleNotificationService';
 import type { BoothNotifyResult } from '../services/vendorBoothLifecycleNotificationService';
+import { partPeriodReason } from '../services/boothRentPeriod';
 
 
 /**
@@ -85,7 +86,7 @@ function parseBoothFeeCents(raw: unknown): number | { error: string } {
 
 /** What turning automatic rent payment off writes. The next billing run then finds no card and charges nothing. */
 function autoPayOffData() {
-  return { vendorSquarePlatformCustomerId: null, vendorSquareCardId: null, vendorSquareBillingCancelledAt: new Date() };
+  return { vendorSquarePlatformCustomerId: null, vendorSquareCardId: null, rentAutoPaySince: null, vendorSquareBillingCancelledAt: new Date() };
 }
 
 /** Stored credentials, saved-card ids and processor account ids. The booth pages read none of them (they use the *Onboarded flags). */
@@ -287,7 +288,7 @@ export const getVendorBooth = async (req: AuthRequest, res: Response) => {
  * PUT /api/organizer/hubs/:hubId/vendor-booths/:boothId
  * Organizer-only. Body: any subset of { boothNumber, vendorName, vendorEmail, vendorPhone,
  * boothFee, revenueSharePercent, notes, status }.
- * status transitions to CONFIRMED/REJECTED set confirmedAt/rejectedAt.
+ * A real change of status to CONFIRMED/REJECTED sets confirmedAt/rejectedAt.
  */
 export const updateVendorBooth = async (req: AuthRequest, res: Response) => {
   try {
@@ -345,8 +346,11 @@ export const updateVendorBooth = async (req: AuthRequest, res: Response) => {
         return res.status(400).json({ error: `status must be one of ${validStatuses.join(', ')}` });
       }
       updateData.status = status;
-      if (status === 'CONFIRMED') updateData.confirmedAt = new Date();
-      if (status === 'REJECTED') updateData.rejectedAt = new Date();
+      // Only on a real change: rent counts from confirmedAt, so sending the same status again must not move it.
+      if (status !== existing.status) {
+        if (status === 'CONFIRMED') updateData.confirmedAt = new Date();
+        if (status === 'REJECTED') updateData.rejectedAt = new Date();
+      }
     }
 
     const updated = await prisma.vendorBooth.update({ where: { id: boothId }, data: updateData });
@@ -1197,6 +1201,8 @@ export const squareSetupVendorBoothFeeBilling = async (req: AuthRequest, res: Re
         vendorSquarePlatformCustomerId: platformCustomerId,
         vendorSquareCardId: sharedCardId,
         vendorSquareBillingCancelledAt: null,
+        // Rent is charged from this day on. A swapped card is the same run of payment, so its date is left alone.
+        ...(booth.vendorSquareCardId && booth.rentAutoPaySince ? {} : { rentAutoPaySince: new Date() }),
       },
     });
     if (saved.count !== 1) {
@@ -1327,6 +1333,7 @@ export const getVendorBoothFeeCharges = async (req: AuthRequest, res: Response) 
         id: true,
         periodStart: true,
         periodEnd: true,
+        coversFrom: true,
         amountCents: true,
         status: true,
         failureReason: true,
@@ -1367,7 +1374,7 @@ export const listHubVendorBoothFeeCharges = async (req: AuthRequest, res: Respon
 
     const charges = await prisma.vendorBoothFeeCharge.findMany({
       where: { hubId },
-      include: { vendorBooth: { select: { boothNumber: true, vendorName: true } } },
+      include: { vendorBooth: { select: { boothNumber: true, vendorName: true, confirmedAt: true, createdAt: true } } },
       orderBy: { periodStart: 'desc' },
     });
 
@@ -1378,6 +1385,8 @@ export const listHubVendorBoothFeeCharges = async (req: AuthRequest, res: Respon
         vendorName: c.vendorBooth.vendorName,
         periodStart: c.periodStart,
         periodEnd: c.periodEnd,
+        coversFrom: c.coversFrom,
+        partPeriodReason: partPeriodReason(c.coversFrom, c.vendorBooth.confirmedAt ?? c.vendorBooth.createdAt),
         amountCents: c.amountCents,
         status: c.status,
         failureReason: c.failureReason,

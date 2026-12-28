@@ -7805,6 +7805,9 @@ model VendorBooth {
   // it off" for support/audit purposes. The cron still treats either state as
   // PENDING_PAYMENT_METHOD -- this field is informational/audit, not a separate gate.
   vendorSquareBillingCancelledAt DateTime?
+  // When the current run of automatic rent payment began: set when a card is first saved, kept when the card is only swapped,
+  // cleared when auto-pay goes off. Rent for days before it is never charged automatically.
+  rentAutoPaySince               DateTime?
 
   notes String?
 
@@ -8210,6 +8213,7 @@ model VendorBoothFeeCharge {
   hubId                 String
   periodStart           DateTime
   periodEnd             DateTime
+  coversFrom            DateTime? // first day amountCents covers when that is later than periodStart; NULL = the whole period
   amountCents           Int
   // PENDING -> PROCESSING -> COMPLETED|FAILED, or PENDING_PAYMENT_METHOD (booth has no
   // vendorStripeCustomerId/vendorPaymentMethodId on file yet -- never silently dropped) or

@@ -15,10 +15,12 @@ jest.mock('../services/emailTemplateService', () => ({ buildEmail: (m: { body: s
 import { prisma } from '../lib/prisma';
 import { createNotification } from '../services/notificationService';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
-import { squareSetupVendorBoothFeeBilling, updateVendorBooth } from '../controllers/vendorBoothController';
+import { cancelVendorBoothFeeBillingSetup, squareSetupVendorBoothFeeBilling, updateVendorBooth } from '../controllers/vendorBoothController';
+import { notifyBoothRentCharged, notifyBoothRentChargeFailed } from '../services/vendorBoothLifecycleNotificationService';
 
 const db = prisma as any;
 const send = transactionalEmailService.emails.send as unknown as jest.Mock;
+const SINCE = new Date('2026-06-12T15:00:00Z');
 let booth: any;
 
 function makeRes() {
@@ -41,6 +43,7 @@ beforeEach(() => {
   booth = {
     id: 'b1', hubId: 'hub1', boothNumber: '7', vendorName: 'Vera', vendorEmail: 'vera@example.com', userId: 'uVendor', status: 'CONFIRMED', deletedAt: null,
     isHubOwnerBooth: false, boothToken: 'tok', boothFee: 100, revenueSharePercent: 0, vendorSquarePlatformCustomerId: 'cus_1', vendorSquareCardId: 'card_1', vendorSquareBillingCancelledAt: null,
+    rentAutoPaySince: SINCE, confirmedAt: new Date('2026-06-10T15:00:00Z'), createdAt: new Date('2026-06-01T15:00:00Z'),
     user: { email: 'vera@example.com' }, hub: { name: 'Market', organizer: { businessName: 'Owner Co', userId: 'uOwner', squareOnboarded: true, squareLocationId: 'L1', user: { email: 'owner@example.com' } } },
   };
   Object.assign(db, {
@@ -72,7 +75,7 @@ describe('changing the rent of a booth', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body.autoPayTurnedOff).toBe(true);
     expect(db.vendorBooth.update).toHaveBeenCalledTimes(1);
-    expect(booth).toMatchObject({ vendorSquareCardId: null, vendorSquarePlatformCustomerId: null });
+    expect(booth).toMatchObject({ vendorSquareCardId: null, vendorSquarePlatformCustomerId: null, rentAutoPaySince: null });
     expect(booth.vendorSquareBillingCancelledAt).toBeInstanceOf(Date);
     const mail = send.mock.calls[0][0];
     expect(mail.to).toBe('vera@example.com');
@@ -86,7 +89,7 @@ describe('changing the rent of a booth', () => {
     const res = await setFee('80');
     expect(res.statusCode).toBe(200);
     expect(res.body.autoPayTurnedOff).toBeUndefined();
-    expect(booth.vendorSquareCardId).toBe('card_1');
+    expect(booth).toMatchObject({ vendorSquareCardId: 'card_1', rentAutoPaySince: SINCE });
     expect(send.mock.calls[0][0].html).toContain('Auto-pay stays on');
     expect(createNotification).toHaveBeenCalledTimes(1);
   });
@@ -110,5 +113,58 @@ describe('turning automatic payment on again', () => {
     expect(booth.vendorSquareCardId).toBe('card_1');
     expect((await setup({ sourceId: 's', boothFee: '100' })).statusCode).toBe(200);
     expect(booth).toMatchObject({ vendorSquareCardId: 'card_new', vendorSquareBillingCancelledAt: null });
+  });
+
+  it('a swapped card keeps the start date; a first card, or one saved without a date, starts today', async () => {
+    await setup({ sourceId: 's' });
+    expect(booth).toMatchObject({ vendorSquareCardId: 'card_new', rentAutoPaySince: SINCE });
+    for (const before of [{ vendorSquareCardId: null, rentAutoPaySince: null }, { vendorSquareCardId: 'card_1', rentAutoPaySince: null }]) {
+      Object.assign(booth, before);
+      const from = Date.now();
+      await setup({ sourceId: 's' });
+      expect(booth.rentAutoPaySince.getTime()).toBeGreaterThanOrEqual(from);
+    }
+  });
+
+  it('cancelling clears the start date, so turning it on again starts a new one', async () => {
+    await cancelVendorBoothFeeBillingSetup({ user: { id: 'uVendor' }, params: { vendorBoothId: 'b1' } } as any, makeRes());
+    expect(booth).toMatchObject({ vendorSquareCardId: null, rentAutoPaySince: null });
+    await setup({ sourceId: 's' });
+    expect(booth.rentAutoPaySince.getTime()).toBeGreaterThan(SINCE.getTime());
+  });
+});
+
+describe('what the rent notices say was covered', () => {
+  const charge = (over: any) => {
+    db.vendorBoothFeeCharge = {
+      findUnique: jest.fn(async () => ({
+        id: 'ch1', amountCents: 4000, periodStart: new Date('2026-12-01T00:00:00Z'), periodEnd: new Date('2027-01-01T00:00:00Z'), coversFrom: null, ...over, vendorBooth: { ...booth },
+      })),
+    };
+  };
+  const from = new Date('2026-12-20T00:00:00Z');
+
+  it('a receipt names the month, or the days and why it is only part of it', async () => {
+    charge({});
+    await notifyBoothRentCharged('ch1');
+    expect(send.mock.calls[0][0].html).toContain('covering December 2026.');
+    expect(send.mock.calls[0][0].html).not.toContain('part of the month');
+
+    charge({ coversFrom: from });
+    await notifyBoothRentCharged('ch1');
+    expect(send.mock.calls[1][0].html).toContain('covering December 20 to 31, 2026.');
+    expect(send.mock.calls[1][0].html).toContain('This is for part of the month: automatic payment started on December 20.');
+
+    booth.confirmedAt = new Date('2026-12-20T15:00:00Z');
+    charge({ coversFrom: from });
+    await notifyBoothRentCharged('ch1');
+    expect(send.mock.calls[2][0].html).toContain('This is for part of the month: your booth started on December 20.');
+  });
+
+  it('a failure notice names the same days to both sides', async () => {
+    charge({ coversFrom: from });
+    await notifyBoothRentChargeFailed('ch1');
+    expect(send.mock.calls.map((c) => c[0].to)).toEqual(['vera@example.com', 'owner@example.com']);
+    for (const [mail] of send.mock.calls) expect(mail.html).toContain('for December 20 to 31, 2026');
   });
 });

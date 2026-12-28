@@ -31,6 +31,10 @@ interface VendorBoothFeeBillingSetupProps {
    *  (GET .../fee-billing/status's squareLocationId, only present when the hub owner has
    *  finished connecting Square). */
   squareLocationId: string;
+  /** A card is already on file and this one takes its place, so the charges simply go on. */
+  replacing?: boolean;
+  /** An earlier charge failed and is still being tried again; the retry uses whichever card is on file. */
+  retryPending?: boolean;
   onConfigured: () => void;
 }
 
@@ -74,6 +78,8 @@ export default function VendorBoothFeeBillingSetup({
   vendorBoothId,
   boothFee,
   squareLocationId,
+  replacing = false,
+  retryPending = false,
   onConfigured,
 }: VendorBoothFeeBillingSetupProps) {
   const cardContainerRef = useRef<HTMLDivElement>(null);
@@ -173,8 +179,10 @@ export default function VendorBoothFeeBillingSetup({
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
       <p className="text-sm text-warm-600 dark:text-warm-400">
-        Save a card to auto-pay your ${Number(boothFee).toFixed(2)}/month booth rent. Billed
-        automatically each month. No manual payment needed.
+        {replacing
+          ? `The new card takes over from the next charge on. Your $${Number(boothFee).toFixed(2)} monthly rent is still charged on the 1st, for the month before.`
+          : `On the 1st of each month we charge this card your $${Number(boothFee).toFixed(2)} booth rent for the month before. The first charge covers only the days from today on.`}
+        {retryPending && ' A rent payment that did not go through earlier will be tried again on this card.'}
       </p>
       <div className="p-3 border border-warm-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900">
         <div ref={cardContainerRef} />
@@ -190,7 +198,7 @@ export default function VendorBoothFeeBillingSetup({
         disabled={state === 'loading' || state === 'processing'}
         className="w-full bg-sage-600 hover:bg-sage-700 disabled:opacity-50 text-white font-bold py-2.5 px-4 rounded-lg transition-colors"
       >
-        {state === 'processing' ? 'Saving card...' : 'Save Card for Auto-Pay'}
+        {state === 'processing' ? 'Saving card...' : replacing ? 'Use This Card' : 'Save Card for Auto-Pay'}
       </button>
     </form>
   );

@@ -18,6 +18,7 @@ import TierGate from '../../../../components/TierGate';
 import ConfirmDialog from '../../../../components/ConfirmDialog';
 import HubOwnerSquareOnboarding from '../../../../components/HubOwnerSquareOnboarding';
 import HubManagementNav from '../../../../components/HubManagementNav';
+import { formatRentPeriod, rentChargeStatusLabel } from '../../../../lib/boothRentPeriod';
 import { Trash2, Edit2, Copy, Check, Mail, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface VendorBooth {
@@ -66,6 +67,8 @@ interface FeeCharge {
   vendorName: string;
   periodStart: string;
   periodEnd: string;
+  coversFrom?: string | null;
+  partPeriodReason?: 'BOOTH' | 'AUTO_PAY' | null;
   amountCents: number;
   status: string;
   failureReason: string | null;
@@ -761,21 +764,17 @@ const VendorBoothsPage: React.FC = () => {
   const feeChargeStatusBadgeClass = (status: string) => {
     switch (status) {
       case 'COMPLETED': return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400';
-      case 'FAILED': return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400';
+      case 'FAILED':
+      case 'FAILED_RETRYING':
+      case 'FAILED_FINAL':
+        return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400';
       case 'PROCESSING': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400';
       case 'PENDING_PAYMENT_METHOD':
       case 'PENDING_STRIPE_ONBOARDING':
+      case 'PENDING_SQUARE_ONBOARDING':
       case 'PENDING':
         return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400';
       default: return 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300';
-    }
-  };
-
-  const feeChargeStatusLabel = (status: string) => {
-    switch (status) {
-      case 'PENDING_PAYMENT_METHOD': return 'Awaiting vendor payment method';
-      case 'PENDING_STRIPE_ONBOARDING': return 'Awaiting hub payment setup';
-      default: return status.charAt(0) + status.slice(1).toLowerCase();
     }
   };
 
@@ -1092,12 +1091,17 @@ const VendorBoothsPage: React.FC = () => {
                         <td className="p-3 font-mono text-warm-900 dark:text-white">{charge.boothNumber}</td>
                         <td className="p-3 text-warm-900 dark:text-white">{charge.vendorName}</td>
                         <td className="p-3 text-warm-700 dark:text-warm-300">
-                          {new Date(charge.periodStart).toLocaleDateString()} - {new Date(charge.periodEnd).toLocaleDateString()}
+                          {formatRentPeriod(charge)}
+                          {charge.partPeriodReason === 'AUTO_PAY' && (
+                            <div className="text-xs text-warm-500 dark:text-warm-400 mt-1">
+                              Auto-pay started that day. Earlier days were not collected automatically.
+                            </div>
+                          )}
                         </td>
                         <td className="p-3 text-warm-700 dark:text-warm-300">${(charge.amountCents / 100).toFixed(2)}</td>
                         <td className="p-3">
                           <span className={`px-2 py-1 rounded-full text-xs font-bold ${feeChargeStatusBadgeClass(charge.status)}`}>
-                            {feeChargeStatusLabel(charge.status)}
+                            {rentChargeStatusLabel(charge.status)}
                           </span>
                           {charge.failureReason && (
                             <div className="text-xs text-red-600 dark:text-red-400 mt-1">{charge.failureReason}</div>

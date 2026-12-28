@@ -57,6 +57,7 @@ import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService } from './suppressionService';
 import { createNotification } from './notificationService';
 import { prisma } from '../lib/prisma';
+import { formatRentDay, formatRentPeriod, partPeriodReason } from './boothRentPeriod';
 
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'FindA.Sale <noreply@finda.sale>';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
@@ -572,6 +573,7 @@ export async function notifyBoothRentChargeFailed(chargeId: string): Promise<Boo
         amountCents: true,
         periodStart: true,
         periodEnd: true,
+        coversFrom: true,
         failureReason: true,
         vendorBooth: {
           select: {
@@ -598,7 +600,7 @@ export async function notifyBoothRentChargeFailed(chargeId: string): Promise<Boo
 
     const booth = charge.vendorBooth;
     const amount = (charge.amountCents / 100).toFixed(2);
-    const period = `${charge.periodStart.toISOString().slice(0, 10)} to ${charge.periodEnd.toISOString().slice(0, 10)}`;
+    const period = formatRentPeriod(charge.coversFrom ?? charge.periodStart, charge.periodEnd);
 
     const vendorName = escapeHtml(booth.vendorName);
     const boothNumber = escapeHtml(booth.boothNumber);
@@ -717,6 +719,7 @@ export async function notifyBoothRentCharged(chargeId: string): Promise<BoothNot
         amountCents: true,
         periodStart: true,
         periodEnd: true,
+        coversFrom: true,
         vendorBooth: {
           select: {
             id: true,
@@ -725,6 +728,8 @@ export async function notifyBoothRentCharged(chargeId: string): Promise<BoothNot
             vendorEmail: true,
             userId: true,
             boothToken: true,
+            confirmedAt: true,
+            createdAt: true,
             user: { select: { email: true } },
             hub: { select: { name: true, organizer: { select: { businessName: true } } } },
           },
@@ -736,7 +741,12 @@ export async function notifyBoothRentCharged(chargeId: string): Promise<BoothNot
 
     const booth = charge.vendorBooth;
     const amount = (charge.amountCents / 100).toFixed(2);
-    const period = `${charge.periodStart.toISOString().slice(0, 10)} to ${charge.periodEnd.toISOString().slice(0, 10)}`;
+    const period = formatRentPeriod(charge.coversFrom ?? charge.periodStart, charge.periodEnd);
+    const reason = partPeriodReason(charge.coversFrom, booth.confirmedAt ?? booth.createdAt);
+    const partMonth =
+      charge.coversFrom && reason
+        ? `This is for part of the month: ${reason === 'AUTO_PAY' ? 'automatic payment' : 'your booth'} started on ${formatRentDay(charge.coversFrom)}.`
+        : '';
     const hubNameRaw = booth.hub?.name || 'the market';
     const organizerNameRaw = booth.hub?.organizer?.businessName || 'the market organizer';
     const boothPath = `/vendor-booth/${booth.boothToken}`;
@@ -746,7 +756,7 @@ export async function notifyBoothRentCharged(chargeId: string): Promise<BoothNot
         booth.userId,
         'vendor_booth',
         `Booth rent of $${amount} was paid`,
-        `The $${amount} rent for Booth ${booth.boothNumber} at ${hubNameRaw} was charged to your card on file for ${period}.`,
+        `The $${amount} rent for Booth ${booth.boothNumber} at ${hubNameRaw} was charged to your card on file for ${period}.${partMonth ? ` ${partMonth}` : ''}`,
         boothPath,
         'OPERATIONAL'
       );
@@ -766,6 +776,7 @@ export async function notifyBoothRentCharged(chargeId: string): Promise<BoothNot
       headline: `Your booth rent was paid`,
       body: `<p>Hi ${vendorName},</p>
         <p>We charged the card you have on file $${amount} for Booth ${boothNumber} rent at ${hubName}, covering ${period}. It went through.</p>
+        ${partMonth ? `<p>${partMonth}</p>` : ''}
         <p>That money goes to ${organizerName}, who runs ${hubName}. FindA.Sale does not take a cut of booth rent.</p>
         <p>Nothing is needed from you. This is a receipt, not a bill.</p>
         <p>To change the card we charge, open your booth page.</p>
@@ -812,6 +823,7 @@ export async function notifyBoothRentChargeFailedFinal(chargeId: string): Promis
         amountCents: true,
         periodStart: true,
         periodEnd: true,
+        coversFrom: true,
         failureReason: true,
         attemptCount: true,
         vendorBooth: {
@@ -839,7 +851,7 @@ export async function notifyBoothRentChargeFailedFinal(chargeId: string): Promis
 
     const booth = charge.vendorBooth;
     const amount = (charge.amountCents / 100).toFixed(2);
-    const period = `${charge.periodStart.toISOString().slice(0, 10)} to ${charge.periodEnd.toISOString().slice(0, 10)}`;
+    const period = formatRentPeriod(charge.coversFrom ?? charge.periodStart, charge.periodEnd);
 
     const vendorName = escapeHtml(booth.vendorName);
     const boothNumber = escapeHtml(booth.boothNumber);
