@@ -39,7 +39,8 @@ interface Consignor {
   owedAmount?: string | number | null;
   owedItemCount?: number | null;
   portalToken: string;
-  items: Array<{ id: string; title: string; price: string | number; status: string }>;
+  items: Array<{ id: string; title: string; price: string | number }>; // sold items only, see listConsignors
+  _count?: { items: number }; // every item, sold or not
   payouts: Array<{
     id: string;
     totalSales: string | number;
@@ -1033,7 +1034,7 @@ const ConsignorsPage: React.FC = () => {
                         Items
                       </p>
                       <p className="text-lg font-bold text-warm-900 dark:text-white">
-                        {consignor.items.length}
+                        {consignor._count?.items ?? consignor.items.length}
                       </p>
                     </div>
                     <div>
@@ -1041,7 +1042,7 @@ const ConsignorsPage: React.FC = () => {
                         Sold
                       </p>
                       <p className="text-lg font-bold text-warm-900 dark:text-white">
-                        {consignor.items.filter(i => i.status === 'SOLD').length}
+                        {consignor.items.length}
                       </p>
                     </div>
                     <div>

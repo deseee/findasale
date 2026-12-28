@@ -232,6 +232,7 @@ export const listConsignors = async (req: AuthRequest, res: Response) => {
     const consignors = await prisma.consignor.findMany({
       where: { workspaceId: workspace.id, ...archivedFilter },
       include: {
+        _count: { select: { items: true } },
         items: {
           where: { status: 'SOLD' },
           select: { id: true, title: true, price: true },

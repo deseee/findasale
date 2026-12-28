@@ -130,6 +130,7 @@ const ConsignorPayoutsContent: React.FC<{ saleId?: string }> = ({ saleId }) => {
   const sum = (pred: (r: PayoutRow) => boolean) =>
     rows.filter(pred).reduce((s, r) => s + r.net, 0);
   const count = (pred: (r: PayoutRow) => boolean) => rows.filter(pred).length;
+  const countLabel = (pred: (r: PayoutRow) => boolean) => `${count(pred)} ${count(pred) === 1 ? 'consignor' : 'consignors'}`;
   const isOwed = (r: PayoutRow) => r.status === 'PENDING';
   const isHold = (r: PayoutRow) => r.status === 'ON_HOLD';
   const isPaid = (r: PayoutRow) => r.status === 'PAID';
@@ -394,21 +395,21 @@ const ConsignorPayoutsContent: React.FC<{ saleId?: string }> = ({ saleId }) => {
               <div className="text-base sm:text-xl font-bold text-warm-900 dark:text-white break-words">
                 {fmtMoney(sum(isOwed))}
               </div>
-              <div className="text-xs text-warm-600 dark:text-warm-400">{count(isOwed)} consignors</div>
+              <div className="text-xs text-warm-600 dark:text-warm-400">{countLabel(isOwed)}</div>
             </div>
             <div className="rounded-xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 p-3 sm:p-4">
               <div className="text-xs font-bold uppercase text-green-800 dark:text-green-300">Paid</div>
               <div className="text-base sm:text-xl font-bold text-warm-900 dark:text-white break-words">
                 {fmtMoney(sum(isPaid))}
               </div>
-              <div className="text-xs text-warm-600 dark:text-warm-400">{count(isPaid)} consignors</div>
+              <div className="text-xs text-warm-600 dark:text-warm-400">{countLabel(isPaid)}</div>
             </div>
             <div className="rounded-xl border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-900/20 p-3 sm:p-4">
               <div className="text-xs font-bold uppercase text-purple-800 dark:text-purple-300">On hold</div>
               <div className="text-base sm:text-xl font-bold text-warm-900 dark:text-white break-words">
                 {fmtMoney(sum(isHold))}
               </div>
-              <div className="text-xs text-warm-600 dark:text-warm-400">{count(isHold)} consignors</div>
+              <div className="text-xs text-warm-600 dark:text-warm-400">{countLabel(isHold)}</div>
             </div>
           </div>
 
