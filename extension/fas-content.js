@@ -793,8 +793,8 @@
       const comboText = deliveryCombo ? (deliveryCombo.getAttribute('aria-label') || deliveryCombo.textContent || '').toLowerCase() : '';
       const looksPickupOnly = comboText.indexOf('pickup') !== -1 && comboText.indexOf('shipping') === -1;
       if (looksPickupOnly) {
-        T('warn', 'fb_delivery_fb_pickup_only', 'Facebook already set this item to local pickup only (no shipping-label control appeared). Accepting it; the item may be price or category restricted from Facebook shipping.');
-        console.warn('[FAS] Delivery: Facebook defaulted this item to Local-pickup-only on its own (no shipping-label control ever appeared) -- accepting as pickup mode, not treating as a failure. Item may be price- or category-restricted from FB shipping; not FindA.Sale-side.');
+        T('info', 'fb_delivery_fb_pickup_only', 'Facebook already set this item to local pickup only (no shipping-label control appeared). Accepting it; the item may be price or category restricted from Facebook shipping.');
+        console.log('[FAS] Delivery: Facebook defaulted this item to Local-pickup-only on its own (no shipping-label control ever appeared) -- accepting as pickup mode, not treating as a failure. Item may be price- or category-restricted from FB shipping; not FindA.Sale-side.');
         return { mode: 'pickup', fbRestrictedShipping: true };
       }
       throw hardError('Delivery', 'Couldn\'t find the shipping label control.');
@@ -1005,7 +1005,7 @@
     await humanPause(900, 1800);
     const catResult = await selectCategory(item.category); // auto-resolves to FB's top suggestion when ambiguous
     if (catResult.ok) T('ok', 'Category chosen.');
-    else T('warn', 'fb_category_guess', 'No confident category match; used Facebook\'s own top suggestion. Worth a glance.', { wanted: item.category || null, suggestions: catResult.suggestions || [] });
+    else T('info', 'fb_category_guess', 'No confident category match; used Facebook\'s own top suggestion. Worth a glance.', { wanted: item.category || null, suggestions: catResult.suggestions || [] });
     T('step', 'Uploading photos', 'Downloading the item photos from FindA.Sale and handing them to Facebook\'s upload control.', { count: (item.photoUrls || []).length });
     const photosOk = await injectPhotos(item.photoUrls);
     if (photosOk) T('ok', 'Photos handed to Facebook.'); else T('warn', 'fb_photos_not_attached', 'Photos may not have attached; check this listing.');
@@ -1157,7 +1157,7 @@
       // 1.0.90: each button acts once (a double click never advances twice; the worker also checks the item id).
       let manualHandled = false;
       if (nextBtn) nextBtn.onclick = async () => { if (manualHandled) return; manualHandled = true; nextBtn.disabled = true; if (skipBtn) skipBtn.disabled = true; T('info', 'fb_manual_publish_confirmed', 'Organizer confirmed they published this listing by hand.'); await mark(item); T('end', 'Listing confirmed by you; moving to the next item.'); await advanceAuto(item.id); };
-      if (skipBtn) skipBtn.onclick = async () => { if (manualHandled) return; manualHandled = true; skipBtn.disabled = true; if (nextBtn) nextBtn.disabled = true; T('warn', 'fb_manual_skip', 'Organizer skipped this listing without publishing it.'); T('end', 'Skipped by you.'); await advanceAuto(item.id); };
+      if (skipBtn) skipBtn.onclick = async () => { if (manualHandled) return; manualHandled = true; skipBtn.disabled = true; if (nextBtn) nextBtn.disabled = true; T('info', 'fb_manual_skip', 'Organizer skipped this listing without publishing it.'); T('end', 'Skipped by you.'); await advanceAuto(item.id); };
       return { catResult, photosOk, autoPublished: false, hideFromFriendsOk };
     }
 
