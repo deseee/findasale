@@ -201,7 +201,7 @@ export async function computePlatformStats(organizerId: string): Promise<Platfor
       ebayQueueMode: true,
       ebayQueueRotation: true,
       subscriptionTier: true,
-      ebayConnection: { select: { id: true, accessToken: true, tokenExpiresAt: true, ebayUserId: true } },
+      ebayConnection: { select: { id: true, ebayUserId: true } },
     },
   });
 

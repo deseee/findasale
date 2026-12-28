@@ -25,6 +25,7 @@
 //   npx tsx scripts/end-ebay-listings-2026-07-22.ts
 
 import { PrismaClient } from '../../database/node_modules/@prisma/client';
+import { ebayTokenForStorage, readEbayToken } from '../src/services/ebayTokenStore';
 
 const prisma = new PrismaClient();
 
@@ -141,7 +142,7 @@ async function refreshEbayAccessToken(organizerId: string): Promise<string | nul
   const now = new Date();
   const expiresIn = (connection.tokenExpiresAt.getTime() - now.getTime()) / 1000;
   if (expiresIn > 300) {
-    return connection.accessToken;
+    return readEbayToken(connection.accessToken);
   }
 
   const clientId = process.env.EBAY_CLIENT_ID;
@@ -153,7 +154,7 @@ async function refreshEbayAccessToken(organizerId: string): Promise<string | nul
 
   const params = new URLSearchParams({
     grant_type: 'refresh_token',
-    refresh_token: connection.refreshToken,
+    refresh_token: readEbayToken(connection.refreshToken),
   });
   const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
 
@@ -180,13 +181,13 @@ async function refreshEbayAccessToken(organizerId: string): Promise<string | nul
 
   const data = (await response.json()) as any;
   const newAccessToken = data.access_token;
-  const newRefreshToken = data.refresh_token || connection.refreshToken;
+  const newRefreshToken = data.refresh_token ? ebayTokenForStorage(data.refresh_token) : connection.refreshToken;
   const newExpiresIn = data.expires_in || 7200;
 
   await prisma.ebayConnection.update({
     where: { organizerId },
     data: {
-      accessToken: newAccessToken,
+      accessToken: ebayTokenForStorage(newAccessToken),
       refreshToken: newRefreshToken,
       tokenExpiresAt: new Date(Date.now() + newExpiresIn * 1000),
       lastRefreshedAt: new Date(),
