@@ -118,6 +118,10 @@ const V = { platform: 'VINTED', sales: 3, key: 'k1' };
   w = world({ wanted: [F] }); assert.strictEqual(await w.run(), 'nothing_due'); assert.strictEqual(w.created.length, 0);
   w = world({ wanted: [F], open: [{ id: 5 }] }); assert.strictEqual(await w.run(), 'FACEBOOK');
   assert.deepStrictEqual([w.created.length, w.removed.length, w.reads], [0, 0, [['FACEBOOK', true]]]);
+  // asleep, or with nothing on it yet: not a try, so it is read as soon as it is there
+  w = world({ wanted: [F], open: [{ id: 5, discarded: true }] }); assert.strictEqual(await w.run(), 'nothing_due'); assert.strictEqual(w.reads.length, 0);
+  w = world({ wanted: [F], open: [{ id: 5 }], orders: [] }); assert.strictEqual(await w.run(), 'nothing_due');
+  w.orders = [{ orderId: 'x1234', title: 'T', price: 5 }]; w.now += 2 * HOUR; assert.strictEqual(await w.run(), 'FACEBOOK');
   // the open page does not wait behind marketplaces that ask again every day
   w = world({ wanted: [V, { platform: 'MERCARI', key: 'm' }, F], open: [{ id: 5 }] }); assert.strictEqual(await w.run(), 'FACEBOOK, VINTED');
   assert.deepStrictEqual([w.posts.map((x) => x.platform), w.created.length, w.removed], [['FACEBOOK', 'VINTED'], 1, [77]]);

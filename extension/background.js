@@ -4146,7 +4146,8 @@ async function fasReadSaleOrders() {
     if (same && last.tries >= FAS_SALE_ORDERS_TRIES) continue;
     if (Date.now() - (Number(last.at) || 0) < (same ? FAS_SALE_ORDERS_AGAIN_MS : FAS_SALE_ORDERS_ASK_MS)) continue;
     if (await fasIsPlatformPaused(w.platform)) continue;
-    const own = w.platform === 'FACEBOOK' ? (await chrome.tabs.query({ url: pages[0].split('?')[0] + '*' }))[0] : null;
+    // 1.0.119: a tab that Chrome put to sleep answers with an empty page.
+    const own = w.platform === 'FACEBOOK' ? (await chrome.tabs.query({ url: pages[0].split('?')[0] + '*' })).find((t) => !t.discarded && !t.frozen) : null;
     if (w.platform === 'FACEBOOK' && !own) continue;
 
     let found = [], why = '', orders = [], filled = 0, back = 0;
@@ -4178,6 +4179,7 @@ async function fasReadSaleOrders() {
       }
     } catch (e) { why = String((e && e.message) || e).slice(0, 120); }
     if (st.tab) { await chrome.tabs.remove(st.tab).catch(() => {}); await save({ tab: null }); }
+    if (own && !orders.length) continue;   // his page was still loading or empty: look again in an hour, this was no try
 
     seen[w.platform] = { key: w.key, tries: same ? last.tries + 1 : 1, at: Date.now() };
     await save({ seen: seen });
