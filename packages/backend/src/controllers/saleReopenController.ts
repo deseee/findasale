@@ -15,6 +15,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
+import { onSoldItemMadeAvailable } from '../services/itemSaleRecords';
 import { classifySoldChannel, reopenAttestedSale } from '../services/saleReopenService';
 import { inStockOf } from '../services/inventoryStockMath';
 import { organizerEditStampAlways } from '../utils/organizerEdit';
@@ -67,6 +68,7 @@ export const reopenItemSale = async (req: AuthRequest, res: Response) => {
         data: { status: 'AVAILABLE', ...organizerEditStampAlways() },
       });
       if (healed?.count === 1) {
+        await onSoldItemMadeAvailable(item, 0);
         // Every market follows the one in-stock number: an eBay listing ended at the sale is relisted. Fire-and-forget.
         import('../services/inventoryStockSync')
           .then((m) => m.syncItemStock(id, 'reopen'))

@@ -49,7 +49,7 @@ import {
   soldEmailEventKey,
   type FacebookSoldEmailPollResult,
 } from '../facebookMarketplaceEmailPollService';
-import { processPoshmarkSoldEmail } from '../poshmarkSoldEmailDetection';
+import { parsePoshmarkSoldEmailPrice, processPoshmarkSoldEmail } from '../poshmarkSoldEmailDetection';
 import { getSoldEmailSource } from '../soldEmailSourceGuard';
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'poshmark-sold-email-2026-10-28.eml');
@@ -85,6 +85,11 @@ function fakeClient() {
     messageFlagsAdd: jest.fn(async () => true),
   };
 }
+
+it('reads the sale price of the real email, not the earnings', () => {
+  const html = RAW.toString('utf8').replace(/=\r\n/g, '').replace(/=3D/g, '=');
+  expect(parsePoshmarkSoldEmailPrice(html)).toBe(10);
+});
 
 let markers: Set<string>;
 let warnSpy: jest.SpyInstance;

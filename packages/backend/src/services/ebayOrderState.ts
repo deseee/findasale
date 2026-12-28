@@ -17,10 +17,12 @@
  * cancellation), so an unexpected response shape never blocks a real sale.
  */
 
+import { usdAmount } from './saleFacts';
 import { ebayProxyUrl, ebayProxyHeaders, ebayUserHeaders } from './ebayHttp';
 
 export interface EbayOrderMoney {
   value?: string | number;
+  currency?: string;
 }
 
 export interface EbayOrderLineItemShape {
@@ -31,6 +33,7 @@ export interface EbayOrderLineItemShape {
   quantity?: number;
   total?: EbayOrderMoney;
   lineItemCost?: EbayOrderMoney;
+  discountedLineItemCost?: EbayOrderMoney;
   refunds?: Array<{ amount?: EbayOrderMoney }>;
 }
 
@@ -52,6 +55,12 @@ const toNum = (m: EbayOrderMoney | undefined): number => {
   const n = typeof m.value === 'number' ? m.value : parseFloat(m.value);
   return Number.isFinite(n) ? n : 0;
 };
+
+/** What the units of this line sold for, after discounts and without shipping or tax. Null when eBay does not say in US dollars. */
+export function ebayLineSalePrice(line: EbayOrderLineItemShape): number | null {
+  const cost = line.discountedLineItemCost?.value !== undefined ? line.discountedLineItemCost : line.lineItemCost;
+  return usdAmount(cost?.value, cost?.currency);
+}
 
 /** True when refunds recorded against this line cover its full total (or its cost when total is absent). */
 export function isLineFullyRefunded(line: EbayOrderLineItemShape): boolean {

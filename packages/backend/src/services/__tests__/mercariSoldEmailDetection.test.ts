@@ -20,12 +20,14 @@ jest.mock('../organizerEmailForwardingService', () => ({
 import {
   processMercariSoldEmail,
   parseMercariSoldEmailBody,
+  parseMercariSoldEmailPrice,
   parseMercariSubjectTitle,
   MERCARI_SOLD_EMAIL_SENDER,
   SOLD_VIA_MERCARI,
   type InboundMercariSoldEmail,
 } from '../mercariSoldEmailDetection';
 import { buildFacebookSoldForwardingAddress } from '../organizerEmailForwardingService';
+import { getSaleFacts } from '../saleFacts';
 import type { PlatformSoldResult } from '../platformSoldDetectionService';
 
 const KNOWN_TOKEN = 'KnownToken_abc123';
@@ -84,6 +86,10 @@ describe('parsing', () => {
     expect(parseMercariSoldEmailBody('<p>Congratulations! You made a sale.</p>')).toBeNull();
     expect(parseMercariSoldEmailBody(undefined)).toBeNull();
   });
+  it('reads the sale price, not the fee or the earnings', () => {
+    expect(parseMercariSoldEmailPrice(saleHtml())).toBe(17);
+    expect(parseMercariSoldEmailPrice('<p>Earnings $14.63</p>')).toBeNull();
+  });
   it('reads the subject title with a straight or curly apostrophe', () => {
     expect(parseMercariSubjectTitle(REAL_SUBJECT)).toBe(TITLE);
     expect(parseMercariSubjectTitle(`You’ve made a sale: ${TITLE}`)).toBe(TITLE);
@@ -97,6 +103,13 @@ describe('processMercariSoldEmail -- real sale email', () => {
     const r = await processMercariSoldEmail(email(), { processReport });
     expect(processReport).toHaveBeenCalledWith('organizer_1', TITLE, 'm55401730709');
     expect(r).toMatchObject({ kind: 'matched', itemId: 'item_pw', soldVia: SOLD_VIA_MERCARI, alreadySold: false });
+  });
+
+  it('the price travels with the commit', async () => {
+    let price: unknown;
+    await processMercariSoldEmail(email(), { processReport: async () => { price = getSaleFacts()?.price; return soldReport(); } });
+    expect(price).toBe(17);
+    expect(getSaleFacts()).toBeUndefined();
   });
 
   it('falls back to the subject title when the body block is missing', async () => {

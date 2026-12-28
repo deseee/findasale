@@ -49,6 +49,7 @@ import { sendItemSoldAlert } from '../services/saleAlertEmailService'; // P1 fix
 import { republishEbayOffer } from '../services/ebayPublishService'; // Phase 2 relocation + Phase 3 rewire (ADR 2026-06-30)
 import { assertCheckoutAllowed, CheckoutGuardError } from '../services/checkoutGuard'; // S1072 Finding #4: collusion/wash-trade guard
 import { commitItemSale, ItemAlreadyCommittedError } from '../services/itemSaleGuard'; // ADR-098: atomic double-sell guard
+import { isPickableSaleChannel, onSoldItemMadeAvailable, recordManualSale, soldInfoByItemId, voidItemSales } from '../services/itemSaleRecords';
 import { inStockOf } from '../services/inventoryStockMath'; // 2026-10-13: the ONE in-stock number (pure, no imports, so no import cycle)
 import { fanOutItemSoldWithdrawals } from '../services/soldFanOutService'; // 2026-10-13: inStock 0 -> SOLD fan-out
 import { recomputeKitsForComponents } from '../services/itemKitStock'; // 2026-10-13: kits that contain an item whose stock changed
@@ -2099,6 +2100,10 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     }
     const stockTotal = inStockRequested !== undefined ? undefined : stockTotalBody;
 
+    if (req.body.soldChannel != null && !isPickableSaleChannel(req.body.soldChannel)) {
+      return res.status(400).json({ message: 'soldChannel is not a marketplace FindA.Sale knows.' });
+    }
+
     // #102: Validate price >= 0
     if (price !== undefined && price !== null) {
       const parsedPrice = parseFloat(price);
@@ -2541,6 +2546,13 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
 
       await commitItemSale(id, 'SOLD', ['AVAILABLE', 'RESERVED']);
       soldTransitionCommitted = true;
+      if (!itemIsLot) {
+        await recordManualSale({
+          itemId: id,
+          channel: isPickableSaleChannel(req.body.soldChannel) ? req.body.soldChannel : null,
+          quantity: inStockOf(item),
+        });
+      }
 
       // 2026-10-13 (single inventory number): "sold" means nothing is left. commitItemSale only flips the status, so a multi-unit
       // item marked SOLD here kept stockSold < stockTotal and showed units in stock on every market. Settle the ledger so
@@ -2988,6 +3000,10 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
         ...(cardPatch !== undefined || soldTransitionCommitted ? organizerEditStampAlways() : organizerEditStamp(item, updateData)),
       }
     });
+    // Back on sale by a status edit. Raising the in-stock number instead adds new units: the units that sold stay sold.
+    if (item.status === 'SOLD' && updatedItem.status === 'AVAILABLE' && inStockRequested === undefined && !itemIsLot) {
+      await onSoldItemMadeAvailable(item, restoredOneUnit ? 1 : 0);
+    }
     if (restoredOneUnit) {
       updatedItem.stockTotal = restoredOneUnit.stockTotal;
       updatedItem.stockSold = restoredOneUnit.stockSold;
@@ -3369,7 +3385,8 @@ export const markItemSoldOffPlatform = async (req: AuthRequest, res: Response) =
     }
 
     const { id } = req.params;
-    const { quantity, reportedAmount, paymentMethodNote, buyerNameNote, buyerEmailNote } = req.body as {
+    const { quantity, reportedAmount, paymentMethodNote, buyerNameNote, buyerEmailNote, soldChannel } = req.body as {
+      soldChannel?: unknown; // where it sold, optional
       quantity?: unknown;
       reportedAmount?: unknown;
       paymentMethodNote?: unknown;
@@ -3464,6 +3481,10 @@ export const markItemSoldOffPlatform = async (req: AuthRequest, res: Response) =
       reportedAmountValue = parsed;
     }
 
+    if (soldChannel != null && !isPickableSaleChannel(soldChannel)) {
+      return res.status(400).json({ message: 'soldChannel is not a marketplace FindA.Sale knows.' });
+    }
+
     let updatedItem;
     try {
       // ADR-098 atomic guard -- same commitItemSale() used by every other sale-completing
@@ -3496,6 +3517,12 @@ export const markItemSoldOffPlatform = async (req: AuthRequest, res: Response) =
         buyerEmailNote: buyerEmailNote != null ? String(buyerEmailNote).slice(0, 200) : null,
         billingPeriodKey,
       },
+    });
+    await recordManualSale({
+      itemId: id,
+      channel: isPickableSaleChannel(soldChannel) ? soldChannel : 'OFF_PLATFORM',
+      soldPrice: reportedAmountValue,
+      externalKey: `offplatform:${offPlatformSale.id}`,
     });
 
     // stockSold: 1 (2026-10-13, single inventory number): this path is single-unit only (see the v1 restriction above), so a sold
@@ -3698,6 +3725,7 @@ export const undoItemSoldOffPlatform = async (req: AuthRequest, res: Response) =
       return updated;
     });
 
+    await voidItemSales(id);
     fireStockSync(id, 'undo off-platform sale'); // 2026-10-13: the unit is back in stock, so the markets follow (kits recompute, ended eBay listing relists)
     res.json({ ok: true, item: updatedItem });
   } catch (error) {
@@ -5453,6 +5481,9 @@ export const getDraftItemsBySaleId = async (req: AuthRequest, res: Response) => 
     // empty map on any error, so the list never fails because of it. Display only; never touches price.
     const shadowPricingByItemId = await loadShadowPricingByItemId(itemIds);
 
+    // Sold list (2026-12-28): marketplace, date and price of every sale of the items on this page.
+    const soldInfo = await soldInfoByItemId(items);
+
     // Sprint 1: Compute health score for each item
     const itemsWithHealth = items.map(({ catalogSuggestions, ...item }) => ({
       ...item,
@@ -5479,6 +5510,7 @@ export const getDraftItemsBySaleId = async (req: AuthRequest, res: Response) => 
       marketplacePushNeedsInfoCode: needsInfoPushCodes.get(item.id) ?? null,
       // Shadow mode: { smartPrice, marketPrice, marketConfidence, compsFound } or null (no market estimate saved).
       shadowPricing: shadowPricingByItemId.get(item.id) ?? null,
+      soldInfo: soldInfo[item.id] ?? null,
     }));
 
     res.json(itemsWithHealth);

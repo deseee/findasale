@@ -1,0 +1,122 @@
+/**
+ * Where, when and for how much an item sold: one line per sale, each with a small inline edit.
+ * Used by the Add Items list and the Inventory cards. Sales paid through FindA.Sale cannot be edited (the payment is the
+ * record), so they show no Edit.
+ */
+import React, { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import api from '../lib/api';
+import { useToast } from './ToastContext';
+import {
+  PICKABLE_CHANNELS, SalePatch, buildSalePatch, channelLabel, saleFormOf, soldDateText, soldDayInput, soldPriceText, soldSummaryText,
+  type ItemSaleRow, type ItemSoldInfo,
+} from '../lib/soldDetails';
+
+interface SoldDetailsProps {
+  itemId: string;
+  info: ItemSoldInfo;
+  /** Item.price, named as the asking price when the sold price is not known. */
+  askingPrice?: number | null;
+  stockTotal?: number | null;
+  className?: string;
+}
+
+const FIELD = 'w-full px-2 py-1.5 border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-warm-900 dark:text-warm-100 rounded text-sm focus:ring-1 focus:ring-amber-500';
+const LABEL = 'block text-xs font-medium text-warm-700 dark:text-warm-300 mb-1';
+
+function SaleEditForm({ itemId, sale, onDone }: { itemId: string; sale: ItemSaleRow; onDone: () => void }) {
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState(() => saleFormOf(sale));
+  const [error, setError] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: async (patch: SalePatch) => (await api.patch(`/items/${itemId}/sales`, patch)).data,
+    onSuccess: () => {
+      showToast('Sale details saved', 'success');
+      queryClient.invalidateQueries({ queryKey: ['items'] });
+      queryClient.invalidateQueries({ queryKey: ['item-inventory'] });
+      queryClient.invalidateQueries({ queryKey: ['off-platform-sales-log'] });
+      onDone();
+    },
+    onError: (err: any) => setError(err?.response?.data?.message || 'Could not save the sale details. Try again.'),
+  });
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const change = buildSalePatch(sale, form);
+    if (!change) return onDone();
+    if ('error' in change) return setError(change.error);
+    setError(null);
+    save.mutate(change.patch);
+  };
+
+  return (
+    <form onSubmit={submit} className="mt-2 p-3 rounded-lg border border-warm-200 dark:border-gray-600 bg-warm-50 dark:bg-gray-900">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <label>
+          <span className={LABEL}>Marketplace</span>
+          <select value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })} className={FIELD}>
+            <option value="">{sale.channel === 'OFF_PLATFORM' ? channelLabel('OFF_PLATFORM') : 'Not recorded'}</option>
+            {PICKABLE_CHANNELS.map((c) => (
+              <option key={c} value={c}>{channelLabel(c)}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span className={LABEL}>Sold date</span>
+          <input type="date" value={form.day} max={soldDayInput(new Date().toISOString())} onChange={(e) => setForm({ ...form, day: e.target.value })} className={`${FIELD} dark:[color-scheme:dark]`} />
+        </label>
+        <label>
+          <span className={LABEL}>{sale.quantity > 1 ? `Sold price for all ${sale.quantity} ($)` : 'Sold price ($)'}</span>
+          <input type="number" inputMode="decimal" step="0.01" min="0" placeholder="Not recorded" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className={FIELD} />
+        </label>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
+      <div className="mt-3 flex justify-end gap-2">
+        <button type="button" onClick={onDone} disabled={save.isPending} className="px-3 py-1.5 rounded border border-warm-300 dark:border-gray-600 text-sm text-warm-700 dark:text-warm-200 hover:bg-warm-100 dark:hover:bg-gray-700 disabled:opacity-50">
+          Cancel
+        </button>
+        <button type="submit" disabled={save.isPending} className="px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold disabled:opacity-50">
+          {save.isPending ? 'Saving...' : 'Save'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const SoldDetails: React.FC<SoldDetailsProps> = ({ itemId, info, askingPrice, stockTotal, className = '' }) => {
+  const [editing, setEditing] = useState<string | null>(null);
+  const summary = soldSummaryText(info, stockTotal);
+  // The list row and the inventory card open the item when clicked or on Enter; nothing in here should.
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  return (
+    <div className={`text-xs text-warm-700 dark:text-warm-300 ${className}`} onClick={stop} onKeyDown={stop} data-testid="sold-details">
+      {summary && <p className="mb-1 font-semibold">{summary}</p>}
+      <ul className="space-y-1">
+        {info.sales.map((sale) => (
+          <li key={sale.key}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+              <span className="font-semibold text-warm-900 dark:text-warm-100">{sale.channel ? channelLabel(sale.channel) : 'Marketplace not recorded'}</span>
+              {sale.quantity > 1 && <span>{sale.quantity} copies</span>}
+              <span>{soldDateText(sale)}</span>
+              <span>{soldPriceText(sale, askingPrice)}</span>
+              {sale.editable && editing !== sale.key && (
+                <button
+                  type="button"
+                  onClick={() => setEditing(sale.key)}
+                  aria-label="Edit where, when and for how much it sold"
+                  className="py-1 font-semibold text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200 underline underline-offset-2"
+                >
+                  Edit
+                </button>
+              )}
+            </div>
+            {editing === sale.key && <SaleEditForm itemId={itemId} sale={sale} onDone={() => setEditing(null)} />}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
+export default SoldDetails;

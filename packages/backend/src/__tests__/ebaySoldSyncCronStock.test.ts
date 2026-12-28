@@ -25,7 +25,7 @@ jest.mock('../services/bulkLot/bulkLotEbayWiring', () => ({ reconcileBulkLotEbay
 import { createNotification } from '../lib/notificationService';
 import { endEbayListingIfExists } from '../controllers/ebayController';
 import { syncSoldItemsForOrganizer } from '../jobs/ebaySoldSyncCron';
-import { store, FakeLot } from './__fixtures__/ebayCronFakes';
+import { prisma as fakePrisma, store, FakeLot } from './__fixtures__/ebayCronFakes';
 
 beforeAll(() => {
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -94,6 +94,30 @@ describe('ebaySoldSyncCron reads the platform number', () => {
     await syncSoldItemsForOrganizer('org1');
     expect(store.item('u1')).toMatchObject({ stockSold: 1, ebayQuantitySold: 1, ebayQuantityAvailable: 3, status: 'AVAILABLE' });
     expect(endEbayListingIfExists).not.toHaveBeenCalled();
+  });
+
+  it('saves what the order says: price after discounts, order date, units, and never twice under one line', async () => {
+    const create = jest.fn(async () => ({}));
+    fakePrisma.itemSaleRecord = { create };
+    try {
+      store.items = [unit({ stockTotal: 4, stockSold: 0 })];
+      const order: any = orderFor('FAS-u1', 2);
+      order.creationDate = '2026-11-02T18:30:00.000Z';
+      order.lineItems[0].lineItemCost = { value: '40.00', currency: 'USD' };
+      order.lineItems[0].discountedLineItemCost = { value: '36.00', currency: 'USD' };
+      order.lineItems[0].total = { value: '49.10', currency: 'USD' };
+      setOrders([order]);
+      await syncSoldItemsForOrganizer('org1');
+      await syncSoldItemsForOrganizer('org1');
+      expect(create.mock.calls).toEqual([[{
+        data: {
+          itemId: 'u1', channel: 'EBAY', soldAt: new Date('2026-11-02T18:30:00.000Z'), soldAtBasis: 'ORDER', soldPrice: 36, quantity: 2,
+          source: 'MARKETPLACE', externalKey: 'ebay:ORD-1:LI-1',
+        },
+      }]]);
+    } finally {
+      delete fakePrisma.itemSaleRecord;
+    }
   });
 
   it('the "X of Y" copy counts sold on eBay plus what is left', async () => {

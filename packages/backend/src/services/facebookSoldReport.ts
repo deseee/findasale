@@ -5,6 +5,7 @@
 // (found 2026-12-26 before it happened to a real item). The card's own order id and "Listed on" date settle it.
 import { prisma } from '../lib/prisma';
 import { isSoldOnPlatformRow } from './singleUnitRepost';
+import { cleanSalePrice, parseSaleDay, type SaleFacts } from './saleFacts';
 import { normalizeSaleOrderId, parseSaleOrderId } from './facebookNativeSaleService';
 
 const HOUR = 60 * 60 * 1000;
@@ -16,6 +17,12 @@ export interface FacebookSoldDetails {
   listedOn: Date | null;
   /** More than one sold card has this title; this is the newest. */
   several: boolean;
+}
+
+/** What the buyer paid and the day it sold, when the report carries them ("soldPrice" in dollars, "soldOn" YYYY-MM-DD). */
+export function parseReportedSaleFacts(body: any): SaleFacts {
+  const soldAt = parseSaleDay(body?.soldOn);
+  return { price: cleanSalePrice(body?.soldPrice), ...(soldAt ? { soldAt } : {}) };
 }
 
 /** The optional details an extension from 1.0.105 on sends. Anything malformed reads as not sent. */

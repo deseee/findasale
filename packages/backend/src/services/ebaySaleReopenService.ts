@@ -20,6 +20,7 @@
 
 import { prisma } from '../lib/prisma';
 import { createNotification } from '../lib/notificationService';
+import { voidItemSales } from './itemSaleRecords';
 import { classifyEbayOrderLine, fetchEbayOrder, type EbayOrderShape } from './ebayOrderState';
 import { fetchLiveEbayListings, itemIdFromFasSku, lookupOfferIdForSku, type LiveEbayListing } from './ebayLiveListingsService';
 
@@ -160,6 +161,7 @@ export async function reopenEbayCancelledSale(itemId: string, opts: ReopenOption
   if (updated.count === 0) {
     return fail('RACE', 'The item changed while it was being reopened. Refresh and try again.');
   }
+  await voidItemSales(itemId);
 
   // Single inventory number (2026-10-13): the unit is back in stock, so kits that contain it are recomputed and every market is
   // brought in line (the live eBay quantity is compared with the in-stock number and fixed if it differs). Fire-and-forget.

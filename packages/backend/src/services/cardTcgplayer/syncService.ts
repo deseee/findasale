@@ -52,6 +52,8 @@ export interface SyncDb extends SyncTx {
 
 export interface SoldResult {
   itemId: string;
+  /** Units this run took off the item. */
+  units: number;
   fullySoldOut: boolean;
   remainingStock: number;
 }
@@ -504,7 +506,7 @@ async function applyStockGroup(
         try {
           const r = await deps.sellUnits(s.itemId, s.units, tx);
           done.push(s);
-          removed.push({ itemId: s.itemId, fullySoldOut: r.fullySoldOut, remainingStock: r.remainingStock });
+          removed.push({ itemId: s.itemId, units: s.units, fullySoldOut: r.fullySoldOut, remainingStock: r.remainingStock });
         } catch (err) {
           if ((err as { name?: string })?.name === 'InsufficientStockError') shortfall += s.units;
           else throw err;

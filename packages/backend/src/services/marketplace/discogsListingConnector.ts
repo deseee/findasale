@@ -72,6 +72,7 @@ import {
   applyOrganizerRecordIdentity,
 } from './recordIdentity';
 import type { RecordIdentitySources, RecordIdentityValues } from './recordIdentity';
+import { usdAmount } from '../saleFacts';
 import { withKitListingText } from '../itemKitListing';
 
 const DISCOGS_API_BASE = 'https://api.discogs.com';
@@ -1135,7 +1136,7 @@ export async function fetchDiscogsListing(
 export async function fetchRecentDiscogsSellerOrders(
   organizerId: string,
   perPage = 50,
-): Promise<Array<{ id: string; status: string; created?: string; items: Array<{ id: string }> }> | null> {
+): Promise<Array<{ id: string; status: string; created?: string; items: Array<{ id: string; price?: number }> }> | null> {
   const account = await getActiveDiscogsAccount(organizerId);
   if (!account) return null;
   const accessToken = decryptAccessToken(account);
@@ -1154,7 +1155,10 @@ export async function fetchRecentDiscogsSellerOrders(
     status: String(o?.status ?? ''),
     created: typeof o?.created === 'string' ? o.created : undefined,
     items: (Array.isArray(o?.items) ? o.items : [])
-      .map((it: any) => ({ id: it?.id == null ? '' : String(it.id) }))
+      .map((it: any) => {
+        const price = usdAmount(it?.price?.value, it?.price?.currency);
+        return { id: it?.id == null ? '' : String(it.id), ...(price !== null ? { price } : {}) };
+      })
       .filter((it: { id: string }) => it.id.length > 0),
   }));
 }

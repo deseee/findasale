@@ -38,6 +38,7 @@ import {
 } from './organizerEmailForwardingService';
 import { verifyInboundEmailAuthentication, MERCARI_DKIM_DOMAINS } from './inboundEmailAuthService';
 import { htmlToPlainText } from './vintedSoldEmailDetection';
+import { runWithSaleFacts, parseUsdText } from './saleFacts';
 import { processPlatformSoldReport, type PlatformSoldResult } from './platformSoldDetectionService';
 
 export const MERCARI_SOLD_EMAIL_SENDER = 'no-reply@alerts.us.mercari.com';
@@ -100,6 +101,14 @@ export function parseMercariSoldEmailBody(body: string | null | undefined): { ti
   return { title: title.slice(0, MAX_TITLE_LEN), mercariItemId: m[2] };
 }
 
+// "... Price Selling fee $17.00 -$2.37 Earnings $14.63 ...": the first amount is the sale price.
+const PRICE_RE = /\bPrice Selling fee (\$[\d,]+(?:\.\d{2})?) -\$/;
+
+/** What the item sold for, or null when the price block is not in the known shape. */
+export function parseMercariSoldEmailPrice(body: string | null | undefined): number | null {
+  return body ? parseUsdText(PRICE_RE.exec(htmlToPlainText(body))?.[1]) : null;
+}
+
 function isExactSender(from: string): boolean {
   return String(from ?? '').trim().toLowerCase() === MERCARI_SOLD_EMAIL_SENDER;
 }
@@ -158,7 +167,7 @@ export async function processMercariSoldEmail(
   const title = fromBody?.title ?? subjectTitle;
   const mercariItemId = fromBody?.mercariItemId ?? null;
 
-  const r = await processReport(organizerId, title, mercariItemId);
+  const r = await runWithSaleFacts({ price: parseMercariSoldEmailPrice(email.rawBody) }, () => processReport(organizerId, title, mercariItemId));
   switch (r.result) {
     case 'sold':
     case 'alreadySold':
