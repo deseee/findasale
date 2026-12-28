@@ -220,6 +220,14 @@ export async function readSquarePaymentState(organizerAccessToken: string, payme
   return { status: payment?.status ?? null, refundedCents: Number(payment?.refundedMoney?.amount ?? 0) };
 }
 
+const unansweredCharges = new WeakSet<Error>();
+
+/** What to tell a buyer when createSquareCharge got no answer: the card may have been charged. Null for any other error. */
+export const unansweredChargeMessage = (err: unknown): string | null =>
+  err instanceof Error && unansweredCharges.has(err)
+    ? 'We got no answer about your payment, so we do not know if your card was charged. Please check your card before you pay again, or contact the seller.'
+    : null;
+
 /**
  * Single choke point for every synchronous Square CreatePayment call this checkout
  * surface makes (single-item and cart both route through here). Square returns declines
@@ -259,7 +267,8 @@ export async function createSquareCharge(params: SquareChargeParams): Promise<Sq
       riskLevel: payment.riskEvaluation?.riskLevel ?? null,
     };
   } catch (err) {
-    if (err instanceof SquareError) {
+    // A server error at Square is no decline: like a lost connection, it leaves open whether the card was charged.
+    if (err instanceof SquareError && !(Number(err.statusCode) >= 500)) {
       const first = err.errors?.[0];
       const code = first?.code || 'SQUARE_ERROR';
       console.warn(`[squarePaymentService] Square decline/error: ${code} -- ${first?.detail || err.message}`);
@@ -267,6 +276,7 @@ export async function createSquareCharge(params: SquareChargeParams): Promise<Sq
       // saying "declined". Only mapped, safe text reaches the buyer (see squareErrorReasons.ts).
       return { ok: false, code, message: describeSquareError(first).message };
     }
+    if (err instanceof Error) unansweredCharges.add(err);
     throw err;
   }
 }

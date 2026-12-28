@@ -18,6 +18,7 @@ import {
   SquareOnboardingIncompleteError,
   buildSquareIdempotencyKey,
   createSquareCharge,
+  unansweredChargeMessage,
 } from '../services/squarePaymentService'; // Square migration Wave S2 #1 (2026-09-09): additive Square branch, see completeBountyPurchase
 import { applyCashDebtToAppFee, settleCashDebtCollection, releaseCashDebtClaim } from '../services/cashFeeService'; // Stripe-removal cash-fee-debt recoupment (2026-09-12)
 import { assertSaleCanAcceptPayment } from '../services/paymentEligibilityService'; // BUG FIX (2026-09-09, findasale-dev BUG MODE): completeBountyPurchase's Stripe branch was skipping this shared sale-status / Stripe-Connect-onboarding gate that createPaymentIntent/createCartCheckoutSession (stripeController.ts) already enforce (2026-08-27 carding incident). Stripe-specific fields -- used ONLY in the Stripe branch below. Square eligibility is governed separately (organizerHasSquare + resolveOrganizerSquareAccessToken), so this must not run for Square-onboarded organizers who have no live Stripe Connect account at all.
@@ -1297,6 +1298,8 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
       });
     }
     console.error('completeBountyPurchase error:', error);
+    const unanswered = unansweredChargeMessage?.(error);
+    if (unanswered) return res.status(502).json({ message: unanswered, code: 'PAYMENT_UNCONFIRMED' });
     return res.status(500).json({ message: 'Server error.' });
   }
 };
