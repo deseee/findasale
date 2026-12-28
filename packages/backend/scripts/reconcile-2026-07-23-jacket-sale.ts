@@ -25,6 +25,7 @@
 //   npx tsx scripts/reconcile-2026-07-23-jacket-sale.ts --apply
 
 import { PrismaClient, Prisma } from '../../database/node_modules/@prisma/client';
+import { ebayTokenForStorage, readEbayToken } from '../src/services/ebayTokenStore';
 
 const prisma = new PrismaClient();
 const APPLY = process.argv.includes('--apply');
@@ -55,7 +56,7 @@ async function refreshEbayAccessToken(organizerId: string): Promise<string | nul
   }
   const now = new Date();
   const expiresIn = (connection.tokenExpiresAt.getTime() - now.getTime()) / 1000;
-  if (expiresIn > 300) return connection.accessToken;
+  if (expiresIn > 300) return readEbayToken(connection.accessToken);
 
   const clientId = process.env.EBAY_CLIENT_ID;
   const clientSecret = process.env.EBAY_CLIENT_SECRET;
@@ -63,7 +64,7 @@ async function refreshEbayAccessToken(organizerId: string): Promise<string | nul
     console.error('[eBay] EBAY_CLIENT_ID or EBAY_CLIENT_SECRET not configured');
     return null;
   }
-  const params = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: connection.refreshToken });
+  const params = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: readEbayToken(connection.refreshToken) });
   const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
   const response = await fetch(ebayProxyUrl('/identity/v1/oauth2/token'), {
     method: 'POST',
@@ -79,8 +80,8 @@ async function refreshEbayAccessToken(organizerId: string): Promise<string | nul
   await prisma.ebayConnection.update({
     where: { organizerId },
     data: {
-      accessToken: data.access_token,
-      refreshToken: data.refresh_token || connection.refreshToken,
+      accessToken: ebayTokenForStorage(data.access_token),
+      refreshToken: data.refresh_token ? ebayTokenForStorage(data.refresh_token) : connection.refreshToken,
       tokenExpiresAt: new Date(Date.now() + (data.expires_in || 7200) * 1000),
       lastRefreshedAt: new Date(),
       lastErrorAt: null,

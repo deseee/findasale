@@ -820,7 +820,7 @@ model EbayConnection {
   organizerId String    @unique
   organizer   Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade, name: "OrganizerEbayConnection")
 
-  // eBay OAuth tokens
+  // eBay OAuth tokens, plain or encrypted: read and write them only through services/ebayTokenStore.ts
   accessToken    String // 2-hour lifetime, refresh endpoint handles rotation
   refreshToken   String // 18-month lifetime, stored securely
   tokenExpiresAt DateTime // When accessToken expires

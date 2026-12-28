@@ -1,10 +1,14 @@
 /**
  * Connecting an eBay account: the browser that comes back from eBay must be the one that started, and connecting a
- * different eBay account drops what was read from the previous one. Everything is mocked: no network, no database.
+ * different eBay account drops what was read from the previous one. The tokens are stored in the form the setting asks for
+ * and never appear in an answer or a log line. Everything is mocked: no network, no database.
  */
+process.env.SOCIAL_TOKEN_ENC_KEY = '11'.repeat(32);
+
 const mockPrisma: any = {
   organizer: { findUnique: jest.fn(), update: jest.fn() },
-  ebayConnection: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn() },
+  ebayConnection: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn(), deleteMany: jest.fn() },
+  sale: { findFirst: jest.fn(async () => null) },
 };
 const mockFetch = jest.fn();
 
@@ -78,7 +82,8 @@ jest.mock('../services/ebayCatalogLookup', () => ({ modelTokenFrom: () => null }
 jest.mock('../services/ebayStoreSubscriptionService', () => ({ fetchAndCacheEbayStoreSubscription: async () => undefined }));
 jest.mock('../utils/csvSafe', () => ({ csvCell: (v: unknown) => String(v) }));
 
-import { connectEbayAccount, ebayOAuthCallback, EBAY_CONNECT_COOKIE } from '../controllers/ebayController';
+import { checkEbayConnection, connectEbayAccount, disconnectEbay, ebayOAuthCallback, EBAY_CONNECT_COOKIE } from '../controllers/ebayController';
+import { decryptToken, encryptToken } from '../utils/tokenCrypto';
 
 const makeRes = () => {
   const res: any = { statusCode: 200, body: undefined, location: undefined, cookies: {} as Record<string, any>, cleared: [] as string[] };
@@ -111,6 +116,7 @@ beforeEach(() => {
   Object.assign(process.env, {
     JWT_SECRET: 'test-secret', EBAY_CLIENT_ID: 'id', EBAY_CLIENT_SECRET: 'secret', EBAY_OAUTH_REDIRECT_URI: 'name', FRONTEND_URL: 'https://site.example.com',
   });
+  delete process.env.EBAY_TOKENS_ENCRYPTED;
   mockPrisma.organizer.findUnique.mockResolvedValue({ id: 'org_1' });
   mockPrisma.ebayConnection.findUnique.mockResolvedValue(null);
   mockPrisma.ebayConnection.upsert.mockResolvedValue({});
@@ -177,5 +183,88 @@ describe('eBay connection: another eBay account', () => {
 
   it('keeps them when the same account reconnects', async () => {
     expect(await updateFor('seller-b')).not.toHaveProperty('paymentPolicyId');
+  });
+});
+
+describe('eBay connection: the stored tokens', () => {
+  const ACCESS = 'v^1.1#access-for-tests';
+  const REFRESH = 'v^1.1#refresh-for-tests';
+  let logged: string;
+
+  beforeEach(() => {
+    logged = '';
+    for (const m of ['log', 'warn', 'error'] as const) {
+      jest.spyOn(console, m).mockImplementation((...a: unknown[]) => { logged += `${require('util').inspect(a, { depth: 8 })}\n`; });
+    }
+    mockFetch.mockImplementation(async (url: string) => {
+      if (String(url).includes('oauth2/token')) return { ok: true, status: 200, json: async () => ({ access_token: ACCESS, refresh_token: REFRESH, expires_in: 7200 }) };
+      return { ok: false, status: 404, json: async () => ({}), text: async () => '' };
+    });
+  });
+  const connect = async () => {
+    const { state, cookie } = await start();
+    return comeBack({ code: 'c', state }, { [EBAY_CONNECT_COOKIE]: cookie.value });
+  };
+  const row = (accessToken: string) => ({ accessToken, refreshToken: accessToken, ebayUserId: 'seller-b', lastErrorMessage: null });
+  const connected = (accessToken: string) =>
+    mockPrisma.organizer.findUnique.mockResolvedValue({ id: 'org_1', ebaySubscriptionId: 'sub_1', ebayConnection: row(accessToken) });
+  const call = async (handler: any) => {
+    const res = makeRes();
+    await handler({ user: { id: 'user_1' } } as any, res);
+    return res;
+  };
+  const subscriptionDeletes = () => mockFetch.mock.calls.filter((c: any[]) => c[1]?.method === 'DELETE');
+
+  it('are stored as they are while the setting is off', async () => {
+    await connect();
+    const { create, update } = mockPrisma.ebayConnection.upsert.mock.calls[0][0];
+    for (const data of [create, update]) expect(data).toMatchObject({ accessToken: ACCESS, refreshToken: REFRESH });
+  });
+
+  it('are stored encrypted with the setting on', async () => {
+    process.env.EBAY_TOKENS_ENCRYPTED = 'true';
+    await connect();
+    const { create, update } = mockPrisma.ebayConnection.upsert.mock.calls[0][0];
+    for (const data of [create, update]) {
+      expect(data.accessToken).toMatch(/^enc:v1:/);
+      expect([decryptToken(data.accessToken), decryptToken(data.refreshToken)]).toEqual([ACCESS, REFRESH]);
+    }
+  });
+
+  it('stay out of the log and the answer when storing them fails', async () => {
+    const error = Object.assign(new Error(`Invalid invocation { accessToken: "${ACCESS}", refreshToken: "${REFRESH}" }`), { name: 'PrismaClientValidationError' });
+    mockPrisma.ebayConnection.upsert.mockRejectedValue(error);
+    const res = await connect();
+    expect(res.statusCode).toBe(500);
+    expect(res.body).toEqual({ message: 'Failed to process OAuth callback' });
+    expect(logged).toContain('OAuth callback error: PrismaClientValidationError');
+    expect(logged).not.toContain('for-tests');
+  });
+
+  it('are not part of the connection status', async () => {
+    for (const stored of [ACCESS, encryptToken(ACCESS)]) {
+      connected(stored);
+      const res = await call(checkEbayConnection);
+      expect(res.body.connected).toBe(true);
+      expect(JSON.stringify(res.body)).not.toContain(stored);
+      expect(JSON.stringify(res.body)).not.toContain(ACCESS);
+    }
+  });
+
+  it('disconnecting signs its call to eBay with the token itself, from either form', async () => {
+    for (const stored of [ACCESS, encryptToken(ACCESS)]) {
+      connected(stored);
+      mockFetch.mockClear();
+      expect((await call(disconnectEbay)).statusCode).toBe(200);
+      expect(subscriptionDeletes()[0][1].headers.Authorization).toBe(`Bearer ${ACCESS}`);
+    }
+  });
+
+  it('disconnecting still works when the stored token cannot be read, and sends nothing to eBay', async () => {
+    connected(`${encryptToken(ACCESS).slice(0, -2)}00`);
+    expect((await call(disconnectEbay)).statusCode).toBe(200);
+    expect(subscriptionDeletes()).toHaveLength(0);
+    expect(mockPrisma.ebayConnection.deleteMany).toHaveBeenCalledTimes(1);
+    expect(logged).toContain('could not be decrypted');
   });
 });

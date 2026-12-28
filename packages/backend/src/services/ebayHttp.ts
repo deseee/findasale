@@ -11,6 +11,7 @@
  */
 
 import { prisma } from '../lib/prisma';
+import { convertStoredEbayToken, ebayTokenErrorForLog, ebayTokenForStorage, readEbayToken } from './ebayTokenStore';
 
 // ── Vercel Proxy Helpers ────────────────────────────────────────────────────
 // Railway DNS cannot resolve api.ebay.com directly, so all eBay API calls route
@@ -95,6 +96,12 @@ export async function getEbayAccessToken(): Promise<string | null> {
   }
 }
 
+/** The stored access token when it is good for at least 5 more minutes, otherwise null. */
+function freshStoredToken(connection: { accessToken: string; tokenExpiresAt: Date } | null): string | null {
+  if (!connection || connection.tokenExpiresAt.getTime() - Date.now() <= 300 * 1000) return null;
+  return readEbayToken(connection.accessToken);
+}
+
 /**
  * Refresh eBay access token if expired
  * Called internally before every eBay API call
@@ -111,14 +118,9 @@ export async function refreshEbayAccessToken(organizerId: string): Promise<strin
       return null;
     }
 
-    // Check if token is still valid (more than 5 minutes remaining)
-    const now = new Date();
-    const expiresIn = (connection.tokenExpiresAt.getTime() - now.getTime()) / 1000;
-
-    if (expiresIn > 300) {
-      // Token still valid for at least 5 minutes
-      return connection.accessToken;
-    }
+    // Token still valid for at least 5 minutes
+    const current = freshStoredToken(connection);
+    if (current) return current;
 
     // Token expired or expiring soon — refresh it
     const clientId = process.env.EBAY_CLIENT_ID;
@@ -129,9 +131,11 @@ export async function refreshEbayAccessToken(organizerId: string): Promise<strin
       return null;
     }
 
+    const refreshToken = readEbayToken(connection.refreshToken);
+    const keptRefreshToken = convertStoredEbayToken(connection.refreshToken);
     const params = new URLSearchParams({
       grant_type: 'refresh_token',
-      refresh_token: connection.refreshToken,
+      refresh_token: refreshToken,
     });
 
     const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
@@ -152,38 +156,51 @@ export async function refreshEbayAccessToken(organizerId: string): Promise<strin
     if (!response.ok) {
       const errorMsg = `Token refresh failed: ${response.status}`;
       console.error(`[eBay] ${errorMsg}`);
-      await prisma.ebayConnection.update({
-        where: { organizerId },
+      const { count } = await prisma.ebayConnection.updateMany({
+        where: { organizerId, refreshToken: connection.refreshToken, tokenExpiresAt: connection.tokenExpiresAt },
         data: {
           lastErrorAt: new Date(),
           lastErrorMessage: errorMsg,
         },
       });
-      return null;
+      // The connection changed meanwhile: another refresh or a reconnect may have stored a token that works.
+      return count > 0 ? null : freshStoredToken(await prisma.ebayConnection.findUnique({ where: { organizerId } }));
     }
 
     const data = (await response.json()) as any;
     const newAccessToken = data.access_token;
-    const newRefreshToken = data.refresh_token || connection.refreshToken; // Some flows don't return refresh token
+    if (!newAccessToken) {
+      console.error('[eBay] Token refresh answered without an access token');
+      return null;
+    }
     const newExpiresIn = data.expires_in || 7200;
     const newTokenExpiresAt = new Date(Date.now() + newExpiresIn * 1000);
 
-    // Update connection with new tokens
-    await prisma.ebayConnection.update({
-      where: { organizerId },
-      data: {
-        accessToken: newAccessToken,
-        refreshToken: newRefreshToken,
-        tokenExpiresAt: newTokenExpiresAt,
-        lastRefreshedAt: new Date(),
-        lastErrorAt: null,
-        lastErrorMessage: null,
-      },
-    });
+    // Update connection with new tokens, only while it still holds the refresh token this one came from: a reconnect or
+    // another refresh meanwhile must not be overwritten.
+    const tokenFields = {
+      accessToken: ebayTokenForStorage(newAccessToken),
+      refreshToken: data.refresh_token ? ebayTokenForStorage(data.refresh_token) : keptRefreshToken, // Some flows don't return refresh token
+      tokenExpiresAt: newTokenExpiresAt,
+      lastRefreshedAt: new Date(),
+      lastErrorAt: null,
+      lastErrorMessage: null,
+    };
+    let storedRefreshToken = connection.refreshToken;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { count } = await prisma.ebayConnection.updateMany({ where: { organizerId, refreshToken: storedRefreshToken }, data: tokenFields });
+      if (count > 0) return newAccessToken;
 
+      const latest = await prisma.ebayConnection.findUnique({ where: { organizerId } });
+      const stored = freshStoredToken(latest);
+      if (stored) return stored;
+      // The same refresh token in another stored form (converted meanwhile) is still ours to update.
+      if (!latest || readEbayToken(latest.refreshToken) !== refreshToken) return null;
+      storedRefreshToken = latest.refreshToken;
+    }
     return newAccessToken;
   } catch (error) {
-    console.error('[eBay] Token refresh error:', error);
+    console.error(`[eBay] Token refresh error for organizer ${organizerId}: ${ebayTokenErrorForLog(error)}`);
     return null;
   }
 }
