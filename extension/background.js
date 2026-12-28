@@ -4134,7 +4134,11 @@ async function fasReadSaleOrders() {
   if (!r || !r.ok) return 'not_answered';
   await save({ askedAt: Date.now() });
   const wanted = r.data && Array.isArray(r.data.wanted) ? r.data.wanted : [];
+  // 1.0.118: an open Facebook order page is read first, and beside another marketplace: it opens no tab, and it came last in line
+  // behind marketplaces that ask again every day.
+  wanted.sort((a, b) => (b.platform === 'FACEBOOK') - (a.platform === 'FACEBOOK'));
   const seen = st.seen || {};
+  let done = '';
   for (const w of wanted) {
     const pages = self.FAS_SALE_ORDERS.PAGES[w.platform], last = seen[w.platform] || {};
     if (!pages) continue;
@@ -4178,9 +4182,10 @@ async function fasReadSaleOrders() {
     seen[w.platform] = { key: w.key, tries: same ? last.tries + 1 : 1, at: Date.now() };
     await save({ seen: seen });
     fasLog(why && !orders.length ? 'warn' : 'info', 'saleOrders', w.platform + ': ' + orders.length + ' order(s) read, ' + filled + ' sale(s) filled in' + (back ? ', ' + back + ' back on sale' : '') + (why ? ' (' + why + ')' : ''));
-    return w.platform;
+    done = done ? done + ', ' + w.platform : w.platform;
+    if (!own) return done;
   }
-  return 'nothing_due';
+  return done || 'nothing_due';
 }
 
 // A batch that came due while Chrome was closed runs once, now; its own break follows.
