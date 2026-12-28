@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
+import { PAYOUT_ACCOUNT_WAITING_LABEL } from '../../lib/types/consignorTerms';
 
 interface ConsignorStatus {
   consignorId: string;
@@ -51,7 +52,7 @@ const ACHPayoutsPage: React.FC = () => {
   // lists many consignors at once. See
   // claude_docs/feature-notes/square-connect-ux-entry-points-and-flows-2026-09-07.md
   const [squareStatuses, setSquareStatuses] = useState<
-    Record<string, { squareAccountId: string | null; squareOnboarded: boolean; payoutsFlaggedForReview: boolean }>
+    Record<string, { squareAccountId: string | null; squareOnboarded: boolean; payoutsFlaggedForReview: boolean; pendingConfirmation: boolean }>
   >({});
   const [squareInviting, setSquareInviting] = useState<Record<string, boolean>>({});
 
@@ -83,6 +84,7 @@ const ACHPayoutsPage: React.FC = () => {
           squareAccountId: data.squareAccountId ?? null,
           squareOnboarded: !!data.squareOnboarded,
           payoutsFlaggedForReview: !!data.payoutsFlaggedForReview,
+          pendingConfirmation: !!data.pendingConfirmation,
         },
       }));
     } catch (err) {
@@ -132,6 +134,7 @@ const ACHPayoutsPage: React.FC = () => {
             squareAccountId: data.squareAccountId ?? prev[cId]?.squareAccountId ?? null,
             squareOnboarded: true,
             payoutsFlaggedForReview: prev[cId]?.payoutsFlaggedForReview || false,
+            pendingConfirmation: prev[cId]?.pendingConfirmation || false,
           },
         }));
         return;
@@ -259,6 +262,14 @@ const ACHPayoutsPage: React.FC = () => {
                           ⚠ Pending Onboarding (Square)
                         </span>
                       ) : null}
+                      {squareStatuses[consignor.consignorId]?.pendingConfirmation && (
+                        <Link
+                          href={`/organizer/consignors/${consignor.consignorId}`}
+                          className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-yellow-100 text-yellow-800 hover:underline"
+                        >
+                          {PAYOUT_ACCOUNT_WAITING_LABEL}
+                        </Link>
+                      )}
                     </div>
                     {squareStatuses[consignor.consignorId]?.squareAccountId &&
                       !squareStatuses[consignor.consignorId]?.squareOnboarded && (

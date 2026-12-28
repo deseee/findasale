@@ -791,7 +791,7 @@ describe('getConsignorPortal payout visibility', () => {
     expect(by(ids.paid)).toMatchObject({ status: 'PAID', statusLabel: 'Paid', method: 'CHECK', paidReference: '1042' });
     expect(by(ids.done)).toMatchObject({ status: 'PAID', periodLabel: 'Consigned items' });
     expect(by(ids.approved).lines).toEqual([
-      { title: 'Lamp', soldAt: new Date('2026-09-02T00:00:00Z'), listPrice: '20.00', priceBeforeMarkdown: '30.00', markedDown: true, ratePct: '50.00', consignorShare: '10.00' },
+      { title: 'Lamp', soldAt: new Date('2026-09-02T00:00:00Z'), listPrice: '20.00', soldFor: '20.00', paidOn: '20.00', priceBeforeMarkdown: '30.00', markedDown: true, ratePct: '50.00', consignorShare: '10.00' },
     ]);
     const json = JSON.stringify(res.body);
     for (const secret of ['organizerShare', 'collectedAmount', 'internal note', 'internal hold reason', 'holdReason', 'activeItemKey']) {

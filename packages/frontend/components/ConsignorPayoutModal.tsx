@@ -12,6 +12,7 @@ import {
   fmtDate,
   fmtMoney,
   methodLabel,
+  ratePctLabel,
 } from '../lib/types/consignorSettlement';
 import ExcludedItems from './consignor-payouts/ExcludedItems';
 import MarkPaidFields from './consignor-payouts/MarkPaidFields';
@@ -31,7 +32,6 @@ import { ModalShell, btnOutline, btnPrimary } from './consignor-payouts/ui';
 interface ConsignorPayoutModalProps {
   consignorId: string;
   consignorName: string;
-  commissionRate: number;
   /** Stored payout preference, used to pre-fill "Paid by". */
   preferredPayoutMethod?: string | null;
   email?: string | null;
@@ -55,7 +55,6 @@ const blockedError = (message: string, href: string): Error => {
 const ConsignorPayoutModal: React.FC<ConsignorPayoutModalProps> = ({
   consignorId,
   consignorName,
-  commissionRate,
   preferredPayoutMethod,
   email,
   onClose,
@@ -145,7 +144,7 @@ const ConsignorPayoutModal: React.FC<ConsignorPayoutModalProps> = ({
         Record a payment
       </h2>
       <p className="text-sm text-warm-500 dark:text-warm-400 mb-4">
-        {consignorName}, {Number(commissionRate).toFixed(1)}% to consignor
+        {consignorName}. Each item is paid at the rate it was brought in at.
       </p>
 
       {recorded ? (
@@ -227,7 +226,10 @@ const ConsignorPayoutModal: React.FC<ConsignorPayoutModalProps> = ({
                 {line.items.slice(0, 5).map((i) => (
                   <li key={i.id} className="flex justify-between gap-3">
                     <span className="min-w-0 break-words">{i.title}</span>
-                    <span className="flex-shrink-0">{fmtMoney(i.salePrice)}</span>
+                    <span className="flex-shrink-0">
+                      {fmtMoney(i.paidOn ?? i.salePrice)}
+                      {i.ratePct !== null ? ` at ${ratePctLabel(i.ratePct)}` : ''}
+                    </span>
                   </li>
                 ))}
                 {line.items.length > 5 && <li>and {line.items.length - 5} more</li>}

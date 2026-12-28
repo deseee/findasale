@@ -37,6 +37,7 @@ jest.mock('../lib/prisma', () => ({
     consignor: { findUnique: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
     organizer: { count: jest.fn() },
     vendorBooth: { count: jest.fn() },
+    consignorPayoutAccountChange: { count: jest.fn(), findMany: jest.fn() },
   },
 }));
 
@@ -101,6 +102,8 @@ beforeEach(() => {
   db.consignor.count.mockReset().mockResolvedValue(0);
   db.organizer.count.mockReset().mockResolvedValue(0);
   db.vendorBooth.count.mockReset().mockResolvedValue(0);
+  db.consignorPayoutAccountChange.count.mockReset().mockResolvedValue(0);
+  db.consignorPayoutAccountChange.findMany.mockReset().mockResolvedValue([]);
   orgNotice.mockClear();
   consignorNotice.mockClear();
   removalNotice.mockReset().mockResolvedValue({ sent: true });
@@ -139,14 +142,15 @@ describe('disconnectPortalSquare', () => {
     expect(db.consignor.updateMany).toHaveBeenCalledTimes(1);
     const arg = db.consignor.updateMany.mock.calls[0][0];
     expect(arg.where).toEqual({ id: 'con1', squareAccountId: 'MERCH1' });
-    expect(arg.data).toEqual(CONSIGNOR_SQUARE_CLEARED_FIELDS);
+    // The account that was connected stays on record, so a different one later is recognised as a change.
+    expect(arg.data).toEqual({ ...CONSIGNOR_SQUARE_CLEARED_FIELDS, squareConfirmedAccountId: 'MERCH1' });
     expect(arg.data.squarePortalOAuthNonce).toBeNull(); // in-flight OAuth start invalidated
     expect(arg.data.squareAccessTokenEncrypted).toBeNull();
     expect(arg.data.squareRefreshTokenEncrypted).toBeNull();
     expect(arg.data.squareAccountId).toBeNull();
     expect(arg.data.squareOnboarded).toBe(false);
 
-    expect(result).toEqual({ status: 'NOT_CONNECTED', canConnect: true, payoutsFlaggedForReview: false, disconnected: true });
+    expect(result).toEqual({ status: 'NOT_CONNECTED', canConnect: true, payoutsFlaggedForReview: false, pending: null, disconnected: true });
     expect(JSON.stringify(result)).not.toContain(TOKEN_PLAIN);
     expect(JSON.stringify(result)).not.toContain('MERCH1');
   });
@@ -227,7 +231,7 @@ describe('disconnectPortalSquare', () => {
       squarePortalOAuthNonce: null,
     });
     const result = await disconnectPortalSquare('tok1');
-    expect(result).toEqual({ status: 'NOT_CONNECTED', canConnect: true, payoutsFlaggedForReview: false, disconnected: false });
+    expect(result).toEqual({ status: 'NOT_CONNECTED', canConnect: true, payoutsFlaggedForReview: false, pending: null, disconnected: false });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(db.consignor.updateMany).not.toHaveBeenCalled();
     await flush();

@@ -19,6 +19,7 @@
  *   (an item must not carry both a consignor and a vendor booth).
  */
 import crypto from 'crypto';
+import { termsIdForTag } from './consignorTermsService';
 
 export const TAG_LISTING_TYPE = 'CONSIGNOR_TAG';
 export const TAG_SIGNATURE_VERSION = 'v1';
@@ -360,6 +361,7 @@ export async function mintTagItemInTx(tx: any, ctx: MintTagContext): Promise<{ i
   }
 
   const price = ctx.priceCents / 100;
+  const consignorTermsId = await termsIdForTag(tx, ctx.consignorId, ctx.nonce);
   const item = await tx.item.create({
     data: {
       title: formatTagTitle(ctx.priceCents),
@@ -373,6 +375,7 @@ export async function mintTagItemInTx(tx: any, ctx: MintTagContext): Promise<{ i
       listingType: TAG_LISTING_TYPE,
       lastSoldVia: 'POS',
       consignorId: ctx.consignorId,
+      consignorTermsId, // the terms of the day the tag was printed
       saleId: ctx.saleId,
       organizerId: ctx.organizerId,
       ...(ctx.vendorBoothId ? { vendorBoothId: ctx.vendorBoothId } : {}),

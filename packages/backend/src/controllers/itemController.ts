@@ -80,6 +80,7 @@ import { readIntakeReview } from '../services/intakeReview'; // 2026-11-05: trim
 import { loadShadowPricingByItemId, shadowDtoFromCompRow, isAudioFormatItem } from '../services/shadowPricingStore'; // shadow mode (2026-10-11): model price + market estimate side by side (read-only)
 import { listedExtensionPlatformsByItemId, getItemMarketplaceStatus, getFailedPushCountsByItemId, getNeedsInfoPushCodesByItemId, ITEM_STATUS_SELECT, EXTENSION_PLATFORMS } from '../services/itemMarketplaceStatusService'; // 2026-10-04 (U3): newest-row-wins listing status shared by the Add Items list and GET /items/:id/marketplace-status
 import { NOT_INFORMATIONAL_PUSH_WHERE, INFORMATIONAL_ONLY_PUSH_WHERE } from '../lib/ebayPushInformational';
+import { ensureCurrentTermsId } from '../services/consignorTermsService';
 import { normalizeTextField } from '../services/textHomoglyphs'; // 2026-10-27: mixed-script homoglyph fix on title/description writes
 import { recordItemPriceHistory, markdownRestorePrice, MANUAL_PRICE_MARKDOWN_CLEAR, EXCLUDE_MARKDOWN_RESET } from '../utils/itemPriceHistory'; // 2026-10-29: price audit trail + markdown state rules
 
@@ -1900,6 +1901,8 @@ export const createItem = async (req: AuthRequest, res: Response) => {
         // Feature #309/#70 follow-up (2026-09-24): optional consignor attribution, resolved
         // and validated above. null when not provided -- same default the column already had.
         consignorId: resolvedConsignorId,
+        // The item stays on the terms it comes in under, also when the consignor's rate changes later.
+        ...(resolvedConsignorId ? { consignorTermsId: await ensureCurrentTermsId(prisma, resolvedConsignorId) } : {}),
         // P0 fix: ebayShippingClassification was never written by any backend write path.
         // tags is not set on manual create (organizer AI tagging happens via a separate
         // endpoint), so classify against category + empty tags here.
@@ -2304,6 +2307,7 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     if (consignorId !== undefined && !(consignorId !== null && consignorId === item.consignorId)) {
       if (consignorId === null) {
         updateData.consignorId = null;
+        updateData.consignorTermsId = null;
       } else {
         if (ownerOrganizer.subscriptionTier !== 'TEAMS') {
           return res.status(403).json({ message: 'TEAMS subscription required to attach a consignor.' });
@@ -2319,6 +2323,7 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
           return res.status(404).json({ message: 'Consignor not found.' });
         }
         updateData.consignorId = matchedConsignor.id;
+        updateData.consignorTermsId = await ensureCurrentTermsId(prisma, matchedConsignor.id);
       }
       if (fieldValueChanged(item.consignorId, updateData.consignorId)) fieldsBeingEdited.push('consignorId');
     }

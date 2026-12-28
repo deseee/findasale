@@ -77,6 +77,7 @@ import { searchItemsHandler, getItemCategoriesHandler } from '../controllers/sea
 import { getItemValuation, generateItemValuation } from '../controllers/valuationController'; // Feature #30: AI Item Valuation
 import { normalizeBulkCategoryValue } from '../utils/bulkCategory';
 import { isOwnCloudinaryImageUrl } from '../utils/cloudinaryOwnership'; // security fix 2026-11-04 (#110)
+import { ensureCurrentTermsId } from '../services/consignorTermsService';
 import { inStockOf } from '../services/inventoryStockMath'; // 2026-10-15: bulk Mark available on a SOLD item that still has units in stock
 import { recordItemPriceHistory, MANUAL_PRICE_MARKDOWN_CLEAR } from '../utils/itemPriceHistory'; // 2026-10-29: bulk price writes log history and replace markdowns
 import { importedOnlyEditNeedsDirtyMark, importedOnlyIdsNeedingDirtyMark } from '../utils/ebayImportedEditMarker'; // imported-only eBay items: a bulk category/tags/photos edit must survive the next import
@@ -834,11 +835,19 @@ router.post('/bulk', authenticate, requireTier('SIMPLE'), bulkItemsLimiter, asyn
           oldValues[item.id] = item.consignorId;
           newValues[item.id] = matchedConsignor!.id;
         }
-        if (eligible.length > 0) {
+        // Items that move to this consignor come in under the consignor's current terms. Items that are already theirs
+        // keep the terms they have.
+        const moving = eligible.filter((i) => i.consignorId !== matchedConsignor!.id);
+        const staying = eligible.filter((i) => i.consignorId === matchedConsignor!.id);
+        if (moving.length > 0) {
+          const consignorTermsId = await ensureCurrentTermsId(prisma, matchedConsignor!.id);
           await prisma.item.updateMany({
-            where: { id: { in: eligible.map((i) => i.id) } },
-            data: { consignorId: matchedConsignor!.id, ...organizerEditStampAlways() },
+            where: { id: { in: moving.map((i) => i.id) } },
+            data: { consignorId: matchedConsignor!.id, consignorTermsId, ...organizerEditStampAlways() },
           });
+        }
+        if (staying.length > 0) {
+          await prisma.item.updateMany({ where: { id: { in: staying.map((i) => i.id) } }, data: { ...organizerEditStampAlways() } });
         }
         const consignorStatus = (failed.length > 0 || skipped.length > 0) ? 207 : 200;
         return res.status(consignorStatus).json({

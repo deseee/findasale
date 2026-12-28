@@ -22,6 +22,7 @@ import { resolveAndBackfillSquareLocationId } from '../services/squarePosPayment
 // Consignor portal Square connect (2026-10-06): the consignor row write is shared with the new
 // public portal flow so the two can never drift. ORGANIZER mode is the same unconditional update.
 import { persistConsignorSquareConnection } from '../services/consignorSquareConnectService';
+import { announcePendingPayoutAccount, loadPendingPayoutAccounts } from '../services/consignorPayoutAccountService';
 
 /**
  * Square Connect-Equivalent Onboarding Controller
@@ -138,6 +139,7 @@ export const getConsignorSquarePayoutStatus = async (req: AuthRequest, res: Resp
       squareAccountId: consignor.squareAccountId,
       squareOnboarded: consignor.squareOnboarded,
       payoutsFlaggedForReview: consignor.payoutsFlaggedForReview,
+      pendingConfirmation: (await loadPendingPayoutAccounts([consignor])).has(consignor.id),
     });
   } catch (error) {
     console.error('getConsignorSquarePayoutStatus error:', error);
@@ -325,6 +327,8 @@ export const handleSquareConnectCallback = async (req: AuthRequest, res: Respons
     const squareRefreshTokenEncrypted = token.refreshToken ? encryptToken(token.refreshToken) : null;
     const squareTokenExpiresAt = token.expiresAt ? new Date(token.expiresAt) : null;
 
+    let pendingConfirmation = false; // consignor only: a different account that waits for confirmation
+
     if (ownerType === 'ORGANIZER') {
       await prisma.organizer.update({
         where: { id: ownerId },
@@ -338,14 +342,18 @@ export const handleSquareConnectCallback = async (req: AuthRequest, res: Respons
         },
       });
     } else if (ownerType === 'CONSIGNOR') {
-      // Same five columns, same unconditional update as before -- now via the shared helper
-      // that the consignor portal flow also uses (consignorSquareConnectService.ts).
-      await persistConsignorSquareConnection(
+      // Shared with the consignor portal flow (consignorSquareConnectService.ts). A different account
+      // than the confirmed one is not used until the consignor confirms it.
+      const outcome = await persistConsignorSquareConnection(
         ownerId,
         { squareAccessTokenEncrypted, squareRefreshTokenEncrypted, squareTokenExpiresAt },
         status,
         'ORGANIZER'
       );
+      if (outcome === 'PENDING') {
+        pendingConfirmation = true;
+        await announcePendingPayoutAccount(ownerId);
+      }
     } else {
       await prisma.vendorBooth.update({
         where: { id: ownerId },
@@ -394,6 +402,7 @@ export const handleSquareConnectCallback = async (req: AuthRequest, res: Respons
       squareOnboarded: status.active,
       squareLocationId: status.locationId,
       payoutsFlaggedForReview: flaggedForReview,
+      pendingConfirmation,
       tokenPersisted: true, // Wave 0.5 (2026-09-07) -- see the persistence block above
     });
   } catch (error: any) {

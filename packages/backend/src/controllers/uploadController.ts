@@ -13,6 +13,7 @@ import { trackCloudinaryServe } from '../lib/cloudinaryBandwidthTracker';
 import { getAiGate, resolveTier, MAX_RAPID_BATCH_FILES } from '../middleware/aiUploadGate'; // paid-AI route gate (organizer + ownership + atomic quota reservation)
 import { checkAiTagQuota } from '../lib/aiTagsQuotaTracker';
 import { prepareImageForPublicUpload } from '../utils/imageMetadata';
+import { ensureCurrentTermsId } from '../services/consignorTermsService';
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -620,6 +621,7 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
         isActive: true,
         autoEnhanced,
         consignorId: resolvedConsignorId,
+        ...(resolvedConsignorId ? { consignorTermsId: await ensureCurrentTermsId(prisma, resolvedConsignorId) } : {}),
       }
     });
 

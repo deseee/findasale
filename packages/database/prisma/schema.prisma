@@ -1553,6 +1553,7 @@ model Item {
   typology                        ItemTypology?
   // Feature #70 / #309: Consignment — consignorId now FKs Consignor model (migrated S533 from User pre-wire)
   consignorId                     String? // FK to Consignor model (TEAMS)
+  consignorTermsId                String? // ConsignorTerms the item came in under. Null = the consignor's current terms. No FK on purpose; read through consignorTermsService.ts
   consignmentSplitPct             Decimal? // Legacy split pct field — superseded by Consignor.commissionRate
   consignor                       Consignor?              @relation("ConsignorItems", fields: [consignorId], references: [id], onDelete: SetNull)
   // Vendor Booth Payments (2026-07-07, ADR-015/016/017): attribution to a flea-market VendorBooth.
@@ -6057,6 +6058,20 @@ model Consignor {
   // state for the consignor-portal Square flow. Set on start, consumed (nulled) on callback, so a
   // state can complete at most once and only the latest start is valid. Never returned by any API.
   squarePortalOAuthNonce String?
+  // Terms that stay with the item (consignorTermsService.ts). commissionRate / useTieredCommission above are the terms the
+  // organizer offers; currentTermsId is the ConsignorTerms row new items come in under. They differ while the consignor
+  // has not accepted a change yet. Null = the offered terms apply.
+  currentTermsId    String?
+  // When the consignor was mailed about the terms on offer. Null = not mailed since they last changed.
+  termsAskedAt      DateTime?
+  terms             ConsignorTerms[]
+  // The Square account last confirmed for this consignor. Kept after a disconnect, so a different account later is
+  // recognised as a change (consignorPayoutAccountService.ts).
+  squareConfirmedAccountId String?
+  payoutAccountChanges     ConsignorPayoutAccountChange[]
+  // The address before the organizer last changed it, so a payout account change is told to that address too for a while.
+  previousEmail     String?
+  emailChangedAt    DateTime?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
@@ -6126,6 +6141,46 @@ model ConsignorIntakeAppointment {
   @@index([workspaceId])
   @@index([startsAt])
   @@index([status])
+}
+
+// One set of terms a consignor's items came in under: the rate, the price bands when tiered, and the agreement text with
+// the time it was accepted (null when never accepted). Rows are not changed afterwards. See consignorTermsService.ts.
+model ConsignorTerms {
+  id                  String    @id @default(cuid())
+  consignorId         String
+  consignor           Consignor @relation(fields: [consignorId], references: [id], onDelete: Cascade)
+  commissionRate      Decimal   @db.Decimal(5, 2)
+  useTieredCommission Boolean   @default(false)
+  tiers               Json? // [{ minPrice, maxPrice, consignorRate }] as 2-decimal strings, low to high; maxPrice null = open-ended
+  agreementVersion    Int?
+  agreementText       String?   @db.Text
+  acceptedAt          DateTime?
+  createdAt           DateTime  @default(now())
+
+  @@index([consignorId, createdAt])
+}
+
+// A new payout account for a consignor that waits for confirmation. See consignorPayoutAccountService.ts.
+model ConsignorPayoutAccountChange {
+  id                          String    @id @default(cuid())
+  consignorId                 String
+  consignor                   Consignor @relation(fields: [consignorId], references: [id], onDelete: Cascade)
+  pendingKey                  String?   @unique // = consignorId while it waits, null once confirmed
+  source                      String // PORTAL | ORGANIZER
+  squareAccountId             String
+  squareOnboarded             Boolean   @default(false)
+  squareAccessTokenEncrypted  String?
+  squareRefreshTokenEncrypted String?
+  squareTokenExpiresAt        DateTime?
+  codeHash                    String?   @unique // SHA-256 of the single-use code in the mailed link
+  codeSentAt                  DateTime?
+  codeExpiresAt               DateTime?
+  requestedAt                 DateTime  @default(now())
+  confirmedAt                 DateTime?
+  confirmedBy                 String? // CONSIGNOR | ORGANIZER
+  confirmedByUserId           String?
+
+  @@index([consignorId])
 }
 
 // Consignor agreement, in-app (Patrick, 2026-09-25): versioned text of the consignor

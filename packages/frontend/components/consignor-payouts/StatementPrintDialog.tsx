@@ -8,6 +8,8 @@ import {
   fmtMoney,
   methodLabel,
   normalizeStatement,
+  ratePctLabel,
+  soldForLabel,
   errMsg,
 } from '../../lib/types/consignorSettlement';
 import { ModalShell, btnOutline, btnPrimary } from './ui';
@@ -74,8 +76,10 @@ const StatementSheet: React.FC<{ s: StatementView; forPrint?: boolean }> = ({ s,
           <thead>
             <tr className={`border-b ${line} text-left ${muted}`}>
               <th className="py-1 pr-2 font-bold">Item</th>
-              <th className="py-1 pr-2 font-bold">Sold</th>
-              <th className="py-1 pr-2 font-bold text-right">Price</th>
+              <th className="py-1 pr-2 font-bold">Date</th>
+              <th className="py-1 pr-2 font-bold text-right">Sold for</th>
+              <th className="py-1 pr-2 font-bold text-right">Paid on</th>
+              <th className="py-1 pr-2 font-bold text-right">Rate</th>
               <th className="py-1 font-bold text-right">Your share</th>
             </tr>
           </thead>
@@ -84,7 +88,9 @@ const StatementSheet: React.FC<{ s: StatementView; forPrint?: boolean }> = ({ s,
               <tr key={i.id} className={`border-b ${line}`}>
                 <td className="py-1 pr-2">{i.title}</td>
                 <td className="py-1 pr-2">{fmtDate(i.soldAt)}</td>
-                <td className="py-1 pr-2 text-right">{fmtMoney(i.salePrice)}</td>
+                <td className="py-1 pr-2 text-right">{soldForLabel(i.soldFor)}</td>
+                <td className="py-1 pr-2 text-right">{fmtMoney(i.paidOn ?? i.salePrice)}</td>
+                <td className="py-1 pr-2 text-right">{ratePctLabel(i.ratePct)}</td>
                 <td className="py-1 text-right">{i.net !== null ? fmtMoney(i.net) : ''}</td>
               </tr>
             ))}
@@ -109,6 +115,7 @@ const StatementSheet: React.FC<{ s: StatementView; forPrint?: boolean }> = ({ s,
         </div>
       </div>
 
+      {s.items.length > 0 && s.amountsNote && <p className={`text-xs mt-4 ${muted}`}>{s.amountsNote}</p>}
       <p className={`text-xs mt-4 ${muted}`}>
         {s.businessName || 'The seller'} pays this amount directly. FindA.Sale keeps the numbers and does
         not send or hold any money.

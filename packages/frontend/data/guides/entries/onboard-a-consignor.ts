@@ -84,6 +84,9 @@ Yes. You can add a consignor and start tagging their items at any point before c
 **Can a consignor have a different split for different items?**
 Not directly. The split is set per consignor. If you need different rates for the same person across different categories, the workaround is to create two separate consignor entries (example: "Maria: Jewelry" at 70% and "Maria: Furniture" at 50%).
 
+**What happens when I change a consignor's split?**
+The new split counts for items brought in from then on. Items you already have are paid at the split they came in under. We ask the consignor to accept the change in their portal. If they accepted an earlier agreement, that one applies to new items too until they accept.
+
 **What if I forget to tag an item before the sale closes?**
 You can still assign it in the Settlement hub before you mark the consignor as paid. Do it before you export their line items.
 

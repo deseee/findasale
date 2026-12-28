@@ -91,6 +91,7 @@ function makeTx() {
       }),
     },
     consignor: { findFirst: jest.fn(async () => ({ id: 'con1', archivedAt: null })) },
+    consignorTerms: { findMany: jest.fn(async () => [{ id: 'terms_1' }]) },
   };
 }
 

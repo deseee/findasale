@@ -29,6 +29,8 @@ const TABLES = [
   'item',
   'purchase',
   'commissionTier',
+  'consignorTerms',
+  'consignorPayoutAccountChange',
   'consignorPayout',
   'consignorPayoutItem',
   'consignorSettlementBatch',
@@ -212,6 +214,8 @@ export function createFakeDb() {
     consignorPayoutEvent: () => ({ createdAt: nextDate() }),
     purchase: () => ({ createdAt: nextDate() }),
     item: () => ({ updatedAt: nextDate() }),
+    consignorTerms: () => ({ acceptedAt: null, agreementText: null, createdAt: nextDate() }),
+    consignorPayoutAccountChange: () => ({ requestedAt: nextDate() }),
   };
 
   function model(table: Table, idPrefix: string) {
@@ -265,6 +269,10 @@ export function createFakeDb() {
         Object.assign(row, clean(args.data));
         return project(table, row, args);
       },
+      async upsert(args: Row) {
+        const row = store[table].find((r) => matches(table, r, args.where));
+        return row ? (this as any).update({ where: { id: row.id }, data: args.update }) : (this as any).create({ data: args.create });
+      },
       async updateMany(args: Row) {
         const rows = store[table].filter((r) => matches(table, r, args.where));
         for (const r of rows) {
@@ -293,11 +301,25 @@ export function createFakeDb() {
     item: model('item', 'item'),
     purchase: model('purchase', 'pur'),
     commissionTier: model('commissionTier', 'tier'),
+    consignorTerms: model('consignorTerms', 'terms'),
+    consignorPayoutAccountChange: model('consignorPayoutAccountChange', 'pac'),
     consignorPayout: model('consignorPayout', 'payout'),
     consignorPayoutItem: model('consignorPayoutItem', 'line'),
     consignorSettlementBatch: model('consignorSettlementBatch', 'batch'),
     consignorPayoutEvent: model('consignorPayoutEvent', 'evt'),
     workspaceSettings: model('workspaceSettings', 'wss'),
+    // Row locks: transactions here already run one after the other.
+    async $queryRaw() {
+      return [];
+    },
+    // The one raw write in this code: consignorTermsService.keepTermsOnItems.
+    async $executeRaw(sql: TemplateStringsArray, termsId: string, consignorId: string) {
+      if (!sql.join('?').includes('UPDATE "Item" SET "consignorTermsId"')) throw new Error('fakeLedgerDb: unsupported raw write');
+      const own = new Set(store.consignorTerms.filter((t) => t.consignorId === consignorId).map((t) => t.id));
+      const rows = store.item.filter((i) => i.consignorId === consignorId && !own.has(i.consignorTermsId));
+      for (const r of rows) r.consignorTermsId = termsId;
+      return rows.length;
+    },
     async $transaction(cb: (tx: any) => Promise<any>) {
       const run = chain.then(async () => {
         const snapshot: Record<string, Row[]> = {};

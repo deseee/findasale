@@ -3,21 +3,15 @@
  * is written to the Consignor row, shared by BOTH paths so they can never drift:
  *
  *   1. The organizer path (squareConnectController.ts handleSquareConnectCallback, CONSIGNOR
- *      branch): an authenticated organizer connects Square on the consignor's behalf. Behavior is
- *      unchanged from before this file existed: an unconditional update of the same five columns.
+ *      branch): an authenticated organizer connects Square on the consignor's behalf.
  *
  *   2. The consignor PORTAL path (no FindA.Sale account): the consignor opens their emailed
  *      portal link (Consignor.portalToken, a capability URL) and connects Square themselves.
- *      Because a link alone must never be able to silently redirect where someone's money goes,
- *      the portal path is FIRST CONNECT ONLY:
- *        - start and callback both refuse (409 SQUARE_ALREADY_CONNECTED) once the consignor is
- *          squareOnboarded with a squareAccountId; to swap accounts the consignor (or the organizer)
- *          must disconnect first (disconnectPortalSquare below, 2026-10-06), which emails the
- *          organizer and the consignor;
- *        - if a not-yet-active Square account is already stored, the portal may only reconnect
- *          the SAME Square merchant (SQUARE_ACCOUNT_MISMATCH otherwise);
- *        - the write itself is conditional (updateMany guarded on squareAccountId being null or
- *          the same merchant), so a concurrent organizer connect can never be overwritten.
+ *
+ *      On both paths only the FIRST account, or the same account again, is saved directly. A different
+ *      one waits until the consignor confirms it by mail (consignorPayoutAccountService.ts), because a
+ *      link alone must never be able to redirect where someone's money goes. While an account is active
+ *      the portal starts a connection only when asked for a change (startPortalSquareConnection).
  *      State handling: a signed portal-variant state (squareConnectService.ts
  *      encodeSquarePortalOAuthState) bound to the consignor id, 20-minute TTL, with a single-use
  *      nonce whose SHA-256 is stored on the row at start and consumed atomically on callback.
@@ -50,12 +44,21 @@ import {
   sendOrganizerConsignorSquareConnectedNotice,
   sendOrganizerConsignorSquareDisconnectedNotice,
 } from './consignorEmailService';
+import { consignorHasSquareData, revokeConsignorSquareConnection } from './consignorSquareDisconnectService';
 import {
-  CONSIGNOR_SQUARE_CLEARED_FIELDS,
-  consignorHasSquareData,
-  revokeConsignorSquareConnection,
-} from './consignorSquareDisconnectService';
-import { consignorSquareStatus, portalCanConnectSquare, type ConsignorSquareStatus } from '../utils/consignorSquareStatus';
+  announcePendingPayoutAccount,
+  loadPendingPayoutAccounts,
+  resendPayoutAccountConfirmation,
+  saveConsignorSquareAccount,
+  type PendingPayoutAccountView,
+  type SaveOutcome,
+} from './consignorPayoutAccountService';
+import {
+  consignorSquareDisconnectData,
+  consignorSquareStatus,
+  portalCanConnectSquare,
+  type ConsignorSquareStatus,
+} from '../utils/consignorSquareStatus';
 
 // ---------------------------------------------------------------------------------------------
 // Status helpers (used by the organizer list and the public portal)
@@ -95,31 +98,16 @@ export function consignorSquareConnectionData(tokens: EncryptedSquareTokenFields
 }
 
 /**
- * Writes a consignor's Square connection.
- *  - mode 'ORGANIZER': unconditional update, byte-for-byte what handleSquareConnectCallback did
- *    inline before this refactor. Returns true (update throws if the row is gone, as before).
- *  - mode 'PORTAL': conditional write; only succeeds when no Square account is stored yet or the
- *    stored one is the same merchant. Returns false when the guard did not match.
+ * Writes a consignor's Square connection: 'SAVED' when it is the first account or the confirmed one again, 'PENDING' when
+ * it is a different account, which is then kept aside until it is confirmed.
  */
 export async function persistConsignorSquareConnection(
   consignorId: string,
   tokens: EncryptedSquareTokenFields,
   status: SquareAccountStatus,
   mode: 'ORGANIZER' | 'PORTAL'
-): Promise<boolean> {
-  const data = consignorSquareConnectionData(tokens, status);
-  if (mode === 'ORGANIZER') {
-    await prisma.consignor.update({ where: { id: consignorId }, data });
-    return true;
-  }
-  const result = await prisma.consignor.updateMany({
-    where: {
-      id: consignorId,
-      OR: [{ squareAccountId: null }, { squareAccountId: status.merchantId }],
-    },
-    data,
-  });
-  return result.count > 0;
+): Promise<SaveOutcome> {
+  return saveConsignorSquareAccount(consignorId, consignorSquareConnectionData(tokens, status), mode);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -135,7 +123,6 @@ export type PortalSquareErrorCode =
   | 'STATE_USED'
   | 'CODE_INVALID'
   | 'SQUARE_EXCHANGE_FAILED'
-  | 'SQUARE_ACCOUNT_MISMATCH'
   | 'REQUEST_NOT_SENT';
 
 export class PortalSquareError extends Error {
@@ -152,14 +139,12 @@ export class PortalSquareError extends Error {
 const MSG = {
   notFound: 'Portal not found',
   alreadyConnected:
-    'A Square account is already connected for your payouts. To use a different one, disconnect it first from your portal.',
+    'A Square account is already connected for your payouts. To use a different one, choose "Use a different account" in your portal.',
   unavailable: 'Square connection is not available right now. Please try again later.',
   stateInvalid: 'This Square connection link has expired or is not valid. Please start again from your portal.',
   stateUsed: 'This Square connection was already used or replaced by a newer one. Please start again from your portal.',
   codeInvalid: 'Square did not send back a valid response. Please start again from your portal.',
   exchangeFailed: 'Square could not confirm the connection. Please start again from your portal.',
-  accountMismatch:
-    'A different Square account is already saved for your payouts. If it needs to change, please contact your organizer.',
 };
 
 const PORTAL_CONSIGNOR_SELECT = {
@@ -171,6 +156,7 @@ const PORTAL_CONSIGNOR_SELECT = {
   squareAccessTokenEncrypted: true,
   squareRefreshTokenEncrypted: true,
   squareTokenExpiresAt: true,
+  squareConfirmedAccountId: true,
   squarePortalOAuthNonce: true,
   payoutsFlaggedForReview: true,
 } as const;
@@ -188,13 +174,27 @@ export interface PortalSquareStatusView {
   status: ConsignorSquareStatus;
   canConnect: boolean;
   payoutsFlaggedForReview: boolean;
+  /** A different account that waits for confirmation, or null. */
+  pending: Omit<PendingPayoutAccountView, 'id'> | null;
 }
 
-function statusView(row: { squareAccountId: string | null; squareOnboarded: boolean; payoutsFlaggedForReview: boolean }): PortalSquareStatusView {
+async function pendingFor(row: { id: string; email: string | null }): Promise<PortalSquareStatusView['pending']> {
+  const waiting = (await loadPendingPayoutAccounts([row])).get(row.id);
+  return waiting ? { requestedAt: waiting.requestedAt, confirmBy: waiting.confirmBy, linkSent: waiting.linkSent } : null;
+}
+
+async function statusView(row: {
+  id: string;
+  email: string | null;
+  squareAccountId: string | null;
+  squareOnboarded: boolean;
+  payoutsFlaggedForReview: boolean;
+}): Promise<PortalSquareStatusView> {
   return {
     status: consignorSquareStatus(row),
     canConnect: portalCanConnectSquare(row),
     payoutsFlaggedForReview: Boolean(row.payoutsFlaggedForReview),
+    pending: await pendingFor(row),
   };
 }
 
@@ -207,12 +207,16 @@ export async function getPortalSquareStatus(portalToken: unknown): Promise<Porta
 
 /**
  * Start: returns the Square authorize URL. Stores only the SHA-256 of the fresh nonce, which
- * invalidates any earlier unfinished start for this consignor.
+ * invalidates any earlier unfinished start for this consignor. While an account is active this
+ * needs `change`: the consignor asked to use a different account, which then waits for confirmation.
  */
-export async function startPortalSquareConnection(portalToken: unknown): Promise<{ onboardingUrl: string }> {
+export async function startPortalSquareConnection(
+  portalToken: unknown,
+  opts: { change?: boolean } = {}
+): Promise<{ onboardingUrl: string }> {
   const consignor = await findConsignorByPortalToken(portalToken);
   if (!consignor) throw new PortalSquareError(404, 'PORTAL_NOT_FOUND', MSG.notFound);
-  if (!portalCanConnectSquare(consignor)) {
+  if (!portalCanConnectSquare(consignor) && opts.change !== true) {
     throw new PortalSquareError(409, 'SQUARE_ALREADY_CONNECTED', MSG.alreadyConnected);
   }
   let built: { url: string; nonce: string };
@@ -232,14 +236,16 @@ export async function startPortalSquareConnection(portalToken: unknown): Promise
 export interface PortalSquareCallbackResult extends PortalSquareStatusView {
   squareOnboarded: boolean;
   needsActivation: boolean;
+  /** True when the account is a different one and waits for confirmation; nothing about the payouts changed yet. */
+  pendingConfirmation: boolean;
 }
 
 /**
  * Callback: completes the portal connection. Order matters:
  *   decode state -> resolve consignor from the portal token in the URL -> state must name THAT
- *   consignor -> refuse if already connected -> consume the nonce atomically (replay guard) ->
- *   exchange the code -> refuse a different merchant than one already stored -> conditional write
- *   -> bank-fingerprint check -> notify consignor and organizer (non-blocking).
+ *   consignor -> consume the nonce atomically (replay guard) -> exchange the code -> save the
+ *   account, or keep it waiting when it differs from the confirmed one -> bank-fingerprint check ->
+ *   notify consignor and organizer (non-blocking).
  */
 export async function completePortalSquareConnection(params: {
   portalToken: unknown;
@@ -256,10 +262,6 @@ export async function completePortalSquareConnection(params: {
     // A state minted for a different consignor's portal. Same user-facing message as an
     // invalid state so the response does not confirm which consignor the state belongs to.
     throw new PortalSquareError(403, 'STATE_MISMATCH', MSG.stateInvalid);
-  }
-
-  if (!portalCanConnectSquare(consignor)) {
-    throw new PortalSquareError(409, 'SQUARE_ALREADY_CONNECTED', MSG.alreadyConnected);
   }
 
   const code = params.code;
@@ -288,17 +290,23 @@ export async function completePortalSquareConnection(params: {
     throw new PortalSquareError(502, 'SQUARE_EXCHANGE_FAILED', MSG.exchangeFailed);
   }
 
-  if (consignor.squareAccountId && consignor.squareAccountId !== status.merchantId) {
-    throw new PortalSquareError(409, 'SQUARE_ACCOUNT_MISMATCH', MSG.accountMismatch);
-  }
-
-  const written = await persistConsignorSquareConnection(consignor.id, encryptSquareTokenFields(token), status, 'PORTAL');
-  if (!written) throw new PortalSquareError(409, 'SQUARE_ACCOUNT_MISMATCH', MSG.accountMismatch);
+  const outcome = await persistConsignorSquareConnection(consignor.id, encryptSquareTokenFields(token), status, 'PORTAL');
 
   // Non-fatal by design (never throws), awaited for the same reason as the organizer callback:
   // this is the moment the access token is in hand.
   await fetchAndCheckSquareBankFingerprints(token.accessToken, status.merchantId);
   const flagged = await isPayoutFlaggedForReview('CONSIGNOR', consignor.id);
+
+  if (outcome === 'PENDING') {
+    console.log(`[consignorSquareConnect] Different Square account for consignor ${consignor.id} waits for confirmation.`);
+    await announcePendingPayoutAccount(consignor.id);
+    return {
+      ...(await statusView({ ...consignor, payoutsFlaggedForReview: flagged })),
+      squareOnboarded: Boolean(consignor.squareOnboarded),
+      needsActivation: false,
+      pendingConfirmation: true,
+    };
+  }
 
   console.log(`[consignorSquareConnect] Portal Square connect completed for consignor ${consignor.id}: active=${status.active}.`);
 
@@ -310,8 +318,10 @@ export async function completePortalSquareConnection(params: {
     status: status.active ? 'ACTIVE' : 'NEEDS_ACTIVATION',
     canConnect: !status.active,
     payoutsFlaggedForReview: flagged,
+    pending: null,
     squareOnboarded: status.active,
     needsActivation: !status.active,
+    pendingConfirmation: false,
   };
 }
 
@@ -406,6 +416,13 @@ export async function refreshPortalSquareStatus(portalToken: unknown): Promise<P
   }
 }
 
+/** "Send it again" on the portal: a fresh confirmation link to the address on file, never to anyone else. */
+export async function resendPortalPayoutConfirmation(portalToken: unknown): Promise<{ sent: true }> {
+  const consignor = await findConsignorByPortalToken(portalToken);
+  if (!consignor) throw new PortalSquareError(404, 'PORTAL_NOT_FOUND', MSG.notFound);
+  return resendPayoutAccountConfirmation(consignor.id);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Self-serve disconnect + data-removal request (2026-10-06)
 // ---------------------------------------------------------------------------------------------
@@ -427,10 +444,11 @@ export async function disconnectPortalSquare(portalToken: unknown): Promise<Port
   const consignor = await findConsignorByPortalToken(portalToken);
   if (!consignor) throw new PortalSquareError(404, 'PORTAL_NOT_FOUND', MSG.notFound);
 
-  const notConnected = (): PortalSquareDisconnectResult => ({
+  const notConnected = async (): Promise<PortalSquareDisconnectResult> => ({
     status: 'NOT_CONNECTED',
     canConnect: true,
     payoutsFlaggedForReview: Boolean(consignor.payoutsFlaggedForReview),
+    pending: await pendingFor(consignor),
     disconnected: false,
   });
   if (!consignorHasSquareData(consignor)) return notConnected();
@@ -439,7 +457,7 @@ export async function disconnectPortalSquare(portalToken: unknown): Promise<Port
 
   const cleared = await prisma.consignor.updateMany({
     where: { id: consignor.id, squareAccountId: consignor.squareAccountId ?? null },
-    data: { ...CONSIGNOR_SQUARE_CLEARED_FIELDS },
+    data: consignorSquareDisconnectData(consignor),
   });
   if (cleared.count === 0) return notConnected();
 
@@ -447,7 +465,7 @@ export async function disconnectPortalSquare(portalToken: unknown): Promise<Port
   void notifyPortalSquareDisconnected(consignor.id).catch((err) =>
     console.warn('[consignorSquareConnect] disconnect notices failed:', err?.message || err)
   );
-  return { ...notConnected(), disconnected: true };
+  return { ...(await notConnected()), disconnected: true };
 }
 
 /** Emails the workspace owner (and the consignor) after a portal disconnect. Never throws. */

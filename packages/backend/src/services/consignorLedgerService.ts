@@ -80,6 +80,10 @@ export const MAX_REASON_LENGTH = 500;
 export const STATEMENT_FOOTER =
   'Amounts are based on item sale prices before sales tax. Sales tax, where it applies, is handled by the organizer and is not part of your share.';
 
+/** Says what the two amounts on a statement line are. */
+export const AMOUNTS_NOTE =
+  'Sold for is what the buyer paid, less refunds. It can include shipping or fees. Paid on is the amount your share was worked out on.';
+
 /** Batch statuses under which payouts may be marked paid / statements sent. */
 const BATCH_OPEN_STATUSES = ['APPROVED', 'PARTIALLY_PAID', 'COMPLETED', 'PARTIAL', 'PROCESSING'];
 /** Payout statuses that mean "owed, not yet paid" (MANUAL_CASH_CHECK is the legacy spelling). */
@@ -410,6 +414,7 @@ export async function loadUnsettled(db: LedgerDb, opts: LoadUnsettledOptions): P
       workspaceId: true,
       commissionRate: true,
       useTieredCommission: true,
+      currentTermsId: true,
       preferredPayoutMethod: true,
       squareOnboarded: true,
     },
@@ -431,6 +436,7 @@ export async function loadUnsettled(db: LedgerDb, opts: LoadUnsettledOptions): P
       priceBeforeMarkdown: true,
       updatedAt: true,
       consignorId: true,
+      consignorTermsId: true,
       stockTotal: true,
       purchases: { select: { id: true, amount: true, status: true, refundedAmount: true, createdAt: true, isTestTransaction: true } },
     },
@@ -579,8 +585,8 @@ export async function loadUnsettled(db: LedgerDb, opts: LoadUnsettledOptions): P
 
     // ADR-096: the one shared commission function. Do not compute shares anywhere else.
     const calc = await calculateConsignorPayout(
-      { id: c.id, workspaceId: c.workspaceId, commissionRate: c.commissionRate, useTieredCommission: c.useTieredCommission },
-      candidates.map((x) => ({ id: x.item.id, price: x.price }))
+      { id: c.id, workspaceId: c.workspaceId, commissionRate: c.commissionRate, useTieredCommission: c.useTieredCommission, currentTermsId: c.currentTermsId },
+      candidates.map((x) => ({ id: x.item.id, price: x.price, consignorTermsId: x.item.consignorTermsId }))
     );
     const calcById = new Map(calc.lines.map((l) => [l.itemId, l]));
 
@@ -632,7 +638,61 @@ export async function loadUnsettled(db: LedgerDb, opts: LoadUnsettledOptions): P
   return { consignors: result, excluded };
 }
 
+// ── Per-item money, for the consignor's portal and the organizer's consignor page ──────────
+
+export interface ItemMoney {
+  /** What the buyer paid, net of refunds. Null when no payment is on record for the item. */
+  soldFor: string | null;
+  /** The amount the consignor's share was worked out on. */
+  paidOn: string | null;
+  /** The consignor's rate for this item, in percent. */
+  ratePct: string | null;
+}
+
+/** The amount a line's share was worked out on: the tag price, or the net amount paid after a partial refund. */
+export function paidOnAmount(l: { basisSource?: string | null; collectedAmount?: unknown; listPrice: unknown }): unknown {
+  return l.basisSource === 'PURCHASE' && l.collectedAmount !== null && l.collectedAmount !== undefined ? l.collectedAmount : l.listPrice;
+}
+
+/**
+ * "Sold for", "paid on" and the rate for each of one consignor's items. A sold item in a payout shows its recorded
+ * figures; a sold item not settled yet shows what the ledger would pay now; an item still for sale shows only its rate.
+ */
+export async function loadItemMoney(db: LedgerDb, p: { workspaceId: string; consignorId: string }): Promise<Map<string, ItemMoney>> {
+  const out = new Map<string, ItemMoney>();
+  const consignor = await db.consignor.findFirst({
+    where: { id: p.consignorId, workspaceId: p.workspaceId },
+    select: { id: true, workspaceId: true, commissionRate: true, useTieredCommission: true, currentTermsId: true },
+  });
+  if (!consignor) return out;
+  const forSale: any[] = await db.item.findMany({
+    where: { consignorId: p.consignorId, status: { not: 'SOLD' } },
+    select: { id: true, price: true, consignorTermsId: true },
+  });
+  const calc = await calculateConsignorPayout(consignor, forSale);
+  for (const l of calc.lines) {
+    // An item without a price has no price band yet.
+    out.set(l.itemId, { soldFor: null, paidOn: null, ratePct: l.tierLabel !== null && l.price.isZero() ? null : money(l.ratePct) });
+  }
+
+  const unsettled = await loadUnsettled(db, { workspaceId: p.workspaceId, consignorIds: [p.consignorId] });
+  const open = unsettled.consignors.flatMap((c) => c.lines);
+  const recorded: any[] = await db.consignorPayoutItem.findMany({
+    where: { consignorId: p.consignorId, activeItemKey: { not: null } },
+    select: { itemId: true, listPrice: true, collectedAmount: true, basisSource: true, ratePct: true },
+  });
+  for (const l of [...open, ...recorded]) {
+    if (l.itemId) out.set(l.itemId, { soldFor: money(l.collectedAmount), paidOn: money(paidOnAmount(l)), ratePct: money(l.ratePct) });
+  }
+  return out;
+}
+
 // ── Serializers ────────────────────────────────────────────────────────────────────────────
+
+/** The one rate every line was worked out at, or null when it differs between them. */
+function commonRate(lines: LedgerLine[]): Decimal | null {
+  return lines.length && lines.every((l) => l.ratePct.equals(lines[0].ratePct)) ? lines[0].ratePct : null;
+}
 
 export function serializeLine(l: LedgerLine) {
   return {
@@ -644,6 +704,7 @@ export function serializeLine(l: LedgerLine) {
     priceBeforeMarkdown: money(l.priceBeforeMarkdown),
     markedDown: l.priceBeforeMarkdown !== null && l.priceBeforeMarkdown.greaterThan(l.listPrice),
     collectedAmount: money(l.collectedAmount),
+    paidOn: money(paidOnAmount(l)),
     basisSource: l.basisSource,
     varianceFlag: l.varianceFlag,
     ratePct: money(l.ratePct),
@@ -658,7 +719,8 @@ export function serializeUnsettledConsignor(c: UnsettledConsignor) {
     name: c.consignor.name,
     email: c.consignor.email,
     hasEmail: Boolean(c.consignor.email),
-    commissionRate: money(c.consignor.commissionRate),
+    // The rate these items are paid at, not the consignor's rate of today. Null when it differs per item.
+    commissionRate: money(commonRate(c.lines)),
     useTieredCommission: c.consignor.useTieredCommission,
     preferredPayoutMethod: c.consignor.preferredPayoutMethod,
     squareOnboarded: c.consignor.squareOnboarded,
@@ -687,6 +749,7 @@ function serializeStoredItem(i: any) {
     priceBeforeMarkdown: money(i.priceBeforeMarkdown),
     markedDown: i.priceBeforeMarkdown != null && D(i.priceBeforeMarkdown).greaterThan(D(i.listPrice)),
     collectedAmount: money(i.collectedAmount),
+    paidOn: money(paidOnAmount(i)),
     basisSource: i.basisSource,
     varianceFlag: Boolean(i.varianceFlag),
     ratePct: money(i.ratePct),
@@ -1852,12 +1915,17 @@ export interface Statement {
     title: string;
     soldAt: string | null;
     listPrice: string | null;
+    /** What the buyer paid, net of refunds; null when no payment is on record. */
+    soldFor: string | null;
+    /** The amount the share was worked out on. */
+    paidOn: string | null;
     priceBeforeMarkdown: string | null;
     markedDown: boolean;
     ratePct: string | null;
     consignorShare: string | null;
   }[];
   totals: { itemCount: number; gross: string | null; consignorShare: string | null };
+  amountsNote: string;
   footer: string;
   generatedAt: string;
 }
@@ -1903,7 +1971,7 @@ export async function buildStatement(db: LedgerDb, p: { workspaceId: string; pay
   const norm = normalizePayoutStatus(payout.status);
   const batchStatus: string | null = payout.settlementBatch?.status ?? null;
   const items: any[] = payout.items || [];
-  const gross = items.length ? items.reduce((s, i) => s.plus(D(i.listPrice)), new Decimal(0)) : D(payout.totalSales);
+  const gross = items.length ? items.reduce((s, i) => s.plus(D(paidOnAmount(i))), new Decimal(0)) : D(payout.totalSales);
   const share = items.length ? items.reduce((s, i) => s.plus(D(i.consignorShare)), new Decimal(0)) : D(payout.netPayout);
   return {
     reference: payoutReference(payout.id),
@@ -1926,12 +1994,15 @@ export async function buildStatement(db: LedgerDb, p: { workspaceId: string; pay
       title: i.titleSnapshot,
       soldAt: iso(i.soldAt),
       listPrice: money(i.listPrice),
+      soldFor: money(i.collectedAmount),
+      paidOn: money(paidOnAmount(i)),
       priceBeforeMarkdown: money(i.priceBeforeMarkdown),
       markedDown: i.priceBeforeMarkdown != null && D(i.priceBeforeMarkdown).greaterThan(D(i.listPrice)),
       ratePct: money(i.ratePct),
       consignorShare: money(i.consignorShare),
     })),
     totals: { itemCount: items.length, gross: money(gross), consignorShare: money(share) },
+    amountsNote: AMOUNTS_NOTE,
     footer: STATEMENT_FOOTER,
     generatedAt: new Date().toISOString(),
   };
@@ -2104,6 +2175,7 @@ export const CSV_HEADERS = [
   'Payment method',
   'Date paid',
   'Payment reference',
+  'Share worked out on',
 ];
 
 export function buildBatchCsv(batch: any): string {
@@ -2126,7 +2198,7 @@ export function buildBatchCsv(batch: any): string {
     ];
     const items: any[] = payout.items || [];
     if (items.length === 0) {
-      rows.push([...common, '', '', '', numCell(payout.totalSales), '', '', numCell(payout.netPayout), '', ...paid]);
+      rows.push([...common, '', '', '', numCell(payout.totalSales), '', '', numCell(payout.netPayout), '', ...paid, numCell(payout.totalSales)]);
       continue;
     }
     for (const i of items) {
@@ -2141,6 +2213,7 @@ export function buildBatchCsv(batch: any): string {
         numCell(i.consignorShare),
         numCell(i.organizerShare),
         ...paid,
+        numCell(paidOnAmount(i)),
       ]);
     }
   }

@@ -515,16 +515,17 @@ export async function renderStatementPdf(st: Statement): Promise<Buffer> {
 
     const usd = (v: string | null) => `$${Number(v ?? 0).toFixed(2)}`;
     const date = (v: string | null) => (v ? new Date(v).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '');
-    const cols = { item: 48, sold: 252, price: 322, rate: 424, share: 476 };
+    const cols = { item: 48, sold: 210, soldFor: 272, paidOn: 332, rate: 436, share: 480 };
 
     const header = () => {
       doc.font('Helvetica-Bold').fontSize(9);
       const y = doc.y;
-      doc.text('Item', cols.item, y, { width: 200 });
-      doc.text('Sold', cols.sold, y, { width: 66 });
-      doc.text('Price', cols.price, y, { width: 96 });
-      doc.text('Rate', cols.rate, y, { width: 48 });
-      doc.text('Your share', cols.share, y, { width: 88, align: 'right' });
+      doc.text('Item', cols.item, y, { width: 158 });
+      doc.text('Date', cols.sold, y, { width: 60 });
+      doc.text('Sold for', cols.soldFor, y, { width: 58 });
+      doc.text('Paid on', cols.paidOn, y, { width: 100 });
+      doc.text('Rate', cols.rate, y, { width: 42 });
+      doc.text('Your share', cols.share, y, { width: 84, align: 'right' });
       doc.moveTo(48, y + 13).lineTo(564, y + 13).strokeColor('#999999').stroke();
       doc.y = y + 18;
     };
@@ -548,11 +549,12 @@ export async function renderStatementPdf(st: Statement): Promise<Buffer> {
         }
         const y = doc.y;
         doc.font('Helvetica').fontSize(9);
-        doc.text(l.title, cols.item, y, { width: 198, height: 12, ellipsis: true });
-        doc.text(date(l.soldAt), cols.sold, y, { width: 66 });
-        doc.text(l.markedDown && l.priceBeforeMarkdown ? `${usd(l.listPrice)} (was ${usd(l.priceBeforeMarkdown)})` : usd(l.listPrice), cols.price, y, { width: 100 });
-        doc.text(`${Number(l.ratePct ?? 0).toFixed(2)}%`, cols.rate, y, { width: 48 });
-        doc.text(usd(l.consignorShare), cols.share, y, { width: 88, align: 'right' });
+        doc.text(l.title, cols.item, y, { width: 156, height: 12, ellipsis: true });
+        doc.text(date(l.soldAt), cols.sold, y, { width: 60 });
+        doc.text(l.soldFor === null ? 'Not recorded' : usd(l.soldFor), cols.soldFor, y, { width: 58 });
+        doc.text(l.markedDown && l.priceBeforeMarkdown ? `${usd(l.paidOn)} (was ${usd(l.priceBeforeMarkdown)})` : usd(l.paidOn), cols.paidOn, y, { width: 102 });
+        doc.text(`${Number(l.ratePct ?? 0).toFixed(2)}%`, cols.rate, y, { width: 42 });
+        doc.text(usd(l.consignorShare), cols.share, y, { width: 84, align: 'right' });
         doc.y = y + 16;
       }
     } else {
@@ -565,7 +567,7 @@ export async function renderStatementPdf(st: Statement): Promise<Buffer> {
     doc.text(`Items: ${st.totals.itemCount}    Total sales: ${usd(st.totals.gross)}`, 48);
     doc.fontSize(13).text(`Your share: ${usd(st.totals.consignorShare)}`, 48);
     doc.moveDown(1);
-    doc.font('Helvetica').fontSize(8).fillColor('#555555').text(st.footer, 48, doc.y, { width: 516 });
+    doc.font('Helvetica').fontSize(8).fillColor('#555555').text(st.lines.length ? `${st.amountsNote} ${st.footer}` : st.footer, 48, doc.y, { width: 516 });
     doc.end();
   });
 }

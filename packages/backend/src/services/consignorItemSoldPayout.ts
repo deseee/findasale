@@ -33,6 +33,8 @@ export async function getConsignorItemSoldPayout(item: {
   id: string;
   price: number | null | undefined;
   consignorId?: string | null;
+  /** The terms the item came in under; it is paid at those, not at a rate set later. */
+  consignorTermsId?: string | null;
 }): Promise<ConsignorItemSoldPayout | null> {
   if (!item.consignorId) return null;
   const consignor = await prisma.consignor.findUnique({ where: { id: item.consignorId } });
@@ -44,8 +46,9 @@ export async function getConsignorItemSoldPayout(item: {
       workspaceId: consignor.workspaceId,
       commissionRate: consignor.commissionRate,
       useTieredCommission: consignor.useTieredCommission,
+      currentTermsId: consignor.currentTermsId,
     },
-    [{ id: item.id, price: item.price ?? 0 }]
+    [{ id: item.id, price: item.price ?? 0, consignorTermsId: item.consignorTermsId }]
   );
 
   return {

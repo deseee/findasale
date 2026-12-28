@@ -19,7 +19,18 @@ import ConfirmDialog from '../../../components/ConfirmDialog';
 import ConsignorPayoutModal from '../../../components/ConsignorPayoutModal';
 import LockedPlaceholder from '../../../components/consignor-payouts/LockedPlaceholder';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
-import { payoutStatusLabel } from '../../../lib/types/consignorSettlement';
+import {
+  fmtMoney,
+  payoutStatusLabel,
+  ratePctLabel,
+  soldForLabel,
+} from '../../../lib/types/consignorSettlement';
+import {
+  ConsignorTermsInfo,
+  PAYOUT_ACCOUNT_WAITING_LABEL,
+  PayoutAccountPending,
+  keepsEarlierTerms,
+} from '../../../lib/types/consignorTerms';
 import { ChevronLeft } from 'lucide-react';
 
 interface Consignor {
@@ -29,12 +40,18 @@ interface Consignor {
   phone: string | null;
   commissionRate: string | number;
   preferredPayoutMethod?: string | null;
+  terms?: ConsignorTermsInfo | null;
+  payoutAccountPending?: PayoutAccountPending | null;
   items: Array<{
     id: string;
     title: string;
     price: string | number;
     status: string;
     createdAt: string;
+    // What the buyer paid, the amount the share is worked out on, and the rate. Null when unknown.
+    soldFor?: string | null;
+    paidOn?: string | null;
+    ratePct?: string | null;
   }>;
   payouts: Array<{
     id: string;
@@ -60,6 +77,9 @@ const ConsignorDetailPage: React.FC = () => {
   const [showPayoutModal, setShowPayoutModal] = useState(false);
   const [confirmNewLink, setConfirmNewLink] = useState(false);
   const [rotatingLink, setRotatingLink] = useState(false);
+  const [confirmAccount, setConfirmAccount] = useState(false);
+  const [discardAccount, setDiscardAccount] = useState(false);
+  const [accountBusy, setAccountBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<'items' | 'payouts'>('items');
 
   const fetchConsignor = async () => {
@@ -106,6 +126,23 @@ const ConsignorDetailPage: React.FC = () => {
     }
   };
 
+  // A new payout account is used once it is confirmed: by the consignor through the mailed link, or here when there is
+  // no email on file.
+  const handlePayoutAccount = async (action: 'confirm' | 'resend' | 'discard', done: string) => {
+    setConfirmAccount(false);
+    setDiscardAccount(false);
+    setAccountBusy(true);
+    try {
+      await api.post(`/consignors/${id}/payout-account/${action}`, { changeId: consignor?.payoutAccountPending?.id });
+      showToast(done, 'success');
+    } catch (error: any) {
+      showToast(error.response?.data?.error || 'That did not work. Please try again.', 'error');
+    } finally {
+      setAccountBusy(false);
+      fetchConsignor();
+    }
+  };
+
   if (authLoading || tierLoading) {
     return <div>Loading...</div>;
   }
@@ -135,6 +172,8 @@ const ConsignorDetailPage: React.FC = () => {
     );
   }
 
+  const terms = consignor.terms;
+  const pending = consignor.payoutAccountPending;
   const itemsSold = consignor.items.filter(i => i.status === 'SOLD').length;
   const totalSalesAmount = consignor.items
     .filter(i => i.status === 'SOLD')
@@ -169,8 +208,35 @@ const ConsignorDetailPage: React.FC = () => {
             {consignor.email && <p className="text-warm-600 dark:text-warm-400">{consignor.email}</p>}
             {consignor.phone && <p className="text-warm-600 dark:text-warm-400">{consignor.phone}</p>}
             <p className="text-amber-600 dark:text-amber-400 font-bold mt-2">
-              Commission: {Number(consignor.commissionRate).toFixed(1)}%
+              Commission: {terms ? terms.current : `${Number(consignor.commissionRate).toFixed(1)}%`}
             </p>
+            {terms && (
+              <div className="mt-1 text-sm text-warm-600 dark:text-warm-400">
+                {keepsEarlierTerms(terms) && (
+                  <p>
+                    New split waiting for them to accept: <span className="font-bold">{terms.offered}</span>. Until
+                    then new items come in at {terms.current}.
+                  </p>
+                )}
+                <p>
+                  {terms.accepted
+                    ? `Accepted on ${new Date(terms.accepted.at).toLocaleDateString()}${terms.accepted.terms ? `: ${terms.accepted.terms}` : ''}`
+                    : 'Not accepted yet. The consignor accepts in their portal.'}
+                </p>
+                {terms.waiting && terms.askedAt && <p>Asked by email on {new Date(terms.askedAt).toLocaleDateString()}</p>}
+                <p>Each item is paid at the split it came in under.</p>
+                {terms.accepted?.text && (
+                  <details className="mt-2">
+                    <summary className="cursor-pointer font-bold text-amber-700 dark:text-amber-400">
+                      Agreement they accepted
+                    </summary>
+                    <p className="mt-2 whitespace-pre-wrap rounded-lg bg-warm-50 dark:bg-gray-700 p-3 text-warm-700 dark:text-warm-300">
+                      {terms.accepted.text.replace(/^#+\s+/gm, '')}
+                    </p>
+                  </details>
+                )}
+              </div>
+            )}
 
             <button
               onClick={() => setShowPayoutModal(true)}
@@ -187,6 +253,51 @@ const ConsignorDetailPage: React.FC = () => {
               {rotatingLink ? 'Creating link...' : 'New portal link'}
             </button>
           </div>
+
+          {pending && (
+            <div className="mb-6 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-4 text-sm text-amber-800 dark:text-amber-300">
+              <p className="font-bold">{PAYOUT_ACCOUNT_WAITING_LABEL}</p>
+              <p className="mt-1">
+                A different Square account was connected on {new Date(pending.requestedAt).toLocaleDateString()}. It is
+                not used until it is confirmed.{' '}
+                {pending.confirmBy === 'ORGANIZER'
+                  ? 'There is no email on file, so check with the consignor in person or by phone, then confirm it here.'
+                  : pending.linkSent
+                  ? 'We emailed the consignor a link to confirm it.'
+                  : 'We could not email the consignor yet. Check their address, then send the link again.'}{' '}
+                If you pay this consignor through Square, ask them about it before the next payment.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-3">
+                {pending.confirmBy === 'ORGANIZER' ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAccount(true)}
+                    disabled={accountBusy}
+                    className="min-h-[44px] bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded-lg transition-colors disabled:opacity-50"
+                  >
+                    Confirm new account
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handlePayoutAccount('resend', 'Confirmation email sent')}
+                    disabled={accountBusy}
+                    className="min-h-[44px] bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded-lg transition-colors disabled:opacity-50"
+                  >
+                    Send the link again
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDiscardAccount(true)}
+                  disabled={accountBusy}
+                  className="min-h-[44px] px-2 font-bold text-amber-800 dark:text-amber-300 hover:underline disabled:opacity-50"
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -257,6 +368,14 @@ const ConsignorDetailPage: React.FC = () => {
                           <th className="px-4 py-3 text-left text-xs font-bold text-warm-700 dark:text-warm-300 uppercase">
                             Price
                           </th>
+                          {['Sold for', 'Paid on', 'Rate'].map(h => (
+                            <th
+                              key={h}
+                              className="px-4 py-3 text-left text-xs font-bold text-warm-700 dark:text-warm-300 uppercase whitespace-nowrap"
+                            >
+                              {h}
+                            </th>
+                          ))}
                           <th className="px-4 py-3 text-left text-xs font-bold text-warm-700 dark:text-warm-300 uppercase">
                             Status
                           </th>
@@ -276,6 +395,15 @@ const ConsignorDetailPage: React.FC = () => {
                             </td>
                             <td className="px-4 py-3 text-sm font-bold text-amber-600 dark:text-amber-400">
                               ${Number(item.price).toFixed(2)}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-warm-700 dark:text-warm-300 whitespace-nowrap">
+                              {item.status === 'SOLD' ? soldForLabel(item.soldFor) : ''}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-warm-700 dark:text-warm-300">
+                              {item.paidOn ? fmtMoney(item.paidOn) : ''}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-warm-700 dark:text-warm-300">
+                              {ratePctLabel(item.ratePct)}
                             </td>
                             <td className="px-4 py-3 text-sm">
                               <span
@@ -380,13 +508,28 @@ const ConsignorDetailPage: React.FC = () => {
         onConfirm={handleNewPortalLink}
         onCancel={() => setConfirmNewLink(false)}
       />
+      <ConfirmDialog
+        isOpen={confirmAccount}
+        title="Confirm the new payout account?"
+        message={`Only confirm after you checked with ${consignor.name} that they connected it. It replaces the account on file.`}
+        confirmLabel="Confirm new account"
+        onConfirm={() => handlePayoutAccount('confirm', 'New payout account confirmed')}
+        onCancel={() => setConfirmAccount(false)}
+      />
+      <ConfirmDialog
+        isOpen={discardAccount}
+        title="Discard the new payout account?"
+        message={`The new account is not used and any link we emailed stops working. ${consignor.name} can connect an account again from their portal.`}
+        confirmLabel="Discard"
+        onConfirm={() => handlePayoutAccount('discard', 'New payout account discarded')}
+        onCancel={() => setDiscardAccount(false)}
+      />
 
       {/* Payout Modal */}
       {showPayoutModal && (
         <ConsignorPayoutModal
           consignorId={consignor.id}
           consignorName={consignor.name}
-          commissionRate={Number(consignor.commissionRate)}
           preferredPayoutMethod={consignor.preferredPayoutMethod}
           email={consignor.email}
           onClose={() => setShowPayoutModal(false)}
