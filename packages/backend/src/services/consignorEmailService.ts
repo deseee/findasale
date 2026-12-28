@@ -484,7 +484,7 @@ export const sendConsignorStatement = async (params: {
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(l.title)}</td>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;">${escapeHtml(fmtDate(l.soldAt))}</td>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;">${escapeHtml(l.soldFor === null ? 'Not recorded' : fmtMoney(l.soldFor))}</td>
-        <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;">${escapeHtml(paidOn)}</td>
+        <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(paidOn)}</td>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;">${escapeHtml(Number(l.ratePct ?? 0).toFixed(2))}%</td>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;text-align:right;">${escapeHtml(fmtMoney(l.consignorShare))}</td>
       </tr>`;

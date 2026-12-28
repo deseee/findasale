@@ -515,16 +515,16 @@ export async function renderStatementPdf(st: Statement): Promise<Buffer> {
 
     const usd = (v: string | null) => `$${Number(v ?? 0).toFixed(2)}`;
     const date = (v: string | null) => (v ? new Date(v).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '');
-    const cols = { item: 48, sold: 210, soldFor: 272, paidOn: 332, rate: 436, share: 480 };
+    const cols = { item: 48, sold: 200, soldFor: 260, paidOn: 320, rate: 440, share: 480 };
 
     const header = () => {
       doc.font('Helvetica-Bold').fontSize(9);
       const y = doc.y;
-      doc.text('Item', cols.item, y, { width: 158 });
+      doc.text('Item', cols.item, y, { width: 148 });
       doc.text('Date', cols.sold, y, { width: 60 });
       doc.text('Sold for', cols.soldFor, y, { width: 58 });
-      doc.text('Share based on', cols.paidOn, y, { width: 100 });
-      doc.text('Rate', cols.rate, y, { width: 42 });
+      doc.text('Share based on', cols.paidOn, y, { width: 118 });
+      doc.text('Rate', cols.rate, y, { width: 38 });
       doc.text('Your share', cols.share, y, { width: 84, align: 'right' });
       doc.moveTo(48, y + 13).lineTo(564, y + 13).strokeColor('#999999').stroke();
       doc.y = y + 18;
@@ -549,11 +549,11 @@ export async function renderStatementPdf(st: Statement): Promise<Buffer> {
         }
         const y = doc.y;
         doc.font('Helvetica').fontSize(9);
-        doc.text(l.title, cols.item, y, { width: 156, height: 12, ellipsis: true });
+        doc.text(l.title, cols.item, y, { width: 146, height: 12, ellipsis: true });
         doc.text(date(l.soldAt), cols.sold, y, { width: 60 });
         doc.text(l.soldFor === null ? 'Not recorded' : usd(l.soldFor), cols.soldFor, y, { width: 58 });
-        doc.text(l.markedDown && l.priceBeforeMarkdown ? `${usd(l.paidOn)} (was ${usd(l.priceBeforeMarkdown)})` : usd(l.paidOn), cols.paidOn, y, { width: 102 });
-        doc.text(`${Number(l.ratePct ?? 0).toFixed(2)}%`, cols.rate, y, { width: 42 });
+        doc.text(l.markedDown && l.priceBeforeMarkdown ? `${usd(l.paidOn)} (was ${usd(l.priceBeforeMarkdown)})` : usd(l.paidOn), cols.paidOn, y, { width: 118 });
+        doc.text(`${Number(l.ratePct ?? 0).toFixed(2)}%`, cols.rate, y, { width: 38 });
         doc.text(usd(l.consignorShare), cols.share, y, { width: 84, align: 'right' });
         doc.y = y + 16;
       }
