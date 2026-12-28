@@ -64,4 +64,17 @@ describe('sendWeeklyEmails sale selection', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(html).toContain('Open now');
   });
+
+  it('shows three items and says so in the subject', async () => {
+    weeklySendPacing.sleep = async () => undefined;
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    mockSend.mockClear();
+    const many = { ...sale('soon', 3, 4), items: ['a', 'b', 'c', 'd', 'e'].map((n) => item(`pick-${n}`)) };
+    mockSaleQuery.mockResolvedValue([many]);
+    await sendWeeklyEmails();
+
+    const { subject, html } = mockSend.mock.calls[0][0];
+    expect(subject).toBe('3 New Sale Finds This Week');
+    expect(['a', 'b', 'c', 'd', 'e'].filter((n) => html.includes(`/items/pick-${n}"`))).toEqual(['a', 'b', 'c']);
+  });
 });
