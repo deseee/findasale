@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { prisma } from '../lib/prisma';
 import { getConsignorMarkdownPolicyNotice } from './commissionCalcService';
 import { getConsignmentMinimumPriceCents } from '../controllers/itemController';
@@ -48,8 +49,10 @@ export interface RenderedConsignorAgreement {
   bodyMarkdown: string; // raw template as stored (with {{placeholders}})
   renderedMarkdown: string; // same text with this consignor's real values substituted
   createdAt: Date;
-  /** Key of the terms in this text (consignorTermsService.termsKey). Comes back when the consignor accepts. */
+  /** Key of the terms in this text (consignorTermsService.termsKey). */
   termsKey: string;
+  /** Key of the terms and the whole text. Comes back when the consignor accepts, so only a text that was shown is kept. */
+  acceptKey: string;
 }
 
 /**
@@ -131,11 +134,13 @@ export async function renderConsignorAgreementForConsignor(
     .replace(/\{\{\s*consignmentMinimumPrice\s*\}\}/g, minimumPriceDisplay)
     .replace(/\{\{\s*businessName\s*\}\}/g, consignor.workspace.owner.businessName);
 
+  const key = termsKey(offered);
   return {
     version: version.version,
     bodyMarkdown: version.bodyMarkdown,
     renderedMarkdown,
     createdAt: version.createdAt,
-    termsKey: termsKey(offered),
+    termsKey: key,
+    acceptKey: createHash('sha256').update(`${key}|${renderedMarkdown}`).digest('hex').slice(0, 32),
   };
 }

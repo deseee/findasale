@@ -21,7 +21,7 @@ import {
   requestPortalDataRemoval,
   resendPortalPayoutConfirmation,
 } from '../../../lib/consignorPortalSquare';
-import { fmtMoney, ratePctLabel, soldForLabel } from '../../../lib/types/consignorSettlement';
+import { fmtMoney, itemSoldForLabel, ratePctLabel, soldForLabel } from '../../../lib/types/consignorSettlement';
 
 // Consignor portal Square payouts (2026-10-06). Mirrors GET /consignors/portal/:token/square.
 interface PortalSquareStatus {
@@ -768,7 +768,7 @@ const ConsignorPortalPage: React.FC = () => {
                               )}
                             </td>
                             <td className="px-4 py-3 text-sm text-warm-700 dark:text-warm-300 whitespace-nowrap">
-                              {item.status === 'SOLD' ? soldForLabel(item.soldFor) : ''}
+                              {itemSoldForLabel(item)}
                             </td>
                             <td className="px-4 py-3 text-sm text-warm-700 dark:text-warm-300">
                               {item.paidOn ? fmtMoney(item.paidOn) : ''}

@@ -9,7 +9,7 @@
  *
  * Every write of a consignor's Square account goes through saveConsignorSquareAccount or confirmChange below.
  */
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { EARLIER_ADDRESS_MS } from '../utils/consignorSquareStatus';
@@ -84,7 +84,8 @@ export async function saveConsignorSquareAccount(
   await prisma.consignorPayoutAccountChange.upsert({
     where: { pendingKey: consignorId },
     create: { ...pending, consignorId, pendingKey: consignorId },
-    update: pending,
+    // A new id: confirming names the change that was looked at, so it must not reach the account that replaced it.
+    update: { ...pending, id: randomUUID() },
   });
   return 'PENDING';
 }

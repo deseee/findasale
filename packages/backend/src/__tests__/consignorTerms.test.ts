@@ -75,7 +75,7 @@ async function call(handler: any, req: any) {
   return res;
 }
 const setRate = (c: any, body: any) => call(updateConsignor, { params: { id: c.id }, body });
-const accept = async (c: any) => acceptOfferedTerms(c.id, (await renderConsignorAgreementForConsignor(c.id))!.termsKey);
+const accept = async (c: any) => acceptOfferedTerms(c.id, (await renderConsignorAgreementForConsignor(c.id))!.acceptKey);
 
 /** itemId -> [rate, share] as the ledger would pay now. */
 async function owed(c: any) {
@@ -112,6 +112,16 @@ describe('a changed rate counts for new items only', () => {
     const fresh = await bringIn(c);
     expect(await owed(c)).toEqual({ [earlier.id]: ['70.00', '70.00'], [kept.id]: ['70.00', '70.00'], [fresh.id]: ['40.00', '40.00'] });
     expect(earlier.updatedAt).toBe(soldAt); // the ledger falls back to it for the sold date
+  });
+
+  it('takes a lock that lets a sale add an item for the consignor meanwhile', async () => {
+    const c = seedConsignor();
+    const raw = jest.spyOn(db, '$queryRaw');
+    await setRate(c, { commissionRate: 40 });
+    const sql = raw.mock.calls.map((x: any) => x[0].join('?'));
+    raw.mockRestore();
+    expect(sql).toHaveLength(1);
+    expect(sql[0]).toContain('FROM "Consignor" WHERE "id" = ? FOR NO KEY UPDATE');
   });
 
   it('several changes in a row: each item stays at the rate of its day', async () => {
@@ -183,12 +193,26 @@ describe('until the consignor accepts', () => {
 
   it('refuses an acceptance of terms that changed after the page was opened', async () => {
     const c = seedConsignor();
-    const seen = (await renderConsignorAgreementForConsignor(c.id))!.termsKey;
+    const seen = (await renderConsignorAgreementForConsignor(c.id))!.acceptKey;
     await setRate(c, { commissionRate: 40 });
     await expect(acceptOfferedTerms(c.id, seen)).rejects.toBeInstanceOf(TermsChangedError);
     const res = await call(acceptConsignorAgreement, { params: { token: 'tok' }, body: { termsKey: seen } });
     expect(res).toMatchObject({ statusCode: 409, body: { code: 'TERMS_CHANGED' } });
     expect(c.agreementAcceptedAt).toBeNull();
+  });
+
+  it('refuses an acceptance when another part of the text changed after the page was opened', async () => {
+    const c = seedConsignor();
+    const page = await call(getConsignorPortal, { params: { token: 'tok' } });
+    const { termsKey: seen, renderedMarkdown } = page.body.agreement;
+    c.returnPeriodDays = 30; // same share, different text
+    const accepting = (key: string) => call(acceptConsignorAgreement, { params: { token: 'tok' }, body: { termsKey: key } });
+    expect(await accepting(seen)).toMatchObject({ statusCode: 409, body: { code: 'TERMS_CHANGED' } });
+    expect(c.agreementAcceptedAt).toBeNull();
+    const again = (await call(getConsignorPortal, { params: { token: 'tok' } })).body.agreement;
+    expect(again.renderedMarkdown).not.toBe(renderedMarkdown);
+    expect((await accepting(again.termsKey)).statusCode).toBe(200);
+    expect(fake.store.consignorTerms.find((t: any) => t.acceptedAt).agreementText).toBe(again.renderedMarkdown);
   });
 
   it('a page without the key can record a first acceptance, not the acceptance of a change', async () => {

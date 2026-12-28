@@ -62,10 +62,10 @@ export class TermsChangedError extends Error {}
 
 /**
  * Records that the consignor accepted the agreement as it stands: the text, the version, the terms and the time. From
- * then on new items come in under these terms; items already here keep theirs. `seenTermsKey` is the key that came with
- * the text the consignor read. When the terms changed since, nothing is recorded (TermsChangedError).
+ * then on new items come in under these terms; items already here keep theirs. `seenKey` is the acceptKey that came
+ * with the text the consignor read. When the terms or the text changed since, nothing is recorded (TermsChangedError).
  */
-export async function acceptOfferedTerms(consignorId: string, seenTermsKey: string | null) {
+export async function acceptOfferedTerms(consignorId: string, seenKey: string | null) {
   const agreement = await renderConsignorAgreementForConsignor(consignorId);
   if (!agreement) return null;
   return (prisma as Db).$transaction(async (tx: Db) => {
@@ -75,8 +75,8 @@ export async function acceptOfferedTerms(consignorId: string, seenTermsKey: stri
     const offered = await offeredFigures(tx, c);
     const key = termsKey(offered);
     // Without a key (a page from before it was sent) only a first acceptance goes through.
-    const seen = seenTermsKey ?? (c.agreementAcceptedAt ? null : agreement.termsKey);
-    if (key !== agreement.termsKey || seen !== key) throw new TermsChangedError('The terms changed');
+    const seen = seenKey ?? (c.agreementAcceptedAt ? null : agreement.acceptKey);
+    if (key !== agreement.termsKey || seen !== agreement.acceptKey) throw new TermsChangedError('The terms changed');
 
     const current = c.currentTermsId ? await tx.consignorTerms.findUnique({ where: { id: c.currentTermsId } }) : null;
     if (

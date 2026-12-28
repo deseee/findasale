@@ -165,8 +165,8 @@ describe('sendConsignorStatement content', () => {
     expect(m.html).toContain(STATEMENT_FOOTER);
     expect(m.text).toContain(STATEMENT_FOOTER);
     expect(m.text).toContain('Reference: ABCD1234');
-    expect(m.text).toContain('- Marked down lamp: sold for $18.00, paid on $20.00 at 50.00% = $10.00');
-    expect(m.text).toContain('- Chair: paid on $30.00 at 50.00% = $15.00');
+    expect(m.text).toContain('- Marked down lamp: sold for $18.00, share based on $20.00 at 50.00% = $10.00');
+    expect(m.text).toContain('- Chair: share based on $30.00 at 50.00% = $15.00');
   });
 
   it('escapes HTML in consignor, organizer, period and item names', async () => {

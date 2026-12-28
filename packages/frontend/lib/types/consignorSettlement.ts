@@ -314,6 +314,13 @@ export const normalizeItem = (raw: any): ItemLine => {
 export const soldForLabel = (v: string | number | null | undefined): string =>
   v === null || v === undefined || v === '' ? 'Not recorded' : fmtMoney(v);
 
+/**
+ * "Sold for" in a list of a consignor's items. An item the ledger has no figures for (several units, a refund under way,
+ * a payout from before items were listed) stays empty, because "Not recorded" would say there was no payment.
+ */
+export const itemSoldForLabel = (i: { status: string; soldFor?: string | null; ratePct?: string | null }): string =>
+  i.status === 'SOLD' && (i.soldFor || i.ratePct) ? soldForLabel(i.soldFor) : '';
+
 /** "70%" for 70 or "70.00", an empty string when there is no rate. */
 export const ratePctLabel = (v: string | number | null | undefined): string => {
   const n = toNumOrNull(v);
@@ -548,7 +555,7 @@ export interface StatementView {
   saleTitle: string | null;
   issuedOn: string | null;
   status: string | null;
-  /** Says what "sold for" and "paid on" are. */
+  /** Says what "sold for" and "share based on" are. */
   amountsNote: string | null;
   items: ItemLine[];
   gross: number;

@@ -22,8 +22,8 @@ import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import {
   fmtMoney,
   payoutStatusLabel,
+  itemSoldForLabel,
   ratePctLabel,
-  soldForLabel,
 } from '../../../lib/types/consignorSettlement';
 import {
   ConsignorTermsInfo,
@@ -397,7 +397,7 @@ const ConsignorDetailPage: React.FC = () => {
                               ${Number(item.price).toFixed(2)}
                             </td>
                             <td className="px-4 py-3 text-sm text-warm-700 dark:text-warm-300 whitespace-nowrap">
-                              {item.status === 'SOLD' ? soldForLabel(item.soldFor) : ''}
+                              {itemSoldForLabel(item)}
                             </td>
                             <td className="px-4 py-3 text-sm text-warm-700 dark:text-warm-300">
                               {item.paidOn ? fmtMoney(item.paidOn) : ''}

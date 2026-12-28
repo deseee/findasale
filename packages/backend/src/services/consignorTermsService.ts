@@ -134,8 +134,12 @@ export async function ensureCurrentTermsId(db: Db, consignorId: string): Promise
   return row.id;
 }
 
+/**
+ * One change of terms at a time. NO KEY, so a sale that adds an item for this consignor in the meantime (its foreign key
+ * takes a share lock on this row) does not wait here, and cannot deadlock with keepTermsOnItems.
+ */
 export async function lockConsignor(tx: Db, consignorId: string): Promise<void> {
-  await tx.$queryRaw`SELECT "id" FROM "Consignor" WHERE "id" = ${consignorId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "Consignor" WHERE "id" = ${consignorId} FOR NO KEY UPDATE`;
 }
 
 /**

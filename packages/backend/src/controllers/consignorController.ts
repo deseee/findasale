@@ -1317,7 +1317,7 @@ export const getConsignorPortal = async (req: Request, res: Response) => {
             acceptedAt: consignor.agreementAcceptedAt,
             acceptedVersion: consignor.agreementAcceptedVersion,
             acceptedText: terms?.accepted?.text ?? null,
-            termsKey: agreement.termsKey,
+            termsKey: agreement.acceptKey,
             // True until the consignor accepted the terms in this text. While a change waits, new items stay at currentTerms.
             needsAcceptance: terms?.waiting ?? !consignor.agreementAcceptedAt,
             offeredTerms: terms?.offered ?? null,

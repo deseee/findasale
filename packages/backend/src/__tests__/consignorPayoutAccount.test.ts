@@ -220,6 +220,17 @@ describe('the organizer', () => {
     expect((await call(confirmConsignorPayoutAccount, c, { changeId })).statusCode).toBe(404);
   });
 
+  it('cannot confirm an account that replaced the one they looked at', async () => {
+    const c = connected({ email: null });
+    await startChange(c, 'SQ_B');
+    const seen = waiting()[0].id;
+    await startChange(c, 'SQ_C');
+    expect((await call(confirmConsignorPayoutAccount, c, { changeId: seen })).statusCode).toBe(404);
+    expect(c.squareAccountId).toBe('SQ_A');
+    expect((await call(confirmConsignorPayoutAccount, c, { changeId: waiting()[0].id })).statusCode).toBe(200);
+    expect(c.squareAccountId).toBe('SQ_C');
+  });
+
   it('cannot confirm for a consignor with an address, nor for another workspace, nor another consignor with that change id', async () => {
     const c = connected();
     await startChange(c);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { keepsEarlierTerms, termsAskedMessage } from '../types/consignorTerms';
-import { normalizeStatement, ratePctLabel, soldForLabel } from '../types/consignorSettlement';
+import { itemSoldForLabel, normalizeStatement, ratePctLabel, soldForLabel } from '../types/consignorSettlement';
 
 test('a statement line keeps what the item sold for beside the amount the share was worked out on', () => {
   const s = normalizeStatement({
@@ -17,6 +17,13 @@ test('an item without a recorded payment says so instead of showing zero', () =>
   assert.equal(s.items[0].soldFor, null);
   assert.equal(soldForLabel(s.items[0].soldFor), 'Not recorded');
   assert.equal(soldForLabel('90.00'), '$90.00');
+});
+
+test('a sold item without ledger figures stays empty, one without a payment says so', () => {
+  assert.equal(itemSoldForLabel({ status: 'SOLD', soldFor: '90.00', ratePct: '60.00' }), '$90.00');
+  assert.equal(itemSoldForLabel({ status: 'SOLD', soldFor: null, ratePct: '60.00' }), 'Not recorded');
+  assert.equal(itemSoldForLabel({ status: 'SOLD', soldFor: null, ratePct: null }), '');
+  assert.equal(itemSoldForLabel({ status: 'AVAILABLE', soldFor: null, ratePct: '60.00' }), '');
 });
 
 test('rates read as plain percentages', () => {

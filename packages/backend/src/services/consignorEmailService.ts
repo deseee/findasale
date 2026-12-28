@@ -527,7 +527,7 @@ export const sendConsignorStatement = async (params: {
     `Period: ${st.periodLabel}`,
     `Reference: ${st.reference}`,
     `Status: ${st.statusLabel}`,
-    ...shown.map((l) => `- ${l.title}: ${l.soldFor === null ? '' : `sold for ${fmtMoney(l.soldFor)}, `}paid on ${fmtMoney(l.paidOn)} at ${Number(l.ratePct ?? 0).toFixed(2)}% = ${fmtMoney(l.consignorShare)}`),
+    ...shown.map((l) => `- ${l.title}: ${l.soldFor === null ? '' : `sold for ${fmtMoney(l.soldFor)}, `}share based on ${fmtMoney(l.paidOn)} at ${Number(l.ratePct ?? 0).toFixed(2)}% = ${fmtMoney(l.consignorShare)}`),
     hidden > 0 ? `${hidden} more items not shown.` : '',
     `Your share: ${fmtMoney(st.totals.consignorShare)}`,
     shown.length ? st.amountsNote : '',
