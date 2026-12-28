@@ -1,0 +1,31 @@
+const { chromium } = require('playwright'); const fs = require('fs'); const assert = require('assert');
+(async () => {
+  const dir = '/tmp/ext'; fs.cpSync(process.argv[2], dir, { recursive: true });
+  const mf = dir + '/manifest.json', bg = dir + '/background.js';
+  const ctx = await chromium.launchPersistentContext('/tmp/profile', { channel: 'chromium', headless: true, args: ['--disable-extensions-except=' + dir, '--load-extension=' + dir] });
+  let sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
+  const id = sw.url().split('/')[2];
+  const ver = () => sw.evaluate(() => chrome.runtime.getManifest().version);
+  const v0 = await ver(); console.log('running', v0);
+  await sw.evaluate(() => new Promise((r) => setTimeout(r, 3000)));
+  console.log('alarm', await sw.evaluate(async () => JSON.stringify(await chrome.alarms.get('fasSelfUpdate'))));
+  assert.strictEqual(await sw.evaluate(() => fasSelfUpdateCheck()), 'current');
+  const m = JSON.parse(fs.readFileSync(mf, 'utf8')); m.version = '1.0.999'; fs.writeFileSync(mf, JSON.stringify(m, null, 2));
+  fs.appendFileSync(bg, '\nself.FAS_TEST_MARK = 42;\n');
+  assert.strictEqual(await ver(), v0, 'still the old version until it reloads');
+  assert.strictEqual(await sw.evaluate(() => fasSelfUpdateCheck()), 'new_version_seen');
+  await sw.evaluate(async () => { await chrome.storage.local.set({ testKeep: { a: 1 }, fasSelfUpdate: { version: '1.0.999', since: Date.now() - 600000, tried: null } }); });
+  const page = await ctx.newPage(); await page.route('**/*', (r) => r.fulfill({ body: '<h1>form</h1>', contentType: 'text/html' })); await page.goto('https://poshmark.com/create-listing');
+  const busy = await sw.evaluate(() => fasSelfUpdateCheck()); console.log('with a form open:', busy); assert.ok(/^busy_/.test(busy));
+  await page.goto('about:blank');
+  await sw.evaluate(async () => { await chrome.storage.local.set({ fasTrace: [] }); });
+  const next = ctx.waitForEvent('serviceworker', { timeout: 60000 });
+  sw.evaluate(() => fasSelfUpdateCheck()).then((x) => console.log('check said', x)).catch((e) => console.log('worker ended:', String(e.message).slice(0, 80)));
+  sw = await next.catch(async (e) => { console.log('no event', e.message.slice(0, 60)); return null; });
+  if (!sw) { const p = await ctx.newPage(); await p.goto('chrome-extension://' + id + '/popup.html'); console.log('popup version', await p.evaluate(() => chrome.runtime.getManifest().version)); sw = p; }
+  const r = await sw.evaluate(async () => ({ v: chrome.runtime.getManifest().version, mark: self.FAS_TEST_MARK, st: await chrome.storage.local.get(['testKeep', 'fasSelfUpdate']) }));
+  console.log('after', JSON.stringify(r));
+  assert.strictEqual(r.v, '1.0.999'); assert.deepStrictEqual(r.st.testKeep, { a: 1 }); assert.strictEqual(r.st.fasSelfUpdate.tried.version, '1.0.999');
+  if (r.mark !== undefined) assert.strictEqual(r.mark, 42);
+  console.log('PASSED'); await ctx.close();
+})().catch((e) => { console.error(e); process.exit(1); });

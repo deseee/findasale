@@ -1,0 +1,16 @@
+name: Extension self update browser check
+on:
+  push:
+    branches: [claude/extension-self-update-browser-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i playwright && npx playwright install --with-deps chromium
+      - run: cp extension-self-update-check.js /tmp/pw/ && cd /tmp/pw && node extension-self-update-check.js "$GITHUB_WORKSPACE/extension"
