@@ -253,7 +253,7 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
   // Sign-up, login, payment, contact and similar requests: pass the visitor's own address to the backend, signed, so its
   // limits count people and not Vercel's shared proxy. The next.config.js rewrite then forwards the request as before.
   // Only the /api paths listed in config.matcher below ever get here.
-  if (pathname.startsWith('/api/')) {
+  if (/^\/api\//i.test(pathname)) {
     const headers = await withSignedVisitorIp(request.headers, process.env.REVALIDATE_SECRET);
     return NextResponse.next({ request: { headers } });
   }
@@ -450,6 +450,11 @@ export const config = {
       source: '/api/(admin|internal|debug|disputes|users|square-connect|workspace)/(.*)',
       missing: [{ type: 'header', key: 'sec-fetch-site' }],
     },
+    // Rewrites match in any case and entries here do not, so addresses written in capitals are signed too. No page or app
+    // of ours writes one.
+    { source: '/((?!api/)[Aa][Pp][Ii])/(.*)' },
+    { source: '/api/((?![^/A-Z]+/)[^/]+)/(.*)' },
+    { source: '/api/auth/((?![^/A-Z]+$)[^/]+)' },
     // ── Crawler tracking (4 prefixes) + Option B city/company SSR routing ──
     // Regex-in-parens source per Next.js docs — equivalent to OR-ing
     // /sales/:path*, /city/:path*, /this-weekend/:path*, /organizers/:path*,

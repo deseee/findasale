@@ -22,6 +22,7 @@
  */
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
+import { readEmailLink, signEmailLink } from '../lib/emailLinkKey';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { isEmailDomainBlocked, suppressionService } from './suppressionService';
 import { createRateLimitStore } from '../middleware/rateLimitShared';
@@ -65,27 +66,16 @@ export const newGuestConfirmToken = (): string => crypto.randomBytes(32).toStrin
 // Opt-out token: stateless HMAC over the address, own domain-separation purpose
 // ---------------------------------------------------------------------------
 
-const unsubSecret = (): string => process.env.NOTIFY_ME_UNSUB_SECRET || process.env.JWT_SECRET || '';
+const UNSUB_PURPOSE = 'guest-sale-reminder-unsub';
 
-export function signGuestReminderUnsubToken(email: string): string | null {
-  const secret = unsubSecret();
-  if (!secret) return null;
-  const payload = Buffer.from(email.trim().toLowerCase(), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', secret).update(`guest-sale-reminder-unsub:${payload}`).digest('base64url');
-  return `${payload}.${sig}`;
-}
+export const signGuestReminderUnsubToken = (email: string): string | null =>
+  signEmailLink(UNSUB_PURPOSE, Buffer.from(email.trim().toLowerCase(), 'utf8').toString('base64url'));
 
 /** The lowercased address the token was issued for, or null when the token is invalid. */
 export function verifyGuestReminderUnsubToken(token: string): string | null {
-  const secret = unsubSecret();
-  if (!secret || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
-  const expected = crypto.createHmac('sha256', secret).update(`guest-sale-reminder-unsub:${parts[0]}`).digest('base64url');
-  const a = Buffer.from(parts[1]);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  const email = Buffer.from(parts[0], 'base64url').toString('utf8').trim().toLowerCase();
+  const payload = readEmailLink(UNSUB_PURPOSE, token, { unsubscribe: true });
+  if (!payload) return null;
+  const email = Buffer.from(payload, 'base64url').toString('utf8').trim().toLowerCase();
   return email.includes('@') ? email : null;
 }
 
@@ -149,7 +139,7 @@ export function buildGuestSubscriptionConfirmEmail(opts: {
 async function sendConfirmationEmail(email: string, saleTitle: string, token: string): Promise<void> {
   const urls = guestUnsubscribeUrls(email);
   if (!urls) {
-    console.error('[guestSubscribe] No HMAC secret configured (JWT_SECRET / NOTIFY_ME_UNSUB_SECRET); cannot send confirmation email.');
+    console.error('[guestSubscribe] No HMAC secret configured (JWT_SECRET); cannot send confirmation email.');
     return;
   }
   const confirmUrl = `${FRONTEND_URL()}/confirm-subscription?token=${encodeURIComponent(token)}`;

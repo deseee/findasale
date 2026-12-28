@@ -25,9 +25,9 @@
  *     so they cannot be replayed against Notify Me or any other flow.
  */
 
-import crypto from 'crypto';
 import axios from 'axios';
 import { prisma } from '../lib/prisma';
+import { emailLinkKey, readEmailLink, signEmailLink } from '../lib/emailLinkKey';
 import { suppressionService, isEmailDomainBlocked } from './suppressionService';
 
 /** Reserved SearchNotification.searchQuery marking a weekend-digest guest signup. */
@@ -62,10 +62,6 @@ function frontendUrl(): string {
   return process.env.FRONTEND_URL || 'https://finda.sale';
 }
 
-function secret(): string {
-  return process.env.NOTIFY_ME_UNSUB_SECRET || process.env.JWT_SECRET || '';
-}
-
 export function normalizeEmail(email: unknown): string | null {
   if (typeof email !== 'string') return null;
   const e = email.trim().toLowerCase();
@@ -83,33 +79,16 @@ export function normalizeZip(zip: unknown): string | null {
 // Tokens
 // ---------------------------------------------------------------------------
 
-function sign(purpose: string, payload: string, key: string): string {
-  return crypto.createHmac('sha256', key).update(`${purpose}:${payload}`).digest('base64url');
-}
-
-function verifySig(purpose: string, token: unknown): string | null {
-  const key = secret();
-  if (!key || typeof token !== 'string' || token.length > 2000) return null;
-  const parts = token.split('.');
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
-  const a = Buffer.from(parts[1]);
-  const b = Buffer.from(sign(purpose, parts[0], key));
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  return parts[0];
-}
-
 export function signDigestConfirmToken(email: string, zip: string, now: number = Date.now()): string | null {
-  const key = secret();
-  if (!key) return null;
   const payload = Buffer.from(
     JSON.stringify({ e: email.trim().toLowerCase(), z: zip, x: now + WEEKEND_DIGEST_CONFIRM_TTL_MS }),
     'utf8'
   ).toString('base64url');
-  return `${payload}.${sign('weekend-digest-confirm', payload, key)}`;
+  return signEmailLink('weekend-digest-confirm', payload);
 }
 
 export function verifyDigestConfirmToken(token: unknown, now: number = Date.now()): { email: string; zip: string } | null {
-  const payload = verifySig('weekend-digest-confirm', token);
+  const payload = readEmailLink('weekend-digest-confirm', token);
   if (!payload) return null;
   try {
     const d = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { e?: unknown; z?: unknown; x?: unknown };
@@ -123,14 +102,12 @@ export function verifyDigestConfirmToken(token: unknown, now: number = Date.now(
 }
 
 export function signDigestUnsubToken(email: string): string | null {
-  const key = secret();
-  if (!key) return null;
   const payload = Buffer.from(email.trim().toLowerCase(), 'utf8').toString('base64url');
-  return `${payload}.${sign('weekend-digest-unsub', payload, key)}`;
+  return signEmailLink('weekend-digest-unsub', payload);
 }
 
 export function verifyDigestUnsubToken(token: unknown): string | null {
-  const payload = verifySig('weekend-digest-unsub', token);
+  const payload = readEmailLink('weekend-digest-unsub', token, { unsubscribe: true });
   if (!payload) return null;
   try {
     return normalizeEmail(Buffer.from(payload, 'base64url').toString('utf8'));
@@ -221,7 +198,7 @@ async function sendConfirmationEmail(email: string, zip: string): Promise<void> 
   const confirmToken = signDigestConfirmToken(email, zip);
   const unsubUrl = digestUnsubUrl(email);
   if (!confirmToken || !unsubUrl) {
-    console.error('[weekendDigest] No HMAC secret configured (NOTIFY_ME_UNSUB_SECRET / JWT_SECRET); cannot send confirmation.');
+    console.error('[weekendDigest] No HMAC secret configured (JWT_SECRET); cannot send confirmation.');
     return;
   }
   if (await suppressionService.isSuppressed(email)) {
@@ -271,7 +248,7 @@ export async function sendDigestConfirmReminders(
   now: Date = new Date()
 ): Promise<{ candidates: number; sent: number; skipped: number; failed: number }> {
   const summary = { candidates: 0, sent: 0, skipped: 0, failed: 0 };
-  if (!secret()) {
+  if (!emailLinkKey()) {
     console.error('[weekendDigest] No HMAC secret configured; cannot send reminders.');
     return summary;
   }
