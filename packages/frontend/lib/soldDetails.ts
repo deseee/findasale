@@ -17,14 +17,35 @@ export interface ItemSaleRow {
   quantity: number;
   /** False for a sale paid through FindA.Sale: the payment is its record. */
   editable: boolean;
-  /** The marketplace canceled this order after the sale was recorded. */
+  /** Its order did not end as a sale. The copy stays out of stock until it is put back. */
   canceled?: boolean;
+  undone?: UndoneSale;
   /** The buyer came from `channel` and paid through FindA.Sale. */
   paidVia?: 'FINDASALE' | 'FINDASALE_POS';
 }
 
+export interface UndoneSale {
+  /** CANCELED = never shipped, RETURNED = refunded after it was shipped, null = the marketplace does not say. */
+  state: 'CANCELED' | 'RETURNED' | null;
+  at: string;
+  /** What the buyer wrote about the problem. */
+  note: string | null;
+  /** The organizer said this copy is not for sale any more. */
+  notForSale: boolean;
+}
+
+/** An order that was undone and whose copy is back on sale. */
+export interface PutBackSale {
+  key: string;
+  channel: string | null;
+  state: 'CANCELED' | 'RETURNED';
+  at: string;
+  putBackAt: string;
+}
+
 export interface ItemSoldInfo {
   sales: ItemSaleRow[];
+  putBack?: PutBackSale[];
   totalSales: number;
 }
 
@@ -62,9 +83,17 @@ export function saleChannelText(row: Pick<ItemSaleRow, 'channel' | 'paidVia'>): 
   return `${channelLabel(row.channel)}, paid ${row.paidVia === 'FINDASALE_POS' ? 'at the' : 'through'} ${channelLabel(row.paidVia)}`;
 }
 
-/** Sales for the Sold tab: a sold item, or one with stock left that has sold some copies. */
-export function hasSales(item: { status?: string | null; soldInfo?: ItemSoldInfo | null } | null | undefined): boolean {
-  return item?.status === 'SOLD' || !!item?.soldInfo?.sales.length;
+type WithSales = { status?: string | null; soldInfo?: ItemSoldInfo | null } | null | undefined;
+
+/** For the Sold tab: a sold item, or one with stock left that has sold some copies. An order that was canceled or sent back is no sale. */
+export function hasSales(item: WithSales): boolean {
+  const rows = item?.soldInfo?.sales ?? [];
+  return rows.some((r) => !r.canceled) || (item?.status === 'SOLD' && !rows.length);
+}
+
+/** For the Returned tab: a copy whose order was canceled or refunded and that is not back on sale. */
+export function hasReturns(item: WithSales): boolean {
+  return !!item?.soldInfo?.sales.some((r) => r.canceled);
 }
 
 /** What the organizer can choose, in the order shown. Matches PICKABLE_SALE_CHANNELS on the backend. */
@@ -112,12 +141,28 @@ export function soldDateText(row: Pick<ItemSaleRow, 'soldAt' | 'soldAtBasis'>, t
 }
 
 /** What it sold for. The asking price is named as the asking price, never as what it sold for. */
-export function soldPriceText(row: Pick<ItemSaleRow, 'soldPrice' | 'includesShipping' | 'quantity' | 'canceled'>, askingPrice?: number | null): string {
-  if (row.canceled) return `Order canceled${row.soldPrice !== null ? ` (${formatDollars(row.soldPrice)})` : ''}, so you may still have it`;
+export function soldPriceText(row: Pick<ItemSaleRow, 'soldPrice' | 'includesShipping' | 'quantity'>, askingPrice?: number | null): string {
   if (row.soldPrice !== null) {
     return `Sold for ${formatDollars(row.soldPrice)}${row.quantity > 1 ? ' in all' : ''}${row.includesShipping ? ' with shipping' : ''}`;
   }
   return askingPrice ? `Sold price not recorded, listed at ${formatDollars(askingPrice)}` : 'Sold price not recorded';
+}
+
+function shortDay(at: string, timeZone?: string): string {
+  return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone });
+}
+
+/** How an order that is not a sale ended: "Returned and refunded Oct 22 ($28.00)". */
+export function undoneText(row: Pick<ItemSaleRow, 'soldPrice' | 'undone'>, timeZone?: string): string {
+  const u = row.undone;
+  const how = u?.state === 'RETURNED' ? 'Returned and refunded' : 'Order canceled';
+  const price = row.soldPrice !== null ? ` (${formatDollars(row.soldPrice)})` : '';
+  return `${how}${u ? ` ${shortDay(u.at, timeZone)}` : ''}${price}${u?.notForSale ? ', not for sale' : ''}`;
+}
+
+/** "Vinted order canceled Oct 28, back on sale since Dec 28." */
+export function putBackText(b: PutBackSale, timeZone?: string): string {
+  return `${b.channel ? channelLabel(b.channel) : 'Marketplace'} order ${b.state === 'RETURNED' ? 'returned' : 'canceled'} ${shortDay(b.at, timeZone)}, back on sale since ${shortDay(b.putBackAt, timeZone)}`;
 }
 
 /** Where the sold price came from, in a few words. Null when there is nothing to say. */
@@ -142,8 +187,11 @@ export function soldSummaryText(info: ItemSoldInfo, stockTotal?: number | null):
   const total = stockTotal ?? 1;
   if (total <= 1 && info.totalSales <= 1) return null;
   if (info.totalSales > info.sales.length) return `${info.totalSales} sales, newest ${info.sales.length} shown`;
-  const units = info.sales.reduce((n, s) => n + s.quantity, 0);
-  return `${units} of ${Math.max(total, units)} sold`;
+  const count = (rows: ItemSaleRow[]) => rows.reduce((n, s) => n + s.quantity, 0);
+  const units = count(info.sales.filter((s) => !s.canceled));
+  const off = count(info.sales.filter((s) => s.canceled));
+  if (!units && !off) return null;
+  return `${units} of ${Math.max(total, units + off)} sold${off ? `, ${off} canceled or returned` : ''}`;
 }
 
 /** The sale's day as a date input value, in the organizer's own time zone. */

@@ -62,7 +62,8 @@ import BulkPublishConfirmModal from '../../../components/BulkPublishConfirmModal
 import ConsignorSearchSelect from '../../../components/ConsignorSearchSelect';
 import BulkStatusModal, { OffPlatformFields } from '../../../components/BulkStatusModal';
 import SoldDetails from '../../../components/SoldDetails';
-import { hasSales, liveChannels } from '../../../lib/soldDetails';
+import UnmatchedSales from '../../../components/UnmatchedSales';
+import { hasReturns, hasSales, liveChannels } from '../../../lib/soldDetails';
 import { useOffPlatformUsage, markItemSoldOffPlatform, MarkSoldOffPlatformPayload } from '../../../hooks/useOffPlatformSales';
 import BulkPriceModal from '../../../components/BulkPriceModal';
 import { ItemFormSheet } from '../../../components/itemForm/ItemFormSheet';
@@ -571,7 +572,7 @@ const AddItemsDetailPage = () => {
   // input-method tab: composes with itemSearch rather than replacing it.
   // Default 'active' (2026-08-13, Patrick confirmed): hide sold items by default so they
   // don't clutter the add-items list; organizer can still switch to All or Sold via the tabs.
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'sold'>('active');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'sold' | 'returned'>('active');
   // Crosslist-blocker filter (2026-10-21): click a summary chip to show only items missing weight/dimensions or marked not for shipping.
   const [crosslistFilter, setCrosslistFilter] = useState<CrosslistFilter | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -1079,6 +1080,8 @@ const AddItemsDetailPage = () => {
     let result = items as any[];
     if (statusFilter === 'sold') {
       result = result.filter(hasSales); // an item with stock left and copies sold is on both tabs
+    } else if (statusFilter === 'returned') {
+      result = result.filter(hasReturns);
     } else if (statusFilter === 'active') {
       result = result.filter((it: any) => it?.status !== 'SOLD');
     }
@@ -1596,6 +1599,7 @@ const AddItemsDetailPage = () => {
   const selectedPublishable = selectedItemsList.filter((i: any) => computeDraftStatus(i) !== 'PUBLISHED');
   // Sold vs Active counts for the status filter pill row (Patrick feedback 2026-08-02)
   const soldItemCount = items.filter(hasSales).length;
+  const returnedItemCount = items.filter(hasReturns).length;
   const activeItemCount = items.filter((i: any) => i.status !== 'SOLD').length;
 
   const handlePhotoUpload = (urls: string[]) => {
@@ -3661,6 +3665,7 @@ const AddItemsDetailPage = () => {
                       { key: 'all' as const, label: 'All', count: items.length },
                       { key: 'active' as const, label: 'Active', count: activeItemCount },
                       { key: 'sold' as const, label: 'Sold', count: soldItemCount },
+                      ...(returnedItemCount > 0 || statusFilter === 'returned' ? [{ key: 'returned' as const, label: 'Returned', count: returnedItemCount }] : []),
                     ]).map((opt) => (
                       <button
                         key={opt.key}
@@ -3716,6 +3721,8 @@ const AddItemsDetailPage = () => {
                   )}
                 </div>
               )}
+
+              {statusFilter === 'sold' && <UnmatchedSales />}
 
               {/* Card-based expandable items list */}
               <div className="divide-y divide-warm-100 dark:divide-gray-700">

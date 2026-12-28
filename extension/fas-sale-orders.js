@@ -1,10 +1,12 @@
-/* fas-sale-orders.js (extension 1.0.116): what a marketplace's own "sold orders" page says an item sold for.
+/* fas-sale-orders.js (extension 1.0.117): what a marketplace's own "sold orders" page says an item sold for.
  * Read-only: it reads the rows on the page. Vinted's page gets its rows from Vinted's own order list, which also has the time of each
  * sale, the canceled orders and what was in a bundle, so that list is asked the way the page asks it. When it does not answer, the rows
  * on the page are read, after pressing the Completed / In progress filter (without it Vinted shows an empty list).
+ * An order that did not end as a sale comes with how it ended (`undone`): CANCELED when it was never shipped, RETURNED when the buyer
+ * got a refund after that, nothing when the page does not say. For a return, also what the buyer wrote about the item.
  * Buyer names, handles and addresses are never read into a result.
  * Injected by background.js (fasSaleOrdersRead) into a tab it opened. Page shapes seen live 2026-12-28.
- *   read(platform, document, { look? }) -> { ok, orders: [{ orderId, title, price, soldOn?, remoteListingId?, canceled?, items? }], why? }
+ *   read(platform, document, { look? }) -> { ok, orders: [{ orderId, title, price, soldOn?, remoteListingId?, canceled?, undone?: { state?, on?, note? }, items? }], why? }
  *   lookUp(orders) -> the same Vinted orders with the id of the listing each was for
  */
 (function (root) {
@@ -27,6 +29,24 @@
   function hrefId(a, re) { var m = re.exec((a && a.getAttribute('href')) || ''); return m ? m[1] : ''; }
   function lines(el) { return String((el && el.innerText) || '').split('\n').map(clean).filter(Boolean); }
   function all(doc, sel) { return Array.prototype.slice.call(doc.querySelectorAll(sel)); }
+
+  // Marks an order whose status says that it did not end as a sale. `beforeShipping`: this marketplace cancels only until an order ships.
+  function ended(order, status, beforeShipping) {
+    var back = /refund|return/i.test(status), off = /cancel/i.test(status);
+    if (!back && !off) return order;
+    order.canceled = true;
+    if (back) order.undone = { state: 'RETURNED' };
+    else if (beforeShipping) order.undone = { state: 'CANCELED' };
+    return order;
+  }
+
+  // "Aug 24 at 7:49 AM": the page leaves the year out, so it is the last such day.
+  function dayNoYear(s, now) {
+    var m = /^([A-Za-z]{3})[a-z]* (\d{1,2})(?:,| at )/.exec(clean(s)), mo = m && MONTHS[m[1].toLowerCase()];
+    if (!mo) return undefined;
+    var md = ('0' + mo).slice(-2) + '-' + ('0' + m[2]).slice(-2), y = now.getFullYear();
+    return (new Date(y + '-' + md + 'T00:00:00') > now ? y - 1 : y) + '-' + md;
+  }
 
   // One entry per order. An order that names more than one item has one price for all of them, so it is left out.
   function finish(rows) {
@@ -53,8 +73,7 @@
           var count = clean((tds[iDate - 1] || {}).textContent);
           if (/^\d+$/.test(count) && count !== '1') return null; // a bundle
           var order = { orderId: id, title: clean(links[0].textContent), price: money(tds[iPrice].textContent), soldOn: day(tds[iDate].textContent) };
-          if (/cancel|refund|return/i.test(iStatus < 0 ? '' : tds[iStatus].textContent)) order.canceled = true;
-          return order;
+          return ended(order, iStatus < 0 ? '' : tds[iStatus].textContent, true);
         }));
       }, []);
     },
@@ -70,13 +89,21 @@
       });
     },
     // "Title" / "Total: $16.00" / "Delivered ...". Total is the item's own price: shipping and tax the buyer paid are not in it.
-    FACEBOOK: function (doc) {
-      return all(doc, 'a[href*="/marketplace/you/shipping_orders/"]').map(function (a) {
+    // An order's own page also has the day its label was made; the list has no days at all.
+    FACEBOOK: function (doc, now) {
+      var own = [], page = lines(doc.body), at = page.findIndex(function (x) { return /^Order #\d{8,25}\b/.test(x); });
+      if (at >= 0) {
+        var made = page.indexOf('Shipping label created', at), one = page[at + 3] === '· Quantity: 1' || page[at + 3] === 'Quantity: 1';
+        var on = made > 0 ? dayNoYear(page[made + 1], now || new Date()) : undefined;
+        if (one && on) own.push({ orderId: /\d+/.exec(page[at])[0], title: page[at + 1], price: money(page[at + 2]), soldOn: on });
+      }
+      return own.concat(all(doc, 'a[href*="/marketplace/you/shipping_orders/"]').map(function (a) {
         var id = hrefId(a, /\/shipping_orders\/(\d{8,25})/), l = lines(a);
         var i = l.findIndex(function (x) { return /^Total: ?\$/.test(x); });
-        if (!id || i < 1 || l.slice(i + 1).some(function (x) { return /cancel|refund|return/i.test(x) && !/^Ship by/i.test(x); })) return null;
-        return { orderId: id, title: l[i - 1], price: money(l[i].replace(/^Total: ?/, '')) };
-      });
+        if (!id || i < 1) return null;
+        var status = l.slice(i + 1).filter(function (x) { return !/^Ship by/i.test(x); }).join(' ');
+        return ended({ orderId: id, title: l[i - 1], price: money(l[i].replace(/^Total: ?/, '')) }, status, false);
+      }));
     },
     VINTED: function (doc) {
       return all(doc, '[data-testid="my-orders-item"]').map(function (a) {
@@ -107,6 +134,20 @@
     var j = await getJson('/api/v2/transactions/' + encodeURIComponent(txId)), t = j.transaction || j;
     return ((t.order && t.order.items) || []).map(function (i) { return { title: clean(i.title), price: usd(i.price), remoteListingId: String(i.id) }; });
   }
+  // Vinted calls both a sale the buyer took back before shipping and one it refunded weeks later "Canceled". The order itself tells them
+  // apart: a returned one had a complaint, one that never left still has its first shipping label (500: label sent to the seller).
+  async function vintedEnd(txId) {
+    var j = await getJson('/api/v2/transactions/' + encodeURIComponent(txId)), t = j.transaction || j, out = { on: t.status_updated_at };
+    var ship = t.shipment && t.shipment.status;
+    if (t.suspending_complaint_id) {
+      out.state = 'RETURNED';
+      await sleep(VT_PAUSE_MS);
+      var c = await getJson('/api/v2/complaints/' + encodeURIComponent(t.suspending_complaint_id)).catch(function () { return {}; });
+      var note = clean((c.complaint || c).message).slice(0, 300);
+      if (note) out.note = note;
+    } else if (ship === 500 || !t.shipment) out.state = 'CANCELED';
+    return out;
+  }
   async function vintedList() {
     var out = [], tx = {};
     for (var s = 0; s < 3; s++) {
@@ -117,7 +158,12 @@
           var o = rows[i], id = String(o.conversation_id || ''), title = clean(o.title);
           if (!id || !title) continue;
           var order = { orderId: id, title: title, price: usd(o.price), soldOn: o.date };
-          if (status === 'canceled') order.canceled = true;
+          if (status === 'canceled') {
+            order.canceled = true;
+            await sleep(VT_PAUSE_MS);
+            order.undone = await vintedEnd(o.transaction_id).catch(function () { return undefined; });
+            if (!order.undone) delete order.undone;
+          }
           tx[id] = o.transaction_id;
           if (/^bundle \d+ items?$/i.test(title)) {
             await sleep(VT_PAUSE_MS);
@@ -182,7 +228,7 @@
     return EMPTY[platform] && EMPTY[platform].test((doc.body && doc.body.innerText) || '') ? { ok: true, orders: [] } : { ok: false, why: 'no_rows', orders: [] };
   }
 
-  var api = { READERS: READERS, PAGES: PAGES, finish: finish, money: money, day: day, read: read, lookUp: lookUp };
+  var api = { READERS: READERS, PAGES: PAGES, finish: finish, money: money, day: day, dayNoYear: dayNoYear, read: read, lookUp: lookUp };
   root.FAS_SALE_ORDERS = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

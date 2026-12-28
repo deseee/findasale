@@ -11,6 +11,7 @@ import EmptyState from '../../components/EmptyState';
 import api from '../../lib/api';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import TierGate from '../../components/TierGate';
+import { hasReturns, hasSales } from '../../lib/soldDetails';
 
 interface PullModalState {
   isOpen: boolean;
@@ -54,7 +55,7 @@ const InventoryPage: React.FC = () => {
   const [batchPullProgress, setBatchPullProgress] = useState<{ current: number; total: number } | null>(null);
 
   const { showToast } = useToast();
-  const showSold = statusFilter === 'SOLD';
+  const showSold = statusFilter === 'SOLD' || statusFilter === 'RETURNED'; // both are what left the inventory
   const { inventoryItems, loading, isRemovingFromInventory, isPullingFromInventory, removeFromInventory, pullFromInventory, getPriceHistory } =
     // Persistent Inventory is PRO (roadmap #25, GET /api/item-inventory is requireTier('PRO')).
     // Do not fire the list query for SIMPLE organizers: it would 403 behind the upgrade overlay.
@@ -84,7 +85,7 @@ const InventoryPage: React.FC = () => {
       const matchesCondition = !conditionFilter || item.condition === conditionFilter;
       const matchesMinPrice = !minPrice || (item.price && item.price >= parseFloat(minPrice));
       const matchesMaxPrice = !maxPrice || (item.price && item.price <= parseFloat(maxPrice));
-      const matchesStatus = !statusFilter || showSold || item.status === statusFilter; // the sold list is already only what sold
+      const matchesStatus = !statusFilter || (statusFilter === 'SOLD' ? hasSales(item) : statusFilter === 'RETURNED' ? hasReturns(item) : item.status === statusFilter);
       // Feature #311: Multi-Location Inventory View
       const matchesLocation = !locationFilter || item.locationId === locationFilter;
 
@@ -237,6 +238,7 @@ const InventoryPage: React.FC = () => {
                   <option value="AVAILABLE">Available</option>
                   <option value="IN_SALE">In Sale</option>
                   <option value="SOLD">Sold</option>
+                  <option value="RETURNED">Canceled or returned</option>
                 </select>
               </div>
               {/* Feature #311: Multi-Location Inventory View */}

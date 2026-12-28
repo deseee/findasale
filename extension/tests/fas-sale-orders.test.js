@@ -1,5 +1,5 @@
 'use strict';
-// Sold prices from the seller's own order pages (extension 1.0.116): run with `node extension/tests/fas-sale-orders.test.js`.
+// Sold prices from the seller's own order pages (extension 1.0.117): run with `node extension/tests/fas-sale-orders.test.js`.
 // The page snippets keep the structure seen live on 2026-12-28. Titles, ids and buyers are made up.
 const assert = require('assert');
 const fs = require('fs');
@@ -33,7 +33,15 @@ const fbOrders = S.finish(S.READERS.FACEBOOK(doc({ 'a[href*="/marketplace/you/sh
   fb('10170000000000002', ['Red Vase 1975', 'Total: $1,216.00', 'Delivered']),
   fb('10170000000000003', ['Green Vase', 'Total: $9.00', 'Canceled']),
 ] })));
-assert.deepStrictEqual(fbOrders, [{ orderId: '10170000000000001', title: 'Blue Vase 1972', price: 14 }, { orderId: '10170000000000002', title: 'Red Vase 1975', price: 1216 }]);
+assert.deepStrictEqual(fbOrders, [{ orderId: '10170000000000001', title: 'Blue Vase 1972', price: 14 }, { orderId: '10170000000000002', title: 'Red Vase 1975', price: 1216 },
+  { orderId: '10170000000000003', title: 'Green Vase', price: 9, canceled: true }], 'Facebook does not say whether a canceled order was shipped');
+// An order's own page: the day its label was made. Two copies have one price for both, so they are left to the list.
+const NOW_DAY = new Date('2026-12-28T12:00:00');
+const fbPage = (count, made) => S.READERS.FACEBOOK(Object.assign(doc({}), { body: el({ lines: ['Order details', 'Order #10170000000000009 Copy', 'Patch Cable', '$6.00', '· Quantity: ' + count, 'Order status', 'Delivered',
+  'Shipping label created', made, 'In transit', 'Aug 28 at 2:13 AM'] }) }), NOW_DAY);
+assert.deepStrictEqual(fbPage(1, 'Aug 24 at 7:49 AM'), [{ orderId: '10170000000000009', title: 'Patch Cable', price: 6, soldOn: '2026-08-24' }]);
+assert.deepStrictEqual(fbPage(1, 'Dec 30 at 7:49 AM')[0].soldOn, '2025-12-30');
+assert.deepStrictEqual(fbPage(2, 'Aug 24 at 7:49 AM'), []); assert.deepStrictEqual(fbPage(1, 'Print label'), []);
 
 // Vinted: bundles have one price for several items, so they are left out
 const vt = (id, title, lines) => el({ href: 'https://www.vinted.com/inbox/' + id, q: { '[data-testid="my-orders-item--title"]': el({ text: title }), '[data-testid="my-orders-item--content"]': el({ lines }) } });
@@ -64,7 +72,7 @@ const table = el({ qa: { th: HEAD.map((t) => el({ text: t })), 'tbody tr': [
   ps('aaaaaaaaaaaaaaaaaaaaaaa3', 'Bag', '1', 'Dec 01, 2026', '$20', 'Order Cancelled'),
 ] } });
 assert.deepStrictEqual(S.finish(S.READERS.POSHMARK(doc({ table: [table] }))), [{ orderId: 'aaaaaaaaaaaaaaaaaaaaaaa1', title: 'Vinyl LP Record', price: 10, soldOn: '2026-12-17' },
-  { orderId: 'aaaaaaaaaaaaaaaaaaaaaaa3', title: 'Bag', price: 20, soldOn: '2026-12-01', canceled: true }]);
+  { orderId: 'aaaaaaaaaaaaaaaaaaaaaaa3', title: 'Bag', price: 20, soldOn: '2026-12-01', canceled: true, undone: { state: 'CANCELED' } }]);
 
 // ---- background: when it opens a page, and that it always closes it ----
 const src = fs.readFileSync(path.join(dir, 'background.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -128,13 +136,17 @@ const V = { platform: 'VINTED', sales: 3, key: 'k1' };
     'completed|1': { my_orders: [row(11, 'Old Lamp', '9.0', 501)], pagination: { total_pages: 2 } },
     'completed|2': { my_orders: [row(12, 'Bundle 2 items', '13.0', 502), row(13, 'Bundle 3 items', '5.0', 503)], pagination: { total_pages: 2 } },
     'in_progress|1': { my_orders: [], pagination: { total_pages: 0 } },
-    'canceled|1': { my_orders: [row(14, 'Neon Sign', '27.99', 504)], pagination: { total_pages: 1 } },
+    'canceled|1': { my_orders: [row(14, 'Neon Sign', '27.99', 504), row(15, 'Coin Tube', '1.25', 505), row(16, 'Old Radio', '8.0', 506)], pagination: { total_pages: 1 } },
   };
   const things = { 501: [{ id: 901, title: 'Lamp', price: usd('9.0') }], 502: [{ id: 902, title: 'Vase', price: usd('10.0') }, { id: 903, title: 'Cup', price: usd('5.0') }] };
+  // 504 came back broken, 505 was canceled while its first label was still unused, 506 cannot be read
+  const ends = { 504: { status_updated_at: '2026-11-22', suspending_complaint_id: 71, shipment: { status: 400 } }, 505: { status_updated_at: '2026-11-02', suspending_complaint_id: null, shipment: { status: 500 } } };
   const asked = [];
   globalThis.fetch = async (url, o) => {
     asked.push(url); assert.strictEqual(o.method, undefined, 'only reads');
     const t = /transactions\/(\d+)$/.exec(url), l = /status=(\w+)&page=(\d+)$/.exec(url);
+    if (/complaints\/71$/.test(url)) return { ok: true, json: async () => ({ message: ' Arrived  broken ', buyer_id: 5 }) };
+    if (t && ends[t[1]]) return { ok: true, json: async () => ({ transaction: ends[t[1]] }) };
     if (t && !things[t[1]]) return { ok: false, status: 404 };
     return { ok: true, json: async () => (t ? { transaction: { order: { items: things[t[1]] } } } : pages[l[1] + '|' + l[2]]) };
   };
@@ -143,7 +155,9 @@ const V = { platform: 'VINTED', sales: 3, key: 'k1' };
   assert.deepStrictEqual(listed.orders, [
     { orderId: '11', title: 'Old Lamp', price: 9, soldOn: '2026-11-01T10:00:00-04:00' },
     { orderId: '12', title: 'Bundle 2 items', price: 13, soldOn: '2026-11-01T10:00:00-04:00', items: [{ title: 'Vase', price: 10, remoteListingId: '902' }, { title: 'Cup', price: 5, remoteListingId: '903' }] },
-    { orderId: '14', title: 'Neon Sign', price: 27.99, soldOn: '2026-11-01T10:00:00-04:00', canceled: true },
+    { orderId: '14', title: 'Neon Sign', price: 27.99, soldOn: '2026-11-01T10:00:00-04:00', canceled: true, undone: { on: '2026-11-22', state: 'RETURNED', note: 'Arrived broken' } },
+    { orderId: '15', title: 'Coin Tube', price: 1.25, soldOn: '2026-11-01T10:00:00-04:00', canceled: true, undone: { on: '2026-11-02', state: 'CANCELED' } },
+    { orderId: '16', title: 'Old Radio', price: 8, soldOn: '2026-11-01T10:00:00-04:00', canceled: true },
   ], 'a bundle whose items cannot be read is left out');
   assert.deepStrictEqual(await S.lookUp([listed.orders[0], listed.orders[1], { orderId: 'zz' }]), [Object.assign({}, listed.orders[0], { remoteListingId: '901' })]);
   // the list does not answer: the rows on the page are read

@@ -1,3 +1,4 @@
+import { getUnmatchedSales, removeUnmatchedSale } from '../controllers/saleOrdersController';
 import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -195,6 +196,8 @@ router.post('/me/auto-queue-settings/release-holds', authenticate, requireOrgani
 router.post('/me/ebay-queue', authenticate, addToEbayQueue);
 router.delete('/me/ebay-queue/:itemId', authenticate, removeFromEbayQueue);
 // ADR ebay-renewal-forecasting (2026-09-15): real free-insertion usage + projected GTC-renewal forecast
+router.get('/me/unmatched-sales', authenticate, getUnmatchedSales); // sold list: marketplace sales that fit no item here
+router.delete('/me/unmatched-sales/:id', authenticate, removeUnmatchedSale);
 router.get('/me/ebay-insertions-forecast', authenticate, getEbayInsertionsForecast);
 // ebay-markdown-budget-warnings-ux-spec-2026-09-15.md Piece 2, Dev Handoff Note #4:
 // list of currently-open eBay price sync issues for the platforms.tsx mini-panel.

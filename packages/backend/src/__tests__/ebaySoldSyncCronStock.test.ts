@@ -20,10 +20,12 @@ jest.mock('../services/ebayLiveListingsService', () => ({
   fetchLiveEbayListings: jest.fn(async () => []),
   itemIdFromFasSku: (sku: string | null | undefined) => (sku?.startsWith('FAS-') ? sku.substring(4).split(/\s+/)[0] || null : null),
 }));
+jest.mock('../services/undoneOrders', () => ({ settleUndoneOrders: jest.fn(async () => ({ putBack: [], waiting: [] })) }));
 jest.mock('../services/bulkLot/bulkLotEbayWiring', () => ({ reconcileBulkLotEbayInBackgroundIfEnabled: jest.fn() }));
 
 import { createNotification } from '../lib/notificationService';
 import { endEbayListingIfExists } from '../controllers/ebayController';
+import { settleUndoneOrders } from '../services/undoneOrders';
 import { syncSoldItemsForOrganizer } from '../jobs/ebaySoldSyncCron';
 import { prisma as fakePrisma, store, FakeLot } from './__fixtures__/ebayCronFakes';
 
@@ -118,6 +120,19 @@ describe('ebaySoldSyncCron reads the platform number', () => {
     } finally {
       delete fakePrisma.itemSaleRecord;
     }
+  });
+
+  it('an order that is canceled or refunded later is settled as that, a kept one is left alone', async () => {
+    store.items = [unit({ stockTotal: 9, stockSold: 0 })];
+    const orders = ['ORD-1', 'ORD-2', 'ORD-3'].map((id) => orderFor('FAS-u1', 1, id));
+    setOrders(orders);
+    await syncSoldItemsForOrganizer('org1');
+    expect(settleUndoneOrders).not.toHaveBeenCalled();
+    setOrders([{ ...orders[0], cancelStatus: { cancelState: 'CANCELED' } }, { ...orders[1], orderPaymentStatus: 'FULLY_REFUNDED' }, orders[2]]);
+    await syncSoldItemsForOrganizer('org1');
+    const [org, undone] = (settleUndoneOrders as jest.Mock).mock.calls[0];
+    expect(org).toBe('org1');
+    expect(undone.map((u: any) => [u.saleKey, u.state])).toEqual([['ebay:ORD-1:LI-1', 'CANCELED'], ['ebay:ORD-2:LI-1', 'RETURNED']]);
   });
 
   it('the "X of Y" copy counts sold on eBay plus what is left', async () => {

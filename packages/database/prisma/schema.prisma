@@ -766,6 +766,7 @@ model Organizer {
   @@index([squareMerchantId]) // 2026-11-05 schema review #11/#12: webhook/OAuth lookups by Square merchant
   @@index([stripeConnectId]) // 2026-11-05 schema review #11/#12
   @@index([stripeSubscriptionId]) // 2026-11-05 schema review #11/#12
+  unmatchedSales UnmatchedSale[]
 }
 
 // Feature #354: OrganizerHours — business hours per day of week
@@ -1954,6 +1955,24 @@ model EbaySoldEvent {
   @@index([ebayListingId])
 }
 
+// A marketplace sale that fits no item here, such as a listing made on the marketplace itself. Shown on the sold list until
+// the organizer dismisses it.
+model UnmatchedSale {
+  id          String    @id @default(cuid())
+  organizerId String
+  organizer   Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  channel     String
+  saleKey     String // the order (<CHANNEL>:<order id>), or email:<hash of the sold email's marker> until the order is read
+  title       String
+  price       Decimal?  @db.Decimal(10, 2)
+  soldAt      DateTime?
+  dismissedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([organizerId, saleKey])
+  @@index([organizerId, dismissedAt])
+}
+
 // Where, when and for how much an item sold when no FindA.Sale Purchase exists (2026-12-28). One row per sale event:
 // marketplace sales seen by a sync, an email or the extension, and sales the organizer marked by hand. FindA.Sale
 // checkout and register sales stay on Purchase. Read and written only through services/itemSaleRecords.ts.
@@ -1970,7 +1989,10 @@ model ItemSaleRecord {
   source       String // MARKETPLACE | MANUAL | EDIT
   externalKey  String?   @unique // ebay:<order>:<line>, etsy:<transaction>, job:<listing job>, offplatform:<id>, item:<id>, order:<orderKey>, purchase:<id> (only says where that payment's buyer came from)
   orderKey     String?   @unique // <CHANNEL>:<the marketplace's order id>. One order fills one sale, ever
-  orderCanceledAt DateTime? // the marketplace cancelled the order, and the item is still counted as sold here
+  orderCanceledAt DateTime? // the order did not end as a sale: the day the marketplace cancelled or refunded it
+  orderState   String? // CANCELED = never shipped, RETURNED = refunded after it was shipped. NULL with orderCanceledAt = the marketplace does not say which
+  orderNote    String? // what the buyer wrote about the problem
+  notSellableAt DateTime? // the organizer said the returned copy is not for sale. It stays out of stock
   voidedAt     DateTime? // the sale was cancelled or undone and the item went back on sale
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt

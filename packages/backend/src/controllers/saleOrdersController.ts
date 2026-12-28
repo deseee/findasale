@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { importSaleOrders, noteLatestSoldDays, SALE_ORDER_PAGE_CHANNELS, splitBundle, wantedSaleOrders, type SaleOrder } from '../services/saleOrderImport';
+import { dismissUnmatchedSale, listUnmatchedSales } from '../services/unmatchedSales';
 import { applyChatSales } from '../services/facebookChatSales';
 import { cleanSalePrice, parseSaleDay } from '../services/saleFacts';
 
@@ -35,6 +36,8 @@ const bodySchema = z.object({
     soldOn: z.string().max(40).optional(),
     remoteListingId: listingId,
     canceled: z.boolean().optional(),
+    /** With `canceled`: was it shipped before that, on which day did it end, and what did the buyer write. */
+    undone: z.object({ state: z.enum(['CANCELED', 'RETURNED']).optional(), on: z.string().max(40).optional(), note: z.string().max(2000).optional() }).optional(),
     /** What was in a bundle, each at its listed price. */
     items: z.array(z.object({ title, price, remoteListingId: listingId })).max(50).optional(),
   })).max(MAX_SALE_ORDERS),
@@ -70,15 +73,15 @@ export const reportSaleOrders = async (req: AuthRequest, res: Response): Promise
       const order = {
         channel: platform, orderId: o.orderId, title: o.title, price: o.price, source: 'ORDER_PAGE' as const,
         soldAt: orderTime(o.soldOn), remoteListingId: o.remoteListingId ?? null,
-        ...(o.canceled ? { canceled: true } : {}),
+        ...(o.canceled ? { canceled: true, undoneState: o.undone?.state ?? null, undoneAt: orderTime(o.undone?.on), undoneNote: o.undone?.note ?? null } : {}),
       };
       return o.items ? splitBundle(order, o.items) : [order];
     });
-    const { summary, outcomes } = await importSaleOrders(organizerId, read);
+    const { summary, outcomes, undone } = await importSaleOrders(organizerId, read);
     // The listing may have another title here now. The extension looks up which listing these orders were for.
     const lookUp = read.filter((o, i) => outcomes[i] === 'no_item' && !o.remoteListingId).map((o) => o.orderId).slice(0, MAX_LOOK_UP);
     console.log(`[SaleOrders] ${platform} order page, organizer ${organizerId}: ${orders.length} order(s) ${JSON.stringify(summary)}`);
-    res.json({ ok: true, summary, lookUp });
+    res.json({ ok: true, summary, lookUp, putBack: undone.putBack.length });
   } catch (err: any) {
     console.error('[SaleOrders] report failed:', err?.message || err);
     res.status(500).json({ message: 'These orders could not be saved' });
@@ -113,5 +116,29 @@ export const reportChatSales = async (req: AuthRequest, res: Response): Promise<
   } catch (err: any) {
     console.error('[SaleOrders] chat report failed:', err?.message || err);
     res.status(500).json({ message: 'These chats could not be saved' });
+  }
+};
+
+/** GET /api/organizers/me/unmatched-sales: marketplace sales that fit no item here. */
+export const getUnmatchedSales = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const organizerId = await organizerIdOf(req, res);
+    if (organizerId) res.json({ sales: await listUnmatchedSales(organizerId) });
+  } catch (err: any) {
+    console.error('[SaleOrders] unmatched sales could not be listed:', err?.message || err);
+    res.status(500).json({ message: 'Could not load these sales' });
+  }
+};
+
+/** DELETE /api/organizers/me/unmatched-sales/:id: the organizer has seen it. */
+export const removeUnmatchedSale = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const organizerId = await organizerIdOf(req, res);
+    if (!organizerId) return;
+    if (await dismissUnmatchedSale(organizerId, req.params.id)) res.json({ ok: true });
+    else res.status(404).json({ message: 'That sale is no longer on the list' });
+  } catch (err: any) {
+    console.error('[SaleOrders] unmatched sale could not be dismissed:', err?.message || err);
+    res.status(500).json({ message: 'Could not save this' });
   }
 };

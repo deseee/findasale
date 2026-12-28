@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildSalePatch, channelLabel, channelsFromStatusKeys, hasSales, liveChannels, priceSourceText, saleChannelText, saleFormOf, soldChannelChoices, soldDateText, soldPriceHint, soldPriceText, soldSummaryText,
+  buildSalePatch, channelLabel, channelsFromStatusKeys, hasReturns, hasSales, putBackText, undoneText, liveChannels, priceSourceText, saleChannelText, saleFormOf, soldChannelChoices, soldDateText, soldPriceHint, soldPriceText, soldSummaryText,
   type ItemSaleRow,
 } from '../soldDetails';
 
@@ -81,11 +81,23 @@ test('a day we only know as the latest one says so', () => {
   assert.equal(soldDateText(row({ soldAt: '2026-08-23T12:00:00.000Z', soldAtBasis: 'BY' }), 'UTC'), 'Sold on or before Aug 23, 2026');
 });
 
-test('a canceled order is not shown as money made', () => {
-  const r = row({ canceled: true, soldPrice: 27.99, priceSource: 'ORDER_PAGE' });
-  assert.equal(soldPriceText(r, 40), 'Order canceled ($27.99), so you may still have it');
-  assert.equal(soldPriceText({ ...r, soldPrice: null }), 'Order canceled, so you may still have it');
-  assert.equal(priceSourceText(r), null);
+const undone = (state: 'CANCELED' | 'RETURNED' | null, notForSale = false) =>
+  row({ canceled: true, soldPrice: 27.99, priceSource: 'ORDER_PAGE', undone: { state, at: '2026-10-22T12:00:00.000Z', note: null, notForSale } });
+
+test('an order that was canceled or sent back is not shown as money made', () => {
+  assert.equal(undoneText(undone('RETURNED'), 'UTC'), 'Returned and refunded Oct 22 ($27.99)');
+  assert.equal(undoneText(undone('RETURNED', true), 'UTC'), 'Returned and refunded Oct 22 ($27.99), not for sale');
+  assert.equal(undoneText({ ...undone('CANCELED'), soldPrice: null }, 'UTC'), 'Order canceled Oct 22');
+  assert.equal(undoneText(undone(null), 'UTC'), 'Order canceled Oct 22 ($27.99)');
+  assert.equal(priceSourceText(undone('RETURNED')), null);
+  assert.equal(soldSummaryText({ sales: [row(), undone('RETURNED')], totalSales: 2 }, 5), '1 of 5 sold, 1 canceled or returned');
+});
+
+test('says when a copy went back on sale, without counting it as sold', () => {
+  const back = { key: 'k', channel: 'VINTED', state: 'CANCELED' as const, at: '2026-10-28T12:00:00.000Z', putBackAt: '2026-12-28T12:00:00.000Z' };
+  assert.equal(putBackText(back, 'UTC'), 'Vinted order canceled Oct 28, back on sale since Dec 28');
+  assert.equal(hasSales({ status: 'AVAILABLE', soldInfo: { sales: [], totalSales: 0, putBack: [back] } }), false);
+  assert.equal(soldSummaryText({ sales: [], totalSales: 0, putBack: [back] }, 12), null);
 });
 
 test('names the marketplace a register buyer came from, bundle shares and chat prices', () => {
@@ -102,4 +114,7 @@ test('the Sold tab has sold items and items with stock left that sold some copie
   assert.equal(hasSales({ status: 'AVAILABLE', soldInfo }), true);
   assert.equal(hasSales({ status: 'AVAILABLE', soldInfo: null }), false);
   assert.equal(hasSales(undefined), false);
+  const only = { status: 'SOLD', soldInfo: { sales: [undone('RETURNED')], totalSales: 1 } };
+  const both = { status: 'AVAILABLE', soldInfo: { sales: [row(), undone('RETURNED')], totalSales: 2 } };
+  assert.deepEqual([hasSales(only), hasReturns(only), hasSales(both), hasReturns(both), hasReturns({ status: 'SOLD', soldInfo })], [false, true, true, true, false]);
 });

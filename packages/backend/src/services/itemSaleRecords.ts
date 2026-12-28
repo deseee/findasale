@@ -12,6 +12,7 @@
 import { prisma } from '../lib/prisma';
 import { cleanSalePrice, getSaleFacts, type SalePriceSource } from './saleFacts';
 import { getSoldEmailSource } from './soldEmailSourceGuard';
+import { REOPEN_MARKER, SOLD_VIA_TO_JOB_PLATFORM } from './saleReopenGuard';
 
 /** Marketplaces and places an organizer can choose for a sale they mark or correct by hand. */
 export const PICKABLE_SALE_CHANNELS = [
@@ -252,14 +253,39 @@ export interface ItemSaleRow {
   quantity: number;
   /** False for sales paid through FindA.Sale: the payment is the record. */
   editable: boolean;
-  /** The marketplace cancelled this sale's order after it was recorded here, so the copy may still be in the shop. */
+  /** Its order did not end as a sale. The copy stays out of stock until the organizer, or a cancelled order, puts it back. */
   canceled?: boolean;
+  undone?: UndoneSale;
   /** Set when the buyer came from `channel` but paid through FindA.Sale, such as a Facebook deal rung up at the register. */
   paidVia?: 'FINDASALE' | 'FINDASALE_POS';
 }
 
+/** CANCELED = the order was never shipped, RETURNED = the buyer got a refund after it was shipped. */
+export type UndoneState = 'CANCELED' | 'RETURNED';
+
+export interface UndoneSale {
+  /** Null when the marketplace does not say whether the order was shipped. */
+  state: UndoneState | null;
+  at: string;
+  /** What the buyer wrote about the problem. */
+  note: string | null;
+  /** The organizer said this copy is not for sale any more. */
+  notForSale: boolean;
+}
+
+/** An order that was undone and whose copy is back on sale. */
+export interface PutBackSale {
+  key: string;
+  channel: SaleChannel | null;
+  state: UndoneState;
+  at: string;
+  putBackAt: string;
+}
+
 export interface ItemSoldInfo {
   sales: ItemSaleRow[];
+  /** Orders undone lately, newest first. */
+  putBack?: PutBackSale[];
   /** All sales, when there are more than `sales` holds. */
   totalSales: number;
 }
@@ -280,7 +306,8 @@ export interface SaleEvidence {
   }>;
   records: Array<{
     id: string; channel: string | null; soldAt: Date | null; soldAtBasis: string | null; soldPrice: unknown;
-    priceSource?: string | null; quantity: number; externalKey: string | null; voidedAt: Date | null; createdAt: Date; orderCanceledAt?: Date | null;
+    priceSource?: string | null; quantity: number; externalKey: string | null; voidedAt: Date | null; createdAt: Date;
+    orderCanceledAt?: Date | null; orderState?: string | null; orderNote?: string | null; notSellableAt?: Date | null;
   }>;
   ebay: Array<{ ebayOrderId: string; ebayLineItemId: string; quantitySold: number; bulkQuantity: number | null; bulkReleasedAt: Date | null; soldAt: Date }>;
   etsy: Array<{ transactionId: string; quantity: number; soldAt: Date }>;
@@ -334,7 +361,12 @@ export function buildItemSales(item: SoldInfoItem, evidence: Partial<SaleEvidenc
         soldPrice: decimalToNumber(r.soldPrice),
         priceSource: decimalToNumber(r.soldPrice) === null ? null : ((r.priceSource ?? null) as SalePriceSource | null),
         quantity: r.quantity,
-        ...(r.orderCanceledAt ? { canceled: true } : {}),
+        ...(r.orderCanceledAt
+          ? {
+              canceled: true,
+              undone: { state: (r.orderState ?? null) as UndoneState | null, at: r.orderCanceledAt.toISOString(), note: r.orderNote ?? null, notForSale: !!r.notSellableAt },
+            }
+          : {}),
       }, r.soldAt ?? r.createdAt)
     ),
   ];
@@ -442,11 +474,32 @@ export async function loadItemSales(items: SoldInfoItem[]): Promise<Map<string, 
 /** Most sales sent per item to a list page. A bulk card lot can have hundreds. */
 export const MAX_SALES_IN_LIST = 25;
 
+/** How long an item shows that one of its orders was undone and the copy put back. */
+const PUT_BACK_SHOWN_MS = 60 * 24 * 60 * 60 * 1000;
+const MAX_PUT_BACK_SHOWN = 3;
+
 /** For the item lists. A failure only hides the sale details, never the list. */
 export async function soldInfoByItemId(items: SoldInfoItem[]): Promise<Record<string, ItemSoldInfo>> {
   try {
     const out: Record<string, ItemSoldInfo> = {};
-    for (const [id, rows] of await loadItemSales(items)) out[id] = { sales: rows.slice(0, MAX_SALES_IN_LIST), totalSales: rows.length };
+    const [sales, back] = await Promise.all([
+      loadItemSales(items),
+      prisma.itemSaleRecord.findMany({
+        where: { itemId: { in: items.map((i) => i.id) }, orderState: { not: null }, voidedAt: { gte: new Date(Date.now() - PUT_BACK_SHOWN_MS) } },
+        orderBy: { voidedAt: 'desc' },
+        select: { id: true, itemId: true, channel: true, orderState: true, orderCanceledAt: true, voidedAt: true },
+      }),
+    ]);
+    for (const [id, rows] of sales) out[id] = { sales: rows.slice(0, MAX_SALES_IN_LIST), totalSales: rows.length };
+    for (const r of back) {
+      const info = (out[r.itemId] ??= { sales: [], totalSales: 0 });
+      if ((info.putBack ??= []).length < MAX_PUT_BACK_SHOWN) {
+        info.putBack.push({
+          key: r.id, channel: r.channel as SaleChannel | null, state: r.orderState as UndoneState,
+          at: (r.orderCanceledAt ?? r.voidedAt!).toISOString(), putBackAt: r.voidedAt!.toISOString(),
+        });
+      }
+    }
     return out;
   } catch (err: any) {
     console.warn('[ItemSale] sale details could not be loaded:', err?.message || err);
@@ -503,9 +556,11 @@ export async function editItemSale(item: SoldInfoItem, key: string, patch: ItemS
 /**
  * A sale on the list that did not happen: a cancelled order, or one sale recorded twice. Takes the row off and gives its copy
  * back to stock. One copy at a time. Kits and card lots count their stock elsewhere, and a FindA.Sale payment is refunded instead.
+ * `unasked`: nobody pressed a button, so it is refused when the stock no longer adds up (someone already gave the copy back).
  */
-export async function removeItemSale(item: SoldInfoItem, key: string): Promise<ItemSaleEditResult> {
-  const row = (await loadItemSales([item])).get(item.id)?.find((r) => r.key === key);
+export async function removeItemSale(item: SoldInfoItem, key: string, opts: { unasked?: boolean } = {}): Promise<ItemSaleEditResult> {
+  const rows = (await loadItemSales([item])).get(item.id) ?? [];
+  const row = rows.find((r) => r.key === key);
   if (!row) return { ok: false, status: 404, message: 'That sale is no longer on this item. Refresh and try again.' };
   if (!row.editable) return { ok: false, status: 409, message: 'This sale was paid through FindA.Sale. Refund the payment to put the item back on sale.' };
   const lot = await prisma.itemBulkLot.findUnique({ where: { itemId: item.id }, select: { itemId: true } });
@@ -513,6 +568,13 @@ export async function removeItemSale(item: SoldInfoItem, key: string): Promise<I
     return { ok: false, status: 409, message: 'This sale cannot be taken off here. Change the number in stock on the item instead.' };
   }
   const single = (item.stockTotal ?? 1) <= 1;
+  if (opts.unasked) {
+    const recorded = rows.reduce((n, r) => n + r.quantity, 0);
+    const lastSoldElsewhere = item.lastSoldVia ? channelFromSoldVia(item.lastSoldVia) !== row.channel : false;
+    if (single ? lastSoldElsewhere : recorded > (item.stockSold ?? 0)) return { ok: false, status: 409, message: 'The stock of this item was changed since.' };
+  }
+  // The marketplace can go on reporting the listing of this sale as sold. The marker keeps that from selling the item again.
+  const markerOn = single && item.status === 'SOLD' ? SOLD_VIA_TO_JOB_PLATFORM[(item.lastSoldVia ?? '').trim()] : undefined;
   const done = await prisma.$transaction(async (tx) => {
     // Only while the item is as it was read: a sale that lands in between is never undone by this.
     const back = await tx.item.updateMany({
@@ -523,6 +585,12 @@ export async function removeItemSale(item: SoldInfoItem, key: string): Promise<I
       },
     });
     if (back.count !== 1) return false;
+    if (row.channel === 'EBAY') await tx.$executeRaw`UPDATE "Item" SET "ebayQuantitySold" = GREATEST("ebayQuantitySold" - 1, 0) WHERE "id" = ${item.id}`;
+    if (markerOn) {
+      await tx.marketplaceListingJob.create({
+        data: { itemId: item.id, action: 'REMOVE', status: 'REMOVED', platform: markerOn, lastAttemptAt: new Date(), lastErrorMessage: REOPEN_MARKER },
+      });
+    }
     if (key.startsWith('offplatform:')) await tx.offPlatformSale.deleteMany({ where: { id: key.slice('offplatform:'.length), itemId: item.id } });
     if (single) return true; // every record of it is closed below
     const now = new Date();
@@ -541,4 +609,15 @@ export async function removeItemSale(item: SoldInfoItem, key: string): Promise<I
     select: { id: true, status: true, lastSoldVia: true, stockTotal: true, stockSold: true, listingType: true },
   });
   return { ok: true, sales: (await loadItemSales([now])).get(item.id) ?? [] };
+}
+
+/** A returned copy that is not fit to sell: it stays out of stock, and is not counted as a sale. */
+export async function keepOffSale(item: SoldInfoItem, key: string): Promise<ItemSaleEditResult> {
+  const row = (await loadItemSales([item])).get(item.id)?.find((r) => r.key === key);
+  if (!row?.undone) return { ok: false, status: 404, message: 'That order is no longer on this item. Refresh and try again.' };
+  await prisma.itemSaleRecord.updateMany({
+    where: { itemId: item.id, voidedAt: null, ...(key.startsWith('rec:') ? { id: key.slice(4) } : { externalKey: key }) },
+    data: { notSellableAt: new Date() },
+  });
+  return { ok: true, sales: (await loadItemSales([item])).get(item.id) ?? [] };
 }

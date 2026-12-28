@@ -40,9 +40,9 @@ export interface EbayOrderLineItemShape {
 export interface EbayOrderShape {
   orderId: string;
   creationDate?: string;
-  cancelStatus?: { cancelState?: string };
+  cancelStatus?: { cancelState?: string; cancelRequests?: Array<{ cancelCompletedDate?: string }> };
   orderPaymentStatus?: string;
-  paymentSummary?: { refunds?: Array<{ amount?: EbayOrderMoney }> };
+  paymentSummary?: { refunds?: Array<{ amount?: EbayOrderMoney; refundDate?: string }> };
   lineItems?: EbayOrderLineItemShape[];
 }
 
@@ -55,6 +55,15 @@ const toNum = (m: EbayOrderMoney | undefined): number => {
   const n = typeof m.value === 'number' ? m.value : parseFloat(m.value);
   return Number.isFinite(n) ? n : 0;
 };
+
+/** The day the order was cancelled or refunded, when eBay says so. */
+export function ebayOrderEndedAt(order: EbayOrderShape): Date | null {
+  const days = [
+    ...(order.cancelStatus?.cancelRequests ?? []).map((r) => r.cancelCompletedDate),
+    ...(order.paymentSummary?.refunds ?? []).map((r) => r.refundDate),
+  ].map((d) => (d ? new Date(d) : null)).filter((d): d is Date => !!d && !Number.isNaN(d.getTime()));
+  return days.length ? new Date(Math.max(...days.map((d) => d.getTime()))) : null;
+}
 
 /** What the units of this line sold for, after discounts and without shipping or tax. Null when eBay does not say in US dollars. */
 export function ebayLineSalePrice(line: EbayOrderLineItemShape): number | null {

@@ -28,8 +28,8 @@
  *      eBay/Shopify/Discogs withdrawal); the extension pulls the other platforms. 'error' throws
  *      so the poller leaves the message unread for retry.
  *
- * KNOWN LIMIT: a Mercari buyer can cancel after the sale email (seen live: same item, "Transaction
- * canceled" four hours later). This branch never un-sells; the organizer relists by hand.
+ * CANCELED (2026-12-28): "Transaction canceled: <title>" from the same sender names the same item id. Mercari cancels only
+ * before shipping, so the sale that email made is taken back and its copy goes back on sale (undoneOrders.ts).
  */
 
 import {
@@ -39,10 +39,14 @@ import {
 import { verifyInboundEmailAuthentication, MERCARI_DKIM_DOMAINS } from './inboundEmailAuthService';
 import { htmlToPlainText } from './vintedSoldEmailDetection';
 import { runWithSaleFacts, parseUsdText } from './saleFacts';
+import { saleOrderKey } from './itemSaleRecords';
+import { getSoldEmailSource } from './soldEmailSourceGuard';
+import { settleUndoneOrders } from './undoneOrders';
 import { processPlatformSoldReport, type PlatformSoldResult } from './platformSoldDetectionService';
 
 export const MERCARI_SOLD_EMAIL_SENDER = 'no-reply@alerts.us.mercari.com';
 export const MERCARI_SOLD_EMAIL_SUBJECT_PREFIX = "You've made a sale:";
+export const MERCARI_CANCELED_EMAIL_SUBJECT_PREFIX = 'Transaction canceled:';
 export const SOLD_VIA_MERCARI = 'MERCARI';
 const MAX_TITLE_LEN = 500;
 
@@ -79,10 +83,11 @@ export interface MercariSoldEmailDeps {
 // "You've made a sale: <title>" -- Mercari uses a straight apostrophe here today; a curly one is
 // accepted too (its chat subjects use "You’ve"). Nothing else before or after.
 const SUBJECT_RE = /^You['’]ve made a sale: (.+)$/;
+const CANCELED_SUBJECT_RE = /^Transaction canceled:\s*(.+)$/i;
 
 /** Title from the subject, or null when the subject is not the sale subject. */
-export function parseMercariSubjectTitle(subject: string | null | undefined): string | null {
-  const m = SUBJECT_RE.exec(String(subject ?? '').trim());
+export function parseMercariSubjectTitle(subject: string | null | undefined, prefix: string = MERCARI_SOLD_EMAIL_SUBJECT_PREFIX): string | null {
+  const m = (prefix === MERCARI_CANCELED_EMAIL_SUBJECT_PREFIX ? CANCELED_SUBJECT_RE : SUBJECT_RE).exec(String(subject ?? '').trim());
   if (!m) return null;
   const t = m[1].trim();
   return t ? t.slice(0, MAX_TITLE_LEN) : null;
@@ -113,22 +118,18 @@ function isExactSender(from: string): boolean {
   return String(from ?? '').trim().toLowerCase() === MERCARI_SOLD_EMAIL_SENDER;
 }
 
-export async function processMercariSoldEmail(
+/** The guards every Mercari email passes: the exact sender and subject, a valid signature, and one organizer. */
+async function senderAndOrganizer(
   email: InboundMercariSoldEmail,
-  deps: MercariSoldEmailDeps = {},
-): Promise<MercariSoldEmailResult> {
-  const resolveOrganizerIdByToken = deps.resolveOrganizerIdByToken ?? resolveOrganizerIdByForwardingToken;
-  const processReport =
-    deps.processReport ??
-    ((orgId: string, title: string, mercariItemId: string | null) =>
-      processPlatformSoldReport('MERCARI', SOLD_VIA_MERCARI, orgId, { remoteListingId: mercariItemId ?? '', title }));
-
+  prefix: string,
+  resolveOrganizerIdByToken: NonNullable<MercariSoldEmailDeps['resolveOrganizerIdByToken']>,
+): Promise<{ kind: 'ignored'; reason: string } | { kind: 'ok'; organizerId: string; subjectTitle: string }> {
   if (!isExactSender(email.from)) {
     return { kind: 'ignored', reason: `sender "${email.from}" is not ${MERCARI_SOLD_EMAIL_SENDER}` };
   }
-  const subjectTitle = parseMercariSubjectTitle(email.subject);
+  const subjectTitle = parseMercariSubjectTitle(email.subject, prefix);
   if (!subjectTitle) {
-    return { kind: 'ignored', reason: `subject does not start with "${MERCARI_SOLD_EMAIL_SUBJECT_PREFIX}"` };
+    return { kind: 'ignored', reason: `subject does not start with "${prefix}"` };
   }
 
   const auth = verifyInboundEmailAuthentication(email, MERCARI_DKIM_DOMAINS);
@@ -161,7 +162,35 @@ export async function processMercariSoldEmail(
     console.warn(`[MercariSoldEmailDetection] rejecting sold email -- ${reason}`, { tokenCount: tokens.size });
     return { kind: 'ignored', reason };
   }
-  const organizerId = [...organizerIds][0];
+  return { kind: 'ok', organizerId: [...organizerIds][0], subjectTitle };
+}
+
+/** "Transaction canceled": takes back the sale that this order's email made. */
+export async function processMercariCanceledEmail(
+  email: InboundMercariSoldEmail,
+  deps: Pick<MercariSoldEmailDeps, 'resolveOrganizerIdByToken'> & { settle?: typeof settleUndoneOrders } = {},
+): Promise<MercariSoldEmailResult> {
+  const from = await senderAndOrganizer(email, MERCARI_CANCELED_EMAIL_SUBJECT_PREFIX, deps.resolveOrganizerIdByToken ?? resolveOrganizerIdByForwardingToken);
+  if (from.kind === 'ignored') return from;
+  const id = parseMercariSoldEmailBody(email.rawBody)?.mercariItemId;
+  if (!id) return { kind: 'ignored', reason: 'canceled transaction names no item id' };
+  const r = await (deps.settle ?? settleUndoneOrders)(from.organizerId, [{ orderKey: saleOrderKey('MERCARI', id), state: 'CANCELED', at: getSoldEmailSource()?.sentAt ?? new Date() }]);
+  return { kind: 'ignored', reason: `canceled transaction: ${r.putBack.length ? 'back on sale' : r.waiting.length ? 'waits for the organizer' : 'no sale of it on record'}` };
+}
+
+export async function processMercariSoldEmail(
+  email: InboundMercariSoldEmail,
+  deps: MercariSoldEmailDeps = {},
+): Promise<MercariSoldEmailResult> {
+  const resolveOrganizerIdByToken = deps.resolveOrganizerIdByToken ?? resolveOrganizerIdByForwardingToken;
+  const processReport =
+    deps.processReport ??
+    ((orgId: string, title: string, mercariItemId: string | null) =>
+      processPlatformSoldReport('MERCARI', SOLD_VIA_MERCARI, orgId, { remoteListingId: mercariItemId ?? '', title }));
+
+  const from = await senderAndOrganizer(email, MERCARI_SOLD_EMAIL_SUBJECT_PREFIX, resolveOrganizerIdByToken);
+  if (from.kind === 'ignored') return from;
+  const { organizerId, subjectTitle } = from;
 
   const fromBody = parseMercariSoldEmailBody(email.rawBody);
   const title = fromBody?.title ?? subjectTitle;

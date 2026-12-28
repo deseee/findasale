@@ -143,6 +143,8 @@ const CLOSED_BY_EMAIL_SALE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 /** Relist-without-POSTED-row rule: an e-mail sent more than this after the last sold_on_<platform> REMOVE row's reference time is a new sale. Also
  * the slack that keeps a bundle notice / e-mail pair for the SAME sale (sent a little after the row) from counting twice. */
 export const NEW_EMAIL_SALE_TOLERANCE_MS = 10 * 60 * 1000;
+/** A bundle's time is when its notice was made here: after the mail poll, so a sold check can have counted its items before that. */
+export const BUNDLE_NOTICE_LATE_MS = 2 * 60 * 60 * 1000;
 
 /** Tag on a unit-sale REMOVE row's lastErrorMessage naming the marketplace order it recorded (`sold_on_<platform>|order:<id>|...`). */
 export const SALE_ORDER_TAG = '|order:';
@@ -308,6 +310,24 @@ async function commitPlatformUnitSale(
     ) {
       const refMs = parseSoldRowSentAtMs(live.lastErrorMessage) ?? new Date(live.createdAt).getTime();
       if (!Number.isNaN(refMs) && emailSentMs > refMs + NEW_EMAIL_SALE_TOLERANCE_MS) newEmailSaleAfterLastRemove = true;
+    }
+    // The same two questions for a bundle order, whose notice says when it was made (2026-12-28).
+    if (sold.trustedOrder && sold.orderCreatedAt && live?.createdAt) {
+      const orderMs = new Date(sold.orderCreatedAt).getTime();
+      const soldHere = `sold_on_${platform.toLowerCase()}`;
+      if (live.action === 'REMOVE' && live.status === 'REMOVED' && String(live.lastErrorMessage ?? '').startsWith(soldHere)) {
+        // Relisted there with no POSTED row, then sold in a bundle: the newest row is an earlier sale (Quarter slab, Nov 17).
+        const refMs = parseSoldRowSentAtMs(live.lastErrorMessage) ?? new Date(live.createdAt).getTime();
+        if (orderMs > refMs + BUNDLE_NOTICE_LATE_MS) newEmailSaleAfterLastRemove = true;
+      } else if (live.action === 'POST' && live.status === 'POSTED' && new Date(live.createdAt).getTime() > orderMs) {
+        // The live listing is newer than the order, so it is not what sold. When a sale was counted between the two, this order
+        // is that sale: its email was read first and the item was listed again before the bundle was (six slabs, Nov 1).
+        const counted = await tx.marketplaceListingJob.findFirst({
+          where: { itemId, platform, action: 'REMOVE', status: 'REMOVED', lastErrorMessage: { startsWith: soldHere }, createdAt: { gte: new Date(orderMs - BUNDLE_NOTICE_LATE_MS), lt: live.createdAt } },
+          select: { id: true },
+        });
+        if (counted) return { kind: 'noop', reason: 'closed_by_email_sale', counted: true } as UnitSaleOutcome;
+      }
     }
     // POSHMARK MULTI ITEM, 2ND AND LATER UNIT SALES (2026-10-29). A Multi Item listing stays live after a unit sells there, so its newest
     // row is the previous unit sale's sold_on_poshmark REMOVE row, not a POST/POSTED row. The rule below read that as "no live listing"

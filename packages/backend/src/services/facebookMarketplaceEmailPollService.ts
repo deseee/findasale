@@ -61,7 +61,8 @@ import {
 import { headerValues, extractAddresses, type RawHeaderLine } from './inboundEmailAuthService';
 import { processVintedSoldEmail, inspectVintedBundleEmail, type VintedSoldEmailResult } from './vintedSoldEmailDetection';
 import { processVintedSoldTitleReportTokenMatchOnly } from './vintedSoldDetectionService';
-import { processMercariSoldEmail, type MercariSoldEmailResult } from './mercariSoldEmailDetection';
+import { processMercariCanceledEmail, processMercariSoldEmail, MERCARI_CANCELED_EMAIL_SUBJECT_PREFIX, type MercariSoldEmailResult } from './mercariSoldEmailDetection';
+import { noteUnmatchedSoldEmail } from './unmatchedSales';
 import { processPoshmarkSoldEmail, type PoshmarkSoldEmailResult } from './poshmarkSoldEmailDetection';
 import { processGrailedSoldEmail, type GrailedSoldEmailResult } from './grailedSoldEmailDetection';
 import { prisma } from '../lib/prisma';
@@ -216,7 +217,7 @@ const VINTED_SOLD_EMAIL_SEARCH_QUERY =
 // subject: is a word match, so "Transaction canceled" and other siblings can still come back;
 // processMercariSoldEmail re-checks the exact sender and subject prefix.
 const MERCARI_SOLD_EMAIL_SEARCH_QUERY =
-  `(from:no-reply@alerts.us.mercari.com subject:"made a sale") ${SOLD_EMAIL_WINDOW_TERM} -in:spam -in:trash`;
+  `(from:no-reply@alerts.us.mercari.com (subject:"made a sale" OR subject:"transaction canceled")) ${SOLD_EMAIL_WINDOW_TERM} -in:spam -in:trash`;
 
 // Poshmark branch: '<title> just sold to <buyer> on Poshmark!' from orders@poshmark.com (live
 // 2026-10-28 shape has no quotes; the subject: phrase match below does not depend on them).
@@ -549,6 +550,7 @@ async function processTitleEmailBatch(
           `[facebookMarketplaceEmailPollService] UNMATCHED ${label} sold email -- needs manual reconciliation`,
           { uid, organizerId: outcome.organizerId, itemTitleFromBody: outcome.title, reason: outcome.reason, previouslySeen: info.seen }
         );
+        await noteUnmatchedSoldEmail(outcome.organizerId, { channel: label, emailKey: key, title: outcome.title, sentAt: info.sentAt ?? null });
         if (!info.seen && (await claimProcessed(key))) {
           await notifyOrganizerVintedReconciliationNeeded(
             label,
@@ -775,7 +777,7 @@ export async function retryTokenMatchVintedSoldEmails(client: ImapFlow, result: 
 /** Mercari branch (2026-09-23): every not-yet-processed "You've made a sale: ..." email. */
 export async function processMercariBatch(client: ImapFlow, result: FacebookSoldEmailPollResult): Promise<void> {
   await processTitleEmailBatch(client, result, 'Mercari', MERCARI_SOLD_EMAIL_SEARCH_QUERY, result.mercari, (email) =>
-    processMercariSoldEmail(email),
+    String(email.subject ?? '').trim().startsWith(MERCARI_CANCELED_EMAIL_SUBJECT_PREFIX) ? processMercariCanceledEmail(email) : processMercariSoldEmail(email),
   );
 }
 

@@ -3,7 +3,7 @@ import { useRouter } from 'next/router';
 import { Trash2, Copy, Clock } from 'lucide-react';
 import { getThumbnailUrl } from '../lib/imageUtils';
 import SoldDetails from './SoldDetails';
-import type { ItemSoldInfo } from '../lib/soldDetails';
+import { hasSales, type ItemSoldInfo } from '../lib/soldDetails';
 
 interface InventoryItemCardProps {
   id: string;
@@ -118,7 +118,7 @@ const InventoryItemCard: React.FC<InventoryItemCardProps> = ({
         />
         {/* Status badge */}
         <div className={`absolute top-2 right-2 px-2 py-1 rounded text-xs font-semibold ${colors.bg} ${colors.text}`}>
-          {status}
+          {status === 'SOLD' && !hasSales({ status, soldInfo }) ? 'NOT ON SALE' : status}
         </div>
       </div>
 

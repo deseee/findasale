@@ -10,10 +10,12 @@
  */
 import { createHash } from 'crypto';
 import { prisma } from '../lib/prisma';
-import { loadItemSales, saleOrderKey, type ItemSaleRow, type SaleChannel, type SoldAtBasis, type SoldInfoItem } from './itemSaleRecords';
+import { loadItemSales, saleOrderKey, type ItemSaleRow, type SaleChannel, type SoldAtBasis, type SoldInfoItem, type UndoneState } from './itemSaleRecords';
 import { cleanSalePrice, type SalePriceSource } from './saleFacts';
 import { poshmarkCartTitle, truncatePoshmarkTitle } from './poshmarkTitle';
 import { SOLD_EMAIL_SRC_TAG, soldEmailSourceHash } from './soldEmailSourceGuard';
+import { settleUndoneOrders, type UndoneResult } from './undoneOrders';
+import { noteUnmatchedSales } from './unmatchedSales';
 import { normalizeListingTitle } from './vintedSoldDetectionService';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -45,6 +47,11 @@ export interface SaleOrder {
   saleKey?: string | null;
   /** The marketplace took the order back. It explains a sale recorded here, and completes none. */
   canceled?: boolean;
+  /** With `canceled`: CANCELED when it was never shipped, RETURNED when it was refunded after that. Left out when the marketplace does not say. */
+  undoneState?: UndoneState | null;
+  /** With `canceled`: when, and what the buyer wrote about it. */
+  undoneAt?: Date | null;
+  undoneNote?: string | null;
   /** Marker key of the sold email, which the listing row it closed also carries. */
   emailKey?: string | null;
 }
@@ -77,6 +84,8 @@ export interface ImportItem extends SoldInfoItem {
   remoteIds: Set<string>;
   /** Hash of a sold email to the key of the sale it made. */
   emailSales: Map<string, string>;
+  /** Keys of the sales whose own order is known. No other order can be theirs. */
+  ordered?: Set<string>;
 }
 
 export interface SaleFill {
@@ -241,7 +250,7 @@ export function planSaleFills(
     if (usedOrderKeys.has(orderKey) || seen.has(orderKey)) return void (outcomes[i] = 'known');
     seen.add(orderKey);
     if (order.canceled && !order.soldAt) return void (outcomes[i] = 'known');
-    if (isBundle(order.title) || cleanSalePrice(order.price) === null) return void (outcomes[i] = 'unclear');
+    if (isBundle(order.title) || (cleanSalePrice(order.price) === null && !order.canceled)) return void (outcomes[i] = 'unclear');
     let found = itemsForOrder(order, items, byTitle);
     // The item came into the app after this order: the order is about something sold before.
     found = found.filter((it) => !order.soldAt || order.soldAt.getTime() >= it.createdAt.getTime() - DAY_MS);
@@ -268,7 +277,7 @@ export function planSaleFills(
         outcomes[i] = 'canceled';
         fills.push({
           itemId: item.id, key: row.key, quantity: row.quantity, channel, orderKey: saleOrderKey(channel, o.orderId), soldPrice: null,
-          priceSource: o.source, soldAt: null, canceledOn: o.soldAt ?? new Date(), shown: { soldAt: row.soldAt, soldAtBasis: row.soldAtBasis },
+          priceSource: o.source, soldAt: null, canceledOn: o.undoneAt ?? o.soldAt ?? new Date(), shown: { soldAt: row.soldAt, soldAtBasis: row.soldAtBasis },
         });
         return;
       }
@@ -297,12 +306,19 @@ export function planSaleFills(
 
     // 2. The same sale heard of twice (email, then order page): same marketplace, same price, a day that fits.
     const priced = item.sales.filter((r) => r.channel === channel && r.soldPrice !== null);
-    left = left.filter((i) => {
-      const row = orders[i].canceled ? undefined : priced.find((r) => !taken.has(r.key) && r.quantity === 1 && r.soldPrice === cleanSalePrice(orders[i].price) && dayFits(orders[i], r));
-      if (!row) return true;
-      fill(i, row, false);
-      return false;
-    });
+    const samePriceSale = (i: number) => priced.find((r) => (
+      !taken.has(r.key) && r.quantity === 1 && !r.canceled && r.soldPrice === cleanSalePrice(orders[i].price) && dayFits(orders[i], r)
+      // An order that was undone later may only take a sale that is close to it and that no other order made.
+      && (!orders[i].canceled || (r.editable && !!r.soldAt && !item.ordered?.has(r.key) && noticedSoon(orders[i], r)))
+    ));
+    for (const undone of [false, true]) {
+      left = left.filter((i) => {
+        const row = !!orders[i].canceled === undone ? samePriceSale(i) : undefined;
+        if (!row) return true;
+        fill(i, row, false);
+        return false;
+      });
+    }
     if (!left.length) continue;
 
     // 3. Sales of this marketplace that still need a price.
@@ -370,13 +386,19 @@ export async function loadImportItems(organizerId: string): Promise<ImportItem[]
   });
   const sold = items.filter((i) => i.status === 'SOLD' || (i.stockSold ?? 0) > 0);
   if (!sold.length) return [];
-  const [sales, jobs] = await Promise.all([
+  const [sales, jobs, withOrder] = await Promise.all([
     loadItemSales(sold),
     prisma.marketplaceListingJob.findMany({
       where: { itemId: { in: sold.map((i) => i.id) } },
       select: { id: true, itemId: true, platform: true, action: true, status: true, remoteListingId: true, lastErrorMessage: true },
     }),
+    prisma.itemSaleRecord.findMany({
+      where: { itemId: { in: sold.map((i) => i.id) }, orderKey: { not: null }, voidedAt: null },
+      select: { id: true, itemId: true, externalKey: true },
+    }),
   ]);
+  const orderedOf = new Map<string, typeof withOrder>();
+  for (const r of withOrder) orderedOf.set(r.itemId, [...(orderedOf.get(r.itemId) ?? []), r]);
   const jobsOf = new Map<string, typeof jobs>();
   for (const j of jobs) jobsOf.set(j.itemId, [...(jobsOf.get(j.itemId) ?? []), j]);
   return items.map((i) => {
@@ -390,6 +412,7 @@ export async function loadImportItems(organizerId: string): Promise<ImportItem[]
       if (at >= 0 && j.action === 'REMOVE' && j.status === 'REMOVED') emailSales.set(j.lastErrorMessage!.slice(at + SOLD_EMAIL_SRC_TAG.length), `job:${j.id}`);
     }
     return {
+      ordered: new Set((orderedOf.get(i.id) ?? []).map((r) => r.externalKey ?? `rec:${r.id}`)),
       id: i.id, title: i.title, status: i.status, createdAt: i.createdAt, lastSoldVia: i.lastSoldVia, stockTotal: i.stockTotal,
       stockSold: i.stockSold, listingType: i.listingType, sales: sales.get(i.id) ?? [], remoteIds, emailSales,
       listedOn: new Set<string>(own.filter((j) => j.action === 'POST' && j.status === 'POSTED').map((j) => j.platform)),
@@ -461,9 +484,9 @@ export async function applySaleOrders(organizerId: string, orders: SaleOrder[]):
   return (await importSaleOrders(organizerId, orders)).summary;
 }
 
-export async function importSaleOrders(organizerId: string, orders: SaleOrder[]): Promise<{ summary: SaleOrderSummary; outcomes: SaleOrderOutcome[] }> {
+export async function importSaleOrders(organizerId: string, orders: SaleOrder[]): Promise<{ summary: SaleOrderSummary; outcomes: SaleOrderOutcome[]; undone: UndoneResult }> {
   const summary = emptySummary();
-  if (!orders.length) return { summary, outcomes: [] };
+  if (!orders.length) return { summary, outcomes: [], undone: { putBack: [], waiting: [] } };
   const items = await loadImportItems(organizerId);
   const used = await prisma.itemSaleRecord.findMany({
     where: {
@@ -484,12 +507,14 @@ export async function importSaleOrders(organizerId: string, orders: SaleOrder[])
     summary[f.canceledOn ? 'canceled' : 'filled']--;
     summary.unclear++;
   }
-  // An order we already matched may be cancelled later.
-  const undone = orders.filter((o) => o.canceled).map((o) => saleOrderKey(o.channel, o.orderId));
-  if (undone.length) await prisma.itemSaleRecord.updateMany({ where: { orderKey: { in: undone }, orderCanceledAt: null, voidedAt: null }, data: { orderCanceledAt: new Date() } });
+  // An order we already matched may be cancelled or refunded later, so every one of them is looked at.
+  const undone = await settleUndoneOrders(organizerId, orders.filter((o) => o.canceled).map((o) => (
+    { orderKey: saleOrderKey(o.channel, o.orderId), state: o.undoneState ?? null, at: o.undoneAt ?? o.soldAt ?? new Date(), note: o.undoneNote }
+  )));
+  await noteUnmatchedSales(organizerId, orders.filter((o, i) => outcomes[i] === 'no_item' && !o.canceled));
   const odd = orders.flatMap((o, i) => (o.source !== 'ORDER_EMAIL' && (outcomes[i] === 'for_sale' || outcomes[i] === 'elsewhere') ? [`${o.channel} order "${o.title.slice(0, 60)}": ${outcomes[i]}`] : []));
   if (odd.length) console.warn(`[SaleOrders] organizer ${organizerId}: ${odd.length} order(s) do not fit our records: ${odd.slice(0, 20).join('; ')}`);
-  return { summary, outcomes };
+  return { summary, outcomes, undone };
 }
 
 /**
@@ -534,17 +559,27 @@ export async function fillOlderApiSales(
   }
 }
 
-/** Which order pages are worth reading: sales with no price that this marketplace may explain. */
-export async function wantedSaleOrders(organizerId: string): Promise<Array<{ platform: SaleOrderPageChannel; sales: number; key: string }>> {
+/** A buyer can still cancel or send back a sale this recent. */
+const MAY_BE_UNDONE_MS = 45 * DAY_MS;
+
+/**
+ * Which order pages are worth reading: sales with no price that this marketplace may explain, and once a day the orders of a
+ * marketplace that sold something lately, because an order can be cancelled or refunded weeks after the sale. Facebook's
+ * orders are only read when the seller has the page open, so they are always welcome. A new `key` asks for a new read.
+ */
+export async function wantedSaleOrders(organizerId: string, now: Date = new Date()): Promise<Array<{ platform: SaleOrderPageChannel; sales: number; key: string }>> {
   const items = await loadImportItems(organizerId);
+  const today = now.toISOString().slice(0, 10);
   return SALE_ORDER_PAGE_CHANNELS.flatMap((platform) => {
-    const keys = items.flatMap((i) =>
+    const open = items.flatMap((i) =>
       i.sales
         .filter((r) => openPrice(r) && (r.channel === platform || ((r.channel === null || r.channel === 'OFF_PLATFORM') && i.listedOn.has(platform))))
         .map((r) => `${r.key}:${r.quantity}`),
     );
-    if (!keys.length) return [];
-    return [{ platform, sales: keys.length, key: createHash('sha1').update(keys.sort().join('|')).digest('hex').slice(0, 16) }];
+    const recent = items.flatMap((i) => i.sales.filter((r) => r.channel === platform && r.editable && !!r.soldAt && now.getTime() - new Date(r.soldAt).getTime() < MAY_BE_UNDONE_MS));
+    if (!open.length && !recent.length) return [];
+    const why = [...open.sort(), ...(recent.length ? [today] : [])];
+    return [{ platform, sales: Math.max(open.length, recent.length), key: createHash('sha1').update(why.join('|')).digest('hex').slice(0, 16) }];
   });
 }
 
