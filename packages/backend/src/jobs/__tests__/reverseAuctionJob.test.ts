@@ -82,6 +82,20 @@ describe('reverseAuctionJob', () => {
     expect(mockUpdateMany.mock.calls[0][0].data.price).toBe(20);
   });
 
+  it('no days pile up at the lowest price: the count starts again there, and only there', async () => {
+    mockItemFindMany.mockResolvedValue([item({ price: 20 }), item({ id: 'i2' })]);
+    await run();
+    // The first call moves drafts along.
+    expect(mockHoldDrafts.mock.calls.slice(1).map((c) => c[0])).toEqual([
+      { where: { id: 'i1', status: 'AVAILABLE', reverseAuction: true, price: 20 }, data: { reverseStartDate: expect.any(Date) } },
+    ]);
+    // Raised since: one drop on the next day, not all the days spent at the lowest price.
+    mockUpdateMany.mockClear();
+    mockItemFindMany.mockResolvedValue([item({ reverseStartDate: new Date(Date.now() - DAY - 60000) })]);
+    await run();
+    expect(mockUpdateMany.mock.calls[0][0].data.price).toBe(95);
+  });
+
   it('one failing item does not stop the next, and a lost race records nothing', async () => {
     mockItemFindMany.mockResolvedValue([item(), item({ id: 'i2' })]);
     mockUpdateMany.mockRejectedValueOnce(new Error('db')).mockResolvedValueOnce({ count: 0 });

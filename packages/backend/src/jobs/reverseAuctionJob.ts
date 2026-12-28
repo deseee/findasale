@@ -167,6 +167,12 @@ const job = cron.schedule('6 6 * * *', cronGuard({ jobName: 'reverseAuctionJob' 
             `[reverseAuctionJob] Item ${item.id} (${item.title}): ${item.price} → ${newPrice}`
           );
           await sendPriceToMarketplaces(item, newPrice);
+        } else if (daysDue > 0) {
+          // At the lowest price no days pile up: after a higher price or a lower lowest price the drops go on one day at a time.
+          await prisma.item.updateMany({
+            where: { id: item.id, status: 'AVAILABLE', reverseAuction: true, price: item.price },
+            data: { reverseStartDate: now },
+          });
         }
 
         // Optionally notify organizer when item reaches floor price

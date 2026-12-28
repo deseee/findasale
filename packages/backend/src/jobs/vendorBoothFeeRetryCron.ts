@@ -173,7 +173,8 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
         if (charge.status !== 'PENDING_SQUARE_ONBOARDING') {
           const moved = await prisma.vendorBoothFeeCharge.updateMany({
             where: { id: charge.id, status: charge.status },
-            data: { status: 'PENDING_SQUARE_ONBOARDING', nextRetryAt: null, noticeTriedAt: null },
+            // A vendor who was told before is not told again. The date stays set, because it keeps the row in the query above.
+            data: { status: 'PENDING_SQUARE_ONBOARDING', nextRetryAt: null, noticeTriedAt: charge.laterChargeNoticeAt },
           });
           if (moved.count !== 1) continue;
         }
@@ -199,6 +200,12 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
           chargeId: charge.id,
           since: charge.attemptStartedAt ?? charge.createdAt,
         });
+        // The organizer's Square location is another one than the payment was sent to, so this may be another account, and "not found"
+        // there says nothing about the first one. The row stays as it is; the organizer can close it by hand.
+        if (!found && charge.attemptLocationId && charge.attemptLocationId !== hubOwnerOrganizer.squareLocationId) {
+          console.warn(`[vendor-booth-fee-retry] Charge ${charge.id} left open: the hub owner's Square location changed since the payment was sent`);
+          continue;
+        }
         if (found?.outcome === 'PAID') answer = { ok: true, paymentId: found.paymentId, status: 'COMPLETED' };
         else if (!agreed) {
           // Declined, or never reached Square. Nothing more is sent to a card.

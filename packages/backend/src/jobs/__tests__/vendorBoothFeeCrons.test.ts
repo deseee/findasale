@@ -266,6 +266,13 @@ describe('part of a month', () => {
     expect(mockCharge).not.toHaveBeenCalled();
     expect(mockFailedNotice).not.toHaveBeenCalled();
   });
+
+  it('the same for the first days before a rent went down to zero', async () => {
+    const r = await bill('2026-12', { boothFee: 0, rentChanges: [{ changedAt: day('2026-12-02'), oldFeeCents: 2000, newFeeCents: 0 }] });
+    expect(r.row).toMatchObject({ amountCents: 65, coversFrom: null });
+    expect(r.status).toBe('CANCELLED');
+    expect(mockCharge).not.toHaveBeenCalled();
+  });
 });
 
 describe('retry sweep', () => {
@@ -329,6 +336,15 @@ describe('retry sweep', () => {
     expect(mockCharge).not.toHaveBeenCalled();
     expect(statuses()).toEqual([]);
     expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('leaves the row alone when nothing is found and the organizer has another Square location now', async () => {
+    for (const vendorBooth of [booth, { ...booth, vendorSquareCardId: null }]) {
+      await sweep({ vendorBooth, attemptLocationId: 'loc-before' });
+      expect(mockFind.mock.calls.slice(-1)[0][0]).toMatchObject({ locationId: 'loc-before' });
+    }
+    expect(mockCharge).not.toHaveBeenCalled();
+    expect(statuses()).toEqual([]);
   });
 
   it('two servers at once: the one that does not get the row charges nothing', async () => {
@@ -399,6 +415,11 @@ describe('retry sweep', () => {
       await sweep({ status: 'FAILED_RETRYING', attemptCount: 1, vendorBooth: noSquare });
       expect(statuses()).toEqual(['PENDING_SQUARE_ONBOARDING']);
       expect(mockLaterNotice).toHaveBeenCalledTimes(1);
+      expect(mockUpdateMany.mock.calls[0][0].data.noticeTriedAt).toBeNull();
+      // The vendor was told before: the date stays set, so later sweeps still pick the row up.
+      mockUpdateMany.mockClear();
+      await sweep({ status: 'FAILED_RETRYING', attemptCount: 1, vendorBooth: noSquare, laterChargeNoticeAt: waiting.laterChargeNoticeAt });
+      expect(mockUpdateMany.mock.calls[0][0].data.noticeTriedAt).toEqual(waiting.laterChargeNoticeAt);
       mockUpdateMany.mockClear();
       await sweep({ vendorBooth: noSquare });
       (resolveOrganizerSquareAccessToken as jest.Mock).mockRejectedValueOnce(new (SquareOnboardingIncompleteError as any)('x'));

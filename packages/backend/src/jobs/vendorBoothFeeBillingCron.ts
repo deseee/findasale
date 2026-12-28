@@ -124,7 +124,7 @@ export interface BoothFeeBillingSummary {
   failed: number;
   /** Confirmed only after the period ended: nothing owed for it. */
   notStarted: number;
-  /** A part month below the smallest card charge: recorded, not charged. */
+  /** A part month, or one with a rent change, below the smallest card charge: recorded, not charged. */
   tooSmall: number;
   /** The rent was zero on every day left to bill. */
   nothingOwed: number;
@@ -204,8 +204,9 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
         continue;
       }
 
-      // A day or two of a low rent can fall below the smallest card charge. Trying it would only fail and mail both sides.
-      const tooSmall = isPartPeriod && amountCents < MIN_CARD_SALE_CENTS;
+      // A day or two of a low rent can fall below the smallest card charge, also when the rent went down early in the month.
+      // Trying it would only fail and mail both sides.
+      const tooSmall = (isPartPeriod || booth.rentChanges.length > 0) && amountCents < MIN_CARD_SALE_CENTS;
 
       // Without a card, or when automatic payment only began after this period, the row is never charged later.
       let charge;

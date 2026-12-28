@@ -1272,7 +1272,11 @@ const VendorBoothsPage: React.FC = () => {
         title="Mark rent as paid"
         message={
           markPaidConfirm
-            ? `Did ${markPaidConfirm.vendorName} pay you the $${(markPaidConfirm.amountCents / 100).toFixed(2)} rent for ${formatRentPeriod(markPaidConfirm)} directly? We will not charge a card for it. This cannot be undone.`
+            ? `Did ${markPaidConfirm.vendorName} pay you the $${(markPaidConfirm.amountCents / 100).toFixed(2)} rent for ${formatRentPeriod(markPaidConfirm)} directly? ${
+                markPaidConfirm.status === 'PROCESSING'
+                  ? 'We tried to charge their card and got no answer, so check your Square payments first: it may have gone through.'
+                  : 'We will not charge a card for it.'
+              } This cannot be undone.`
             : ''
         }
         confirmLabel="Mark as paid"
