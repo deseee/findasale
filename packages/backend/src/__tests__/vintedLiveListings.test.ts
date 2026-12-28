@@ -43,6 +43,16 @@ describe('planVintedLive', () => {
     expect(plan.add.map((a) => a.vintedId)).toEqual(['22222222']);
   });
 
+  it('follows the new listing of an item whose last sale is not matched yet, and leaves the old record alone', () => {
+    const t = 'BCW Display Slab Inserts, Quarter White Foam';
+    const listings = [on('10636741181', t, 'unsettled'), on('11351799584', t)];
+    const plan = planVintedLive(listings, [item('s', t, [post('10636741181')])], NOW);
+    expect(plan).toEqual({ close: [], add: [{ itemId: 's', title: t, vintedId: '11351799584' }], hidden: [] });
+    expect(planVintedLive(listings, [item('s', t, [post('10636741181')], 'SOLD')], NOW).add).toEqual([]);
+    // and once it is on record there is nothing left to do
+    expect(planVintedLive(listings, [item('s', t, [post('10636741181'), post('11351799584', 0)])], NOW)).toEqual({ close: [], add: [], hidden: [] });
+  });
+
   it('does not guess between two items, revive a sold item, or trust a listing that was just removed', () => {
     const live = [on('1000001', 'Same title twice'), on('1000002', 'Sold out item here'), on('1000003', 'Removed a minute ago')];
     const items = [
