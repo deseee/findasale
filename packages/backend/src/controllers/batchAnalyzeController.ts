@@ -505,6 +505,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
                 brand: true, mpn: true, fccId: true, upc: true, ean: true, isbn: true,
                 packageWeightOz: true, packageLengthIn: true, packageWidthIn: true,
                 packageHeightIn: true, packageConfirmedByOrganizer: true,
+                ebayEpid: true, ebayOfferId: true, ebayListingId: true,
                 catalogSuggestions: true, // read so a pending cardSuggestion survives the catalogSuggestions write below
               },
             });
@@ -582,6 +583,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
               const { merged } = await enrichItem(enrichInput, {
                 decodedBarcode: batchDecodedBarcode,
                 aiResult: analysis,
+                organizerId: sale.organizerId,
                 categoryHint: { id: existing?.ebayCategoryId ?? ebayCategoryId ?? null, name: existing?.ebayCategoryName ?? ebayCategoryName ?? null },
               });
               const plan = planEnrichmentApply(merged, {
@@ -591,7 +593,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
                 ean: existing?.ean ?? null,
                 isbn: existing?.isbn ?? null,
                 fccId: existing?.fccId ?? null, // FCC ID: organizer-set value wins (also gated by userEditedFields)
-                ebayEpid: (existing as any)?.ebayEpid ?? null,
+                ebayEpid: existing?.ebayEpid ?? null,
                 ebayCategoryId: existing?.ebayCategoryId ?? null,
                 packageWeightOz: existing?.packageWeightOz ?? null,
                 packageLengthIn: existing?.packageLengthIn ?? null,
@@ -599,6 +601,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
                 packageHeightIn: existing?.packageHeightIn ?? null,
                 packageConfirmedByOrganizer: existing?.packageConfirmedByOrganizer ?? null,
                 userEditedFields: existing?.userEditedFields ?? [],
+                onEbay: !!(existing?.ebayOfferId || existing?.ebayListingId),
               });
               catalogApply = plan.apply;
               catalogSuggestionWrite = plan.suggestion;

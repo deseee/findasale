@@ -467,7 +467,7 @@ export async function processRapidDraft(itemId: string): Promise<void> {
             isbn: item.isbn ?? null,
             tags: aiResult.tags ?? null,
           },
-          { decodedBarcode: rapidDecodedBarcode, aiResult, categoryHint: { id: item.ebayCategoryId ?? ebayCategoryId ?? null, name: item.ebayCategoryName ?? ebayCategoryName ?? null } },
+          { decodedBarcode: rapidDecodedBarcode, aiResult, organizerId: item.organizerId, categoryHint: { id: item.ebayCategoryId ?? ebayCategoryId ?? null, name: item.ebayCategoryName ?? ebayCategoryName ?? null } },
         );
         const plan = planEnrichmentApply(merged, {
           brand: item.brand ?? null,
@@ -484,6 +484,7 @@ export async function processRapidDraft(itemId: string): Promise<void> {
           packageHeightIn: item.packageHeightIn ?? null,
           packageConfirmedByOrganizer: item.packageConfirmedByOrganizer ?? null,
           userEditedFields: userEdited,
+          onEbay: !!(item.ebayOfferId || item.ebayListingId),
         });
         rapidCatalogApply = plan.apply;
         rapidCatalogSuggestion = plan.suggestion;

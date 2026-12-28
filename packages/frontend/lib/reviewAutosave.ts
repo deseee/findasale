@@ -22,6 +22,8 @@
  * unpublishes), status, or skipMarketplaceSync.
  */
 
+import { reverseAuctionFields } from './reverseAuction';
+
 export const DEBOUNCE_MS = 800;
 export const RETRY_MS = 5000;
 export const SAVED_LABEL_MS = 10000;
@@ -381,6 +383,8 @@ export interface AutosaveEditState {
   packageHeightIn?: number;
 }
 
+const REVERSE_AUCTION_KEYS: readonly string[] = ['listingType', 'reverseDailyDrop', 'reverseFloorPrice'];
+
 const trimOrNull = (v: string | undefined): string | null => (v && v.trim() ? v.trim() : null);
 
 /**
@@ -460,6 +464,13 @@ export function buildAutosavePayload(
       default:
         break; // price and anything unknown are ignored
     }
+  }
+  // A reverse auction goes as a whole: the daily drop starts only when the type, both amounts (cents) and the flag arrive
+  // together, so half-typed amounts are not sent.
+  if (state.listingType === 'REVERSE_AUCTION' && keys.some((k) => REVERSE_AUCTION_KEYS.includes(k))) {
+    delete out.reverseDailyDrop;
+    delete out.reverseFloorPrice;
+    Object.assign(out, reverseAuctionFields(state.listingType, state.reverseDailyDrop, state.reverseFloorPrice) ?? {});
   }
   if (packageDirty && weightTouched) {
     out.packageWeightOz = state.packageWeightOz ?? null;

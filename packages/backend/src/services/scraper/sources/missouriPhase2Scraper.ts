@@ -18,15 +18,11 @@
  * ADR-073: Directory Scraper Phase 2 — State business licensing data
  */
 
-import https from 'https';
 import { defaultRateLimiter } from '../rateLimiter';
 import { batchUpsertScrapedOrganizers, ScrapedOrganizerRow } from '../index';
 
 const DOMAIN = 'pr.mo.gov';
 const SOURCE_NAME = 'MissouriPhase2';
-
-// MO DPR cert chain may be incomplete — same issue as Phase 1 scraper
-const moHttpsAgent = new https.Agent({ rejectUnauthorized: false });
 
 // Candidate download URLs for the auctioneers board roster
 const CANDIDATE_DOWNLOAD_URLS = [

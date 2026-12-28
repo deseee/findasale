@@ -155,6 +155,7 @@ export function scheduleMarkdownCron(): void {
             status: 'AVAILABLE',
             deletedAt: null,
             listingType: { not: 'AUCTION' },
+            reverseAuction: false, // a running daily drop has its own steps and lowest price
             markdownTierApplied: { lt: targetTier },
             price: { gt: 0 }, // Only items with a price
             excludeFromMarkdown: false, // ADR item-exclude-from-markdown (2026-09-28): organizer opt-out

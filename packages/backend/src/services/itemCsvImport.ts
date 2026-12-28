@@ -274,11 +274,15 @@ export function buildImportItem(raw: RawImportRow, ctx: ImportRowContext): Impor
     if (drop === null || Number.isNaN(drop) || drop <= 0) return { ok: false, error: 'reverseDailyDrop is required and must be greater than 0 for reverse-auction rows' };
     const floor = parseImportMoney(clean(raw.reverseFloorPrice));
     if (floor === null || Number.isNaN(floor)) return { ok: false, error: 'reverseFloorPrice is required and must be a valid number for reverse-auction rows' };
-    if (floor >= price) return { ok: false, error: 'reverseFloorPrice must be lower than the starting price' };
+    if (Math.round(drop * 100) < 1) return { ok: false, error: 'reverseDailyDrop must be at least one cent' };
+    if (Math.round(floor * 100) < 1) return { ok: false, error: 'reverseFloorPrice must be greater than 0' };
+    if (Math.round(floor * 100) >= Math.round(price * 100)) return { ok: false, error: 'reverseFloorPrice must be lower than the starting price' };
     const rawStartDate = clean(raw.reverseStartDate);
     if (rawStartDate) {
       reverseStartDate = parseImportDate(rawStartDate);
       if (!reverseStartDate) return { ok: false, error: `reverseStartDate "${rawStartDate}" is not a valid date` };
+    } else {
+      reverseStartDate = now; // the daily drop job needs a start date; while the row is a draft the job moves it along
     }
     listingType = 'REVERSE_AUCTION';
     reverseDailyDrop = Math.round(drop * 100);

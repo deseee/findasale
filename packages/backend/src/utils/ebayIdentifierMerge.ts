@@ -17,7 +17,8 @@
  *   - UPC / EAN cleared: the product.upc / product.ean arrays are deleted.
  *   - ISBN cleared: deleted only when the category is not Books (261186) AND no ISBN aspect is on the listing; otherwise left
  *     untouched and reported (ISBN_CLEAR_SKIPPED), because ISBN is a required aspect for Books.
- *   - product.epid, imageUrls, title, description, subtitle and every aspect not named above are preserved untouched.
+ *   - A UPC, EAN or ISBN replaced by a different one drops product.epid, which names the product of the old number.
+ *   - Otherwise product.epid is kept, and imageUrls, title, description, subtitle and every aspect not named above are preserved untouched.
  */
 
 export type EbayIdentifierField = 'brand' | 'mpn' | 'upc' | 'ean' | 'isbn';
@@ -180,6 +181,12 @@ export function mergeEbayIdentifiers(
     if (ean) product.ean = [ean];
     else delete product.ean;
   }
+
+  const replaced = (field: 'upc' | 'ean' | 'isbn', next: string | null): boolean => {
+    const old = firstValue((productIn ?? {})[field]);
+    return F.has(field) && !!next && !!old && old !== next;
+  };
+  if (replaced('upc', upc) || replaced('ean', ean) || replaced('isbn', isbn)) delete product.epid;
 
   // isbn
   if (F.has('isbn')) {

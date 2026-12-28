@@ -59,6 +59,7 @@ import {
   hasAnyValue,
 } from '../../lib/itemFieldRelevance';
 import { buildEditSavePayload } from '../../lib/itemFormSave';
+import { centsToDollars, reverseAuctionSaveProblem } from '../../lib/reverseAuction';
 import { readEditCondition } from '../../lib/itemFormCondition';
 import { eBayConditionPreview, gradeApplies, normalizeCondition, normalizeGrade } from '../../lib/conditionModel';
 import { computeSaveImpact, describeSaveImpact, isInformationalPushCode, informationalPushLabel } from '../../lib/marketplaceImpact';
@@ -148,6 +149,9 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
     tags: [] as string[],
     status: 'AVAILABLE',
     listingType: 'FIXED',
+    // Reverse auction amounts as typed, in dollars (sent as cents by lib/buildItemSavePayload.ts)
+    reverseDailyDrop: '',
+    reverseFloorPrice: '',
     auctionEndTime: '',
     qrEmbedEnabled: true,
     isLegendary: false,
@@ -670,6 +674,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
   // Persists current form state before any marketplace push (shared by handlePushToEbay,
   // handlePublishNow, handlePushToDiscogs, handlePushToReverb).
   const saveFormState = async () => {
+    const problem = reverseAuctionSaveProblem(formData, item);
+    if (problem) throw { response: { data: { message: problem } } };
     const { snapshot } = await commitSave();
     markSaved(snapshot);
     // This PUT may have pushed to eBay too: refresh the marketplace status.
@@ -1069,6 +1075,9 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
         tags: item.tags || [],
         status: item.status || 'AVAILABLE',
         listingType: item.listingType || 'FIXED',
+        // Filled in only while the daily drop is running; otherwise the organizer enters both amounts to start it.
+        reverseDailyDrop: item.reverseAuction ? centsToDollars(item.reverseDailyDrop) : '',
+        reverseFloorPrice: item.reverseAuction ? centsToDollars(item.reverseFloorPrice) : '',
         auctionEndTime: item.auctionEndTime ? toDatetimeLocalValue(item.auctionEndTime) : '',
         qrEmbedEnabled: item.qrEmbedEnabled !== false,
         isLegendary: item.isLegendary === true,
@@ -1696,6 +1705,11 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
       showToast('Title is required', 'error');
       return;
     }
+    const reverseProblem = reverseAuctionSaveProblem(formData, item);
+    if (reverseProblem) {
+      showToast(reverseProblem, 'error');
+      return;
+    }
     updateMutation.mutate({ skipMarketplaceSync });
   };
 
@@ -2259,6 +2273,49 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                 />
                 <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">What did you pay for this? Used to calculate ROI in Flip Report.</p>
               </div>
+
+              {/* Reverse auction: both amounts in dollars */}
+              {formData.listingType === 'REVERSE_AUCTION' && (
+                <div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="item-reverse-drop" className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
+                        Daily drop ($)
+                      </label>
+                      <input
+                        id="item-reverse-drop"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0.00"
+                        value={formData.reverseDailyDrop}
+                        onChange={(e) => setFormData({ ...formData, reverseDailyDrop: e.target.value })}
+                        className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="item-reverse-floor" className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
+                        Lowest price ($)
+                      </label>
+                      <input
+                        id="item-reverse-floor"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0.00"
+                        value={formData.reverseFloorPrice}
+                        onChange={(e) => setFormData({ ...formData, reverseFloorPrice: e.target.value })}
+                        className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">
+                    {item?.reverseAuction
+                      ? 'The price drops by this amount each day until it reaches the lowest price.'
+                      : 'The price is not dropping yet. Enter both amounts and save to start the daily drop.'}
+                  </p>
+                </div>
+              )}
 
               {/* Auction End Time - show only for auction items */}
               {(formData.listingType === 'AUCTION' || formData.listingType === 'REVERSE_AUCTION') && (

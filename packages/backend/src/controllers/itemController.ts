@@ -15,6 +15,7 @@ import { classifyPackageSurchargeTrigger } from '../services/ebayRateEstimateSer
 import FormData from 'form-data';
 import { z } from 'zod';
 import { normalizeFccId } from '../utils/fccId'; // FCC ID normalizer shared with the photo pipeline
+import { reverseAuctionForCreate, reverseAuctionForUpdate } from '../utils/reverseAuctionInput';
 import { getIO } from '../lib/socket'; // V1: live bidding broadcast
 import { fireWebhooks } from '../services/webhookService'; // X1
 import { dispatchApiTierAutoFanout } from '../services/marketplace/autoFanoutDispatcher'; // ADR-DRAFT approve-to-autolist-fanout
@@ -1794,6 +1795,10 @@ export const createItem = async (req: AuthRequest, res: Response) => {
       }
     }
 
+    // Reverse auction: whole cents, daily drop above 0, lowest price below the price (utils/reverseAuctionInput.ts).
+    const reverse = reverseAuctionForCreate({ listingType, reverseAuction, reverseDailyDrop, reverseFloorPrice, reverseStartDate }, price ? parseFloat(price) : null);
+    if (!reverse.ok) return res.status(400).json({ message: reverse.message, code: reverse.code, field: reverse.field });
+
     // Check if sale exists and belongs to organizer
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
@@ -1918,11 +1923,8 @@ export const createItem = async (req: AuthRequest, res: Response) => {
           : {}),
         // B1: Listing type — Feature #5: Default to FIXED if not provided; already validated above
         listingType: listingType || 'FIXED',
-        // CD2 Phase 4: Reverse Auction — deprecated, maintained for backwards compat
-        reverseAuction: reverseAuction === true || reverseAuction === 'true',
-        reverseDailyDrop: reverseDailyDrop ? parseInt(reverseDailyDrop, 10) : null,
-        reverseFloorPrice: reverseFloorPrice ? parseInt(reverseFloorPrice, 10) : null,
-        reverseStartDate: reverseStartDate ? new Date(reverseStartDate) : null,
+        // CD2 Phase 4: Reverse Auction. The daily drop job runs on reverseAuction; both amounts are cents.
+        ...reverse.data,
         // B2: AI tagging disclosure
         isAiTagged: isAiTagged === true || isAiTagged === 'true',
         // CD2 Phase 2: AI confidence score from batch upload (0.0–1.0); defaults to 0.5
@@ -2377,6 +2379,18 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     ) {
       return res.status(409).json(consignedItemSoldBody('its price and consignor cannot be changed'));
     }
+    // Reverse auction: checked before anything is written (utils/reverseAuctionInput.ts).
+    const reverse = reverseAuctionForUpdate(
+      { listingType, reverseAuction, reverseDailyDrop, reverseFloorPrice, reverseStartDate },
+      item,
+      {
+        price: price !== undefined ? (price ? parseFloat(price) : null) : item.price != null ? Number(item.price) : null,
+        priceSent: price !== undefined,
+        priceChanged,
+        draft: (draftStatus ?? item.draftStatus) !== 'PUBLISHED',
+      },
+    );
+    if (!reverse.ok) return res.status(400).json({ message: reverse.message, code: reverse.code, field: reverse.field });
     if (price !== undefined) {
       updateData.price = price ? parseFloat(price) : null;
       // ADR markdown-cycle-ebay-price-sync (2026-09-15), Dev Instructions step 8: stamp
@@ -2592,10 +2606,7 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     // own native-checkout shipping). Same true/'true' coercion pattern as every other boolean
     // field in this handler.
     if (crosslisterFreeShipping !== undefined) updateData.crosslisterFreeShipping = crosslisterFreeShipping === true || crosslisterFreeShipping === 'true';
-    if (reverseAuction !== undefined) updateData.reverseAuction = reverseAuction === true || reverseAuction === 'true';
-    if (reverseDailyDrop !== undefined) updateData.reverseDailyDrop = reverseDailyDrop ? parseInt(reverseDailyDrop, 10) : null;
-    if (reverseFloorPrice !== undefined) updateData.reverseFloorPrice = reverseFloorPrice ? parseInt(reverseFloorPrice, 10) : null;
-    if (reverseStartDate !== undefined) updateData.reverseStartDate = reverseStartDate ? new Date(reverseStartDate) : null;
+    Object.assign(updateData, reverse.data);
     if (listingType !== undefined) updateData.listingType = listingType;
     if (isAiTagged !== undefined) updateData.isAiTagged = isAiTagged === true || isAiTagged === 'true';
     if (qrEmbedEnabled !== undefined) updateData.qrEmbedEnabled = qrEmbedEnabled === true || qrEmbedEnabled === 'true';
@@ -2673,6 +2684,12 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     if (color !== undefined) updateData.color = color || null;
     if (material !== undefined) updateData.material = material || null;
     if (ebayEpid !== undefined) updateData.ebayEpid = ebayEpid || null;
+    else if (item.ebayEpid) {
+      // The eBay catalog number belongs to the product details it was found by, so correcting one of them drops it.
+      const sent = { brand, mpn, upc, ean, isbn };
+      const corrected = (Object.keys(sent) as Array<keyof typeof sent>).some((k) => sent[k] !== undefined && fieldValueChanged(item[k], sent[k] || null));
+      if (corrected) updateData.ebayEpid = null;
+    }
     if (conditionNotes !== undefined) updateData.conditionNotes = conditionNotes || null;
     if (allowBestOffer !== undefined) updateData.allowBestOffer = allowBestOffer === true || allowBestOffer === 'true';
     // ADR item-exclude-from-markdown (2026-09-28): organizer opt-out from both auto-markdown crons
@@ -5274,6 +5291,7 @@ export const getDraftItemsBySaleId = async (req: AuthRequest, res: Response) => 
         // editState fields for auction/reverse-auction display
         quantity: true,
         listingType: true,
+        reverseAuction: true, // the daily drop is running, so the two amounts below are the ones in use
         reverseDailyDrop: true,
         reverseFloorPrice: true,
         // Feature #565: Grounded-identity provenance (behind GROUNDING_ENABLED flag)

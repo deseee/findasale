@@ -10,7 +10,7 @@
  *   1. localBarcode  — the locally DECODED barcode → upc / ean / isbn. No API. conf 1.0.
  *   2. openLibrary   — isbn → confirmed identifier (+ publisher as brand). Free, no key.
  *   3. openFoodFacts — grocery upc → brand + net weight. Free, no key.
- *   4. ebayCatalog   — wraps existing enrichItemFromCatalog (dormant on 403 — harmless).
+ *   4. ebayCatalog   — eBay catalog number, certain matches only, for sellers with eBay connected.
  *   5. goUpc (PAID)  — env-gated, DEFAULT OFF — upc → name/brand/weight/dims.
  *   6. aiEstimate    — last resort: weight/dims from the analysis result. Always on.
  *
@@ -61,6 +61,8 @@ export interface EnrichContext {
   aiResult?: any;
   /** ADR-089: category signal for book detection (openLibrarySearch gate). */
   categoryHint?: { id?: string | null; name?: string | null };
+  /** The item's organizer: the eBay catalog lookup uses that seller's eBay connection. */
+  organizerId?: string | null;
 }
 
 export interface EnrichmentProvider {
@@ -85,6 +87,8 @@ function cacheKey(provider: string, item: EnrichItemInput, ctx: EnrichContext): 
   const isbn = (item.isbn || '').trim();
   const mpn = (item.mpn || '').trim();
   const decoded = (ctx.decodedBarcode?.code || '').trim();
+  // A part number is only unique within its brand, and a product number match is checked against the brand.
+  if (provider === 'ebayCatalog') return [provider, upc, ean, isbn, decoded, (item.brand || '').trim().toLowerCase(), mpn.toLowerCase()].join(':');
   const id = upc || ean || isbn || decoded || mpn;
   return id ? `${provider}:${id}` : null;
 }
@@ -439,40 +443,24 @@ const openFoodFactsProvider: EnrichmentProvider = {
 };
 
 // ── Provider 4: ebayCatalog ─────────────────────────────────────────────────
-// Wraps existing enrichItemFromCatalog. Returns null on the current 403 — harmless;
-// lights up automatically when the Buy-API grant lands.
+// eBay catalog number (ePID), only for a certain match: one catalog product with the item's UPC, EAN or ISBN, or with
+// its brand and part number. Needs the seller's eBay connection (ctx.organizerId).
 
 const ebayCatalogProvider: EnrichmentProvider = {
   name: 'ebayCatalog',
   isEnabled: () => true,
-  appliesTo: (item) =>
-    !!(item.upc || item.ean || item.isbn || (item.brand && (item.mpn || item.title))),
-  async lookup(item) {
+  appliesTo: (item, ctx) =>
+    !!ctx.organizerId && !!(firstUpc(item, ctx) || firstIsbn(item, ctx) || (item.brand && item.mpn)),
+  async lookup(item, ctx) {
     try {
-      const r = await enrichItemFromCatalog({
-        title: item.title ?? null,
-        brand: item.brand ?? null,
-        mpn: item.mpn ?? null,
-        upc: item.upc ?? null,
-        ean: item.ean ?? null,
-        isbn: item.isbn ?? null,
-        tags: item.tags ?? null,
-      });
+      const r = await enrichItemFromCatalog(
+        { brand: item.brand ?? null, mpn: item.mpn ?? null, gtin: firstUpc(item, ctx) ?? firstIsbn(item, ctx) },
+        ctx.organizerId,
+      );
       if (!r) return null;
-      const fields: Partial<Record<EnrichField, string | number>> = {};
-      const id = r.identifiers || {};
-      if (id.mpn) fields.mpn = id.mpn;
-      if (id.upc) fields.upc = id.upc;
-      if (id.ean) fields.ean = id.ean;
-      if (id.epid) fields.epid = id.epid;
-      if (id.brand) fields.brand = id.brand;
-      const pk = r.package || {};
-      if (pk.weightOz != null) fields.weightOz = pk.weightOz;
-      if (pk.lengthIn != null) fields.lengthIn = pk.lengthIn;
-      if (pk.widthIn != null) fields.widthIn = pk.widthIn;
-      if (pk.heightIn != null) fields.heightIn = pk.heightIn;
-      if (Object.keys(fields).length === 0) return null;
-      return { fields, confidence: r.confidence, source: 'ebayCatalog' };
+      const fields: Partial<Record<EnrichField, string | number>> = { epid: r.identifiers.epid };
+      if (r.identifiers.brand && !item.brand?.trim()) fields.brand = r.identifiers.brand;
+      return { fields, confidence: 1.0, source: 'ebayCatalog' };
     } catch {
       return null;
     }
@@ -660,7 +648,8 @@ async function runProvider(
   const key = cacheKey(provider.name, item, ctx);
   if (key && providerCache.has(key)) return providerCache.get(key) ?? null;
   const result = await provider.lookup(item, ctx);
-  if (key) providerCache.set(key, result);
+  // No catalog match may only mean that this seller has no eBay connection, or that eBay did not answer.
+  if (key && (result || provider.name !== 'ebayCatalog')) providerCache.set(key, result);
   return result;
 }
 
@@ -705,6 +694,7 @@ export async function enrichItem(
  *   - A field is AUTO-APPLIED when its winning source is authoritative
  *     ({barcode, openLibrary, openFoodFacts, ebayCatalog, goUpc}) OR confidence >= 0.85,
  *     AND only into an EMPTY field (organizer-set / userEdited always wins).
+ *   - eBay catalog values never go onto an item that is already on eBay (onEbay).
  *   - weight/dims auto-apply only when packageConfirmedByOrganizer === false.
  *   - Everything else → merged into `catalogSuggestions` (one-click accept in the UI).
  *
@@ -729,6 +719,8 @@ export interface ApplyTargetItem {
   packageHeightIn?: unknown;
   packageConfirmedByOrganizer?: boolean | null;
   userEditedFields?: string[] | null;
+  /** The item is on eBay already: nothing from eBay's catalog is written to it. */
+  onEbay?: boolean;
 }
 
 export interface EnrichmentApplyPlan {
@@ -772,6 +764,7 @@ export function planEnrichmentApply(
   for (const { field, col, ueKey, existingVal } of idMap) {
     const m = merged[field];
     if (!accept(m)) continue;
+    if (existing.onEbay && m!.source === 'ebayCatalog') continue;
     if (ueKey && ue.includes(ueKey)) continue;        // organizer-edited wins
     if (!isEmptyCol(existingVal)) continue;            // only fill empties
     apply[col] = m!.value;
@@ -811,6 +804,7 @@ export function planEnrichmentApply(
       field === 'heightIn' ? 'packageHeightIn' :
       field;
     if (apply[col] !== undefined) continue;            // already auto-applied
+    if (existing.onEbay && m.source === 'ebayCatalog') continue;
     suggestionFields[field] = m;
   }
 
