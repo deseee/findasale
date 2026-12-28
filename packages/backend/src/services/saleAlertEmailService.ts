@@ -9,12 +9,11 @@
  */
 
 import { buildEmail } from './emailTemplateService';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { redis } from '../lib/redis';
 import { escapeHtml } from '../utils/htmlEscape';
 
-const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
 // Duplicate-notification guard (2026-08-17): repeat hold-place/cancel test cycles
@@ -97,8 +96,8 @@ export const sendHoldPlacedAlert = async (data: HoldPlacedAlertData): Promise<vo
       accentColor: '#8FB897', // sage-green
     });
 
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
+      category: 'transactional',
       to: data.organizerEmail,
       subject: `New hold on ${data.itemTitle}`,
       html,
@@ -144,8 +143,8 @@ export const sendHoldPlacedToShopper = async (data: HoldPlacedShopperData): Prom
       accentColor: '#8FB897', // sage-green
     });
 
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
+      category: 'transactional',
       to: data.shopperEmail,
       subject: `Your hold on "${data.itemTitle}" is confirmed`,
       html,
@@ -183,8 +182,8 @@ export const sendItemSoldAlert = async (data: ItemSoldAlertData): Promise<void> 
       accentColor: '#10b981', // success green
     });
 
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
+      category: 'transactional',
       to: data.organizerEmail,
       subject: `${data.itemTitle} sold for $${data.price.toFixed(2)}`,
       html,
@@ -270,8 +269,8 @@ export const sendHoldStatusToShopper = async (data: HoldStatusShopperData): Prom
       accentColor,
     });
 
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
+      category: 'transactional',
       to: data.shopperEmail,
       subject,
       html,

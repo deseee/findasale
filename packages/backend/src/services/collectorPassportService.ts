@@ -14,7 +14,7 @@ import { publicItemWhere } from '../lib/publicSaleGate';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { visibleItemsForRecipient } from '../lib/messageSaleLocation';
 import { sendPushNotification } from '../utils/webpush';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 
 
@@ -310,8 +310,7 @@ const sendMatchNotificationEmail = async (
     <p style="font-size:11px;color:#bbb;">${physicalAddress}</p>
   `;
 
-  await emailService.emails.send({
-    from: process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'FindA.Sale <find@outreach.finda.sale>',
+  await subscriberEmailService.emails.send({
     to: email,
     subject: `${matchedItems.length} item${matchedItems.length !== 1 ? 's' : ''} match your collection!`,
     html,

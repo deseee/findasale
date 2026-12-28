@@ -2,12 +2,11 @@
 // Contains: item sales, revenue, follower growth, top categories
 
 import { prisma } from '../lib/prisma';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { isOrganizerDigestEnabled } from '../utils/digestPrefs';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
-const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 
 export interface SaleSummary {
   id: string;
@@ -322,8 +321,7 @@ async function sendOrganizerDigestEmail(stats: OrganizerWeeklyStats): Promise<vo
   }
 
   try {
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
       to: stats.organizerEmail,
       subject: `Your Weekly Performance Summary: ${stats.totalItemsSold} items sold`,
       html,

@@ -28,10 +28,9 @@ import {
   buildTextBlockModule,
   EMAIL_TOKENS as T,
 } from './emailTemplateService';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 
-const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
 const WIN_BACK_KEY = 'win_back';
@@ -184,8 +183,7 @@ export async function sendOrganizerWinBack(organizerId: string): Promise<boolean
   });
 
   try {
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
       to: email,
       subject: `Your shoppers miss you`,
       html,

@@ -86,6 +86,35 @@ describe('moved non-outreach senders stay off the Gmail outreach rail', () => {
   });
 });
 
+// Mail to users that goes through lib/subscriberEmailService (Resend first).
+const SUBSCRIBER_SENDERS = [
+  'jobs/curatorEmailJob.ts',
+  'jobs/monthlyTrendReportJob.ts',
+  'services/buyerMatchService.ts',
+  'services/collectorPassportService.ts',
+  'services/followerNotificationService.ts',
+  'services/organizerAnalyticsService.ts',
+  'services/postSaleRecapEmailService.ts',
+  'services/presaleSneakPeekEmailService.ts',
+  'services/priceDropService.ts',
+  'services/reviewRequestEmailService.ts',
+  'services/saleAlertEmailService.ts',
+  'services/saleLiveEmailService.ts',
+  'services/smartFollowService.ts',
+  'services/weeklyEmailService.ts',
+  'services/winBackEmailService.ts',
+  'services/wishlistAlertService.ts',
+];
+
+describe('mail to users does not start on the outreach mailbox', () => {
+  it.each(SUBSCRIBER_SENDERS)('%s sends through subscriberEmailService', (rel) => {
+    const src = fs.readFileSync(path.join(SRC, rel), 'utf8');
+    expect(src).toMatch(/subscriberEmailService\.emails\.send\(/);
+    expect(src).not.toMatch(/(?<![A-Za-z])emailService\.emails\.send\(/);
+    expect(src).not.toMatch(/GMAIL_FROM_EMAIL|SES_FROM_EMAIL|outreach\.finda\.sale['">]/);
+  });
+});
+
 describe('behaviour on the Resend rail', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -145,6 +174,8 @@ describe('no transactionalEmailService caller builds a From from the Gmail/outre
   const callers = walk(SRC).filter((f) => {
     const rel = path.relative(SRC, f).split(path.sep).join('/');
     if (rel === 'lib/transactionalEmailService.ts' || rel === 'lib/emailService.ts') return false;
+    // Holds the Gmail From for its overflow path only; subscriberEmailService.test.ts checks the Resend From.
+    if (rel === 'lib/subscriberEmailService.ts') return false;
     return /transactionalEmailService\.emails\.send\(/.test(fs.readFileSync(f, 'utf8'));
   });
 

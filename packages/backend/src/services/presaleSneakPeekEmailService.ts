@@ -1,7 +1,7 @@
 import { prisma } from '../index';
 import jwt from 'jsonwebtoken';
 import { buildEmail, buildItemCardModule, buildSpacer, buildCTARow, EMAIL_TOKENS as T } from './emailTemplateService';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml } from '../lib/messageSaleLocation';
 import { publicItemWhere } from '../lib/publicSaleGate';
@@ -142,8 +142,7 @@ async function sendSneakPeekEmail(opts: {
   const html = buildSneakPeekHtml({ ...opts, unsubUrl });
 
   try {
-    await emailService.emails.send({
-      from: process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale',
+    await subscriberEmailService.emails.send({
       to,
       subject,
       html,

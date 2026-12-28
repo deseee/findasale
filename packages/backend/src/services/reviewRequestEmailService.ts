@@ -25,10 +25,9 @@ import {
   buildCTAButton,
   EMAIL_TOKENS as T,
 } from './emailTemplateService';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 
-const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 const GBP_REVIEW_URL = process.env.GBP_REVIEW_URL || '';
 
@@ -139,8 +138,7 @@ export async function sendOrganizerTestimonialAsk(saleId: string): Promise<boole
   });
 
   try {
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
       to: email,
       subject: `How was your sale on FindA.Sale?`,
       html,
@@ -250,8 +248,7 @@ export async function sendShopperReviewAsk(purchaseId: string): Promise<boolean>
   });
 
   try {
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
       to: email,
       subject: `How did it go with ${organizerName}?`,
       html,

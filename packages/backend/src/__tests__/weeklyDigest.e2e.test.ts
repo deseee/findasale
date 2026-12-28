@@ -67,6 +67,11 @@ jest.mock('../lib/emailService', () => {
   return { emailService: { emails: { send: mockEmailsSend } }, QuotaExceededError };
 });
 
+// 2026-12-28: the digest goes through lib/subscriberEmailService (Resend rail, finda.sale sender).
+jest.mock('../lib/subscriberEmailService', () => ({
+  subscriberEmailService: { emails: { send: mockEmailsSend } },
+}));
+
 // Import after mocks are set up
 import { sendWeeklyDigest } from '../controllers/notificationController';
 
@@ -77,11 +82,8 @@ describe('Weekly Digest E2E', () => {
   let testSale: any;
 
   beforeAll(async () => {
-    // sendWeeklyDigest skips itself when Gmail credentials are absent; the rail is mocked, so dummies suffice.
-    process.env.GMAIL_CLIENT_ID = 'dummy-gmail-client-id';
-    process.env.GMAIL_CLIENT_SECRET = 'dummy-gmail-client-secret';
-    process.env.GMAIL_REFRESH_TOKEN = 'dummy-gmail-refresh-token';
-    process.env.GMAIL_FROM_EMAIL = 'find@outreach.finda.sale';
+    // sendWeeklyDigest skips itself when no Resend key is set; the sender is mocked, so a dummy suffices.
+    process.env.RESEND_API_KEY = 're_dummy';
     process.env.FRONTEND_URL = 'http://localhost:3000';
 
     // Organizer.userId carries a live FK to User.id -- the owning User must exist first.
@@ -112,6 +114,7 @@ describe('Weekly Digest E2E', () => {
         name: 'Digest E2E Shopper',
         password: 'hashed_password',
         role: 'USER',
+        emailVerified: true,
       },
     });
 
@@ -146,11 +149,8 @@ describe('Weekly Digest E2E', () => {
     if (testUser) await prisma.user.delete({ where: { id: testUser.id } }).catch(() => {});
     if (testOrganizer) await prisma.organizer.delete({ where: { id: testOrganizer.id } }).catch(() => {});
     if (testOrganizerUser) await prisma.user.delete({ where: { id: testOrganizerUser.id } }).catch(() => {});
-    delete process.env.GMAIL_CLIENT_ID;
-    delete process.env.GMAIL_CLIENT_SECRET;
-    delete process.env.GMAIL_REFRESH_TOKEN;
-    delete process.env.GMAIL_FROM_EMAIL;
     delete process.env.FRONTEND_URL;
+    delete process.env.RESEND_API_KEY;
     console.log('✓ Weekly digest test data cleaned up');
   });
 
@@ -159,10 +159,10 @@ describe('Weekly Digest E2E', () => {
   describe('when published sales exist within the 7-day window', () => {
     beforeAll(() => mockEmailsSend.mockClear());
 
-    it('should call the Gmail rail at least once', async () => {
+    it('should send at least once', async () => {
       await sendWeeklyDigest();
       expect(mockEmailsSend).toHaveBeenCalled();
-      console.log(`✓ Gmail rail called ${mockEmailsSend.mock.calls.length} time(s)`);
+      console.log(`✓ Sender called ${mockEmailsSend.mock.calls.length} time(s)`);
     });
 
     it('should address an email to the test user', async () => {
@@ -171,14 +171,12 @@ describe('Weekly Digest E2E', () => {
       console.log(`✓ Email addressed to ${testUser.email}`);
     });
 
-    it('should send from the Workspace sender with a List-Unsubscribe value and retry on Gmail rate limits', async () => {
+    it('should pass a List-Unsubscribe value and defer at the daily budget', async () => {
       const call = mockEmailsSend.mock.calls[0][0];
-      expect(call.from).toBe('find@outreach.finda.sale');
-      // emailService.buildRawMessage adds List-Unsubscribe-Post itself; the caller passes the header value.
+      expect(call.from).toBeUndefined(); // subscriberEmailService picks the finda.sale sender
       expect(call.listUnsubscribe).toBeTruthy();
       expect(call.jobName).toBe('weeklyDigest');
-      expect(call.retryOnRateLimit).toBe(true);
-      expect(call.category).toBeUndefined(); // 'bulk' is a Resend-rail concept; the digest no longer uses it
+      expect(call.overflow).toBe('defer');
     });
 
     it('should use a subject that references the sale count and emoji', async () => {
@@ -251,7 +249,7 @@ describe('Weekly Digest E2E', () => {
       await prisma.sale.update({ where: { id: testSale.id }, data: { status: 'PUBLISHED' } });
     });
 
-    it('should not call the Gmail rail', async () => {
+    it('should not send', async () => {
       await sendWeeklyDigest();
       expect(mockEmailsSend).not.toHaveBeenCalled();
       console.log('✓ Digest skipped — no published sales in window');
@@ -264,10 +262,10 @@ describe('Weekly Digest E2E', () => {
 
   // ─── Per-user send failure → continue ──────────────────────────────────────
 
-  describe('when one Gmail send call fails', () => {
+  describe('when one send call fails', () => {
     beforeAll(() => {
       mockEmailsSend
-        .mockRejectedValueOnce(new Error('Gmail: simulated delivery failure'))
+        .mockRejectedValueOnce(new Error('simulated delivery failure'))
         .mockResolvedValue({ sent: true });
     });
 
