@@ -72,11 +72,11 @@ const StatementSheet: React.FC<{ s: StatementView; forPrint?: boolean }> = ({ s,
       </dl>
 
       {s.items.length > 0 ? (
-        <table className={`w-full text-sm mb-4 ${text}`}>
+        <table className={`w-full text-xs sm:text-sm print:text-sm mb-4 ${text}`}>
           <thead>
             <tr className={`border-b ${line} text-left ${muted}`}>
               <th className="py-1 pr-2 font-bold">Item</th>
-              <th className="py-1 pr-2 font-bold">Date</th>
+              <th className="hidden sm:table-cell print:table-cell py-1 pr-2 font-bold">Date</th>
               <th className="py-1 pr-2 font-bold text-right">Sold for</th>
               <th className="py-1 pr-2 font-bold text-right">Share based on</th>
               <th className="py-1 pr-2 font-bold text-right">Rate</th>
@@ -87,7 +87,7 @@ const StatementSheet: React.FC<{ s: StatementView; forPrint?: boolean }> = ({ s,
             {s.items.map((i) => (
               <tr key={i.id} className={`border-b ${line}`}>
                 <td className="py-1 pr-2">{i.title}</td>
-                <td className="py-1 pr-2">{fmtDate(i.soldAt)}</td>
+                <td className="hidden sm:table-cell print:table-cell py-1 pr-2">{fmtDate(i.soldAt)}</td>
                 <td className="py-1 pr-2 text-right">{soldForLabel(i.soldFor)}</td>
                 <td className="py-1 pr-2 text-right">{fmtMoney(i.paidOn ?? i.salePrice)}</td>
                 <td className="py-1 pr-2 text-right">{ratePctLabel(i.ratePct)}</td>

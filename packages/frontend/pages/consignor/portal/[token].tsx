@@ -866,7 +866,7 @@ const ConsignorPortalPage: React.FC = () => {
                                       <li key={idx}>
                                         <span className="font-medium text-warm-900 dark:text-white">{line.title}</span>
                                         <span className="block text-xs">
-                                          Sold for {soldForLabel(line.soldFor)}. Share based on {fmtMoney(line.paidOn)}
+                                          Sold for: {soldForLabel(line.soldFor)}. Share based on: {fmtMoney(line.paidOn)}
                                           {line.ratePct ? ` at ${ratePctLabel(line.ratePct)}` : ''}. Your share {fmtMoney(line.consignorShare)}.
                                         </span>
                                       </li>
