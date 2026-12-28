@@ -18,11 +18,50 @@ export function latestUtcDay(...dates: Date[]): Date {
   return utcDay(new Date(Math.max(...dates.map((d) => d.getTime()))));
 }
 
-/** The share of a period's rent that falls on coversFrom and the days after it. */
-export function prorateRentCents(rentCents: number, coversFrom: Date, periodStart: Date, periodEnd: Date): number {
+/** The day after `d`, at midnight UTC. */
+export function nextUtcDay(d: Date): Date {
+  return new Date(utcDay(d).getTime() + DAY_MS);
+}
+
+/** The calendar month `d` is in, or one some months before or after it. */
+export function utcMonth(d: Date, offset = 0): { start: Date; end: Date } {
+  const at = (n: number) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));
+  return { start: at(offset), end: at(offset + 1) };
+}
+
+export interface RentChange {
+  changedAt: Date;
+  oldFeeCents: number;
+  newFeeCents: number;
+}
+
+/** The monthly rent that applied on one day. On the day of a change the lower rent counts. */
+function rentOnDay(day: Date, rentNowCents: number, changes: RentChange[]): number {
+  const start = day.getTime();
+  const later = changes.filter((c) => c.changedAt.getTime() >= start).sort((a, b) => a.changedAt.getTime() - b.changedAt.getTime());
+  const sameDay = later.filter((c) => c.changedAt.getTime() < start + DAY_MS);
+  return Math.min(later[0]?.oldFeeCents ?? rentNowCents, ...sameDay.map((c) => c.newFeeCents));
+}
+
+/**
+ * The share of a period's rent that falls on coversFrom and the days after it, up to coversTo (not counted).
+ * `changes` holds every rent change since coversFrom; each day counts at the rent of that day. Rounded once, at the end.
+ */
+export function prorateRentCents(
+  rentCents: number,
+  coversFrom: Date,
+  periodStart: Date,
+  periodEnd: Date,
+  changes: RentChange[] = [],
+  coversTo: Date = periodEnd
+): number {
   const total = daysBetween(periodStart, periodEnd);
-  const covered = Math.min(Math.max(daysBetween(coversFrom, periodEnd), 0), total);
-  return Math.round((rentCents * covered) / total);
+  const end = Math.min(utcDay(coversTo).getTime(), utcDay(periodEnd).getTime());
+  let sum = 0;
+  for (let day = latestUtcDay(coversFrom, periodStart); day.getTime() < end; day = nextUtcDay(day)) {
+    sum += rentOnDay(day, rentCents, changes);
+  }
+  return Math.round(sum / total);
 }
 
 const month = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
@@ -30,6 +69,11 @@ const month = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', timeZo
 /** "December 20" */
 export function formatRentDay(d: Date): string {
   return `${month(d)} ${d.getUTCDate()}`;
+}
+
+/** "January 27, 2027" */
+export function formatRentDate(d: Date): string {
+  return `${formatRentDay(d)}, ${d.getUTCFullYear()}`;
 }
 
 /** The covered days in plain words, last day included: "December 2026", "December 20 to 31, 2026", "December 31, 2026". */

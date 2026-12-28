@@ -1,7 +1,7 @@
 /** boothRentPeriod: the days a rent charge covers, read in UTC. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatRentPeriod, rentChargeStatusLabel } from '../boothRentPeriod';
+import { formatRentPeriod, formatStartDate, rentChargeStatusLabel } from '../boothRentPeriod';
 
 const december = { periodStart: '2026-12-01T00:00:00.000Z', periodEnd: '2027-01-01T00:00:00.000Z' };
 
@@ -29,5 +29,11 @@ test('a time zone west of UTC does not shift the days', () => {
 test('no status is shown as a raw code', () => {
   assert.equal(rentChargeStatusLabel('COMPLETED'), 'Paid');
   assert.equal(rentChargeStatusLabel('FAILED_FINAL'), 'Not paid, no more tries');
+  assert.equal(rentChargeStatusLabel('UNPAID'), 'Not paid, to be paid directly');
+  assert.equal(rentChargeStatusLabel('PAID_BY_HAND'), 'Paid directly');
   assert.equal(rentChargeStatusLabel('SOMETHING_NEW'), 'Pending');
+});
+
+test('a start date is read in UTC', () => {
+  assert.equal(formatStartDate('2027-01-27T00:30:00.000Z'), 'January 27, 2027');
 });

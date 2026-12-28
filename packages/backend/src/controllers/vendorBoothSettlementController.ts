@@ -2,6 +2,8 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { Decimal } from '@prisma/client/runtime/library';
+import { latestUtcDay, prorateRentCents, utcMonth } from '../services/boothRentPeriod';
+import { currentRevenueShare } from '../services/boothRevenueShare';
 import { getInclusivePlatformFeeRate, getInclusiveFeeRangePercent } from '../utils/feeCalculator'; // inclusive-fee migration (2026-09-24, Patrick ruling); getInclusiveFeeRangePercent added 2026-09-25 (Patrick correction) -- this settlement preview is currently unread by any frontend page (grepped, confirmed), but keep it consistent with getVendorBoothPayouts's now-corrected shape rather than leaving a second stale single-number version to rot
 
 /**
@@ -58,6 +60,9 @@ function serializeBatch(batch: any) {
  * `settlement/batches` outside src/routes and src/controllers returns zero hits. These
  * endpoints have NO frontend caller today.
  *
+ * RENT (2026-12-28): boothFeeCharged is this calendar month's rent for the days the booth has it, from the same calculation the
+ * monthly run uses. A booth confirmed all month counts the full rent; one that is not confirmed counts none.
+ *
  * KNOWN DEFECT, deliberately STILL NOT changed here: `netPayout` below is neither what
  * the vendor received nor what they owe. It subtracts boothFee, which is MONTHLY RENT
  * billed separately by vendorBoothFeeBillingCron.ts (Phase 4), and it does NOT subtract
@@ -78,6 +83,7 @@ function serializeBatch(batch: any) {
  * without a fresh decision.
  */
 async function buildBoothSettlementLines(hubId: string, includeHouseBooth: boolean = false) {
+  const month = utcMonth(new Date());
   const booths = await prisma.vendorBooth.findMany({
     where: {
       hubId,
@@ -91,6 +97,7 @@ async function buildBoothSettlementLines(hubId: string, includeHouseBooth: boole
     },
     include: {
       items: { where: { status: 'SOLD' }, select: { id: true, price: true } },
+      rentChanges: { where: { changedAt: { gte: month.start } } },
     },
   });
 
@@ -101,7 +108,12 @@ async function buildBoothSettlementLines(hubId: string, includeHouseBooth: boole
     const gross = b.items.reduce((sum, item) => sum.plus(new Decimal(item.price || 0)), new Decimal(0));
     // ADR-090 Phase 3: no longer deducted here -- see function comment.
     const revenueShareOwed = new Decimal(0);
-    const boothFeeCharged = new Decimal(b.boothFee);
+    // This month's rent as the monthly run will count it: the days since the booth was confirmed, each at the rent of that day.
+    const rentCents =
+      b.status === 'CONFIRMED'
+        ? prorateRentCents(Math.round(Number(b.boothFee) * 100), latestUtcDay(month.start, b.confirmedAt ?? b.createdAt), month.start, month.end, b.rentChanges)
+        : 0;
+    const boothFeeCharged = new Decimal(rentCents).div(100);
     const netPayout = gross.minus(boothFeeCharged);
     totalGross = totalGross.plus(gross);
     totalNet = totalNet.plus(netPayout);
@@ -110,7 +122,7 @@ async function buildBoothSettlementLines(hubId: string, includeHouseBooth: boole
       boothNumber: b.boothNumber,
       vendorName: b.vendorName,
       boothFee: boothFeeCharged,
-      revenueSharePercent: b.revenueSharePercent,
+      revenueSharePercent: currentRevenueShare(b),
       stripeOnboarded: b.stripeOnboarded,
       stripeAccountId: b.stripeAccountId,
       itemCount: b.items.length,

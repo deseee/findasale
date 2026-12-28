@@ -18,7 +18,7 @@ import TierGate from '../../../../components/TierGate';
 import ConfirmDialog from '../../../../components/ConfirmDialog';
 import HubOwnerSquareOnboarding from '../../../../components/HubOwnerSquareOnboarding';
 import HubManagementNav from '../../../../components/HubManagementNav';
-import { formatRentPeriod, rentChargeStatusLabel } from '../../../../lib/boothRentPeriod';
+import { formatRentPeriod, formatStartDate, rentChargeStatusLabel } from '../../../../lib/boothRentPeriod';
 import { Trash2, Edit2, Copy, Check, Mail, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface VendorBooth {
@@ -30,6 +30,8 @@ interface VendorBooth {
   vendorPhone: string | null;
   boothFee: string | number;
   revenueSharePercent: number;
+  /** A higher share that waits for the vendor. startsAt is null while the notice to the vendor has not gone out. */
+  pendingRevenueShare?: { percent: number; startsAt: string | null } | null;
   status: string;
   stripeOnboarded: boolean;
   // Square changeover (2026-09-09): the Square twin of stripeOnboarded above. A booth can
@@ -73,7 +75,12 @@ interface FeeCharge {
   status: string;
   failureReason: string | null;
   createdAt: string;
+  /** Still open, so the organizer can close it by hand after being paid directly. */
+  canMarkPaid?: boolean;
 }
+
+/** What the share field of the form starts from: a raise that waits, or the current share. */
+const shareInForm = (booth: VendorBooth) => String(booth.pendingRevenueShare?.percent ?? booth.revenueSharePercent);
 
 
 /**
@@ -446,6 +453,7 @@ const VendorBoothsPage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
   const [feeCharges, setFeeCharges] = useState<FeeCharge[]>([]);
   const [feeChargesLoading, setFeeChargesLoading] = useState(true);
+  const [markPaidConfirm, setMarkPaidConfirm] = useState<FeeCharge | null>(null);
 
   const [formData, setFormData] = useState({
     boothNumber: '',
@@ -523,7 +531,7 @@ const VendorBoothsPage: React.FC = () => {
       vendorEmail: booth.vendorEmail || '',
       vendorPhone: booth.vendorPhone || '',
       boothFee: String(booth.boothFee),
-      revenueSharePercent: String(booth.revenueSharePercent),
+      revenueSharePercent: shareInForm(booth),
       notes: '',
     });
     setEditingBooth(booth);
@@ -576,9 +584,23 @@ const VendorBoothsPage: React.FC = () => {
         // "Not sent" for a booth whose invite did go out.
         if (payload.vendorEmail) setTimeout(() => { fetchBooths(); }, 2500);
       } else if (editingBooth) {
-        const response = await api.put(`/organizer/hubs/${hubId}/vendor-booths/${editingBooth.id}`, payload);
+        // The share goes along only when it was edited, so saving another field never touches a raise that waits.
+        const { revenueSharePercent, ...rest } = payload;
+        const shareEdited = formData.revenueSharePercent !== shareInForm(editingBooth);
+        const response = await api.put(
+          `/organizer/hubs/${hubId}/vendor-booths/${editingBooth.id}`,
+          shareEdited ? { ...rest, revenueSharePercent } : rest
+        );
         setBooths((prev) => prev.map((b) => (b.id === editingBooth.id ? response.data : b)));
-        showToast('Vendor booth updated', 'success');
+        const waiting = response.data?.pendingRevenueShare;
+        showToast(
+          shareEdited && waiting
+            ? waiting.startsAt
+              ? `Saved. The ${waiting.percent}% share starts on ${formatStartDate(waiting.startsAt)} or when accepted.`
+              : `Saved. We could not tell the vendor about the ${waiting.percent}% share yet, so it has no start date. We try again every day.`
+            : 'Vendor booth updated',
+          'success'
+        );
       }
       handleCloseModal();
     } catch (error: any) {
@@ -597,6 +619,22 @@ const VendorBoothsPage: React.FC = () => {
     } catch (error: any) {
       console.error('Error updating booth status:', error);
       showToast(error.response?.data?.error || 'Failed to update status', 'error');
+    }
+  };
+
+  const performMarkPaid = async () => {
+    const charge = markPaidConfirm;
+    setMarkPaidConfirm(null);
+    if (!charge) return;
+    try {
+      const response = await api.post(`/organizer/hubs/${hubId}/vendor-booths/fee-charges/${charge.id}/mark-paid`);
+      setFeeCharges((prev) =>
+        prev.map((c) => (c.id === charge.id ? { ...c, status: response.data.status, canMarkPaid: false, failureReason: null } : c))
+      );
+      showToast('Rent marked as paid', 'success');
+    } catch (error: any) {
+      console.error('Error marking booth rent as paid:', error);
+      showToast(error.response?.data?.error || 'Failed to mark the rent as paid', 'error');
     }
   };
 
@@ -763,12 +801,15 @@ const VendorBoothsPage: React.FC = () => {
 
   const feeChargeStatusBadgeClass = (status: string) => {
     switch (status) {
-      case 'COMPLETED': return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400';
+      case 'COMPLETED':
+      case 'PAID_BY_HAND':
+        return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400';
       case 'FAILED':
       case 'FAILED_RETRYING':
       case 'FAILED_FINAL':
         return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400';
       case 'PROCESSING': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400';
+      case 'UNPAID':
       case 'PENDING_PAYMENT_METHOD':
       case 'PENDING_STRIPE_ONBOARDING':
       case 'PENDING_SQUARE_ONBOARDING':
@@ -966,7 +1007,17 @@ const VendorBoothsPage: React.FC = () => {
                         })()}
                       </td>
                       <td className="p-3 text-warm-700 dark:text-warm-300">${Number(booth.boothFee).toFixed(2)}</td>
-                      <td className="p-3 text-warm-700 dark:text-warm-300">{booth.revenueSharePercent}%</td>
+                      <td className="p-3 text-warm-700 dark:text-warm-300">
+                        {booth.revenueSharePercent}%
+                        {booth.pendingRevenueShare && (
+                          <div className="text-xs text-amber-700 dark:text-amber-400 mt-1">
+                            {booth.pendingRevenueShare.percent}%:{' '}
+                            {booth.pendingRevenueShare.startsAt
+                              ? `Starts on ${formatStartDate(booth.pendingRevenueShare.startsAt)} or when accepted`
+                              : 'Starts when accepted. We could not tell the vendor yet and try again every day.'}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-3">
                         <div className="flex flex-wrap gap-2">
                           {booth.status === 'PENDING' && (
@@ -1094,7 +1145,7 @@ const VendorBoothsPage: React.FC = () => {
                           {formatRentPeriod(charge)}
                           {charge.partPeriodReason === 'AUTO_PAY' && (
                             <div className="text-xs text-warm-500 dark:text-warm-400 mt-1">
-                              Auto-pay started that day. Earlier days were not collected automatically.
+                              Auto-pay started that day. Unpaid days before it have their own line.
                             </div>
                           )}
                         </td>
@@ -1103,7 +1154,16 @@ const VendorBoothsPage: React.FC = () => {
                           <span className={`px-2 py-1 rounded-full text-xs font-bold ${feeChargeStatusBadgeClass(charge.status)}`}>
                             {rentChargeStatusLabel(charge.status)}
                           </span>
-                          {charge.failureReason && (
+                          {charge.canMarkPaid && (
+                            <button
+                              type="button"
+                              onClick={() => setMarkPaidConfirm(charge)}
+                              className="block mt-2 text-xs px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded font-bold"
+                            >
+                              Mark as paid
+                            </button>
+                          )}
+                          {charge.failureReason && charge.status !== 'PAID_BY_HAND' && (
                             <div className="text-xs text-red-600 dark:text-red-400 mt-1">{charge.failureReason}</div>
                           )}
                         </td>
@@ -1186,6 +1246,12 @@ const VendorBoothsPage: React.FC = () => {
                   >
                     {revShareError || `Up to ${REVENUE_SHARE_CAP_PERCENT}% of each sale at this booth -- only taken when someone else (you, a team member, or another booth) checks the customer out. Waived when the vendor rings up their own sale.`}
                   </p>
+                  {modalMode === 'edit' && editingBooth?.userId && !revShareError && (
+                    <p className="text-xs mt-1 text-warm-500 dark:text-warm-400">
+                      A lower share counts at once. A higher one starts when the vendor accepts it, or 30 days after we tell them.
+                      {editingBooth.pendingRevenueShare ? ` The share is ${editingBooth.revenueSharePercent}% until then. Enter ${editingBooth.revenueSharePercent} to take the raise back.` : ''}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="flex gap-3">
@@ -1200,6 +1266,19 @@ const VendorBoothsPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={markPaidConfirm !== null}
+        title="Mark rent as paid"
+        message={
+          markPaidConfirm
+            ? `Did ${markPaidConfirm.vendorName} pay you the $${(markPaidConfirm.amountCents / 100).toFixed(2)} rent for ${formatRentPeriod(markPaidConfirm)} directly? We will not charge a card for it. This cannot be undone.`
+            : ''
+        }
+        confirmLabel="Mark as paid"
+        onConfirm={performMarkPaid}
+        onCancel={() => setMarkPaidConfirm(null)}
+      />
 
       <ConfirmDialog
         isOpen={deleteConfirm.open}

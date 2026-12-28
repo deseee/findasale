@@ -18,18 +18,35 @@
  * overlaps on the 1st of the month) to avoid any same-day race between "bill this new
  * period" and "retry a charge that failed a few days ago."
  *
- * §8.6 edge case: a booth can be rejected/cancelled/soft-deleted while a FAILED_RETRYING
- * row still has a future nextRetryAt. This sweep joins back to VendorBooth and skips (marks
- * CANCELLED, not FAILED_FINAL -- "we tried and failed" is a different fact from "there was
- * nothing left to try") any row whose booth is no longer CONFIRMED or has deletedAt set.
+ * *** WHAT ELSE IT PICKS UP (2026-12-28) ***
+ * - PENDING_SQUARE_ONBOARDING: rent that waits for the organizer's Square connection. Charged once Square is connected, only after
+ *   the vendor was told the amount and the days (laterChargeNoticeAt), and at most LATER_CHARGE_MAX_DAYS after it was recorded.
+ * - A PROCESSING row Square never answered: Square is asked what became of that payment before anything is sent again.
+ * - Any row whose agreement ended (booth no longer confirmed, automatic payment off or started again later): UNPAID. The days were
+ *   used, so vendor and organizer are told once and the organizer marks it as paid by hand.
+ * Every row is claimed before it is charged, so two servers running this together make one attempt.
  */
 
 import cron from 'node-cron';
 import { prisma } from '../lib/prisma';
 import { cronGuard } from '../utils/cronGuard';
-import { notifyBoothRentChargeFailed, notifyBoothRentChargeFailedFinal, notifyBoothRentCharged } from '../services/vendorBoothLifecycleNotificationService';
+import {
+  laterChargeUntil,
+  notifyBoothRentChargedLater,
+  notifyBoothRentChargeFailed,
+  notifyBoothRentChargeFailedFinal,
+  notifyBoothRentCharged,
+  retryShareRaiseNotices,
+} from '../services/vendorBoothLifecycleNotificationService';
 import { resolveOrganizerSquareAccessToken, SquareOnboardingIncompleteError } from '../services/squarePaymentService';
-import { chargeVendorBoothFeeOnHubOwnerAccount } from '../services/squareVendorBoothCartService';
+import {
+  chargeVendorBoothFeeOnHubOwnerAccount,
+  findVendorBoothFeePayment,
+  isSquareKeyReused,
+  type SquareBoothFeeChargeResult,
+} from '../services/squareVendorBoothCartService';
+import { utcDay } from '../services/boothRentPeriod';
+import { NOW_UNPAID, noticesSince, sendUnpaidRentNotices } from '../services/boothRentOwed';
 import { isPayoutFlaggedForReview } from '../services/connectAccountGuard';
 import { computeNextBoothFeeRetryAt, MAX_BOOTH_FEE_ATTEMPTS } from './vendorBoothFeeBillingCron';
 
@@ -40,10 +57,10 @@ import { computeNextBoothFeeRetryAt, MAX_BOOTH_FEE_ATTEMPTS } from './vendorBoot
 // (VendorBoothFeeCharge's own unique-per-period constraint blocks that) and this sweep's
 // query used to only look at FAILED_RETRYING, so nothing would ever look at it again. A live
 // Square API call should never legitimately take this long, so a PROCESSING row older than
-// this TTL is treated as abandoned and picked back up below. This is safe ONLY because
-// attemptCount moves on after an answered attempt alone, and the idempotency key follows it
-// (see squareVendorBoothCartService.ts) -- if the original attempt actually succeeded at
-// Square, retrying with the same key returns that same success instead of double-charging.
+// this TTL is treated as abandoned and picked back up below: Square is asked for that payment first.
+// Only when it has none is the attempt repeated, and that is safe because attemptCount moves on after
+// an answered attempt alone and the idempotency key follows it (see squareVendorBoothCartService.ts):
+// a payment Square does hold for the key is never made a second time.
 const STUCK_PROCESSING_RETRY_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 export interface BoothFeeRetrySummary {
@@ -51,9 +68,21 @@ export interface BoothFeeRetrySummary {
   charged: number;
   failedRetrying: number;
   failedFinal: number;
-  cancelled: number;
+  /** Agreement ended or waited too long for Square: now unpaid, both sides are told. */
+  unpaid: number;
   pendingOnboarding: number;
-  pendingPaymentMethod: number;
+}
+
+/** The card may not be charged for this row any more. Both sides are told at the end of the sweep. */
+async function markUnpaid(charge: { id: string; status: string }, summary: BoothFeeRetrySummary): Promise<void> {
+  const { count } = await prisma.vendorBoothFeeCharge.updateMany({ where: { id: charge.id, status: charge.status }, data: NOW_UNPAID });
+  summary.unpaid += count;
+}
+
+/** Tells the vendor that this rent is charged once Square is connected. With no address to tell, it is never charged. */
+async function tellChargedLater(charge: { id: string }, summary: BoothFeeRetrySummary): Promise<void> {
+  const told = await notifyBoothRentChargedLater(charge.id);
+  if (told.undeliverable) await markUnpaid({ id: charge.id, status: 'PENDING_SQUARE_ONBOARDING' }, summary);
 }
 
 /**
@@ -61,7 +90,7 @@ export interface BoothFeeRetrySummary {
  * Idempotent per row the same way the billing cron is idempotent per period: a row can only
  * be in FAILED_RETRYING with a past-due nextRetryAt if its previous attempt actually failed
  * and scheduled this one, so re-running this sweep twice in a row for the same row (e.g. a
- * manual re-trigger) simply finds it already moved to COMPLETED/FAILED_FINAL/CANCELLED and
+ * manual re-trigger) simply finds it already moved to COMPLETED/FAILED_FINAL/UNPAID and
  * does nothing.
  *
  * ALSO re-attempts any row stuck in PROCESSING past STUCK_PROCESSING_RETRY_TTL_MS (a crash
@@ -74,9 +103,8 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
     charged: 0,
     failedRetrying: 0,
     failedFinal: 0,
-    cancelled: 0,
+    unpaid: 0,
     pendingOnboarding: 0,
-    pendingPaymentMethod: 0,
   };
 
   const stuckProcessingCutoff = new Date(now.getTime() - STUCK_PROCESSING_RETRY_TTL_MS);
@@ -85,6 +113,9 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
     where: {
       OR: [
         { status: 'FAILED_RETRYING', nextRetryAt: { lte: now } },
+        { status: 'PENDING_SQUARE_ONBOARDING', OR: [{ noticeTriedAt: { not: null } }, { createdAt: { gte: noticesSince(now) } }] },
+        // Recorded by a monthly run that was cut off before it charged.
+        { status: 'PENDING', createdAt: { lte: stuckProcessingCutoff } },
         // Stuck-PROCESSING recovery (see STUCK_PROCESSING_RETRY_TTL_MS above): fall back to
         // updatedAt when lastAttemptAt was never set (a row that crashed before its first
         // post-attempt update never had lastAttemptAt written at all).
@@ -107,77 +138,126 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
     const booth = charge.vendorBooth;
 
     try {
-      // §8.6: the booth relationship no longer meaningfully exists -- skip (CANCELLED),
-      // never retry against it, and never claim it as FAILED_FINAL (that implies a real
-      // attempt was owed and exhausted; here there is nothing left to owe).
-      if (booth.status !== 'CONFIRMED' || booth.deletedAt) {
-        summary.cancelled += 1;
-        await prisma.vendorBoothFeeCharge.update({
-          where: { id: charge.id },
-          data: { status: 'CANCELLED', nextRetryAt: null },
-        });
+      const hubOwnerOrganizer = booth.hub.organizer;
+      const cardId = booth.vendorSquareCardId;
+      const unanswered = charge.status === 'PROCESSING';
+      // The vendor's agreement covers this row only while the booth runs and the same run of automatic payment goes on.
+      const agreed =
+        booth.status === 'CONFIRMED' &&
+        !booth.deletedAt &&
+        !!booth.vendorSquarePlatformCustomerId &&
+        !!cardId &&
+        !!booth.rentAutoPaySince &&
+        utcDay(booth.rentAutoPaySince) <= (charge.coversFrom ?? charge.periodStart);
+
+      const waitedTooLong = charge.status === 'PENDING_SQUARE_ONBOARDING' && now > laterChargeUntil(charge.createdAt);
+      if (!unanswered && (!agreed || waitedTooLong)) {
+        await markUnpaid(charge, summary);
         continue;
       }
 
-      const hubOwnerOrganizer = booth.hub.organizer;
-      const hubOwnerSquareReady = hubOwnerOrganizer.squareOnboarded && !!hubOwnerOrganizer.squareLocationId;
-
       let hubOwnerAccessToken: string | null = null;
-      if (hubOwnerSquareReady) {
+      if (hubOwnerOrganizer.squareOnboarded && hubOwnerOrganizer.squareLocationId) {
         try {
           hubOwnerAccessToken = await resolveOrganizerSquareAccessToken(hubOwnerOrganizer);
         } catch (tokenErr) {
           if (!(tokenErr instanceof SquareOnboardingIncompleteError)) throw tokenErr;
-          hubOwnerAccessToken = null;
         }
       }
 
-      // Hub owner disconnected/never finished Square onboarding since the original
-      // attempt (§8.3) -- same PENDING_SQUARE_ONBOARDING status the billing cron uses,
-      // no charge attempted, no retry budget consumed (nextRetryAt cleared; the NEXT
-      // monthly billing run's own gate will pick this booth back up in its normal flow,
-      // not this row, once the hub owner reconnects).
+      // Hub owner not connected to Square (any more): the rent waits, and no retry is used up. An unanswered payment keeps its status,
+      // because only Square can say whether it went through.
       if (!hubOwnerAccessToken) {
         summary.pendingOnboarding += 1;
-        await prisma.vendorBoothFeeCharge.update({
-          where: { id: charge.id },
-          data: { status: 'PENDING_SQUARE_ONBOARDING', nextRetryAt: null },
-        });
+        if (unanswered) continue;
+        if (charge.status !== 'PENDING_SQUARE_ONBOARDING') {
+          const moved = await prisma.vendorBoothFeeCharge.updateMany({
+            where: { id: charge.id, status: charge.status },
+            data: { status: 'PENDING_SQUARE_ONBOARDING', nextRetryAt: null, noticeTriedAt: null },
+          });
+          if (moved.count !== 1) continue;
+        }
+        await tellChargedLater(charge, summary);
+        continue;
+      }
+      // The vendor hears the amount and the days first. The next sweep charges.
+      if (charge.status === 'PENDING_SQUARE_ONBOARDING' && !charge.laterChargeNoticeAt) {
+        await tellChargedLater(charge, summary);
         continue;
       }
 
-      // Vendor cancelled auto-pay (§8.2) since the original attempt -- same
-      // PENDING_PAYMENT_METHOD status the billing cron uses, no retry budget consumed.
-      if (!booth.vendorSquarePlatformCustomerId || !booth.vendorSquareCardId) {
-        summary.pendingPaymentMethod += 1;
-        await prisma.vendorBoothFeeCharge.update({
-          where: { id: charge.id },
-          data: { status: 'PENDING_PAYMENT_METHOD', nextRetryAt: null },
+      let answer: SquareBoothFeeChargeResult | null = null;
+      if (unanswered) {
+        const claim = await prisma.vendorBoothFeeCharge.updateMany({
+          where: { id: charge.id, status: 'PROCESSING', lastAttemptAt: charge.lastAttemptAt },
+          data: { lastAttemptAt: now },
         });
-        continue;
+        if (claim.count !== 1) continue; // another server has it
+        const found = await findVendorBoothFeePayment({
+          hubOwnerAccessToken,
+          locationId: charge.attemptLocationId ?? hubOwnerOrganizer.squareLocationId,
+          chargeId: charge.id,
+          since: charge.attemptStartedAt ?? charge.createdAt,
+        });
+        if (found?.outcome === 'PAID') answer = { ok: true, paymentId: found.paymentId, status: 'COMPLETED' };
+        else if (!agreed) {
+          // Declined, or never reached Square. Nothing more is sent to a card.
+          await markUnpaid(charge, summary);
+          continue;
+        } else if (found) answer = { ok: false, code: 'DECLINED', message: 'The payment did not go through' };
       }
 
       // Same hold the monthly run checks before it charges a vendor. The row stays due and is picked up once the hold is lifted.
-      if (await isPayoutFlaggedForReview('ORGANIZER', hubOwnerOrganizer.id)) {
+      if (!answer && (await isPayoutFlaggedForReview('ORGANIZER', hubOwnerOrganizer.id))) {
         console.warn(`[vendor-booth-fee-retry] Charge ${charge.id} skipped: the hub owner's payout is on hold pending review`);
         continue;
       }
 
       const attemptNumber = charge.attemptCount + 1;
       // Original failure time, per vendorBoothFeeBillingCron.ts's own approximation:
-      // the charge row's createdAt (created and first-attempted in the same cron run).
-      const originalFailureAt = charge.createdAt;
+      // the charge row's createdAt (created and first-attempted in the same cron run). Rent that waited for Square was not:
+      // its first attempt is this one.
+      const originalFailureAt = attemptNumber === 1 ? now : charge.createdAt;
 
-      const result = await chargeVendorBoothFeeOnHubOwnerAccount({
-        hubOwnerAccessToken,
-        hubOwnerSquareLocationId: hubOwnerOrganizer.squareLocationId,
-        sharedCardId: booth.vendorSquareCardId,
-        amountCents: charge.amountCents,
-        vendorBoothId: booth.id,
-        hubId: booth.hubId,
-        chargeId: charge.id,
-        attemptNumber,
-      });
+      if (!answer) {
+        // A repeat is the same attempt as before, so what that one sent stays on the row.
+        const claim = await prisma.vendorBoothFeeCharge.updateMany({
+          where: {
+            id: charge.id,
+            status: charge.status,
+            attemptCount: charge.attemptCount,
+            vendorBooth: { status: 'CONFIRMED', deletedAt: null, vendorSquareCardId: cardId },
+          },
+          data: {
+            status: 'PROCESSING',
+            lastAttemptAt: now,
+            ...(unanswered ? {} : { attemptStartedAt: now, attemptCardId: cardId, attemptLocationId: hubOwnerOrganizer.squareLocationId }),
+          },
+        });
+        if (claim.count !== 1) continue; // taken by another server, marked as paid, or automatic payment just ended
+
+        const send = (sharedCardId: string, hubOwnerSquareLocationId: string | null) =>
+          chargeVendorBoothFeeOnHubOwnerAccount({
+            hubOwnerAccessToken: hubOwnerAccessToken!,
+            hubOwnerSquareLocationId,
+            sharedCardId,
+            amountCents: charge.amountCents,
+            vendorBoothId: booth.id,
+            hubId: booth.hubId,
+            chargeId: charge.id,
+            attemptNumber,
+          });
+        const locationId = (unanswered && charge.attemptLocationId) || hubOwnerOrganizer.squareLocationId;
+        try {
+          answer = await send(cardId!, locationId);
+        } catch (err) {
+          // The card was swapped and Square does hold the first request after all. Sending that exact request again makes no new
+          // payment: Square answers with what became of the first one.
+          if (!unanswered || !charge.attemptCardId || charge.attemptCardId === cardId || !isSquareKeyReused(err)) throw err;
+          answer = await send(charge.attemptCardId, locationId);
+        }
+      }
+      const result = answer;
 
       if (result.ok) {
         await prisma.vendorBoothFeeCharge.update({
@@ -198,7 +278,9 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
       }
 
       const failureReason = `${result.code}: ${result.message}`.slice(0, 500);
-      const nextRetryAt = computeNextBoothFeeRetryAt(originalFailureAt, attemptNumber);
+      const planned = computeNextBoothFeeRetryAt(originalFailureAt, attemptNumber);
+      // Rent that waited for Square has an old createdAt: keep at least three days between tries.
+      const nextRetryAt = planned && planned <= now ? computeNextBoothFeeRetryAt(now, 1) : planned;
 
       if (nextRetryAt && attemptNumber < MAX_BOOTH_FEE_ATTEMPTS) {
         summary.failedRetrying += 1;
@@ -226,6 +308,8 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
     }
   }
 
+  await sendUnpaidRentNotices(undefined, now).catch((err) => console.error('[vendor-booth-fee-retry] Unpaid rent notices failed:', err));
+
   return summary;
 }
 
@@ -238,7 +322,8 @@ export function scheduleVendorBoothFeeRetryCron(): void {
       console.log(`[vendor-booth-fee-retry] Starting daily dunning sweep at ${now.toISOString()}`);
       const summary = await runBoothFeeRetrySweep(now);
       console.log('[vendor-booth-fee-retry] Sweep complete:', summary);
+      await retryShareRaiseNotices();
     })
   );
-  console.log('[vendor-booth-fee-retry] Cron registered — runs daily at 07:00 UTC (dunning sweep for FAILED_RETRYING booth-rent charges).');
+  console.log('[vendor-booth-fee-retry] Cron registered — runs daily at 07:00 UTC (dunning sweep for open booth-rent charges, and booth notices that did not go out).');
 }

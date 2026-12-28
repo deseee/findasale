@@ -38,6 +38,7 @@ import type { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { isPayoutFlaggedForReview } from '../services/connectAccountGuard'; // S1198 (2026-09-06): bank-fingerprint collusion hold, VendorBooth wiring
 import { computeCashierDiscretionCap, resolveCashierDiscretion, isCashierDiscretionGrantedTo, CashierActorType } from '../services/cashierDiscretionService'; // ADR cashier-discretionary-discount (2026-09-25)
+import { currentRevenueShare } from '../services/boothRevenueShare';
 import { resolveOrganizerSquareAccessToken } from '../services/squarePaymentService'; // 2026-09-16 fix: live Square OAuth scope check (ADR-123 §5 item 1/§9), see computeLegFeeSplit
 import { getSquareGrantedScopes, SQUARE_ADDITIONAL_RECIPIENTS_SCOPE } from '../services/squareConnectService'; // 2026-09-16 fix: same
 import { isPurchaseKeyViolation } from '../utils/uniqueViolation'; // 2026-11-05: P2002 on a Purchase key = already recorded
@@ -1926,7 +1927,7 @@ export const authorizeBoothCartSquareLegs = async (req: BoothAuthRequest, res: R
       // that said this only fed a future manual settlement system.
       const feeSplit = await computeLegFeeSplit({
         amountCents,
-        revenueSharePercent: booth.revenueSharePercent,
+        revenueSharePercent: currentRevenueShare(booth), // the share at the time of this sale
         processor: 'SQUARE',
         hubOwnerOrganizer: booth.hub.organizer,
         // ADR-127 cashier-bonus/self-checkout-fee-waiver build spec (2026-09-25):
@@ -2854,7 +2855,7 @@ export const captureBoothCartCash = async (req: BoothAuthRequest, res: Response)
       // computeLegFeeSplit's skipReadinessGate comment. blocked can never be true here.
       const feeSplit = await computeLegFeeSplit({
         amountCents,
-        revenueSharePercent: booth.revenueSharePercent,
+        revenueSharePercent: currentRevenueShare(booth), // the share at the time of this sale
         processor: 'STRIPE', // irrelevant here (skipReadinessGate below), set for consistency/clarity only
         hubOwnerOrganizer: booth.hub.organizer,
         skipReadinessGate: true,
