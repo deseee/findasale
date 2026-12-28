@@ -1,5 +1,6 @@
 import { transactionalEmailService } from './transactionalEmailService';
-import { emailService, QuotaExceededError } from './emailService';
+import { QuotaExceededError } from './emailService';
+import { prisma } from './prisma';
 
 /**
  * Mail to people who use FindA.Sale (digests, alerts, follow and hold notices). It goes out on the Resend
@@ -7,9 +8,9 @@ import { emailService, QuotaExceededError } from './emailService';
  * share a sending reputation.
  *
  * The Resend plan has a small daily bulk budget, so each caller says what happens when it is used up:
- *   - 'gmail' (default): send on the Gmail rail instead, so a one-off alert is not lost.
+ *   - 'queue' (default): save the message in DeferredEmail; services/deferredEmailService sends it later.
  *   - 'defer': throw QuotaExceededError; a resumable job (the weekly digest) stops and continues next run.
- * 'transactional' mail is never held back by the bulk budget.
+ * 'transactional' mail is never held back by the bulk budget. Nothing here falls back to the outreach mailbox.
  */
 const DEFAULT_FROM = 'FindA.Sale <noreply@finda.sale>';
 const RATE_LIMIT_RETRY_MS = [1000, 3000, 8000];
@@ -27,54 +28,69 @@ export interface SubscriberEmail {
   listUnsubscribe?: string;
   jobName?: string;
   category?: 'bulk' | 'transactional';
-  overflow?: 'gmail' | 'defer';
+  overflow?: 'queue' | 'defer';
 }
 
-const gmailFrom = () => process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
+/** `queued` means the message was saved and will go out later, so callers treat it as handled. */
+export type SubscriberSendResult = { sent: true; queued?: true } | undefined;
 
-async function sendOnGmail({ category, overflow, ...message }: SubscriberEmail): Promise<{ sent: true } | undefined> {
-  const result = await emailService.emails.send({ ...message, from: gmailFrom(), retryOnRateLimit: true });
-  return result ? { sent: true } : undefined;
+/** One attempt run on the Resend rail, retrying only when Resend says to slow down. Errors are thrown. */
+export async function sendOnResend(message: SubscriberEmail): Promise<{ sent: boolean; reason?: string }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await transactionalEmailService.emails.send({
+        from: process.env.RESEND_FROM_EMAIL || DEFAULT_FROM,
+        to: message.to,
+        subject: message.subject,
+        html: message.html,
+        ...(message.replyTo ? { replyTo: message.replyTo } : {}),
+        ...(message.listUnsubscribe
+          ? { headers: { 'List-Unsubscribe': message.listUnsubscribe, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
+          : {}),
+        jobName: message.jobName,
+        category: message.category ?? 'bulk',
+      });
+    } catch (err: any) {
+      if (!isRateLimitError(err) || attempt >= RATE_LIMIT_RETRY_MS.length) throw err;
+      await subscriberEmailBackoff.sleep(RATE_LIMIT_RETRY_MS[attempt]);
+    }
+  }
+}
+
+/** Resend's own daily or monthly allowance is used up. */
+export const isResendQuotaError = (err: any) => /(daily|monthly)[^.]*quota|quota[^.]*exceeded/i.test(String(err?.message ?? ''));
+export const isRateLimitError = (err: any) => /too many requests|rate.?limit/i.test(String(err?.message ?? ''));
+
+async function queueForLater({ overflow, ...message }: SubscriberEmail): Promise<SubscriberSendResult> {
+  // A failed write throws, so the caller does not record the message as sent.
+  await prisma.deferredEmail.create({ data: { toEmail: message.to, payload: { ...message } } });
+  console.log(`[subscriberEmail] Saved for a later run (${message.jobName ?? 'unknown'})`);
+  return { sent: true, queued: true };
 }
 
 export const subscriberEmailService = {
   emails: {
-    /** Resolves to undefined when the recipient was not sent to (suppressed, or no rail configured). */
-    send: async (message: SubscriberEmail): Promise<{ sent: true } | undefined> => {
-      const overflow = message.overflow ?? 'gmail';
-      if (!process.env.RESEND_API_KEY && overflow === 'gmail') return sendOnGmail(message);
-
-      for (let attempt = 0; ; attempt++) {
-        try {
-          const result = await transactionalEmailService.emails.send({
-            from: process.env.RESEND_FROM_EMAIL || DEFAULT_FROM,
-            to: message.to,
-            subject: message.subject,
-            html: message.html,
-            ...(message.replyTo ? { replyTo: message.replyTo } : {}),
-            ...(message.listUnsubscribe
-              ? { headers: { 'List-Unsubscribe': message.listUnsubscribe, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
-              : {}),
-            jobName: message.jobName,
-            category: message.category ?? 'bulk',
-          });
-          if (result.sent) return { sent: true };
-          if (result.reason === 'daily_bulk_budget') {
-            if (overflow === 'gmail') return sendOnGmail(message);
-            throw new QuotaExceededError('Daily bulk email budget reached');
-          }
-          return undefined;
-        } catch (err: any) {
-          const errorText = String(err?.message ?? '');
-          // Resend's own daily or monthly allowance is used up: same choice as the bulk budget.
-          if (/(daily|monthly)[^.]*quota|quota[^.]*exceeded/i.test(errorText)) {
-            if (overflow === 'gmail') return sendOnGmail(message);
-            throw new QuotaExceededError('Resend sending quota reached');
-          }
-          const rateLimited = /too many requests|rate.?limit/i.test(errorText);
-          if (!rateLimited || attempt >= RATE_LIMIT_RETRY_MS.length) throw err;
-          await subscriberEmailBackoff.sleep(RATE_LIMIT_RETRY_MS[attempt]);
+    /** Resolves to undefined when the recipient was not sent to (suppressed, or no rail configured for 'defer'). */
+    send: async (message: SubscriberEmail): Promise<SubscriberSendResult> => {
+      const overflow = message.overflow ?? 'queue';
+      try {
+        const result = await sendOnResend(message);
+        if (result.sent) return { sent: true };
+        if (result.reason === 'daily_bulk_budget') {
+          if (overflow === 'queue') return queueForLater(message);
+          throw new QuotaExceededError('Daily bulk email budget reached');
         }
+        if (result.reason === 'not_configured' && overflow === 'queue') return queueForLater(message);
+        return undefined;
+      } catch (err: any) {
+        if (err instanceof QuotaExceededError) throw err;
+        if (isResendQuotaError(err)) {
+          if (overflow === 'queue') return queueForLater(message);
+          throw new QuotaExceededError('Resend sending quota reached');
+        }
+        // Still rate limited after the retries: Resend did not accept it, so it is safe to send later.
+        if (isRateLimitError(err) && overflow === 'queue') return queueForLater(message);
+        throw err;
       }
     },
   },

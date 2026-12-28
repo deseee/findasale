@@ -1,14 +1,14 @@
 /**
- * Weekly picks send (Sentry FINDASALE-NODEJS-9S): every send must opt in to retryOnRateLimit, sends are paced,
- * and the run stops as soon as the daily Gmail quota is exhausted. Prisma, mail, suppression are mocks.
+ * Weekly picks send (Sentry FINDASALE-NODEJS-9S): sends are paced, only confirmed addresses are asked for,
+ * and the run stops on a quota error. Prisma, mail, suppression are mocks.
  */
 class MockQuotaExceededError extends Error {
   constructor(m: string) { super(m); this.name = 'QuotaExceededError'; }
 }
 const mockSend = jest.fn();
-jest.mock('../lib/emailService', () => ({
-  emailService: { emails: { send: (...a: any[]) => mockSend(...a) } },
-  QuotaExceededError: MockQuotaExceededError,
+jest.mock('../lib/emailService', () => ({ QuotaExceededError: MockQuotaExceededError }));
+jest.mock('../lib/subscriberEmailService', () => ({
+  subscriberEmailService: { emails: { send: (...a: any[]) => mockSend(...a) } },
 }));
 jest.mock('../services/suppressionService', () => ({ suppressionService: { isSuppressed: jest.fn().mockResolvedValue(false) } }));
 jest.mock('../controllers/unsubscribeController', () => ({ generateUnsubscribeToken: jest.fn().mockResolvedValue('tok') }));
@@ -39,13 +39,12 @@ describe('sendWeeklyEmails pacing and quota handling', () => {
   });
   afterAll(() => { weeklySendPacing.sleep = origSleep; });
 
-  it('passes retryOnRateLimit: true on every send and pauses 600 ms after each one', async () => {
+  it('sends to each shopper and pauses 600 ms after each one', async () => {
     mockUsers.mockResolvedValue(users(3));
     mockSend.mockResolvedValue({ id: 'ok' });
     await sendWeeklyEmails();
     expect(WEEKLY_PICKS_SEND_INTERVAL_MS).toBe(600);
     expect(mockSend).toHaveBeenCalledTimes(3);
-    for (const call of mockSend.mock.calls) expect(call[0].retryOnRateLimit).toBe(true);
     expect(weeklySendPacing.sleep).toHaveBeenCalledTimes(3);
     expect(weeklySendPacing.sleep).toHaveBeenCalledWith(600);
   });

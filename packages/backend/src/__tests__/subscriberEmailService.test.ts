@@ -1,5 +1,7 @@
 const mockTxnSend = jest.fn();
 const mockGmailSend = jest.fn();
+const mockSave = jest.fn();
+jest.mock('../lib/prisma', () => ({ prisma: { deferredEmail: { create: (...a: unknown[]) => mockSave(...a) } } }));
 jest.mock('../lib/transactionalEmailService', () => ({
   transactionalEmailService: { emails: { send: (...a: unknown[]) => mockTxnSend(...a) } },
 }));
@@ -51,10 +53,18 @@ describe('subscriberEmailService', () => {
     expect(mockGmailSend).not.toHaveBeenCalled();
   });
 
-  it('otherwise sends a one-off alert on the Gmail rail at the daily bulk budget', async () => {
+  it('otherwise saves a one-off alert for a later run, never using the outreach mailbox', async () => {
     mockTxnSend.mockResolvedValue({ sent: false, reason: 'daily_bulk_budget' });
-    await expect(subscriberEmailService.emails.send(message)).resolves.toEqual({ sent: true });
-    expect(mockGmailSend).toHaveBeenCalledTimes(1);
+    await expect(subscriberEmailService.emails.send({ ...message, listUnsubscribe: '<https://finda.sale/u>' }))
+      .resolves.toEqual({ sent: true, queued: true });
+    expect(mockSave).toHaveBeenCalledWith({ data: { toEmail: message.to, payload: { ...message, listUnsubscribe: '<https://finda.sale/u>' } } });
+    expect(mockGmailSend).not.toHaveBeenCalled();
+  });
+
+  it('fails the send when the message cannot be saved, so it is not recorded as sent', async () => {
+    mockTxnSend.mockResolvedValue({ sent: false, reason: 'daily_bulk_budget' });
+    mockSave.mockRejectedValueOnce(new Error('db down'));
+    await expect(subscriberEmailService.emails.send(message)).rejects.toThrow('db down');
   });
 
   it('does not fall back for a suppressed recipient', async () => {
@@ -65,8 +75,8 @@ describe('subscriberEmailService', () => {
 
   it('treats a used-up Resend quota like the bulk budget', async () => {
     mockTxnSend.mockRejectedValue(new Error('Resend send failed: You have reached your daily email sending quota.'));
-    await expect(subscriberEmailService.emails.send(message)).resolves.toEqual({ sent: true });
-    expect(mockGmailSend).toHaveBeenCalledTimes(1);
+    await expect(subscriberEmailService.emails.send(message)).resolves.toEqual({ sent: true, queued: true });
+    expect(mockGmailSend).not.toHaveBeenCalled();
     await expect(subscriberEmailService.emails.send({ ...message, overflow: 'defer' })).rejects.toBeInstanceOf(QuotaExceededError);
   });
 

@@ -6863,6 +6863,20 @@ model SearchNotification {
 // Daily Gmail quota tracker — persists across Railway restarts.
 // Replaces the in-memory Map in emailService.ts that reset on every deploy.
 // alertSentAt tracks when the last threshold-alert email was sent (once per day).
+// Mail to users that was over the day's bulk budget (lib/subscriberEmailService). Deleted once sent;
+// 'failed' rows are kept for review.
+model DeferredEmail {
+  id        String   @id @default(cuid())
+  toEmail   String
+  payload   Json // subject, html, unsubscribe header and job name
+  status    String   @default("pending") // pending | sending | failed
+  lastError String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
 model EmailQuotaLog {
   date        String    @id // YYYY-MM-DD
   count       Int       @default(0)
