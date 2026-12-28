@@ -2,16 +2,29 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { marketplaceLotRefusal } from '../services/bulkLot/bulkLotExportFilter';
+import { safeErrorForLog } from '../utils/logMask';
 import {
   pushItemToShopify,
   disconnectShopify,
   getShopifyStatus,
+  encryptShopifyToken,
+  ShopifyError,
 } from '../services/shopifyService';
 
 /**
  * Feature: Shopify Cross-Listing
  * Controller for Shopify connection and listing management
  */
+
+/** Status and message only (never the error object). ShopifyError messages are written for the organizer; all else gets the fallback. */
+function respondShopifyError(res: Response, where: string, error: unknown, fallbackMessage: string) {
+  console.error(`[Shopify] ${where} error: ${safeErrorForLog(error)}`);
+  if (error instanceof ShopifyError) return res.status(error.httpStatus).json({ error: error.message, message: error.message });
+  return res.status(500).json({ error: fallbackMessage });
+}
+
+/** Items being pushed right now in this process: a second click is refused instead of making a second product. */
+const pushesInFlight = new Set<string>();
 
 /**
  * Connect Shopify account
@@ -26,7 +39,7 @@ export async function connectShopify(req: AuthRequest, res: Response) {
 
     const { accessToken, shopDomain } = req.body;
 
-    if (!accessToken || !shopDomain) {
+    if (!accessToken || !shopDomain || typeof accessToken !== 'string' || typeof shopDomain !== 'string') {
       return res.status(400).json({ message: 'accessToken and shopDomain required' });
     }
 
@@ -52,7 +65,7 @@ export async function connectShopify(req: AuthRequest, res: Response) {
     const updated = await prisma.organizer.update({
       where: { id: organizer.id },
       data: {
-        shopifyAccessToken: accessToken,
+        shopifyAccessToken: encryptShopifyToken(accessToken.trim()),
         shopifyShopDomain: shopDomain,
         shopifyEnabled: true,
       },
@@ -64,8 +77,7 @@ export async function connectShopify(req: AuthRequest, res: Response) {
 
     res.json({ success: true, data: updated });
   } catch (error: any) {
-    console.error('[Shopify] connectShopify error:', error);
-    res.status(500).json({ error: error.message || 'Failed to connect Shopify' });
+    respondShopifyError(res, 'connectShopify', error, 'Failed to connect Shopify');
   }
 }
 
@@ -88,17 +100,12 @@ export async function disconnectShopifyAccount(req: AuthRequest, res: Response) 
       return res.status(404).json({ message: 'Organizer not found' });
     }
 
-    // Check TEAMS tier
-    if (organizer.subscriptionTier !== 'TEAMS') {
-      return res.status(403).json({ message: 'Shopify integration requires TEAMS tier' });
-    }
-
+    // Any tier: an organizer who left TEAMS can still remove their stored token.
     await disconnectShopify(organizer.id);
 
     res.json({ success: true, message: 'Shopify disconnected' });
   } catch (error: any) {
-    console.error('[Shopify] disconnectShopifyAccount error:', error);
-    res.status(500).json({ error: error.message || 'Failed to disconnect Shopify' });
+    respondShopifyError(res, 'disconnectShopifyAccount', error, 'Failed to disconnect Shopify');
   }
 }
 
@@ -121,17 +128,12 @@ export async function getShopifyConnectionStatus(req: AuthRequest, res: Response
       return res.status(404).json({ message: 'Organizer not found' });
     }
 
-    // Check TEAMS tier
-    if (organizer.subscriptionTier !== 'TEAMS') {
-      return res.status(403).json({ message: 'Shopify integration requires TEAMS tier' });
-    }
-
+    // Any tier, like disconnect: the page has to know there is a connection to offer removing it.
     const status = await getShopifyStatus(organizer.id);
 
     res.json(status);
   } catch (error: any) {
-    console.error('[Shopify] getShopifyConnectionStatus error:', error);
-    res.status(500).json({ error: error.message || 'Failed to get Shopify status' });
+    respondShopifyError(res, 'getShopifyConnectionStatus', error, 'Failed to get Shopify status');
   }
 }
 
@@ -186,19 +188,37 @@ export async function pushItemAction(req: AuthRequest, res: Response) {
       return res.status(lotRefusal.status).json({ message: lotRefusal.message, code: lotRefusal.code });
     }
 
-    const result = await pushItemToShopify(itemId, organizer);
+    if (item.draftStatus !== 'PUBLISHED') {
+      return res.status(409).json({ code: 'ITEM_NOT_PUBLISHED', message: 'Publish this item on FindA.Sale before listing it on Shopify.' });
+    }
+    if (item.status !== 'AVAILABLE') {
+      return res.status(409).json({ code: 'ITEM_NOT_AVAILABLE', message: 'Only an available item can be listed on Shopify.' });
+    }
+    if (pushesInFlight.has(itemId)) {
+      return res.status(409).json({ code: 'PUSH_IN_PROGRESS', message: 'This item is already being sent to Shopify.' });
+    }
 
-    res.json({
-      success: true,
-      data: {
-        productId: result.productId,
-        variantId: result.variantId,
-        message: 'Item pushed to Shopify',
-      },
-    });
+    pushesInFlight.add(itemId);
+    try {
+      const listed = await prisma.shopifyListing.findUnique({ where: { itemId }, select: { status: true } });
+      if (listed?.status === 'ACTIVE') {
+        return res.status(409).json({ code: 'ALREADY_LISTED', message: 'This item is already listed on Shopify.' });
+      }
+
+      const result = await pushItemToShopify(itemId, organizer);
+
+      res.json({
+        success: true,
+        data: {
+          productId: result.productId,
+          variantId: result.variantId,
+          message: 'Item pushed to Shopify',
+        },
+      });
+    } finally {
+      pushesInFlight.delete(itemId);
+    }
   } catch (error: any) {
-    console.error('[Shopify] pushItemAction error:', error);
-    const statusCode = error.message?.includes('not connected') ? 400 : 500;
-    res.status(statusCode).json({ error: error.message || 'Failed to push item to Shopify' });
+    respondShopifyError(res, 'pushItemAction', error, 'Failed to push item to Shopify');
   }
 }

@@ -2,6 +2,48 @@ import axios, { AxiosInstance } from 'axios';
 import { prisma } from '../lib/prisma';
 import { Organizer, Item } from '@prisma/client';
 import { loadPublishText } from './itemKitListing'; // 2026-10-13: a kit's Shopify body lists its components
+import { safeErrorForLog } from '../utils/logMask';
+
+/** A Shopify failure in words an organizer can read. Never carries the request (whose headers hold the access token). */
+export class ShopifyError extends Error {
+  constructor(public httpStatus: number, message: string) {
+    super(message);
+    this.name = 'ShopifyError';
+  }
+}
+
+/**
+ * utils/tokenCrypto throws at module load when its key is missing, so it is loaded on first use: without the key only
+ * Shopify stops working, not everything that imports this file.
+ */
+const loadTokenCrypto = (): typeof import('../utils/tokenCrypto') =>
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  require('../utils/tokenCrypto');
+
+/** The stored form of Organizer.shopifyAccessToken (enc:v1 envelope). */
+export function encryptShopifyToken(accessToken: string): string {
+  return loadTokenCrypto().encryptToken(accessToken);
+}
+
+/** Replace a token stored before encryption with its encrypted form, unless it changed meanwhile. Never throws. */
+async function encryptStoredShopifyToken(organizerId: string, plain: string): Promise<void> {
+  try {
+    await prisma.organizer.updateMany({
+      where: { id: organizerId, shopifyAccessToken: plain },
+      data: { shopifyAccessToken: encryptShopifyToken(plain) },
+    });
+  } catch (err) {
+    console.warn(`[Shopify] Could not encrypt the stored token of organizer ${organizerId}: ${(err as Error)?.name || 'Error'}`);
+  }
+}
+
+/** Read Organizer.shopifyAccessToken. Tokens stored before encryption are plain text: they keep working and are encrypted here. */
+function readShopifyToken(organizer: Organizer): string {
+  const stored = organizer.shopifyAccessToken as string;
+  if (stored.startsWith('enc:v1:')) return loadTokenCrypto().decryptToken(stored);
+  void encryptStoredShopifyToken(organizer.id, stored);
+  return stored;
+}
 
 /**
  * Feature: Shopify Cross-Listing
@@ -13,13 +55,13 @@ import { loadPublishText } from './itemKitListing'; // 2026-10-13: a kit's Shopi
  */
 export function getShopifyClient(organizer: Organizer): AxiosInstance {
   if (!organizer.shopifyAccessToken || !organizer.shopifyShopDomain) {
-    throw new Error('Shopify not connected for this organizer');
+    throw new ShopifyError(400, 'Shopify not connected for this organizer');
   }
 
   return axios.create({
     baseURL: `https://${organizer.shopifyShopDomain}/admin/api/2025-10`,
     headers: {
-      'X-Shopify-Access-Token': organizer.shopifyAccessToken,
+      'X-Shopify-Access-Token': readShopifyToken(organizer),
       'Content-Type': 'application/json',
     },
   });
@@ -122,7 +164,7 @@ export async function pushItemToShopify(
           shopifyAccessToken: null,
         },
       });
-      throw new Error('Shopify authentication failed. Please reconnect.');
+      throw new ShopifyError(409, 'Shopify authentication failed. Please reconnect.');
     }
 
     if (status === 422) {
@@ -134,15 +176,17 @@ export async function pushItemToShopify(
               .map(([field, msgs]) => `${field}: ${Array.isArray(msgs) ? msgs.join(', ') : msgs}`)
               .join('; ')
           : 'Shopify rejected the product data.';
-      throw new Error(`Shopify rejected this item: ${details}`);
+      throw new ShopifyError(422, `Shopify rejected this item: ${details}`);
     }
 
     if (status === 429) {
       // Rate limited by Shopify
-      throw new Error('Shopify is rate limiting requests right now. Please try again in a minute.');
+      throw new ShopifyError(429, 'Shopify is rate limiting requests right now. Please try again in a minute.');
     }
 
-    throw error;
+    if (error instanceof ShopifyError) throw error;
+    // Never rethrow the axios error itself: printing it would print the request's headers.
+    throw new Error(`Shopify push failed (${status ? `HTTP ${status}` : 'no answer'}): ${safeErrorForLog(error)}`);
   }
 }
 

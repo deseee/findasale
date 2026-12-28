@@ -7,6 +7,7 @@ import {
   createFinixMerchant,
   persistFinixOnboarding,
   FinixConfigError,
+  getFinixEnvironment,
   type CreateFinixIdentityParams,
   type CreateFinixPaymentInstrumentParams,
 } from '../services/finixConnectService';
@@ -40,6 +41,24 @@ import {
  * vendor-booth/[boothToken].tsx's own header comment) -- this Finix flow is additive, for
  * the Maple Lake Mall hub/register use case specifically, not a replacement.
  */
+
+/**
+ * Both routes are off unless FINIX_BOOTH_ONBOARDING_ENABLED is exactly 'true': 404, as if they did not exist. When on, a
+ * production server still refuses Finix's sandbox, so real business and bank details are never sent to a test system.
+ * Returns true when it has answered.
+ */
+function refuseFinixOnboarding(res: Response): boolean {
+  if (process.env.FINIX_BOOTH_ONBOARDING_ENABLED !== 'true') {
+    res.status(404).json({ error: 'Not found' });
+    return true;
+  }
+  if (process.env.NODE_ENV === 'production' && getFinixEnvironment() === 'sandbox') {
+    console.error('[Finix] Booth onboarding refused: FINIX_ENVIRONMENT is the sandbox on a production server');
+    res.status(503).json({ error: 'Finix is not configured yet. Please contact support.' });
+    return true;
+  }
+  return false;
+}
 
 interface FinixOnboardAddress {
   line1?: string;
@@ -121,6 +140,7 @@ function validateFinixOnboardBody(body: FinixOnboardBody): string | null {
  * Auth: booth owner only. Cache-only read, same convention as getVendorBoothSquareStatus.
  */
 export const getVendorBoothFinixStatus = async (req: AuthRequest, res: Response) => {
+  if (refuseFinixOnboarding(res)) return;
   try {
     if (!req.user) return res.status(401).json({ error: 'Authentication required' });
     const { vendorBoothId } = req.params;
@@ -151,6 +171,7 @@ export const getVendorBoothFinixStatus = async (req: AuthRequest, res: Response)
  * flips to true once all three steps (identity, payment instrument, merchant) succeed.
  */
 export const startVendorBoothFinixOnboarding = async (req: AuthRequest, res: Response) => {
+  if (refuseFinixOnboarding(res)) return;
   try {
     if (!req.user) return res.status(401).json({ error: 'Authentication required' });
     const { vendorBoothId } = req.params;

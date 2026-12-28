@@ -497,7 +497,7 @@ export async function createDiscogsListing(
 ): Promise<any> {
   const account = await getActiveDiscogsAccount(organizerId);
   if (!account) {
-    throw new Error('[Discogs] No active Discogs connection for this organizer');
+    throw new DiscogsNotConnectedError();
   }
   // Defense-in-depth ownership check — mirrors reverbConnector.ts's createReverbListing.
   if (item.organizerId && item.organizerId !== organizerId) {
@@ -853,7 +853,7 @@ export async function upsertDiscogsListingForItem(
 export async function deleteDiscogsListing(organizerId: string, discogsListingId: string): Promise<{ action: 'deleted' }> {
   const account = await getActiveDiscogsAccount(organizerId);
   if (!account) {
-    throw new Error('[Discogs] No active Discogs connection for this organizer');
+    throw new DiscogsNotConnectedError();
   }
   const accessToken = decryptAccessToken(account);
 
@@ -1126,7 +1126,8 @@ export async function fetchDiscogsListing(
 
 /**
  * Seller-side order list for the organizer's connected Discogs account (2026-09-23, Discogs sold
- * detection -- jobs/discogsSoldSyncCron.ts). GET /marketplace/orders, newest first, one page.
+ * detection -- jobs/discogsSoldSyncCron.ts). GET /marketplace/orders, latest activity first (an order counts once it is
+ * paid, which can be days after it was created), one page.
  * Each order's items[].id is the Discogs LISTING id, i.e. Item.discogsListingId.
  * Returns null when the organizer has no ACTIVE Discogs connection. Throws DiscogsApiError on a
  * non-2xx so the caller can log it and move on.
@@ -1138,7 +1139,7 @@ export async function fetchRecentDiscogsSellerOrders(
   const account = await getActiveDiscogsAccount(organizerId);
   if (!account) return null;
   const accessToken = decryptAccessToken(account);
-  const qs = `sort=created&sort_order=desc&per_page=${Math.max(1, Math.min(100, perPage))}`;
+  const qs = `sort=last_activity&sort_order=desc&per_page=${Math.max(1, Math.min(100, perPage))}`;
   const { status, text } = await discogsRequest(`/marketplace/orders?${qs}`, accessToken);
   if (status < 200 || status >= 300) throw new DiscogsApiError(status, parseDiscogsError(status, text));
   let body: any;

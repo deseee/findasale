@@ -13,7 +13,7 @@ jest.mock('../../services/facebookNativeSaleService', () => ({ commitFacebookNat
 import {
   syncDiscogsSoldItemsForOrganizer,
   matchDiscogsOrdersToItems,
-  isCancelledDiscogsOrderStatus,
+  isNotSoldDiscogsOrderStatus,
 } from '../discogsSoldSyncCron';
 
 const ITEMS = [
@@ -31,7 +31,7 @@ describe('matchDiscogsOrdersToItems', () => {
   });
   it('returns EVERY distinct live order that names an item (a multi-unit listing needs one unit per order)', () => {
     const orders = [
-      { id: 'a', status: 'New Order', items: [{ id: '4356608142' }] },
+      { id: 'a', status: 'Payment Received', items: [{ id: '4356608142' }] },
       { id: 'b', status: 'Shipped', items: [{ id: '4356608142' }] },
     ];
     expect(matchDiscogsOrdersToItems(orders, ITEMS)).toEqual([
@@ -40,12 +40,18 @@ describe('matchDiscogsOrdersToItems', () => {
     ]);
   });
   it('the SAME order naming the item twice in one payload is still one sale', () => {
-    const orders = [{ id: 'a', status: 'New Order', items: [{ id: '4356608142' }, { id: '4356608142' }] }];
+    const orders = [{ id: 'a', status: 'Payment Received', items: [{ id: '4356608142' }, { id: '4356608142' }] }];
     expect(matchDiscogsOrdersToItems(orders, ITEMS)).toEqual([{ itemId: 'item_rocks', orderId: 'a' }]);
   });
-  it('knows the cancelled statuses', () => {
-    expect(isCancelledDiscogsOrderStatus("Cancelled (Per Buyer's Request)")).toBe(true);
-    expect(isCancelledDiscogsOrderStatus('Invoice Sent')).toBe(false);
+  it.each([
+    'New Order', 'Buyer Contacted', 'Invoice Sent', 'Payment Pending', 'Order Changed', 'Merged', 'Refund Sent', 'Cancelled',
+    'Cancelled (Non-Paying Buyer)', 'Cancelled (Item Unavailable)', "Cancelled (Per Buyer's Request)", 'Cancelled (Refund Received)',
+  ])('%s is not a sale', (status) => {
+    expect(isNotSoldDiscogsOrderStatus(status)).toBe(true);
+    expect(matchDiscogsOrdersToItems([{ id: 'a', status, items: [{ id: '4356608142' }] }], ITEMS)).toEqual([]);
+  });
+  it.each(['Payment Received', 'In Progress', 'Shipped'])('%s is a sale', (status) => {
+    expect(isNotSoldDiscogsOrderStatus(status)).toBe(false);
   });
 });
 
@@ -65,7 +71,7 @@ describe('syncDiscogsSoldItemsForOrganizer', () => {
   });
 
   it('commits a real Discogs sale once and notifies; a repeat is counted as alreadySold', async () => {
-    const orders = [{ id: '123-2', status: 'New Order', items: [{ id: '4356608142' }] }];
+    const orders = [{ id: '123-2', status: 'Payment Received', items: [{ id: '4356608142' }] }];
     const commitSale = jest.fn().mockResolvedValueOnce({ alreadyCommitted: false }).mockResolvedValueOnce({ alreadyCommitted: true });
     const notify = jest.fn(async () => undefined);
     const deps = { loadListedItems: async () => ITEMS, fetchOrders: async () => orders, commitSale, notify };

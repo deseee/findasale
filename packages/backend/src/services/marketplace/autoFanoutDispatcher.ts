@@ -31,7 +31,7 @@
 import type { Item } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { resolveDiscogsMatch, upsertDiscogsListingForItem } from './discogsListingConnector';
-import { createReverbListing } from './reverbConnector';
+import { upsertReverbListingForItem } from './reverbConnector';
 import { checkEligibility } from '../marketplaceEligibilityRules';
 import { marketplaceLotRefusal } from '../bulkLot/bulkLotExportFilter';
 
@@ -96,10 +96,12 @@ export async function dispatchApiTierAutoFanout(organizerId: string, item: Item)
         title: item.title,
       });
       if (eligibility.eligible) {
-        await createReverbListing(organizerId, item, { publish: true });
+        // The upsert stores the listing id it gets back (so a later sale can end the listing) and updates an item that is
+        // already on Reverb instead of listing it twice.
+        await upsertReverbListingForItem(organizerId, item.id, { publish: true });
       }
     } catch (err) {
-      console.error('[AutoFanout] Reverb auto-list failed for item', item.id, err);
+      console.error('[AutoFanout] Reverb auto-list failed for item', item.id, err instanceof Error ? err.message : 'unknown error');
     }
   }
 }

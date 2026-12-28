@@ -995,7 +995,10 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
         const listingUrl =
           listing?._links?.web?.href || listing?._links?.self?.href || listing?.web_url || undefined;
         setReverbPushedListing({ id: listingId, url: listingUrl });
-        showToast(variables.publish ? 'Published to Reverb' : 'Pushed to Reverb', 'success');
+        showToast(
+          response.data.action === 'updated' ? 'Price updated on Reverb' : variables.publish ? 'Published to Reverb' : 'Pushed to Reverb',
+          'success'
+        );
       } else {
         showToast('Reverb push failed', 'error');
       }

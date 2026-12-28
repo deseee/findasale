@@ -53,6 +53,7 @@ import { prisma } from '../../lib/prisma';
 import { encryptToken, decryptToken } from '../../utils/tokenCrypto';
 import { normalizeCondition } from '../../utils/conditionMapping'; // U4: one condition vocabulary
 import type { Item, MarketplaceAccount } from '@prisma/client';
+import { withKitListingText } from '../itemKitListing'; // a kit's description lists its components
 import { resolveReverbSubcategory, isReverbCaseItself } from './reverbCategoryResolver'; // S-REVERB-SUBCATEGORY 2026-10-05; isReverbCaseItself: S-REVERB-CASE-TOPLEVEL
 import { reverbTopSlug, reverbLeafSlug } from '../../config/reverbCategoryTree';
 
@@ -430,7 +431,7 @@ export async function createReverbListing(
 ): Promise<any> {
   const account = await getActiveReverbAccount(organizerId);
   if (!account) {
-    throw new Error('[Reverb] No active Reverb connection for this organizer');
+    throw new ReverbApiError(409, 'Connect your Reverb account first.');
   }
   // Defense-in-depth ownership check — the caller (reverbMarketplaceController.ts) must
   // already resolve `item` through an organizer-scoped query before calling this function,
@@ -538,12 +539,24 @@ export interface ReverbPriceUpdateResult {
   ok: boolean;
   reason?: 'no-connection' | 'put-failed' | 'threw';
   detail?: string;
+  /** Reverb's HTTP status on put-failed, so callers can tell a listing that is gone (404/410) from any other failure. */
+  httpStatus?: number;
+  /** The listing as Reverb returned it on success, when the answer held one. */
+  listing?: any;
+}
+
+/** Optional extras for updateReverbListingPrice, used by upsertReverbListingForItem. */
+export interface ReverbListingUpdateOptions {
+  /** true: also publish the listing (a draft goes live). Omitted: its published state is left alone. */
+  publish?: boolean;
+  currency?: string | null;
 }
 
 export async function updateReverbListingPrice(
   organizerId: string,
   reverbListingId: string,
-  newPrice: number
+  newPrice: number,
+  options: ReverbListingUpdateOptions = {}
 ): Promise<ReverbPriceUpdateResult> {
   try {
     const account = await getActiveReverbAccount(organizerId);
@@ -558,8 +571,9 @@ export async function updateReverbListingPrice(
       body: JSON.stringify({
         price: {
           amount: newPrice.toFixed(2),
-          currency: 'USD',
+          currency: options.currency || 'USD',
         },
+        ...(options.publish === true ? { publish: 'true' } : {}),
       }),
     });
     const text = await resp.text();
@@ -575,13 +589,111 @@ export async function updateReverbListingPrice(
         .catch(() => {
           /* non-fatal -- don't let error-logging itself break the caller's error handling */
         });
-      return { ok: false, reason: 'put-failed', detail: message };
+      return { ok: false, reason: 'put-failed', detail: message, httpStatus: resp.status };
     }
 
-    return { ok: true };
+    let listing: any;
+    try {
+      listing = JSON.parse(text)?.listing;
+    } catch {
+      /* the update went through; the answer's body is only a convenience */
+    }
+    return { ok: true, listing };
   } catch (err) {
     return { ok: false, reason: 'threw', detail: (err as Error).message };
   }
+}
+
+// ============================================================================
+// Upsert (create-or-update) -- the entry point for pushing an item
+// ============================================================================
+
+export interface ReverbUpsertResult {
+  action: 'created' | 'updated';
+  listingId: string | null;
+  listing?: any;
+  message?: string;
+}
+
+const reverbItemLocks = new Map<string, Promise<unknown>>();
+
+/** Pushes of the same item queue behind each other in this process (same as withDiscogsItemLock). */
+async function withReverbItemLock<T>(itemId: string, fn: () => Promise<T>): Promise<T> {
+  const previous = reverbItemLocks.get(itemId) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(fn);
+  const tail = run.catch(() => undefined);
+  reverbItemLocks.set(itemId, tail);
+  try {
+    return await run;
+  } finally {
+    // Only clear if nothing queued behind us.
+    if (reverbItemLocks.get(itemId) === tail) reverbItemLocks.delete(itemId);
+  }
+}
+
+/**
+ * Put an item on Reverb. Mirrors upsertDiscogsListingForItem: every caller (manual push, auto-fanout) goes through this
+ * instead of calling createReverbListing directly.
+ *   - Serialized per item, and the item is re-read inside the lock, so a second click sees the id the first one stored.
+ *   - Item already has a reverbListingId: update that listing (price, and publish when asked). Never creates.
+ *   - Reverb says that listing is gone (404/410): clear the stale id, then create a new listing.
+ *   - Any other update failure: throws ReverbApiError. Never falls through to a create.
+ *   - No reverbListingId: create, then store reverbListingId/reverbListedAt.
+ */
+export async function upsertReverbListingForItem(
+  organizerId: string,
+  itemId: string,
+  options: ReverbListingOptions = {}
+): Promise<ReverbUpsertResult> {
+  return withReverbItemLock(itemId, async () => {
+    const item = await prisma.item.findUnique({ where: { id: itemId } });
+    if (!item) {
+      throw new Error('[Reverb] Item not found');
+    }
+    if (item.organizerId && item.organizerId !== organizerId) {
+      throw new Error('[Reverb] Item does not belong to this organizer');
+    }
+    if (item.status !== 'AVAILABLE') {
+      throw new ReverbApiError(409, 'Only an available item can be listed on Reverb.');
+    }
+
+    if (item.reverbListingId) {
+      const result = await updateReverbListingPrice(organizerId, item.reverbListingId, item.price ?? 0, {
+        publish: options.publish,
+        currency: item.currency,
+      });
+      if (result.ok) {
+        return {
+          action: 'updated',
+          listingId: item.reverbListingId,
+          listing: { ...(result.listing ?? {}), id: result.listing?.id ?? item.reverbListingId },
+        };
+      }
+      if (result.reason === 'no-connection') {
+        throw new ReverbApiError(409, 'Connect your Reverb account first.');
+      }
+      if (!isReverbListingGoneStatus(result.httpStatus)) {
+        const status = result.httpStatus && result.httpStatus >= 400 ? result.httpStatus : 502;
+        throw new ReverbApiError(status, (result.reason === 'put-failed' && result.detail) || 'Could not update the Reverb listing');
+      }
+      console.warn(`[Reverb] Listing ${item.reverbListingId} for item ${itemId} returned ${result.httpStatus}, re-listing`);
+      await prisma.item.update({ where: { id: itemId }, data: { reverbListingId: null, reverbListedAt: null } });
+    }
+
+    // Reverb wraps the new listing: { message, listing: { id, ... }, errors, warnings } (live-verified 2026-09-14).
+    const response = await createReverbListing(organizerId, await withKitListingText(item), options);
+    const listing = response?.listing;
+    const listingId = listing?.id != null ? String(listing.id) : null;
+    if (listingId) {
+      await prisma.item
+        .update({ where: { id: itemId }, data: { reverbListingId: listingId, reverbListedAt: new Date() } })
+        .catch((err) => {
+          // Non-fatal: the listing already exists on Reverb at this point.
+          console.error(`[Reverb] Failed to persist reverbListingId ${listingId} for item ${itemId} after a successful create:`, err);
+        });
+    }
+    return { action: 'created', listingId, listing, message: response?.message };
+  });
 }
 
 /**
@@ -603,7 +715,7 @@ export async function endOrDeleteReverbListing(
 ): Promise<{ action: 'deleted' | 'ended' }> {
   const account = await getActiveReverbAccount(organizerId);
   if (!account) {
-    throw new Error('[Reverb] No active Reverb connection for this organizer');
+    throw new ReverbApiError(409, 'Connect your Reverb account first.');
   }
   const accessToken = decryptAccessToken(account);
 

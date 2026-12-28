@@ -9,7 +9,7 @@
  *      already used to create/delete listings);
  *   2. skip cheaply (no API call) when none of their AVAILABLE items has a discogsListingId;
  *   3. GET /marketplace/orders (newest 50) and match each order item's LISTING id to
- *      Item.discogsListingId, organizer-scoped. Cancelled orders are ignored;
+ *      Item.discogsListingId, organizer-scoped. Cancelled, refunded and not-yet-paid orders are ignored;
  *   4. commit through commitFacebookNativeSale(itemId, 'DISCOGS', { skipWithdraw: ['DISCOGS'] }):
  *      SOLD via the ADR-098 guard, lastSoldVia 'DISCOGS', eBay + Shopify withdrawn, the Discogs
  *      listing itself left alone (it is the one that sold). The extension's getPendingRemovals
@@ -46,9 +46,14 @@ export interface DiscogsSoldSyncResult {
   alreadySold: number;
 }
 
-/** Discogs order statuses that mean the sale did not happen. */
-export function isCancelledDiscogsOrderStatus(status: string): boolean {
-  return /^cancel/i.test(String(status ?? '').trim());
+/**
+ * Discogs order statuses that are not a sale: cancelled or refunded, not reported as paid (the item stays AVAILABLE until
+ * Discogs reports the payment, which a later poll sees), or merged into another order that carries the items. Names from the
+ * List Orders / Edit An Order sections of https://www.discogs.com/developers/ (read 2026-12-28). What is left is a sale:
+ * Payment Received, In Progress, Shipped.
+ */
+export function isNotSoldDiscogsOrderStatus(status: string): boolean {
+  return /^(cancel|refund sent|new order|buyer contacted|invoice sent|payment pending|order changed|merged)/i.test(String(status ?? '').trim());
 }
 
 /**
@@ -66,7 +71,7 @@ export function matchDiscogsOrdersToItems(
   const out: Array<{ itemId: string; orderId: string }> = [];
   const seenPairs = new Set<string>(); // the SAME order listing the same item twice in one payload is one sale, never two units
   for (const o of orders) {
-    if (isCancelledDiscogsOrderStatus(o.status)) continue;
+    if (isNotSoldDiscogsOrderStatus(o.status)) continue;
     for (const li of o.items ?? []) {
       const itemId = byListing.get(String(li.id));
       if (!itemId) continue;

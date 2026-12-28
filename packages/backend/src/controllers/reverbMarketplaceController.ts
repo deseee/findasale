@@ -13,7 +13,7 @@
  * Security posture (CLAUDE.md §9 Security-QA Gate — this is an "applicable feature": it
  * touches a real connected marketplace credential + writes to a third-party marketplace on
  * an organizer's behalf). `resolveOwnedOrganizerAndItem` below re-derives ownership from
- * `userId` on every item route, and `createReverbListing`/`endOrDeleteReverbListing` in the
+ * `userId` on every item route, and `upsertReverbListingForItem`/`createReverbListing` in the
  * connector re-check `item.organizerId` again as defense in depth. The full adversarial pass
  * (anonymous access, wrong-role/cross-tenant, resource-state gating, actor≠target) happens
  * at QA time per the Security-QA Gate — this dev pass only lays the ownership-check
@@ -27,12 +27,11 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { marketplaceLotRefusal } from '../services/bulkLot/bulkLotExportFilter';
-import { withKitListingText } from '../services/itemKitListing'; // 2026-10-13: a kit's Reverb description lists its components
 import {
   connectReverbAccount,
   disconnectReverbAccount,
   checkReverbConnection,
-  createReverbListing,
+  upsertReverbListingForItem,
   endOrDeleteReverbListing,
   ReverbApiError,
 } from '../services/marketplace/reverbConnector';
@@ -59,7 +58,7 @@ function respondReverbError(res: Response, error: any, fallbackMessage: string) 
     return;
   }
   console.error('[Reverb]', fallbackMessage, error);
-  res.status(500).json({ message: error?.message || fallbackMessage });
+  res.status(500).json({ message: fallbackMessage });
 }
 
 /**
@@ -178,6 +177,10 @@ export const pushItemToReverb = async (req: AuthRequest, res: Response) => {
       res.status(409).json({ code: 'ITEM_NOT_PUBLISHED', message: 'Publish this item on FindA.Sale before listing it on Reverb.' });
       return;
     }
+    if (item.status !== 'AVAILABLE') {
+      res.status(409).json({ code: 'ITEM_NOT_AVAILABLE', message: 'Only an available item can be listed on Reverb.' });
+      return;
+    }
     const lotRefusal = await marketplaceLotRefusal('Reverb', [item.id], prisma as any);
     if (lotRefusal) {
       res.status(lotRefusal.status).json({ message: lotRefusal.message, code: lotRefusal.code });
@@ -235,39 +238,16 @@ export const pushItemToReverb = async (req: AuthRequest, res: Response) => {
     const publish = req.body?.publish === true;
     const reverbCategoryUuid = typeof req.body?.reverbCategoryUuid === 'string' ? req.body.reverbCategoryUuid : undefined;
 
-    const reverbResponse = await createReverbListing(organizer.id, await withKitListingText(item), { publish, reverbCategoryUuid });
-    // BUG FIX 2026-09-14 (live-verified via a real push against Patrick's own Reverb account,
-    // item cmt3betxs01nra4xv0dtry9kr -- "Planet Waves XLR Microphone Cable"): Reverb's
-    // create-listing response wraps the actual listing under a `listing` key -- confirmed from
-    // the live response body: { message, listing: { id: 101841575, ... }, errors, warnings }.
-    // createReverbListing() returns that envelope unchanged (reverbConnector.ts, `return
-    // JSON.parse(text)`), so `reverbResponse` here is the WHOLE envelope, not the listing
-    // itself. The persistence check below and the frontend (edit-item/[id].tsx's
-    // reverbPushMutation reads response.data.listing.id / .​_links directly) both assumed the
-    // flat shape and silently no-op'd -- confirmed live: the push succeeded on Reverb (real
-    // draft listing created) but reverbListingId never got written. Unwrap once here so both
-    // sides get the flat listing object they already expect.
-    const reverbListing = reverbResponse?.listing;
-
-    // ADDENDUM 2026-09-14 (ADR-2026-09-14-add-items-multichannel-status-aggregation.md): persist
-    // the real Reverb listing id, closing the gap this file's own prior comment on
-    // removeItemFromReverb flagged as a follow-up. Mirrors the existing Discogs push-persistence
-    // pattern (discogsListingConnector.ts) -- best-effort, non-fatal: the listing was already
-    // created on Reverb's side by this point, so a persistence failure here must not surface as
-    // a user-facing error (same posture as the lastErrorMessage write in reverbConnector.ts's own
-    // error path above).
-    if (reverbListing?.id != null) {
-      await prisma.item
-        .update({
-          where: { id: item.id },
-          data: { reverbListingId: String(reverbListing.id), reverbListedAt: new Date() },
-        })
-        .catch((err) => {
-          console.error(`[Reverb] Failed to persist reverbListingId for item ${item.id}:`, err);
-        });
-    }
-
-    res.json({ success: true, listing: reverbListing, message: reverbResponse?.message });
+    // Never call createReverbListing directly here. The upsert updates the listing the item already has (creating a new one
+    // only when Reverb says that one is gone), queues a second click behind the first, and stores reverbListingId.
+    // `listing` is the flat listing object (id, _links) the edit-item page reads.
+    const result = await upsertReverbListingForItem(organizer.id, item.id, { publish, reverbCategoryUuid });
+    res.json({
+      success: true,
+      action: result.action,
+      listing: result.listing,
+      message: result.message ?? (result.action === 'updated' ? 'Price updated on Reverb' : 'Listed on Reverb'),
+    });
   } catch (error: any) {
     respondReverbError(res, error, 'Failed to create Reverb listing');
   }
@@ -277,10 +257,8 @@ export const pushItemToReverb = async (req: AuthRequest, res: Response) => {
  * DELETE /api/reverb/items/:id/listing
  * End or delete the item's Reverb listing (drafts are hard-deleted; published listings are
  * zeroed out — see endOrDeleteReverbListing's doc comment in reverbConnector.ts).
- * Body: { reverbListingId: string } — the caller still supplies the id explicitly rather than
- * this route looking it up from Item.reverbListingId itself, matching the existing call
- * pattern on the frontend; ADDENDUM 2026-09-14 persists reverbListingId on push (see
- * pushItemToReverb above) and clears it here on a successful end/delete, mirroring the
+ * Body: { reverbListingId?: string } — used only when the item has no stored listing id. The push stores
+ * reverbListingId (upsertReverbListingForItem) and this clears it on a successful end/delete, mirroring the
  * discogsListingId lifecycle exactly.
  */
 export const removeItemFromReverb = async (req: AuthRequest, res: Response) => {
@@ -301,7 +279,8 @@ export const removeItemFromReverb = async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const reverbListingId = typeof req.body?.reverbListingId === 'string' ? req.body.reverbListingId : null;
+    const bodyListingId = typeof req.body?.reverbListingId === 'string' ? req.body.reverbListingId : null;
+    const reverbListingId = item.reverbListingId || bodyListingId;
     if (!reverbListingId) {
       res.status(400).json({ message: 'reverbListingId is required' });
       return;

@@ -107,6 +107,21 @@ export const ebayRepushLimiter = rateLimit({
 });
 
 /**
+ * Buying pool limiter: 10 creates, joins and cancels an hour per signed-in user, together. Mounted AFTER authenticate so
+ * the key is the user id, not the IP. Redis-backed so the budget is shared across instances.
+ */
+export const buyingPoolLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 10,
+  keyGenerator: getKeyGenerator,
+  validate: false,
+  message: { message: 'Too many buying pool changes. Please try again in an hour.' },
+  standardHeaders: false,
+  legacyHeaders: false,
+  store: createRateLimitStore('rl:buyingPool:'),
+});
+
+/**
  * Feed limiter: 100 requests per minute per IP
  */
 export const feedLimiter = rateLimit({

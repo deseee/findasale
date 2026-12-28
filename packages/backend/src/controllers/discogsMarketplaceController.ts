@@ -63,7 +63,7 @@ function respondDiscogsError(res: Response, error: any, fallbackMessage: string)
     return;
   }
   console.error('[Discogs]', fallbackMessage, error);
-  res.status(500).json({ message: error?.message || fallbackMessage });
+  res.status(500).json({ message: fallbackMessage });
 }
 
 /**

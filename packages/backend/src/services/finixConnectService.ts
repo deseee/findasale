@@ -44,7 +44,7 @@ export class FinixConfigError extends Error {
   }
 }
 
-const getFinixEnvironment = (): 'sandbox' | 'production' =>
+export const getFinixEnvironment = (): 'sandbox' | 'production' =>
   process.env.FINIX_ENVIRONMENT === 'production' ? 'production' : 'sandbox';
 
 const getFinixBaseUrl = (): string => {
