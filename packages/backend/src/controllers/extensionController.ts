@@ -656,7 +656,9 @@ export const getExtensionItems = async (req: AuthRequest, res: Response): Promis
       removedByItemPlatform.add(key);
     }
   }
-  const vintedOverlaps = await vintedKitOverlaps(itemIds, new Set(itemIds.filter((id) => postedByItemPlatform.has(`${id}:VINTED`))));
+  // Only a mark in the popup: the item list never fails over it.
+  const vintedOverlaps = await vintedKitOverlaps(itemIds, new Set(itemIds.filter((id) => postedByItemPlatform.has(`${id}:VINTED`))))
+    .catch((err: any) => { console.warn('[extension items] kit overlap check failed:', err?.message || err); return new Map<string, string>(); });
 
   // BUG FIX 2026-09-14 (Patrick-directed, Q12E Chromatic Guitar Tuner Mercari $30-shipping
   // incident, live-verified this session): an unconfirmed AI/SEED-sourced package weight or
