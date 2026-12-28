@@ -26,6 +26,9 @@ jest.mock('../controllers/consignorController', () => {
     'unarchiveConsignor',
     'resendConsignorInvite',
     'rotateConsignorPortalLink',
+    'confirmConsignorPayoutAccount',
+    'resendConsignorPayoutConfirmation',
+    'discardConsignorPayoutAccount',
   ];
   return Object.fromEntries(names.map((n) => [n, jest.fn()]));
 });
@@ -36,6 +39,8 @@ jest.mock('../controllers/consignorPortalSquareController', () => {
     'completePortalSquare',
     'refreshPortalSquare',
     'disconnectPortalSquare',
+    'resendPortalSquareConfirmation',
+    'confirmPayoutAccount',
     'requestPortalDataRemovalHandler',
   ];
   return Object.fromEntries(names.map((n) => [n, jest.fn()]));
@@ -200,6 +205,8 @@ describe('route table', () => {
       ['/portal/:token/square/callback', 'post'],
       ['/portal/:token/square/refresh', 'post'],
       ['/portal/:token/square/disconnect', 'post'],
+      ['/portal/:token/square/resend-confirmation', 'post'],
+      ['/payout-account/confirm', 'post'],
       ['/portal/:token/data-removal-request', 'post'],
     ]) {
       const i = idx(path, method);
@@ -221,6 +228,14 @@ describe('route table', () => {
   it('create and edit (which report the existing-account boolean) are behind the write limiter', () => {
     for (const [path, method] of [['/', 'post'], ['/:id', 'put']]) {
       const i = idx(path, method);
+      expect(i).toBeGreaterThan(authIdx);
+      expect(stack[i].route.stack.some((s: any) => s.handle === consignorWriteLimiter)).toBe(true);
+    }
+  });
+
+  it('the organizer\'s payout account routes are authenticated and behind the write limiter', () => {
+    for (const path of ['/:id/payout-account/confirm', '/:id/payout-account/resend', '/:id/payout-account/discard']) {
+      const i = idx(path, 'post');
       expect(i).toBeGreaterThan(authIdx);
       expect(stack[i].route.stack.some((s: any) => s.handle === consignorWriteLimiter)).toBe(true);
     }

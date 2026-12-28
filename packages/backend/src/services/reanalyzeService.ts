@@ -245,7 +245,7 @@ export async function reanalyzeItem(
       // very first reanalyze even though a fresh category was just computed a few lines above --
       // the title/tags text signal still covers most real cases, but the category signal was
       // silently going unused for exactly the items most likely to need it (never-categorized).
-      { aiResult: result, categoryHint: { id: item.ebayCategoryId ?? cat?.categoryId ?? null, name: item.ebayCategoryName ?? cat?.categoryName ?? null } },
+      { aiResult: result, organizerId: item.organizerId ?? item.sale?.organizerId ?? null, categoryHint: { id: item.ebayCategoryId ?? cat?.categoryId ?? null, name: item.ebayCategoryName ?? cat?.categoryName ?? null } },
     );
     merged = out.merged;
   } catch (err: any) {
@@ -267,6 +267,7 @@ export async function reanalyzeItem(
     packageHeightIn: item.packageHeightIn ?? null,
     packageConfirmedByOrganizer: item.packageConfirmedByOrganizer ?? null,
     userEditedFields: item.userEditedFields ?? [],
+    onEbay: !!(item.ebayOfferId || item.ebayListingId),
   });
   const catalogApply: Record<string, any> = plan.apply;
   const catalogSuggestionWrite: any = plan.suggestion;

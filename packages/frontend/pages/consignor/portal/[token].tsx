@@ -15,19 +15,33 @@ import Head from 'next/head';
 import axios from 'axios';
 import {
   PORTAL_SQUARE_ANCHOR,
+  PortalSquarePending,
   disconnectPortalSquare,
   rememberPendingPortalSquareToken,
   requestPortalDataRemoval,
+  resendPortalPayoutConfirmation,
 } from '../../../lib/consignorPortalSquare';
+import { fmtMoney, itemSoldForLabel, ratePctLabel, soldForLabel } from '../../../lib/types/consignorSettlement';
 
 // Consignor portal Square payouts (2026-10-06). Mirrors GET /consignors/portal/:token/square.
 interface PortalSquareStatus {
   status: 'NOT_CONNECTED' | 'ACTIVE' | 'NEEDS_ACTIVATION';
   canConnect: boolean;
   payoutsFlaggedForReview: boolean;
+  /** A different account than before, waiting for confirmation. */
+  pending?: PortalSquarePending | null;
 }
 
-type SquareNotice = 'connected' | 'needs-activation' | 'cancelled' | 'already-connected' | 'error' | 'disconnected' | null;
+type SquareNotice =
+  | 'connected'
+  | 'needs-activation'
+  | 'cancelled'
+  | 'already-connected'
+  | 'waiting'
+  | 'link-sent'
+  | 'error'
+  | 'disconnected'
+  | null;
 
 const SQUARE_SIGNUP_URL = 'https://squareup.com/signup';
 
@@ -43,6 +57,18 @@ interface Item {
   // is true.
   priceBeforeMarkdown?: number | string | null;
   markdownApplied?: boolean;
+  // What the buyer paid, the amount the share is worked out on, and the rate. Null when unknown.
+  soldFor?: string | null;
+  paidOn?: string | null;
+  ratePct?: string | null;
+}
+
+interface PayoutLine {
+  title: string;
+  soldFor: string | null;
+  paidOn: string | null;
+  ratePct: string | null;
+  consignorShare: string | null;
 }
 
 interface Payout {
@@ -53,6 +79,7 @@ interface Payout {
   method: string | null;
   paidAt: string | null;
   createdAt: string;
+  lines?: PayoutLine[];
 }
 
 // In-app consignor agreement (Patrick, 2026-09-25): rendered server-side from this
@@ -64,6 +91,13 @@ interface Agreement {
   renderedMarkdown: string;
   acceptedAt: string | null;
   acceptedVersion: number | null;
+  /** The agreement as it read when it was accepted. */
+  acceptedText?: string | null;
+  /** Names the terms in renderedMarkdown. Sent back on accept, so only terms that were shown are accepted. */
+  termsKey?: string;
+  needsAcceptance?: boolean;
+  offeredTerms?: string | null;
+  currentTerms?: string | null;
 }
 
 interface PortalData {
@@ -74,6 +108,7 @@ interface PortalData {
   };
   items: Item[];
   payouts: Payout[];
+  amountsNote?: string;
   agreement: Agreement | null;
 }
 
@@ -90,7 +125,7 @@ const ConsignorPortalPage: React.FC = () => {
 
   // Square payouts card state (2026-10-06)
   const [square, setSquare] = useState<PortalSquareStatus | null>(null);
-  const [squareBusy, setSquareBusy] = useState<'start' | 'refresh' | 'disconnect' | null>(null);
+  const [squareBusy, setSquareBusy] = useState<'start' | 'change' | 'refresh' | 'disconnect' | 'resend' | null>(null);
   const [squareError, setSquareError] = useState<string | null>(null);
   const [squareNotice, setSquareNotice] = useState<SquareNotice>(null);
 
@@ -139,11 +174,11 @@ const ConsignorPortalPage: React.FC = () => {
   };
 
   // Load Square status, and read the one-time result the Square callback page hands back
-  // (?square=connected|needs-activation|cancelled|already-connected|error).
+  // (?square=connected|needs-activation|cancelled|already-connected|waiting|error).
   useEffect(() => {
     if (!router.isReady || !tokenStr) return;
     const q = router.query.square;
-    const allowed: SquareNotice[] = ['connected', 'needs-activation', 'cancelled', 'already-connected', 'error'];
+    const allowed: SquareNotice[] = ['connected', 'needs-activation', 'cancelled', 'already-connected', 'waiting', 'error'];
     if (typeof q === 'string' && (allowed as string[]).includes(q)) {
       setSquareNotice(q as SquareNotice);
       router.replace(`/consignor/portal/${encodeURIComponent(tokenStr)}#${PORTAL_SQUARE_ANCHOR}`, undefined, { shallow: true });
@@ -161,13 +196,13 @@ const ConsignorPortalPage: React.FC = () => {
     }
   }, [data]);
 
-  const handleStartSquare = async () => {
+  const handleStartSquare = async (change = false) => {
     if (!tokenStr) return;
-    setSquareBusy('start');
+    setSquareBusy(change ? 'change' : 'start');
     setSquareError(null);
     setSquareNotice(null);
     try {
-      const response = await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(tokenStr)}/square/start`);
+      const response = await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(tokenStr)}/square/start`, { change });
       const url = response.data?.onboardingUrl;
       if (typeof url !== 'string' || !url.startsWith('https://')) {
         throw new Error('bad url');
@@ -201,6 +236,21 @@ const ConsignorPortalPage: React.FC = () => {
     }
   };
 
+  const handleResendConfirmation = async () => {
+    if (!tokenStr) return;
+    setSquareBusy('resend');
+    setSquareError(null);
+    try {
+      await resendPortalPayoutConfirmation(apiBase, tokenStr);
+      setSquareNotice('link-sent');
+      fetchSquareStatus();
+    } catch (err: any) {
+      setSquareError(err.response?.data?.error || 'Could not send the email right now. Please try again later.');
+    } finally {
+      setSquareBusy(null);
+    }
+  };
+
   const handleDisconnectSquare = async () => {
     if (!tokenStr) return;
     const ok = window.confirm('Your organizer will be told. Your payout records are kept. You can reconnect later.');
@@ -210,7 +260,7 @@ const ConsignorPortalPage: React.FC = () => {
     setSquareNotice(null);
     try {
       const result = await disconnectPortalSquare(apiBase, tokenStr);
-      setSquare({ status: result.status, canConnect: result.canConnect, payoutsFlaggedForReview: result.payoutsFlaggedForReview });
+      setSquare({ status: result.status, canConnect: result.canConnect, payoutsFlaggedForReview: result.payoutsFlaggedForReview, pending: result.pending });
       setSquareNotice('disconnected');
     } catch (err: any) {
       setSquareError(err.response?.data?.error || 'Could not disconnect Square right now. Please try again.');
@@ -254,7 +304,8 @@ const ConsignorPortalPage: React.FC = () => {
       setAcceptError(null);
 
       const response = await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL || '/api'}/consignors/portal/${token}/agreement/accept`
+        `${process.env.NEXT_PUBLIC_API_URL || '/api'}/consignors/portal/${token}/agreement/accept`,
+        { termsKey: data?.agreement?.termsKey }
       );
 
       setData(prev =>
@@ -265,12 +316,20 @@ const ConsignorPortalPage: React.FC = () => {
                 ...prev.agreement,
                 acceptedAt: response.data.agreementAcceptedAt,
                 acceptedVersion: response.data.agreementAcceptedVersion,
+                acceptedText: prev.agreement.renderedMarkdown,
+                needsAcceptance: false,
+                currentTerms: prev.agreement.offeredTerms,
               },
             }
           : prev
       );
     } catch (err: any) {
       console.error('Error accepting consignor agreement:', err);
+      if (err.response?.data?.code === 'TERMS_CHANGED') {
+        // The organizer changed the terms while this page was open: show the new text before anything is accepted.
+        const fresh = await axios.get(`${apiBase}/consignors/portal/${encodeURIComponent(tokenStr)}`).catch(() => null);
+        if (fresh) setData(fresh.data);
+      }
       setAcceptError(err.response?.data?.error || 'Could not record your acceptance. Please try again.');
     } finally {
       setAccepting(false);
@@ -357,6 +416,16 @@ const ConsignorPortalPage: React.FC = () => {
     );
   }
 
+  const agreement = data.agreement;
+  const needsAcceptance = !!agreement && (agreement.needsAcceptance ?? !agreement.acceptedAt);
+  const termsChanged = needsAcceptance && !!agreement?.acceptedAt;
+  const termsChangeText =
+    termsChanged && agreement?.offeredTerms && agreement?.currentTerms
+      ? agreement.offeredTerms === agreement.currentTerms
+        ? `Your share is ${agreement.offeredTerms} of the sale price.`
+        : `Your share for new items would change from ${agreement.currentTerms} to ${agreement.offeredTerms}. Until you accept, new items come in at ${agreement.currentTerms}.`
+      : '';
+
   const itemsSold = data.items.filter(i => i.status === 'SOLD').length;
   const itemsAvailable = data.items.filter(i => i.status === 'AVAILABLE').length;
   const itemsHeld = data.items.filter(i => i.status === 'HELD').length;
@@ -392,10 +461,12 @@ const ConsignorPortalPage: React.FC = () => {
           </div>
 
           {/* Agreement banner (Patrick, 2026-09-25): unmissable until accepted, easy to ignore after */}
-          {data.agreement && !data.agreement.acceptedAt && (
+          {needsAcceptance && (
             <div className="mb-8 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <p className="text-sm text-amber-800 dark:text-amber-300">
-                Please review and accept your consignor agreement.
+                {termsChanged
+                  ? `Your organizer changed the terms of your agreement. ${termsChangeText} Items you already brought in keep their share.`
+                  : 'Please review and accept your consignor agreement.'}
               </p>
               <button
                 onClick={() => setActiveTab('agreement')}
@@ -461,8 +532,35 @@ const ConsignorPortalPage: React.FC = () => {
 
             {squareNotice === 'already-connected' && (
               <p className="mb-3 text-sm rounded-lg p-3 bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-200">
-                A Square account is already connected for your payouts. To use a different one, disconnect it first.
+                A Square account is already connected for your payouts. To use another one, choose Use a different account.
               </p>
+            )}
+            {squareNotice === 'link-sent' && (
+              <p className="mb-3 text-sm rounded-lg p-3 bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-200">
+                We sent the email again. Only the newest link works.
+              </p>
+            )}
+            {square?.pending && (
+              <div className="mb-3 text-sm rounded-lg p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300">
+                <p className="font-bold">Your new payout account is waiting for confirmation</p>
+                <p className="mt-1">
+                  {square.pending.confirmBy === 'ORGANIZER'
+                    ? 'It is a different account than before. There is no email address on file for you, so your organizer confirms it. Please get in touch with them.'
+                    : square.pending.linkSent
+                    ? 'It is a different account than before. We emailed you a link. Open it and confirm to start using this account.'
+                    : 'It is a different account than before, and we could not send you the email to confirm it. Try sending it again, or ask your organizer to check your email address.'}
+                  {square.status !== 'NOT_CONNECTED' && ' Until then the account you had stays on file.'}
+                </p>
+                {square.pending.confirmBy === 'CONSIGNOR' && (
+                  <button
+                    onClick={handleResendConfirmation}
+                    disabled={squareBusy !== null}
+                    className="mt-2 px-4 py-2 min-h-[44px] rounded-lg text-sm font-bold border border-amber-400 dark:border-amber-600 bg-white dark:bg-gray-800 text-amber-800 dark:text-amber-300 disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {squareBusy === 'resend' ? 'Sending...' : 'Send the email again'}
+                  </button>
+                )}
+              </div>
             )}
             {squareError && (
               <div className="mb-3 text-sm rounded-lg p-3 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -506,7 +604,7 @@ const ConsignorPortalPage: React.FC = () => {
                   FindA.Sale can only see which Square account is connected and basic details of its linked bank accounts (for fraud checks); it cannot take payments or move money, and you can disconnect any time from your Square dashboard under Apps.
                 </p>
                 <button
-                  onClick={handleStartSquare}
+                  onClick={() => handleStartSquare()}
                   disabled={squareBusy !== null}
                   className="w-full sm:w-auto px-5 py-3 min-h-[44px] rounded-lg text-sm font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-60 disabled:cursor-not-allowed text-white transition-colors"
                 >
@@ -534,7 +632,7 @@ const ConsignorPortalPage: React.FC = () => {
                   </button>
                   {square.canConnect && (
                     <button
-                      onClick={handleStartSquare}
+                      onClick={() => handleStartSquare()}
                       disabled={squareBusy !== null}
                       className="px-5 py-3 min-h-[44px] rounded-lg text-sm font-bold bg-warm-100 dark:bg-gray-700 hover:bg-warm-200 dark:hover:bg-gray-600 text-warm-900 dark:text-warm-100 disabled:opacity-60 transition-colors"
                     >
@@ -552,8 +650,15 @@ const ConsignorPortalPage: React.FC = () => {
                   {squareNotice === 'connected' ? 'Square connected. You are all set.' : 'Square is connected for your payouts.'}
                 </p>
                 <p className="text-sm text-warm-700 dark:text-warm-300">
-                  Your organizer can pay you through Square. To use a different Square account, disconnect this one and connect the new one.
+                  Your organizer can pay you through Square. If you switch to a different Square account, we ask you to confirm it first.
                 </p>
+                <button
+                  onClick={() => handleStartSquare(true)}
+                  disabled={squareBusy !== null}
+                  className="mt-3 px-4 py-2 min-h-[44px] rounded-lg text-sm font-bold bg-warm-100 dark:bg-gray-700 hover:bg-warm-200 dark:hover:bg-gray-600 text-warm-900 dark:text-warm-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+                >
+                  {squareBusy === 'change' ? 'Opening Square...' : 'Use a different account'}
+                </button>
                 {renderDisconnectSquare()}
               </div>
             )}
@@ -596,7 +701,7 @@ const ConsignorPortalPage: React.FC = () => {
                     : 'border-transparent text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-300'
                 }`}
               >
-                Agreement{!data.agreement.acceptedAt && ' •'}
+                Agreement{needsAcceptance && ' •'}
               </button>
             )}
           </div>
@@ -620,6 +725,14 @@ const ConsignorPortalPage: React.FC = () => {
                           <th className="px-4 py-3 text-left text-xs font-bold text-warm-700 dark:text-warm-300 uppercase">
                             Price
                           </th>
+                          {['Sold for', 'Share based on', 'Rate'].map(h => (
+                            <th
+                              key={h}
+                              className="px-4 py-3 text-left text-xs font-bold text-warm-700 dark:text-warm-300 uppercase whitespace-nowrap"
+                            >
+                              {h}
+                            </th>
+                          ))}
                           <th className="px-4 py-3 text-left text-xs font-bold text-warm-700 dark:text-warm-300 uppercase">
                             Status
                           </th>
@@ -634,7 +747,7 @@ const ConsignorPortalPage: React.FC = () => {
                             key={item.id}
                             className="hover:bg-warm-50 dark:hover:bg-gray-700 transition-colors"
                           >
-                            <td className="px-4 py-3 text-sm text-warm-900 dark:text-white font-medium">
+                            <td className="min-w-[9rem] px-4 py-3 text-sm text-warm-900 dark:text-white font-medium">
                               {item.title}
                             </td>
                             <td className="px-4 py-3 text-sm font-bold text-amber-600 dark:text-amber-400">
@@ -653,6 +766,15 @@ const ConsignorPortalPage: React.FC = () => {
                               ) : (
                                 <>${Number(item.price).toFixed(2)}</>
                               )}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-warm-700 dark:text-warm-300 whitespace-nowrap">
+                              {itemSoldForLabel(item)}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-warm-700 dark:text-warm-300">
+                              {item.paidOn ? fmtMoney(item.paidOn) : ''}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-warm-700 dark:text-warm-300">
+                              {ratePctLabel(item.ratePct)}
                             </td>
                             <td className="px-4 py-3 text-sm">
                               <span
@@ -712,8 +834,8 @@ const ConsignorPortalPage: React.FC = () => {
                       </thead>
                       <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                         {data.payouts.map(payout => (
+                          <React.Fragment key={payout.id}>
                           <tr
-                            key={payout.id}
                             className="hover:bg-warm-50 dark:hover:bg-gray-700 transition-colors"
                           >
                             <td className="px-4 py-3 text-sm text-warm-900 dark:text-white font-medium">
@@ -732,6 +854,29 @@ const ConsignorPortalPage: React.FC = () => {
                               {payout.method || 'N/A'}
                             </td>
                           </tr>
+                          {payout.lines && payout.lines.length > 0 && (
+                            <tr>
+                              <td colSpan={5} className="px-4 pb-3 text-sm text-warm-700 dark:text-warm-300">
+                                <details>
+                                  <summary className="cursor-pointer font-bold text-amber-700 dark:text-amber-400">
+                                    Items in this payout ({payout.lines.length})
+                                  </summary>
+                                  <ul className="mt-2 space-y-2">
+                                    {payout.lines.map((line, idx) => (
+                                      <li key={idx}>
+                                        <span className="font-medium text-warm-900 dark:text-white">{line.title}</span>
+                                        <span className="block text-xs">
+                                          Sold for: {soldForLabel(line.soldFor)}. Share based on: {fmtMoney(line.paidOn)}
+                                          {line.ratePct ? ` at ${ratePctLabel(line.ratePct)}` : ''}. Your share {fmtMoney(line.consignorShare)}.
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </details>
+                              </td>
+                            </tr>
+                          )}
+                          </React.Fragment>
                         ))}
                       </tbody>
                     </table>
@@ -741,15 +886,24 @@ const ConsignorPortalPage: React.FC = () => {
             </div>
           )}
 
+          {activeTab !== 'agreement' && data.amountsNote && data.items.some(i => i.status === 'SOLD') && (
+            <p className="mt-3 text-xs text-warm-500 dark:text-warm-400">{data.amountsNote}</p>
+          )}
+
           {/* Agreement Tab */}
           {activeTab === 'agreement' && data.agreement && (
             <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-warm-200 dark:border-gray-700 p-6">
+              {termsChanged && (
+                <p className="mb-4 text-sm rounded-lg p-3 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300">
+                  {termsChangeText} Items you already brought in keep their share.
+                </p>
+              )}
               <div className="max-w-none">
                 {renderAgreementMarkdown(data.agreement.renderedMarkdown)}
               </div>
 
               <div className="mt-6 pt-4 border-t border-warm-200 dark:border-gray-700">
-                {data.agreement.acceptedAt ? (
+                {!needsAcceptance && data.agreement.acceptedAt ? (
                   <p className="text-sm font-bold text-green-600 dark:text-green-400">
                     ✓ Accepted on {new Date(data.agreement.acceptedAt).toLocaleDateString()}
                     {data.agreement.acceptedVersion != null && ` (version ${data.agreement.acceptedVersion})`}
@@ -768,6 +922,16 @@ const ConsignorPortalPage: React.FC = () => {
                     )}
                   </div>
                 )}
+                {data.agreement.acceptedAt &&
+                  data.agreement.acceptedText &&
+                  data.agreement.acceptedText !== data.agreement.renderedMarkdown && (
+                    <details className="mt-4 text-sm text-warm-700 dark:text-warm-300">
+                      <summary className="cursor-pointer font-bold text-amber-700 dark:text-amber-400">
+                        The agreement you accepted on {new Date(data.agreement.acceptedAt).toLocaleDateString()}
+                      </summary>
+                      <div className="mt-3">{renderAgreementMarkdown(data.agreement.acceptedText)}</div>
+                    </details>
+                  )}
               </div>
             </div>
           )}

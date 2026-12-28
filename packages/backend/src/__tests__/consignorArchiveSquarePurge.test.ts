@@ -5,8 +5,8 @@
  * NOT EXECUTED when written (no jest in the build sandbox). Run
  * `pnpm --filter backend test consignorArchiveSquarePurge` before merging.
  *
- * The Square revoke service is a mock (no network). The Prisma mock only exposes organizer,
- * workspace and consignor.findFirst/update, so any ledger, payout or item write would throw and fail
+ * The Square revoke service is a mock (no network). The Prisma mock only exposes organizer, workspace,
+ * consignor.findFirst/update and the waiting payout account changes, so any ledger, payout or item write would throw and fail
  * these tests.
  */
 export {};
@@ -15,6 +15,7 @@ var mockPrisma: any = {
   organizer: { findUnique: jest.fn() },
   organizerWorkspace: { findFirst: jest.fn() },
   consignor: { findFirst: jest.fn(), update: jest.fn() },
+  consignorPayoutAccountChange: { deleteMany: jest.fn() },
 };
 var mockRevoke: any = jest.fn();
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
@@ -82,6 +83,9 @@ describe('archive removes the Square connection, keeps the records', () => {
     const data = mockPrisma.consignor.update.mock.calls[0][0].data;
     expect(data.archivedAt).toBeInstanceOf(Date);
     expect(data).toMatchObject(CLEARED);
+    // The account that was connected stays on record as the confirmed one, and a waiting change is dropped.
+    expect(data.squareConfirmedAccountId).toBe('MERCH1');
+    expect(mockPrisma.consignorPayoutAccountChange.deleteMany).toHaveBeenCalledWith({ where: { pendingKey: 'con1' } });
     // Nothing but the consignor row is written (the mock has no ledger or payout models).
     expect(res.status).toHaveBeenCalledWith(200);
     const body = res.json.mock.calls[0][0];

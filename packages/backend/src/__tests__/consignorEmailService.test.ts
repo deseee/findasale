@@ -53,10 +53,11 @@ function makeStatement(over: any = {}): any {
     paidReference: null,
     legacy: false,
     lines: [
-      { title: 'Marked down lamp', soldAt: '2026-09-02T00:00:00.000Z', listPrice: '20.00', priceBeforeMarkdown: '30.00', markedDown: true, ratePct: '50.00', consignorShare: '10.00' },
-      { title: 'Chair', soldAt: '2026-09-03T00:00:00.000Z', listPrice: '30.00', priceBeforeMarkdown: null, markedDown: false, ratePct: '50.00', consignorShare: '15.00' },
+      { title: 'Marked down lamp', soldAt: '2026-09-02T00:00:00.000Z', listPrice: '20.00', soldFor: '18.00', paidOn: '20.00', priceBeforeMarkdown: '30.00', markedDown: true, ratePct: '50.00', consignorShare: '10.00' },
+      { title: 'Chair', soldAt: '2026-09-03T00:00:00.000Z', listPrice: '30.00', soldFor: null, paidOn: '30.00', priceBeforeMarkdown: null, markedDown: false, ratePct: '50.00', consignorShare: '15.00' },
     ],
     totals: { itemCount: 2, gross: '50.00', consignorShare: '25.00' },
+    amountsNote: 'What the two amounts are.',
     footer: STATEMENT_FOOTER,
     generatedAt: '2026-09-29T00:00:00.000Z',
     ...over,
@@ -153,13 +154,19 @@ describe('sendConsignorStatement content', () => {
     expect(m.html).toContain('Maple Estate Co');
     expect(m.html).toContain('Spring Sale');
     expect(m.html).toContain('Marked down lamp');
+    expect(m.html).toContain('Sold for');
+    expect(m.html).toContain('Share based on');
+    expect(m.html).toContain('$18.00');
     expect(m.html).toContain('$20.00 (was $30.00)');
+    expect(m.html).toContain('Not recorded'); // the chair has no payment on record
+    expect(m.html).toContain('What the two amounts are.');
     expect(m.html).toContain('$25.00');
     expect(m.html).toContain('Approved, payment pending');
     expect(m.html).toContain(STATEMENT_FOOTER);
     expect(m.text).toContain(STATEMENT_FOOTER);
     expect(m.text).toContain('Reference: ABCD1234');
-    expect(m.text).toContain('- Chair: $30.00 at 50.00% = $15.00');
+    expect(m.text).toContain('- Marked down lamp: sold for $18.00, share based on $20.00 at 50.00% = $10.00');
+    expect(m.text).toContain('- Chair: share based on $30.00 at 50.00% = $15.00');
   });
 
   it('escapes HTML in consignor, organizer, period and item names', async () => {
@@ -167,7 +174,7 @@ describe('sendConsignorStatement content', () => {
       organizerName: 'Maple <b>Co</b>',
       periodLabel: '<img src=x onerror=alert(1)>',
       consignor: { id: 'c1', name: '<script>alert(1)</script>', email: GOOD },
-      lines: [{ title: '"><svg onload=x>', soldAt: null, listPrice: '1.00', priceBeforeMarkdown: null, markedDown: false, ratePct: '50.00', consignorShare: '0.50' }],
+      lines: [{ title: '"><svg onload=x>', soldAt: null, listPrice: '1.00', soldFor: '1.00', paidOn: '1.00', priceBeforeMarkdown: null, markedDown: false, ratePct: '50.00', consignorShare: '0.50' }],
     });
     await sendConsignorStatement({ statement: st, toEmail: GOOD });
     const html = send.mock.calls[0][0].html;
@@ -184,7 +191,7 @@ describe('sendConsignorStatement content', () => {
   });
 
   it('long statements are capped at 100 lines with an honest "more items" note', async () => {
-    const line = (i: number) => ({ title: `Item ${i}`, soldAt: null, listPrice: '1.00', priceBeforeMarkdown: null, markedDown: false, ratePct: '50.00', consignorShare: '0.50' });
+    const line = (i: number) => ({ title: `Item ${i}`, soldAt: null, listPrice: '1.00', soldFor: '1.00', paidOn: '1.00', priceBeforeMarkdown: null, markedDown: false, ratePct: '50.00', consignorShare: '0.50' });
     await sendConsignorStatement({ statement: makeStatement({ lines: Array.from({ length: 105 }, (_, i) => line(i)) }), toEmail: GOOD });
     let html = send.mock.calls[0][0].html;
     expect(html).toContain('Item 99');

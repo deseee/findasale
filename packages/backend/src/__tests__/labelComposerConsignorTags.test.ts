@@ -10,7 +10,7 @@ var mockPrisma: any = {
   item: { findMany: jest.fn(), findFirst: jest.fn() },
   organizer: { findUnique: jest.fn() },
   organizerWorkspace: { findFirst: jest.fn() },
-  consignor: { findFirst: jest.fn() },
+  consignor: { findFirst: jest.fn(), findUnique: jest.fn() },
 };
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 
@@ -97,6 +97,7 @@ beforeEach(() => {
   mockPrisma.organizer.findUnique.mockResolvedValue({ id: 'org1', subscriptionTier: 'TEAMS' });
   mockPrisma.organizerWorkspace.findFirst.mockResolvedValue({ id: 'ws1' });
   mockPrisma.consignor.findFirst.mockResolvedValue({ id: 'con1', archivedAt: null });
+  mockPrisma.consignor.findUnique.mockResolvedValue({ id: 'con1', currentTermsId: 'cterms0abcdefgh' });
   process.env.POS_CONSIGNOR_TAGS_ENABLED = 'true';
   process.env.POS_TAG_SIGNING_SECRET = 'test-composer-secret';
   process.env.NODE_ENV = 'test';
@@ -217,7 +218,7 @@ describe('printLabelBatch: QR payload', () => {
     for (const u of urls) {
       const q = new URL(u).searchParams;
       expect(q.get('c')).toBe('con1');
-      expect(q.get('n')).toBeTruthy();
+      expect(q.get('n')).toMatch(/^[0-9a-f]{10}-abcdefgh$/); // label id, then the end of the consignor's terms id
       expect(q.get('s')).toBeTruthy();
     }
     const nonces = new Set(urls.map((u) => new URL(u).searchParams.get('n')));

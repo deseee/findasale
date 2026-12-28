@@ -21,6 +21,7 @@ import { buildEmail } from './emailTemplateService';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService } from './suppressionService';
 import { prisma } from '../lib/prisma';
+import { currentRevenueShare } from './boothRevenueShare';
 
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'FindA.Sale <noreply@finda.sale>';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
@@ -53,6 +54,8 @@ export async function sendVendorBoothInviteEmail(boothId: string): Promise<Booth
         vendorEmail: true,
         boothFee: true,
         revenueSharePercent: true,
+        pendingRevenueSharePercent: true,
+        pendingRevenueShareStartsAt: true,
         status: true,
         userId: true,
         deletedAt: true,
@@ -94,7 +97,7 @@ export async function sendVendorBoothInviteEmail(boothId: string): Promise<Booth
     const claimUrl = `${FRONTEND_URL}/vendor-booth/${booth.boothToken}`;
 
     const boothFee = Number(booth.boothFee) || 0;
-    const revenueShare = Number(booth.revenueSharePercent) || 0;
+    const revenueShare = Number(currentRevenueShare(booth)) || 0;
 
     // Real stored values only. The vendor is agreeing to these by claiming, so the
     // block is omitted entirely when both are zero rather than showing "$0.00 / 0%".

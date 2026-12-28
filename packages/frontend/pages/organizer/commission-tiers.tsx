@@ -231,7 +231,7 @@ const CommissionTiersPage: React.FC = () => {
       const next = toRows(response.data.tiers || []);
       setRows(next);
       setSavedSnapshot(snapshot(next));
-      showToast('Commission rates saved', 'success');
+      showToast('Commission rates saved. They count for items brought in from now on.', 'success');
     } catch (error: any) {
       const message =
         error?.response?.data?.error || "We couldn't save your commission rates. Try again.";
@@ -488,6 +488,12 @@ const CommissionTiersPage: React.FC = () => {
                   <p className="mt-4 text-xs text-warm-500 dark:text-warm-400">
                     An item is paid at the rate of the band its price falls into. A band starts where
                     the one below it ends, so every price is covered.
+                  </p>
+                  <p className="mt-2 text-xs text-warm-500 dark:text-warm-400">
+                    New rates count for items brought in from now on. Items you already have keep the
+                    rates they came in under. We ask each consignor on tiered commission to accept the
+                    change. Someone who accepted earlier rates stays on those for new items too, until
+                    they accept.
                   </p>
                 </>
               )}

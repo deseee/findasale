@@ -202,6 +202,7 @@ interface Sale {
     photoUrls: string[];
     auctionClosed?: boolean;
     listingType?: string;
+    reverseAuction?: boolean; // the daily price drop is running
     organizerDiscountAmount?: number; // D-XP-003: Organizer-funded item discount
     organizerDiscountXp?: number; // D-XP-003: XP cost of discount
     priceBeforeMarkdown?: number | null; // Feature #91: Auto-Markdown original price
@@ -2133,7 +2134,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                               </div>
                             )}
                             {/* Listing type badge (non-fixed) */}
-                            {item.listingType && item.listingType !== 'FIXED' && (
+                            {item.listingType && item.listingType !== 'FIXED' && (item.listingType !== 'REVERSE_AUCTION' || item.reverseAuction) && (
                               <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full text-xs font-medium" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 10, background: 'rgba(11,15,23,0.7)', backdropFilter: 'blur(6px)', color: '#F2F0EA', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                                 {item.listingType === 'AUCTION' ? '⚖ Auction' : item.listingType === 'REVERSE_AUCTION' ? '↓ Drops daily' : item.listingType === 'LIVE_DROP' ? '⚡ Live drop' : 'In-person'}
                               </div>

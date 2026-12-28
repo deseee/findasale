@@ -231,6 +231,25 @@ describe('POST /bulk: lastEditedAt stamping', () => {
     }
   });
 
+  it('attaching a consignor puts their current terms on items that move, and leaves the terms of items that are already theirs', async () => {
+    mockPrisma.organizer.findUnique.mockResolvedValue({ id: 'org-1', subscriptionTier: 'TEAMS' });
+    mockPrisma.organizerWorkspace = { findFirst: jest.fn(async () => ({ id: 'ws-1' })) };
+    mockPrisma.consignor = {
+      findFirst: jest.fn(async () => ({ id: 'con-1' })),
+      findUnique: jest.fn(async () => ({ id: 'con-1', currentTermsId: 'terms-now' })),
+    };
+    mockPrisma.item.findMany.mockResolvedValue([saleItem('a'), saleItem('b', { consignorId: 'con-1' }), saleItem('c', { consignorId: 'con-2' })]);
+    const res = makeRes();
+    await bulk(makeReq({ itemIds: ['a', 'b', 'c'], operation: 'consignor', value: { consignorId: 'con-1' } }), res);
+    expect(res.statusCode).toBe(200);
+    const calls = updateManyCalls();
+    expect(calls[0]).toEqual({
+      where: { id: { in: ['a', 'c'] } },
+      data: { consignorId: 'con-1', consignorTermsId: 'terms-now', lastEditedAt: expect.any(Date) },
+    });
+    expect(calls[1]).toEqual({ where: { id: { in: ['b'] } }, data: { lastEditedAt: expect.any(Date) } });
+  });
+
   it('a dry run writes nothing', async () => {
     mockPrisma.item.findMany.mockResolvedValue([saleItem('a')]);
     const res = makeRes();

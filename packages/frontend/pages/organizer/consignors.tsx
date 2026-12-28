@@ -18,6 +18,13 @@ import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import ConsignorPayoutModal from '../../components/ConsignorPayoutModal';
 import { PAYMENT_METHODS, fmtMoney } from '../../lib/types/consignorSettlement';
+import {
+  ConsignorTermsInfo,
+  PAYOUT_ACCOUNT_WAITING_LABEL,
+  PayoutAccountPending,
+  keepsEarlierTerms,
+  termsAskedMessage,
+} from '../../lib/types/consignorTerms';
 import Link from 'next/link';
 import { Trash2, Edit2, DollarSign, Copy, Check, Percent, Camera, X, Link2, RefreshCw, Mail, MessageCircle, Inbox, CalendarClock } from 'lucide-react';
 
@@ -52,6 +59,8 @@ interface Consignor {
   // Consignor invite + Square (2026-10-06). Optional so an older API response cannot break the page.
   inviteEmailSentAt?: string | null; // last successful welcome-invite email
   squareStatus?: 'NOT_CONNECTED' | 'ACTIVE' | 'NEEDS_ACTIVATION';
+  terms?: ConsignorTermsInfo | null;
+  payoutAccountPending?: PayoutAccountPending | null;
 }
 
 // Result of the welcome invite reported by POST /consignors, intake approve, and send-invite.
@@ -334,6 +343,14 @@ const ConsignorsPage: React.FC = () => {
     setFormData(prev => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
   };
 
+  // Editing a consignor's split: the note under the rate says which items it counts for.
+  const splitChanged =
+    modalMode === 'edit' &&
+    !!editingConsignor &&
+    formData.commissionRate !== '' &&
+    (Number(formData.commissionRate) !== Number(editingConsignor.commissionRate) ||
+      formData.useTieredCommission !== Boolean((editingConsignor as any).useTieredCommission));
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.name || !formData.commissionRate) {
@@ -409,8 +426,9 @@ const ConsignorsPage: React.FC = () => {
         }
       } else if (editingConsignor) {
         const response = await api.put(`/consignors/${editingConsignor.id}`, payload);
+        const { termsAsked, ...updatedConsignor } = response.data;
         setConsignors(prev =>
-          prev.map(c => (c.id === editingConsignor.id ? response.data : c))
+          prev.map(c => (c.id === editingConsignor.id ? updatedConsignor : c))
         );
         // A changed email gets a new portal link on the server; the link sent to the old address stops working.
         showToast(
@@ -419,6 +437,8 @@ const ConsignorsPage: React.FC = () => {
             : 'Consignor updated',
           'success'
         );
+        const askedMessage = termsAskedMessage(termsAsked);
+        if (askedMessage) showToast(askedMessage, termsAsked.sent ? 'success' : 'info');
       }
 
       handleCloseModal();
@@ -953,10 +973,23 @@ const ConsignorsPage: React.FC = () => {
                             {SQUARE_BADGE[consignor.squareStatus].label}
                           </span>
                         )}
+                        {consignor.payoutAccountPending && (
+                          <Link
+                            href={`/organizer/consignors/${consignor.id}`}
+                            className="inline-flex items-center px-2 py-1 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 hover:underline"
+                          >
+                            {PAYOUT_ACCOUNT_WAITING_LABEL}
+                          </Link>
+                        )}
                       </div>
                       <p className="text-sm text-amber-600 dark:text-amber-400 font-bold mt-2">
-                        Commission: {Number(consignor.commissionRate).toFixed(1)}%
+                        Commission: {consignor.terms ? consignor.terms.current : `${Number(consignor.commissionRate).toFixed(1)}%`}
                       </p>
+                      {keepsEarlierTerms(consignor.terms) && (
+                        <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">
+                          New split waiting for them to accept: {consignor.terms?.offered}
+                        </p>
+                      )}
                       {/* Consignor payouts: what is still unpaid to this consignor. */}
                       {Number(consignor.owedAmount || 0) > 0 && (
                         <p className="inline-flex items-center gap-1 mt-2 px-2 py-1 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300">
@@ -1284,6 +1317,17 @@ const ConsignorsPage: React.FC = () => {
                   Percentage of sold item price paid to consignor
                 </p>
               </div>
+
+              {splitChanged && (
+                <div className="mb-4 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-3 text-sm text-amber-800 dark:text-amber-300" role="status">
+                  This counts for items brought in from now on. Items you already have keep the split
+                  they came in under. We ask {editingConsignor?.name} to accept the change
+                  {editingConsignor?.terms?.accepted
+                    ? `, and until then new items come in at ${editingConsignor.terms.current}, as agreed before.`
+                    : '.'}
+                  {!formData.email && ' There is no email on file, so open their portal link together to accept it.'}
+                </div>
+              )}
 
               <div className="mb-6">
                 <label className="flex items-start gap-2 cursor-pointer">
@@ -1767,7 +1811,6 @@ const ConsignorsPage: React.FC = () => {
         <ConsignorPayoutModal
           consignorId={paymentTarget.id}
           consignorName={paymentTarget.name}
-          commissionRate={Number(paymentTarget.commissionRate)}
           preferredPayoutMethod={paymentTarget.preferredPayoutMethod}
           email={paymentTarget.email}
           onClose={() => setPaymentTarget(null)}

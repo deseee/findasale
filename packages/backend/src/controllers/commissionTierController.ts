@@ -11,6 +11,7 @@ import {
   loadLadderAsInput,
   replaceLadder,
 } from '../services/commissionTierService';
+import { askConsignorToAcceptTerms } from '../services/consignorTermsAcceptance';
 
 /**
  * commissionTierController.ts — organizer-facing CRUD for the CommissionTier
@@ -103,6 +104,18 @@ async function requireOptIn(workspaceId: string, res: Response): Promise<boolean
   return false;
 }
 
+/**
+ * Save the ladder, then ask the tiered consignors to accept it. The mails go out one by one after the answer: there can
+ * be many, and each consignor is asked once per change however often this runs (askConsignorToAcceptTerms).
+ */
+async function saveLadder(workspaceId: string, tiers: TierInput[]) {
+  const saved = await replaceLadder(workspaceId, tiers);
+  void (async () => {
+    for (const id of saved.consignorIdsToAsk) await askConsignorToAcceptTerms(id);
+  })();
+  return saved.tiers;
+}
+
 function sendValidationError(res: Response, error: unknown): boolean {
   if (error instanceof LadderValidationError) {
     res.status(400).json({ error: error.message, code: 'INVALID_LADDER' });
@@ -153,7 +166,7 @@ export const replaceCommissionTiers = async (req: AuthRequest, res: Response) =>
 
     const payload = Array.isArray(req.body) ? req.body : req.body?.tiers;
     const tiers = coerceLadderInput(payload);
-    const saved = await replaceLadder(ctx.workspaceId, tiers);
+    const saved = await saveLadder(ctx.workspaceId, tiers);
 
     return res.status(200).json({ tiers: saved });
   } catch (error) {
@@ -179,7 +192,7 @@ export const createCommissionTier = async (req: AuthRequest, res: Response) => {
     const current = await loadLadderAsInput(ctx.workspaceId);
     const projected: TierInput[] = [...current.map((c) => c.input), incoming];
 
-    const saved = await replaceLadder(ctx.workspaceId, projected);
+    const saved = await saveLadder(ctx.workspaceId, projected);
     return res.status(201).json({ tiers: saved });
   } catch (error) {
     if (sendValidationError(res, error)) return;
@@ -232,7 +245,7 @@ export const updateCommissionTier = async (req: AuthRequest, res: Response) => {
     );
 
     const projected: TierInput[] = current.map((c) => (c.id === id ? merged : c.input));
-    const saved = await replaceLadder(ctx.workspaceId, projected);
+    const saved = await saveLadder(ctx.workspaceId, projected);
 
     return res.status(200).json({ tiers: saved });
   } catch (error) {
@@ -274,7 +287,7 @@ export const deleteCommissionTier = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    const saved = await replaceLadder(ctx.workspaceId, projected);
+    const saved = await saveLadder(ctx.workspaceId, projected);
     return res.status(200).json({ tiers: saved });
   } catch (error) {
     if (sendValidationError(res, error)) return;
@@ -295,7 +308,7 @@ export const resetCommissionTiers = async (req: AuthRequest, res: Response) => {
     if (!ctx) return;
     if (!(await requireOptIn(ctx.workspaceId, res))) return;
 
-    const saved = await replaceLadder(ctx.workspaceId, DEFAULT_LADDER);
+    const saved = await saveLadder(ctx.workspaceId, DEFAULT_LADDER);
     return res.status(200).json({ tiers: saved });
   } catch (error) {
     if (sendValidationError(res, error)) return;

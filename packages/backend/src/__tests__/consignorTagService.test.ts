@@ -222,19 +222,32 @@ describe('resolveTagLines', () => {
   });
 });
 
-function makeTx(opts: { existing?: any; consignor?: any } = {}) {
+function makeTx(opts: { existing?: any; consignor?: any; terms?: any[] } = {}) {
   return {
     item: {
       findFirst: jest.fn().mockResolvedValue(opts.existing ?? null),
       create: jest.fn().mockResolvedValue({ id: 'minted1' }),
     },
     consignor: { findFirst: jest.fn().mockResolvedValue(opts.consignor === undefined ? { id: 'cons1', archivedAt: null } : opts.consignor) },
+    consignorTerms: { findMany: jest.fn().mockResolvedValue(opts.terms ?? [{ id: 'terms_first01' }]) },
   };
 }
 
 const MINT = { saleId: 'sale1', organizerId: 'org1', consignorId: 'cons1', priceCents: 500, nonce: 'tag1', paymentRef: 'pay1' };
 
 describe('mintTagItemInTx', () => {
+  it('pays the tag at the terms of the day it was printed, and a tag from before that at the oldest terms', async () => {
+    const terms = [{ id: 'terms_first01' }, { id: 'terms_second2' }];
+    const mintedWith = async (nonce: string) => {
+      const tx = makeTx({ terms });
+      await mintTagItemInTx(tx, { ...MINT, nonce });
+      return tx.item.create.mock.calls[0][0].data.consignorTermsId;
+    };
+    expect(await mintedWith(`tag1-${'terms_second2'.slice(-8)}`)).toBe('terms_second2');
+    expect(await mintedWith('tag1')).toBe('terms_first01');
+    expect(await mintedWith('tag1-unknown0')).toBe('terms_first01');
+  });
+
   it('creates a photo-less SOLD consignor item that is hidden from shoppers and exempt from markdown', async () => {
     const tx = makeTx();
     const out = await mintTagItemInTx(tx, MINT);

@@ -554,7 +554,41 @@ export type SquareBoothFeeChargeResult = SquareBoothFeeChargeSuccess | SquareBoo
 const boothFeeOutcomeUnknown = (err: unknown): boolean =>
   !(err instanceof SquareError) ||
   !(Number((err as any).statusCode) < 500) ||
-  (err as any).errors?.[0]?.code === 'IDEMPOTENCY_KEY_REUSED';
+  isSquareKeyReused(err);
+
+/** Square already holds this idempotency key for another request, so repeating that earlier request cannot charge anything new. */
+export const isSquareKeyReused = (err: unknown): boolean =>
+  err instanceof SquareError && (err as any).errors?.[0]?.code === 'IDEMPOTENCY_KEY_REUSED';
+
+/**
+ * Asks Square what became of a booth-rent payment it never answered. Reads only. Payments carry the charge row's id as reference;
+ * `since` is when the attempt was first sent, so an earlier, declined attempt of the same row is not mistaken for this one.
+ * Null: Square has no such payment. Throws when Square cannot be read to the end or the payment is still open.
+ */
+export async function findVendorBoothFeePayment(params: {
+  hubOwnerAccessToken: string;
+  locationId?: string | null;
+  chargeId: string;
+  since: Date;
+}): Promise<{ outcome: 'PAID'; paymentId: string } | { outcome: 'DECLINED' } | null> {
+  const client = getSquareClientForMerchant(params.hubOwnerAccessToken);
+  const page: any = await client.payments.list({
+    beginTime: new Date(params.since.getTime() - 5 * 60 * 1000).toISOString(),
+    ...(params.locationId ? { locationId: params.locationId } : {}),
+    limit: 100,
+    sortOrder: 'DESC',
+  });
+  let read = 0;
+  let declined = false;
+  for await (const payment of page) {
+    if (++read > 5000) throw new Error('Too many payments to look through');
+    if (payment?.referenceId !== params.chargeId.slice(0, 40)) continue;
+    if (payment.status === 'COMPLETED' || payment.status === 'APPROVED') return { outcome: 'PAID', paymentId: payment.id };
+    if (payment.status !== 'FAILED' && payment.status !== 'CANCELED') throw new Error(`Payment ${payment.id} is still ${payment.status}`);
+    declined = true;
+  }
+  return declined ? { outcome: 'DECLINED' } : null;
+}
 
 /**
  * The one Square call this design needs (§4/§6.2): create (one per charge row) a Customer in the HUB OWNER's

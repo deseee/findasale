@@ -617,7 +617,7 @@ export const getSale = async (req: Request, res: Response) => {
           select: {
             id: true, title: true, description: true, price: true,
             auctionStartPrice: true, auctionReservePrice: true, currentBid: true, bidIncrement: true,
-            auctionEndTime: true, auctionClosed: true, listingType: true,
+            auctionEndTime: true, auctionClosed: true, listingType: true, reverseAuction: true,
             status: true, photoUrls: true, category: true, condition: true,
             organizerDiscountAmount: true, organizerDiscountXp: true,
             priceBeforeMarkdown: true, markdownApplied: true,

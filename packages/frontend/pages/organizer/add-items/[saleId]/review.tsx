@@ -53,6 +53,7 @@ import {
   type AutosaveController,
   type AutosaveStatus,
 } from '../../../../lib/reviewAutosave';
+import { reverseAuctionFields, reverseAuctionProblem } from '../../../../lib/reverseAuction';
 import {
   mergeEditStateFromServer,
   typedPriceDiffersFromSaved,
@@ -156,6 +157,7 @@ interface Item {
   card?: { game?: string | null; conditionCode?: string | null; grader?: string | null; grade?: string | null } | null; // trading card record (null for non-cards)
   quantity: number;
   listingType?: string; // FIXED | AUCTION | REVERSE_AUCTION
+  reverseAuction?: boolean; // the daily drop is running
   reverseDailyDrop?: number | null; // cents per day for REVERSE_AUCTION
   reverseFloorPrice?: number | null; // minimum price in cents for REVERSE_AUCTION
   photoUrls: string[];
@@ -308,8 +310,9 @@ function buildEditStateFromItem(item: Item): ItemEditState {
     conditionGrade: item.conditionGrade ?? undefined, // #64
     quantity: item.quantity ?? 1,
     listingType: item.listingType ?? 'FIXED',
-    reverseDailyDrop: item.reverseDailyDrop ?? undefined,
-    reverseFloorPrice: item.reverseFloorPrice ?? undefined,
+    // Amounts are filled in only while the daily drop is running; otherwise the organizer enters them to start it.
+    reverseDailyDrop: item.reverseAuction ? item.reverseDailyDrop ?? undefined : undefined,
+    reverseFloorPrice: item.reverseAuction ? item.reverseFloorPrice ?? undefined : undefined,
     aspectRatio: '4:3',
     brightness: 50,
     contrast: 50,
@@ -1165,6 +1168,11 @@ const ReviewPage = () => {
           showToast(`${unpubData.extensionRemovalsQueued} listing${unpubData.extensionRemovalsQueued !== 1 ? 's' : ''} on extension-driven marketplaces will be removed the next time your browser extension runs. Keep Chrome open with the extension signed in.`, 'info');
         }
       } else {
+        const reverseProblem = getReverseProblem(item);
+        if (reverseProblem) {
+          showToast(reverseProblem, 'error');
+          return;
+        }
         // Publish: use dedicated publish endpoint. Finish any autosave first and freeze the card.
         await autosave.flush(item.id);
         autosave.hold(item.id);
@@ -1498,12 +1506,24 @@ const ReviewPage = () => {
     clearSuggestedPrice(itemId);
   };
 
+  /** Why this card's reverse auction cannot start yet, or null (also null for every other listing type). */
+  const getReverseProblem = (item: Item): string | null => {
+    const st = editStates.get(item.id) ?? buildEditStateFromItem(item);
+    if (st.listingType !== 'REVERSE_AUCTION') return null;
+    return reverseAuctionProblem(Math.round((parseFloat(getPriceInput(item.id)) || 0) * 100), st.reverseDailyDrop, st.reverseFloorPrice);
+  };
+
   /** Approve a single item. Blocks if price is empty. */
   const handleApproveItem = async (item: Item) => {
     const priceStr = getPriceInput(item.id);
     const priceVal = parseFloat(priceStr);
     if (!priceStr.trim() || isNaN(priceVal) || priceVal <= 0) {
       setPriceErrors(prev => new Set(prev).add(item.id));
+      return;
+    }
+    const reverseProblem = getReverseProblem(item);
+    if (reverseProblem) {
+      showToast(reverseProblem, 'error');
       return;
     }
     // Save price + tags then publish.
@@ -1540,6 +1560,7 @@ const ReviewPage = () => {
             ? { packageConfirmedByOrganizer: true, packageEstimateSource: 'ORGANIZER' }
             : {}),
           ebayShippingOverride: editState.ebayShippingOverride ?? null,
+          ...(reverseAuctionFields(editState.listingType, editState.reverseDailyDrop, editState.reverseFloorPrice) ?? {}),
         },
       });
       await api.post(`/items/${item.id}/publish`);
@@ -1576,14 +1597,20 @@ const ReviewPage = () => {
     const pending = items.filter(i => i.draftStatus !== 'PUBLISHED' && !approvedIds.has(i.id));
     const unpriced: string[] = [];
     const toApprove: Item[] = [];
+    let reverseIncomplete = 0;
     for (const item of pending) {
       const priceStr = getPriceInput(item.id);
       const priceVal = parseFloat(priceStr);
       if (!priceStr.trim() || isNaN(priceVal) || priceVal <= 0) {
         unpriced.push(item.id);
+      } else if (getReverseProblem(item)) {
+        reverseIncomplete++;
       } else {
         toApprove.push(item);
       }
+    }
+    if (reverseIncomplete > 0) {
+      showToast(`${reverseIncomplete} reverse auction${reverseIncomplete !== 1 ? 's' : ''} not approved. Enter a daily drop above $0 and a lowest price below the price.`, 'error');
     }
     if (unpriced.length > 0) {
       setPriceErrors(new Set(unpriced));
@@ -1629,6 +1656,7 @@ const ReviewPage = () => {
               ? { packageConfirmedByOrganizer: true, packageEstimateSource: 'ORGANIZER' }
               : {}),
             ebayShippingOverride: editState.ebayShippingOverride ?? null,
+            ...(reverseAuctionFields(editState.listingType, editState.reverseDailyDrop, editState.reverseFloorPrice) ?? {}),
           },
         });
         await api.post(`/items/${item.id}/publish`);
@@ -2900,19 +2928,22 @@ const ReviewPage = () => {
                                 <div>
                                   <label className="text-xs font-medium text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] mb-1 block">Daily drop ($)</label>
                                   <input type="number" min="0" step="0.01"
-                                    value={(editState.reverseDailyDrop || 0) / 100}
-                                    onChange={(e) => handleEditChange(item.id, 'reverseDailyDrop', Math.round(parseFloat(e.target.value || '0') * 100))}
+                                    value={editState.reverseDailyDrop != null ? editState.reverseDailyDrop / 100 : ''}
+                                    onChange={(e) => handleEditChange(item.id, 'reverseDailyDrop', e.target.value === '' ? undefined : Math.round(parseFloat(e.target.value) * 100))}
                                     placeholder="0.00" aria-label="Daily drop"
                                     className="w-full border border-black/18 dark:border-[#3A3A3C] bg-white dark:bg-[#3A3A3C] text-[#1A1814] dark:text-[#F5F5F0] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#C8552B]/40" />
                                 </div>
                                 <div>
-                                  <label className="text-xs font-medium text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] mb-1 block">Floor price ($)</label>
+                                  <label className="text-xs font-medium text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] mb-1 block">Lowest price ($)</label>
                                   <input type="number" min="0" step="0.01"
-                                    value={(editState.reverseFloorPrice || 0) / 100}
-                                    onChange={(e) => handleEditChange(item.id, 'reverseFloorPrice', Math.round(parseFloat(e.target.value || '0') * 100))}
-                                    placeholder="0.00" aria-label="Floor price"
+                                    value={editState.reverseFloorPrice != null ? editState.reverseFloorPrice / 100 : ''}
+                                    onChange={(e) => handleEditChange(item.id, 'reverseFloorPrice', e.target.value === '' ? undefined : Math.round(parseFloat(e.target.value) * 100))}
+                                    placeholder="0.00" aria-label="Lowest price"
                                     className="w-full border border-black/18 dark:border-[#3A3A3C] bg-white dark:bg-[#3A3A3C] text-[#1A1814] dark:text-[#F5F5F0] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#C8552B]/40" />
                                 </div>
+                                <p className="col-span-2 text-xs text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]">
+                                  {getReverseProblem(item) ?? 'The price drops by this amount each day until it reaches the lowest price.'}
+                                </p>
                               </div>
                             )}
 

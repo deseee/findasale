@@ -72,6 +72,7 @@ function makeTx(l: any, flipCount = 1) {
       findMany: jest.fn().mockResolvedValue([]),
     },
     consignor: { findFirst: jest.fn().mockResolvedValue({ id: 'con1', archivedAt: null }) },
+    consignorTerms: { findMany: jest.fn().mockResolvedValue([{ id: 'terms_1' }]) },
     purchase: {
       create: jest.fn().mockImplementation(async ({ data }: any) => {
         const row = { id: `pur_${purchases.length + 1}`, ...data };

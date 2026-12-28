@@ -10,10 +10,12 @@ var mockPrisma: any = {
   organizerWorkspace: { findFirst: jest.fn() },
   consignor: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn(), delete: jest.fn() },
   user: { findMany: jest.fn() },
-  item: { count: jest.fn() },
+  item: { count: jest.fn(), updateMany: jest.fn() },
+  consignorPayoutAccountChange: { updateMany: jest.fn() },
   purchase: { count: jest.fn() },
   consignorPayout: { count: jest.fn() },
   consignorPayoutItem: { count: jest.fn() },
+  $transaction: jest.fn(),
 };
 var mockRevoke: any = jest.fn();
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
@@ -45,6 +47,8 @@ beforeEach(() => {
   mockPrisma.consignor.findFirst.mockResolvedValue({ id: 'con1', email: 'Alex@Example.com', portalToken: 'old' });
   mockPrisma.consignor.update.mockImplementation(async ({ data }: any) => ({ id: 'con1', ...data }));
   mockPrisma.user.findMany.mockResolvedValue([]);
+  mockPrisma.$transaction.mockImplementation(async (arg: any) => (typeof arg === 'function' ? arg(mockPrisma) : Promise.all(arg)));
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
   for (const m of ['item', 'purchase', 'consignorPayout', 'consignorPayoutItem']) mockPrisma[m].count.mockResolvedValue(0);
 });
 
@@ -60,6 +64,24 @@ describe('updateConsignor', () => {
     expect(data.inviteEmailSentAt).toBeNull();
   });
 
+  it('a changed email keeps the old address on record and stops a payout account link that was mailed to it', async () => {
+    const data = await dataFor({ email: 'new@example.com' });
+    expect(data.previousEmail).toBe('Alex@Example.com');
+    expect(data.emailChangedAt).toBeInstanceOf(Date);
+    expect(mockPrisma.consignorPayoutAccountChange.updateMany).toHaveBeenCalledWith({
+      where: { pendingKey: 'con1' },
+      data: { codeHash: null, codeSentAt: null, codeExpiresAt: null },
+    });
+  });
+
+  it('a second change of email within two weeks keeps the first address', async () => {
+    mockPrisma.consignor.findFirst.mockResolvedValue({ id: 'con1', email: 'second@example.com', previousEmail: 'first@example.com', emailChangedAt: new Date() });
+    expect((await dataFor({ email: 'third@example.com' })).previousEmail).toBe('first@example.com');
+    mockPrisma.consignor.update.mockClear();
+    mockPrisma.consignor.findFirst.mockResolvedValue({ id: 'con1', email: 'second@example.com', previousEmail: 'first@example.com', emailChangedAt: new Date('2020-01-01') });
+    expect((await dataFor({ email: 'third@example.com' })).previousEmail).toBe('second@example.com');
+  });
+
   it.each([
     ['the same email in another case or with spaces', { email: ' alex@example.com ' }],
     ['no email in the body', { name: 'Alex B' }],
@@ -67,6 +89,8 @@ describe('updateConsignor', () => {
     const data = await dataFor(body);
     expect(data).not.toHaveProperty('portalToken');
     expect(data).not.toHaveProperty('inviteEmailSentAt');
+    expect(data).not.toHaveProperty('previousEmail');
+    expect(mockPrisma.consignorPayoutAccountChange.updateMany).not.toHaveBeenCalled();
   });
 });
 

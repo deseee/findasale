@@ -6,15 +6,11 @@
  * ADR-073: Directory Scraper Phase 1 — State licensing data
  */
 
-import https from 'https';
 import axios from 'axios';
 import { RateLimiter, defaultRateLimiter } from '../rateLimiter';
 import { getOrCreateScrapedOrganizer } from '../index';
 import { prisma } from '../../../lib/prisma';
 import { getRandomUserAgent } from '../userAgents';
-
-// Missouri DPS cert chain is missing intermediate — rejectUnauthorized: false required
-const moHttpsAgent = new https.Agent({ rejectUnauthorized: false });
 
 // NOTE: pr.mo.gov is connection-refused (decommissioned). Missouri moved professional
 // registration to the MOPRO Salesforce portal: https://mopro.mo.gov/license/s/license-search
@@ -33,7 +29,6 @@ export async function runMissouriLicensingScraper(): Promise<void> {
     await rateLimiter.waitBeforeRequest(domain);
 
     const searchResponse = await axios.get<string>(MO_SEARCH_URL, {
-      httpsAgent: moHttpsAgent,
       headers: {
         'User-Agent': getRandomUserAgent(),
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -84,6 +79,11 @@ export async function runMissouriLicensingScraper(): Promise<void> {
     }
     console.log(`[MissouriLicensing] Complete: ${totalRecords} processed, ${createdOrganizers} created/updated`);
   } catch (error) {
+    // The site's certificate is checked like every other source's. If the site sends an incomplete chain the run stops here.
+    const code = String((error as { code?: unknown })?.code ?? '');
+    if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(code)) {
+      console.error(`[MissouriLicensing] Stopped: the certificate of ${domain} could not be verified (${code}). Nothing was read.`);
+    }
     console.error('[MissouriLicensing] Scraper error:', error);
     throw error;
   }

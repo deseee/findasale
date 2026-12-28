@@ -176,6 +176,12 @@ describe('reverse-auction rows', () => {
     expect(r.data).toMatchObject({ listingType: 'REVERSE_AUCTION', reverseAuction: true, reverseDailyDrop: 500, reverseFloorPrice: 4050, price: 100 });
     expect(r.data.reverseStartDate).toBeInstanceOf(Date);
   });
+  it('starts today when the file gives no start date, and refuses amounts under one cent', () => {
+    const r = buildImportItem({ title: 'x', price: '100', reverseAuction: 'true', reverseDailyDrop: '5', reverseFloorPrice: '40' }, ctx());
+    expect(r.ok && r.data.reverseStartDate).toBeInstanceOf(Date);
+    expect(buildImportItem({ title: 'x', price: '100', reverseAuction: 'true', reverseDailyDrop: '0.001', reverseFloorPrice: '40' }, ctx()).ok).toBe(false);
+    expect(buildImportItem({ title: 'x', price: '100', reverseAuction: 'true', reverseDailyDrop: '5', reverseFloorPrice: '0' }, ctx()).ok).toBe(false);
+  });
   it('validates the reverse-auction set', () => {
     expect(buildImportItem({ title: 'x', reverseAuction: '1', reverseDailyDrop: '5', reverseFloorPrice: '1' }, ctx()).ok).toBe(false); // no price
     expect(buildImportItem({ title: 'x', price: '100', reverseAuction: '1', reverseFloorPrice: '1' }, ctx()).ok).toBe(false); // no drop

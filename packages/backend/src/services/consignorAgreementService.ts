@@ -1,6 +1,8 @@
+import { createHash } from 'crypto';
 import { prisma } from '../lib/prisma';
 import { getConsignorMarkdownPolicyNotice } from './commissionCalcService';
 import { getConsignmentMinimumPriceCents } from '../controllers/itemController';
+import { describeTerms, offeredFigures, termsKey } from './consignorTermsService';
 
 /**
  * In-app consignor agreement (Patrick, 2026-09-25): the consignor agreement now lives in
@@ -47,6 +49,10 @@ export interface RenderedConsignorAgreement {
   bodyMarkdown: string; // raw template as stored (with {{placeholders}})
   renderedMarkdown: string; // same text with this consignor's real values substituted
   createdAt: Date;
+  /** Key of the terms in this text (consignorTermsService.termsKey). */
+  termsKey: string;
+  /** Key of the terms and the whole text. Comes back when the consignor accepts, so only a text that was shown is kept. */
+  acceptKey: string;
 }
 
 /**
@@ -87,7 +93,7 @@ function humanizeDisposition(disposition: string | null): string {
 
 /**
  * Renders the current agreement for a given consignor, substituting their real
- * commissionRate, returnPeriodDays, unsoldItemDisposition, and the organizer's real
+ * commissionRate (or the price bands when tiered), returnPeriodDays, unsoldItemDisposition, and the organizer's real
  * configured markdown schedule (via getConsignorMarkdownPolicyNotice). Returns null if the
  * consignor doesn't exist.
  */
@@ -100,6 +106,7 @@ export async function renderConsignorAgreementForConsignor(
       id: true,
       workspaceId: true,
       commissionRate: true,
+      useTieredCommission: true,
       returnPeriodDays: true,
       unsoldItemDisposition: true,
       workspace: {
@@ -117,18 +124,23 @@ export async function renderConsignorAgreementForConsignor(
   const minimumPriceCents = await getConsignmentMinimumPriceCents(organizerId);
   const minimumPriceDisplay = `$${(minimumPriceCents / 100).toFixed(minimumPriceCents % 100 === 0 ? 0 : 2)}`;
 
+  const offered = await offeredFigures(prisma, consignor);
+
   const renderedMarkdown = version.bodyMarkdown
-    .replace(/\{\{\s*commissionRate\s*\}\}/g, `${consignor.commissionRate.toNumber()}%`)
+    .replace(/\{\{\s*commissionRate\s*\}\}/g, () => describeTerms(offered))
     .replace(/\{\{\s*returnPeriodDays\s*\}\}/g, String(consignor.returnPeriodDays))
     .replace(/\{\{\s*unsoldItemDisposition\s*\}\}/g, humanizeDisposition(consignor.unsoldItemDisposition))
     .replace(/\{\{\s*markdownPolicySummary\s*\}\}/g, markdownPolicy.summary)
     .replace(/\{\{\s*consignmentMinimumPrice\s*\}\}/g, minimumPriceDisplay)
     .replace(/\{\{\s*businessName\s*\}\}/g, consignor.workspace.owner.businessName);
 
+  const key = termsKey(offered);
   return {
     version: version.version,
     bodyMarkdown: version.bodyMarkdown,
     renderedMarkdown,
     createdAt: version.createdAt,
+    termsKey: key,
+    acceptKey: createHash('sha256').update(`${key}|${renderedMarkdown}`).digest('hex').slice(0, 32),
   };
 }

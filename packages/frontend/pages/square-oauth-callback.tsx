@@ -51,6 +51,8 @@ interface SquareCallbackResult {
   squareLocationId: string | null;
   payoutsFlaggedForReview: boolean;
   tokenPersisted: boolean;
+  /** Consignor only: a different account than before, used once the change is confirmed. */
+  pendingConfirmation?: boolean;
 }
 
 const REDIRECT_DELAY_MS = 1500;
@@ -162,7 +164,8 @@ export default function SquareOAuthCallbackPage() {
       setResult(data);
       setPageState('success');
 
-      const target = REDIRECT_TARGET[data.ownerType];
+      // A change that still waits for confirmation has something to read, so it does not move on by itself.
+      const target = data.pendingConfirmation ? undefined : REDIRECT_TARGET[data.ownerType];
       if (target) {
         window.setTimeout(() => {
           router.push(target);
@@ -188,12 +191,16 @@ export default function SquareOAuthCallbackPage() {
         `${process.env.NEXT_PUBLIC_API_URL || '/api'}/consignors/portal/${encodeURIComponent(portalToken)}/square/callback`,
         { code, state: oauthState }
       );
-      const outcome = response.data?.needsActivation ? 'needs-activation' : 'connected';
+      const outcome = response.data?.pendingConfirmation
+        ? 'waiting'
+        : response.data?.needsActivation
+        ? 'needs-activation'
+        : 'connected';
       window.location.replace(portalSquareResultHref(portalToken, outcome));
     } catch (err: any) {
       const errCode = err?.response?.data?.code;
       window.location.replace(
-        portalSquareResultHref(portalToken, errCode === 'SQUARE_ALREADY_CONNECTED' || errCode === 'SQUARE_ACCOUNT_MISMATCH' ? 'already-connected' : 'error')
+        portalSquareResultHref(portalToken, errCode === 'SQUARE_ALREADY_CONNECTED' ? 'already-connected' : 'error')
       );
     }
   };
@@ -214,7 +221,9 @@ export default function SquareOAuthCallbackPage() {
 
   const handleContinue = () => {
     if (result) {
-      const target = REDIRECT_TARGET[result.ownerType];
+      const target = result.pendingConfirmation
+        ? `/organizer/consignors/${encodeURIComponent(result.ownerId)}`
+        : REDIRECT_TARGET[result.ownerType];
       if (target) {
         router.push(target);
         return;
@@ -247,15 +256,17 @@ export default function SquareOAuthCallbackPage() {
                 <span className="text-2xl text-green-700 dark:text-green-400" aria-hidden="true">✓</span>
               </div>
               <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">
-                Square account connected
+                {result.pendingConfirmation ? 'One more step' : 'Square account connected'}
               </h1>
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                {result.ownerType === 'VENDOR_BOOTH'
+                {result.pendingConfirmation
+                  ? 'This is a different payout account than before, so it is not used yet. The change waits for confirmation. You can see where it stands on the consignor\'s page.'
+                  : result.ownerType === 'VENDOR_BOOTH'
                   ? 'Your booth is now connected to Square.'
                   : `You're all set. Square is now connected to ${OWNER_LABEL[result.ownerType]}.`}
               </p>
 
-              {!result.squareOnboarded && (
+              {!result.squareOnboarded && !result.pendingConfirmation && (
                 <div className="mb-4 rounded-lg border border-amber-200 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-3 text-left">
                   <p className="text-xs text-amber-800 dark:text-amber-200">
                     Your Square account setup isn't fully finished on Square's side yet. You may need to
@@ -287,7 +298,9 @@ export default function SquareOAuthCallbackPage() {
                 </>
               ) : (
                 <>
-                  <p className="text-xs text-gray-500 dark:text-gray-500 mb-4">Redirecting you shortly…</p>
+                  {!result.pendingConfirmation && (
+                    <p className="text-xs text-gray-500 dark:text-gray-500 mb-4">Redirecting you shortly…</p>
+                  )}
                   <button
                     onClick={handleContinue}
                     className="inline-flex justify-center py-2 px-4 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium rounded-lg transition"

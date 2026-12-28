@@ -8,11 +8,13 @@ var mockPrisma: any = {
   organizer: { findUnique: jest.fn() },
   organizerWorkspace: { findFirst: jest.fn(), findUnique: jest.fn(), delete: jest.fn() },
   consignor: { findFirst: jest.fn(), delete: jest.fn(), update: jest.fn() },
-  item: { count: jest.fn(), findMany: jest.fn() },
+  item: { count: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+  consignorPayoutAccountChange: { deleteMany: jest.fn() },
   purchase: { count: jest.fn() },
   consignorPayout: { count: jest.fn() },
   consignorPayoutItem: { count: jest.fn() },
   consignorSettlementBatch: { count: jest.fn() }, // 2026-11-05: ConsignorSettlementBatch.workspaceId is ON DELETE RESTRICT
+  $transaction: jest.fn(async (ops: any[]) => Promise.all(ops)),
 };
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@sentry/node', () => ({ captureException: jest.fn() }));
@@ -61,6 +63,8 @@ describe('consignorController delete and archive', () => {
     const res = makeRes();
     await ctl.deleteConsignor(teamsReq(), res);
     expect(mockPrisma.consignor.delete).toHaveBeenCalledWith({ where: { id: 'con1' } });
+    // Their unsold items stay, without that consignor's terms.
+    expect(mockPrisma.item.updateMany).toHaveBeenCalledWith({ where: { consignorId: 'con1' }, data: { consignorTermsId: null } });
     expect(res.status).toHaveBeenCalledWith(204);
   });
 

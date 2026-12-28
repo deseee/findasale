@@ -1,6 +1,7 @@
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../lib/prisma';
 import { DEFAULT_LADDER } from './commissionTierService';
+import { figuresOfTermsRow, offeredFigures, type TermsFigures } from './consignorTermsService';
 
 /**
  * ADR-096: single shared source of truth for consignor commission math.
@@ -17,6 +18,8 @@ import { DEFAULT_LADDER } from './commissionTierService';
 export interface SoldItemForPayout {
   id: string;
   price: number | Decimal | null;
+  /** Item.consignorTermsId: the terms the item came in under. Left out or null = the consignor's current terms. */
+  consignorTermsId?: string | null;
 }
 
 export interface TierBreakdownLine {
@@ -60,21 +63,17 @@ function safePrice(raw: number | Decimal | null | undefined): Decimal {
   return roundToCents(d);
 }
 
-function tierLabel(minPrice: Decimal, maxPrice: Decimal | null): string {
-  const min = minPrice.toFixed(2);
-  return maxPrice ? `$${min}-$${maxPrice.toFixed(2)}` : `$${min}+`;
+function tierLabel(minPrice: string, maxPrice: string | null): string {
+  return maxPrice ? `$${minPrice}-$${maxPrice}` : `$${minPrice}+`;
 }
 
 /**
- * Resolve a single item's consignor rate from a workspace's tier ladder.
+ * Resolve a single item's consignor rate from a tier ladder.
  * Ladder must be sorted by minPrice ascending before calling this. Boundary
  * rule: minPrice is inclusive, maxPrice is exclusive -- an item priced exactly
  * at a tier's minPrice falls into that (higher) tier, never the one below it.
  */
-function resolveTierForPrice(
-  price: Decimal,
-  sortedTiers: { id: string; minPrice: Decimal; maxPrice: Decimal | null; consignorRate: Decimal }[]
-) {
+function resolveTierForPrice(price: Decimal, sortedTiers: TermsFigures['tiers']) {
   for (const tier of sortedTiers) {
     const atOrAboveMin = price.greaterThanOrEqualTo(tier.minPrice);
     const belowMax = tier.maxPrice === null || price.lessThan(tier.maxPrice);
@@ -83,104 +82,87 @@ function resolveTierForPrice(
   // Defensive fallback: price below the lowest configured tier (e.g. organizer
   // deleted the $0 tier) -- use the lowest tier's rate rather than 0%, so a
   // misconfigured ladder underpays instead of silently paying nothing.
-  return sortedTiers[0] ?? null;
+  return sortedTiers[0];
 }
 
 /**
  * Compute a consignor's payout for a set of SOLD items.
  *
- * If consignor.useTieredCommission is false: every item's share is price * commissionRate / 100
- * (same rate as before this ADR -- zero behavior change for every existing consignor, since
- * tiered is strictly opt-in).
+ * Each item is paid at the terms it came in under (its ConsignorTerms row, see consignorTermsService.ts). An item without
+ * a row uses the consignor's current terms: the currentTermsId row, or commissionRate / useTieredCommission as they stand.
  *
- * If true: resolves each item's rate individually from the workspace's CommissionTier ladder
- * and returns a tierBreakdown for the organizer's CSV export.
+ * Flat terms: the item's share is price * rate / 100. Tiered terms: the rate comes from the price bands in those terms.
+ * tierBreakdown (for the organizer's CSV export) is set as soon as one item is paid by price band.
  *
  * 2026-09-29 (organizer-settles ledger): each item's share is rounded half-up to cents and
  * `net` is the SUM of those rounded shares, so the per-item lines always add up to the total.
- * `lines` carries the per-item detail. Both consignorController.runPayout and the settlement
- * ledger (consignorLedgerService) call this one function (ADR-096 rule: no second copy of
- * the commission math anywhere).
+ * `lines` carries the per-item detail. Every caller that needs a share or a rate uses this one
+ * function (ADR-096 rule: no second copy of the commission math anywhere).
  */
 export async function calculateConsignorPayout(
-  consignor: { id: string; workspaceId: string; commissionRate: Decimal; useTieredCommission: boolean },
+  consignor: {
+    id: string;
+    workspaceId: string;
+    commissionRate: Decimal;
+    useTieredCommission: boolean;
+    currentTermsId?: string | null;
+  },
   soldItems: SoldItemForPayout[]
 ): Promise<ConsignorPayoutResult> {
-  const priced = soldItems.map((item) => ({ id: item.id, price: safePrice(item.price) }));
-  const gross = priced.reduce((sum, item) => sum.plus(item.price), new Decimal(0));
+  const termsIds = Array.from(
+    new Set([consignor.currentTermsId, ...soldItems.map((i) => i.consignorTermsId)].filter((id): id is string => Boolean(id)))
+  );
+  const termsRows = termsIds.length
+    ? await prisma.consignorTerms.findMany({
+        where: { id: { in: termsIds }, consignorId: consignor.id },
+        select: { id: true, commissionRate: true, useTieredCommission: true, tiers: true },
+      })
+    : [];
+  const figuresById = new Map<string, TermsFigures>(termsRows.map((r) => [r.id, figuresOfTermsRow(r)]));
+  let current: TermsFigures | undefined = consignor.currentTermsId ? figuresById.get(consignor.currentTermsId) : undefined;
 
-  const flatResult = (): ConsignorPayoutResult => {
-    const flatRate = new Decimal(consignor.commissionRate);
-    const lines: PayoutLine[] = priced.map((item) => ({
-      itemId: item.id,
-      price: item.price,
-      ratePct: flatRate,
-      share: roundToCents(item.price.times(flatRate).dividedBy(100)),
-      tierLabel: null,
-    }));
-    const net = lines.reduce((sum, l) => sum.plus(l.share), new Decimal(0));
-    return { gross, net, tierBreakdown: null, lines };
-  };
-
-  if (!consignor.useTieredCommission) {
-    return flatResult();
-  }
-
-  const tiers = await prisma.commissionTier.findMany({
-    where: { workspaceId: consignor.workspaceId },
-    orderBy: { minPrice: 'asc' },
-  });
-
-  if (tiers.length === 0) {
-    // No ladder configured yet -- fall back to flat rate rather than paying 0%.
-    return flatResult();
-  }
-
-  const buckets = new Map<string, { minPrice: Decimal; maxPrice: Decimal | null; rate: Decimal; itemCount: number; gross: Decimal; net: Decimal }>();
+  const buckets = new Map<string, { sort: Decimal; label: string; rate: Decimal; itemCount: number; gross: Decimal; net: Decimal }>();
   const lines: PayoutLine[] = [];
-
+  let gross = new Decimal(0);
   let net = new Decimal(0);
-  for (const item of priced) {
-    const price = item.price;
-    const tier = resolveTierForPrice(price, tiers);
-    if (!tier) continue;
-    const itemNet = roundToCents(price.times(tier.consignorRate).dividedBy(100));
-    net = net.plus(itemNet);
-    lines.push({
-      itemId: item.id,
-      price,
-      ratePct: new Decimal(tier.consignorRate),
-      share: itemNet,
-      tierLabel: tierLabel(tier.minPrice, tier.maxPrice),
-    });
 
-    const key = tier.id;
-    const existing = buckets.get(key);
-    if (existing) {
-      existing.itemCount += 1;
-      existing.gross = existing.gross.plus(price);
-      existing.net = existing.net.plus(itemNet);
+  for (const item of soldItems) {
+    const price = safePrice(item.price);
+    let figures = item.consignorTermsId ? figuresById.get(item.consignorTermsId) : undefined;
+    if (!figures) {
+      current = current ?? (await offeredFigures(prisma, consignor));
+      figures = current;
+    }
+    const tier = figures.tiers.length ? resolveTierForPrice(price, figures.tiers) : null;
+    const ratePct = new Decimal(tier ? tier.consignorRate : figures.commissionRate);
+    const share = roundToCents(price.times(ratePct).dividedBy(100));
+    const label = tier ? tierLabel(tier.minPrice, tier.maxPrice) : null;
+    gross = gross.plus(price);
+    net = net.plus(share);
+    lines.push({ itemId: item.id, price, ratePct, share, tierLabel: label });
+
+    const key = `${label ?? 'flat'}|${ratePct.toFixed(2)}`;
+    const bucket = buckets.get(key);
+    if (bucket) {
+      bucket.itemCount += 1;
+      bucket.gross = bucket.gross.plus(price);
+      bucket.net = bucket.net.plus(share);
     } else {
-      buckets.set(key, {
-        minPrice: tier.minPrice,
-        maxPrice: tier.maxPrice,
-        rate: tier.consignorRate,
-        itemCount: 1,
-        gross: price,
-        net: itemNet,
-      });
+      buckets.set(key, { sort: new Decimal(tier ? tier.minPrice : 0), label: label ?? 'Flat rate', rate: ratePct, itemCount: 1, gross: price, net: share });
     }
   }
 
-  const tierBreakdown: TierBreakdownLine[] = Array.from(buckets.values())
-    .sort((a, b) => a.minPrice.comparedTo(b.minPrice))
-    .map((b) => ({
-      label: tierLabel(b.minPrice, b.maxPrice),
-      itemCount: b.itemCount,
-      gross: b.gross.toFixed(2),
-      rate: b.rate.toFixed(2),
-      net: b.net.toFixed(2),
-    }));
+  const tierBreakdown: TierBreakdownLine[] | null = lines.some((l) => l.tierLabel !== null)
+    ? Array.from(buckets.values())
+        .sort((a, b) => a.sort.comparedTo(b.sort))
+        .map((b) => ({
+          label: b.label,
+          itemCount: b.itemCount,
+          gross: b.gross.toFixed(2),
+          rate: b.rate.toFixed(2),
+          net: b.net.toFixed(2),
+        }))
+    : null;
 
   return { gross, net, tierBreakdown, lines };
 }

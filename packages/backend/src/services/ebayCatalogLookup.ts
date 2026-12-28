@@ -6,8 +6,8 @@
  * Uses the same app-level OAuth token as all other eBay features (getEbayAccessToken).
  */
 
-import { getEbayAccessToken } from '../controllers/ebayController';
-import { searchCatalogProduct } from './ebayTaxonomyService';
+import { getEbayAccessToken, refreshEbayAccessToken } from '../controllers/ebayController';
+import { findCertainCatalogMatch } from './ebayTaxonomyService';
 
 export interface EbayCatalogResult {
   found: true;
@@ -248,7 +248,7 @@ export async function lookupByBarcode(
  * Derive a normalized model/part token from an item's mpn or title.
  * Prefers an explicit mpn; otherwise regex-extracts a model-looking token from
  * the title (e.g. "AP-40", "XR500", "B 3"). Returns the normalized token
- * (uppercased, single internal hyphen) or null. Shared by enrichment + comps.
+ * (uppercased, single internal hyphen) or null. Used by the price comps search.
  */
 export function modelTokenFrom(opts: { mpn?: string | null; title?: string | null }): string | null {
   const normalize = (raw: string): string =>
@@ -271,121 +271,31 @@ export function modelTokenFrom(opts: { mpn?: string | null; title?: string | nul
   return null;
 }
 
-/** Result of a catalog-enrichment attempt. */
+/** The catalog product an item certainly is. */
 export interface CatalogEnrichmentResult {
-  confidence: number; // 1.0 = HIGH (barcode-equivalent or brand+model exact), ~0.6 = partial
-  identifiers: {
-    mpn?: string;
-    upc?: string;
-    ean?: string;
-    epid?: string;
-    brand?: string;
-  };
-  package?: {
-    weightOz?: number;
-    lengthIn?: number;
-    widthIn?: number;
-    heightIn?: number;
-  };
+  identifiers: { epid: string; brand?: string };
   matchedTitle?: string;
 }
 
 /**
- * Best-effort catalog enrichment for an item.
- *
- * Path A — barcode-equivalent (HIGH, confidence 1.0): if the item already carries
- *   a upc/ean/isbn, treat it as a scanned barcode and run lookupByBarcode. Returns
- *   the catalog identifiers + package dims.
- *
- * Path B — brand + model catalog search: requires a brand AND a derivable model
- *   token (from mpn or title). Calls searchCatalogProduct (eBay Catalog API) and
- *   scores the best product:
- *     - confidence 1.0 (HIGH) when the catalog product's brand matches the item
- *       brand (case-insensitive) AND the model token appears in the product title.
- *     - confidence 0.6 (partial) otherwise.
- *   The Catalog API product summary only exposes epid + title + brand, so Path B
- *   yields identifiers (epid/brand) and matchedTitle but no package dims.
- *
- * Returns null on no match or any error (never throws out).
+ * eBay catalog number for an item, only when the match is certain (findCertainCatalogMatch): one catalog product with
+ * the same UPC, EAN or ISBN, or with the same brand and part number. The part number has to be the item's own; one guessed
+ * from the title is not used. Uses the seller's own eBay sign-in, which the Catalog API requires, so a seller without eBay
+ * connected gets no match. Returns null on no match or any error (never throws).
  */
-export async function enrichItemFromCatalog(item: {
-  title?: string | null;
-  brand?: string | null;
-  mpn?: string | null;
-  upc?: string | null;
-  ean?: string | null;
-  isbn?: string | null;
-  tags?: string[] | null;
-}): Promise<CatalogEnrichmentResult | null> {
+export async function enrichItemFromCatalog(
+  item: { brand?: string | null; mpn?: string | null; gtin?: string | null },
+  organizerId: string | null | undefined,
+): Promise<CatalogEnrichmentResult | null> {
   try {
-    // ── Path A: existing barcode-equivalent identifier → HIGH ───────────────
-    const barcode =
-      (item.upc && item.upc.trim() && { code: item.upc.trim(), type: 'UPC' }) ||
-      (item.ean && item.ean.trim() && { code: item.ean.trim(), type: 'EAN' }) ||
-      (item.isbn && item.isbn.trim() && { code: item.isbn.trim(), type: 'ISBN' }) ||
-      null;
-
-    if (barcode) {
-      const hit = await lookupByBarcode(barcode.code, barcode.type);
-      if (hit) {
-        return {
-          confidence: 1.0,
-          identifiers: {
-            ...(hit.mpn ? { mpn: hit.mpn } : {}),
-            ...(hit.upc ? { upc: hit.upc } : {}),
-            ...(hit.ean ? { ean: hit.ean } : {}),
-            ...(hit.brand ? { brand: hit.brand } : {}),
-          },
-          package: {
-            ...(hit.weightOz != null ? { weightOz: hit.weightOz } : {}),
-            ...(hit.lengthIn != null ? { lengthIn: hit.lengthIn } : {}),
-            ...(hit.widthIn != null ? { widthIn: hit.widthIn } : {}),
-            ...(hit.heightIn != null ? { heightIn: hit.heightIn } : {}),
-          },
-          matchedTitle: hit.title,
-        };
-      }
-      // barcode present but no catalog hit — fall through to Path B attempt
-    }
-
-    // ── Path B: brand + model token → catalog product search ────────────────
-    const brand = item.brand?.trim();
-    const modelToken = modelTokenFrom({ mpn: item.mpn, title: item.title });
-    if (!brand || !modelToken) return null;
-
-    const token = await getEbayAccessToken();
+    if (!organizerId || (!item.gtin?.trim() && !(item.brand?.trim() && item.mpn?.trim()))) return null;
+    const token = await refreshEbayAccessToken(organizerId);
     if (!token) return null;
-
-    const products = await searchCatalogProduct(token, { mpn: modelToken, brand });
-    if (!products.length) return null;
-
-    // Pick the best product: prefer one whose brand matches AND whose title
-    // contains the model token; else the first returned.
-    const tokenLower = modelToken.toLowerCase();
-    const brandLower = brand.toLowerCase();
-    const best =
-      products.find(
-        (p) =>
-          (p.brand?.toLowerCase() === brandLower) &&
-          (p.title?.toLowerCase().includes(tokenLower) ?? false)
-      ) ?? products[0];
-
-    const brandExact = best.brand?.toLowerCase() === brandLower;
-    const tokenInTitle = best.title?.toLowerCase().includes(tokenLower) ?? false;
-    const confidence = brandExact && tokenInTitle ? 1.0 : 0.6;
-
-    return {
-      confidence,
-      identifiers: {
-        mpn: modelToken,
-        ...(best.epid ? { epid: best.epid } : {}),
-        ...(best.brand ? { brand: best.brand } : {}),
-      },
-      // Catalog API product summary carries no weight/dims — package omitted here.
-      matchedTitle: best.title,
-    };
+    const match = await findCertainCatalogMatch(token, item);
+    if (!match) return null;
+    return { identifiers: { epid: match.epid, ...(match.brand ? { brand: match.brand } : {}) }, matchedTitle: match.title };
   } catch (err: any) {
-    console.error('[ebayCatalog] enrichItemFromCatalog error:', err?.message ?? err);
+    console.warn('[ebayCatalog] enrichItemFromCatalog failed:', err?.message ?? err);
     return null;
   }
 }

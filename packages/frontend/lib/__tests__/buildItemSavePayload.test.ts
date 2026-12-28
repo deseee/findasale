@@ -514,6 +514,23 @@ test('parity: byte-identical JSON and identical object shape versus the old clos
   assert.equal(cases, formGrid.length * 8 * textGrid.length);
 });
 
+test('reverse auction amounts go as whole cents with the start flag, never as the typed dollar text', () => {
+  const send = (over: Partial<ItemFormData>) => wire(buildItemSavePayload(stateOf(baseForm(over)), NONE));
+  const on = send({ listingType: 'REVERSE_AUCTION', reverseDailyDrop: '1.50', reverseFloorPrice: '20' });
+  assert.equal(on.listingType, 'REVERSE_AUCTION');
+  assert.equal(on.reverseAuction, true);
+  assert.equal(on.reverseDailyDrop, 150);
+  assert.equal(on.reverseFloorPrice, 2000);
+  for (const over of [
+    { listingType: 'FIXED', reverseDailyDrop: '1.50', reverseFloorPrice: '20' },
+    { listingType: 'REVERSE_AUCTION', reverseDailyDrop: '', reverseFloorPrice: '' },
+    { listingType: 'REVERSE_AUCTION', reverseDailyDrop: '1.50', reverseFloorPrice: '' },
+  ]) {
+    const off = send(over);
+    for (const k of ['reverseAuction', 'reverseDailyDrop', 'reverseFloorPrice']) assert.ok(!(k in off), k);
+  }
+});
+
 test('saved best offer amounts are kept when the price changes and the percents were not edited', () => {
   const form = baseForm({ price: '3399.99', allowBestOffer: true, bestOfferAcceptPct: -13, bestOfferDeclinePct: 6 });
   const storedBestOffer = { acceptAmt: '3059.99', minimumAmt: 2549.99, acceptEdited: false, declineEdited: false };

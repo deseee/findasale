@@ -720,6 +720,24 @@ describe('updateItem: expanded-row fields (2026-10-08)', () => {
     expect(mockPrisma.item.update).not.toHaveBeenCalled();
   });
 
+  it('attaching a consignor puts their current terms on the item, clearing the consignor clears them, re-sending the same one leaves them', async () => {
+    const teams = { sale: { id: 's1', status: 'PUBLISHED', purchaseModel: 'SUBSCRIPTION', organizerId: 'org_sale', zip: '49000', organizer: saleOrganizer({ subscriptionTier: 'TEAMS' }) } };
+    const save = async (row: any, consignorId: string | null) => {
+      mockPrisma.item.update.mockReset();
+      mockPrisma.item.update.mockResolvedValue({ id: 'i1' });
+      mockPrisma.item.findUnique.mockResolvedValue(sale({ ...teams, ...row }));
+      mockPrisma.sale.findUnique.mockResolvedValue({ organizerId: 'org_sale' });
+      mockPrisma.organizerWorkspace.findFirst.mockResolvedValue({ id: 'ws_mine' });
+      mockPrisma.consignor.findFirst.mockResolvedValue({ id: 'c1' });
+      mockPrisma.consignor.findUnique = jest.fn(async () => ({ id: 'c1', currentTermsId: 'terms_now' }));
+      await updateItem({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { consignorId } }, makeRes());
+      return mockPrisma.item.update.mock.calls[0][0].data;
+    };
+    expect(await save({}, 'c1')).toMatchObject({ consignorId: 'c1', consignorTermsId: 'terms_now' });
+    expect(await save({ consignorId: 'c1' }, null)).toMatchObject({ consignorId: null, consignorTermsId: null });
+    expect(await save({ consignorId: 'c1' }, 'c1')).not.toHaveProperty('consignorTermsId');
+  });
+
   it('rejects attaching a consignor on a non-TEAMS tier with 403 (server-side gate behind the TEAMS-only review dropdown)', async () => {
     mockPrisma.item.findUnique.mockResolvedValue(sale({ sale: { id: 's1', status: 'PUBLISHED', purchaseModel: 'SUBSCRIPTION', organizerId: 'org_sale', zip: '49000', organizer: saleOrganizer({ subscriptionTier: 'PRO' }) } }));
     mockPrisma.sale.findUnique.mockResolvedValue({ organizerId: 'org_sale' });

@@ -29,6 +29,17 @@ export const CONSIGNOR_SQUARE_CLEARED_FIELDS = {
   squarePortalOAuthNonce: null,
 } as const;
 
+/**
+ * What a disconnect writes: the columns above cleared, and the account that was connected kept as the confirmed one, so
+ * connecting a different account later still needs confirming (consignorPayoutAccountService.ts).
+ */
+export function consignorSquareDisconnectData(row: { squareAccountId?: string | null; squareConfirmedAccountId?: string | null }) {
+  return { ...CONSIGNOR_SQUARE_CLEARED_FIELDS, squareConfirmedAccountId: row.squareConfirmedAccountId ?? row.squareAccountId ?? null };
+}
+
+/** How long an address the organizer replaced is still told about a payout account change. */
+export const EARLIER_ADDRESS_MS = 14 * 24 * 60 * 60 * 1000;
+
 export interface ConsignorSquareRow {
   id: string;
   squareAccountId?: string | null;

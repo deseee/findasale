@@ -27,6 +27,12 @@ export function formatRentPeriod({ periodStart, periodEnd, coversFrom }: RentPer
   return `${day(from)} to ${last.getUTCDate()}, ${year}`;
 }
 
+/** "January 27, 2027", read in UTC. */
+export function formatStartDate(iso: string): string {
+  const d = new Date(iso);
+  return `${day(d)}, ${d.getUTCFullYear()}`;
+}
+
 const STATUS_LABELS: Record<string, string> = {
   COMPLETED: 'Paid',
   PROCESSING: 'Waiting for an answer from the bank',
@@ -35,8 +41,10 @@ const STATUS_LABELS: Record<string, string> = {
   FAILED_FINAL: 'Not paid, no more tries',
   CANCELLED: 'Not charged',
   PENDING: 'Pending',
-  PENDING_PAYMENT_METHOD: 'No automatic payment that month',
-  PENDING_SQUARE_ONBOARDING: 'Organizer has not connected Square',
+  PENDING_PAYMENT_METHOD: 'Not paid, no automatic payment',
+  UNPAID: 'Not paid, to be paid directly',
+  PAID_BY_HAND: 'Paid directly',
+  PENDING_SQUARE_ONBOARDING: 'Waits until the organizer connects Square',
   PENDING_STRIPE_ONBOARDING: 'Organizer had not connected payments',
 };
 

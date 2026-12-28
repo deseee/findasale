@@ -388,6 +388,14 @@ test('payload: listing type and reverse auction values', () => {
     reverseDailyDrop: 100,
     reverseFloorPrice: 500,
   });
+  // A reverse auction is sent whole, with the flag that starts it, whichever of its fields changed.
+  const reverse = { ...state, listingType: 'REVERSE_AUCTION' };
+  const whole = { listingType: 'REVERSE_AUCTION', reverseAuction: true, reverseDailyDrop: 100, reverseFloorPrice: 500 };
+  assert.deepEqual(buildAutosavePayload(reverse, ['listingType'], false), whole);
+  assert.deepEqual(buildAutosavePayload(reverse, ['reverseFloorPrice'], false), whole);
+  assert.deepEqual(buildAutosavePayload({ ...reverse, reverseFloorPrice: undefined }, ['listingType', 'reverseDailyDrop'], false), { listingType: 'REVERSE_AUCTION' });
+  assert.deepEqual(buildAutosavePayload({ ...reverse, reverseDailyDrop: 0 }, ['reverseDailyDrop'], false), {});
+  assert.deepEqual(buildAutosavePayload(reverse, ['title'], false), { title: 'Brass lamp' });
   assert.deepEqual(buildAutosavePayload({ ...state, ebayShippingOverride: 'LOCAL_PICKUP_ONLY' }, ['ebayShippingOverride'], false), {
     ebayShippingOverride: 'LOCAL_PICKUP_ONLY',
   });

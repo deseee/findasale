@@ -176,6 +176,7 @@ function makeTx() {
         return c && c.ownerId === where.workspace?.ownerId ? { id: c.id, archivedAt: c.archivedAt } : null;
       }),
     },
+    consignorTerms: { findMany: jest.fn(async () => [{ id: 'terms_1' }]) },
     purchase: {
       findFirst: jest.fn(async ({ where }: any) => purchases.find((p) => p.itemId === where.itemId && p.boothCartTransactionId === where.boothCartTransactionId) ?? null),
       create: jest.fn(async ({ data }: any) => {

@@ -175,6 +175,10 @@ export interface ItemLine {
   saleTitle: string | null;
   soldAt: string | null;
   salePrice: number;
+  /** What the buyer paid, less refunds. Null when no payment is on record. */
+  soldFor: number | null;
+  /** The amount the consignor's share was worked out on. Null when the server does not send it. */
+  paidOn: number | null;
   /** The consignor's share of this item, when the server sends it. */
   net: number | null;
   /** Consignor's rate on this item (percent), when the server sends it. */
@@ -298,10 +302,29 @@ export const normalizeItem = (raw: any): ItemLine => {
     soldAt: toStr(firstDefined(r.soldAt, r.soldDate, r.purchasedAt, r.date)),
     // collectedAmount (what the buyer actually paid) wins over the list price when both are sent.
     salePrice: toNum(firstDefined(r.salePrice, r.soldPrice, r.collectedAmount, r.listPrice, r.price, r.amount, r.gross)),
+    soldFor: toNumOrNull(firstDefined(r.soldFor, r.collectedAmount)),
+    paidOn: toNumOrNull(firstDefined(r.paidOn, r.listPrice)),
     net: toNumOrNull(firstDefined(r.net, r.netAmount, r.consignorShare, r.owed, r.netPayout)),
     ratePct: toNumOrNull(r.ratePct),
     varianceFlag: r.varianceFlag === true,
   };
+};
+
+/** "$90.00", or "Not recorded" when no payment is on record for the item. */
+export const soldForLabel = (v: string | number | null | undefined): string =>
+  v === null || v === undefined || v === '' ? 'Not recorded' : fmtMoney(v);
+
+/**
+ * "Sold for" in a list of a consignor's items. An item the ledger has no figures for (several units, a refund under way,
+ * a payout from before items were listed) stays empty, because "Not recorded" would say there was no payment.
+ */
+export const itemSoldForLabel = (i: { status: string; soldFor?: string | null; ratePct?: string | null }): string =>
+  i.status === 'SOLD' && (i.soldFor || i.ratePct) ? soldForLabel(i.soldFor) : '';
+
+/** "70%" for 70 or "70.00", an empty string when there is no rate. */
+export const ratePctLabel = (v: string | number | null | undefined): string => {
+  const n = toNumOrNull(v);
+  return n === null ? '' : `${n}%`;
 };
 
 /** One rate when every line shares it, otherwise "tiered" (rates vary by item). */
@@ -532,6 +555,8 @@ export interface StatementView {
   saleTitle: string | null;
   issuedOn: string | null;
   status: string | null;
+  /** Says what "sold for" and "share based on" are. */
+  amountsNote: string | null;
   items: ItemLine[];
   gross: number;
   commission: number;
@@ -561,6 +586,7 @@ export const normalizeStatement = (raw: any, payoutId: string): StatementView =>
     saleTitle: toStr(firstDefined(s.saleTitle, s.sale && s.sale.title)),
     issuedOn: toStr(firstDefined(s.issuedOn, s.generatedAt, s.createdAt)),
     status: toStr(firstDefined(s.status, payout.status)),
+    amountsNote: toStr(s.amountsNote),
     items,
     gross,
     commission,

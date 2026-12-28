@@ -1,5 +1,6 @@
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../lib/prisma';
+import { prepareLadderChange } from './consignorTermsService';
 
 /**
  * commissionTierService.ts — CommissionTier ladder validation + persistence.
@@ -272,26 +273,35 @@ export async function listTiers(workspaceId: string): Promise<SerializedTier[]> 
  *
  * The delete is scoped to workspaceId, so this can never touch another
  * organizer's rows even if the request body claims otherwise.
+ *
+ * New bands count for items brought in from now on: the same transaction first keeps the old
+ * bands with the items that are already here (prepareLadderChange). `consignorIdsToAsk` are the
+ * tiered consignors who should be asked to accept; empty when the bands did not change.
  */
 export async function replaceLadder(
   workspaceId: string,
   tiers: TierInput[]
-): Promise<SerializedTier[]> {
+): Promise<{ tiers: SerializedTier[]; consignorIdsToAsk: string[] }> {
   const validated = validateLadder(tiers);
 
-  await prisma.$transaction([
-    prisma.commissionTier.deleteMany({ where: { workspaceId } }),
-    prisma.commissionTier.createMany({
-      data: validated.map((t) => ({
-        workspaceId,
-        minPrice: new Decimal(t.minPrice),
-        maxPrice: t.maxPrice === null ? null : new Decimal(t.maxPrice),
-        consignorRate: new Decimal(t.consignorRate),
-      })),
-    }),
-  ]);
+  const consignorIdsToAsk = await prisma.$transaction(
+    async (tx) => {
+      const toAsk = await prepareLadderChange(tx, workspaceId, validated);
+      await tx.commissionTier.deleteMany({ where: { workspaceId } });
+      await tx.commissionTier.createMany({
+        data: validated.map((t) => ({
+          workspaceId,
+          minPrice: new Decimal(t.minPrice),
+          maxPrice: t.maxPrice === null ? null : new Decimal(t.maxPrice),
+          consignorRate: new Decimal(t.consignorRate),
+        })),
+      });
+      return toAsk;
+    },
+    { timeout: 30000, maxWait: 5000 }
+  );
 
-  return listTiers(workspaceId);
+  return { tiers: await listTiers(workspaceId), consignorIdsToAsk };
 }
 
 /** Current ladder as plain numbers — the base every single-row mutation is projected onto. */

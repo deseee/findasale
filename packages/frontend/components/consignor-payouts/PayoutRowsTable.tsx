@@ -6,6 +6,8 @@ import {
   fmtDate,
   fmtMoney,
   methodLabel,
+  ratePctLabel,
+  soldForLabel,
 } from '../../lib/types/consignorSettlement';
 import { PayoutStatusBadge } from './ui';
 
@@ -44,8 +46,7 @@ const actionQuiet =
   ' bg-warm-100 dark:bg-gray-700 hover:bg-warm-200 dark:hover:bg-gray-600 text-warm-900 dark:text-warm-100';
 
 const rateLabel = (r: PayoutRow): string => {
-  if (r.tiered) return 'Tiered';
-  if (r.rate === null) return 'n/a';
+  if (r.rate === null) return r.tiered ? 'By item' : 'n/a';
   return `${Number(r.rate).toFixed(1)}%`;
 };
 
@@ -142,7 +143,11 @@ const ItemList: React.FC<{ items: ItemLine[] }> = ({ items }) => {
             </span>
           </span>
           <span className="text-right flex-shrink-0">
-            <span className="block text-warm-900 dark:text-white">{fmtMoney(i.salePrice)}</span>
+            <span className="block text-warm-900 dark:text-white">Sold for: {soldForLabel(i.soldFor)}</span>
+            <span className="block text-xs text-warm-500 dark:text-warm-400">
+              Share based on: {fmtMoney(i.paidOn ?? i.salePrice)}
+              {i.ratePct !== null ? ` at ${ratePctLabel(i.ratePct)}` : ''}
+            </span>
             {i.net !== null && (
               <span className="block text-xs text-warm-500 dark:text-warm-400">Share {fmtMoney(i.net)}</span>
             )}

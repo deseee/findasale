@@ -103,6 +103,7 @@ import { ShippingNetPreview } from '../../../components/ShippingNetPreview'; // 
 import CardConditionConfirm from '../../../components/cardRecord/CardConditionConfirm'; // trading card condition (NM/LP/MP/HP/DMG), one-tap confirm
 import { showCardCondition } from '../../../lib/cardConditionVisibility';
 import { inStockFromItem, parseInStockText } from '../../../lib/buildItemSavePayload';
+import { dollarsToCents, reverseAuctionFields, reverseAuctionProblem } from '../../../lib/reverseAuction';
 import AddKitButton from '../../../components/AddKitButton'; // kits: make a kit, then edit it on the item edit page
 import BulkLotsLink from '../../../components/BulkLotsLink'; // ADR-136 (#659): link to bulk lots, rendered only when the feature is on
 import PriceBookLink from '../../../components/priceBook/PriceBookLink'; // ADR-140 (B8): link to the price book, rendered only when it is on
@@ -1359,6 +1360,11 @@ const AddItemsDetailPage = () => {
         const { startingBid, reservePrice, ...cleanPayload } = submitData;
         submitData = cleanPayload;
       }
+      // Reverse auction: the form holds dollars, the API takes whole cents plus the flag that starts the daily drop.
+      const reverseFields = reverseAuctionFields(formData.listingType, dollarsToCents(formData.reverseDailyDrop), dollarsToCents(formData.reverseFloorPrice));
+      delete submitData.reverseDailyDrop;
+      delete submitData.reverseFloorPrice;
+      if (reverseFields) submitData = { ...submitData, ...reverseFields };
       return await api.post(
         `/items`,
         submitData,
@@ -2848,6 +2854,17 @@ const AddItemsDetailPage = () => {
                     showToast('Title is required', 'error');
                     return;
                   }
+                  if (formData.listingType === 'REVERSE_AUCTION') {
+                    const problem = reverseAuctionProblem(
+                      Math.round((parseFloat(formData.price) || 0) * 100),
+                      dollarsToCents(formData.reverseDailyDrop),
+                      dollarsToCents(formData.reverseFloorPrice),
+                    );
+                    if (problem) {
+                      showToast(problem, 'error');
+                      return;
+                    }
+                  }
                   createMutation.mutate();
                 }}
               >
@@ -3066,7 +3083,7 @@ const AddItemsDetailPage = () => {
 
                   {/* Conditional: Reverse Auction Fields */}
                   {formData.listingType === 'REVERSE_AUCTION' && (
-                    <div className="grid grid-cols-3 gap-3 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg">
                       <div>
                         <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1">Starting Price ($)</label>
                         <input
@@ -3090,7 +3107,7 @@ const AddItemsDetailPage = () => {
                          aria-label="Drop amount" />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1">Floor Price ($)</label>
+                        <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1">Lowest Price ($)</label>
                         <input
                           type="number"
                           step="0.01"

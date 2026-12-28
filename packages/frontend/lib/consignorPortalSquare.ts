@@ -19,7 +19,7 @@ const MAX_AGE_MS = 30 * 60 * 1000;
 
 export const PORTAL_SQUARE_ANCHOR = 'square-payouts';
 
-export type PortalSquareOutcome = 'connected' | 'needs-activation' | 'cancelled' | 'already-connected' | 'error';
+export type PortalSquareOutcome = 'connected' | 'needs-activation' | 'cancelled' | 'already-connected' | 'waiting' | 'error';
 
 function decodeBase64Url(value: string): string {
   const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
@@ -72,10 +72,18 @@ export function portalSquareResultHref(portalToken: string, outcome: PortalSquar
   return `/consignor/portal/${encodeURIComponent(portalToken)}?square=${outcome}#${PORTAL_SQUARE_ANCHOR}`;
 }
 
+/** A different account than before: it is used once the change is confirmed. */
+export interface PortalSquarePending {
+  requestedAt: string;
+  confirmBy: 'CONSIGNOR' | 'ORGANIZER';
+  linkSent: boolean;
+}
+
 export interface PortalSquareDisconnectResponse {
   status: 'NOT_CONNECTED' | 'ACTIVE' | 'NEEDS_ACTIVATION';
   canConnect: boolean;
   payoutsFlaggedForReview: boolean;
+  pending?: PortalSquarePending | null;
   /** false when there was nothing to disconnect (already disconnected). */
   disconnected: boolean;
 }
@@ -84,6 +92,11 @@ export interface PortalSquareDisconnectResponse {
 export async function disconnectPortalSquare(apiBase: string, portalToken: string): Promise<PortalSquareDisconnectResponse> {
   const response = await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(portalToken)}/square/disconnect`);
   return response.data;
+}
+
+/** Mails the consignor a fresh link to confirm the payout account that is waiting. */
+export async function resendPortalPayoutConfirmation(apiBase: string, portalToken: string): Promise<void> {
+  await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(portalToken)}/square/resend-confirmation`);
 }
 
 /** Consignor asks their organizer to remove or review their personal data. Deletes nothing by itself. */

@@ -12,6 +12,9 @@ import {
   unarchiveConsignor,
   resendConsignorInvite,
   rotateConsignorPortalLink,
+  confirmConsignorPayoutAccount,
+  resendConsignorPayoutConfirmation,
+  discardConsignorPayoutAccount,
 } from '../controllers/consignorController';
 import {
   getPortalSquare,
@@ -19,6 +22,8 @@ import {
   completePortalSquare,
   refreshPortalSquare,
   disconnectPortalSquare,
+  resendPortalSquareConfirmation,
+  confirmPayoutAccount,
   requestPortalDataRemovalHandler,
 } from '../controllers/consignorPortalSquareController';
 import { authenticate } from '../middleware/auth';
@@ -39,11 +44,14 @@ router.get('/portal/:token', getConsignorPortal);
 router.post('/portal/:token/agreement/accept', acceptConsignorAgreement);
 
 // Consignor connects Square for payouts from their portal, no FindA.Sale account (2026-10-06).
-// Capability-token gated, rate limited, first connect only. See consignorPortalSquareController.ts.
+// Capability-token gated, rate limited. See consignorPortalSquareController.ts.
 router.get('/portal/:token/square', consignorPortalSquareLimiter, getPortalSquare);
 router.post('/portal/:token/square/start', consignorPortalSquareLimiter, startPortalSquare);
 router.post('/portal/:token/square/callback', consignorPortalSquareLimiter, completePortalSquare);
 router.post('/portal/:token/square/refresh', consignorPortalSquareLimiter, refreshPortalSquare);
+// A different account waits until the consignor confirms it with the link mailed to the address on file.
+router.post('/portal/:token/square/resend-confirmation', consignorPortalSquareLimiter, resendPortalSquareConfirmation);
+router.post('/payout-account/confirm', consignorPortalSquareLimiter, confirmPayoutAccount);
 // Self-serve disconnect (revokes at Square, clears locally, keeps all records) and a data-removal
 // REQUEST (emails the organizer, deletes nothing). Both capability-token gated; the request is also
 // capped at 3 per day per token.
@@ -82,6 +90,11 @@ router.post('/:id/send-invite', consignorInviteResendLimiter, resendConsignorInv
 
 // New portal link; the old one stops working
 router.post('/:id/rotate-portal-link', consignorWriteLimiter, rotateConsignorPortalLink);
+
+// A new payout account that waits for confirmation. Confirming here only works when there is no address to mail.
+router.post('/:id/payout-account/confirm', consignorWriteLimiter, confirmConsignorPayoutAccount);
+router.post('/:id/payout-account/resend', consignorWriteLimiter, resendConsignorPayoutConfirmation);
+router.post('/:id/payout-account/discard', consignorWriteLimiter, discardConsignorPayoutAccount);
 
 // Run a payout for this consignor
 router.post('/:id/payout', runPayout);

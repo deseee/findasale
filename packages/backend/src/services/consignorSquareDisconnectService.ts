@@ -28,14 +28,15 @@ export interface ConsignorSquareRevokeResult {
 }
 
 async function otherHoldersOfMerchant(merchantId: string, excludeConsignorId: string): Promise<boolean> {
-  const [consignors, organizers, booths] = await Promise.all([
+  const [consignors, organizers, booths, waiting] = await Promise.all([
     prisma.consignor.count({
       where: { squareAccountId: merchantId, id: { not: excludeConsignorId }, squareAccessTokenEncrypted: { not: null } },
     }),
     prisma.organizer.count({ where: { squareMerchantId: merchantId, squareAccessTokenEncrypted: { not: null } } }),
     prisma.vendorBooth.count({ where: { squareAccountId: merchantId, squareAccessTokenEncrypted: { not: null } } }),
+    prisma.consignorPayoutAccountChange.count({ where: { squareAccountId: merchantId, pendingKey: { not: null } } }),
   ]);
-  return consignors + organizers + booths > 0;
+  return consignors + organizers + booths + waiting > 0;
 }
 
 /** Revokes the consignor's stored Square token at Square when safe. Never throws. */

@@ -1,6 +1,6 @@
 /**
  * Consignor portal Square connect (2026-10-06): signed state variants in services/squareConnectService.ts
- * and the first-connect-only portal flow in services/consignorSquareConnectService.ts.
+ * and the portal flow in services/consignorSquareConnectService.ts.
  *
  * NOT EXECUTED when written (no jest in the build sandbox). Run
  * `pnpm --filter backend test consignorPortalSquare` before merging.
@@ -34,11 +34,14 @@ jest.mock('../utils/tokenCrypto', () => ({
 jest.mock('../services/consignorEmailService', () => ({
   sendConsignorSquareConnectedNotice: jest.fn().mockResolvedValue({ sent: true }),
   sendOrganizerConsignorSquareConnectedNotice: jest.fn().mockResolvedValue({ sent: true }),
+  sendConsignorPayoutAccountConfirmation: jest.fn().mockResolvedValue({ sent: true }),
+  sendConsignorPayoutAccountEarlierAddressNotice: jest.fn().mockResolvedValue({ sent: true }),
+  sendOrganizerPayoutAccountWaiting: jest.fn().mockResolvedValue({ sent: true }),
 }));
 
-// Minimal in-memory Prisma: consignor, organizer, vendorBooth, connectBankFingerprint, user.
+// Minimal in-memory Prisma: consignor, consignorPayoutAccountChange, organizer, vendorBooth, connectBankFingerprint, user.
 jest.mock('../lib/prisma', () => {
-  const store: Record<string, any[]> = { consignor: [], organizer: [], vendorBooth: [], connectBankFingerprint: [], user: [] };
+  const store: Record<string, any[]> = { consignor: [], organizer: [], vendorBooth: [], connectBankFingerprint: [], user: [], consignorPayoutAccountChange: [] };
   const match = (row: any, where: any): boolean => {
     if (!where) return true;
     return Object.entries(where).every(([k, v]: [string, any]) => {
@@ -47,6 +50,7 @@ jest.mock('../lib/prisma', () => {
       if (v && typeof v === 'object' && !(v instanceof Date)) {
         if ('not' in v) return row[k] !== v.not;
         if ('in' in v) return v.in.includes(row[k]);
+        if ('lt' in v) return row[k] != null && row[k] < v.lt;
         if ('has' in v) return Array.isArray(row[k]) && row[k].includes(v.has);
         return true;
       }
@@ -68,7 +72,14 @@ jest.mock('../lib/prisma', () => {
       rows.forEach((r) => Object.assign(r, a.data));
       return { count: rows.length };
     }),
+    deleteMany: jest.fn(async (a: any) => {
+      const gone = store[t].filter((x) => match(x, a.where));
+      gone.forEach((r) => store[t].splice(store[t].indexOf(r), 1));
+      return { count: gone.length };
+    }),
     upsert: jest.fn(async (a: any) => {
+      const found = t === 'consignorPayoutAccountChange' ? store[t].find((x) => match(x, a.where)) : undefined;
+      if (found) return Object.assign(found, a.update);
       store[t].push({ id: `fp_${store[t].length + 1}`, ...a.create });
       return a.create;
     }),
@@ -81,6 +92,7 @@ jest.mock('../lib/prisma', () => {
       vendorBooth: model('vendorBooth'),
       connectBankFingerprint: model('connectBankFingerprint'),
       user: model('user'),
+      consignorPayoutAccountChange: model('consignorPayoutAccountChange'),
     },
   };
 });
@@ -106,7 +118,12 @@ import {
   refreshPortalSquareStatus,
   startPortalSquareConnection,
 } from '../services/consignorSquareConnectService';
-import { sendConsignorSquareConnectedNotice, sendOrganizerConsignorSquareConnectedNotice } from '../services/consignorEmailService';
+import {
+  sendConsignorPayoutAccountConfirmation,
+  sendConsignorSquareConnectedNotice,
+  sendOrganizerConsignorSquareConnectedNotice,
+  sendOrganizerPayoutAccountWaiting,
+} from '../services/consignorEmailService';
 
 const store = (prisma as any).__store as Record<string, any[]>;
 
@@ -121,6 +138,7 @@ function seedConsignor(over: any = {}) {
     squareAccessTokenEncrypted: null,
     squareRefreshTokenEncrypted: null,
     squareTokenExpiresAt: null,
+    squareConfirmedAccountId: null,
     squarePortalOAuthNonce: null,
     payoutsFlaggedForReview: false,
     payoutsFlaggedReason: null,
@@ -162,6 +180,8 @@ beforeEach(() => {
   mockBankAccountsList.mockReset().mockReturnValue((async function* () {})());
   (sendConsignorSquareConnectedNotice as jest.Mock).mockClear();
   (sendOrganizerConsignorSquareConnectedNotice as jest.Mock).mockClear();
+  (sendConsignorPayoutAccountConfirmation as jest.Mock).mockClear();
+  (sendOrganizerPayoutAccountWaiting as jest.Mock).mockClear();
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -267,7 +287,7 @@ describe('portal flow', () => {
     await expectPortalError(getPortalSquareStatus('tok_nope'), 404, 'PORTAL_NOT_FOUND');
     await expectPortalError(getPortalSquareStatus(undefined), 404, 'PORTAL_NOT_FOUND');
     const view = await getPortalSquareStatus('tok_1');
-    expect(view).toEqual({ status: 'ACTIVE', canConnect: false, payoutsFlaggedForReview: false });
+    expect(view).toEqual({ status: 'ACTIVE', canConnect: false, payoutsFlaggedForReview: false, pending: null });
     expect(JSON.stringify(view)).not.toMatch(/M1|enc:v1/);
   });
 
@@ -280,9 +300,10 @@ describe('portal flow', () => {
 
     squareReturns('M_NEW');
     const res = await completePortalSquareConnection({ portalToken: c.portalToken, code: 'code_1', state });
-    expect(res).toMatchObject({ status: 'ACTIVE', squareOnboarded: true, needsActivation: false });
+    expect(res).toMatchObject({ status: 'ACTIVE', squareOnboarded: true, needsActivation: false, pendingConfirmation: false });
     expect(c).toMatchObject({
       squareAccountId: 'M_NEW',
+      squareConfirmedAccountId: 'M_NEW',
       squareOnboarded: true,
       squareAccessTokenEncrypted: 'enc:v1:at_M_NEW',
       squareRefreshTokenEncrypted: 'enc:v1:rt_M_NEW',
@@ -326,16 +347,30 @@ describe('portal flow', () => {
     expect(mockObtainToken).not.toHaveBeenCalled();
   });
 
-  it('already onboarded: start and callback refuse with 409 and never overwrite', async () => {
+  it('already connected: start needs an explicit change, and a different account never overwrites the one in use', async () => {
     const c = seedConsignor({ squareAccountId: 'M_OLD', squareOnboarded: true, squareAccessTokenEncrypted: 'enc:v1:old' });
     await expectPortalError(startPortalSquareConnection(c.portalToken), 409, 'SQUARE_ALREADY_CONNECTED');
-    // even with a validly signed state + nonce on file (e.g. started before the organizer connected)
-    const { state, nonce } = encodeSquarePortalOAuthState(c.id);
-    c.squarePortalOAuthNonce = hashSquarePortalNonce(nonce);
-    squareReturns('M_ATTACKER');
-    await expectPortalError(completePortalSquareConnection({ portalToken: c.portalToken, code: 'k', state }), 409, 'SQUARE_ALREADY_CONNECTED');
-    expect(c.squareAccountId).toBe('M_OLD');
-    expect(mockObtainToken).not.toHaveBeenCalled();
+    const { onboardingUrl } = await startPortalSquareConnection(c.portalToken, { change: true });
+    squareReturns('M_OTHER');
+    const res = await completePortalSquareConnection({ portalToken: c.portalToken, code: 'k', state: stateFromUrl(onboardingUrl) });
+    expect(res).toMatchObject({ status: 'ACTIVE', pendingConfirmation: true, pending: { confirmBy: 'CONSIGNOR', linkSent: true } });
+    expect(c).toMatchObject({ squareAccountId: 'M_OLD', squareAccessTokenEncrypted: 'enc:v1:old' });
+    expect(store.consignorPayoutAccountChange).toHaveLength(1);
+    expect(store.consignorPayoutAccountChange[0]).toMatchObject({ pendingKey: c.id, squareAccountId: 'M_OTHER', source: 'PORTAL' });
+    expect(sendConsignorPayoutAccountConfirmation).toHaveBeenCalledTimes(1);
+    expect(sendOrganizerPayoutAccountWaiting).toHaveBeenCalledTimes(1);
+    expect(sendConsignorSquareConnectedNotice).not.toHaveBeenCalled();
+    expect(JSON.stringify(res)).not.toMatch(/M_OTHER|M_OLD|enc:v1/);
+  });
+
+  it('already connected: connecting the same account again goes straight through', async () => {
+    const c = seedConsignor({ squareAccountId: 'M_OLD', squareOnboarded: true, squareAccessTokenEncrypted: 'enc:v1:old' });
+    const { onboardingUrl } = await startPortalSquareConnection(c.portalToken, { change: true });
+    squareReturns('M_OLD');
+    const res = await completePortalSquareConnection({ portalToken: c.portalToken, code: 'k', state: stateFromUrl(onboardingUrl) });
+    expect(res).toMatchObject({ status: 'ACTIVE', pendingConfirmation: false, pending: null });
+    expect(c.squareAccessTokenEncrypted).toBe('enc:v1:at_M_OLD');
+    expect(store.consignorPayoutAccountChange).toHaveLength(0);
   });
 
   it('needs activation: an existing but inactive Square account is stored, reported, and can be refreshed', async () => {
@@ -351,11 +386,11 @@ describe('portal flow', () => {
     expect(c.squareOnboarded).toBe(true);
   });
 
-  it('needs activation: the portal may only reconnect the SAME merchant, never switch to another', async () => {
+  it('needs activation: a different account waits for confirmation instead of replacing the stored one', async () => {
     const c = seedConsignor({ squareAccountId: 'M_FIRST', squareOnboarded: false });
     const state = await start(c);
     squareReturns('M_OTHER', 'ACTIVE');
-    await expectPortalError(completePortalSquareConnection({ portalToken: c.portalToken, code: 'k', state }), 409, 'SQUARE_ACCOUNT_MISMATCH');
+    expect(await completePortalSquareConnection({ portalToken: c.portalToken, code: 'k', state })).toMatchObject({ pendingConfirmation: true });
     expect(c.squareAccountId).toBe('M_FIRST');
   });
 
@@ -380,16 +415,14 @@ describe('shared persistence', () => {
   const tokens = { squareAccessTokenEncrypted: 'enc:v1:a', squareRefreshTokenEncrypted: null, squareTokenExpiresAt: null };
   const status = (merchantId: string) => ({ merchantId, locationId: null, status: 'ACTIVE', active: true, businessName: null, country: null, currency: null });
 
-  it('ORGANIZER mode overwrites unconditionally (unchanged organizer behavior)', async () => {
+  it.each(['ORGANIZER', 'PORTAL'] as const)('%s: a different account than the one on file waits, the first one is saved', async (mode) => {
     const c = seedConsignor({ squareAccountId: 'M_OLD', squareOnboarded: true });
-    expect(await persistConsignorSquareConnection(c.id, tokens, status('M_NEW'), 'ORGANIZER')).toBe(true);
-    expect(c.squareAccountId).toBe('M_NEW');
-  });
-
-  it('PORTAL mode refuses to overwrite a different merchant', async () => {
-    const c = seedConsignor({ squareAccountId: 'M_OLD' });
-    expect(await persistConsignorSquareConnection(c.id, tokens, status('M_NEW'), 'PORTAL')).toBe(false);
+    expect(await persistConsignorSquareConnection(c.id, tokens, status('M_NEW'), mode)).toBe('PENDING');
     expect(c.squareAccountId).toBe('M_OLD');
+    expect(store.consignorPayoutAccountChange[0]).toMatchObject({ squareAccountId: 'M_NEW', source: mode });
+    const fresh = seedConsignor();
+    expect(await persistConsignorSquareConnection(fresh.id, tokens, status('M_NEW'), mode)).toBe('SAVED');
+    expect(fresh).toMatchObject({ squareAccountId: 'M_NEW', squareConfirmedAccountId: 'M_NEW' });
   });
 });
 

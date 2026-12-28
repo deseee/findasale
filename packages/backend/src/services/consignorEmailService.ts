@@ -477,13 +477,14 @@ export const sendConsignorStatement = async (params: {
 
   const rows = shown
     .map((l) => {
-      const price = l.markedDown && l.priceBeforeMarkdown
-        ? `${fmtMoney(l.listPrice)} (was ${fmtMoney(l.priceBeforeMarkdown)})`
-        : fmtMoney(l.listPrice);
+      const paidOn = l.markedDown && l.priceBeforeMarkdown
+        ? `${fmtMoney(l.paidOn)} (was ${fmtMoney(l.priceBeforeMarkdown)})`
+        : fmtMoney(l.paidOn);
       return `<tr>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(l.title)}</td>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;">${escapeHtml(fmtDate(l.soldAt))}</td>
-        <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;">${escapeHtml(price)}</td>
+        <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;">${escapeHtml(l.soldFor === null ? 'Not recorded' : fmtMoney(l.soldFor))}</td>
+        <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(paidOn)}</td>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;">${escapeHtml(Number(l.ratePct ?? 0).toFixed(2))}%</td>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;text-align:right;">${escapeHtml(fmtMoney(l.consignorShare))}</td>
       </tr>`;
@@ -495,10 +496,11 @@ export const sendConsignorStatement = async (params: {
   const table = shown.length
     ? `<table style="width:100%;border-collapse:collapse;font-size:13px;margin:16px 0;">
         <thead><tr style="text-align:left;background:#f3f4f6;">
-          <th style="padding:6px 8px;">Item</th><th style="padding:6px 8px;">Sold</th><th style="padding:6px 8px;">Price</th><th style="padding:6px 8px;">Rate</th><th style="padding:6px 8px;text-align:right;">Your share</th>
+          <th style="padding:6px 8px;">Item</th><th style="padding:6px 8px;">Date</th><th style="padding:6px 8px;">Sold for</th><th style="padding:6px 8px;">Share based on</th><th style="padding:6px 8px;">Rate</th><th style="padding:6px 8px;text-align:right;">Your share</th>
         </tr></thead>
         <tbody>${rows}</tbody>
-      </table>${hiddenNote}`
+      </table>
+      <p style="color:#666;font-size:12px;">${escapeHtml(st.amountsNote)}</p>${hiddenNote}`
     : '';
 
   const html = buildEmail({
@@ -525,9 +527,10 @@ export const sendConsignorStatement = async (params: {
     `Period: ${st.periodLabel}`,
     `Reference: ${st.reference}`,
     `Status: ${st.statusLabel}`,
-    ...shown.map((l) => `- ${l.title}: ${fmtMoney(l.listPrice)} at ${Number(l.ratePct ?? 0).toFixed(2)}% = ${fmtMoney(l.consignorShare)}`),
+    ...shown.map((l) => `- ${l.title}: ${l.soldFor === null ? '' : `sold for ${fmtMoney(l.soldFor)}, `}share based on ${fmtMoney(l.paidOn)} at ${Number(l.ratePct ?? 0).toFixed(2)}% = ${fmtMoney(l.consignorShare)}`),
     hidden > 0 ? `${hidden} more items not shown.` : '',
     `Your share: ${fmtMoney(st.totals.consignorShare)}`,
+    shown.length ? st.amountsNote : '',
     st.footer,
   ].filter(Boolean);
 
@@ -866,6 +869,158 @@ export const sendOrganizerConsignorDataRemovalRequest = async (params: {
   return sendLedgerEmail(
     params.organizerEmail,
     `${oneLine(params.consignorName)} made a data request`,
+    html,
+    text
+  );
+};
+
+// ─────────────────────────────────────────────────────────────────────────────────────────
+// Changed terms and changed payout account (2026-12-28). Same rail and result contract as above.
+// ─────────────────────────────────────────────────────────────────────────────────────────
+
+/** Asks the consignor to accept changed terms. `current` is what still applies to new items, or null when nothing earlier was accepted. */
+export const sendConsignorTermsChanged = async (params: {
+  consignorName: string;
+  consignorEmail: string | null | undefined;
+  organizerName: string;
+  portalToken: string;
+  offered: string;
+  current: string | null;
+}): Promise<ConsignorEmailResult> => {
+  const organizer = escapeHtml(params.organizerName);
+  const portalUrl = consignorPortalUrl(params.portalToken);
+  const until = params.current
+    ? `Until you accept, new items you bring in stay at ${params.current}.`
+    : 'The new share counts for items you bring in from now on.';
+  const kept = 'Items you already brought in keep the share they came in under.';
+  const html = buildEmail({
+    preheader: `${params.organizerName} changed your share for new items`,
+    headline: 'Please look at your new terms',
+    body: `<p>Hi ${escapeHtml(params.consignorName)},</p>
+      <p><strong>${organizer}</strong> changed your share of the sale price for new items.</p>
+      <div style="background:#f3f4f6;padding:16px;border-radius:8px;margin:20px 0;">
+        ${params.current ? `<p style="margin:4px 0;color:#444;">Now: <strong>${escapeHtml(params.current)}</strong></p>` : ''}
+        <p style="margin:4px 0;color:#444;">New: <strong>${escapeHtml(params.offered)}</strong></p>
+      </div>
+      <p>${escapeHtml(kept)} ${escapeHtml(until)}</p>
+      <p>You can read and accept the new agreement in your portal. If you have questions, ask ${organizer}.</p>`,
+    ctaText: 'Read the new agreement',
+    ctaUrl: portalUrl,
+    accentColor: '#f59e0b',
+    hideUnsubscribe: true,
+    footerReason: `You received this because ${params.organizerName} added you as a consignor on FindA.Sale.`,
+  });
+  const text = [
+    `${params.organizerName} changed your share of the sale price for new items.`,
+    params.current ? `Now: ${params.current}` : '',
+    `New: ${params.offered}`,
+    kept,
+    until,
+    `Read and accept the new agreement: ${portalUrl}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return sendLedgerEmail(params.consignorEmail, `${oneLine(params.organizerName)} changed your share for new items`, html, text);
+};
+
+/** Mails the consignor the single-use link that confirms a new payout account. Opening it changes nothing; the page has a button. */
+export const sendConsignorPayoutAccountConfirmation = async (params: {
+  consignorName: string;
+  consignorEmail: string | null | undefined;
+  organizerName: string;
+  confirmUrl: string;
+  hoursValid: number;
+  /** True when the account confirmed before is still connected. */
+  earlierAccountConnected: boolean;
+}): Promise<ConsignorEmailResult> => {
+  const organizer = escapeHtml(params.organizerName);
+  const meanwhile = params.earlierAccountConnected
+    ? 'Until you confirm, your payouts stay with the account you had.'
+    : 'Until you confirm, payouts through Square wait.';
+  const ignore = 'If this was not you, do not confirm it, and tell the organizer.';
+  const html = buildEmail({
+    preheader: 'Confirm the new Square account for your payouts',
+    headline: 'Confirm your new payout account',
+    body: `<p>Hi ${escapeHtml(params.consignorName)},</p>
+      <p>A different Square account was connected for your consignment payouts with <strong>${organizer}</strong>. Please confirm that it is yours.</p>
+      <p>${escapeHtml(meanwhile)}</p>
+      <p style="color:#444;">The link works once and for ${params.hoursValid} hours.</p>
+      <p style="color:#666;font-size:13px;">${escapeHtml(ignore)}</p>`,
+    ctaText: 'Look at the change',
+    ctaUrl: params.confirmUrl,
+    accentColor: '#f59e0b',
+    hideUnsubscribe: true,
+    footerReason: `You received this because ${params.organizerName} added you as a consignor on FindA.Sale.`,
+  });
+  const text = [
+    `A different Square account was connected for your consignment payouts with ${params.organizerName}. Please confirm that it is yours.`,
+    meanwhile,
+    `Confirm it here (works once, for ${params.hoursValid} hours): ${params.confirmUrl}`,
+    ignore,
+  ].join('\n');
+  return sendLedgerEmail(params.consignorEmail, 'Confirm your new payout account', html, text);
+};
+
+/** Tells an address the consignor had until recently that a new payout account is waiting or was confirmed. No link. */
+export const sendConsignorPayoutAccountEarlierAddressNotice = async (params: {
+  toEmail: string | null | undefined;
+  consignorName: string;
+  organizerName: string;
+  confirmed: boolean;
+}): Promise<ConsignorEmailResult> => {
+  const what = params.confirmed
+    ? `A different Square account was confirmed for your consignment payouts with ${params.organizerName}.`
+    : `A different Square account was connected for your consignment payouts with ${params.organizerName}. It is not used until it is confirmed.`;
+  const why = 'We are writing to this address because it was changed on your consignor record a short time ago.';
+  const ask = `If you did not ask for either change, contact ${params.organizerName} right away.`;
+  const html = buildEmail({
+    preheader: 'Your consignment payout account',
+    headline: 'A change to your payout account',
+    body: `<p>Hi ${escapeHtml(params.consignorName)},</p>
+      <p>${escapeHtml(what)}</p>
+      <p style="color:#444;">${escapeHtml(why)}</p>
+      <p>${escapeHtml(ask)}</p>`,
+    accentColor: '#f59e0b',
+    hideUnsubscribe: true,
+    footerReason: `You received this because ${params.organizerName} added you as a consignor on FindA.Sale.`,
+  });
+  return sendLedgerEmail(params.toEmail, 'A change to your consignment payout account', html, [what, why, ask].join('\n'));
+};
+
+/** Tells the organizer that a consignor's new payout account waits for confirmation. */
+export const sendOrganizerPayoutAccountWaiting = async (params: {
+  organizerEmail: string | null | undefined;
+  organizerName: string;
+  consignorName: string;
+  consignorId: string;
+  /** True when there is no address to mail the consignor, so the organizer confirms it on their page. */
+  organizerConfirms: boolean;
+  earlierAccountConnected: boolean;
+}): Promise<ConsignorEmailResult> => {
+  const pageUrl = `${siteUrl}/organizer/consignors/${encodeURIComponent(params.consignorId)}`;
+  const who = params.organizerConfirms
+    ? 'There is no email address on file for them. Please check with them in person or by phone, then confirm it on their page.'
+    : 'We mailed them a link to confirm it. You do not have to do anything.';
+  const meanwhile = params.earlierAccountConnected
+    ? 'Until then, keep paying the Square account they had.'
+    : 'Until then, please hold payments through Square, or pay them another way.';
+  const html = buildEmail({
+    preheader: `${params.consignorName}: new payout account waiting for confirmation`,
+    headline: 'New payout account waiting for confirmation',
+    body: `<p>Hi ${escapeHtml(params.organizerName)},</p>
+      <p>A different Square account was connected for <strong>${escapeHtml(params.consignorName)}</strong>.</p>
+      <p>${escapeHtml(who)}</p>
+      <p>${escapeHtml(meanwhile)}</p>`,
+    ctaText: 'View consignor',
+    ctaUrl: pageUrl,
+    accentColor: '#f59e0b',
+    hideUnsubscribe: true,
+    footerReason: 'You received this because the payout account of a consignor in your FindA.Sale workspace changed.',
+  });
+  const text = [`A different Square account was connected for ${params.consignorName}.`, who, meanwhile, `View consignor: ${pageUrl}`].join('\n');
+  return sendLedgerEmail(
+    params.organizerEmail,
+    `${oneLine(params.consignorName)}: new payout account waiting for confirmation`,
     html,
     text
   );

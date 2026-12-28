@@ -67,6 +67,12 @@
  * The amount covers only the days since the booth was confirmed and, when a card is charged, since the vendor turned
  * auto-pay on (VendorBooth.rentAutoPaySince). periodStart/periodEnd stay the calendar month, because the unique key on
  * them is what stops a second charge; coversFrom records the first day covered.
+ *
+ * *** RENT BY THE DAY (2026-12-28) ***
+ * Each day counts at the rent of that day (VendorBoothRentChange). Days no card is charged for are recorded too: a month without
+ * automatic payment as PENDING_PAYMENT_METHOD, the days before automatic payment began as their own UNPAID row (periodEnd = the day
+ * it began). Vendor and organizer are told about them once. Rent that only waits for the organizer's Square connection stays
+ * PENDING_SQUARE_ONBOARDING and is charged by the retry sweep, after the vendor was told.
  */
 
 import cron from 'node-cron';
@@ -74,7 +80,7 @@ import { prisma } from '../lib/prisma';
 // Rent-charge failure notification. Fire-and-forget with a .catch at both FAILED-RETRYING
 // sites below: telling people must NEVER change what this cron does to money, and the
 // service itself never throws (it returns { sent, reason }).
-import { notifyBoothRentChargeFailed, notifyBoothRentCharged } from '../services/vendorBoothLifecycleNotificationService';
+import { notifyBoothRentChargeFailed, notifyBoothRentCharged, notifyBoothRentChargedLater } from '../services/vendorBoothLifecycleNotificationService';
 import { cronGuard } from '../utils/cronGuard';
 import { isPayoutFlaggedForReview } from '../services/connectAccountGuard'; // S1198 (2026-09-06): bank-fingerprint collusion hold, hub-owner Transfer wiring
 // Square path (2026-09-14 design) -- resolves the HUB OWNER's own OAuth access token
@@ -82,6 +88,7 @@ import { isPayoutFlaggedForReview } from '../services/connectAccountGuard'; // S
 import { resolveOrganizerSquareAccessToken, SquareOnboardingIncompleteError } from '../services/squarePaymentService';
 import { chargeVendorBoothFeeOnHubOwnerAccount } from '../services/squareVendorBoothCartService';
 import { latestUtcDay, prorateRentCents } from '../services/boothRentPeriod';
+import { sendUnpaidRentNotices, unpaidRentRow } from '../services/boothRentOwed';
 import { MIN_CARD_SALE_CENTS } from '../utils/feeCalculator';
 
 /**
@@ -117,8 +124,10 @@ export interface BoothFeeBillingSummary {
   failed: number;
   /** Confirmed only after the period ended: nothing owed for it. */
   notStarted: number;
-  /** A part month below the smallest card charge: recorded, not charged. */
+  /** A part month, or one with a rent change, below the smallest card charge: recorded, not charged. */
   tooSmall: number;
+  /** The rent was zero on every day left to bill. */
+  nothingOwed: number;
 }
 
 /**
@@ -137,16 +146,27 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
     failed: 0,
     notStarted: 0,
     tooSmall: 0,
+    nothingOwed: 0,
   };
 
   const booths = await prisma.vendorBooth.findMany({
-    where: { status: 'CONFIRMED', deletedAt: null, boothFee: { gt: 0 } },
-    include: { hub: { include: { organizer: true } } },
+    // A rent that went down to zero still leaves the days before that.
+    where: { status: 'CONFIRMED', deletedAt: null, OR: [{ boothFee: { gt: 0 } }, { rentChanges: { some: { changedAt: { gte: periodStart } } } }] },
+    include: {
+      hub: { include: { organizer: true } },
+      rentChanges: { where: { changedAt: { gte: periodStart } } },
+      // Days of this period that already have a row: billed by an earlier run, or the booth had ended and was confirmed again.
+      feeCharges: { where: { periodStart: { gte: periodStart }, periodEnd: { lte: periodEnd } }, select: { periodEnd: true } },
+    },
   });
 
   for (const booth of booths) {
     summary.checked += 1;
     try {
+      if (booth.feeCharges.some((c) => c.periodEnd.getTime() === periodEnd.getTime())) {
+        summary.alreadyBilled += 1;
+        continue;
+      }
       const boothStart = booth.confirmedAt ?? booth.createdAt;
       if (boothStart >= periodEnd) {
         summary.notStarted += 1;
@@ -164,9 +184,31 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
         });
       }
       const chargeableSince = hasCard && autoPaySince && autoPaySince < periodEnd ? autoPaySince : null;
-      const coversFrom = latestUtcDay(periodStart, boothStart, ...(chargeableSince ? [chargeableSince] : []));
+      const owedFrom = latestUtcDay(periodStart, boothStart, ...booth.feeCharges.map((c) => c.periodEnd));
+      const coversFrom = chargeableSince ? latestUtcDay(owedFrom, chargeableSince) : owedFrom;
       const isPartPeriod = coversFrom > periodStart;
+      const rentCents = Math.round(Number(booth.boothFee) * 100);
+      const amountCents = prorateRentCents(rentCents, coversFrom, periodStart, periodEnd, booth.rentChanges);
 
+      // The days before automatic payment began. Written first: a run cut off in between finds them and goes on from there.
+      const earlierCents = coversFrom > owedFrom ? prorateRentCents(rentCents, owedFrom, periodStart, periodEnd, booth.rentChanges, coversFrom) : 0;
+      if (earlierCents > 0) {
+        try {
+          await prisma.vendorBoothFeeCharge.create({ data: unpaidRentRow(booth, { periodStart, periodEnd: coversFrom, from: owedFrom, amountCents: earlierCents }) });
+        } catch (createErr: any) {
+          if (createErr?.code !== 'P2002') throw createErr;
+        }
+      }
+      if (amountCents <= 0) {
+        summary.nothingOwed += 1;
+        continue;
+      }
+
+      // A day or two of a low rent can fall below the smallest card charge, also when the rent went down early in the month.
+      // Trying it would only fail and mail both sides.
+      const tooSmall = (isPartPeriod || booth.rentChanges.length > 0) && amountCents < MIN_CARD_SALE_CENTS;
+
+      // Without a card, or when automatic payment only began after this period, the row is never charged later.
       let charge;
       try {
         charge = await prisma.vendorBoothFeeCharge.create({
@@ -176,8 +218,9 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
             periodStart,
             periodEnd,
             coversFrom: isPartPeriod ? coversFrom : null,
-            amountCents: prorateRentCents(Math.round(Number(booth.boothFee) * 100), coversFrom, periodStart, periodEnd),
-            status: 'PENDING',
+            amountCents,
+            status: tooSmall ? 'CANCELLED' : chargeableSince ? 'PENDING' : 'PENDING_PAYMENT_METHOD',
+            failureReason: tooSmall ? 'Too small to charge to a card' : null,
             // Square path (2026-09-14): every NEW charge row this cron creates is
             // Square-only going forward -- Stripe's platform account is permanently
             // closed, so a STRIPE row can only be historical/pre-shutdown (schema.prisma's
@@ -195,11 +238,25 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
         throw createErr;
       }
 
+      if (tooSmall) {
+        summary.tooSmall += 1;
+        continue;
+      }
+      if (!chargeableSince) {
+        summary.pendingPaymentMethod += 1; // both sides are told at the end of the run
+        continue;
+      }
+
       const hubOwnerOrganizer = booth.hub.organizer;
-      const hubOwnerSquareReady = hubOwnerOrganizer.squareOnboarded && !!hubOwnerOrganizer.squareLocationId;
-      if (!hubOwnerSquareReady) {
+      const waitForSquare = async () => {
         summary.pendingOnboarding += 1;
         await prisma.vendorBoothFeeCharge.update({ where: { id: charge.id }, data: { status: 'PENDING_SQUARE_ONBOARDING' } });
+        // Not sent now? The retry sweep sends it, and charges nothing before it went out.
+        notifyBoothRentChargedLater(charge.id).catch((err) => console.warn('[booth-lifecycle] Later-charge notice failed for charge', charge.id, err));
+      };
+      const hubOwnerSquareReady = hubOwnerOrganizer.squareOnboarded && !!hubOwnerOrganizer.squareLocationId;
+      if (!hubOwnerSquareReady) {
+        await waitForSquare();
         continue;
       }
 
@@ -213,8 +270,7 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
         hubOwnerAccessToken = await resolveOrganizerSquareAccessToken(hubOwnerOrganizer);
       } catch (tokenErr) {
         if (tokenErr instanceof SquareOnboardingIncompleteError) {
-          summary.pendingOnboarding += 1;
-          await prisma.vendorBoothFeeCharge.update({ where: { id: charge.id }, data: { status: 'PENDING_SQUARE_ONBOARDING' } });
+          await waitForSquare();
           continue;
         }
         throw tokenErr;
@@ -240,24 +296,19 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
         continue;
       }
 
-      // No card, or automatic payment only began after this period.
-      if (!chargeableSince) {
-        summary.pendingPaymentMethod += 1;
-        await prisma.vendorBoothFeeCharge.update({ where: { id: charge.id }, data: { status: 'PENDING_PAYMENT_METHOD' } });
-        continue;
-      }
-
-      // A day or two of a low rent can fall below the smallest card charge. Trying it would only fail and mail both sides.
-      if (isPartPeriod && charge.amountCents < MIN_CARD_SALE_CENTS) {
-        summary.tooSmall += 1;
-        await prisma.vendorBoothFeeCharge.update({
-          where: { id: charge.id },
-          data: { status: 'CANCELLED', failureReason: 'Too small to charge to a card' },
-        });
-        continue;
-      }
-
-      await prisma.vendorBoothFeeCharge.update({ where: { id: charge.id }, data: { status: 'PROCESSING' } });
+      // Only while the card is still the one read above and the booth still runs: the vendor may have ended automatic payment meanwhile.
+      const startedAt = new Date();
+      const claim = await prisma.vendorBoothFeeCharge.updateMany({
+        where: { id: charge.id, status: 'PENDING', vendorBooth: { status: 'CONFIRMED', deletedAt: null, vendorSquareCardId: booth.vendorSquareCardId } },
+        data: {
+          status: 'PROCESSING',
+          lastAttemptAt: startedAt,
+          attemptStartedAt: startedAt,
+          attemptCardId: booth.vendorSquareCardId,
+          attemptLocationId: hubOwnerOrganizer.squareLocationId,
+        },
+      });
+      if (claim.count !== 1) continue; // the retry sweep records what is left of it
 
       try {
         // Square path (2026-09-14 design §4/§6.2): ONE call, directly on the hub owner's
@@ -335,6 +386,9 @@ export async function runBoothFeeBilling(periodStart: Date, periodEnd: Date): Pr
       console.error(`[vendor-booth-fee-billing] Unexpected error for booth ${booth.id}:`, err);
     }
   }
+
+  // Also the rows of a run that was cut off. Fire-and-forget like every notice here; the daily sweep tries again.
+  sendUnpaidRentNotices().catch((err) => console.warn('[booth-rent] Unpaid rent notices failed:', err));
 
   return summary;
 }

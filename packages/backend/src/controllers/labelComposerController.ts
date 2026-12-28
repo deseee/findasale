@@ -22,6 +22,7 @@ import { buildItemQrUrl, QR_SOURCE_ITEM_LABEL } from '../utils/qrUrl';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { CHEATSHEET_PRICES } from '../constants/cheatsheet';
+import { ensureCurrentTermsId, tagTermsRef } from '../services/consignorTermsService';
 import {
   CardLabelSource,
   buildCardLabelText,
@@ -72,6 +73,8 @@ interface TagRecord {
   // Consignor price tags (2026-10-06): set ONLY on preset and leftover-fill tags of a batch that was created with a
   // consignorId. Never on item tags or blank slots. printLabelBatch signs a QR with c/n/s for tags that carry it.
   consignorId?: string;
+  // Set with consignorId: marks the consignor's terms of today, so the sale is paid at the terms the goods came in under.
+  termsRef?: string;
 }
 
 type LabelStyle = 'standard' | 'card';
@@ -295,6 +298,7 @@ export const createLabelBatch = async (req: AuthRequest, res: Response) => {
     // Checked in the order TEAMS tier (403), feature configured (503), consignor in the SALE OWNER's workspace (404).
     // The owner is auth.sale.organizerId, not req.user, so a team member composing for the owner resolves correctly.
     let consignorId: string | null = null;
+    let termsRef: string | null = null;
     if (body.consignorId != null && body.consignorId !== '') {
       if (typeof body.consignorId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(body.consignorId)) {
         return res.status(400).json({ message: 'Invalid consignor.', code: 'CONSIGNOR_INVALID' });
@@ -323,6 +327,7 @@ export const createLabelBatch = async (req: AuthRequest, res: Response) => {
         return res.status(409).json({ message: 'This consignor is archived. Unarchive them to print price labels for them.', code: 'CONSIGNOR_ARCHIVED' });
       }
       consignorId = consignor.id;
+      termsRef = tagTermsRef(await ensureCurrentTermsId(prisma, consignor.id));
     }
 
     // Validate every row. Item rows carry an item id and a count; the price is NEVER read from
@@ -465,7 +470,7 @@ export const createLabelBatch = async (req: AuthRequest, res: Response) => {
             tagId: generateId(10),
             price: row.presetPrice as number,
             position: position++,
-            ...(consignorId ? { consignorId } : {}),
+            ...(consignorId && termsRef ? { consignorId, termsRef } : {}),
           });
         }
       }
@@ -480,7 +485,7 @@ export const createLabelBatch = async (req: AuthRequest, res: Response) => {
             tagId: generateId(10),
             price: leftoverFill,
             position: position++,
-            ...(consignorId ? { consignorId } : {}),
+            ...(consignorId && termsRef ? { consignorId, termsRef } : {}),
           });
         }
       }
@@ -585,13 +590,14 @@ export const printLabelBatch = async (req: AuthRequest, res: Response) => {
         qrUrl = buildItemQrUrl(FRONTEND_URL, tag.itemId, QR_SOURCE_ITEM_LABEL);
       } else if (tag.consignorId) {
         const priceCents = Math.round((tag.price ?? 0) * 100);
-        const sig = signTag({ saleId: batch.saleId, consignorId: tag.consignorId, priceCents, nonce: tag.tagId });
+        const nonce = tag.termsRef ? `${tag.tagId}-${tag.termsRef}` : tag.tagId; // read back by termsIdForTag
+        const sig = signTag({ saleId: batch.saleId, consignorId: tag.consignorId, priceCents, nonce });
         qrUrl = buildConsignorTagQrUrl({
           frontendUrl: FRONTEND_URL,
           saleId: batch.saleId,
           consignorId: tag.consignorId,
           priceCents,
-          nonce: tag.tagId,
+          nonce,
           sig,
         });
       } else {

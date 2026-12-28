@@ -5,29 +5,36 @@ import { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { ItemRarity } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import type { PendingPayoutAccountView } from '../services/consignorPayoutAccountService';
 import { sendConsignorPaymentRecorded } from '../services/consignorEmailService';
 import { seedDefaultCommissionTiers, getConsignorMarkdownPolicyNotice } from '../services/commissionCalcService';
 import {
   LedgerError,
   METHOD_LABELS,
   STATEMENT_FOOTER,
+  AMOUNTS_NOTE,
   buildStatement,
   getOwedByConsignor,
+  loadItemMoney,
   money,
   normalizeLegacyMethodInput,
   normalizePayoutStatus,
+  paidOnAmount,
   payoutReference,
   periodLabelFor,
   recordDirectPayout,
   serializeExcluded,
   serializePayout,
   validateMarkPaidInput,
+  PAYMENT_METHODS,
 } from '../services/consignorLedgerService';
 import { renderConsignorAgreementForConsignor } from '../services/consignorAgreementService';
+import { ensureCurrentTermsId, loadTermsViews, prepareTermsChange, type ConsignorTermsView, type OfferedChange } from '../services/consignorTermsService';
+import { TermsChangedError, acceptOfferedTerms, askConsignorToAcceptTerms, type AskOutcome } from '../services/consignorTermsAcceptance';
 import { classifyEbayShipping } from '../utils/ebayShippingClassifier';
 import { canPublish } from '../lib/publishGate'; // 2026-10-23: verify to publish
 import { findLinkableUserId, normalizeConsignorEmail, sendWelcomeInviteNonBlocking, sendWelcomeInviteForConsignor } from '../services/consignorInviteService';
-import { CONSIGNOR_SQUARE_CLEARED_FIELDS, consignorHasSquareData, consignorSquareStatus } from '../utils/consignorSquareStatus';
+import { EARLIER_ADDRESS_MS, consignorHasSquareData, consignorSquareDisconnectData, consignorSquareStatus } from '../utils/consignorSquareStatus';
 
 // Consignor intake follow-up (2026-09-24): tiny, deliberately-duplicated mirror of
 // itemController.ts's local (non-exported) assignRarity() -- same 4-line price-tier
@@ -106,14 +113,45 @@ export function toOrganizerConsignorView<T extends Record<string, any>>(row: T) 
     squarePortalOAuthNonce: _nonce,
     squareAccessTokenEncrypted: _at,
     squareRefreshTokenEncrypted: _rt,
+    squareConfirmedAccountId: _ca,
+    currentTermsId: _ct,
+    previousEmail: _pe,
+    emailChangedAt: _ec,
     ...rest
   } = row as any;
   return {
     ...rest,
     squareStatus: consignorSquareStatus(row as any),
-  } as Omit<T, 'userId' | 'squarePortalOAuthNonce' | 'squareAccessTokenEncrypted' | 'squareRefreshTokenEncrypted'> & {
+  } as Omit<
+    T,
+    | 'userId'
+    | 'squarePortalOAuthNonce'
+    | 'squareAccessTokenEncrypted'
+    | 'squareRefreshTokenEncrypted'
+    | 'squareConfirmedAccountId'
+    | 'currentTermsId'
+    | 'previousEmail'
+    | 'emailChangedAt'
+  > & {
     squareStatus: ReturnType<typeof consignorSquareStatus>;
   };
+}
+
+/**
+ * The consignor's terms and any payout account waiting for confirmation, for the organizer's pages. Fails open: a problem
+ * here must not keep the consignors from loading.
+ */
+async function loadConsignorExtras(rows: any[], opts: { withText?: boolean } = {}) {
+  const none = { terms: new Map<string, ConsignorTermsView>(), pending: new Map<string, PendingPayoutAccountView>() };
+  try {
+    // Lazy import: the payout account service pulls in the Square SDK graph.
+    const { loadPendingPayoutAccounts } = await import('../services/consignorPayoutAccountService');
+    const [terms, pending] = await Promise.all([loadTermsViews(prisma, rows, opts), loadPendingPayoutAccounts(rows)]);
+    return { terms, pending };
+  } catch (err) {
+    console.error('[consignors] terms or payout account state failed to load:', err);
+    return none;
+  }
 }
 
 /** The access token in a consignor's portal link. Same shape as the intake link token. */
@@ -125,6 +163,10 @@ type ConsignorTxClient =
   | Prisma.TransactionClient
   | Omit<typeof prisma, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>;
 
+const PAYOUT_PREFERENCE_ERROR = `preferredPayoutMethod must be one of ${PAYMENT_METHODS.join(', ')}, or null`;
+/** How the organizer usually pays this consignor. Empty means no preference. */
+const isPayoutPreference = (v: unknown) => v === undefined || v === null || v === '' || (PAYMENT_METHODS as readonly unknown[]).includes(v);
+
 export async function createConsignorCore(
   params: {
     workspaceId: string;
@@ -134,6 +176,7 @@ export async function createConsignorCore(
     commissionRate: unknown;
     useTieredCommission?: unknown;
     unsoldItemDisposition?: unknown;
+    preferredPayoutMethod?: unknown;
     notes?: string | null;
   },
   clientParam: ConsignorTxClient = prisma
@@ -143,7 +186,7 @@ export async function createConsignorCore(
   // variable risks the same "excessive stack depth" Prisma v5 pitfall once used with
   // model delegates below.
   const client: Prisma.TransactionClient = clientParam as Prisma.TransactionClient;
-  const { workspaceId, name, email, phone, commissionRate, useTieredCommission, unsoldItemDisposition, notes } = params;
+  const { workspaceId, name, email, phone, commissionRate, useTieredCommission, unsoldItemDisposition, preferredPayoutMethod, notes } = params;
 
   if (!name || commissionRate === undefined || commissionRate === null || commissionRate === '') {
     throw new ConsignorValidationError('name and commissionRate required');
@@ -156,6 +199,8 @@ export async function createConsignorCore(
   ) {
     throw new ConsignorValidationError("unsoldItemDisposition must be 'RETURN', 'DONATE', 'RELIST', or omitted");
   }
+
+  if (!isPayoutPreference(preferredPayoutMethod)) throw new ConsignorValidationError(PAYOUT_PREFERENCE_ERROR);
 
   const rate = parseFloat(commissionRate as any);
   if (isNaN(rate) || rate < 0 || rate > 100) {
@@ -187,6 +232,7 @@ export async function createConsignorCore(
       commissionRate: new Decimal(rate),
       useTieredCommission: tiered,
       unsoldItemDisposition: (unsoldItemDisposition as string) || null,
+      preferredPayoutMethod: (preferredPayoutMethod as string) || null,
       notes: notes || null,
       userId,
       portalToken: newPortalToken(),
@@ -316,11 +362,15 @@ export const listConsignors = async (req: AuthRequest, res: Response) => {
       }
     }
 
+    const extras = await loadConsignorExtras(consignors);
+
     // Convert Decimal fields to strings for JSON serialization
     const serialized = consignors.map((c) => ({
       // toOrganizerConsignorView (2026-10-06): adds squareStatus and strips
       // userId, the portal OAuth nonce hash and the encrypted Square tokens from the response.
       ...toOrganizerConsignorView(c),
+      terms: extras.terms.get(c.id) ?? null,
+      payoutAccountPending: extras.pending.get(c.id) ?? null,
       unclaimedCount: unclaimedCountByConsignor.get(c.id) || 0,
       relistCapExceededCount: relistCapExceededCountByConsignor.get(c.id) || 0,
       // Ledger figures. owedAmount is the consignor's share still owed, as a 2-decimal string.
@@ -356,7 +406,7 @@ export const createConsignor = async (req: AuthRequest, res: Response) => {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    const { name, email, phone, commissionRate, notes, useTieredCommission, unsoldItemDisposition, item, permissionToEmail } = req.body;
+    const { name, email, phone, commissionRate, notes, useTieredCommission, unsoldItemDisposition, preferredPayoutMethod, item, permissionToEmail } = req.body;
 
     // Permission attestation (2026-10-06): this endpoint is the organizer's manual "Add Consignor" form,
     // which emails the person a welcome invite. The organizer must affirm they have permission. Enforced
@@ -435,6 +485,7 @@ export const createConsignor = async (req: AuthRequest, res: Response) => {
           commissionRate,
           useTieredCommission,
           unsoldItemDisposition,
+          preferredPayoutMethod,
           notes,
         },
         tx
@@ -459,6 +510,7 @@ export const createConsignor = async (req: AuthRequest, res: Response) => {
             // fully editable afterward through the normal edit-item flow.
             embedding: [],
             consignorId: createdConsignor.id,
+            consignorTermsId: await ensureCurrentTermsId(tx, createdConsignor.id),
           },
         });
       }
@@ -510,6 +562,18 @@ export const createConsignor = async (req: AuthRequest, res: Response) => {
     return res.status(500).json({ error: 'Failed to create consignor' });
   }
 };
+
+const NO_ITEM_MONEY = { soldFor: null, paidOn: null, ratePct: null };
+
+/** Per-item "sold for", "paid on" and rate. Fails open: the items still show without them. */
+async function loadItemMoneySafely(workspaceId: string, consignorId: string): ReturnType<typeof loadItemMoney> {
+  try {
+    return await loadItemMoney(prisma, { workspaceId, consignorId });
+  } catch (err) {
+    console.error('[consignors] item amounts failed to load:', err);
+    return new Map();
+  }
+}
 
 /**
  * GET /api/consignors/:id
@@ -573,7 +637,14 @@ export const getConsignor = async (req: AuthRequest, res: Response) => {
 
     // toOrganizerConsignorView (2026-10-06, security pass): this response previously included the
     // encrypted Square token columns; they are now stripped, along with userId and the portal nonce.
-    return res.status(200).json(toOrganizerConsignorView(consignor));
+    const extras = await loadConsignorExtras([consignor], { withText: true });
+    const itemMoney = await loadItemMoneySafely(workspace.id, consignor.id);
+    return res.status(200).json({
+      ...toOrganizerConsignorView(consignor),
+      items: consignor.items.map((i) => ({ ...i, ...(itemMoney.get(i.id) ?? NO_ITEM_MONEY) })),
+      terms: extras.terms.get(consignor.id) ?? null,
+      payoutAccountPending: extras.pending.get(consignor.id) ?? null,
+    });
   } catch (error) {
     console.error('[getConsignor] Error:', error);
     return res.status(500).json({ error: 'Failed to get consignor' });
@@ -593,7 +664,7 @@ export const updateConsignor = async (req: AuthRequest, res: Response) => {
     }
 
     const { id } = req.params;
-    const { name, email, phone, commissionRate, notes, useTieredCommission, unsoldItemDisposition } = req.body;
+    const { name, email, phone, commissionRate, notes, useTieredCommission, unsoldItemDisposition, preferredPayoutMethod } = req.body;
 
     // Get organizer's workspace
     const result = await getOrganizerWorkspace(req.user.id);
@@ -620,14 +691,25 @@ export const updateConsignor = async (req: AuthRequest, res: Response) => {
 
     // Validate commissionRate if provided
     let updateData: any = {};
+    const emailChanged = email !== undefined && normalizeConsignorEmail(email) !== normalizeConsignorEmail(consignor.email);
+    const offered: OfferedChange = {};
     if (name !== undefined) updateData.name = name;
     if (email !== undefined) {
       updateData.email = email;
       // Consignor account link (2026-10-06): re-evaluate when the email changes so the link
       // always reflects the current address (exactly-one, case-insensitive match, else null).
       updateData.userId = await findLinkableUserId(prisma as unknown as Prisma.TransactionClient, email);
-      // The portal link was sent to the old address, so a real change of address gets a new link and a new invite.
-      if (normalizeConsignorEmail(email) !== normalizeConsignorEmail(consignor.email)) Object.assign(updateData, freshPortalLink());
+      // The portal link was sent to the old address, so a real change of address gets a new link and a new invite. The old
+      // address is kept for a while so that a change of payout account is told to it as well; a second change in that
+      // time keeps the first one.
+      if (emailChanged) {
+        const keepEarlier =
+          consignor.previousEmail && consignor.emailChangedAt && Date.now() - consignor.emailChangedAt.getTime() < EARLIER_ADDRESS_MS;
+        Object.assign(updateData, freshPortalLink(), {
+          previousEmail: keepEarlier ? consignor.previousEmail : consignor.email,
+          emailChangedAt: new Date(),
+        });
+      }
     }
     if (phone !== undefined) updateData.phone = phone;
     if (notes !== undefined) updateData.notes = notes;
@@ -637,31 +719,63 @@ export const updateConsignor = async (req: AuthRequest, res: Response) => {
       }
       updateData.unsoldItemDisposition = unsoldItemDisposition;
     }
+    if (preferredPayoutMethod !== undefined) {
+      if (!isPayoutPreference(preferredPayoutMethod)) return res.status(400).json({ error: PAYOUT_PREFERENCE_ERROR });
+      updateData.preferredPayoutMethod = preferredPayoutMethod || null;
+    }
 
     if (commissionRate !== undefined) {
       const rate = parseFloat(commissionRate);
       if (isNaN(rate) || rate < 0 || rate > 100) {
         return res.status(400).json({ error: 'commissionRate must be 0-100' });
       }
-      updateData.commissionRate = new Decimal(rate);
+      updateData.commissionRate = offered.commissionRate = new Decimal(rate).toDecimalPlaces(2);
     }
     if (useTieredCommission !== undefined) {
-      updateData.useTieredCommission = useTieredCommission === true;
+      updateData.useTieredCommission = offered.useTieredCommission = useTieredCommission === true;
       if (useTieredCommission === true) {
         await seedDefaultCommissionTiers(workspace.id);
       }
     }
 
-    const updated = await prisma.consignor.update({
-      where: { id },
-      data: updateData,
-      include: {
-        items: { where: { status: 'SOLD' }, select: { id: true, title: true, price: true } },
-        payouts: { select: { id: true, totalSales: true, commissionAmount: true, paidAt: true } },
+    // A changed rate or tier setting counts for items brought in from now on: the same transaction first writes the terms
+    // so far on the items that are already here (prepareTermsChange).
+    const { updated, termsChanged } = await prisma.$transaction(
+      async (tx) => {
+        const terms =
+          offered.commissionRate !== undefined || offered.useTieredCommission !== undefined
+            ? await prepareTermsChange(tx, id, offered)
+            : { changed: false, data: {} };
+        const row = await tx.consignor.update({
+          where: { id },
+          data: { ...updateData, ...terms.data },
+          include: {
+            items: { where: { status: 'SOLD' }, select: { id: true, title: true, price: true } },
+            payouts: { select: { id: true, totalSales: true, commissionAmount: true, paidAt: true } },
+          },
+        });
+        if (emailChanged) {
+          // A payout account link mailed to the old address stops working.
+          await tx.consignorPayoutAccountChange.updateMany({
+            where: { pendingKey: id },
+            data: { codeHash: null, codeSentAt: null, codeExpiresAt: null },
+          });
+        }
+        return { updated: row, termsChanged: terms.changed };
       },
-    });
+      { timeout: 20000, maxWait: 5000 }
+    );
 
-    return res.status(200).json(toOrganizerConsignorView(updated));
+    // Asks the consignor once per change, and never throws.
+    const termsAsked: AskOutcome | null = termsChanged && !updated.archivedAt ? await askConsignorToAcceptTerms(id) : null;
+    const extras = await loadConsignorExtras([updated]);
+
+    return res.status(200).json({
+      ...toOrganizerConsignorView(updated),
+      terms: extras.terms.get(id) ?? null,
+      payoutAccountPending: extras.pending.get(id) ?? null,
+      termsAsked,
+    });
   } catch (error) {
     console.error('[updateConsignor] Error:', error);
     return res.status(500).json({ error: 'Failed to update consignor' });
@@ -732,10 +846,11 @@ export const deleteConsignor = async (req: AuthRequest, res: Response) => {
       await revokeConsignorSquareConnection(consignor);
     }
 
-    // Delete the consignor (cascade will handle items)
-    await prisma.consignor.delete({
-      where: { id },
-    });
+    // Delete the consignor. Their items stay, without a consignor and without that consignor's terms.
+    await prisma.$transaction([
+      prisma.item.updateMany({ where: { consignorId: id }, data: { consignorTermsId: null } }),
+      prisma.consignor.delete({ where: { id } }),
+    ]);
 
     return res.status(204).send();
   } catch (error) {
@@ -773,6 +888,7 @@ async function setConsignorArchived(req: AuthRequest, res: Response, archive: bo
         squareOnboarded: true,
         squareAccessTokenEncrypted: true,
         squareRefreshTokenEncrypted: true,
+        squareConfirmedAccountId: true,
         squarePortalOAuthNonce: true,
       },
     });
@@ -795,12 +911,14 @@ async function setConsignorArchived(req: AuthRequest, res: Response, archive: bo
       const { revokeConsignorSquareConnection } = await import('../services/consignorSquareDisconnectService');
       await revokeConsignorSquareConnection(consignor);
     }
+    // A new payout account that still waits for confirmation goes with the connection.
+    if (archive) await prisma.consignorPayoutAccountChange.deleteMany({ where: { pendingKey: consignor.id } });
     const updated = await prisma.consignor.update({
       where: { id: consignor.id },
       data: {
         archivedAt: archive ? (consignor.archivedAt ?? new Date()) : null,
         ...(archive ? freshPortalLink() : {}), // the link they had stops working; after a restore the organizer sends the new one
-        ...(hasSquare ? CONSIGNOR_SQUARE_CLEARED_FIELDS : {}),
+        ...(hasSquare ? consignorSquareDisconnectData(consignor) : {}),
       },
       select: { id: true, archivedAt: true },
     });
@@ -890,6 +1008,64 @@ export const rotateConsignorPortalLink = async (req: AuthRequest, res: Response)
     return res.status(500).json({ error: 'Failed to create a new portal link' });
   }
 };
+
+/** The caller's own consignor for a payout account action, or null after answering. Same checks as every other :id route. */
+async function ownConsignorOrRespond(req: AuthRequest, res: Response): Promise<{ consignorId: string; userId: string } | null> {
+  if (!req.user) {
+    res.status(401).json({ error: 'Authentication required' });
+    return null;
+  }
+  const result = await getOrganizerWorkspace(req.user.id);
+  if (!result) {
+    res.status(404).json({ error: 'Organizer profile not found' });
+    return null;
+  }
+  if (result.organizer.subscriptionTier !== 'TEAMS') {
+    res.status(403).json({ error: 'TEAMS subscription required' });
+    return null;
+  }
+  const consignor = await prisma.consignor.findFirst({ where: { id: req.params.id, workspaceId: result.workspace.id }, select: { id: true } });
+  if (!consignor) {
+    res.status(404).json({ error: 'Consignor not found' });
+    return null;
+  }
+  return { consignorId: consignor.id, userId: req.user.id };
+}
+
+type PayoutAccountService = typeof import('../services/consignorPayoutAccountService');
+
+async function payoutAccountAction(
+  req: AuthRequest,
+  res: Response,
+  run: (svc: PayoutAccountService, own: { consignorId: string; userId: string }) => Promise<unknown>
+) {
+  try {
+    const own = await ownConsignorOrRespond(req, res);
+    if (!own) return;
+    const svc = await import('../services/consignorPayoutAccountService');
+    try {
+      return res.status(200).json(await run(svc, own));
+    } catch (err) {
+      if (err instanceof svc.PayoutAccountError) return res.status(err.status).json({ error: err.message, code: err.code });
+      throw err;
+    }
+  } catch (error) {
+    console.error('[payoutAccountAction] Error:', error);
+    return res.status(500).json({ error: 'Failed to update the payout account' });
+  }
+}
+
+/** POST /api/consignors/:id/payout-account/confirm  Body: { changeId }. Only for a consignor without an email address. */
+export const confirmConsignorPayoutAccount = (req: AuthRequest, res: Response) =>
+  payoutAccountAction(req, res, (svc, own) => svc.confirmPayoutAccountAsOrganizer({ ...own, changeId: req.body?.changeId }));
+
+/** POST /api/consignors/:id/payout-account/resend  Mails the consignor a fresh confirmation link. */
+export const resendConsignorPayoutConfirmation = (req: AuthRequest, res: Response) =>
+  payoutAccountAction(req, res, (svc, own) => svc.resendPayoutAccountConfirmation(own.consignorId));
+
+/** POST /api/consignors/:id/payout-account/discard  Drops the waiting account. The confirmed one stays. */
+export const discardConsignorPayoutAccount = (req: AuthRequest, res: Response) =>
+  payoutAccountAction(req, res, async (svc, own) => ({ discarded: await svc.discardPendingPayoutAccount(own.consignorId) }));
 
 export const archiveConsignor = (req: AuthRequest, res: Response) => setConsignorArchived(req, res, true);
 export const unarchiveConsignor = (req: AuthRequest, res: Response) => setConsignorArchived(req, res, false);
@@ -1032,6 +1208,10 @@ export const getConsignorPortal = async (req: Request, res: Response) => {
         name: true,
         email: true,
         phone: true,
+        workspaceId: true,
+        commissionRate: true,
+        useTieredCommission: true,
+        currentTermsId: true,
         agreementAcceptedAt: true,
         agreementAcceptedVersion: true,
         items: {
@@ -1078,6 +1258,8 @@ export const getConsignorPortal = async (req: Request, res: Response) => {
                 titleSnapshot: true,
                 soldAt: true,
                 listPrice: true,
+                collectedAmount: true,
+                basisSource: true,
                 priceBeforeMarkdown: true,
                 ratePct: true,
                 consignorShare: true,
@@ -1094,8 +1276,8 @@ export const getConsignorPortal = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Portal not found' });
     }
 
-    // Statement lines per payout (title, sold date, price with the pre-markdown price when marked
-    // down, rate, consignor share). organizerShare, collected amounts and internal notes are never exposed.
+    // Statement lines per payout (title, sold date, what it sold for, the amount the share was worked out on, the
+    // pre-markdown price when marked down, rate, consignor share). organizerShare and internal notes are never exposed.
     const portalPayouts = consignor.payouts.map((p) => {
       const norm = normalizePayoutStatus(p.status).status;
       return {
@@ -1115,6 +1297,8 @@ export const getConsignorPortal = async (req: Request, res: Response) => {
           title: i.titleSnapshot,
           soldAt: i.soldAt,
           listPrice: money(i.listPrice),
+          soldFor: money(i.collectedAmount),
+          paidOn: money(paidOnAmount(i)),
           priceBeforeMarkdown: money(i.priceBeforeMarkdown),
           markedDown: i.priceBeforeMarkdown !== null && Number(i.priceBeforeMarkdown) > Number(i.listPrice),
           ratePct: money(i.ratePct),
@@ -1128,6 +1312,8 @@ export const getConsignorPortal = async (req: Request, res: Response) => {
     // load from this consignor's real commissionRate/returnPeriodDays/unsoldItemDisposition
     // and the organizer's real markdown schedule -- see consignorAgreementService.ts.
     const agreement = await renderConsignorAgreementForConsignor(consignor.id);
+    const terms = (await loadTermsViews(prisma, [consignor], { withText: true })).get(consignor.id);
+    const itemMoney = await loadItemMoneySafely(consignor.workspaceId, consignor.id);
 
     return res.status(200).json({
       consignor: {
@@ -1135,7 +1321,8 @@ export const getConsignorPortal = async (req: Request, res: Response) => {
         email: consignor.email,
         phone: consignor.phone,
       },
-      items: consignor.items,
+      items: consignor.items.map((i) => ({ ...i, ...(itemMoney.get(i.id) ?? NO_ITEM_MONEY) })),
+      amountsNote: AMOUNTS_NOTE,
       payouts: portalPayouts,
       agreement: agreement
         ? {
@@ -1143,6 +1330,12 @@ export const getConsignorPortal = async (req: Request, res: Response) => {
             renderedMarkdown: agreement.renderedMarkdown,
             acceptedAt: consignor.agreementAcceptedAt,
             acceptedVersion: consignor.agreementAcceptedVersion,
+            acceptedText: terms?.accepted?.text ?? null,
+            termsKey: agreement.acceptKey,
+            // True until the consignor accepted the terms in this text. While a change waits, new items stay at currentTerms.
+            needsAcceptance: terms?.waiting ?? !consignor.agreementAcceptedAt,
+            offeredTerms: terms?.offered ?? null,
+            currentTerms: terms?.current ?? null,
           }
         : null,
     });
@@ -1155,11 +1348,11 @@ export const getConsignorPortal = async (req: Request, res: Response) => {
 /**
  * POST /api/consignors/portal/:token/agreement/accept
  * PUBLIC endpoint (no auth required) -- same portal-token pattern as getConsignorPortal.
- * Records the consignor's acceptance of the CURRENT agreement version: who (via the
- * unguessable portal token), when, and which version -- a real audit trail. Re-accepting
- * (e.g. after the organizer publishes a new version) simply overwrites the prior
- * acceptedAt/acceptedVersion with the latest one, per the additive, no-separate-log-model
- * shape Patrick asked for.
+ * Body: { termsKey } as it came with the agreement text (getConsignorPortal).
+ * Records the consignor's acceptance of the CURRENT agreement: who (via the unguessable portal
+ * token), when, which version, the terms and the full text (one ConsignorTerms row per acceptance).
+ * New items come in under these terms from then on. 409 TERMS_CHANGED when the organizer changed
+ * the terms after the consignor opened the page.
  */
 export const acceptConsignorAgreement = async (req: Request, res: Response) => {
   try {
@@ -1178,22 +1371,20 @@ export const acceptConsignorAgreement = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Portal not found' });
     }
 
-    const agreement = await renderConsignorAgreementForConsignor(consignor.id);
-    if (!agreement) {
+    const seenTermsKey = typeof req.body?.termsKey === 'string' ? req.body.termsKey : null;
+    const updated = await acceptOfferedTerms(consignor.id, seenTermsKey);
+    if (!updated) {
       return res.status(404).json({ error: 'Portal not found' });
     }
 
-    const updated = await prisma.consignor.update({
-      where: { id: consignor.id },
-      data: {
-        agreementAcceptedAt: new Date(),
-        agreementAcceptedVersion: agreement.version,
-      },
-      select: { agreementAcceptedAt: true, agreementAcceptedVersion: true },
-    });
-
     return res.status(200).json(updated);
   } catch (error) {
+    if (error instanceof TermsChangedError) {
+      return res.status(409).json({
+        error: 'The terms changed since you opened this page. Please reload it and read them again.',
+        code: 'TERMS_CHANGED',
+      });
+    }
     console.error('[acceptConsignorAgreement] Error:', error);
     return res.status(500).json({ error: 'Failed to record agreement acceptance' });
   }
