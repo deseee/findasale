@@ -22,6 +22,7 @@ jest.mock('../index', () => ({ prisma: mockPrisma }));
 
 const mockEmailSend = jest.fn().mockResolvedValue({ sent: true });
 jest.mock('../lib/emailService', () => ({ emailService: { emails: { send: (...a: unknown[]) => mockEmailSend(...a) } } }));
+jest.mock('../lib/subscriberEmailService', () => ({ subscriberEmailService: { emails: { send: (...a: unknown[]) => mockEmailSend(...a) } } }));
 const mockTransactionalSend = jest.fn().mockResolvedValue({ sent: true });
 jest.mock('../lib/transactionalEmailService', () => ({
   transactionalEmailService: { emails: { send: (...a: unknown[]) => mockTransactionalSend(...a) } },
