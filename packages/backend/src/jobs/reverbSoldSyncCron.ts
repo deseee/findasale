@@ -46,7 +46,9 @@ import {
 } from '../services/marketplace/reverbConnector';
 import { commitFacebookNativeSale } from '../services/facebookNativeSaleService';
 import { runWithSaleFacts } from '../services/saleFacts';
+import { saleOrderKey } from '../services/itemSaleRecords';
 import { fillOlderApiSales } from '../services/saleOrderImport';
+import { settleUndoneOrders } from '../services/undoneOrders';
 import { createNotification } from '../lib/notificationService';
 
 export const SOLD_VIA_REVERB = 'REVERB';
@@ -160,6 +162,11 @@ export async function syncReverbSoldItemsForOrganizer(
   if (!deps.fetchOrders) {
     await fillOlderApiSales(organizerId, 'REVERB', orders.filter((o) => !isVoidReverbOrderStatus(o.status)).map((o) => (
       { orderId: o.orderNumber, listingId: o.listingId, price: o.price, soldAt: o.createdAt }
+    )));
+    await settleUndoneOrders(organizerId, orders.flatMap((o) => (
+      /^(cancel|refund)/i.test(String(o.status ?? '').trim())
+        ? [{ orderKey: saleOrderKey('REVERB', o.orderNumber), state: /^cancel/i.test(o.status.trim()) ? 'CANCELED' as const : 'RETURNED' as const, at: new Date() }]
+        : []
     )));
   }
 

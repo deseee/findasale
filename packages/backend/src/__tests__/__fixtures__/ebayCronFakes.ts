@@ -158,6 +158,7 @@ export const prisma: any = {
       return row;
     },
     findMany: async (args: any) => {
+      if (args?.where?.bulkQuantity === null && args.where.createdAt) return store.ledger.filter((r) => r.bulkQuantity == null); // orders undone later
       if (!args?.where?.bulkQuantity) return []; // the reverse reconcile queries
       return store.ledger
         .filter((r) => r.bulkQuantity != null && !r.bulkReleasedAt)

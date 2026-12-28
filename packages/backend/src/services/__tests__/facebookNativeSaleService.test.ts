@@ -226,10 +226,29 @@ describe('soldOnPlatform unit sale (multi-quantity items)', () => {
       expect(mockTx.marketplaceListingJob.create).not.toHaveBeenCalled();
     });
 
-    it('row written BEFORE the order (an older sale): not counted for this order', async () => {
+    it('relisted there with no POSTED row: an order made well after the last sale takes its own unit', async () => {
       multi(); emailRow(new Date('2026-10-11T10:51:00Z')); mockTx.marketplaceListingJob.findFirst.mockResolvedValueOnce(null);
+      (sellItemUnits as jest.Mock).mockResolvedValueOnce({ fullySoldOut: false, remainingStock: 7 });
+      const r = await commitFacebookNativeSale('bcw', 'VINTED', trusted({ orderCreatedAt: new Date('2026-10-12T10:00:00Z') }));
+      expect(r).toEqual({ ok: true, alreadyCommitted: false, partial: true, remainingStock: 7 });
+    });
+
+    it('a sale counted an hour before the notice was made is not counted again', async () => {
+      multi(); emailRow(new Date('2026-10-12T09:00:00Z')); mockTx.marketplaceListingJob.findFirst.mockResolvedValueOnce(null);
       const r = await commitFacebookNativeSale('bcw', 'VINTED', trusted({ orderCreatedAt: new Date('2026-10-12T10:00:00Z') }));
       expect(r).toEqual({ ok: true, alreadyCommitted: true, noopReason: 'no_live_posted_row' });
+      expect(sellItemUnits).not.toHaveBeenCalled();
+    });
+
+    it('listed again before the bundle was read: the sale counted in between is this order', async () => {
+      multi();
+      mockTx.marketplaceListingJob.findFirst
+        .mockResolvedValueOnce({ action: 'POST', status: 'POSTED', remoteListingId: null, createdAt: new Date('2026-11-02T12:00:00Z') })
+        .mockResolvedValueOnce({ id: 'counted' });
+      const r = await commitFacebookNativeSale('bcw', 'VINTED', trusted({ orderCreatedAt: new Date('2026-11-01T23:10:00Z') }));
+      expect(r).toEqual({ ok: true, alreadyCommitted: true, noopReason: 'closed_by_email_sale', alreadyCounted: true });
+      expect(mockTx.marketplaceListingJob.findFirst.mock.calls[1][0].where).toMatchObject({ createdAt: { lt: new Date('2026-11-02T12:00:00Z') } });
+      expect(sellItemUnits).not.toHaveBeenCalled();
     });
 
     it('no order time: a row within 14 days counts, an older one does not', async () => {

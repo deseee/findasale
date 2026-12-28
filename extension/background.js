@@ -4104,6 +4104,7 @@ async function fasSelfUpdateCheck() {
 // 1.0.116: sold prices from the seller's own order pages. FindA.Sale says which marketplaces have sales without a price; this reads
 // that marketplace's order page (fas-sale-orders.js, read only) in an inactive tab, sends the rows and closes the tab. One marketplace
 // at a time, only while nothing else runs, and each group of sales is looked for at most three times, a day apart.
+// 1.0.117: canceled and returned orders come with how they ended, so FindA.Sale can put a canceled one back on sale.
 // Facebook is never opened for this: its orders are read only when its order page is already open.
 const FAS_SALE_ORDERS_KEY = 'fasSaleOrders';   // { askedAt, tab, seen: { VINTED: { key, tries, at } } }
 const FAS_SALE_ORDERS_ASK_MS = 60 * 60 * 1000;
@@ -4144,11 +4145,12 @@ async function fasReadSaleOrders() {
     const own = w.platform === 'FACEBOOK' ? (await chrome.tabs.query({ url: pages[0].split('?')[0] + '*' }))[0] : null;
     if (w.platform === 'FACEBOOK' && !own) continue;
 
-    let found = [], why = '', orders = [], filled = 0;
+    let found = [], why = '', orders = [], filled = 0, back = 0;
     const send = async (rows) => {
       const sent = rows.length ? await fasSendSaleOrders(w.platform, rows) : null;
       const data = sent && sent.ok && sent.data ? sent.data : {};
       filled += data.summary ? data.summary.filled : 0;
+      back += Number(data.putBack) || 0;
       return Array.isArray(data.lookUp) ? data.lookUp : [];
     };
     try {
@@ -4175,7 +4177,7 @@ async function fasReadSaleOrders() {
 
     seen[w.platform] = { key: w.key, tries: same ? last.tries + 1 : 1, at: Date.now() };
     await save({ seen: seen });
-    fasLog(why && !orders.length ? 'warn' : 'info', 'saleOrders', w.platform + ': ' + orders.length + ' order(s) read, ' + filled + ' sale(s) filled in' + (why ? ' (' + why + ')' : ''));
+    fasLog(why && !orders.length ? 'warn' : 'info', 'saleOrders', w.platform + ': ' + orders.length + ' order(s) read, ' + filled + ' sale(s) filled in' + (back ? ', ' + back + ' back on sale' : '') + (why ? ' (' + why + ')' : ''));
     return w.platform;
   }
   return 'nothing_due';

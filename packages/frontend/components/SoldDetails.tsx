@@ -8,7 +8,7 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 import api from '../lib/api';
 import { useToast } from './ToastContext';
 import {
-  PICKABLE_CHANNELS, SalePatch, buildSalePatch, channelLabel, priceSourceText, saleChannelText, saleFormOf, soldDateText, soldDayInput, soldPriceHint, soldPriceText, soldSummaryText,
+  PICKABLE_CHANNELS, SalePatch, buildSalePatch, channelLabel, priceSourceText, saleChannelText, saleFormOf, soldDateText, soldDayInput, soldPriceHint, soldPriceText, soldSummaryText, putBackText, undoneText,
   type ItemSaleRow, type ItemSoldInfo,
 } from '../lib/soldDetails';
 
@@ -33,6 +33,25 @@ function refreshSoldLists(queryClient: QueryClient) {
 }
 const LABEL = 'block text-xs font-medium text-warm-700 dark:text-warm-300 mb-1';
 
+/** A returned copy that is broken or did not come back: out of stock for good, and not counted as a sale. */
+function KeepOffButton({ itemId, sale }: { itemId: string; sale: ItemSaleRow }) {
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const keepOff = useMutation({
+    mutationFn: async () => (await api.post(`/items/${itemId}/sales/keep-off`, { key: sale.key })).data,
+    onSuccess: () => {
+      showToast('This copy stays off sale.', 'success');
+      refreshSoldLists(queryClient);
+    },
+    onError: (err: any) => showToast(err?.response?.data?.message || 'Could not save this. Try again.', 'error'),
+  });
+  return (
+    <button type="button" onClick={() => keepOff.mutate()} disabled={keepOff.isPending} className={`${LINK_BUTTON} disabled:opacity-50`}>
+      {keepOff.isPending ? 'Saving...' : 'Not for sale'}
+    </button>
+  );
+}
+
 /** Asks before a sale that did not happen is taken off and its copy goes back on sale. */
 function PutBackPrompt({ itemId, sale, onDone }: { itemId: string; sale: ItemSaleRow; onDone: () => void }) {
   const { showToast } = useToast();
@@ -41,7 +60,7 @@ function PutBackPrompt({ itemId, sale, onDone }: { itemId: string; sale: ItemSal
   const putBack = useMutation({
     mutationFn: async () => (await api.delete(`/items/${itemId}/sales`, { data: { key: sale.key } })).data,
     onSuccess: () => {
-      showToast('Sale taken off. The copy is back in stock.', 'success');
+      showToast(sale.canceled ? 'The copy is back in stock.' : 'Sale taken off. The copy is back in stock.', 'success');
       refreshSoldLists(queryClient);
       onDone();
     },
@@ -49,10 +68,14 @@ function PutBackPrompt({ itemId, sale, onDone }: { itemId: string; sale: ItemSal
   });
   return (
     <div role="group" aria-label="Put this copy back on sale" className="mt-2 p-3 rounded-lg border border-warm-200 dark:border-gray-600 bg-warm-50 dark:bg-gray-900">
-      <p className="text-sm text-warm-900 dark:text-warm-100">Take this sale off the list and put the copy back in stock? Your live listings are updated too.</p>
+      <p className="text-sm text-warm-900 dark:text-warm-100">
+        {sale.canceled
+          ? 'Do you have this copy, and is it good to sell? It goes back in stock and your live listings are updated.'
+          : 'Take this sale off the list and put the copy back in stock? Your live listings are updated too.'}
+      </p>
       {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
       <div className="mt-3 flex justify-end gap-2">
-        <button type="button" onClick={onDone} disabled={putBack.isPending} className={QUIET_BUTTON}>Keep the sale</button>
+        <button type="button" onClick={onDone} disabled={putBack.isPending} className={QUIET_BUTTON}>{sale.canceled ? 'Not yet' : 'Keep the sale'}</button>
         <button type="button" onClick={() => { setError(null); putBack.mutate(); }} disabled={putBack.isPending} className={MAIN_BUTTON}>
           {putBack.isPending ? 'Putting back...' : 'Put back on sale'}
         </button>
@@ -135,11 +158,15 @@ const SoldDetails: React.FC<SoldDetailsProps> = ({ itemId, info, askingPrice, st
               <span className="font-semibold text-warm-900 dark:text-warm-100">{saleChannelText(sale)}</span>
               {sale.quantity > 1 && <span>{sale.quantity} copies</span>}
               <span>{soldDateText(sale)}</span>
-              <span className={sale.canceled ? 'font-semibold text-red-700 dark:text-red-300' : undefined}>
-                {soldPriceText(sale, askingPrice)}
-                {priceSourceText(sale) && <span className="text-warm-500 dark:text-warm-400"> ({priceSourceText(sale)})</span>}
-              </span>
-              {sale.editable && editing !== sale.key && (
+              {sale.canceled ? (
+                <span className="font-semibold text-red-700 dark:text-red-300">{undoneText(sale)}</span>
+              ) : (
+                <span>
+                  {soldPriceText(sale, askingPrice)}
+                  {priceSourceText(sale) && <span className="text-warm-500 dark:text-warm-400"> ({priceSourceText(sale)})</span>}
+                </span>
+              )}
+              {sale.editable && !sale.canceled && editing !== sale.key && (
                 <button
                   type="button"
                   onClick={() => { setPuttingBack(null); setEditing(sale.key); }}
@@ -154,11 +181,14 @@ const SoldDetails: React.FC<SoldDetailsProps> = ({ itemId, info, askingPrice, st
                   {sale.canceled ? 'Put back on sale' : "Didn't sell"}
                 </button>
               )}
+              {sale.undone && !sale.undone.notForSale && <KeepOffButton itemId={itemId} sale={sale} />}
             </div>
+            {sale.undone?.note && <p>The buyer wrote: &ldquo;{sale.undone.note}&rdquo;</p>}
             {editing === sale.key && <SaleEditForm itemId={itemId} sale={sale} askingPrice={askingPrice} onDone={() => setEditing(null)} />}
             {puttingBack === sale.key && <PutBackPrompt itemId={itemId} sale={sale} onDone={() => setPuttingBack(null)} />}
           </li>
         ))}
+        {info.putBack?.map((b) => <li key={b.key}>{putBackText(b)}</li>)}
       </ul>
     </div>
   );

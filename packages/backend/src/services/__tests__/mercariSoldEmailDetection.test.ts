@@ -18,6 +18,7 @@ jest.mock('../organizerEmailForwardingService', () => ({
 }));
 
 import {
+  processMercariCanceledEmail,
   processMercariSoldEmail,
   parseMercariSoldEmailBody,
   parseMercariSoldEmailPrice,
@@ -201,5 +202,24 @@ describe('processMercariSoldEmail -- sender authentication', () => {
     const b = await processMercariSoldEmail(email({ recipientAddresses: [buildFacebookSoldForwardingAddress('unknownToken99')] }), { processReport });
     expect(b.kind).toBe('ignored');
     expect(processReport).not.toHaveBeenCalled();
+  });
+});
+
+describe('processMercariCanceledEmail', () => {
+  const canceled = (over: Partial<InboundMercariSoldEmail> = {}) => email({ subject: `Transaction canceled: ${TITLE}`, ...over });
+  const settle = jest.fn(async () => ({ putBack: ['item_1'], waiting: [] }));
+  beforeEach(() => settle.mockClear());
+
+  it("takes back the sale of the same Mercari order, for that organizer only", async () => {
+    const r = await processMercariCanceledEmail(canceled(), { settle });
+    expect(settle).toHaveBeenCalledWith('organizer_1', [{ orderKey: 'MERCARI:m55401730709', state: 'CANCELED', at: expect.any(Date) }]);
+    expect(r).toEqual({ kind: 'ignored', reason: 'canceled transaction: back on sale' });
+  });
+
+  it('a sale email, a forwarded copy, a bad signature or a body without an item id undoes nothing', async () => {
+    for (const e of [email(), canceled({ subject: `Fwd: Transaction canceled: ${TITLE}` }), canceled({ from: 'no-reply@mercari-alerts.com' }), canceled({ rawBody: '<p>Hi</p>' })]) {
+      expect((await processMercariCanceledEmail(e, { settle })).kind).toBe('ignored');
+    }
+    expect(settle).not.toHaveBeenCalled();
   });
 });

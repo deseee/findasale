@@ -26,8 +26,9 @@ import { sellItemUnits, InsufficientStockError } from '../services/itemStockServ
 import { inStockOf } from '../services/inventoryStockMath'; // 2026-10-13: the ONE in-stock number (stockTotal - stockSold)
 import { createNotification } from '../lib/notificationService';
 import { ebaySaleKey, recordItemSale, releaseManualSaleUnits, voidSaleByKey } from '../services/itemSaleRecords';
-import { classifyEbayOrderLine, ebayLineSalePrice, type EbayOrderLineItemShape, type EbayOrderShape } from '../services/ebayOrderState'; // 2026-10-01: cancel / payment / refund awareness
+import { classifyEbayOrderLine, ebayLineSalePrice, ebayOrderEndedAt, type EbayOrderLineItemShape, type EbayOrderShape } from '../services/ebayOrderState'; // 2026-10-01: cancel / payment / refund awareness
 import { fillEbayPrices, fillOlderEbayOrders } from '../services/saleOrderBackfill';
+import { settleUndoneOrders, type UndoneOrder } from '../services/undoneOrders';
 import { reopenEbayCancelledSale } from '../services/ebaySaleReopenService'; // 2026-10-01: explicit logged reopen (ledger rows kept)
 import { retryFailedListingEnds } from '../services/ebayEndRetry';
 import { fetchLiveEbayListings, itemIdFromFasSku } from '../services/ebayLiveListingsService';
@@ -147,6 +148,31 @@ async function reverseReconcileCancelledSales(
     }
   }
   return out;
+}
+
+/**
+ * Every other sale whose eBay order was cancelled or refunded: several copies, or an item with no live eBay listing to reopen
+ * (2026-12-28). A cancelled order gives its copy back; eBay allows a cancel only before the item is shipped or handed over.
+ * A refund waits for the organizer. Runs after the reopen above, which closes the records it handled.
+ */
+async function settleUndoneEbayOrders(organizerId: string, ordersById: Map<string, EbayOrderShape>): Promise<void> {
+  const rows = await prisma.ebaySoldEvent.findMany({
+    where: { bulkQuantity: null, createdAt: { gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000) }, item: { OR: [{ sale: { organizerId } }, { organizerId }] } },
+    select: { itemId: true, ebayOrderId: true, ebayLineItemId: true, quantitySold: true, soldAt: true },
+  });
+  const undone = rows.flatMap((e): UndoneOrder[] => {
+    const order = ordersById.get(e.ebayOrderId);
+    if (!order) return [];
+    const v = classifyEbayOrderLine(order, (order.lineItems || []).find((l) => l.lineItemId === e.ebayLineItemId));
+    if (v.counts || (v.kind !== 'CANCELLED' && v.kind !== 'REFUNDED')) return [];
+    return [{
+      saleKey: ebaySaleKey(e.ebayOrderId, e.ebayLineItemId),
+      state: v.kind === 'CANCELLED' ? 'CANCELED' : 'RETURNED',
+      at: ebayOrderEndedAt(order) ?? new Date(),
+      sale: { itemId: e.itemId, channel: 'EBAY', soldAt: e.soldAt, quantity: e.quantitySold },
+    }];
+  });
+  if (undone.length) await settleUndoneOrders(organizerId, undone);
 }
 
 /**
@@ -701,6 +727,9 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
 
     // Sales counted before their price was kept (2026-12-28).
     await fillEbayPrices(organizerId, accessToken, ordersById);
+    await settleUndoneEbayOrders(organizerId, ordersById).catch((err: any) =>
+      console.error(`[eBay Sync] Organizer ${organizerId}: cancelled orders could not be settled:`, err?.message ?? err)
+    );
     await fillOlderEbayOrders(organizerId, accessToken);
 
     // ADR-136 Addendum C: cards of cancelled or refunded bundle orders go back to the lot. Never fails the sync cycle.

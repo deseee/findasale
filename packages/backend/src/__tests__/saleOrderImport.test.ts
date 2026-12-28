@@ -283,7 +283,12 @@ describe('filling sales (database)', () => {
     expect((await call(reportSaleOrders, OWNER, body)).body.summary).toMatchObject({ filled: 1 });
     expect((await call(reportSaleOrders, OWNER, body)).body.summary).toMatchObject({ filled: 0, known: 1 });
     expect(await salesOf(id)).toEqual([expect.objectContaining({ channel: 'VINTED', soldPrice: 12.5, priceSource: 'ORDER_PAGE', soldAt: expect.any(String), soldAtBasis: 'DETECTED' })]);
-    expect((await call(getWantedSaleOrders, OWNER)).body.wanted).toEqual([]);
+    // The price is there. The page is read again once a day while the buyer can still send it back, and not after that.
+    const [again] = (await call(getWantedSaleOrders, OWNER)).body.wanted;
+    expect(again).toMatchObject({ platform: 'VINTED', sales: 1 });
+    expect(await wantedSaleOrders(ORG)).toEqual([again]);
+    expect((await wantedSaleOrders(ORG, new Date(Date.now() + 24 * 3600 * 1000)))[0].key).not.toBe(again.key);
+    expect(await wantedSaleOrders(ORG, new Date(Date.now() + 60 * 24 * 3600 * 1000))).toEqual([]);
     expect(await prisma.item.findUniqueOrThrow({ where: { id } })).toMatchObject({ price: 20, status: 'SOLD', stockSold: 1 });
   });
 

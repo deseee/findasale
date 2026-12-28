@@ -28,7 +28,9 @@ import { cronGuard } from '../utils/cronGuard';
 import { fetchRecentDiscogsSellerOrders } from '../services/marketplace/discogsListingConnector';
 import { commitFacebookNativeSale } from '../services/facebookNativeSaleService';
 import { runWithSaleFacts } from '../services/saleFacts';
+import { saleOrderKey, type UndoneState } from '../services/itemSaleRecords';
 import { fillOlderApiSales } from '../services/saleOrderImport';
+import { settleUndoneOrders } from '../services/undoneOrders';
 import { createNotification } from '../lib/notificationService';
 
 export const SOLD_VIA_DISCOGS = 'DISCOGS';
@@ -55,6 +57,16 @@ export interface DiscogsSoldSyncResult {
  */
 export function isNotSoldDiscogsOrderStatus(status: string): boolean {
   return /^(cancel|refund sent|merged)/i.test(String(status ?? '').trim());
+}
+
+/**
+ * How a Discogs order ended without a sale, undefined when it did not. Discogs orders are cancelled before shipping, but
+ * "Item Unavailable" means the seller has no copy to put back, so the organizer is asked, as for a refund.
+ */
+export function undoneDiscogsState(status: string): UndoneState | null | undefined {
+  const s = String(status ?? '').trim();
+  if (/^refund sent/i.test(s)) return 'RETURNED';
+  return /^cancel/i.test(s) ? (/unavailable/i.test(s) ? null : 'CANCELED') : undefined;
 }
 
 /**
@@ -142,6 +154,10 @@ export async function syncDiscogsSoldItemsForOrganizer(
     await fillOlderApiSales(organizerId, 'DISCOGS', orders.filter((o) => !isNotSoldDiscogsOrderStatus(o.status)).flatMap((o) =>
       o.items.map((li) => ({ orderId: o.items.length > 1 ? `${o.id}:${li.id}` : o.id, listingId: li.id, price: li.price, soldAt: o.created }))
     ));
+    await settleUndoneOrders(organizerId, orders.flatMap((o) => {
+      const state = undoneDiscogsState(o.status);
+      return state === undefined ? [] : [o.id, ...o.items.map((li) => `${o.id}:${li.id}`)].map((id) => ({ orderKey: saleOrderKey('DISCOGS', id), state, at: new Date() }));
+    }));
   }
 
   const itemById = new Map(items.map((i) => [i.id, i]));

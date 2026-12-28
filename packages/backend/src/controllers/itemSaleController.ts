@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
-import { editItemSale, PICKABLE_SALE_CHANNELS, removeItemSale } from '../services/itemSaleRecords';
+import { editItemSale, keepOffSale, PICKABLE_SALE_CHANNELS, removeItemSale } from '../services/itemSaleRecords';
 import { parseSaleDay } from '../services/saleFacts';
 
 const bodySchema = z
@@ -90,5 +90,22 @@ export const deleteItemSale = async (req: AuthRequest, res: Response) => {
   } catch (error) {
     console.error('Error removing item sale:', error);
     return res.status(500).json({ message: 'Server error while taking this sale off' });
+  }
+};
+
+/** POST /api/items/:id/sales/keep-off { key }: a returned copy that is not fit to sell. */
+export const keepItemSaleOff = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user?.id) return res.status(401).json({ message: 'Authentication required' });
+    if (!isOrganizer(req)) return res.status(403).json({ message: 'Access denied. Organizer access required.' });
+    const key = z.string().min(1).max(200).safeParse(req.body?.key);
+    if (!key.success) return res.status(400).json({ message: 'That change could not be read.' });
+    const item = await ownItem(req);
+    if (!item) return res.status(404).json({ message: 'Item not found' });
+    const result = await keepOffSale(item, key.data);
+    return result.ok ? res.json({ ok: true, sales: result.sales }) : res.status(result.status).json({ message: result.message });
+  } catch (error) {
+    console.error('Error keeping a returned item off sale:', error);
+    return res.status(500).json({ message: 'Server error while saving this' });
   }
 };
