@@ -470,8 +470,13 @@ function vintedPresenceOf(it) {
   if (currentChannel() !== 'vinted' || !self.FAS_VINTED_DRAFTS) return null;
   return self.FAS_VINTED_DRAFTS.popupPresence(it, [], VINTED_PRESENT, Date.now());
 }
-function vintedLiveOnVinted(it) { return vintedPresenceOf(it) === 'live'; }
-const VINTED_POST_AGAIN_NOTE = 'Already on Vinted. Posting again makes a second listing.';
+// 1.0.118: 'covered' is treated like 'live' (left out of Select all, still selectable): Vinted removes a part of a listed kit as a duplicate.
+function vintedLiveOnVinted(it) { return vintedPresenceOf(it) !== null; }
+function vintedPostAgainNote(it) {
+  return vintedPresenceOf(it) === 'covered'
+    ? 'Vinted already has “' + it.vintedDuplicateOf + '”, which covers this. Vinted removes the second one as a duplicate.'
+    : 'Already on Vinted. Posting again makes a second listing.';
+}
 
 // 1.0.78 (owner report 2026-10-27, "the UI is so cluttered now"): the separate "N items hidden", "N items skipped:
 // local pickup only" and "N items already on Vinted" paragraphs are one short line, with the details behind "why?".
@@ -847,7 +852,7 @@ function row(it) {
   // still the authoritative reject -- this is UI guidance, not the real gate.
   const pickupBlocked = isPickupOnlyBlockedOnCurrentChannel(it);
   const fbBlocked = (currentChannel() === 'facebook' && it.facebookRestricted === true) || pickupBlocked;
-  // 1.0.78: already live on Vinted: a small mark, never a disabled checkbox. Ticking it shows VINTED_POST_AGAIN_NOTE.
+  // 1.0.78: already live on Vinted: a small mark, never a disabled checkbox. Ticking it shows vintedPostAgainNote.
   const vPresence = vintedPresenceOf(it);
   // "Already posted?" manual mark -- covers the case where the organizer posted this item by
   // hand on the current channel (extension automation stalled, or they just did it themselves
@@ -884,6 +889,7 @@ function row(it) {
     (kit ? '<span class="badge badge-kit" title="Kit: ' + esc(kitSummary || 'bundle of items') + '">' + (it.oneOffKit === true ? 'ONE-OFF KIT' : 'KIT') + '</span>' : '') +
     (currentListedFlag(it) && vPresence !== 'live' ? '<span class="badge">LISTED</span>' : '') +
     (vPresence === 'live' ? '<span class="badge badge-live" title="This item is already listed on ' + esc(channelName(currentChannel())) + '">On Vinted</span>' : '') +
+    (vPresence === 'covered' ? '<span class="badge badge-live" title="On Vinted as part of “' + esc(it.vintedDuplicateOf) + '”">COVERED</span>' : '') +
     (pickupBlocked ? '<span class="badge badge-blocked" title="Marked local pickup only; ' + esc(channelName(currentChannel())) + ' cannot sell it as intended">PICKUP ONLY</span>' : '') +
     (fbBlocked && !pickupBlocked ? '<span class="badge badge-blocked" title="' + esc(it.facebookRestrictedReason || 'Not allowed on Facebook Marketplace') + '">NOT ALLOWED ON FB</span>' : '') +
     (ineligible ? '<span class="badge badge-blocked" title="' + esc(ineligibleReason(it)) + '">MAY NOT FIT</span>' : '') +
@@ -891,7 +897,7 @@ function row(it) {
     (showMarkPosted ? '<button type="button" class="markPostedBtn" title="I already posted this item to ' + esc(channelName(currentChannel())) + ' myself, outside the extension">Already posted?</button>' : '') +
     (kit ? '<span class="kitline" title="' + esc(kitSummary) + '">Includes: ' + (kitSummary ? esc(kitSummary) : '(no components listed)') + '</span>' : '') +
     '</div>' +
-    (vPresence === 'live' ? '<div class="postAgainNote" hidden>' + esc(VINTED_POST_AGAIN_NOTE) + '</div>' : '') +
+    (vPresence ? '<div class="postAgainNote" hidden>' + esc(vintedPostAgainNote(it)) + '</div>' : '') +
     '</div>' +
     '<input type="checkbox" class="cb"' + (fbBlocked ? ' disabled title="' + esc(pickupBlocked ? 'Local pickup only' : (it.facebookRestrictedReason || 'Not allowed on Facebook Marketplace')) + '"' : '') + '>';
   const cb = d.querySelector('.cb');

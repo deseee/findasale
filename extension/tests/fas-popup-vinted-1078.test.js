@@ -43,8 +43,7 @@ function fakeEl() {
 function loadRow(opts) {
   const selected = new Set(opts.selected || []);
   const body = [
-    'const VINTED_POST_AGAIN_NOTE = ' + JSON.stringify('Already on Vinted. Posting again makes a second listing.') + ';',
-    topFn(popup, 'esc'), topFn(popup, 'channelName'), topFn(popup, 'vintedPresenceOf'), topFn(popup, 'vintedLiveOnVinted'),
+    topFn(popup, 'esc'), topFn(popup, 'channelName'), topFn(popup, 'vintedPresenceOf'), topFn(popup, 'vintedLiveOnVinted'), topFn(popup, 'vintedPostAgainNote'),
     topFn(popup, 'row'),
     'return row;',
   ].join('\n');

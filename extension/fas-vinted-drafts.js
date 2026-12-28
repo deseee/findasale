@@ -204,7 +204,15 @@
     return !!p && p.kind === 'live' && /^\d{1,20}$/.test(String(p.remoteId == null ? '' : p.remoteId));
   }
 
-  // Popup mark for an item on the Vinted tab: 'live' ("Already on Vinted") or null. 1.0.78: drafts are never marked
+  // Where a wardrobe row stands: 'live' (reserved counts), 'hidden' (Vinted or the seller hides it), 'sold', or null for a
+  // draft and for a listing closed any other way.
+  function wardrobeState(it) {
+    if (!it || it.is_draft === true) return null;
+    if (it.is_closed === true) return it.item_closing_action === 'sold' ? 'sold' : null;
+    return it.is_hidden === true ? 'hidden' : 'live';
+  }
+
+  // Popup mark for an item on the Vinted tab: 'live' ("Already on Vinted"), 'covered' (1.0.118) or null. 1.0.78: drafts are never marked
   // (the `drafts` argument is kept for callers and ignored), and a stored 'draft' guard result from 1.0.77 is ignored.
   function popupPresence(item, drafts, presentMap, now) {
     if (!item || item.id == null) return null;
@@ -213,6 +221,7 @@
     if (item.marketplaceListedVinted === true) return 'live';
     var p = presentMap && typeof presentMap === 'object' ? presentMap[id] : null;
     if (isObservedLiveMark(p) && t - (Number(p.at) || 0) <= PRESENT_KEEP_MS) return 'live';
+    if (item.vintedDuplicateOf) return 'covered'; // a kit it is part of (or one of its parts) is up there
     return null;
   }
 
@@ -289,6 +298,7 @@
     decideAfterLeavingForm: decideAfterLeavingForm,
     decideOnBlankForm: decideOnBlankForm,
     findAlreadyPresent: findAlreadyPresent,
+    wardrobeState: wardrobeState,
     popupPresence: popupPresence,
     prunePresent: prunePresent,
     pruneAwaiting: pruneAwaiting,

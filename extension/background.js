@@ -4959,6 +4959,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             throttledCheckPendingRemovals().catch(() => {});
           }
         }
+      } else if (msg.type === 'reportVintedLive') {
+        // 1.0.118: the organizer's whole Vinted wardrobe (listing id, title, state) after a complete read; the server closes records of
+        // listings that are gone and records the ones it did not know.
+        const fromVinted = /^https:\/\/www\.vinted\.com\//.test(String((sender && (sender.url || (sender.tab && sender.tab.url))) || ''));
+        const listings = (Array.isArray(msg.listings) ? msg.listings : [])
+          .filter((e) => e && /^\d{1,20}$/.test(String(e.vintedId)) && typeof e.title === 'string' && /^(live|hidden|sold|unsettled)$/.test(e.state))
+          .slice(0, 3000)
+          .map((e) => ({ vintedId: String(e.vintedId), title: e.title.slice(0, 200), state: e.state }));
+        if (!fromVinted || !listings.length) { sendResponse({ ok: false, status: 400, error: 'invalid_request' }); return; }
+        const r = await apiFetch('/extension/vinted-live', { method: 'POST', body: { complete: true, listings: listings } });
+        console.log('[FAS reportVintedLive]', JSON.stringify({ sent: listings.length, status: r.status, summary: r.data && r.data.summary }));
+        sendResponse(r);
       } else if (msg.type === 'reportVintedBundleOrder') {
         // 2026-10-12 (automatic Vinted bundle reconciliation): fas-vinted.js read the bundle order from Vinted
         // (conversation id served by pending-sold-checks as vintedBundleOrders) and reports the Vinted item ids.

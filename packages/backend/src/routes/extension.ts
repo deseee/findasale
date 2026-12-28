@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { authenticate, requireOrganizer } from '../middleware/auth';
 import { requireTier } from '../middleware/requireTier';
 import { extensionBearerOnly } from '../middleware/extensionBearerOnly';
-import { getExtensionItems, markItemListed, markItemRemoved, markItemRemovalSkipped, getPendingRemovals, getPendingUpdates, markItemPriceSynced, getPendingSoldChecks, markItemSoldOnFacebook, markItemAlreadyPostedManually, getSyncHealth, decideMessageAutosendForItem, getPendingRenewals, getAutolistQueue, getPriceSyncQueue, markItemPriceSyncedForPlatform, setItemRemoteListingId, reportVintedSold, reportVintedBundleOrderItems, postExtensionLogs, getPausedMarketplaces, setPausedMarketplaces, claimFacebookPublish, markFacebookListingRejected, getFacebookPace, requestFacebookPermit, reportRenewalFailed, reportCraigslistLivePostings, reportFacebookPrices } from '../controllers/extensionController';
+import { getExtensionItems, markItemListed, markItemRemoved, markItemRemovalSkipped, getPendingRemovals, getPendingUpdates, markItemPriceSynced, getPendingSoldChecks, markItemSoldOnFacebook, markItemAlreadyPostedManually, getSyncHealth, decideMessageAutosendForItem, getPendingRenewals, getAutolistQueue, getPriceSyncQueue, markItemPriceSyncedForPlatform, setItemRemoteListingId, reportVintedSold, reportVintedLive, reportVintedBundleOrderItems, postExtensionLogs, getPausedMarketplaces, setPausedMarketplaces, claimFacebookPublish, markFacebookListingRejected, getFacebookPace, requestFacebookPermit, reportRenewalFailed, reportCraigslistLivePostings, reportFacebookPrices } from '../controllers/extensionController';
 import { getWantedSaleOrders, reportChatSales, reportSaleOrders } from '../controllers/saleOrdersController';
 
 // Endpoints for the FindA.Sale Marketplace Autofill browser extension (ADR-084).
@@ -32,6 +32,7 @@ router.post('/items/:id/remote-listing-id', authenticate, requireOrganizer, requ
 // shows as sold -> resolve to their FindA.Sale items and commit the sale (lastSoldVia 'VINTED').
 // See extensionController.ts reportVintedSold.
 router.post('/craigslist/live-postings', authenticate, requireOrganizer, requireTier('PRO'), reportCraigslistLivePostings);
+router.post('/vinted-live', authenticate, requireOrganizer, requireTier('PRO'), reportVintedLive);
 router.post('/vinted-sold', authenticate, requireOrganizer, requireTier('PRO'), reportVintedSold);
 // 2026-10-12: automatic Vinted bundle reconciliation from the order conversation (see extensionController.ts).
 router.post('/vinted-bundle-orders/report', authenticate, requireOrganizer, requireTier('PRO'), reportVintedBundleOrderItems);

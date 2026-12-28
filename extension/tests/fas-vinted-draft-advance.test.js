@@ -424,13 +424,13 @@ test('1.0.78: an item ticked in the popup while live on Vinted (vintedPostAgain)
 test('popup (1.0.78): live Vinted items are marked, left out of Select all, but stay selectable and are queued with vintedPostAgain', () => {
   const p = rd('popup.js');
   assert.ok(/function vintedPresenceOf\(it\) \{\n  if \(currentChannel\(\) !== 'vinted' \|\| !self\.FAS_VINTED_DRAFTS\) return null;/.test(p));
-  assert.ok(/function vintedLiveOnVinted\(it\) \{ return vintedPresenceOf\(it\) === 'live'; \}/.test(p));
+  assert.ok(/function vintedLiveOnVinted\(it\) \{ return vintedPresenceOf\(it\) !== null; \}/.test(p));
   assert.ok(!/vintedPresenceExcluded|vPresenceBlocked|Draft waiting on Vinted|waiting there as a draft/.test(p), 'no draft concept left in the popup');
   assert.ok(/\|\| vintedLiveOnVinted\(it\);\n/.test(p), 'not in the visible select-all set');
   assert.ok(/vintedPostAgain: ch === 'vinted' && vintedLiveOnVinted\(it\),/.test(p));
   assert.ok(/chrome\.storage\.local\.get\(\['fasVintedPresent'\]\)/.test(p));
   const i = p.indexOf('async function loadVintedPresence()');
-  const j = p.indexOf('const VINTED_POST_AGAIN_NOTE');
+  const j = p.indexOf('function vintedPostAgainNote');
   let ch = 'vinted';
   const fn = new Function('self', 'currentChannel', 'chrome', 'VINTED_PRESENT',
     p.slice(i, j) + '\nreturn { vintedPresenceOf, vintedLiveOnVinted };');
