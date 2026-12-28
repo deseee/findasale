@@ -1717,6 +1717,37 @@ async function fasPoshEditHoldClear(itemId) {
   delete holds[itemId];
   await chrome.storage.local.set({ [FAS_POSH_EDIT_HOLD_KEY]: holds });
 }
+// 2026-12-28: a held change the organizer has since made on Poshmark. Reads the public listing page (a plain GET without cookies: no tab, no
+// sign-in, nothing saved there) and, when it already shows the wanted price, reports it to FindA.Sale and drops the hold. Any other answer
+// changes nothing. -> ids settled now.
+const FAS_POSH_HELD_CHECK_KEY = 'fasPoshHeldChecked';   // { itemId: last look }
+async function fasPoshHeldSettle(entries, now) {
+  const Core = FAS_EDIT_CORE;
+  const settled = [];
+  const st = await chrome.storage.local.get([FAS_POSH_EDIT_HOLD_KEY, FAS_POSH_HELD_CHECK_KEY]);
+  const holds = st[FAS_POSH_EDIT_HOLD_KEY] || {};
+  const before = st[FAS_POSH_HELD_CHECK_KEY] || {};
+  const due = Core.poshHeldToCheck(holds, entries, before, now);
+  if (!due.length) return settled;
+  const checked = {};
+  for (const id of Object.keys(before)) if (holds[id]) checked[id] = before[id];
+  for (const e of due) checked[e.id] = now;
+  await chrome.storage.local.set({ [FAS_POSH_HELD_CHECK_KEY]: checked });   // first, so a page that hangs is not asked again at once
+  for (const e of due) {
+    try {
+      const r = await fetch('https://poshmark.com/listing/' + e.remoteListingId, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(20000) });
+      if (!r.ok) { if (r.status === 403 || r.status === 429) break; continue; }
+      const page = Core.poshListingPageState(await r.text());
+      if (!Core.poshHeldDone(e, page)) continue;
+      const c = await fasEditConfirm('POSHMARK', e);
+      if (!c || !c.ok) continue;
+      await fasPoshEditHoldClear(e.id);
+      settled.push(e.id);
+      await fasEditLogEntry('info', 'POSHMARK', e, 'posh_hold_already_changed', 'The live listing already shows $' + Core.formatPrice('POSHMARK', e.price) + ', so this edit no longer waits for you');
+    } catch (err) { /* looked at again later */ }
+  }
+  return settled;
+}
 async function fasEditCloseKeptTab() {
   try {
     const st = await chrome.storage.local.get([FAS_EDIT_KEPT_TAB_KEY]);
@@ -2338,7 +2369,10 @@ async function fasEditRunPlatform(platform, rawEntries) {
   let poshHeldIds = new Set();
   if (platform === 'POSHMARK') {
     try { poshHeldIds = await fasPoshEditHoldSync(all, now); } catch (e) { /* hold is best-effort */ }
-    if (poshHeldIds.size) fasTOnce('skip_posh_hold', 30 * 60 * 1000, 'info', 'posh_edit_held', poshHeldIds.size + ' Poshmark edit(s) are held for you to confirm on Poshmark and are not retried automatically', { platform: platform, flow: 'edit', ctx: { held: poshHeldIds.size } });
+    // Settled ones stay out of this run too: they are done, and the next poll no longer lists them.
+    const poshSettled = new Set();
+    try { if (poshHeldIds.size) for (const id of await fasPoshHeldSettle(all.filter((e) => poshHeldIds.has(e.id)), now)) poshSettled.add(id); } catch (e) { /* looked at again later */ }
+    if (poshHeldIds.size > poshSettled.size) fasTOnce('skip_posh_hold', 30 * 60 * 1000, 'info', 'posh_edit_held', (poshHeldIds.size - poshSettled.size) + ' Poshmark edit(s) are held for you to confirm on Poshmark and are not retried automatically', { platform: platform, flow: 'edit', ctx: { held: poshHeldIds.size } });
   }
   if (platform === 'FACEBOOK' && (await fasFbShipTermsOnEdits())) Core.clearTermsWaits(state);
   const work = all.filter((e) => Core.hasWork(e) && (e.priceDrift || Core.wantsQuantity(platform, e))).filter((e) => !poshHeldIds.has(e.id)).filter((e) => Core.shouldAttempt(state.items[platform + ':' + e.id], now, e));

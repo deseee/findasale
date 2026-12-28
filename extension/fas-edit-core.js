@@ -165,6 +165,44 @@
     return { holds: out, heldIds: heldIds, changed: changed };
   }
 
+  // ---- A held edit the organizer finished by hand (2026-12-28) -------------------------------------------------------------
+  // A held change stayed "needs you to confirm" for up to 30 days after the organizer had made it on Poshmark. The public listing page
+  // carries the live price in its meta tags, so it can be read without opening a tab and without touching the listing.
+  var POSH_HELD_CHECK_MS = 60 * 60 * 1000;       // each held item is looked at no more than hourly
+  var POSH_HELD_CHECK_SLOW_MS = 12 * 60 * 60 * 1000;   // and twice a day once the hold is over two days old
+  var POSH_HELD_CHECK_MAX = 3;                   // per run
+  function metaContent(html, prop) {
+    var tags = String(html || '').match(/<meta\b[^>]*>/gi) || [], found = [];
+    for (var i = 0; i < tags.length; i++) {
+      var pm = /\bproperty\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tags[i]), cm = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tags[i]);
+      if (pm && cm && (pm[1] || pm[2]) === prop) found.push(String(cm[1] != null ? cm[1] : cm[2]).trim());
+    }
+    // Two different values for one property: not a page we understand.
+    for (var j = 1; j < found.length; j++) if (found[j] !== found[0]) return null;
+    return found.length ? found[0] : null;
+  }
+  // -> { id, price, inStock } of the listing page's own item, or null when the page does not state all of it plainly.
+  function poshListingPageState(html) {
+    var id = metaContent(html, 'product:retailer_item_id'), amt = metaContent(html, 'product:price:amount');
+    if (!id || !/^[a-f0-9]{24}$/i.test(id) || !amt || !/^\d+(\.\d+)?$/.test(amt)) return null;
+    if (metaContent(html, 'product:price:currency') !== 'USD') return null;
+    return { id: id.toLowerCase(), price: Number(amt), inStock: metaContent(html, 'product:availability') === 'instock' };
+  }
+  // The held price-only changes due for a look, oldest look first. A held quantity can't be read from the page, so it keeps waiting.
+  function poshHeldToCheck(holds, entries, checked, now) {
+    return (entries || []).filter(function (e) {
+      var h = holds && e && holds[e.id];
+      if (!isPoshEditHeld(h, e, now) || h.price == null || h.qty != null || !/^[a-f0-9]{24}$/i.test(e.remoteListingId || '')) return false;
+      var last = Number((checked || {})[e.id]) || 0;
+      if (last > now) last = 0;
+      return now - last >= (now - h.at > 2 * 24 * 60 * 60 * 1000 ? POSH_HELD_CHECK_SLOW_MS : POSH_HELD_CHECK_MS);
+    }).sort(function (a, b) { return (Number((checked || {})[a.id]) || 0) - (Number((checked || {})[b.id]) || 0); }).slice(0, POSH_HELD_CHECK_MAX);
+  }
+  // True only when the page is this entry's own listing, still for sale, at the wanted price.
+  function poshHeldDone(entry, page) {
+    return !!(entry && page && page.inStock && page.id === String(entry.remoteListingId || '').toLowerCase() && entry.price != null && pricesMatch('POSHMARK', page.price, entry.price));
+  }
+
   // ---- Caps ----------------------------------------------------------------------------------------------------------
   function pruneHourly(stamps, now) {
     var t = typeof now === 'number' ? now : Date.now();
@@ -918,7 +956,7 @@
     MAX_ATTEMPTS: MAX_ATTEMPTS, BACKOFF_BASE_MS: BACKOFF_BASE_MS, BACKOFF_CAP_MS: BACKOFF_CAP_MS, PARK_MS: PARK_MS,
     backoffMs: backoffMs, shouldAttempt: shouldAttempt, recordFailure: recordFailure, isPriceRefused: isPriceRefused, recordPriceRefused: recordPriceRefused, freshRetriesFor: freshRetriesFor,
     FB_TERMS_CODE: FB_TERMS_CODE, FB_TERMS_NEEDS_YOU: FB_TERMS_NEEDS_YOU, fbTermsCheck: fbTermsCheck, recordTermsWait: recordTermsWait, clearTermsWaits: clearTermsWaits,
-    POSH_HOLD_MS: POSH_HOLD_MS, poshCertifyReason: poshCertifyReason, poshHoldEligible: poshHoldEligible, poshHoldFor: poshHoldFor, isPoshEditHeld: isPoshEditHeld, prunePoshHolds: prunePoshHolds,
+    POSH_HOLD_MS: POSH_HOLD_MS, poshCertifyReason: poshCertifyReason, poshHoldEligible: poshHoldEligible, poshHoldFor: poshHoldFor, isPoshEditHeld: isPoshEditHeld, prunePoshHolds: prunePoshHolds, poshListingPageState: poshListingPageState, poshHeldToCheck: poshHeldToCheck, poshHeldDone: poshHeldDone,
     pruneHourly: pruneHourly, allowance: allowance, jitterDelay: jitterDelay,
     normalizeEntry: normalizeEntry, normalizeTitleGroup: normalizeTitleGroup, resolveDuplicateTitleId: resolveDuplicateTitleId,
     copyStart: copyStart, copyAdvance: copyAdvance, copySummaryLine: copySummaryLine, isListingGone: isListingGone, hasWork: hasWork, wantsQuantity: wantsQuantity,
