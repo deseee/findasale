@@ -81,6 +81,32 @@ function buildExifSegment({ orientation, dateTime }: ExifFacts): Buffer | null {
   return Buffer.concat([head, tiff]);
 }
 
+/** Whether a TIFF block (the body of an Exif segment) has a GPS section with a latitude in it. */
+function tiffHasLocation(tiff: Buffer): boolean {
+  try {
+    const order = tiff.toString('latin1', 0, 2);
+    if (order !== 'MM' && order !== 'II') return false;
+    const u16 = (o: number) => (order === 'MM' ? tiff.readUInt16BE(o) : tiff.readUInt16LE(o));
+    const u32 = (o: number) => (order === 'MM' ? tiff.readUInt32BE(o) : tiff.readUInt32LE(o));
+    const find = (ifd: number, tag: number) => Array.from({ length: u16(ifd) }, (_v, i) => ifd + 2 + i * 12).find((entry) => u16(entry) === tag);
+    const gps = find(u32(4), 0x8825);
+    return gps !== undefined && find(u32(gps + 8), 0x0002) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether an image file (any format, or the start of a JPEG) says where it was taken, in its Exif or XMP data. */
+export function hasEmbeddedLocation(file: Buffer): boolean {
+  // The TIFF block follows this many bytes after the marker: JPEG and HEIC, PNG, WebP (chunk length in between).
+  for (const [marker, skip] of [['Exif\0\0', 6], ['eXIf', 4], ['EXIF', 8]] as const) {
+    for (let at = file.indexOf(marker, 0, 'latin1'); at !== -1; at = file.indexOf(marker, at + 1, 'latin1')) {
+      if (tiffHasLocation(file.subarray(at + skip))) return true;
+    }
+  }
+  return file.includes('GPSLatitude', 0, 'latin1');
+}
+
 const startsWithText = (buffer: Buffer, offset: number, text: string) =>
   buffer.toString('latin1', offset, offset + text.length) === text;
 

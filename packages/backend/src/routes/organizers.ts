@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
@@ -47,8 +47,8 @@ import { unfollowOrganizerEverywhere } from '../services/organizerFollowService'
 import { escapeHtml, sanitizeHeaderText } from '../utils/htmlEscape';
 import { maskEmail } from '../utils/logMask';
 import { normalizeEmailInput } from '../utils/authSecurity';
-import { isFreeMailDomain } from '../lib/freeMailDomains';
-import { notifyAdminsOfClaim } from '../lib/claimReview';
+import { notifyAdminsOfClaim, notifyAdminsOfClaimRequest, SYSTEM_SCRAPER_EMAIL } from '../lib/claimReview';
+import { approveClaim, approvedClaimFor, claimProof, listClaims, rejectClaim } from '../services/claimRequestService';
 import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 
 const router = Router();
@@ -1097,6 +1097,7 @@ router.get('/claim/verify/:token', async (req: Request, res: Response) => {
       where: { id: claimRequest.id },
       data: { emailVerifiedAt: new Date() },
     });
+    void notifyAdminsOfClaimRequest(claimRequest.organizer.businessName);
 
     return res.status(200).json({
       message: 'Email verified successfully. We\'ll review your claim within 2-3 business days.',
@@ -1108,94 +1109,45 @@ router.get('/claim/verify/:token', async (req: Request, res: Response) => {
   }
 });
 
-// Feature #361: GET /organizers/admin/claim-requests — list all claim requests
-router.get('/admin/claim-requests', authenticate, async (req: AuthRequest, res: Response) => {
+// Feature #361: claims made with the form, for the admin page /admin/claims (services/claimRequestService.ts).
+const adminOnly = (req: AuthRequest, res: Response, next: NextFunction) =>
+  req.user?.roles?.includes('ADMIN') || req.user?.role === 'ADMIN' ? next() : res.status(403).json({ message: 'Admin access required' });
+
+// GET /organizers/admin/claim-requests?status=PENDING
+router.get('/admin/claim-requests', authenticate, adminOnly, async (req: AuthRequest, res: Response) => {
   try {
-    // Check admin role
-    const isAdmin = req.user?.roles?.includes('ADMIN') || req.user?.role === 'ADMIN';
-    if (!isAdmin) return res.status(403).json({ message: 'Admin access required' });
-
-    const { status } = req.query;
-
-    const claims = await prisma.claimRequest.findMany({
-      where: status ? { status: status as string } : {},
-      include: {
-        organizer: { select: { id: true, businessName: true, isClaimed: true } },
-      },
-      orderBy: [
-        { emailVerifiedAt: { sort: 'desc', nulls: 'last' } },
-        { createdAt: 'desc' },
-      ],
-    });
-
-    return res.json(claims);
+    return res.json(await listClaims(typeof req.query.status === 'string' ? req.query.status : undefined));
   } catch (error) {
     console.error('Error fetching claim requests:', error);
     return res.status(500).json({ message: 'Server error' });
   }
 });
 
-// Feature #361: POST /organizers/admin/claim-requests/:id/approve
-router.post('/admin/claim-requests/:id/approve', authenticate, async (req: AuthRequest, res: Response) => {
+// POST /organizers/admin/claim-requests/:id/approve
+router.post('/admin/claim-requests/:id/approve', authenticate, adminOnly, async (req: AuthRequest, res: Response) => {
   try {
-    const isAdmin = req.user?.roles?.includes('ADMIN') || req.user?.role === 'ADMIN';
-    if (!isAdmin) return res.status(403).json({ message: 'Admin access required' });
-
-    const claim = await prisma.claimRequest.findUnique({
-      where: { id: req.params.id },
-      include: { organizer: true },
-    });
-
-    if (!claim) return res.status(404).json({ message: 'Claim not found' });
-    if (claim.status !== 'PENDING') return res.status(409).json({ message: 'Claim is not in PENDING state' });
-
-    // Approve: update claim status AND mark organizer as claimed
-    await prisma.$transaction([
-      prisma.claimRequest.update({
-        where: { id: claim.id },
-        data: { status: 'APPROVED', reviewedAt: new Date(), reviewedBy: req.user!.id },
-      }),
-      prisma.organizer.update({
-        where: { id: claim.organizerId },
-        data: { isClaimed: true, isUnmanagedListing: false },
-      }),
-    ]);
-
-    // Award XP to any shopper who introduced this organizer
-    prisma.shopperOrganizerIntroduction.findFirst({
-      where: { organizerId: claim.organizerId, claimedAt: null },
-      orderBy: { introducedAt: 'asc' },
-      select: { shopperId: true },
-    }).then(intro => {
-      if (intro) {
-        awardOrganizerClaimedXp(intro.shopperId, claim.organizerId).catch(err =>
-          console.error('[XP] awardOrganizerClaimedXp failed silently:', err)
-        );
-      }
-    }).catch(err => console.error('[XP] intro lookup failed:', err));
-
-    return res.json({ success: true, message: 'Claim approved' });
+    const { status, organizerId, ...answer } = await approveClaim(req.params.id, req.user!.id);
+    if (organizerId) {
+      // Award XP to any shopper who introduced this organizer
+      prisma.shopperOrganizerIntroduction.findFirst({
+        where: { organizerId, claimedAt: null },
+        orderBy: { introducedAt: 'asc' },
+        select: { shopperId: true },
+      }).then((intro) => (intro ? awardOrganizerClaimedXp(intro.shopperId, organizerId) : undefined))
+        .catch((err) => console.error('[XP] organizer introduction award failed:', err));
+    }
+    return res.status(status).json({ success: status === 200, ...answer });
   } catch (error) {
     console.error('Error approving claim:', error);
     return res.status(500).json({ message: 'Server error' });
   }
 });
 
-// Feature #361: POST /organizers/admin/claim-requests/:id/reject
-router.post('/admin/claim-requests/:id/reject', authenticate, async (req: AuthRequest, res: Response) => {
+// POST /organizers/admin/claim-requests/:id/reject
+router.post('/admin/claim-requests/:id/reject', authenticate, adminOnly, async (req: AuthRequest, res: Response) => {
   try {
-    const isAdmin = req.user?.roles?.includes('ADMIN') || req.user?.role === 'ADMIN';
-    if (!isAdmin) return res.status(403).json({ message: 'Admin access required' });
-
-    const claim = await prisma.claimRequest.findUnique({ where: { id: req.params.id } });
-    if (!claim) return res.status(404).json({ message: 'Claim not found' });
-
-    await prisma.claimRequest.update({
-      where: { id: claim.id },
-      data: { status: 'REJECTED', reviewedAt: new Date(), reviewedBy: req.user!.id },
-    });
-
-    return res.json({ success: true, message: 'Claim rejected' });
+    const { status, message } = await rejectClaim(req.params.id, req.user!.id);
+    return res.status(status).json({ success: status === 200, message });
   } catch (error) {
     console.error('Error rejecting claim:', error);
     return res.status(500).json({ message: 'Server error' });
@@ -2384,7 +2336,7 @@ router.post('/:id/claim', publicDirectoryRateLimiter, claimFormVisitorLimiter, c
           <p>To verify your email address and confirm your claim request, click the link below:</p>
           <p><a href="${verificationUrl}" style="background-color: #b45309; color: white; padding: 10px 20px; border-radius: 5px; text-decoration: none; display: inline-block;">Verify Email Address</a></p>
           <p>Or copy and paste this link in your browser: ${verificationUrl}</p>
-          <p>This link expires in 24 hours.</p>
+          <p>This link expires in 72 hours.</p>
           <p>Once verified, we'll review your claim request within 2-3 business days.</p>
           <p>If you didn't submit this request, you can safely ignore this email.</p>
         `,
@@ -2409,82 +2361,6 @@ router.post('/:id/claim', publicDirectoryRateLimiter, claimFormVisitorLimiter, c
     return res.status(500).json({ message: 'Server error' });
   }
 });
-
-// Feature #361: GET /claim/verify/:token — verify claim request email
-router.get('/claim/verify/:token', async (req: Request, res: Response) => {
-  try {
-    const { token } = req.params;
-
-    if (!token) {
-      return res.status(400).json({ error: 'Invalid or expired verification link' });
-    }
-
-    // Look up ClaimRequest by verificationToken
-    const claimRequest = await prisma.claimRequest.findFirst({
-      where: { verificationToken: token },
-      include: {
-        organizer: {
-          select: { id: true, businessName: true, user: { select: { email: true } } },
-        },
-      },
-    });
-
-    if (!claimRequest) {
-      return res.status(400).json({ error: 'Invalid or expired verification link' });
-    }
-
-    // Check if expired (>24h)
-    const createdAt = new Date(claimRequest.createdAt);
-    const now = new Date();
-    const hoursAgo = (now.getTime() - createdAt.getTime()) / (1000 * 60 * 60);
-    if (hoursAgo > 24) {
-      return res.status(400).json({ error: 'Invalid or expired verification link' });
-    }
-
-    // Mark as verified
-    const updated = await prisma.claimRequest.update({
-      where: { id: claimRequest.id },
-      data: {
-        status: 'VERIFIED',
-        emailVerifiedAt: new Date(),
-      },
-    });
-
-    return res.json({
-      message: 'Claim verified',
-      organizer: {
-        id: claimRequest.organizer.id,
-        name: claimRequest.organizer.businessName,
-        email: claimRequest.organizer.user?.email || claimRequest.claimantEmail,
-      },
-    });
-  } catch (error) {
-    console.error('Error verifying claim request:', error);
-    return res.status(500).json({ message: 'Server error' });
-  }
-});
-
-
-// The domain of an email address or website. Used to see whether the claiming person's confirmed email address is at
-// the business's own domain.
-function domainOf(value: string | null | undefined): string | null {
-  if (!value) return null;
-  try {
-    const raw = value.includes('@') ? value.split('@').pop()! : value;
-    const withScheme = raw.startsWith('http') ? raw : `http://${raw}`;
-    let host = new URL(withScheme).hostname.toLowerCase();
-    if (host.startsWith('www.')) host = host.slice(4);
-    return host || null;
-  } catch {
-    return null;
-  }
-}
-
-// Security fix (2026-11-04, #9): the singleton system organizer that every unattributed scraped sale
-// hangs off (services/scraper/index.ts getOrCreateSystemOrganizer, user email below, business name
-// "FindA.Sale Directory"). It is isClaimed:false like a ghost listing, but claiming it would hand the
-// claimant every one of those sales and break scraper ingestion, so it is never claimable.
-const SYSTEM_SCRAPER_EMAIL = 'system-scraper@finda.sale';
 
 // Feature #443: POST /organizers/:id/claim-oauth — 1-click claim for ghost listings
 // SECURITY FIX (findasale-hacker pass, 2026-07-20): the sibling manual-review claim
@@ -2512,6 +2388,10 @@ router.post('/:id/claim-oauth', authenticate, publicDirectoryRateLimiter, async 
     if ((organizer as any).user?.email?.toLowerCase() === SYSTEM_SCRAPER_EMAIL) {
       return res.status(403).json({ error: 'NOT_CLAIMABLE' });
     }
+    // Theirs already: a claim an admin approved is handed over when the address is verified, before the browser asks.
+    if (organizer.isClaimed && organizer.userId === req.user.id) {
+      return res.json({ success: true, organizerId: id, verified: organizer.verificationStatus === 'VERIFIED' });
+    }
     // #9: already claimed by anyone (flag or claim status) means no second claim.
     if (organizer.isClaimed || organizer.claimStatus === 'CLAIMED') {
       return res.status(409).json({ error: 'ALREADY_CLAIMED' });
@@ -2537,16 +2417,15 @@ router.post('/:id/claim-oauth', authenticate, publicDirectoryRateLimiter, async 
       return res.status(409).json({ error: 'ALREADY_ORGANIZER' });
     }
 
-    // One-click claims stay (decided 2026-07-20), for a confirmed address. The listing is marked verified when that
-    // address is at the business's own domain, or is the very address on file for it. A free mail domain
-    // (lib/freeMailDomains.ts) on its own proves nothing. Every other claim goes through unverified, and the admins
-    // are told so they can look at it.
-    const claimantEmail = normalizeEmailInput(req.user.email);
-    const claimantDomain = domainOf(req.user.email);
-    const knownDomains = [domainOf(organizer.website), domainOf(organizer.scrapedEmail), domainOf(organizer.contactEmail)];
-    const domainMatches = claimantDomain !== null && !isFreeMailDomain(claimantDomain) && knownDomains.includes(claimantDomain);
-    const addressOnFile = !!claimantEmail && [organizer.scrapedEmail, organizer.contactEmail].some((e) => normalizeEmailInput(e) === claimantEmail);
-    const verified = domainMatches || addressOnFile;
+    // One-click claims stay (decided 2026-07-20), for a confirmed address. The listing is marked verified when an admin
+    // approved this address for it, or the address itself proves it (claimProof). Every other claim goes through
+    // unverified, and the admins are told so they can look at it.
+    const approvedFor = await approvedClaimFor(id);
+    if (approvedFor && approvedFor !== normalizeEmailInput(req.user.email)) {
+      return res.status(409).json({ error: 'ALREADY_CLAIMED' });
+    }
+    const proof = approvedFor ? 'admin_approved' : claimProof(req.user.email, organizer);
+    const verified = proof !== null;
 
     // Build updated roles array — match pattern from users.ts organizer creation
     const currentRoles = req.user.roles || ['USER'];
@@ -2563,7 +2442,7 @@ router.post('/:id/claim-oauth', authenticate, publicDirectoryRateLimiter, async 
           claimStatus: 'CLAIMED',
           userId: req.user.id,
           verificationStatus: verified ? 'VERIFIED' : 'PENDING',
-          verificationSource: domainMatches ? 'email_domain_match' : addressOnFile ? 'email_on_file' : 'self_attested_unverified',
+          verificationSource: proof ?? 'self_attested_unverified',
         },
       }),
       prisma.user.update({

@@ -52,11 +52,20 @@ export function checkAdultDob(raw: unknown, now: Date = new Date()): DobCheck {
 export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 128;
 
-/** Returns an error message, or null when the password is acceptable. Must be a string of 8-128 characters. */
-export function passwordProblem(pw: unknown): string | null {
+// Passwords that were once written in this public repository, as the SHA-256 of their lower-case form.
+const PUBLISHED_PASSWORDS = new Set([
+  '092e7d7c323483a77a290e2ec8ab054984b901e137c28d730219a81ef6853733',
+  'ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f',
+]);
+
+export const sha256OfPassword = (pw: string): string => crypto.createHash('sha256').update(pw.trim().toLowerCase()).digest('hex');
+
+/** Returns an error message, or null when the password is acceptable: 8-128 characters, and not one we published. */
+export function passwordProblem(pw: unknown, published: ReadonlySet<string> = PUBLISHED_PASSWORDS): string | null {
   if (typeof pw !== 'string') return 'Password is required.';
   if (pw.length < MIN_PASSWORD_LENGTH) return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
   if (pw.length > MAX_PASSWORD_LENGTH) return `Password must be at most ${MAX_PASSWORD_LENGTH} characters.`;
+  if (published.has(sha256OfPassword(pw))) return 'That password is publicly known. Please choose another.';
   return null;
 }
 

@@ -206,8 +206,8 @@ describe('cross-workspace ids are 404 and never leak', () => {
 
 // ─────────────────────────────────────────────────────────────────────────────────────────
 describe('preview, create, get, refresh, cancel', () => {
-  it('preview requires a scope, validates asOf, and returns the ledger with totals', async () => {
-    expect((await call(settle.previewConsignorSettlement, {})).body.code).toBe('SCOPE_REQUIRED');
+  it('preview covers every sale without a scope, validates asOf, and returns the ledger with totals', async () => {
+    expect((await call(settle.previewConsignorSettlement, {})).body).toMatchObject({ saleId: null, consignorId: null });
     expect((await call(settle.previewConsignorSettlement, { params: { saleId: sale.id }, query: { asOf: 'garbage' } })).body.code).toBe('INVALID_AS_OF');
     const c = fake.seedConsignor(ws.workspaceId, {});
     fake.seedItem(c.id, { price: 20, saleId: sale.id });

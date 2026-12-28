@@ -70,6 +70,7 @@ jest.mock('../controllers/authController', () => {
   };
 });
 jest.mock('../utils/securityEvent', () => ({ logSecurityEvent: jest.fn() }));
+jest.mock('../services/signInWatch', () => ({ watchSignIn: jest.fn() }));
 jest.mock('../lib/socket', () => ({ disconnectUserSockets: jest.fn() }));
 
 import http from 'http';

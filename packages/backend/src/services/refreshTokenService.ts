@@ -40,6 +40,7 @@ import type { Request, Response } from 'express';
 import { prisma } from '../index';
 import { isMissingTableError } from '../lib/prismaErrors';
 import { logSecurityEvent } from '../utils/securityEvent';
+import { watchSignIn } from './signInWatch';
 
 const db = (): any => prisma as any;
 
@@ -93,6 +94,7 @@ function mint(claims: Record<string, any>): { token: string; jti: string; expire
 export async function issueRefreshToken(claims: Record<string, any> & { id: string }, opts: { req?: Request | any; familyId?: string } = {}): Promise<string> {
   const { token, jti, expiresAt } = mint(claims);
   const { ip, userAgent } = ctxOf(opts.req);
+  if (!opts.familyId) await watchSignIn(claims.id, opts.req); // before the row below, which makes this address a known one
   try {
     await db().refreshToken.create({
       data: { userId: claims.id, familyId: opts.familyId ?? crypto.randomUUID(), tokenHash: hashJti(jti), expiresAt, ip, userAgent },

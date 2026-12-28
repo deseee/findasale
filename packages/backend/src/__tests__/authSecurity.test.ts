@@ -2,6 +2,7 @@ import {
   isSameOriginRedirect,
   checkAdultDob,
   passwordProblem,
+  sha256OfPassword,
   normalizeEmailInput,
   stripSensitiveUserFields,
 } from '../utils/authSecurity';
@@ -74,6 +75,11 @@ describe('passwordProblem', () => {
     for (const bad of [undefined, null, 12345678, {}, ['12345678']]) {
       expect(passwordProblem(bad as any)).toMatch(/required/);
     }
+  });
+  it('refuses a password on the published list, in any case', () => {
+    const published = new Set([sha256OfPassword('example-words')]);
+    for (const pw of ['example-words', 'Example-Words ']) expect(passwordProblem(pw, published)).toMatch(/publicly known/);
+    expect(passwordProblem('example-word', published)).toBeNull();
   });
 });
 

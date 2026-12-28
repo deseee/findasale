@@ -59,6 +59,7 @@ type DialogState =
   | { kind: 'markPaid'; row: PayoutRow }
   | { kind: 'undo'; row: PayoutRow }
   | { kind: 'void'; row: PayoutRow }
+  | { kind: 'hold'; row: PayoutRow }
   | { kind: 'print'; rows: PayoutRow[] };
 
 const noticeClass: Record<Notice['tone'], string> = {
@@ -215,12 +216,13 @@ const ConsignorPayoutsContent: React.FC<{ saleId?: string }> = ({ saleId }) => {
     await refetchAll();
   };
 
-  const doHold = (row: PayoutRow) =>
-    run(async () => {
-      if (!row.payoutId) return null;
-      await csApi.hold(row.payoutId);
-      return { tone: 'info', text: `${row.name} is on hold.` };
-    }, 'We could not put this payout on hold.');
+  const doHold = async (row: PayoutRow, reason: string) => {
+    if (!row.payoutId) return;
+    await csApi.hold(row.payoutId, reason);
+    setDialog({ kind: 'none' });
+    setNotice({ tone: 'info', text: `${row.name} is on hold.` });
+    await refetchAll();
+  };
 
   const doRelease = (row: PayoutRow) =>
     run(async () => {
@@ -503,7 +505,7 @@ const ConsignorPayoutsContent: React.FC<{ saleId?: string }> = ({ saleId }) => {
               busy={busy}
               onMarkPaid={(row) => setDialog({ kind: 'markPaid', row })}
               onSendStatement={doSend}
-              onHold={doHold}
+              onHold={(row) => setDialog({ kind: 'hold', row })}
               onRelease={doRelease}
               onUndo={(row) => setDialog({ kind: 'undo', row })}
               onVoid={(row) => setDialog({ kind: 'void', row })}
@@ -590,6 +592,15 @@ const ConsignorPayoutsContent: React.FC<{ saleId?: string }> = ({ saleId }) => {
           confirmLabel="Undo payment record"
           onClose={() => setDialog({ kind: 'none' })}
           onConfirm={(reason) => doUndo(dialog.row, reason)}
+        />
+      )}
+      {dialog.kind === 'hold' && (
+        <ReasonDialog
+          title="Put this payout on hold?"
+          body={`${dialog.row.name} stays in this run and is marked as waiting until you release the hold.`}
+          confirmLabel="Put on hold"
+          onClose={() => setDialog({ kind: 'none' })}
+          onConfirm={(reason) => doHold(dialog.row, reason)}
         />
       )}
       {dialog.kind === 'void' && (

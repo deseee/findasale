@@ -147,6 +147,21 @@ describe('POST /organizers/:id/claim-oauth', () => {
     expect(mockPrisma.organizer.update.mock.calls[1][0].data).toMatchObject({ verificationStatus: 'VERIFIED', verificationSource: 'email_on_file' });
   });
 
+  it('keeps a listing for the address an admin approved, and hands it to that one verified', async () => {
+    mockPrisma.claimRequest.findFirst.mockResolvedValue({ claimantEmail: 'approved@other.example' });
+    expect((await post('/organizers/org-1/claim-oauth')).status).toBe(409);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    mockUser.email = 'Approved@other.example';
+    expect((await post('/organizers/org-1/claim-oauth')).json).toEqual({ success: true, organizerId: 'org-1', verified: true });
+    expect(mockPrisma.organizer.update.mock.calls[0][0].data.verificationSource).toBe('admin_approved');
+  });
+
+  it('answers yes when the listing is already theirs', async () => {
+    mockPrisma.organizer.findUnique.mockResolvedValue(listing({ isClaimed: true, claimStatus: 'CLAIMED', userId: 'u1', verificationStatus: 'VERIFIED' }));
+    expect((await post('/organizers/org-1/claim-oauth')).json).toEqual({ success: true, organizerId: 'org-1', verified: true });
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('refuses a listing whose business opted out', async () => {
     mockPrisma.organizer.findUnique.mockResolvedValue(listing({ claimStatus: 'OPTED_OUT' }));
     const res = await post('/organizers/org-1/claim-oauth');

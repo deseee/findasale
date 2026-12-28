@@ -29,6 +29,8 @@ import {
   ListObjectsV2Command,
   GetObjectCommand,
   DeleteObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
@@ -125,7 +127,36 @@ export interface RawFootageObject {
  * confirming wherever JSON-column-offload backups land next uses a separate
  * bucket or one of these same prefixes.
  */
-const NON_FOOTAGE_KEY_PREFIXES = ['sale-blobs/', 'organizer-blobs/'];
+export const PHOTO_ORIGINALS_PREFIX = 'photo-originals/'; // services/photoMetadataCleanup.ts keeps its way back here
+const NON_FOOTAGE_KEY_PREFIXES = ['sale-blobs/', 'organizer-blobs/', PHOTO_ORIGINALS_PREFIX];
+
+/** Stores a file under a non-footage prefix. An object that is already there is left as it is. */
+export async function keepPrivateObject(key: string, body: Buffer): Promise<void> {
+  const target = { Bucket: bucketName(), Key: key };
+  try {
+    await getClient().send(new HeadObjectCommand(target));
+    return;
+  } catch (err: any) {
+    if (err?.$metadata?.httpStatusCode !== 404) throw err;
+  }
+  await getClient().send(new PutObjectCommand({ ...target, Body: body }));
+}
+
+export async function readPrivateObject(key: string): Promise<Buffer> {
+  const { Body } = await getClient().send(new GetObjectCommand({ Bucket: bucketName(), Key: key }));
+  return Buffer.from(await Body!.transformToByteArray());
+}
+
+export async function listPrivateKeys(prefix: string): Promise<string[]> {
+  const keys: string[] = [];
+  let token: string | undefined;
+  do {
+    const page = await getClient().send(new ListObjectsV2Command({ Bucket: bucketName(), Prefix: prefix, ContinuationToken: token }));
+    keys.push(...(page.Contents ?? []).flatMap((o) => (o.Key ? [o.Key] : [])));
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+  return keys;
+}
 
 /**
  * List every object currently in the raw-footage bucket and return, for each, a

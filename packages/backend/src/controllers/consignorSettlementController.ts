@@ -138,7 +138,7 @@ export async function dispatchStatement(
 
 /**
  * GET /api/consignor-settlements/preview/:saleId
- * GET /api/consignor-settlements/preview?consignorId=&asOf=
+ * GET /api/consignor-settlements/preview?consignorId=&asOf= (without a consignor: every sale)
  * Non-persisted: what is owed right now. Returns { mode, unsettled, priorRuns } plus scope,
  * excluded items and totals.
  */
@@ -161,9 +161,7 @@ export const previewConsignorSettlement = async (req: AuthRequest, res: Response
     } else if (consignorId) {
       const consignor = await prisma.consignor.findFirst({ where: { id: consignorId, workspaceId: ctx.workspace.id }, select: { id: true } });
       if (!consignor) return res.status(404).json({ error: 'Consignor not found' });
-    } else {
-      return res.status(400).json({ error: 'A saleId or a consignorId is required', code: 'SCOPE_REQUIRED' });
-    }
+    } // neither: everything still owed in this workspace, for the page that lists all sales
 
     const unsettled = await loadUnsettled(prisma, {
       workspaceId: ctx.workspace.id,
@@ -174,7 +172,7 @@ export const previewConsignorSettlement = async (req: AuthRequest, res: Response
     });
     const priorRuns = await getPriorRuns(prisma, {
       workspaceId: ctx.workspace.id,
-      saleId: sale ? sale.id : undefined,
+      saleId: sale ? sale.id : consignorId ? undefined : null, // all sales: the runs that were not made for one sale
       consignorId: !saleId && consignorId ? consignorId : undefined,
     });
 

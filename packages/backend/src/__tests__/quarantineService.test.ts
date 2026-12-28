@@ -86,6 +86,18 @@ describe('quarantineAccount', () => {
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('still tells the admins when one of those reaches the limit, once in a while', async () => {
+    process.env.ACCOUNT_WATCH_EXEMPT_USER_IDS = 'user-7';
+    mockPrisma.user.findUnique.mockResolvedValue(account());
+    await quarantineAccount('user-7', VERDICT);
+    await quarantineAccount('user-7', VERDICT);
+    expect(createNotification).toHaveBeenCalledTimes(1);
+    expect(createNotification).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'admin-1', title: 'A protected account behaved unusually', body: expect.stringContaining(VERDICT.reasons[0]),
+    }));
+    expect(mockPrisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
   it('does not spare an account that only says it has one of our addresses', async () => {
     process.env.INTERNAL_EMAILS_CSV = 'ours@example.com';
     mockPrisma.user.findUnique.mockResolvedValue(account({ email: 'ours@example.com', emailVerified: false }));

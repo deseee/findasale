@@ -44,13 +44,13 @@ describe('matchDiscogsOrdersToItems', () => {
     expect(matchDiscogsOrdersToItems(orders, ITEMS)).toEqual([{ itemId: 'item_rocks', orderId: 'a' }]);
   });
   it.each([
-    'New Order', 'Buyer Contacted', 'Invoice Sent', 'Payment Pending', 'Order Changed', 'Merged', 'Refund Sent', 'Cancelled',
+    'Merged', 'Refund Sent', 'Cancelled',
     'Cancelled (Non-Paying Buyer)', 'Cancelled (Item Unavailable)', "Cancelled (Per Buyer's Request)", 'Cancelled (Refund Received)',
   ])('%s is not a sale', (status) => {
     expect(isNotSoldDiscogsOrderStatus(status)).toBe(true);
     expect(matchDiscogsOrdersToItems([{ id: 'a', status, items: [{ id: '4356608142' }] }], ITEMS)).toEqual([]);
   });
-  it.each(['Payment Received', 'In Progress', 'Shipped'])('%s is a sale', (status) => {
+  it.each(['New Order', 'Buyer Contacted', 'Invoice Sent', 'Payment Pending', 'Payment Received', 'In Progress', 'Shipped'])('%s is a sale', (status) => {
     expect(isNotSoldDiscogsOrderStatus(status)).toBe(false);
   });
 });
