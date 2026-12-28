@@ -219,7 +219,7 @@ export async function getEbayNotificationPublicKey(kid: string): Promise<string 
     }
 
     const res = await fetch(
-      ebayProxyUrl('commerce/notification/v1/public_key/' + encodeURIComponent(kid)),
+      ebayProxyUrl('/commerce/notification/v1/public_key/' + encodeURIComponent(kid)),
       {
         method: 'GET',
         headers: {
@@ -237,11 +237,16 @@ export async function getEbayNotificationPublicKey(kid: string): Promise<string 
     }
 
     const data = (await res.json()) as any;
-    const pem = data?.key;
-    if (!pem || typeof pem !== 'string') {
+    const key = data?.key;
+    if (!key || typeof key !== 'string') {
       console.error('[eBay Notify] Public-key response missing `key` field');
       return null;
     }
+    // eBay sends the key on one line; OpenSSL only reads it with the BEGIN and END markers on lines of their own.
+    const pem = key
+      .trim()
+      .replace(/^-----BEGIN PUBLIC KEY-----\s*/, '-----BEGIN PUBLIC KEY-----\n')
+      .replace(/\s*-----END PUBLIC KEY-----$/, '\n-----END PUBLIC KEY-----\n');
 
     ebayNotificationKeyCache.set(kid, {
       pem,

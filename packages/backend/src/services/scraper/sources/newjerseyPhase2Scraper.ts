@@ -20,9 +20,12 @@
 
 import { defaultRateLimiter } from '../rateLimiter';
 import { batchUpsertScrapedOrganizers, ScrapedOrganizerRow } from '../index';
+import { isAllowedPageLink, fetchPageLink, bodyText } from '../pageFileLink';
 
 const NJ_BULK_URL = 'https://newjersey.mylicense.com/Verification_Bulk/';
 const NJ_DOBI_URL = 'https://www-dobi.nj.gov/DOBI_LicSearch/';
+// The bulk page is on a vendor domain, so a file on the state's own domains is accepted as well.
+const NJ_FILE_DOMAINS = ['nj.gov', 'njconsumeraffairs.gov'];
 const NJ_BULK_DOMAIN = 'newjersey.mylicense.com';
 const NJ_DOBI_DOMAIN = 'www-dobi.nj.gov';
 
@@ -308,20 +311,23 @@ async function fetchBulkVerification(): Promise<number> {
       : `https://${NJ_BULK_DOMAIN}${csvLinkMatch[1].startsWith('/') ? '' : '/'}${csvLinkMatch[1]}`;
 
     console.log(`[NewJerseyPhase2] Found direct download link: ${csvUrl}`);
-    await defaultRateLimiter.waitBeforeRequest(NJ_BULK_DOMAIN);
+    if (!isAllowedPageLink(csvUrl, NJ_BULK_URL, NJ_FILE_DOMAINS)) {
+      console.warn('[NewJerseyPhase2] Download link is on another site — not followed');
+    } else {
+      await defaultRateLimiter.waitBeforeRequest(NJ_BULK_DOMAIN);
 
-    const csvResp = await fetch(csvUrl, {
-      method: 'GET',
-      headers: { Accept: 'text/csv,application/octet-stream,*/*' },
-      signal: AbortSignal.timeout(120000),
-    });
+      const csvResp = await fetchPageLink(csvUrl, {
+        headers: { Accept: 'text/csv,application/octet-stream,*/*' },
+        timeoutMs: 120000,
+      });
 
-    if (csvResp.ok) {
-      const csvText = await csvResp.text();
-      if (csvText.trim().length > 50) {
-        console.log(`[NewJerseyPhase2] Direct CSV downloaded (${csvText.length} chars) — parsing`);
-        totalUpserted += await parseBulkCsv(csvText, 'Bulk Export');
-        if (totalUpserted > 0) return totalUpserted;
+      if (csvResp.ok) {
+        const csvText = bodyText(csvResp);
+        if (csvText.trim().length > 50) {
+          console.log(`[NewJerseyPhase2] Direct CSV downloaded (${csvText.length} chars) — parsing`);
+          totalUpserted += await parseBulkCsv(csvText, 'Bulk Export');
+          if (totalUpserted > 0) return totalUpserted;
+        }
       }
     }
   }
@@ -419,15 +425,19 @@ async function fetchBulkVerification(): Promise<number> {
               ? innerCsvLink[1]
               : `https://${NJ_BULK_DOMAIN}${innerCsvLink[1].startsWith('/') ? '' : '/'}${innerCsvLink[1]}`;
 
+            if (!isAllowedPageLink(innerUrl, NJ_BULK_URL, NJ_FILE_DOMAINS)) {
+              console.warn(`[NewJerseyPhase2] Download link for ${opt.label} is on another site — not followed`);
+              continue;
+            }
+
             await defaultRateLimiter.waitBeforeRequest(NJ_BULK_DOMAIN);
-            const dlResp = await fetch(innerUrl, {
-              method: 'GET',
+            const dlResp = await fetchPageLink(innerUrl, {
               headers: { Accept: 'text/csv,*/*' },
-              signal: AbortSignal.timeout(120000),
+              timeoutMs: 120000,
             });
 
             if (dlResp.ok) {
-              const dlText = await dlResp.text();
+              const dlText = bodyText(dlResp);
               if (dlText.trim().length > 50) {
                 totalUpserted += await parseBulkCsv(dlText, opt.label);
               }

@@ -20,8 +20,11 @@ import pdfParse from 'pdf-parse';
 import { defaultRateLimiter } from '../rateLimiter';
 import { getOrCreateScrapedOrganizer, recordScrapedOrganizerWrites } from '../index';
 import { getRandomUserAgent } from '../userAgents';
+import { isAllowedPageLink, fetchPageLink } from '../pageFileLink';
 
 const ODCC_PAGE_URL = 'https://oklahoma.gov/okdocc/licenses-we-regulate.html';
+// The state's second domain, still used for some of its files.
+const ODCC_FILE_DOMAINS = ['ok.gov'];
 const SOURCE_ID = 'OklahomaODCC';
 const STATE = 'OK';
 
@@ -96,21 +99,26 @@ export async function runOklahomaphase2Scraper(): Promise<void> {
 
     console.log(`[OklahomaPhase2] Found pawnbroker PDF: ${pdfUrl}`);
 
+    if (!isAllowedPageLink(pdfUrl, ODCC_PAGE_URL, ODCC_FILE_DOMAINS)) {
+      console.warn('[OklahomaPhase2] PDF link is on another site — not followed');
+      return;
+    }
+
     // Download PDF as binary buffer
     const pdfDomain = new URL(pdfUrl).hostname;
     await defaultRateLimiter.waitBeforeRequest(pdfDomain);
 
-    const pdfResponse = await axios.get<ArrayBuffer>(pdfUrl, {
+    const pdfResponse = await fetchPageLink(pdfUrl, {
       headers: {
         'User-Agent': getRandomUserAgent(),
         Accept: 'application/pdf,*/*',
         Referer: ODCC_PAGE_URL,
       },
-      timeout: 60000,
-      responseType: 'arraybuffer',
+      timeoutMs: 60000,
     });
+    if (!pdfResponse.ok) throw new Error(`PDF download failed: HTTP ${pdfResponse.status}`);
 
-    const pdfBuffer = Buffer.from(pdfResponse.data);
+    const pdfBuffer = pdfResponse.body;
     console.log(`[OklahomaPhase2] Downloaded PDF (${Math.round(pdfBuffer.length / 1024)} KB) — parsing`);
 
     const parsed = await pdfParse(pdfBuffer);

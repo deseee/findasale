@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import api from '../../lib/api';
+import { safeHref, UNTRUSTED_LINK_REL } from '../../lib/safeUrl';
 
 interface OutreachOpen {
   emailAddress: string;
@@ -98,9 +99,9 @@ export default function OutreachOpensPage() {
                     <td className="px-4 py-3 text-gray-600 dark:text-gray-400 max-w-[180px] truncate">
                       {o.website ? (
                         <a
-                          href={o.website.startsWith('http') ? o.website : `https://${o.website}`}
+                          href={safeHref(o.website, { assumeHttps: true }) ?? undefined}
                           target="_blank"
-                          rel="noopener noreferrer"
+                          rel={UNTRUSTED_LINK_REL}
                           className="text-blue-600 dark:text-blue-400 hover:underline"
                         >
                           {o.website.replace(/^https?:\/\//, '')}

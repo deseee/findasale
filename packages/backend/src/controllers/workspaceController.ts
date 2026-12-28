@@ -7,11 +7,11 @@ import type { WorkspaceAuthRequest } from '../middleware/workspaceAuth';
 import { TIER_LIMITS } from '../constants/tierLimits';
 import { TASK_TEMPLATES } from '../utils/taskTemplates';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
-import { chargeStoredCard, computeSeatQuote, friendlyChargeFailureMessage } from '../services/squareBillingService';
+import { chargeStoredCard, computeSeatQuote, friendlyChargeFailureMessage, unconfirmedBillingMessage } from '../services/squareBillingService';
 import { escapeHtml, sanitizeHeaderText } from '../utils/htmlEscape';
 import { maskEmail } from '../utils/logMask';
 import { saleBelongsToOrganizer } from '../lib/workspaceSales';
-import { claimBillingCharge, completeBillingCharge, failBillingCharge } from '../services/organizerBillingLedger';
+import { claimBillingCharge, completeBillingCharge, failBillingCharge, noteUnansweredCharge, UNANSWERED_PREFIX } from '../services/organizerBillingLedger';
 
 // Joining a workspace needs an address the person has shown is theirs.
 const VERIFY_EMAIL_FIRST = {
@@ -1574,7 +1574,7 @@ export const addTeamSeat = async (req: AuthRequest, res: Response) => {
     // Idempotency: keyed on the TARGET seat count + current period, so a double-submit of the
     // same purchase reuses this row (in_progress / already_completed), while a later, separate
     // seat purchase naturally gets a different key (different targetMaxMembers).
-    const periodKey = `seat:${organizerId}:${targetMaxMembers}:${organizer.billingCurrentPeriodEnd.toISOString()}`;
+    let periodKey = `seat:${organizerId}:${targetMaxMembers}:${organizer.billingCurrentPeriodEnd.toISOString()}`;
 
     // Across a period roll the key above changes, so also look for a COMPLETED charge for this same
     // target seat count made in the last 15 minutes (a retry of the same purchase). If one exists the
@@ -1601,6 +1601,21 @@ export const addTeamSeat = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    // An earlier charge for this same seat that Square never answered: use its row, so that charge is repeated (same key).
+    if (!priorPaid) {
+      const unanswered = await prisma.organizerBillingCharge.findFirst({
+        where: {
+          organizerId,
+          kind: 'SEAT_ADD',
+          status: 'PENDING',
+          periodKey: { startsWith: `seat:${organizerId}:${targetMaxMembers}:` },
+          failureReason: { startsWith: UNANSWERED_PREFIX },
+        },
+        select: { periodKey: true },
+      });
+      if (unanswered) periodKey = unanswered.periodKey;
+    }
+
     const claim: any = priorPaid && priorPaid.periodKey !== periodKey
       ? { state: 'already_completed', id: priorPaid.id }
       : await claimBillingCharge({
@@ -1615,7 +1630,7 @@ export const addTeamSeat = async (req: AuthRequest, res: Response) => {
     }
 
     if (claim.state !== 'already_completed') {
-      const charge = await chargeStoredCard({
+      const chargeRequest = claim.repeat?.charge ?? {
         customerId: organizer.squareCustomerId,
         cardId: organizer.squareCardId,
         amountCents,
@@ -1623,7 +1638,14 @@ export const addTeamSeat = async (req: AuthRequest, res: Response) => {
         note: 'FindA.Sale additional team seat (prorated)',
         referenceId: organizerId,
         requireCompleted: true,
-      });
+      };
+      const charge = await chargeStoredCard(chargeRequest);
+      if (!charge.ok && charge.unanswered) {
+        // The card may have been charged: the ledger row stays PENDING with this request, for the next try to repeat.
+        console.error(`[add-seat] no answer from Square for organizer ${organizerId} period ${periodKey}`);
+        await noteUnansweredCharge(claim.id, chargeRequest);
+        return res.status(502).json({ code: 'PAYMENT_UNCONFIRMED', message: unconfirmedBillingMessage('The seat has not been added yet.') });
+      }
       if (!charge.ok) {
         // Square's raw wording (charge.message) goes to the log, the ledger and Sentry only; the
         // user gets a mapped, friendly message.

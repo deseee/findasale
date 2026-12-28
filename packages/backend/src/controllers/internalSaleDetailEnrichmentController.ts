@@ -143,6 +143,7 @@ export async function getBatchOfUnenrichedSales(req: Request, res: Response): Pr
       where: {
         sourceName: 'EstateSalesNet',
         sourceUrl: { not: null },
+        organizer: { isClaimed: false }, // the bulk endpoint would skip the others
         OR: [
           { description: null },
           { photoUrls: { equals: [] } },
@@ -165,6 +166,7 @@ export async function getBatchOfUnenrichedSales(req: Request, res: Response): Pr
       where: {
         sourceName: 'EstateSalesNet',
         sourceUrl: { not: null },
+        organizer: { isClaimed: false },
         OR: [
           { description: null },
           { photoUrls: { equals: [] } },
@@ -205,12 +207,11 @@ interface EnrichedSaleResult {
 /**
  * POST /api/internal/enrich-sale-details/bulk
  * Accepts enriched results from GitHub Actions backfill
- * Batch-upserts enriched descriptions, photos, and address fields.
+ * Fills in missing descriptions, photos, and address fields.
  *
- * Address fields (address/city/state/zip) are only written if:
- *   (a) the incoming value is non-empty, AND
- *   (b) the existing DB value is empty.
- * This prevents overwriting human-edited addresses.
+ * Same rules as services/scraper/saleDetailEnrichment.ts: a field is only written when the
+ * incoming value is non-empty AND the existing value is empty, and only on scraped sales whose
+ * organizer has not claimed them. A sale that cannot be updated does not stop the others.
  */
 export async function bulkUpsertEnrichedSales(req: Request, res: Response): Promise<void> {
   try {
@@ -230,66 +231,69 @@ export async function bulkUpsertEnrichedSales(req: Request, res: Response): Prom
 
     let updated = 0;
     let addressFilled = 0;
+    let failed = 0;
 
-    // Batch upsert: update each sale with enriched data
     for (const result of results) {
-      const { id, description, photoUrls } = result;
+      const id = result?.id;
       if (!id) continue;
 
-      // Build the always-overwritable fields first (description, photoUrls)
-      const updateData: Record<string, unknown> = {};
-      if (description) {
-        updateData.description = description;
-      }
-      if (photoUrls && Array.isArray(photoUrls)) {
-        updateData.photoUrls = photoUrls;
-      }
-
-      // Address fields require a "fill empty only" check — fetch current row
-      const incomingAddress = (result.streetAddress ?? result.address ?? '').toString().trim();
-      const incomingCity = (result.city ?? '').toString().trim();
-      const incomingState = (result.state ?? '').toString().trim();
-      const incomingZip = (result.zip ?? '').toString().trim();
-      const hasAnyAddressUpdate = incomingAddress || incomingCity || incomingState || incomingZip;
-
-      let didFillAddress = false;
-      if (hasAnyAddressUpdate) {
+      try {
         const existing = await prisma.sale.findUnique({
           where: { id },
-          select: { address: true, city: true, state: true, zip: true },
+          select: {
+            description: true,
+            photoUrls: true,
+            address: true,
+            city: true,
+            state: true,
+            zip: true,
+            sourceName: true,
+            organizer: { select: { isClaimed: true } },
+          },
         });
+        if (!existing || !existing.sourceName || existing.organizer?.isClaimed) continue;
 
-        if (existing) {
-          if (incomingAddress && (!existing.address || existing.address.trim() === '')) {
-            updateData.address = incomingAddress;
-            didFillAddress = true;
-          }
-          if (incomingCity && (!existing.city || existing.city.trim() === '')) {
-            updateData.city = incomingCity;
-            didFillAddress = true;
-          }
-          if (incomingState && (!existing.state || existing.state.trim() === '')) {
-            updateData.state = incomingState;
-            didFillAddress = true;
-          }
-          if (incomingZip && (!existing.zip || existing.zip.trim() === '')) {
-            updateData.zip = incomingZip;
+        const updateData: Record<string, unknown> = {};
+        if (result.description && !existing.description) {
+          updateData.description = result.description;
+        }
+        if (Array.isArray(result.photoUrls) && result.photoUrls.length > 0 && existing.photoUrls.length === 0) {
+          updateData.photoUrls = result.photoUrls;
+        }
+
+        const incomingAddress = {
+          address: result.streetAddress ?? result.address,
+          city: result.city,
+          state: result.state,
+          zip: result.zip,
+        };
+        let didFillAddress = false;
+        for (const field of ['address', 'city', 'state', 'zip'] as const) {
+          const value = (incomingAddress[field] ?? '').toString().trim();
+          if (value && !existing[field]?.trim()) {
+            updateData[field] = value;
             didFillAddress = true;
           }
         }
-      }
 
-      if (Object.keys(updateData).length > 0) {
-        await prisma.sale.update({
-          where: { id },
-          data: updateData,
-        });
-        updated++;
-        if (didFillAddress) addressFilled++;
+        if (Object.keys(updateData).length > 0) {
+          await prisma.sale.update({
+            where: { id },
+            data: updateData,
+          });
+          updated++;
+          if (didFillAddress) addressFilled++;
+        }
+      } catch (error) {
+        failed++;
+        console.error(
+          `[SaleDetailEnrichment Bulk] Sale ${id} skipped:`,
+          error instanceof Error ? error.message : String(error)
+        );
       }
     }
 
-    res.status(200).json({ updated, addressFilled });
+    res.status(200).json({ updated, addressFilled, failed });
   } catch (error) {
     console.error(
       '[SaleDetailEnrichment Bulk] Request error:',

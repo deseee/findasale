@@ -27,6 +27,7 @@ import { inStockOf } from '../services/inventoryStockMath'; // 2026-10-13: the O
 import { createNotification } from '../lib/notificationService';
 import { classifyEbayOrderLine, type EbayOrderLineItemShape, type EbayOrderShape } from '../services/ebayOrderState'; // 2026-10-01: cancel / payment / refund awareness
 import { reopenEbayCancelledSale } from '../services/ebaySaleReopenService'; // 2026-10-01: explicit logged reopen (ledger rows kept)
+import { retryFailedListingEnds } from '../services/ebayEndRetry';
 import { fetchLiveEbayListings, itemIdFromFasSku } from '../services/ebayLiveListingsService';
 import { isUniqueViolation } from '../utils/uniqueViolation';
 // ADR-136 Addendum C (#659): an eBay order line for a bulk lot bundle takes bundles x bundleSize cards from the lot.
@@ -765,6 +766,12 @@ async function syncEbaySoldItems(): Promise<void> {
           error
         );
         // Continue — one failure shouldn't block other organizers
+      }
+      // Listings of items that sold here and that eBay refused to end the first time.
+      try {
+        await retryFailedListingEnds(organizerId, (itemId) => endEbayListingIfExists(itemId));
+      } catch (error) {
+        console.error(`[eBay Sync ERROR] Retrying listing ends failed for organizer ${organizerId}:`, error);
       }
     }
 

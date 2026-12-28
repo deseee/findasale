@@ -12,6 +12,7 @@ import { bulkChannelRefusal, findBulkLotItemIds, isBulkLotError, type BulkLotDb 
 import { isBulkEbayEnabled } from '../services/bulkLot/bulkLotEbayConfig'; // ADR-136 Addendum C (#659): bulk lots list on eBay as fixed-size bundles behind CARD_BULK_EBAY_ENABLED
 import { applyBulkBundleOverlay, type PushAdapterDb } from '../services/bulkLot/bulkLotEbayPushAdapter';
 import { ebayProxyUrl, ebayProxyHeaders, ebayUserHeaders, getEbayAccessToken, refreshEbayAccessToken, getEbayNotificationPublicKey } from '../services/ebayHttp';
+import { noteFailedListingEnd } from '../services/ebayEndRetry';
 import { checkEbayListingFee } from '../lib/ebayListingFeeCheck';
 import { canonicalFromEbayCondition, fillBlankCondition } from '../utils/ebayConditionImport'; // inbound eBay condition: grade only when eBay supplies a level
 import { planEnrichWrites, needsEnrichFetch } from '../utils/ebayEnrichPlan'; // background enrich: organizer intent wins, held/dirty never touched
@@ -6548,6 +6549,8 @@ async function endListingViaTradingApi(accessToken: string, ebayListingId: strin
  */
 export async function endEbayListingIfExists(itemId: string, reason: 'sold' | 'delete' = 'sold'): Promise<boolean | null> {
   const outcome = await endEbayListingIfExistsCore(itemId, reason);
+  // Refused: the 15 minute sold sync tries again (services/ebayEndRetry.ts).
+  if (outcome === false && reason === 'sold') await noteFailedListingEnd(itemId);
   // ADR-136 Addendum C: when the listing of a bulk lot bundle is withdrawn (sold out at the register or on eBay), record
   // that this app ended it, so bundles relist when cards return. Flag-gated and fail-open: with the flag off nothing here
   // touches the database, and a missing table (migration not applied) only logs.

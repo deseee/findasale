@@ -40,7 +40,7 @@ import {
   chargeStoredCard,
   BillableOrganizerTier,
 } from '../services/squareBillingService';
-import { claimBillingCharge, completeBillingCharge, failBillingCharge, huntPassPeriodKey } from '../services/organizerBillingLedger';
+import { claimBillingCharge, completeBillingCharge, failBillingCharge, huntPassPeriodKey, noteUnansweredCharge } from '../services/organizerBillingLedger';
 import { addDaysUtc, renewalPeriodKey } from '../utils/billingPeriod';
 import { TIER_LIMITS } from '../constants/tierLimits'; // ADR-teams-extra-seat-billing-square-fix-2026-10-10: TEAMS renewal charge must include purchased extra seats
 import { reserveRenewalCredit, voidRenewalCredit } from '../services/subscriptionCreditService'; // roadmap #661: referral credit applied to renewals
@@ -322,7 +322,11 @@ export async function processOrganizerBilling(): Promise<void> {
         // the card is charged, keyed by period + dunning attempt so a crash-retry of this same attempt reuses the same
         // amount (and therefore the same Square idempotency key below); given back if the charge fails. Any error
         // inside means no credit and a full charge, never a skipped renewal.
-        const credit = org.userId
+        // A charge Square never answered is repeated exactly as it was sent, whoever sent it: this job, or the subscribe
+        // endpoint, whose charge carries no credit.
+        const repeat = claim.repeat;
+        const subscribeRepeat = repeat?.charge.idempotencyParts[0] === 'org-subscribe';
+        const credit = org.userId && !subscribeRepeat
           ? await reserveRenewalCredit({
               userId: org.userId,
               organizerId: org.id,
@@ -333,7 +337,7 @@ export async function processOrganizerBilling(): Promise<void> {
             })
           : { appliedCents: 0, entryId: null };
         const chargeCents = amountCents - credit.appliedCents;
-        if (chargeCents <= 0 && credit.entryId) {
+        if (!repeat && chargeCents <= 0 && credit.entryId) {
           // Credit covers the whole period: no card charge. The ledger row records the credit entry as the "payment".
           paid = true;
           paymentId = `credit:${credit.entryId}`;
@@ -344,7 +348,7 @@ export async function processOrganizerBilling(): Promise<void> {
           }
           console.log(`[squareBillingChargeJob] Organizer ${org.id} ${tier} renewal covered by $${(credit.appliedCents / 100).toFixed(2)} referral credit -- no card charge`);
         } else {
-        const result = await chargeStoredCard({
+        const chargeRequest = repeat?.charge ?? {
           customerId: org.squareCustomerId!,
           cardId: org.squareCardId!,
           amountCents: chargeCents,
@@ -361,10 +365,12 @@ export async function processOrganizerBilling(): Promise<void> {
             : `FindA.Sale ${tier} subscription renewal`,
           referenceId: org.id,
           requireCompleted: true,
-        });
+        };
+        const result = await chargeStoredCard(chargeRequest);
         if (result.ok) {
           paid = true;
           paymentId = result.paymentId;
+          if (subscribeRepeat && repeat!.tier !== tier && (repeat!.tier === 'PRO' || repeat!.tier === 'TEAMS')) healTier = repeat!.tier;
           try {
             await completeBillingCharge(claim.id, result.paymentId);
           } catch (ledgerErr) {
@@ -374,10 +380,13 @@ export async function processOrganizerBilling(): Promise<void> {
           // No answer from Square, so the card may have been charged. The ledger row, the credit and the attempt number stay
           // as they are: the next run repeats this same attempt with the same key and Square returns the first result.
           console.error(`[squareBillingChargeJob] No answer from Square for organizer ${org.id} period ${periodKey} -- repeating the same attempt on the next run`);
+          if (!repeat) await noteUnansweredCharge(claim.id, chargeRequest);
           continue;
         } else {
           const markedFailed = await failBillingCharge(claim.id, result.message);
           if (markedFailed) {
+            // The organizer's own unanswered attempt turned out declined: the next run makes this job's first attempt.
+            if (subscribeRepeat) continue;
             // The card was not charged: give the reserved credit back (only when THIS attempt failed; a racing
             // attempt that already completed the period may have used the same reservation).
             await voidRenewalCredit(credit.entryId, result.message);
@@ -675,7 +684,7 @@ export async function processHuntPassBilling(): Promise<void> {
         paymentId = claim.paymentId;
         console.warn(`[squareBillingChargeJob] Hunt Pass user ${u.id} period ${periodKey} already COMPLETED -- advancing the period without a new charge`);
       } else {
-        const result = await chargeStoredCard({
+        const chargeRequest = claim.repeat?.charge ?? {
           customerId: u.huntPassSquareCustomerId!,
           cardId: u.huntPassSquareCardId!,
           amountCents: HUNT_PASS_PRICE_CENTS,
@@ -687,7 +696,8 @@ export async function processHuntPassBilling(): Promise<void> {
           note: 'FindA.Sale Hunt Pass renewal',
           referenceId: u.id,
           requireCompleted: true,
-        });
+        };
+        const result = await chargeStoredCard(chargeRequest);
         if (result.ok) {
           paid = true;
           paymentId = result.paymentId;
@@ -699,6 +709,7 @@ export async function processHuntPassBilling(): Promise<void> {
         } else if (result.unanswered) {
           // Same as the organizer renewal above: keep the attempt number so the next run repeats this attempt.
           console.error(`[squareBillingChargeJob] No answer from Square for Hunt Pass user ${u.id} period ${periodKey} -- repeating the same attempt on the next run`);
+          if (!claim.repeat) await noteUnansweredCharge(claim.id, chargeRequest);
           continue;
         } else {
           const markedFailed = await failBillingCharge(claim.id, result.message);

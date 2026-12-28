@@ -612,25 +612,10 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
   const unitsRemaining = stockTotalUnits - (item.stockSold ?? 0);
   const showUnitsAvailable = stockTotalUnits > 1 && !isAuction && !isReverseAuction && !isSold && unitsRemaining > 0;
 
-  // Compute decayed price for reverse auction items.
-  // price, reverseDailyDrop, and reverseFloorPrice are all returned in dollars (not cents) from the API.
-  const reverseDecayedPrice = (() => {
-    if (!isReverseAuction) return null;
-    const startPrice = item.price ?? 0; // organizer sets price as starting price
-    const dailyDrop = item.reverseDailyDrop ?? 0;
-    const floorPrice = item.reverseFloorPrice ?? 0;
-    if (!item.reverseStartDate || dailyDrop <= 0) return startPrice;
-    const daysElapsed = Math.floor(
-      (Date.now() - new Date(item.reverseStartDate).getTime()) / (1000 * 60 * 60 * 24)
-    );
-    const decayed = startPrice - daysElapsed * dailyDrop;
-    return Math.max(decayed, floorPrice > 0 ? floorPrice : 0);
-  })();
-
+  // A reverse auction's daily drops are already in item.price (reverseAuctionJob lowers it each day), and that is what
+  // checkout charges. The drop and the floor come from the API in cents.
   const currentPrice = isAuction
     ? item.currentBid ?? 0
-    : isReverseAuction
-    ? reverseDecayedPrice ?? item.price ?? 0
     : (item.price ?? 0);
 
   // The buyer premium percentage every disclosure on this page renders (price panel, inline
@@ -786,7 +771,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
               <div>
                 <div className="flex items-center gap-3 mb-2">
                   {/* Check reverseAuction boolean field (canonical field from API) */}
-                  {isReverseAuction && <ReverseAuctionBadge item={item} currentPrice={reverseDecayedPrice ?? item.price ?? 0} />}
+                  {isReverseAuction && <ReverseAuctionBadge item={item} />}
                   <div className="flex items-center gap-3">
                     <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">{item.title}</h1>
                     {/* Feature #363: Auction Lot Number */}
@@ -894,9 +879,9 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
                 {/* P2 #6: Reverse auction: floor and daily drop display */}
                 {isReverseAuction && (item.reverseFloorPrice ?? 0) > 0 && (
                   <div className="text-sm text-gray-600 dark:text-gray-400 space-y-0.5">
-                    <div>Floor Price: ${(item.reverseFloorPrice ?? 0).toFixed(2)}</div>
+                    <div>Floor Price: ${((item.reverseFloorPrice ?? 0) / 100).toFixed(2)}</div>
                     {(item.reverseDailyDrop ?? 0) > 0 && (
-                      <div>Drops ${(item.reverseDailyDrop ?? 0).toFixed(2)}/day</div>
+                      <div>Drops ${((item.reverseDailyDrop ?? 0) / 100).toFixed(2)}/day</div>
                     )}
                   </div>
                 )}

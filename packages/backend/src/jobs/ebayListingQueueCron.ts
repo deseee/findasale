@@ -339,10 +339,9 @@ async function processOrganizer(
     draftStatus: 'PUBLISHED',
   };
 
-  // Count currently active eBay listings
-  const activeListings = await prisma.item.count({
-    where: { ...availableBase, ebayOfferId: { not: null } },
-  });
+  // Live on eBay now. An item waiting in the queue keeps its offer after it was withdrawn, so the offer alone does not say so.
+  const liveListing = { ...availableBase, ebayOfferId: { not: null }, ebayListingId: { not: null } };
+  const activeListings = await prisma.item.count({ where: liveListing });
 
   // Count queued items (ADR-115: includes items with an offerId already set,
   // e.g. rotation-requeued items — matches the toFill/replacementCandidates
@@ -408,7 +407,7 @@ async function processOrganizer(
     } else {
       // Oldest active listings first (ebayListedAt ASC, nulls last)
       const oldest = await prisma.item.findMany({
-        where: { ...availableBase, ebayOfferId: { not: null } },
+        where: liveListing,
         select: { id: true, ebayOfferId: true, ebayListedAt: true },
         orderBy: [{ ebayListedAt: 'asc' }, { createdAt: 'asc' }],
         take: rotateN,

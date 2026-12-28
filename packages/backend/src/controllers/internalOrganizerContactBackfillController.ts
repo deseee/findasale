@@ -1,6 +1,6 @@
 /**
  * Free (no AI) backfill: propagates contact data from scraped Sale records
- * to their associated Organizer profiles.
+ * to their associated Organizer profiles. Claimed organizers manage their own details and are skipped.
  *
  * Fields upgraded per organizer:
  *   address  — replaced if organizer address has no street number (city/state only)
@@ -74,6 +74,7 @@ export async function runOrganizerContactBackfill(req: Request, res: Response): 
       FROM "Organizer" o
       INNER JOIN "Sale" s ON s."organizerId" = o."id"
       WHERE s."sourceUrl" IS NOT NULL
+        AND o."isClaimed" = false
         AND (
           (o."address" !~ '^[0-9]' AND s."address" ~ '^[0-9]')
           OR o."phone" IS NULL
@@ -92,7 +93,7 @@ export async function runOrganizerContactBackfill(req: Request, res: Response): 
     }
 
     const organizers = await prisma.organizer.findMany({
-      where: { id: { in: eligibleIds.map((r) => r.id) } },
+      where: { id: { in: eligibleIds.map((r) => r.id) }, isClaimed: false },
       select: {
         id: true,
         businessName: true,

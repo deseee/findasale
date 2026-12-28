@@ -928,3 +928,19 @@ describe('POST /bulk: draftStatus', () => {
     noWrites();
   });
 });
+
+describe('POST /items/:id/comps', () => {
+  it('lets one account through 60 times an hour, and another account is not affected', async () => {
+    const { handlers } = mockRoutes.find((r) => r.method === 'post' && r.path === '/:id/comps')!;
+    expect(handlers).toHaveLength(3); // sign-in, limit, handler
+    const call = async (userId: string) => {
+      const res = Object.assign(makeRes(), { setHeader: () => undefined, send: () => undefined, on: () => undefined });
+      let passed = false;
+      await handlers[1]({ user: { id: userId }, ip: '192.0.2.1', headers: {}, app: { get: () => undefined } }, res, () => { passed = true; });
+      return passed;
+    };
+    for (let n = 0; n < 60; n++) expect(await call('comps_1')).toBe(true);
+    expect(await call('comps_1')).toBe(false);
+    expect(await call('comps_2')).toBe(true);
+  });
+});

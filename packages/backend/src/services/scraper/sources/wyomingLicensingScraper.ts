@@ -11,8 +11,11 @@
 import { defaultRateLimiter } from '../rateLimiter';
 import { getOrCreateScrapedOrganizer } from '../index';
 import { getRandomUserAgent } from '../userAgents';
+import { isAllowedPageLink, fetchPageLink, bodyText } from '../pageFileLink';
 
 const WYOMING_BANKING_BASE = 'https://wyomingbankingdivision.wyo.gov';
+// The state's second domain.
+const WYOMING_LINK_DOMAINS = ['wyoming.gov'];
 
 // Paths to try for pawnbroker licensee lists
 const LICENSEE_PATHS = [
@@ -340,23 +343,26 @@ export async function runWyomingLicensingScraper(): Promise<void> {
 
           for (const link of pawnLinks.slice(0, 5)) {
             const fullUrl = link.startsWith('http') ? link : `${WYOMING_BANKING_BASE}${link.startsWith('/') ? '' : '/'}${link}`;
+            if (!isAllowedPageLink(fullUrl, WYOMING_BANKING_BASE, WYOMING_LINK_DOMAINS)) {
+              console.log(`[WyomingLicensing] Link is on another site, not followed: ${fullUrl}`);
+              continue;
+            }
             await defaultRateLimiter.waitBeforeRequest(mainDomain);
 
             console.log(`[WyomingLicensing] Following link: ${fullUrl}`);
 
             try {
-              const linkResponse = await fetch(fullUrl, {
-                method: 'GET',
+              const linkResponse = await fetchPageLink(fullUrl, {
                 headers: {
                   'User-Agent': getRandomUserAgent(),
                   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
                 },
-                signal: AbortSignal.timeout(30000),
+                timeoutMs: 30000,
               });
 
               if (!linkResponse.ok) continue;
 
-              const linkHtml = await linkResponse.text();
+              const linkHtml = bodyText(linkResponse);
               const rows = parseTableRows(linkHtml);
 
               if (rows.length > 1) {

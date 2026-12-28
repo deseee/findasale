@@ -10,6 +10,7 @@ import { defaultRateLimiter } from '../rateLimiter';
 import { prisma } from '../../../lib/prisma';
 import { recordScrapedOrganizerWrites } from '../index';
 import { getRandomUserAgent } from '../userAgents';
+import { isAllowedPageLink, fetchPageLink, bodyText } from '../pageFileLink';
 
 const UT_DFI_BASE_URL = 'https://dfi.utah.gov';
 const UT_DFI_LICENSEES_URL = 'https://dfi.utah.gov/licensees/pawnbrokers/';
@@ -80,19 +81,21 @@ export async function runUtahPhase2Scraper(): Promise<void> {
           await sleep(RATE_DELAY_MS);
           await rateLimiter.waitBeforeRequest(domain);
 
-          const pawnResponse = await fetch(pawnUrl, {
-            method: 'GET',
-            headers: {
-              'User-Agent': getRandomUserAgent(),
-              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-              Referer: UT_DFI_BASE_URL,
-              Connection: 'keep-alive',
-            },
-            signal: AbortSignal.timeout(30000),
-          });
+          const pawnResponse = isAllowedPageLink(pawnUrl, UT_DFI_BASE_URL)
+            ? await fetchPageLink(pawnUrl, {
+                headers: {
+                  'User-Agent': getRandomUserAgent(),
+                  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                  Referer: UT_DFI_BASE_URL,
+                },
+                timeoutMs: 30000,
+              })
+            : null;
 
-          if (pawnResponse.ok) {
-            html = await pawnResponse.text();
+          if (!pawnResponse) {
+            console.warn('[UtahPhase2] Pawnbroker link is on another site — not followed');
+          } else if (pawnResponse.ok) {
+            html = bodyText(pawnResponse);
             console.log('[UtahPhase2] Pawnbroker page fetched via landing link (' + html.length + ' bytes)');
           }
         }

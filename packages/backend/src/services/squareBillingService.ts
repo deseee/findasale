@@ -240,6 +240,10 @@ export interface ChargeStoredCardFailure {
   unanswered?: true;
 }
 
+/** What to tell someone whose stored-card charge got no answer. Sent with 502 PAYMENT_UNCONFIRMED. */
+export const unconfirmedBillingMessage = (notDone: string): string =>
+  `We got no answer about your payment, so we do not know yet if your card was charged. Please check your card before you pay again. ${notDone} If you try again here after 10 minutes, we repeat this same payment, so you are not charged twice.`;
+
 /**
  * User-safe wording for a failed stored-card charge, keyed by Square's error code. Square's own
  * `detail` text (e.g. "Did not find matching card") is for logs and Sentry only, never for users.

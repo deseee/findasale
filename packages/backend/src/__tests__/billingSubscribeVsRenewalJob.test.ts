@@ -21,7 +21,7 @@ let seq = 0;
 let org: any;
 let charges: Array<{ amountCents: number; key: string[] }> = [];
 let chargeGate: Promise<void> | null = null;
-let chargeResult: { ok: boolean; message?: string } = { ok: true };
+let chargeResult: { ok: boolean; message?: string; unanswered?: true } = { ok: true };
 let cardGate: Promise<void> | null = null;
 let failNextGrant = false;
 
@@ -78,7 +78,7 @@ jest.mock('../services/squareBillingService', () => ({
     if (chargeGate) await chargeGate;
     return chargeResult.ok
       ? { ok: true, paymentId: `pay_${charges.length}`, status: 'COMPLETED' }
-      : { ok: false, message: chargeResult.message ?? 'Card declined' };
+      : { ok: false, message: chargeResult.message ?? 'Card declined', ...(chargeResult.unanswered ? { unanswered: true } : {}) };
   },
 }));
 jest.mock('../lib/prisma', () => ({
@@ -353,6 +353,69 @@ describe('paid PRO with a failed grant, then TEAMS the same day (no period end o
     expect(res.body.mode).toBe('upgrade');
     expect(charges).toHaveLength(2);
     expect(charges[1].amountCents).toBeLessThanOrEqual(5000);
+  });
+});
+
+describe('a charge Square never answered is repeated as it was, never followed by another one', () => {
+  const later = (r: LedgerRow) => { r.updatedAt = new Date(Date.now() - 11 * 60 * 1000); };
+
+  it('subscribe: says so, grants nothing, and the retry with a new card and tier repeats the first charge', async () => {
+    org = dunningOrg({ subscriptionTier: 'SIMPLE', subscriptionStatus: 'canceled', billingCurrentPeriodEnd: null, billingDunningFailCount: 0 });
+    fakeDate('2026-09-29T23:40:00.000Z');
+    chargeResult = { ok: false, unanswered: true };
+    const first = await subscribe('PRO', 'cnon:a');
+    expect(first.statusCode).toBe(502);
+    expect(first.body.code).toBe('PAYMENT_UNCONFIRMED');
+    expect(first.body.message).toMatch(/do not know yet if your card was charged/);
+    expect(org.subscriptionTier).toBe('SIMPLE');
+    expect(ledger[0].status).toBe('PENDING');
+
+    chargeResult = { ok: true };
+    expect((await subscribe('PRO', 'cnon:b')).statusCode).toBe(409); // right away: still being processed
+    expect(charges).toHaveLength(1);
+
+    jest.setSystemTime(new Date('2026-09-30T00:05:00.000Z')); // another UTC day
+    const retry = await subscribe('TEAMS', 'cnon:c');
+    expect(retry.statusCode).toBe(200);
+    expect(charges).toHaveLength(2);
+    expect(charges[1]).toEqual(charges[0]);
+    expect(org.subscriptionTier).toBe('PRO');
+    expect(retry.body.chargedCents).toBe(2900);
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0]).toMatchObject({ status: 'COMPLETED', failureReason: null });
+  });
+
+  it('a repeat that turns out declined frees the period for a new card', async () => {
+    chargeResult = { ok: false, unanswered: true };
+    await subscribe('PRO', 'cnon:a');
+    later(ledger[0]);
+    chargeResult = { ok: false };
+    expect((await subscribe('PRO', 'cnon:b')).statusCode).toBe(402);
+    chargeResult = { ok: true };
+    expect((await subscribe('PRO', 'cnon:c')).statusCode).toBe(200);
+    expect(charges[1]).toEqual(charges[0]);
+    expect(charges[2].key).toContain('cnon:c');
+  });
+
+  it('the renewal job repeats the charge of a subscribe, and a subscribe repeats the charge of the job', async () => {
+    chargeResult = { ok: false, unanswered: true };
+    await subscribe('TEAMS', 'cnon:a');
+    later(ledger[0]);
+    chargeResult = { ok: true };
+    await processOrganizerBilling();
+    expect(charges).toHaveLength(2);
+    expect(charges[1]).toEqual(charges[0]);
+    expect(org.subscriptionTier).toBe('TEAMS'); // what was paid for
+
+    ledger = []; charges = []; org = dunningOrg();
+    chargeResult = { ok: false, unanswered: true };
+    await processOrganizerBilling();
+    expect(org.billingDunningFailCount).toBe(1);
+    later(ledger[0]);
+    chargeResult = { ok: true };
+    expect((await subscribe('PRO', 'cnon:b')).statusCode).toBe(200);
+    expect(charges).toHaveLength(2);
+    expect(charges[1]).toEqual(charges[0]);
   });
 });
 

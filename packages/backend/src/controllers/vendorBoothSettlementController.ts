@@ -500,6 +500,35 @@ export const recordManualVendorBoothPayout = async (req: AuthRequest, res: Respo
 };
 
 /**
+ * What is still owed on each leg after refunds. A refund is recorded on the leg's Purchase rows (same Square payment id),
+ * never on the leg: refundedAmount is the running total in dollars, and a partly refunded row stays PAID. The share goes
+ * down in proportion, as Square does for allocated shares. Left out: a leg refunded in full, and one whose refund is still running.
+ */
+async function withShareAfterRefunds<T extends { amountCents: number; squarePaymentId: string | null; hubOwnerShareAmount: unknown }>(
+  legs: T[]
+): Promise<Array<T & { shareCents: number }>> {
+  const paymentIds = legs.map((l) => l.squarePaymentId).filter((id): id is string => !!id);
+  const rows = paymentIds.length
+    ? await prisma.purchase.findMany({
+        where: { squarePaymentId: { in: paymentIds }, OR: [{ status: { in: ['REFUNDED', 'REFUNDING'] } }, { refundedAmount: { gt: 0 } }] },
+        select: { squarePaymentId: true, status: true, amount: true, refundedAmount: true },
+      })
+    : [];
+  return legs.flatMap((leg) => {
+    const mine = rows.filter((r) => r.squarePaymentId === leg.squarePaymentId);
+    if (mine.some((r) => r.status === 'REFUNDING')) return [];
+    const refundedCents = mine.reduce(
+      (sum, r) => sum + Math.round(Number(r.refundedAmount ?? (r.status === 'REFUNDED' ? r.amount : 0)) * 100),
+      0
+    );
+    const shareCents = Math.round(Number(leg.hubOwnerShareAmount) * 100);
+    if (refundedCents === 0) return [{ ...leg, shareCents }];
+    const left = Math.round(shareCents * (1 - Math.min(1, refundedCents / leg.amountCents)));
+    return left > 0 ? [{ ...leg, shareCents: left }] : [];
+  });
+}
+
+/**
  * ADR-123 §5 items 6-7 (hub-owner-share settlement, 2026-09-07): the bounded manual-payout
  * fallback path for a SQUARE booth-cart leg whose hub-owner share was never settled via
  * real-time app_fee_allocations -- either a pre-ADR-123 legacy leg, or a rare
@@ -546,7 +575,7 @@ export const recordHubOwnerShareManualPayout = async (req: AuthRequest, res: Res
     if (!hub) return res.status(404).json({ error: 'Hub not found' });
 
     // Server-derived eligibility -- see the doc-comment above. Never trusts legIds blindly.
-    const legs = await prisma.boothCartLeg.findMany({
+    const found = await prisma.boothCartLeg.findMany({
       where: {
         id: { in: legIds },
         processor: 'SQUARE',
@@ -556,20 +585,21 @@ export const recordHubOwnerShareManualPayout = async (req: AuthRequest, res: Res
         hubOwnerShareManualPayoutId: null,
         vendorBooth: { hubId },
       },
-      select: { id: true, hubOwnerShareAmount: true },
+      select: { id: true, hubOwnerShareAmount: true, amountCents: true, squarePaymentId: true },
     });
+    const legs = await withShareAfterRefunds(found);
 
     if (legs.length === 0) {
       return res.status(400).json({ error: 'No eligible unsettled Square hub-owner-share legs found for this hub with the given legIds' });
     }
     if (legs.length !== legIds.length) {
       return res.status(400).json({
-        error: 'One or more legIds are not eligible for a manual payout right now (already settled, already claimed by another payout, wrong hub, or not an unsettled Square leg with a revenue share owed)',
+        error: 'One or more legIds are not eligible for a manual payout right now (already settled, already claimed by another payout, wrong hub, or refunded, or not an unsettled Square leg with a revenue share owed)',
         eligibleLegIds: legs.map((l) => l.id),
       });
     }
 
-    const amountCents = legs.reduce((sum, l) => sum + Math.round(Number(l.hubOwnerShareAmount) * 100), 0);
+    const amountCents = legs.reduce((sum, l) => sum + l.shareCents, 0);
 
     const payout = await prisma.$transaction(async (tx) => {
       const created = await tx.hubOwnerShareManualPayout.create({
@@ -625,7 +655,7 @@ export const listUnsettledHubOwnerShareLegs = async (req: AuthRequest, res: Resp
     const hub = await prisma.saleHub.findUnique({ where: { id: hubId }, select: { id: true } });
     if (!hub) return res.status(404).json({ error: 'Hub not found' });
 
-    const legs = await prisma.boothCartLeg.findMany({
+    const found = await prisma.boothCartLeg.findMany({
       where: {
         processor: 'SQUARE',
         status: 'CAPTURED',
@@ -639,13 +669,15 @@ export const listUnsettledHubOwnerShareLegs = async (req: AuthRequest, res: Resp
         vendorBoothId: true,
         cartTransactionId: true,
         amountCents: true,
+        squarePaymentId: true,
         hubOwnerShareAmount: true,
         createdAt: true,
       },
       orderBy: { createdAt: 'asc' },
     });
+    const legs = await withShareAfterRefunds(found);
 
-    const totalUnsettledCents = legs.reduce((sum, l) => sum + Math.round(Number(l.hubOwnerShareAmount) * 100), 0);
+    const totalUnsettledCents = legs.reduce((sum, l) => sum + l.shareCents, 0);
 
     return res.status(200).json({
       hubId,
@@ -654,7 +686,7 @@ export const listUnsettledHubOwnerShareLegs = async (req: AuthRequest, res: Resp
         vendorBoothId: l.vendorBoothId,
         cartTransactionId: l.cartTransactionId,
         amountCents: l.amountCents,
-        hubOwnerShareCents: Math.round(Number(l.hubOwnerShareAmount) * 100),
+        hubOwnerShareCents: l.shareCents,
         createdAt: l.createdAt,
       })),
       totalUnsettledCents,

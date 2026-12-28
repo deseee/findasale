@@ -16,6 +16,7 @@ var mockCharge: any = jest.fn();
 var mockClaim: any = jest.fn();
 var mockComplete: any = jest.fn();
 var mockFail: any = jest.fn();
+var mockNote: any = jest.fn();
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@sentry/node', () => mockSentry);
 jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService: {} }));
@@ -23,11 +24,14 @@ jest.mock('../services/squareBillingService', () => ({
   chargeStoredCard: (...a: any[]) => mockCharge(...a),
   computeSeatQuote: () => ({ amountCents: 1333, renewsOn: '2026-11-01T00:00:00.000Z', monthlyCents: 2000 }),
   friendlyChargeFailureMessage: (code?: string) => `friendly:${code ?? 'none'}`,
+  unconfirmedBillingMessage: (notDone: string) => `unconfirmed. ${notDone}`,
 }));
 jest.mock('../services/organizerBillingLedger', () => ({
   claimBillingCharge: (...a: any[]) => mockClaim(...a),
   completeBillingCharge: (...a: any[]) => mockComplete(...a),
   failBillingCharge: (...a: any[]) => mockFail(...a),
+  noteUnansweredCharge: (...a: any[]) => mockNote(...a),
+  UNANSWERED_PREFIX: 'unanswered:',
 }));
 jest.mock('../services/notificationService', () => ({ createNotification: jest.fn() }));
 
@@ -201,5 +205,26 @@ describe('workspaceController.addTeamSeat grants the seat', () => {
     const res = makeRes();
     await ctl.getSeatQuote(req, res);
     expect(res.json).toHaveBeenCalledWith({ amountCents: 1333, renewsOn: '2026-11-01T00:00:00.000Z', monthlyCents: 2000 });
+  });
+
+  it('no answer from Square: nothing granted or failed, and the next try repeats the same charge', async () => {
+    mockPrisma.workspaceSettings.findUnique.mockResolvedValue({ maxMembers: 5 });
+    mockCharge.mockResolvedValueOnce({ ok: false, message: 'x', unanswered: true });
+    const res = makeRes();
+    await ctl.addTeamSeat(req, res);
+    expect(res.status).toHaveBeenCalledWith(502);
+    expect(res.json.mock.calls[0][0].code).toBe('PAYMENT_UNCONFIRMED');
+    expect(mockFail).not.toHaveBeenCalled();
+    expect(mockPrisma.workspaceSettings.updateMany).not.toHaveBeenCalled();
+    const sent = mockCharge.mock.calls[0][0];
+    expect(mockNote).toHaveBeenCalledWith('chg1', sent);
+
+    // Next period, other amount: the unanswered row is found first and its charge is sent again unchanged.
+    mockPrisma.organizerBillingCharge.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ periodKey: 'seat:org1:6:old' });
+    mockClaim.mockResolvedValueOnce({ state: 'claimed', id: 'chg1', repeat: { charge: sent, tier: 'TEAMS' } });
+    mockPrisma.workspaceSettings.updateMany.mockResolvedValue({ count: 1 });
+    await ctl.addTeamSeat(req, makeRes());
+    expect(mockClaim.mock.calls[1][0].periodKey).toBe('seat:org1:6:old');
+    expect(mockCharge.mock.calls[1][0]).toBe(sent);
   });
 });
