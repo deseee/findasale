@@ -390,7 +390,7 @@ const ConsignorDetailPage: React.FC = () => {
                             key={item.id}
                             className="hover:bg-warm-50 dark:hover:bg-gray-700 transition-colors"
                           >
-                            <td className="px-4 py-3 text-sm text-warm-900 dark:text-white font-medium">
+                            <td className="min-w-[9rem] px-4 py-3 text-sm text-warm-900 dark:text-white font-medium">
                               {item.title}
                             </td>
                             <td className="px-4 py-3 text-sm font-bold text-amber-600 dark:text-amber-400">

@@ -406,3 +406,18 @@ describe('sold for and paid on', () => {
     expect((await loadItemMoney(db, { workspaceId: 'ws_other', consignorId: c.id })).size).toBe(0);
   });
 });
+
+describe('the preferred payout method', () => {
+  it('is saved, cleared, and refused when it is not a known method', async () => {
+    const c = seedConsignor();
+    const stored = () => fake.store.consignor.find((x: any) => x.id === c.id)?.preferredPayoutMethod ?? null;
+    expect((await setRate(c, { preferredPayoutMethod: 'CHECK' })).statusCode).toBe(200);
+    expect(stored()).toBe('CHECK');
+    expect((await setRate(c, { preferredPayoutMethod: 'GOLD' })).statusCode).toBe(400);
+    expect(stored()).toBe('CHECK');
+    await setRate(c, { name: 'Anna' });
+    expect(stored()).toBe('CHECK');
+    await setRate(c, { preferredPayoutMethod: null });
+    expect(stored()).toBeNull();
+  });
+});

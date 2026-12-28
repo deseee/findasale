@@ -3083,7 +3083,7 @@ const AddItemsDetailPage = () => {
 
                   {/* Conditional: Reverse Auction Fields */}
                   {formData.listingType === 'REVERSE_AUCTION' && (
-                    <div className="grid grid-cols-3 gap-3 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg">
                       <div>
                         <label className="block text-xs font-medium text-amber-900 dark:text-amber-200 mb-1">Starting Price ($)</label>
                         <input

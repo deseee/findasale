@@ -26,6 +26,7 @@ import {
   serializeExcluded,
   serializePayout,
   validateMarkPaidInput,
+  PAYMENT_METHODS,
 } from '../services/consignorLedgerService';
 import { renderConsignorAgreementForConsignor } from '../services/consignorAgreementService';
 import { ensureCurrentTermsId, loadTermsViews, prepareTermsChange, type ConsignorTermsView, type OfferedChange } from '../services/consignorTermsService';
@@ -162,6 +163,10 @@ type ConsignorTxClient =
   | Prisma.TransactionClient
   | Omit<typeof prisma, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>;
 
+const PAYOUT_PREFERENCE_ERROR = `preferredPayoutMethod must be one of ${PAYMENT_METHODS.join(', ')}, or null`;
+/** How the organizer usually pays this consignor. Empty means no preference. */
+const isPayoutPreference = (v: unknown) => v === undefined || v === null || v === '' || (PAYMENT_METHODS as readonly unknown[]).includes(v);
+
 export async function createConsignorCore(
   params: {
     workspaceId: string;
@@ -171,6 +176,7 @@ export async function createConsignorCore(
     commissionRate: unknown;
     useTieredCommission?: unknown;
     unsoldItemDisposition?: unknown;
+    preferredPayoutMethod?: unknown;
     notes?: string | null;
   },
   clientParam: ConsignorTxClient = prisma
@@ -180,7 +186,7 @@ export async function createConsignorCore(
   // variable risks the same "excessive stack depth" Prisma v5 pitfall once used with
   // model delegates below.
   const client: Prisma.TransactionClient = clientParam as Prisma.TransactionClient;
-  const { workspaceId, name, email, phone, commissionRate, useTieredCommission, unsoldItemDisposition, notes } = params;
+  const { workspaceId, name, email, phone, commissionRate, useTieredCommission, unsoldItemDisposition, preferredPayoutMethod, notes } = params;
 
   if (!name || commissionRate === undefined || commissionRate === null || commissionRate === '') {
     throw new ConsignorValidationError('name and commissionRate required');
@@ -193,6 +199,8 @@ export async function createConsignorCore(
   ) {
     throw new ConsignorValidationError("unsoldItemDisposition must be 'RETURN', 'DONATE', 'RELIST', or omitted");
   }
+
+  if (!isPayoutPreference(preferredPayoutMethod)) throw new ConsignorValidationError(PAYOUT_PREFERENCE_ERROR);
 
   const rate = parseFloat(commissionRate as any);
   if (isNaN(rate) || rate < 0 || rate > 100) {
@@ -224,6 +232,7 @@ export async function createConsignorCore(
       commissionRate: new Decimal(rate),
       useTieredCommission: tiered,
       unsoldItemDisposition: (unsoldItemDisposition as string) || null,
+      preferredPayoutMethod: (preferredPayoutMethod as string) || null,
       notes: notes || null,
       userId,
       portalToken: newPortalToken(),
@@ -397,7 +406,7 @@ export const createConsignor = async (req: AuthRequest, res: Response) => {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    const { name, email, phone, commissionRate, notes, useTieredCommission, unsoldItemDisposition, item, permissionToEmail } = req.body;
+    const { name, email, phone, commissionRate, notes, useTieredCommission, unsoldItemDisposition, preferredPayoutMethod, item, permissionToEmail } = req.body;
 
     // Permission attestation (2026-10-06): this endpoint is the organizer's manual "Add Consignor" form,
     // which emails the person a welcome invite. The organizer must affirm they have permission. Enforced
@@ -476,6 +485,7 @@ export const createConsignor = async (req: AuthRequest, res: Response) => {
           commissionRate,
           useTieredCommission,
           unsoldItemDisposition,
+          preferredPayoutMethod,
           notes,
         },
         tx
@@ -654,7 +664,7 @@ export const updateConsignor = async (req: AuthRequest, res: Response) => {
     }
 
     const { id } = req.params;
-    const { name, email, phone, commissionRate, notes, useTieredCommission, unsoldItemDisposition } = req.body;
+    const { name, email, phone, commissionRate, notes, useTieredCommission, unsoldItemDisposition, preferredPayoutMethod } = req.body;
 
     // Get organizer's workspace
     const result = await getOrganizerWorkspace(req.user.id);
@@ -708,6 +718,10 @@ export const updateConsignor = async (req: AuthRequest, res: Response) => {
         return res.status(400).json({ error: "unsoldItemDisposition must be 'RETURN', 'DONATE', 'RELIST', or null" });
       }
       updateData.unsoldItemDisposition = unsoldItemDisposition;
+    }
+    if (preferredPayoutMethod !== undefined) {
+      if (!isPayoutPreference(preferredPayoutMethod)) return res.status(400).json({ error: PAYOUT_PREFERENCE_ERROR });
+      updateData.preferredPayoutMethod = preferredPayoutMethod || null;
     }
 
     if (commissionRate !== undefined) {
