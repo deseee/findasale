@@ -4,7 +4,7 @@
  * record), so they show no Edit.
  */
 import React, { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
 import {
@@ -22,7 +22,44 @@ interface SoldDetailsProps {
 }
 
 const FIELD = 'w-full px-2 py-1.5 border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-warm-900 dark:text-warm-100 rounded text-sm focus:ring-1 focus:ring-amber-500';
+const QUIET_BUTTON = 'px-3 py-1.5 rounded border border-warm-300 dark:border-gray-600 text-sm text-warm-700 dark:text-warm-200 hover:bg-warm-100 dark:hover:bg-gray-700 disabled:opacity-50';
+const MAIN_BUTTON = 'px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold disabled:opacity-50';
+const LINK_BUTTON = 'py-1 font-semibold text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200 underline underline-offset-2';
+
+function refreshSoldLists(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: ['items'] });
+  queryClient.invalidateQueries({ queryKey: ['item-inventory'] });
+  queryClient.invalidateQueries({ queryKey: ['off-platform-sales-log'] });
+}
 const LABEL = 'block text-xs font-medium text-warm-700 dark:text-warm-300 mb-1';
+
+/** Asks before a sale that did not happen is taken off and its copy goes back on sale. */
+function PutBackPrompt({ itemId, sale, onDone }: { itemId: string; sale: ItemSaleRow; onDone: () => void }) {
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const putBack = useMutation({
+    mutationFn: async () => (await api.delete(`/items/${itemId}/sales`, { data: { key: sale.key } })).data,
+    onSuccess: () => {
+      showToast('Sale taken off. The copy is back in stock.', 'success');
+      refreshSoldLists(queryClient);
+      onDone();
+    },
+    onError: (err: any) => setError(err?.response?.data?.message || 'Could not take this sale off. Try again.'),
+  });
+  return (
+    <div role="group" aria-label="Put this copy back on sale" className="mt-2 p-3 rounded-lg border border-warm-200 dark:border-gray-600 bg-warm-50 dark:bg-gray-900">
+      <p className="text-sm text-warm-900 dark:text-warm-100">Take this sale off the list and put the copy back in stock? Your live listings are updated too.</p>
+      {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
+      <div className="mt-3 flex justify-end gap-2">
+        <button type="button" onClick={onDone} disabled={putBack.isPending} className={QUIET_BUTTON}>Keep the sale</button>
+        <button type="button" onClick={() => { setError(null); putBack.mutate(); }} disabled={putBack.isPending} className={MAIN_BUTTON}>
+          {putBack.isPending ? 'Putting back...' : 'Put back on sale'}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function SaleEditForm({ itemId, sale, askingPrice, onDone }: { itemId: string; sale: ItemSaleRow; askingPrice?: number | null; onDone: () => void }) {
   const { showToast } = useToast();
@@ -33,9 +70,7 @@ function SaleEditForm({ itemId, sale, askingPrice, onDone }: { itemId: string; s
     mutationFn: async (patch: SalePatch) => (await api.patch(`/items/${itemId}/sales`, patch)).data,
     onSuccess: () => {
       showToast('Sale details saved', 'success');
-      queryClient.invalidateQueries({ queryKey: ['items'] });
-      queryClient.invalidateQueries({ queryKey: ['item-inventory'] });
-      queryClient.invalidateQueries({ queryKey: ['off-platform-sales-log'] });
+      refreshSoldLists(queryClient);
       onDone();
     },
     onError: (err: any) => setError(err?.response?.data?.message || 'Could not save the sale details. Try again.'),
@@ -73,10 +108,10 @@ function SaleEditForm({ itemId, sale, askingPrice, onDone }: { itemId: string; s
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
       <div className="mt-3 flex justify-end gap-2">
-        <button type="button" onClick={onDone} disabled={save.isPending} className="px-3 py-1.5 rounded border border-warm-300 dark:border-gray-600 text-sm text-warm-700 dark:text-warm-200 hover:bg-warm-100 dark:hover:bg-gray-700 disabled:opacity-50">
+        <button type="button" onClick={onDone} disabled={save.isPending} className={QUIET_BUTTON}>
           Cancel
         </button>
-        <button type="submit" disabled={save.isPending} className="px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold disabled:opacity-50">
+        <button type="submit" disabled={save.isPending} className={MAIN_BUTTON}>
           {save.isPending ? 'Saving...' : 'Save'}
         </button>
       </div>
@@ -86,6 +121,7 @@ function SaleEditForm({ itemId, sale, askingPrice, onDone }: { itemId: string; s
 
 const SoldDetails: React.FC<SoldDetailsProps> = ({ itemId, info, askingPrice, stockTotal, className = '' }) => {
   const [editing, setEditing] = useState<string | null>(null);
+  const [puttingBack, setPuttingBack] = useState<string | null>(null);
   const summary = soldSummaryText(info, stockTotal);
   // The list row and the inventory card open the item when clicked or on Enter; nothing in here should.
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
@@ -106,15 +142,21 @@ const SoldDetails: React.FC<SoldDetailsProps> = ({ itemId, info, askingPrice, st
               {sale.editable && editing !== sale.key && (
                 <button
                   type="button"
-                  onClick={() => setEditing(sale.key)}
+                  onClick={() => { setPuttingBack(null); setEditing(sale.key); }}
                   aria-label="Edit where, when and for how much it sold"
-                  className="py-1 font-semibold text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200 underline underline-offset-2"
+                  className={LINK_BUTTON}
                 >
                   Edit
                 </button>
               )}
+              {sale.editable && sale.quantity === 1 && puttingBack !== sale.key && (
+                <button type="button" onClick={() => { setEditing(null); setPuttingBack(sale.key); }} className={LINK_BUTTON}>
+                  {sale.canceled ? 'Put back on sale' : "Didn't sell"}
+                </button>
+              )}
             </div>
             {editing === sale.key && <SaleEditForm itemId={itemId} sale={sale} askingPrice={askingPrice} onDone={() => setEditing(null)} />}
+            {puttingBack === sale.key && <PutBackPrompt itemId={itemId} sale={sale} onDone={() => setPuttingBack(null)} />}
           </li>
         ))}
       </ul>

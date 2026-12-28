@@ -11,6 +11,8 @@ jest.mock('../services/inventoryStockSync', () => ({ syncItemStock: jest.fn(asyn
 
 import { prisma } from '../lib/prisma';
 import { getWantedSaleOrders, reportChatSales, reportSaleOrders } from '../controllers/saleOrdersController';
+import { deleteItemSale } from '../controllers/itemSaleController';
+import { syncItemStock } from '../services/inventoryStockSync';
 import { editItemSale, loadItemSales, recordItemSale, voidItemSales, type ItemSaleRow } from '../services/itemSaleRecords';
 import {
   applySaleOrders, fillOlderApiSales, fillPricesByOrder, noteLatestSoldDays, planSaleFills, splitBundle, wantedSaleOrders, type ImportItem, type SaleOrder,
@@ -346,6 +348,60 @@ describe('filling sales (database)', () => {
     await send({ canceled: true });
     expect((await salesOf(id))[0]).toMatchObject({ canceled: true, soldPrice: 5.99 });
     expect(await prisma.item.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'SOLD', stockSold: 1 }); // putting it back is the organizer's call
+  });
+
+  describe('a sale that did not happen', () => {
+    const remove = async (userId: string, id: string, key: unknown) => {
+      const res: any = { statusCode: 200, status(c: number) { this.statusCode = c; return this; }, json(b: unknown) { this.body = b; return this; } };
+      await deleteItemSale({ user: { id: userId, role: 'ORGANIZER', roles: ['ORGANIZER'] }, params: { id }, body: { key } } as any, res);
+      return res;
+    };
+    const stock = async (id: string) => { const i = await prisma.item.findUniqueOrThrow({ where: { id } }); return [i.status, i.stockSold, i.lastSoldVia]; };
+
+    it('one item goes back on sale, once, and its old order is not read as a new sale', async () => {
+      const { id, title } = await makeItem({ lastSoldVia: 'VINTED' });
+      await soldRow(id, 'VINTED');
+      const soldOn = new Date(Date.now() - 60 * 1000).toISOString();
+      const send = () => call(reportSaleOrders, OWNER, { platform: 'VINTED', orders: [{ orderId: `${RUN}-neon`, title, price: 27.99, soldOn, canceled: true }] });
+      expect((await send()).body.summary).toMatchObject({ canceled: 1 });
+      const [row] = await salesOf(id);
+      expect(row).toMatchObject({ canceled: true, soldPrice: null });
+      expect((await remove(OTHER, id, row.key)).statusCode).toBe(404); // someone else's item
+      expect((await remove(OWNER, id, undefined)).statusCode).toBe(400);
+      expect(await stock(id)).toEqual(['SOLD', 1, 'VINTED']);
+      expect((await remove(OWNER, id, row.key)).body).toEqual({ ok: true, sales: [] });
+      expect(await stock(id)).toEqual(['AVAILABLE', 0, null]);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(syncItemStock).toHaveBeenCalledWith(id, expect.any(String));
+      expect((await remove(OWNER, id, row.key)).statusCode).toBe(404);
+      expect((await send()).body.summary).toMatchObject({ canceled: 0 });
+      // Sold for real later: the old records do not speak for that sale.
+      await prisma.item.update({ where: { id }, data: { status: 'SOLD', stockSold: 1 } });
+      expect((await salesOf(id))[0]).toMatchObject({ channel: null, soldPrice: null });
+    });
+
+    it('one of several copies: only that sale goes, and only one copy comes back', async () => {
+      const { id } = await makeItem({ stockTotal: 3, stockSold: 3 });
+      const jobs = [await soldRow(id, 'VINTED'), await soldRow(id, 'VINTED')];
+      await recordItemSale({ itemId: id, channel: 'EBAY', soldAt: new Date(), soldAtBasis: 'ORDER', soldPrice: 5, source: 'MARKETPLACE' });
+      expect((await remove(OWNER, id, `job:${jobs[0].id}`)).body.sales).toHaveLength(2);
+      expect(await stock(id)).toEqual(['AVAILABLE', 2, null]);
+      const rec = (await salesOf(id)).find((r) => r.channel === 'EBAY')!;
+      expect((await remove(OWNER, id, rec.key)).body.sales.map((r: ItemSaleRow) => r.key)).toEqual([`job:${jobs[1].id}`]);
+      expect(await stock(id)).toEqual(['AVAILABLE', 1, null]);
+    });
+
+    it('a payment, several copies in one row, a kit and a card lot are refused', async () => {
+      const paid = await makeItem({ lastSoldVia: 'POS' });
+      await prisma.purchase.create({ data: { id: `${RUN}-paid`, itemId: paid.id, amount: 20, status: 'PAID', source: 'POS' } as any });
+      expect((await remove(OWNER, paid.id, `purchase:${RUN}-paid`)).statusCode).toBe(409);
+      await prisma.purchase.delete({ where: { id: `${RUN}-paid` } });
+      const many = await makeItem({ stockTotal: 5, stockSold: 4 });
+      expect((await remove(OWNER, many.id, `item:${many.id}`)).statusCode).toBe(409);
+      const kit = await makeItem({ listingType: 'KIT' });
+      expect((await remove(OWNER, kit.id, `item:${kit.id}`)).statusCode).toBe(409);
+      for (const [i, n] of [[paid, 1], [many, 4], [kit, 1]] as const) expect((await stock(i.id))[1]).toBe(n);
+    });
   });
 
   it('a bundle fills each item, and an order no title fits is asked for by its listing', async () => {

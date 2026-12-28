@@ -499,3 +499,46 @@ export async function editItemSale(item: SoldInfoItem, key: string, patch: ItemS
   }
   return { ok: true, sales: (await loadItemSales([item])).get(item.id) ?? [] };
 }
+
+/**
+ * A sale on the list that did not happen: a cancelled order, or one sale recorded twice. Takes the row off and gives its copy
+ * back to stock. One copy at a time. Kits and card lots count their stock elsewhere, and a FindA.Sale payment is refunded instead.
+ */
+export async function removeItemSale(item: SoldInfoItem, key: string): Promise<ItemSaleEditResult> {
+  const row = (await loadItemSales([item])).get(item.id)?.find((r) => r.key === key);
+  if (!row) return { ok: false, status: 404, message: 'That sale is no longer on this item. Refresh and try again.' };
+  if (!row.editable) return { ok: false, status: 409, message: 'This sale was paid through FindA.Sale. Refund the payment to put the item back on sale.' };
+  const lot = await prisma.itemBulkLot.findUnique({ where: { itemId: item.id }, select: { itemId: true } });
+  if ((item.listingType ?? 'FIXED') !== 'FIXED' || lot || row.quantity !== 1) {
+    return { ok: false, status: 409, message: 'This sale cannot be taken off here. Change the number in stock on the item instead.' };
+  }
+  const single = (item.stockTotal ?? 1) <= 1;
+  const done = await prisma.$transaction(async (tx) => {
+    // Only while the item is as it was read: a sale that lands in between is never undone by this.
+    const back = await tx.item.updateMany({
+      where: { id: item.id, status: item.status as any, stockSold: item.stockSold ?? 0, deletedAt: null },
+      data: {
+        stockSold: Math.max((item.stockSold ?? 0) - 1, 0),
+        ...(item.status === 'SOLD' ? { status: 'AVAILABLE' as const, lastSoldVia: null } : {}),
+      },
+    });
+    if (back.count !== 1) return false;
+    if (key.startsWith('offplatform:')) await tx.offPlatformSale.deleteMany({ where: { id: key.slice('offplatform:'.length), itemId: item.id } });
+    if (single) return true; // every record of it is closed below
+    const now = new Date();
+    const closed = await tx.itemSaleRecord.updateMany({
+      where: { itemId: item.id, voidedAt: null, ...(key.startsWith('rec:') ? { id: key.slice(4) } : { externalKey: key }) },
+      data: { voidedAt: now },
+    });
+    // A sale read from an older row has no record yet. This one keeps the row from being read again.
+    if (!closed.count && /^(?:job|ebay|etsy):/.test(key)) await tx.itemSaleRecord.create({ data: { itemId: item.id, source: 'EDIT', externalKey: key, voidedAt: now } });
+    return true;
+  });
+  if (!done) return { ok: false, status: 409, message: 'This item just changed. Refresh and try again.' };
+  if (single) await voidItemSales(item.id);
+  const now = await prisma.item.findUniqueOrThrow({
+    where: { id: item.id },
+    select: { id: true, status: true, lastSoldVia: true, stockTotal: true, stockSold: true, listingType: true },
+  });
+  return { ok: true, sales: (await loadItemSales([now])).get(item.id) ?? [] };
+}
