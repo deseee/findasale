@@ -4,13 +4,12 @@
 
 import { prisma } from '../lib/prisma';
 import { createNotification } from './notificationService';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml } from '../lib/messageSaleLocation';
 import { publicItemWhere } from '../lib/publicSaleGate';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
-const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 
 interface MatchedBuyer {
   userId: string;
@@ -390,8 +389,7 @@ export async function notifyMatchedBuyers(saleId: string): Promise<void> {
         const unsubToken = await generateUnsubscribeToken(buyer.userId, 'newSales');
         const html = buildMatchNotificationHtml(buyer.name || 'Shopper', sale, topCategories, unsubToken, new Date());
 
-        await emailService.emails.send({
-          from: FROM_EMAIL,
+        await subscriberEmailService.emails.send({
           to: buyer.email,
           subject: `New sale you might like: ${sale.title}`,
           html,

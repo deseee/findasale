@@ -6,6 +6,7 @@ jest.mock('../../utils/cronGuard', () => ({ cronGuard: (_o: any, fn: any) => fn 
 jest.mock('../../lib/prisma', () => ({ prisma: { organizer: { findMany: (...a: any[]) => mockFindMany(...a) } } }));
 jest.mock('../../config/regionConfig', () => ({ regionConfig: { city: 'Springfield' } }));
 jest.mock('../../lib/emailService', () => ({ emailService: { emails: { send: (...a: any[]) => mockSend(...a) } } }));
+jest.mock('../../lib/subscriberEmailService', () => ({ subscriberEmailService: { emails: { send: (...a: any[]) => mockSend(...a) } } }));
 jest.mock('../../utils/bulkEmailGate', () => ({ bulkEmailEnabled: () => true }));
 jest.mock('../../services/suppressionService', () => ({ suppressionService: { isSuppressed: jest.fn(async () => false) } }));
 jest.mock('../../controllers/unsubscribeController', () => ({ generateUnsubscribeToken: jest.fn(async () => 'tok') }));

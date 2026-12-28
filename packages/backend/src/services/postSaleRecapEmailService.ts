@@ -26,12 +26,11 @@ import {
   buildTextBlockModule,
   EMAIL_TOKENS as T,
 } from './emailTemplateService';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { getSaleSocialProof } from './socialProofService';
 import { suppressionService } from './suppressionService';
 import { generateReferralCode } from './referralService';
 
-const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
 interface RecapMetrics {
@@ -223,8 +222,7 @@ export async function sendPostSaleRecap(saleId: string): Promise<boolean> {
   });
 
   try {
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
       to: email,
       subject: `Your sale recap: ${sale.title}`,
       html,

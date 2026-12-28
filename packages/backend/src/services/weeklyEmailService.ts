@@ -4,7 +4,8 @@
 import { prisma } from '../lib/prisma';
 import { regionConfig } from '../config/regionConfig';
 import { buildEmail } from './emailTemplateService';
-import { emailService, QuotaExceededError } from '../lib/emailService';
+import { QuotaExceededError } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { publicItemWhere } from '../lib/publicSaleGate';
 import { escapeHtml, safeHttpsUrl } from '../utils/htmlEscape';
@@ -16,7 +17,6 @@ const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 export const WEEKLY_PICKS_SEND_INTERVAL_MS = 600;
 export const weeklySendPacing = { sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
 
-const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 
 interface WeeklyPickItem {
   id: string;
@@ -158,8 +158,7 @@ const sendWeeklyPicksEmail = async (email: string, userId: string, name: string,
   const html = buildEmailHtml(name, picks, unsubToken);
 
   try {
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
       to: email,
       subject: `${picks.length} New Sale Finds This Week (New Arrivals)`,
       html,
@@ -168,9 +167,6 @@ const sendWeeklyPicksEmail = async (email: string, userId: string, name: string,
       // RFC 8058 header previously had no listUnsubscribe passed at all here,
       // so it fell back to emailService's generic, non-functional default.
       listUnsubscribe: `<mailto:unsubscribe@finda.sale?subject=unsubscribe>, <${FRONTEND_URL}/api/unsubscribe?token=${unsubToken}>`,
-      // Paced bulk job opt-in: on Gmail's per-minute 429, emailService waits and retries the same
-      // recipient (15s/30s/60s/60s) instead of silently dropping them.
-      retryOnRateLimit: true,
     });
     console.log(`✓ Weekly picks email sent to ${email}`);
   } catch (err) {
@@ -192,6 +188,8 @@ export const sendWeeklyEmails = async (): Promise<void> => {
       where: {
         role: 'USER', // Only regular shoppers, not organizers
         updatedAt: { gte: thirtyDaysAgo },
+        // Only addresses their owner has confirmed: unconfirmed ones may be mistyped, dead or not theirs
+        emailVerified: true,
       },
       select: {
         id: true,

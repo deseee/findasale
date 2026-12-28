@@ -6,13 +6,12 @@ import cron from 'node-cron';
 import { prisma } from '../lib/prisma';
 import { cronGuard } from '../utils/cronGuard';
 import { regionConfig } from '../config/regionConfig';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { suppressionService } from '../services/suppressionService';
 import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
-const FROM_EMAIL   = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 
 // ─── Email template ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -206,8 +205,7 @@ export const sendWeeklyCuratorDigest = async (): Promise<void> => {
         const unsubToken = await generateUnsubscribeToken(recipientId, 'newSales'); // FIX (findasale-hacker 2026-09-05): 'emailNewSalesFromFollowed' is a TYPE_TO_PREF_MAP *value*, not a key -- always 400'd on click. 'newSales' is the correct key.
         const html = buildDigestHtml(organizerName, organizer.sales as UpcomingSale[], unsubToken);
 
-        await emailService.emails.send({
-          from: FROM_EMAIL,
+        await subscriberEmailService.emails.send({
           to: recipientEmail,
           subject: `This week from ${organizerName} on FindA.Sale`,
           html,

@@ -29,6 +29,7 @@ import { getClientIp } from '../utils/getClientIp';
 import { escapeHtml, safeHttpsUrl } from '../utils/htmlEscape';
 import { maskEmail, safeErrorForLog } from '../utils/logMask';
 import { messageSaleLocation } from '../lib/messageSaleLocation';
+import { dedupeDigestSales, isInternalTestAddress } from '../utils/digestAudience';
 
 // Lazy-loaded Twilio client
 let _twilioClient: any = null;
@@ -749,13 +750,12 @@ const filterSalesWithinRadius = (
 };
 
 const DIGEST_SEND_INTERVAL_MS = 600;
-const DIGEST_FROM_EMAIL = () => process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 
 /**
  * Digest edition key (2026-10-25). One edition per week, named for the UTC date of its Friday:
  * the Friday run and the Saturday/Sunday catch-up runs (jobs/notificationJob.ts) share it.
  * A sent recipient gets an EmailAutomationLog row with this key, so a later run in the same
- * edition sends only to the remainder (recipients deferred by the Gmail daily quota stop, or
+ * edition sends only to the remainder (recipients deferred by the daily email budget, or
  * whose send failed). No schema change: EmailAutomationLog is the existing per-user send marker.
  */
 export const weeklyDigestEditionKey = (now: Date = new Date()): string => {
@@ -767,14 +767,14 @@ export const weeklyDigestEditionKey = (now: Date = new Date()): string => {
 /**
  * Guest weekend email (2026-11-26): visitors who signed up with an email and ZIP code and clicked the
  * confirmation link (services/weekendDigestSignupService.ts). Runs inside each sendWeeklyDigest run,
- * before the account holders, on the same Gmail rail, quota stop and pacing.
+ * before the account holders, on the same rail, daily budget stop and pacing.
  *   - Sales: PUBLISHED, starting in the next 7 days, within GUEST_DIGEST_RADIUS of the ZIP's center.
  *     A guest with no sales near their ZIP gets no email that week (they asked for nearby sales only).
  *   - Edition marker: SearchNotification.lastCheckedAt >= the edition's Friday (00:00 UTC) means sent.
  *   - A guest whose address also has an account: skipped if that account opted out of the digest or
  *     already got this edition; after a guest send the account's edition marker is written, so the
  *     account path does not send a second copy.
- * Returns quotaHit=true when the Gmail daily quota stopped the run (the caller then stops too).
+ * Returns quotaHit=true when the daily email budget stopped the run (the caller then stops too).
  */
 export const sendGuestWeeklyDigest = async (now: Date, editionKey: string, frontendUrl: string): Promise<{ quotaHit: boolean; sent: number }> => {
   const {
@@ -791,7 +791,8 @@ export const sendGuestWeeklyDigest = async (now: Date, editionKey: string, front
   const pending = guests.filter((g) => !g.lastSentAt || g.lastSentAt.getTime() < editionStart.getTime());
   if (pending.length === 0) return { quotaHit: false, sent: 0 };
 
-  const { emailService, QuotaExceededError } = await import('../lib/emailService');
+  const { QuotaExceededError } = await import('../lib/emailService');
+  const { subscriberEmailService } = await import('../lib/subscriberEmailService');
   const { suppressionService } = await import('../services/suppressionService');
   const sevenDaysOut = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
   const salesByZip = new Map<string, any[]>();
@@ -802,6 +803,10 @@ export const sendGuestWeeklyDigest = async (now: Date, editionKey: string, front
   for (let index = 0; index < pending.length; index++) {
     const guest = pending[index];
     try {
+      if (isInternalTestAddress(guest.email)) {
+        skipped++;
+        continue;
+      }
       if (!salesByZip.has(guest.zip)) {
         const center = await geocodeZip(guest.zip);
         let nearby: any[] = [];
@@ -817,8 +822,9 @@ export const sendGuestWeeklyDigest = async (now: Date, editionKey: string, front
             },
             include: { organizer: { select: { businessName: true, timezone: true } } },
             orderBy: { startDate: 'asc' },
-            take: 10,
+            take: 50,
           });
+          nearby = dedupeDigestSales(nearby).slice(0, 10);
         }
         salesByZip.set(guest.zip, nearby);
       }
@@ -859,19 +865,18 @@ export const sendGuestWeeklyDigest = async (now: Date, editionKey: string, front
       });
       let result: unknown;
       try {
-        result = await emailService.emails.send({
-          from: DIGEST_FROM_EMAIL(),
+        result = await subscriberEmailService.emails.send({
+          overflow: 'defer',
           to: guest.email,
           subject: `🏷️ ${sales.length} sale${sales.length > 1 ? 's' : ''} near ${guest.zip} this weekend`,
           html,
           listUnsubscribe: `<${unsubUrl}>`,
           jobName: 'weeklyDigestGuest',
-          retryOnRateLimit: true,
         });
       } catch (sendErr) {
         const msg = String((sendErr as any)?.message ?? sendErr);
         if (sendErr instanceof QuotaExceededError || /daily user sending|sending limit exceeded/i.test(msg)) {
-          console.warn(`Weekly digest (${editionKey}): Gmail daily quota reached during guest sends - ${pending.length - index} deferred`);
+          console.warn(`Weekly digest (${editionKey}): daily email budget reached during guest sends - ${pending.length - index} deferred`);
           return { quotaHit: true, sent };
         }
         throw sendErr;
@@ -900,14 +905,11 @@ export const sendGuestWeeklyDigest = async (now: Date, editionKey: string, front
 // Send weekly digest email to all users with upcoming sales this weekend
 export const sendWeeklyDigest = async () => {
   try {
-    // 2026-10-25 (Patrick's decision: no Resend Pro): the digest is back on the Google Workspace Gmail
-    // rail (lib/emailService.ts), the same rail as the other opt-in digests (weeklyEmailService etc.),
-    // sent from GMAIL_FROM_EMAIL (default find@outreach.finda.sale). Daily volume is governed by the
-    // Gmail quota guard (EmailQuotaLog, GMAIL_DAILY_HARD_LIMIT); a QuotaExceededError stops the run and
-    // the Sat/Sun catch-up runs resume from the per-edition markers. The BULK_EMAIL_ENABLED gate
-    // stays in jobs/notificationJob.ts (bulkEmailEnabled), unchanged.
-    if (!process.env.GMAIL_CLIENT_ID || !process.env.GMAIL_CLIENT_SECRET || !process.env.GMAIL_REFRESH_TOKEN) {
-      console.warn('Email service not configured (Gmail credentials missing) - skipping weekly digest');
+    // The digest goes out on the Resend rail from the verified finda.sale sender (lib/subscriberEmailService.ts),
+    // apart from the cold outreach mailbox. The daily bulk budget stops the run and the Sat/Sun catch-up runs
+    // resume from the per-edition markers. The BULK_EMAIL_ENABLED gate stays in jobs/notificationJob.ts.
+    if (!process.env.RESEND_API_KEY) {
+      console.warn('Email service not configured (RESEND_API_KEY missing) - skipping weekly digest');
       return;
     }
 
@@ -934,6 +936,8 @@ export const sendWeeklyDigest = async () => {
       orderBy: { startDate: 'asc' },
       take: 500, // superset — filtered per-recipient by location below
     });
+
+    const digestSales = dedupeDigestSales(upcomingSales);
 
     if (upcomingSales.length === 0) {
       console.info('Weekly digest: no upcoming published sales — skipping');
@@ -962,6 +966,8 @@ export const sendWeeklyDigest = async () => {
       where: {
         AND: [
           { email: { not: '' } },
+          // Only addresses their owner has confirmed: unconfirmed ones may be mistyped, dead or not theirs
+          { emailVerified: true },
           // Exclude scraped organizer system accounts (scraper+*@system.finda.sale)
           { email: { not: { endsWith: '@system.finda.sale' } } },
         ],
@@ -980,11 +986,11 @@ export const sendWeeklyDigest = async () => {
 
     // Plan each pending recipient's content up front so the send order can put the most
     // relevant first: recipients with sales near their saved-search location, then the most
-    // recently active (User.lastVisitDate), then user id. When the Gmail daily quota
+    // recently active (User.lastVisitDate), then user id. When the daily email budget
     // defers the tail of the list, it is the least relevant mail that waits a day.
     const planned = users
       .filter((user) => {
-        if (alreadySent.has(user.id)) return false;
+        if (alreadySent.has(user.id) || isInternalTestAddress(user.email)) return false;
         const prefs = (user.notificationPrefs as Record<string, unknown> | null) ?? {};
         return prefs['emailWeeklyDigest'] !== false; // opt-out
       })
@@ -994,10 +1000,10 @@ export const sendWeeklyDigest = async () => {
         // when we have no location or no nearby sales — audience is unchanged,
         // only relevance + honest copy vary.
         const userLoc = pickUserLocation(user.savedSearches);
-        let salesForUser = upcomingSales.slice(0, 10);
+        let salesForUser = digestSales.slice(0, 10);
         let nearYou = false;
         if (userLoc) {
-          const nearby = filterSalesWithinRadius(upcomingSales, userLoc);
+          const nearby = filterSalesWithinRadius(digestSales, userLoc);
           if (nearby.length > 0) {
             salesForUser = nearby.slice(0, 10);
             nearYou = true;
@@ -1024,13 +1030,14 @@ export const sendWeeklyDigest = async () => {
     );
 
     let sent = 0;
-    let deferred = 0; // left for the next catch-up run by the Gmail daily quota stop
+    let deferred = 0; // left for the next catch-up run by the daily email budget stop
     let failed = 0;
     let skipped = 0; // rail-level skips (hard bounce / complaint / blocked or placeholder domain)
 
     // Lazy import (same pattern as suppressionService below): keeps googleapis out of this
     // controller's module-load path.
-    const { emailService, QuotaExceededError } = await import('../lib/emailService');
+    const { QuotaExceededError } = await import('../lib/emailService');
+    const { subscriberEmailService } = await import('../lib/subscriberEmailService');
     const { suppressionService } = await import('../services/suppressionService');
     const { buildUnsubscribeLinks } = await import('./unsubscribeController');
 
@@ -1048,23 +1055,20 @@ export const sendWeeklyDigest = async () => {
         const html = buildDigestHtml(user.name, salesForUser, frontendUrl, unsubUrl, nearYou, new Date());
 
         const digestMessage = {
-          from: DIGEST_FROM_EMAIL(),
+          overflow: 'defer' as const,
           to: user.email,
           subject: `🏷️ ${salesForUser.length} sale${salesForUser.length > 1 ? 's' : ''}${nearYou ? ' near you' : ''} this weekend`,
           html,
           // RFC 8058 one-click unsubscribe (same per-user token as the footer link in buildDigestHtml).
           listUnsubscribe: listUnsubscribeHeader,
           jobName: 'weeklyDigest',
-          // Paced bulk job: on a Gmail per-minute 429, wait and retry this message instead of dropping
-          // the recipient (retries do not re-increment the daily quota).
-          retryOnRateLimit: true,
         };
 
-        // Gmail rail: resolves to undefined when the rail dropped the recipient (hard bounce / complaint /
-        // blocked domain); throws QuotaExceededError at GMAIL_DAILY_HARD_LIMIT.
+        // Resolves to undefined when the rail dropped the recipient (hard bounce / complaint / blocked
+        // domain); throws QuotaExceededError at the daily bulk budget.
         let result: unknown;
         try {
-          result = await emailService.emails.send(digestMessage);
+          result = await subscriberEmailService.emails.send(digestMessage);
         } catch (sendErr) {
           const msg = String((sendErr as any)?.message ?? sendErr);
           if (sendErr instanceof QuotaExceededError || /daily user sending|sending limit exceeded/i.test(msg)) {
@@ -1072,7 +1076,7 @@ export const sendWeeklyDigest = async () => {
             // unmarked so the next catch-up run (after 00:00 UTC) sends to them.
             deferred = planned.length - index;
             console.warn(
-              `Weekly digest (${editionKey}): Gmail daily quota reached - ${deferred} recipient(s) deferred to the next run`,
+              `Weekly digest (${editionKey}): daily email budget reached - ${deferred} recipient(s) deferred to the next run`,
             );
             break;
           }
@@ -1089,7 +1093,7 @@ export const sendWeeklyDigest = async () => {
           }
         } else skipped++;
 
-        // Pacing: 600ms between sends keeps the run well under Gmail's per-minute query-cost limit.
+        // Pacing: 600ms between sends stays under the provider's per-second limit.
         await new Promise((resolve) => setTimeout(resolve, DIGEST_SEND_INTERVAL_MS));
       } catch (error) {
         console.error(`Weekly digest: failed to send to ${maskEmail(user.email)}:`, error);

@@ -258,44 +258,49 @@ describe('guest Friday email', () => {
     expect(html).not.toContain('<b>Barn</b>');
   });
 
+  const savedKey = process.env.RESEND_API_KEY;
+  beforeEach(() => { process.env.RESEND_API_KEY = 're_test'; });
+  afterAll(() => { if (savedKey === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = savedKey; });
+
   it('sends confirmed guests their nearby sales once per edition', async () => {
     const now = new Date('2026-12-04T09:00:00Z'); // a Friday
     mockSearch.findMany.mockResolvedValue([
-      { id: 'g1', email: 'guest@example.com', city: '49079', lastCheckedAt: null },
-      { id: 'g2', email: 'done@example.com', city: '49079', lastCheckedAt: new Date('2026-12-04T09:00:30Z') },
+      { id: 'g1', email: 'guest@shopper.net', city: '49079', lastCheckedAt: null },
+      { id: 'g2', email: 'done@shopper.net', city: '49079', lastCheckedAt: new Date('2026-12-04T09:00:30Z') },
     ]);
     mockSale.aggregate.mockResolvedValue({ _avg: { lat: 42.2, lng: -85.9 } });
     mockSale.findMany.mockResolvedValue([sale]);
     mockUser.findFirst.mockResolvedValue(null);
-    mockGmailSend.mockResolvedValue({ id: 'm1' });
+    mockSend.mockResolvedValue({ sent: true });
 
     const out = await sendGuestWeeklyDigest(now, 'weekly_digest:2026-12-04', 'https://finda.sale');
     expect(out).toEqual({ quotaHit: false, sent: 1 });
-    expect(mockGmailSend).toHaveBeenCalledTimes(1);
-    const msg = mockGmailSend.mock.calls[0][0];
-    expect(msg.to).toBe('guest@example.com');
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    const msg = mockSend.mock.calls[0][0];
+    expect(msg.to).toBe('guest@shopper.net');
     expect(msg.subject).toContain('near 49079');
-    expect(msg.listUnsubscribe).toMatch(/^<https:\/\/finda\.sale\/api\/digest\/unsubscribe\?token=.+>$/);
+    expect(msg.from).toMatch(/@finda\.sale>$/);
+    expect(msg.headers['List-Unsubscribe']).toMatch(/^<https:\/\/finda\.sale\/api\/digest\/unsubscribe\?token=.+>$/);
     expect(mockSearch.update).toHaveBeenCalledWith({ where: { id: 'g1' }, data: { lastCheckedAt: expect.any(Date) } });
   }, 15000);
 
   it('skips a guest whose account opted out of the digest', async () => {
-    mockSearch.findMany.mockResolvedValue([{ id: 'g1', email: 'acct@example.com', city: '49079', lastCheckedAt: null }]);
+    mockSearch.findMany.mockResolvedValue([{ id: 'g1', email: 'acct@shopper.net', city: '49079', lastCheckedAt: null }]);
     mockSale.aggregate.mockResolvedValue({ _avg: { lat: 42.2, lng: -85.9 } });
     mockSale.findMany.mockResolvedValue([sale]);
     mockUser.findFirst.mockResolvedValue({ id: 'u1', notificationPrefs: { emailWeeklyDigest: false } });
     mockLog.findFirst.mockResolvedValue(null);
     const out = await sendGuestWeeklyDigest(new Date('2026-12-04T09:00:00Z'), 'weekly_digest:2026-12-04', 'https://finda.sale');
     expect(out.sent).toBe(0);
-    expect(mockGmailSend).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
   });
 
   it('sends nothing when there are no sales near the ZIP', async () => {
-    mockSearch.findMany.mockResolvedValue([{ id: 'g1', email: 'far@example.com', city: '99999', lastCheckedAt: null }]);
+    mockSearch.findMany.mockResolvedValue([{ id: 'g1', email: 'far@shopper.net', city: '99999', lastCheckedAt: null }]);
     mockSale.aggregate.mockResolvedValue({ _avg: { lat: null, lng: null } });
     const out = await sendGuestWeeklyDigest(new Date('2026-12-04T09:00:00Z'), 'weekly_digest:2026-12-04', 'https://finda.sale');
     expect(out.sent).toBe(0);
-    expect(mockGmailSend).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
   });
 });
 

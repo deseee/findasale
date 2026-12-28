@@ -14,12 +14,11 @@
  */
 
 import { prisma } from '../lib/prisma';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { buildMonthlyTrendReportEmail } from '../templates/monthlyTrendReport';
 import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { suppressionService } from '../services/suppressionService';
 
-const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
 /** Slugify a city name to match /city/[slug] URL format */
@@ -240,8 +239,7 @@ export async function runMonthlyTrendReport(): Promise<void> {
       const unsubToken = await generateUnsubscribeToken(org.user.id, 'all');
       const unsubUrl = `${FRONTEND_URL}/unsubscribe?token=${unsubToken}`;
       const { subject, html } = buildMonthlyTrendReportEmail(reportData, FRONTEND_URL, unsubUrl);
-      await emailService.emails.send({
-        from: `The FindA.Sale Team <${FROM_EMAIL}>`,
+      await subscriberEmailService.emails.send({
         to: email,
         subject,
         html,

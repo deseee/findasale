@@ -1,6 +1,6 @@
 /**
- * Weekly digest carry-over (2026-10-25). The digest is sent on the Gmail (Workspace) rail via
- * lib/emailService; once the Gmail daily quota guard throws QuotaExceededError, the run stops and the unsent remainder is sent by the Saturday/Sunday
+ * Weekly digest carry-over (2026-10-25). The digest is sent through lib/subscriberEmailService; once
+ * it throws QuotaExceededError (daily email budget used up), the run stops and the unsent remainder is sent by the Saturday/Sunday
  * catch-up runs of the same edition. Recipients already reached get an EmailAutomationLog marker
  * ('weekly_digest:<Friday date>') and are skipped by later runs. Prisma, the rail, suppression and
  * unsubscribe links are mocks: no database or email is touched.
@@ -13,8 +13,11 @@ jest.mock('../lib/emailService', () => {
       this.name = 'QuotaExceededError';
     }
   }
-  return { emailService: { emails: { send: (...a: any[]) => mockSend(...a) } }, QuotaExceededError };
+  return { emailService: { emails: { send: jest.fn() } }, QuotaExceededError };
 });
+jest.mock('../lib/subscriberEmailService', () => ({
+  subscriberEmailService: { emails: { send: (...a: any[]) => mockSend(...a) } },
+}));
 jest.mock('../services/suppressionService', () => ({
   suppressionService: { isSuppressed: jest.fn().mockResolvedValue(false) },
 }));
@@ -57,7 +60,7 @@ const sale = (id: string, lat: number, lng: number) => ({
 
 const user = (id: string, opts: { near?: boolean; lastVisit?: string | null; optOut?: boolean } = {}) => ({
   id,
-  email: `${id}@example.com`,
+  email: `${id}@shopper.net`,
   name: `User ${id}`,
   notificationPrefs: opts.optOut ? { emailWeeklyDigest: false } : {},
   lastVisitDate: opts.lastVisit ? new Date(opts.lastVisit) : null,
@@ -78,9 +81,7 @@ describe('weeklyDigestEditionKey', () => {
 
 describe('sendWeeklyDigest carry-over', () => {
   beforeEach(() => {
-    process.env.GMAIL_CLIENT_ID = 'x';
-    process.env.GMAIL_CLIENT_SECRET = 'x';
-    process.env.GMAIL_REFRESH_TOKEN = 'x';
+    process.env.RESEND_API_KEY = 're_test';
     mockMarkers = [];
     mockSend.mockReset();
     // Sale 'near' sits inside the near-user's saved-search radius; 'far' is elsewhere.
@@ -93,38 +94,48 @@ describe('sendWeeklyDigest carry-over', () => {
     ];
   });
 
-  it('sends on the Gmail rail with unsubscribe header and orders near-sale recipients first, then most recently active', async () => {
+  it('sends with an unsubscribe header and orders near-sale recipients first, then most recently active', async () => {
     mockSend.mockResolvedValue({ id: 'm' });
     await sendWeeklyDigest();
-    expect(sentTo()).toEqual(['u-c@example.com', 'u-b@example.com', 'u-a@example.com']); // u-d opted out
+    expect(sentTo()).toEqual(['u-c@shopper.net', 'u-b@shopper.net', 'u-a@shopper.net']); // u-d opted out
     for (const call of mockSend.mock.calls) {
-      expect(call[0].from).toBe('find@outreach.finda.sale');
+      expect(call[0].overflow).toBe('defer'); // never spills onto the outreach mailbox
       expect(call[0].listUnsubscribe).toBe('<https://finda.sale/api/unsubscribe?t=x>');
-      expect(call[0].retryOnRateLimit).toBe(true);
       expect(call[0].jobName).toBe('weeklyDigest');
     }
     expect(mockMarkers.map((m) => m.userId)).toEqual(['u-c', 'u-b', 'u-a']);
   });
 
-  it('stops at the Gmail daily quota and the next run sends only the remainder', async () => {
+  it('stops at the daily email budget and the next run sends only the remainder', async () => {
     // Run 1 (Friday): first send accepted, then the quota guard throws.
     const { QuotaExceededError } = jest.requireMock('../lib/emailService');
     mockSend.mockResolvedValueOnce({ id: 'm1' }).mockRejectedValue(new QuotaExceededError('Daily Gmail quota exceeded'));
     await sendWeeklyDigest();
-    expect(sentTo()).toEqual(['u-c@example.com', 'u-b@example.com']); // stopped after the first refusal
+    expect(sentTo()).toEqual(['u-c@shopper.net', 'u-b@shopper.net']); // stopped after the first refusal
     expect(mockMarkers.map((m) => m.userId)).toEqual(['u-c']);
 
     // Run 2 (catch-up): quota available again.
     mockSend.mockReset();
     mockSend.mockResolvedValue({ id: 'm' });
     await sendWeeklyDigest();
-    expect(sentTo()).toEqual(['u-b@example.com', 'u-a@example.com']);
+    expect(sentTo()).toEqual(['u-b@shopper.net', 'u-a@shopper.net']);
     expect(mockMarkers.map((m) => m.userId)).toEqual(['u-c', 'u-b', 'u-a']);
 
     // Run 3: nothing pending -> no sends.
     mockSend.mockReset();
     await sendWeeklyDigest();
     expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('leaves out QA addresses and lists a repeated sale once', async () => {
+    mockSend.mockResolvedValue({ sent: true });
+    mockUsers = [user('u-a'), { ...user('u-qa'), email: 'someone+qa1@shopper.net' }];
+    mockSales = [sale('near', 42.2, -85.9), { ...sale('copy', 42.2, -85.9), title: 'Sale near' }];
+    await sendWeeklyDigest();
+    expect(sentTo()).toEqual(['u-a@shopper.net']);
+    expect(mockSend.mock.calls[0][0].subject).toContain('1 sale');
+    const { prisma } = jest.requireMock('../lib/prisma');
+    expect(JSON.stringify(prisma.user.findMany.mock.calls[0][0].where)).toContain('"emailVerified":true');
   });
 
   it('leaves thrown and rail-skipped recipients unmarked so the next run retries them', async () => {
@@ -137,6 +148,6 @@ describe('sendWeeklyDigest carry-over', () => {
     mockSend.mockReset();
     mockSend.mockResolvedValue({ id: 'm' });
     await sendWeeklyDigest();
-    expect(sentTo()).toEqual(['u-b@example.com', 'u-a@example.com']);
+    expect(sentTo()).toEqual(['u-b@shopper.net', 'u-a@shopper.net']);
   });
 });

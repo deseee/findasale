@@ -21,6 +21,7 @@ jest.mock('../lib/prisma', () => ({
 }));
 jest.mock('../utils/webpush', () => ({ sendPushNotification: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../lib/emailService', () => ({ emailService: { emails: { send: (...a: any[]) => mockSend(...a) } } }));
+jest.mock('../lib/subscriberEmailService', () => ({ subscriberEmailService: { emails: { send: (...a: any[]) => mockSend(...a) } } }));
 jest.mock('../services/suppressionService', () => ({
   suppressionService: { isSuppressed: jest.fn().mockResolvedValue(false) },
 }));
