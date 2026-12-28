@@ -28,6 +28,7 @@ import { cronGuard } from '../utils/cronGuard';
 import { fetchRecentDiscogsSellerOrders } from '../services/marketplace/discogsListingConnector';
 import { commitFacebookNativeSale } from '../services/facebookNativeSaleService';
 import { runWithSaleFacts } from '../services/saleFacts';
+import { fillOlderApiSales } from '../services/saleOrderImport';
 import { createNotification } from '../lib/notificationService';
 
 export const SOLD_VIA_DISCOGS = 'DISCOGS';
@@ -137,11 +138,17 @@ export async function syncDiscogsSoldItemsForOrganizer(
   if (!orders) return result; // no ACTIVE Discogs connection
   result.checkedOrders = orders.length;
 
+  if (!deps.fetchOrders) {
+    await fillOlderApiSales(organizerId, 'DISCOGS', orders.filter((o) => !isNotSoldDiscogsOrderStatus(o.status)).flatMap((o) =>
+      o.items.map((li) => ({ orderId: o.items.length > 1 ? `${o.id}:${li.id}` : o.id, listingId: li.id, price: li.price, soldAt: o.created }))
+    ));
+  }
+
   const itemById = new Map(items.map((i) => [i.id, i]));
   for (const m of matchDiscogsOrdersToItems(orders, items)) {
     const order = orders.find((o) => o.id === m.orderId);
     const line = order?.items.find((li) => String(li.id) === itemById.get(m.itemId)?.discogsListingId);
-    const facts = { price: line?.price, soldAt: order?.created ? new Date(order.created) : null };
+    const facts = { source: 'ORDER_API' as const, orderId: m.orderId, price: line?.price, soldAt: order?.created ? new Date(order.created) : null };
     const { alreadyCommitted, partial = false } = await runWithSaleFacts(facts, () => commitSale(m.itemId, m.orderId));
     if (alreadyCommitted) {
       result.alreadySold++;

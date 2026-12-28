@@ -436,7 +436,7 @@ export async function processVintedSoldEmail(
     return { kind: 'unmatched', organizerId, title: null, reason: 'could not parse the item title from the email body', conversationId };
   }
 
-  const r = await runWithSaleFacts({ price: parseUsdText(parsed.amountText) }, () => processTitleReport(organizerId, title));
+  const r = await runWithSaleFacts({ price: parseUsdText(parsed.amountText), source: 'ORDER_EMAIL', orderId: conversationId }, () => processTitleReport(organizerId, title));
   switch (r.result) {
     case 'sold':
     case 'alreadySold':

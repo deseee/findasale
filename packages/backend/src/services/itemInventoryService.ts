@@ -268,6 +268,8 @@ export const returnItemsToInventory = async (
 
 /**
  * Get all inventory items for an organizer with optional filters.
+ * status SOLD lists what sold: a sold item leaves the inventory, so the ones in it are not the answer. An item with stock left
+ * that sold some copies is listed too.
  */
 export const getInventoryItems = async (organizerId: string, filters: InventoryFilters = {}) => {
   const where: any = {
@@ -302,7 +304,12 @@ export const getInventoryItems = async (organizerId: string, filters: InventoryF
     }
   }
 
-  if (filters.status) {
+  if (filters.status === 'SOLD') {
+    delete where.inInventory;
+    where.deletedAt = null;
+    where.listingType = { not: 'CONSIGNOR_TAG' };
+    where.AND = [{ OR: [{ status: 'SOLD' }, { stockTotal: { gt: 1 }, stockSold: { gt: 0 } }] }];
+  } else if (filters.status) {
     where.status = filters.status;
   }
 

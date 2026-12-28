@@ -112,7 +112,7 @@ describe('ebaySoldSyncCron reads the platform number', () => {
       expect(create.mock.calls).toEqual([[{
         data: {
           itemId: 'u1', channel: 'EBAY', soldAt: new Date('2026-11-02T18:30:00.000Z'), soldAtBasis: 'ORDER', soldPrice: 36, quantity: 2,
-          source: 'MARKETPLACE', externalKey: 'ebay:ORD-1:LI-1',
+          source: 'MARKETPLACE', externalKey: 'ebay:ORD-1:LI-1', priceSource: 'ORDER_API', orderKey: null,
         },
       }]]);
     } finally {

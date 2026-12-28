@@ -61,7 +61,7 @@ interface PricingSuggestionResponse {
  * useInventory — Feature #25: Manage organizer's item inventory (consignment rack).
  * Provides hooks for adding/removing items, pulling from inventory, and pricing.
  */
-const useInventory = (organizerId?: string) => {
+const useInventory = (organizerId?: string, showSold = false) => {
   const queryClient = useQueryClient();
 
   // List inventory items
@@ -74,6 +74,15 @@ const useInventory = (organizerId?: string) => {
     enabled: !!organizerId,
     staleTime: 5 * 60 * 1000, // 5 minutes
   });
+
+  // Everything that sold. Sold items have left the inventory, so they are a list of their own.
+  const soldQuery = useQuery<ListInventoryResponse>({
+    queryKey: ['item-inventory', organizerId, 'sold'],
+    queryFn: async () => (await api.get('/item-inventory', { params: { status: 'SOLD' } })).data as ListInventoryResponse,
+    enabled: !!organizerId && showSold,
+    staleTime: 60 * 1000,
+  });
+  const shown = showSold ? soldQuery : listQuery;
 
   // Add to inventory mutation
   const addToInventory = useMutation({
@@ -150,9 +159,9 @@ const useInventory = (organizerId?: string) => {
 
   return {
     // Query data
-    inventoryItems: listQuery.data?.items ?? [],
-    loading: listQuery.isLoading,
-    error: listQuery.error,
+    inventoryItems: shown.data?.items ?? [],
+    loading: shown.isLoading,
+    error: shown.error,
 
     // Mutations
     addToInventory: (itemId: string) => addToInventory.mutate(itemId),

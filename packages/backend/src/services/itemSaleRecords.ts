@@ -10,7 +10,7 @@
  * Writing never blocks or undoes a sale: every write here is best effort, after the stock change has committed.
  */
 import { prisma } from '../lib/prisma';
-import { cleanSalePrice, getSaleFacts } from './saleFacts';
+import { cleanSalePrice, getSaleFacts, type SalePriceSource } from './saleFacts';
 import { getSoldEmailSource } from './soldEmailSourceGuard';
 
 /** Marketplaces and places an organizer can choose for a sale they mark or correct by hand. */
@@ -23,7 +23,8 @@ export type PickableSaleChannel = (typeof PICKABLE_SALE_CHANNELS)[number];
 /** FINDASALE = online checkout, FINDASALE_POS = register, OFF_PLATFORM = marked "outside FindA.Sale" with no place given. */
 export type SaleChannel = PickableSaleChannel | 'FINDASALE' | 'FINDASALE_POS' | 'OFF_PLATFORM';
 
-export type SoldAtBasis = 'ORDER' | 'DETECTED' | 'MARKED' | 'EDITED';
+/** BY = it sold on that day or earlier: the last day anything about the sold item changed. */
+export type SoldAtBasis = 'ORDER' | 'DETECTED' | 'MARKED' | 'EDITED' | 'BY';
 
 export function isPickableSaleChannel(v: unknown): v is PickableSaleChannel {
   return typeof v === 'string' && (PICKABLE_SALE_CHANNELS as readonly string[]).includes(v);
@@ -65,7 +66,13 @@ export interface NewItemSale {
   quantity?: number;
   source: 'MARKETPLACE' | 'MANUAL';
   externalKey?: string | null;
+  priceSource?: SalePriceSource;
+  /** saleOrderKey() of the marketplace order. */
+  orderKey?: string | null;
 }
+
+/** Names one marketplace order. An order fills at most one sale, whichever way we hear of it. */
+export const saleOrderKey = (channel: string, orderId: string): string => `${channel}:${orderId.trim().slice(0, 120)}`;
 
 /** Saves one sale. A sale already saved under the same key is left as it is. Never throws. */
 export async function recordItemSale(sale: NewItemSale, db: any = prisma): Promise<void> {
@@ -73,20 +80,27 @@ export async function recordItemSale(sale: NewItemSale, db: any = prisma): Promi
   if (!table) return;
   try {
     const soldAt = validDate(sale.soldAt);
+    const soldPrice = cleanSalePrice(sale.soldPrice);
     await table.create({
       data: {
         itemId: sale.itemId,
         channel: sale.channel,
         soldAt,
         soldAtBasis: soldAt ? sale.soldAtBasis : null,
-        soldPrice: cleanSalePrice(sale.soldPrice),
+        soldPrice,
+        priceSource: soldPrice === null ? null : sale.priceSource ?? (sale.source === 'MANUAL' ? 'ORGANIZER' : null),
         quantity: Math.max(1, Math.floor(sale.quantity ?? 1)),
         source: sale.source,
         externalKey: sale.externalKey ?? null,
+        orderKey: sale.orderKey ?? null,
       },
     });
   } catch (err: any) {
-    if (err?.code === 'P2002') return;
+    if (err?.code === 'P2002') {
+      // Another sale already carries this order's id. The sale itself is still a sale, so it is saved without the id.
+      if (sale.orderKey && String(err?.meta?.target ?? '').includes('orderKey')) return recordItemSale({ ...sale, orderKey: null }, db);
+      return;
+    }
     console.warn(`[ItemSale] could not record the sale of item ${sale.itemId}:`, err?.message || err);
   }
 }
@@ -128,6 +142,8 @@ export async function recordDetectedSale(itemId: string, soldVia: string, orderC
     soldAt: orderDate ?? emailDate ?? new Date(),
     soldAtBasis: orderDate ? 'ORDER' : 'DETECTED',
     soldPrice: facts?.price,
+    priceSource: facts?.source,
+    orderKey: channel && facts?.orderId ? saleOrderKey(channel, facts.orderId) : null,
     source: 'MARKETPLACE',
     externalKey,
   });
@@ -162,7 +178,7 @@ export async function releaseManualSaleUnits(itemId: string, units: number, db: 
       await table.update({
         where: { id: r.id },
         // The price was for all the units, so it no longer fits the ones that are left.
-        data: taken === r.quantity ? { voidedAt: new Date() } : { quantity: r.quantity - taken, soldPrice: null },
+        data: taken === r.quantity ? { voidedAt: new Date() } : { quantity: r.quantity - taken, soldPrice: null, priceSource: null },
       });
     }
   } catch (err: any) {
@@ -214,6 +230,7 @@ export async function onSoldItemMadeAvailable(item: { id: string; stockTotal: nu
   await releaseManualSaleUnits(item.id, unitsReturned > 0 ? unitsReturned : Number.MAX_SAFE_INTEGER);
 }
 
+export const purchaseSaleKey = (purchaseId: string): string => `purchase:${purchaseId}`;
 export const ebaySaleKey = (orderId: string, lineItemId: string): string => `ebay:${orderId}:${lineItemId}`;
 export const etsySaleKey = (transactionId: string): string => `etsy:${transactionId}`;
 
@@ -228,11 +245,17 @@ export interface ItemSaleRow {
   soldAt: string | null;
   soldAtBasis: SoldAtBasis | null;
   soldPrice: number | null;
+  /** Where soldPrice was read. Null when there is no price, or it is the payment's own amount. */
+  priceSource: SalePriceSource | null;
   /** The recorded amount is what the buyer paid with shipping in it. */
   includesShipping: boolean;
   quantity: number;
   /** False for sales paid through FindA.Sale: the payment is the record. */
   editable: boolean;
+  /** The marketplace cancelled this sale's order after it was recorded here, so the copy may still be in the shop. */
+  canceled?: boolean;
+  /** Set when the buyer came from `channel` but paid through FindA.Sale, such as a Facebook deal rung up at the register. */
+  paidVia?: 'FINDASALE' | 'FINDASALE_POS';
 }
 
 export interface ItemSoldInfo {
@@ -257,7 +280,7 @@ export interface SaleEvidence {
   }>;
   records: Array<{
     id: string; channel: string | null; soldAt: Date | null; soldAtBasis: string | null; soldPrice: unknown;
-    quantity: number; externalKey: string | null; voidedAt: Date | null; createdAt: Date;
+    priceSource?: string | null; quantity: number; externalKey: string | null; voidedAt: Date | null; createdAt: Date; orderCanceledAt?: Date | null;
   }>;
   ebay: Array<{ ebayOrderId: string; ebayLineItemId: string; quantitySold: number; bulkQuantity: number | null; bulkReleasedAt: Date | null; soldAt: Date }>;
   etsy: Array<{ transactionId: string; quantity: number; soldAt: Date }>;
@@ -271,8 +294,8 @@ const decimalToNumber = (v: unknown): number | null => (v === null || v === unde
 
 type Ranked = ItemSaleRow & { at: number };
 
-function ranked(row: Omit<ItemSaleRow, 'includesShipping' | 'editable'> & Partial<ItemSaleRow>, at: Date): Ranked {
-  return { includesShipping: false, editable: true, ...row, at: at.getTime() };
+function ranked(row: Omit<ItemSaleRow, 'includesShipping' | 'editable' | 'priceSource'> & Partial<ItemSaleRow>, at: Date): Ranked {
+  return { includesShipping: false, priceSource: null, editable: true, ...row, at: at.getTime() };
 }
 
 /** Every sale of one item, newest first. Pure. An item that is on sale and has sold nothing gives an empty list. */
@@ -283,12 +306,17 @@ export function buildItemSales(item: SoldInfoItem, evidence: Partial<SaleEvidenc
   if (item.listingType === 'CONSIGNOR_TAG') return [];
   if (item.status !== 'SOLD' && !(multi && (item.stockSold ?? 0) > 0)) return [];
 
+  // A note on a payment: where that buyer came from. It is not a sale of its own.
+  const cameFrom = new Map(ev.records.filter((r) => !r.voidedAt && r.externalKey?.startsWith('purchase:')).map((r) => [r.externalKey!, r.channel]));
   const proven: Ranked[] = [
     ...ev.purchases.map((p) => {
       const premium = p.organizerAbsorbedPremium ? 0 : p.buyerPremiumAmount ?? 0;
+      const via = p.source === 'POS' ? 'FINDASALE_POS' as const : 'FINDASALE' as const;
+      const origin = cameFrom.get(purchaseSaleKey(p.id)) as SaleChannel | null | undefined;
       return ranked({
-        key: `purchase:${p.id}`,
-        channel: p.source === 'POS' ? 'FINDASALE_POS' : 'FINDASALE',
+        key: purchaseSaleKey(p.id),
+        channel: origin ?? via,
+        ...(origin ? { paidVia: via } : {}),
         soldAt: p.createdAt.toISOString(),
         soldAtBasis: 'ORDER',
         soldPrice: cleanSalePrice(p.amount - premium),
@@ -297,14 +325,16 @@ export function buildItemSales(item: SoldInfoItem, evidence: Partial<SaleEvidenc
         editable: false,
       }, p.createdAt);
     }),
-    ...ev.records.filter((r) => !r.voidedAt).map((r) =>
+    ...ev.records.filter((r) => !r.voidedAt && !r.externalKey?.startsWith('purchase:')).map((r) =>
       ranked({
         key: r.externalKey ?? `rec:${r.id}`,
         channel: r.channel as SaleChannel | null,
         soldAt: r.soldAt ? r.soldAt.toISOString() : null,
         soldAtBasis: r.soldAt ? (r.soldAtBasis as SoldAtBasis | null) : null,
         soldPrice: decimalToNumber(r.soldPrice),
+        priceSource: decimalToNumber(r.soldPrice) === null ? null : ((r.priceSource ?? null) as SalePriceSource | null),
         quantity: r.quantity,
+        ...(r.orderCanceledAt ? { canceled: true } : {}),
       }, r.soldAt ?? r.createdAt)
     ),
   ];
@@ -323,7 +353,7 @@ export function buildItemSales(item: SoldInfoItem, evidence: Partial<SaleEvidenc
     ...ev.offPlatform.map((o) =>
       ranked({
         key: `offplatform:${o.id}`, channel: 'OFF_PLATFORM', soldAt: o.createdAt.toISOString(), soldAtBasis: 'MARKED',
-        soldPrice: decimalToNumber(o.reportedAmount), quantity: o.quantity,
+        soldPrice: decimalToNumber(o.reportedAmount), priceSource: decimalToNumber(o.reportedAmount) === null ? null : 'ORGANIZER', quantity: o.quantity,
       }, o.createdAt)
     ),
     ...ev.jobs.map((j) =>
@@ -341,7 +371,7 @@ export function buildItemSales(item: SoldInfoItem, evidence: Partial<SaleEvidenc
     return key;
   };
   const unknown = (quantity: number, channel: SaleChannel | null): ItemSaleRow => ({
-    key: unknownKey(), channel, soldAt: null, soldAtBasis: null, soldPrice: null, includesShipping: false, quantity, editable: true,
+    key: unknownKey(), channel, soldAt: null, soldAtBasis: null, soldPrice: null, priceSource: null, includesShipping: false, quantity, editable: true,
   });
 
   if (!multi) {
@@ -449,8 +479,9 @@ export async function editItemSale(item: SoldInfoItem, key: string, patch: ItemS
     soldAt: row.soldAt ? new Date(row.soldAt) : null,
     soldAtBasis: row.soldAtBasis as string | null,
     soldPrice: row.soldPrice,
+    priceSource: row.priceSource as string | null,
     ...(patch.channel !== undefined ? { channel: patch.channel } : {}),
-    ...(patch.soldPrice !== undefined ? { soldPrice: patch.soldPrice } : {}),
+    ...(patch.soldPrice !== undefined ? { soldPrice: patch.soldPrice, priceSource: patch.soldPrice === null ? null : 'ORGANIZER' } : {}),
     ...(patch.soldAt !== undefined ? { soldAt: patch.soldAt, soldAtBasis: patch.soldAt ? 'EDITED' : null } : {}),
   };
   if (key.startsWith('rec:')) {

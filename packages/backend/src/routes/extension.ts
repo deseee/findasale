@@ -3,6 +3,7 @@ import { authenticate, requireOrganizer } from '../middleware/auth';
 import { requireTier } from '../middleware/requireTier';
 import { extensionBearerOnly } from '../middleware/extensionBearerOnly';
 import { getExtensionItems, markItemListed, markItemRemoved, markItemRemovalSkipped, getPendingRemovals, getPendingUpdates, markItemPriceSynced, getPendingSoldChecks, markItemSoldOnFacebook, markItemAlreadyPostedManually, getSyncHealth, decideMessageAutosendForItem, getPendingRenewals, getAutolistQueue, getPriceSyncQueue, markItemPriceSyncedForPlatform, setItemRemoteListingId, reportVintedSold, reportVintedBundleOrderItems, postExtensionLogs, getPausedMarketplaces, setPausedMarketplaces, claimFacebookPublish, markFacebookListingRejected, getFacebookPace, requestFacebookPermit, reportRenewalFailed, reportCraigslistLivePostings, reportFacebookPrices } from '../controllers/extensionController';
+import { getWantedSaleOrders, reportChatSales, reportSaleOrders } from '../controllers/saleOrdersController';
 
 // Endpoints for the FindA.Sale Marketplace Autofill browser extension (ADR-084).
 // Auth is via Bearer token (the organizer's accessToken, read from the finda.sale
@@ -42,6 +43,10 @@ router.post('/items/:id/price-synced', authenticate, requireOrganizer, requireTi
 router.post('/facebook-prices', authenticate, requireOrganizer, requireTier('PRO'), reportFacebookPrices);
 // Reverse-direction cross-channel sync: item sold NATIVELY on Facebook -> cascade into FindA.Sale.
 router.get('/pending-sold-checks', authenticate, requireOrganizer, requireTier('PRO'), getPendingSoldChecks);
+// 2026-12-28: sold prices and dates read from the seller's own order pages (saleOrdersController.ts).
+router.get('/sale-orders', authenticate, requireOrganizer, requireTier('PRO'), getWantedSaleOrders);
+router.post('/sale-orders', authenticate, requireOrganizer, requireTier('PRO'), reportSaleOrders);
+router.post('/chat-sales', authenticate, requireOrganizer, requireTier('PRO'), reportChatSales);
 router.post('/items/:id/sold-on-facebook', authenticate, requireOrganizer, requireTier('PRO'), markItemSoldOnFacebook);
 // Manual counterpart to /listed above -- organizer confirms they posted this item to
 // Facebook themselves (outside the extension's automated flow). Writes a real

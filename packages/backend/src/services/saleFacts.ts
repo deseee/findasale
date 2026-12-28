@@ -38,6 +38,12 @@ export function parseSaleDay(v: unknown, now: Date = new Date()): Date | null {
   return d.getUTCFullYear() >= 2000 && d.getTime() <= now.getTime() + DAY_MS / 2 ? d : null;
 }
 
+/**
+ * How we know what a sale brought in: the marketplace's own order (API, email or order page), this item's share of a bundle
+ * that sold for one price, the price agreed in a Facebook chat, or the organizer's own entry.
+ */
+export type SalePriceSource = 'ORDER_API' | 'ORDER_EMAIL' | 'ORDER_PAGE' | 'ORDER_SHARE' | 'CHAT' | 'ORGANIZER';
+
 export interface SaleFacts {
   /** What the item sold for, without shipping. */
   price?: number | null;
@@ -45,6 +51,10 @@ export interface SaleFacts {
   soldAt?: Date | null;
   /** The email that told us comes some time after the sale, so its date is when we learned of it. */
   lateNotice?: boolean;
+  /** Where the price was read. */
+  source?: SalePriceSource;
+  /** The marketplace's own id of the order, when the report carries one. */
+  orderId?: string | null;
 }
 
 const factsStorage = new AsyncLocalStorage<SaleFacts>();

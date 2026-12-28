@@ -285,6 +285,7 @@ export async function recordEtsySale(args: RecordEtsySaleArgs, deps: EtsySoldDep
       soldPrice: args.price,
       quantity,
       source: 'MARKETPLACE',
+      priceSource: 'ORDER_API',
       externalKey: sales.etsySaleKey(String(args.transactionId)),
     }, db);
     // The units were already counted as sold by hand: this order is that sale.

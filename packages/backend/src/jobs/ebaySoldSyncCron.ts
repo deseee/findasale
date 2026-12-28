@@ -27,6 +27,7 @@ import { inStockOf } from '../services/inventoryStockMath'; // 2026-10-13: the O
 import { createNotification } from '../lib/notificationService';
 import { ebaySaleKey, recordItemSale, releaseManualSaleUnits, voidSaleByKey } from '../services/itemSaleRecords';
 import { classifyEbayOrderLine, ebayLineSalePrice, type EbayOrderLineItemShape, type EbayOrderShape } from '../services/ebayOrderState'; // 2026-10-01: cancel / payment / refund awareness
+import { fillEbayPrices, fillOlderEbayOrders } from '../services/saleOrderBackfill';
 import { reopenEbayCancelledSale } from '../services/ebaySaleReopenService'; // 2026-10-01: explicit logged reopen (ledger rows kept)
 import { retryFailedListingEnds } from '../services/ebayEndRetry';
 import { fetchLiveEbayListings, itemIdFromFasSku } from '../services/ebayLiveListingsService';
@@ -547,6 +548,7 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
           soldPrice: ebayLineSalePrice(lineItem),
           quantity: absorbedCards ?? unitQty,
           source: 'MARKETPLACE',
+          priceSource: 'ORDER_API',
           externalKey: ebaySaleKey(order.orderId, lineItemId),
         });
         // The units were already counted as sold by hand: this order is that sale.
@@ -696,6 +698,10 @@ export async function syncSoldItemsForOrganizer(organizerId: string): Promise<Sy
     } catch (revErr: any) {
       console.error(`[eBay Sync] Reverse reconcile failed for organizer ${organizerId}:`, revErr?.message ?? revErr);
     }
+
+    // Sales counted before their price was kept (2026-12-28).
+    await fillEbayPrices(organizerId, accessToken, ordersById);
+    await fillOlderEbayOrders(organizerId, accessToken);
 
     // ADR-136 Addendum C: cards of cancelled or refunded bundle orders go back to the lot. Never fails the sync cycle.
     if (isBundleSync) {

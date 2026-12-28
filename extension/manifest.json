@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "FindA.Sale \u2014 Marketplace Autofill",
   "short_name": "FindA.Sale",
-  "version": "1.0.115",
+  "version": "1.0.116",
   "description": "Fill your Facebook Marketplace listings from your FindA.Sale inventory \u2014 title, price, condition, description, and photos. You review and publish. Price and stock changes made on FindA.Sale are applied to your live listings automatically.",
   "permissions": [
     "storage",
@@ -137,7 +137,8 @@
         "fas-fb-safety.js",
         "fas-selectors.js",
         "fas-tracking.js",
-        "fas-messages.js"
+        "fas-messages.js",
+        "fas-fb-chats.js"
       ],
       "run_at": "document_idle"
     },

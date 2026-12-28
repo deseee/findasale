@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
 import {
-  PICKABLE_CHANNELS, SalePatch, buildSalePatch, channelLabel, saleFormOf, soldDateText, soldDayInput, soldPriceText, soldSummaryText,
+  PICKABLE_CHANNELS, SalePatch, buildSalePatch, channelLabel, priceSourceText, saleChannelText, saleFormOf, soldDateText, soldDayInput, soldPriceHint, soldPriceText, soldSummaryText,
   type ItemSaleRow, type ItemSoldInfo,
 } from '../lib/soldDetails';
 
@@ -24,7 +24,7 @@ interface SoldDetailsProps {
 const FIELD = 'w-full px-2 py-1.5 border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-warm-900 dark:text-warm-100 rounded text-sm focus:ring-1 focus:ring-amber-500';
 const LABEL = 'block text-xs font-medium text-warm-700 dark:text-warm-300 mb-1';
 
-function SaleEditForm({ itemId, sale, onDone }: { itemId: string; sale: ItemSaleRow; onDone: () => void }) {
+function SaleEditForm({ itemId, sale, askingPrice, onDone }: { itemId: string; sale: ItemSaleRow; askingPrice?: number | null; onDone: () => void }) {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [form, setForm] = useState(() => saleFormOf(sale));
@@ -68,7 +68,7 @@ function SaleEditForm({ itemId, sale, onDone }: { itemId: string; sale: ItemSale
         </label>
         <label>
           <span className={LABEL}>{sale.quantity > 1 ? `Sold price for all ${sale.quantity} ($)` : 'Sold price ($)'}</span>
-          <input type="number" inputMode="decimal" step="0.01" min="0" placeholder="Not recorded" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className={FIELD} />
+          <input type="number" inputMode="decimal" step="0.01" min="0" placeholder={soldPriceHint(sale, askingPrice)} value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className={FIELD} />
         </label>
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
@@ -96,10 +96,13 @@ const SoldDetails: React.FC<SoldDetailsProps> = ({ itemId, info, askingPrice, st
         {info.sales.map((sale) => (
           <li key={sale.key}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-              <span className="font-semibold text-warm-900 dark:text-warm-100">{sale.channel ? channelLabel(sale.channel) : 'Marketplace not recorded'}</span>
+              <span className="font-semibold text-warm-900 dark:text-warm-100">{saleChannelText(sale)}</span>
               {sale.quantity > 1 && <span>{sale.quantity} copies</span>}
               <span>{soldDateText(sale)}</span>
-              <span>{soldPriceText(sale, askingPrice)}</span>
+              <span className={sale.canceled ? 'font-semibold text-red-700 dark:text-red-300' : undefined}>
+                {soldPriceText(sale, askingPrice)}
+                {priceSourceText(sale) && <span className="text-warm-500 dark:text-warm-400"> ({priceSourceText(sale)})</span>}
+              </span>
               {sale.editable && editing !== sale.key && (
                 <button
                   type="button"
@@ -111,7 +114,7 @@ const SoldDetails: React.FC<SoldDetailsProps> = ({ itemId, info, askingPrice, st
                 </button>
               )}
             </div>
-            {editing === sale.key && <SaleEditForm itemId={itemId} sale={sale} onDone={() => setEditing(null)} />}
+            {editing === sale.key && <SaleEditForm itemId={itemId} sale={sale} askingPrice={askingPrice} onDone={() => setEditing(null)} />}
           </li>
         ))}
       </ul>

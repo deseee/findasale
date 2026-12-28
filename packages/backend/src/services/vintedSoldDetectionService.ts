@@ -400,7 +400,7 @@ export async function processVintedSoldReport(
       vintedListingClosed = await closeVintedListingRecord(m.itemId);
       const facts: SaleFacts = {
         ...getSaleFacts(),
-        ...(entry.soldPrice ? { price: entry.soldPrice } : {}),
+        ...(entry.soldPrice ? { price: entry.soldPrice, source: 'ORDER_PAGE' as const } : {}),
         ...(entry.soldOn ? { soldAt: parseSaleDay(entry.soldOn) } : {}),
       };
       const c = await runWithSaleFacts(facts, () => opts.trustedOrder

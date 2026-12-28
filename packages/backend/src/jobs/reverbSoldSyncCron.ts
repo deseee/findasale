@@ -46,6 +46,7 @@ import {
 } from '../services/marketplace/reverbConnector';
 import { commitFacebookNativeSale } from '../services/facebookNativeSaleService';
 import { runWithSaleFacts } from '../services/saleFacts';
+import { fillOlderApiSales } from '../services/saleOrderImport';
 import { createNotification } from '../lib/notificationService';
 
 export const SOLD_VIA_REVERB = 'REVERB';
@@ -156,10 +157,16 @@ export async function syncReverbSoldItemsForOrganizer(
   if (!orders) return result; // no ACTIVE Reverb connection
   result.checkedOrders = orders.length;
 
+  if (!deps.fetchOrders) {
+    await fillOlderApiSales(organizerId, 'REVERB', orders.filter((o) => !isVoidReverbOrderStatus(o.status)).map((o) => (
+      { orderId: o.orderNumber, listingId: o.listingId, price: o.price, soldAt: o.createdAt }
+    )));
+  }
+
   const itemById = new Map(items.map((i) => [i.id, i]));
   for (const m of matchReverbOrdersToItems(orders, items)) {
     const order = orders.find((o) => o.orderNumber === m.orderNumber);
-    const facts = { price: order?.price, soldAt: order?.createdAt ? new Date(order.createdAt) : null };
+    const facts = { source: 'ORDER_API' as const, orderId: m.orderNumber, price: order?.price, soldAt: order?.createdAt ? new Date(order.createdAt) : null };
     const { alreadyCommitted, partial = false } = await runWithSaleFacts(facts, () => commitSale(m.itemId, m.orderNumber));
     if (alreadyCommitted) {
       result.alreadySold++;
