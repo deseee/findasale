@@ -19,7 +19,7 @@ jest.mock('express', () => {
 jest.mock('express-rate-limit', () => ({ __esModule: true, default: () => jest.fn() }));
 
 const mockPrisma: any = {
-  organizer: { findUnique: jest.fn() },
+  organizer: { findUnique: jest.fn(), count: jest.fn() },
   review: { aggregate: jest.fn() },
   follow: { findUnique: jest.fn() },
 };
@@ -109,6 +109,14 @@ describe('GET /organizers/:id', () => {
       expect(res.body.businessName).toBe('Maple Co');
       expect(res.body.phone).toBeNull();
     }
+  });
+
+  it('404s for an unclaimed business whose only listings were abroad, and for no other business without listings', async () => {
+    mockPrisma.organizer.findUnique.mockResolvedValue(organizer(null, { userId: null, isUnmanagedListing: true }));
+    mockPrisma.organizer.count.mockResolvedValue(1);
+    expect((await getProfile()).statusCode).toBe(404);
+    mockPrisma.organizer.count.mockResolvedValue(0);
+    expect((await getProfile()).statusCode).toBe(200);
   });
 
   it('names a shopper only if they opted in, and never gives an account id', async () => {

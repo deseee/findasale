@@ -49,6 +49,7 @@ import { maskEmail } from '../utils/logMask';
 import { normalizeEmailInput } from '../utils/authSecurity';
 import { notifyAdminsOfClaim, notifyAdminsOfClaimRequest, SYSTEM_SCRAPER_EMAIL } from '../lib/claimReview';
 import { approveClaim, approvedClaimFor, claimProof, listClaims, rejectClaim } from '../services/claimRequestService';
+import { foreignOnlyOrganizerWhere } from '../lib/foreignListings';
 import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 
 const router = Router();
@@ -1366,6 +1367,12 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
     const ownerBlocked = Boolean(organizer?.user && (organizer.user.suspendedAt || organizer.user.deletedAt));
     if (!organizer || (ownerBlocked && req.user?.role !== 'ADMIN' && !req.user?.roles?.includes('ADMIN'))) {
       return res.status(404).json({ message: 'Organizer not found' });
+    }
+
+    // An imported business whose only listings were taken off as being abroad has no page here (lib/foreignListings.ts).
+    if (organizer.isUnmanagedListing && organizer.sales.length === 0) {
+      const foreign = await prisma.organizer.count({ where: { id: organizer.id, ...foreignOnlyOrganizerWhere } });
+      if (foreign > 0) return res.status(404).json({ message: 'Organizer not found' });
     }
 
     // Fetch review count and average rating

@@ -45,7 +45,7 @@ import { requireTier } from '../middleware/requireTier';
 import { trackScanLimiter } from '../middleware/trackScanLimiter'; // per-IP/per-sale cap for the public track-scan route
 import { aiAnalyzeLimiter } from '../middleware/rateLimiter';
 import { prisma } from '../lib/prisma';
-import { geocodeCityStateWithStatus, type GeocodeCityStateResult } from '../services/geocodingService'; // ADR-091: radius-aware city pages
+import { resolveCityCentre } from '../services/cityCentreService';
 import { getSaleOgBuyerCount } from '../services/badgeService'; // Feature #404: OG Buyer count
 import { redactSalesForViewer, notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // public address gate + early-access embargo
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
@@ -206,49 +206,6 @@ function haversineMiles(lat1: number, lng1: number, lat2: number, lng2: number):
   return EARTH_RADIUS_MILES * c;
 }
 
-// Resolve a city-slug to a lat/lng centroid: persistent-cache hit, else geocode + persist.
-// Returns geocoderStatus alongside the centroid so /by-city can tell a confirmed
-// nonexistent place (not_found) apart from a geocoder outage (error) -- both used
-// to collapse into the same `null` centroid, which is how a fake city slug like
-// "zzqqxx-mi" rendered a 200 (fell through to the exact-match fallback and simply
-// returned 0 sales, indistinguishable from a real city having 0 sales right now).
-async function resolveCityCoordinate(
-  slug: string,
-  cityName: string,
-  stateCode: string
-): Promise<{ centroid: { lat: number; lng: number } | null; geocoderStatus: GeocodeCityStateResult['status'] }> {
-  const cached = await prisma.cityCoordinate.findUnique({ where: { slug } });
-  if (cached) return { centroid: { lat: cached.lat, lng: cached.lng }, geocoderStatus: 'ok' };
-
-  const { result: geocoded, status } = await geocodeCityStateWithStatus(cityName, stateCode);
-  if (!geocoded) return { centroid: null, geocoderStatus: status };
-
-  try {
-    await prisma.cityCoordinate.upsert({
-      where: { slug },
-      create: {
-        slug,
-        city: cityName,
-        state: stateCode,
-        lat: geocoded.lat,
-        lng: geocoded.lng,
-        source: geocoded.source,
-      },
-      update: {
-        lat: geocoded.lat,
-        lng: geocoded.lng,
-        source: geocoded.source,
-        geocodedAt: new Date(),
-      },
-    });
-  } catch (err) {
-    // Non-fatal — worst case we re-geocode next request instead of hitting cache.
-    console.error('[sales/by-city] CityCoordinate persist error (non-fatal):', err);
-  }
-
-  return { centroid: { lat: geocoded.lat, lng: geocoded.lng }, geocoderStatus: 'ok' };
-}
-
 router.get('/by-city/:citySlug', async (req, res) => {
   try {
     const { citySlug } = req.params;
@@ -285,7 +242,7 @@ router.get('/by-city/:citySlug', async (req, res) => {
       'Chicago': ['Chicago City'],
     };
 
-    const { centroid, geocoderStatus } = await resolveCityCoordinate(citySlug, cityName, stateCode);
+    const { centroid, geocoderStatus } = await resolveCityCentre(citySlug, cityName, stateCode);
 
     // Base "active" condition, same convention as /sales/city-slugs's activeRows query.
     const activeDateClause = { OR: [{ isOngoing: true }, { endDate: { gte: new Date() } }] };

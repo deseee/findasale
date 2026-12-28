@@ -8262,7 +8262,7 @@ model CityCoordinate {
   state      String
   lat        Float
   lng        Float
-  source     String   // 'nominatim-structured' | 'nominatim-freetext' | 'census' | 'sale-centroid' (mirrors GeocodedResult.source, plus the backfill job's own DB-derived fallback)
+  source     String   // 'nominatim-structured' | 'nominatim-freetext' | 'census' | 'sale-centroid' | 'nominatim-place' (checked to be a town of this name; see cityCentreService)
   geocodedAt DateTime @default(now())
 
   @@index([state])

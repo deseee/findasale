@@ -17,11 +17,14 @@
 
 import axios from 'axios';
 
+/** CityCoordinate.source of a centre whose match was checked to be a town of the name asked for (pickCityHit). */
+export const CHECKED_PLACE_SOURCE = 'nominatim-place';
+
 export interface GeocodedResult {
   lat: number;
   lng: number;
   displayName: string;
-  source: 'nominatim-structured' | 'nominatim-freetext' | 'census';
+  source: 'nominatim-structured' | 'nominatim-freetext' | 'census' | typeof CHECKED_PLACE_SOURCE;
 }
 
 // In-memory cache shared with the geocodeController module instance
@@ -286,6 +289,57 @@ function cityResultMatchesRegion(
   return true;
 }
 
+// What Nominatim files a town, suburb, township or named locality under. Streets, stations, waterfalls and shops are not
+// places to have a city page: "Zaragoza, AR" matched a street called Zaragoza Way.
+const PLACE_CLASSES = new Set(['place', 'boundary', 'military']);
+
+const GENERIC_PLACE_WORDS = new Set(['city', 'town', 'township', 'twp', 'village', 'borough', 'charter', 'county', 'of', 'the']);
+const SPELLINGS: Record<string, string> = { saint: 'st', sainte: 'ste', fort: 'ft', mount: 'mt' };
+
+/** "Saint Louis" and "St. Louis" both give ["st", "louis"]. */
+function placeWords(name: string): string[] {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f'\u2018\u2019.]/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => SPELLINGS[w] ?? w);
+}
+
+/** Every word asked for is in the place's name, counting repeats, so "Miami Miami" and "Doral Miami" are not Miami. */
+function isNamed(asked: string, candidate: string, strict: boolean): boolean {
+  const askedWords = placeWords(asked);
+  const found = placeWords(candidate);
+  if (askedWords.length === 0 || found.length === 0) return false;
+  if (askedWords.join('') === found.join('')) return true; // "Mc Lean" and "McLean", "O Fallon" and "O'Fallon"
+  const left = [...found];
+  const missing = askedWords.filter((w) => {
+    const at = left.indexOf(w);
+    if (at === -1) return true;
+    left.splice(at, 1);
+    return false;
+  });
+  // "Howell Township" is Howell and "New York City" is New York, but a name made only of such words matches nothing.
+  if (missing.length === 0) return true;
+  return !strict && missing.length < askedWords.length && missing.every((w) => GENERIC_PLACE_WORDS.has(w));
+}
+
+/** The first match that is a place of the name asked for, in the region asked for. Exported for tests. */
+export function pickCityHit(hits: unknown, city: string, state: string, countryCode: 'us' | 'ca'): any | null {
+  if (!Array.isArray(hits)) return null;
+  const places = hits.filter(
+    (hit) => hit && PLACE_CLASSES.has(String(hit.class ?? hit.category ?? '')) && cityResultMatchesRegion(hit, state, countryCode)
+  );
+  const named = (strict: boolean) =>
+    places.find((hit) => {
+      const names = [hit.name, String(hit.display_name ?? '').split(',')[0], ...Object.values(hit.namedetails ?? {})];
+      return names.some((n) => typeof n === 'string' && isNamed(city, n, strict));
+    });
+  // The full name first, so "Kansas City, KS" is never settled by Kansas.
+  return named(true) ?? named(false) ?? null;
+}
+
 export interface GeocodeCityStateResult {
   result: GeocodedResult | null;
   /**
@@ -307,6 +361,12 @@ export interface GeocodeCityStateResult {
    * `GeocodedResult | null` contract for its existing caller.
    */
   status: 'ok' | 'not_found' | 'error';
+}
+
+/** A city slug has no apostrophes, and the geocoder can't find O'Fallon as "Ofallon" or Coeur d'Alene as "Coeur Dalene". */
+export function withApostrophe(city: string): string[] {
+  const respelled = city.replace(/\b([ODL])([a-z]{4,})/, (_m, first: string, rest: string) => `${first}'${rest[0].toUpperCase()}${rest.slice(1)}`);
+  return respelled === city ? [] : [respelled];
 }
 
 async function geocodeCityStateInternal(city: string, state: string): Promise<GeocodeCityStateResult> {
@@ -337,27 +397,28 @@ async function geocodeCityStateInternal(city: string, state: string): Promise<Ge
         country: countryCode,
         format: 'json',
         addressdetails: 1,
-        limit: 1,
+        namedetails: 1,
+        limit: 5,
       },
       headers: { 'User-Agent': 'FindA.Sale/1.0 (https://finda.sale; support@finda.sale)' },
       timeout: 8000,
     });
 
-    const hit = response.data?.[0];
+    const hit = pickCityHit(response.data, city, state, countryCode);
     if (hit) {
-      if (cityResultMatchesRegion(hit, state, countryCode)) {
-        return {
-          result: {
-            lat: parseFloat(hit.lat),
-            lng: parseFloat(hit.lon),
-            displayName: hit.display_name,
-            source: 'nominatim-structured',
-          },
-          status: 'ok',
-        };
-      }
+      return {
+        result: {
+          lat: parseFloat(hit.lat),
+          lng: parseFloat(hit.lon),
+          displayName: hit.display_name,
+          source: CHECKED_PLACE_SOURCE,
+        },
+        status: 'ok',
+      };
+    }
+    if (response.data?.[0]) {
       console.warn(
-        `[geocodingService] geocodeCityState rejected off-region structured hit for "${city}, ${state}": ${hit.display_name}`
+        `[geocodingService] geocodeCityState rejected structured hit for "${city}, ${state}": ${response.data[0].display_name}`
       );
     }
   } catch (err) {
@@ -367,42 +428,45 @@ async function geocodeCityStateInternal(city: string, state: string): Promise<Ge
 
   // Free-text fallback (covers small towns Nominatim's structured city/state
   // params sometimes miss, e.g. unincorporated places). This is the strategy that
-  // matched wrong-state STREETS, so the same region validation applies.
-  await waitForNominatimSlot();
+  // matched wrong-state STREETS, so the same validation applies.
+  for (const spelling of [city, ...withApostrophe(city)]) {
+    await waitForNominatimSlot();
 
-  try {
-    const response = await axios.get('https://nominatim.openstreetmap.org/search', {
-      params: {
-        q: `${city}, ${state}`,
-        format: 'json',
-        addressdetails: 1,
-        limit: 1,
-        countrycodes: countryCode,
-      },
-      headers: { 'User-Agent': 'FindA.Sale/1.0 (https://finda.sale; support@finda.sale)' },
-      timeout: 8000,
-    });
+    try {
+      const response = await axios.get('https://nominatim.openstreetmap.org/search', {
+        params: {
+          q: `${spelling}, ${state}`,
+          format: 'json',
+          addressdetails: 1,
+          namedetails: 1,
+          limit: 5,
+          countrycodes: countryCode,
+        },
+        headers: { 'User-Agent': 'FindA.Sale/1.0 (https://finda.sale; support@finda.sale)' },
+        timeout: 8000,
+      });
 
-    const hit = response.data?.[0];
-    if (hit) {
-      if (cityResultMatchesRegion(hit, state, countryCode)) {
+      const hit = pickCityHit(response.data, city, state, countryCode);
+      if (hit) {
         return {
           result: {
             lat: parseFloat(hit.lat),
             lng: parseFloat(hit.lon),
             displayName: hit.display_name,
-            source: 'nominatim-freetext',
+            source: CHECKED_PLACE_SOURCE,
           },
           status: 'ok',
         };
       }
-      console.warn(
-        `[geocodingService] geocodeCityState rejected off-region free-text hit for "${city}, ${state}": ${hit.display_name}`
-      );
+      if (response.data?.[0]) {
+        console.warn(
+          `[geocodingService] geocodeCityState rejected free-text hit for "${spelling}, ${state}": ${response.data[0].display_name}`
+        );
+      }
+    } catch (err) {
+      sawError = true;
+      console.error('[geocodingService] geocodeCityState free-text error:', err instanceof Error ? err.message : err);
     }
-  } catch (err) {
-    sawError = true;
-    console.error('[geocodingService] geocodeCityState free-text error:', err instanceof Error ? err.message : err);
   }
 
   return { result: null, status: sawError ? 'error' : 'not_found' };

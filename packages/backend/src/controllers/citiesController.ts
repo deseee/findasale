@@ -6,6 +6,7 @@ import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { stripOrganizerPrivateFields } from '../lib/publicSaleGate';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 import { isSaleLocked } from '../services/rankService';
+import { foreignOnlyOrganizerWhere } from '../lib/foreignListings';
 
 /**
  * GET /api/cities/:slug/top-finds
@@ -251,6 +252,8 @@ export async function getCityDirectory(req: Request, res: Response) {
         directoryStatus: 'ACTIVE',
         // Never list a business that opted out of outreach/directory (legal condition for the public directory).
         claimStatus: { not: 'OPTED_OUT' },
+        // Nor one whose only listings were taken off as being abroad (Zaragoza, Spain, filed under Arkansas).
+        NOT: foreignOnlyOrganizerWhere,
         // City name AND region code must both appear (see directoryAddressWhere): prevents
         // "Grand Rapids, MN" businesses appearing on the Michigan page.
         ...directoryAddressWhere(cityName, stateCode),
