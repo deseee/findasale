@@ -181,6 +181,18 @@ describe('what the order page says', () => {
     expect(await stock(id)).toEqual(['AVAILABLE', 1]);
   });
 
+  it('a canceled order that sits on the wrong sale moves to its own, and the other is a sale again', async () => {
+    const { id, title } = await makeItem({ status: 'AVAILABLE', stockTotal: 9, stockSold: 2 });
+    await recordItemSale({ itemId: id, channel: 'VINTED', soldAt: ago(50 * HOUR), soldAtBasis: 'DETECTED', source: 'MARKETPLACE', orderKey: saleOrderKey('VINTED', `${RUN}-w1`) } as any);
+    await prisma.itemSaleRecord.updateMany({ where: { itemId: id }, data: { orderCanceledAt: ago(HOUR) } });
+    await recordItemSale({ itemId: id, channel: 'VINTED', soldAt: new Date(at), soldAtBasis: 'ORDER', soldPrice: 1.25, source: 'MARKETPLACE', priceSource: 'ORDER_EMAIL' });
+    expect((await page([{ orderId: `${RUN}-w1`, title, price: 1.25, soldOn: at, canceled: true, undone: { state: 'CANCELED', on: at } }])).body.putBack).toBe(1);
+    const { sales } = await info(id);
+    expect(sales).toEqual([expect.objectContaining({ soldPrice: null, soldAtBasis: 'DETECTED' })]);
+    expect(sales[0].canceled).toBeFalsy();
+    expect(await stock(id)).toEqual(['AVAILABLE', 1]);
+  });
+
   it('keeps a sale no item fits until the seller has seen it, the email and the order as one', async () => {
     const mail = { channel: 'Vinted', emailKey: `${RUN}-mail`, title: 'Coin Tubes for a buyer', sentAt: ago(HOUR) };
     await noteUnmatchedSoldEmail(ORG, mail);

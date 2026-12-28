@@ -484,6 +484,33 @@ export async function applySaleOrders(organizerId: string, orders: SaleOrder[]):
   return (await importSaleOrders(organizerId, orders)).summary;
 }
 
+/**
+ * Until 2026-12-28 a cancelled order could not see the sale its own email had priced, so it was put on a neighbouring sale
+ * without a price. It moves to its own sale, the one of its exact time and price, and the neighbour is a sale again.
+ */
+async function moveMisplacedOrders(orders: SaleOrder[]): Promise<void> {
+  for (const o of orders) {
+    const orderKey = saleOrderKey(o.channel, o.orderId);
+    if (!o.soldAt || !hasTime(o.soldAt)) continue;
+    const on = await prisma.itemSaleRecord.findFirst({ where: { orderKey, voidedAt: null, soldPrice: null }, select: { id: true, itemId: true, soldAt: true, orderCanceledAt: true } });
+    if (!on?.soldAt || Math.abs(on.soldAt.getTime() - o.soldAt.getTime()) <= SAME_TIME_MS) continue;
+    const near = 5 * MINUTE_MS;
+    const own = await prisma.itemSaleRecord.findMany({
+      where: {
+        itemId: on.itemId, channel: o.channel, orderKey: null, voidedAt: null, quantity: 1, soldPrice: o.price,
+        soldAt: { gte: new Date(o.soldAt.getTime() - near), lte: new Date(o.soldAt.getTime() + near) },
+      },
+      select: { id: true },
+    });
+    if (own.length !== 1) continue;
+    await prisma.$transaction([
+      prisma.itemSaleRecord.update({ where: { id: on.id }, data: { orderKey: null, orderCanceledAt: null, orderState: null, orderNote: null } }),
+      prisma.itemSaleRecord.update({ where: { id: own[0].id }, data: { orderKey, orderCanceledAt: on.orderCanceledAt } }),
+    ]);
+    console.log(`[SaleOrders] item ${on.itemId}: a canceled ${o.channel} order moved to its own sale`);
+  }
+}
+
 export async function importSaleOrders(organizerId: string, orders: SaleOrder[]): Promise<{ summary: SaleOrderSummary; outcomes: SaleOrderOutcome[]; undone: UndoneResult }> {
   const summary = emptySummary();
   if (!orders.length) return { summary, outcomes: [], undone: { putBack: [], waiting: [] } };
@@ -507,6 +534,7 @@ export async function importSaleOrders(organizerId: string, orders: SaleOrder[])
     summary[f.canceledOn ? 'canceled' : 'filled']--;
     summary.unclear++;
   }
+  await moveMisplacedOrders(orders.filter((o) => o.canceled));
   // An order we already matched may be cancelled or refunded later, so every one of them is looked at.
   const undone = await settleUndoneOrders(organizerId, orders.filter((o) => o.canceled).map((o) => (
     { orderKey: saleOrderKey(o.channel, o.orderId), state: o.undoneState ?? null, at: o.undoneAt ?? o.soldAt ?? new Date(), note: o.undoneNote }
