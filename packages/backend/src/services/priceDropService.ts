@@ -3,13 +3,12 @@
 
 import { prisma } from '../lib/prisma';
 import { buildEmail } from './emailTemplateService';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { createNotification } from '../lib/notificationService';
 import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
-const FROM_EMAIL = process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale';
 
 /**
  * Read the user's priceAlerts preference (defaults to enabled when unset).
@@ -89,8 +88,7 @@ async function sendPriceDropEmail(
       unsubUrl,
     });
 
-    await emailService.emails.send({
-      from: FROM_EMAIL,
+    await subscriberEmailService.emails.send({
       to: user.email,
       subject: `💰 Price drop on "${item.title}": now $${newPriceStr}`,
       html: emailHtml,

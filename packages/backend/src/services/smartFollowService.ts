@@ -8,7 +8,7 @@
 
 import { prisma } from '../lib/prisma';
 import { sendPushNotification } from '../utils/webpush';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml } from '../lib/messageSaleLocation';
 
@@ -241,8 +241,7 @@ export const checkFollowsForNewSale = async (sale: SaleInfo): Promise<void> => {
           // TYPE_TO_PREF_MAP's emailNewSalesFromFollowed field.
           const { buildUnsubscribeLinks } = await import('../controllers/unsubscribeController');
           const { webUrl: unsubUrl, listUnsubscribeHeader } = await buildUnsubscribeLinks(follow.user.id, 'newSales');
-          await emailService.emails.send({
-            from: process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale',
+          await subscriberEmailService.emails.send({
             to: follow.user.email,
             subject: `${organizer.businessName} posted a new sale: ${sale.title}`,
             html: `

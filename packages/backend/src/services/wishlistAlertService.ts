@@ -14,7 +14,7 @@
 
 import { prisma } from '../lib/prisma';
 import { sendPushNotification } from '../utils/webpush';
-import { emailService } from '../lib/emailService';
+import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml, visibleItemsForRecipient } from '../lib/messageSaleLocation';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
@@ -265,8 +265,7 @@ export const checkAlertsForNewSale = async (saleId: string): Promise<void> => {
             const unsubUrl = `${process.env.FRONTEND_URL || 'https://finda.sale'}/unsubscribe?token=${unsubToken}`;
             const physicalAddress = process.env.OUTREACH_PHYSICAL_ADDRESS || '219 E Michigan Ave, Suite F, Paw Paw, MI 49079';
 
-            await emailService.emails.send({
-              from: process.env.GMAIL_FROM_EMAIL || process.env.SES_FROM_EMAIL || 'find@outreach.finda.sale',
+            await subscriberEmailService.emails.send({
               to: alert.user.email,
               subject: `✨ Found items matching your wishlist alert: ${alert.name}`,
               html: `
