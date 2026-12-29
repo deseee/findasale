@@ -57,8 +57,20 @@ const NO_COUNT_MARKETS_NOTE = 'These listings can\'t take a stock count automati
  * without its inventory item, and a direct read of both SKUs ("FAS-<id> <date>") on 2026-10-25 returned 200 with the
  * listing live, so that 404 is eBay-side read inconsistency, not a missing listing. It now gets the same 3-in-a-row
  * streak treatment. Any other 4xx (expired token, a real 404 on the offer itself, a rejected PUT) is still immediate.
+ *
+ * 2026-12-29 follow-up: the latest events were single read timeouts with 0 drift. A read that never got an HTTP answer throws,
+ * and inventoryStockSync's failedOutcome() puts the bare error message in the detail: "The operation was aborted due to
+ * timeout" (ebayFetch's 15s AbortSignal.timeout), "This operation was aborted", "fetch failed", "read ECONNRESET" and so on.
+ * Those now get the same streak. A detail that carries an HTTP status is judged by that status alone. Only the check pass is
+ * filtered: a repair push that times out may have left the wrong count live, so it is still reported at once.
  */
 const TRANSIENT_READ_FAILURE_RE = /\(HTTP (5\d\d|429)\)|^eBay did not return the inventory item \(HTTP 404\).*\b25710\b/;
+const TRANSIENT_NETWORK_FAILURE_RE =
+  /aborted due to timeout|operation was aborted|\b(AbortError|TimeoutError|ETIMEDOUT|ECONNRESET|EAI_AGAIN|UND_ERR_\w*TIMEOUT)\b|\bfetch failed\b|\bsocket hang up\b/i;
+function isTransientReadFailure(detail: string): boolean {
+  if (TRANSIENT_READ_FAILURE_RE.test(detail)) return true;
+  return !/\(HTTP \d{3}\)/.test(detail) && TRANSIENT_NETWORK_FAILURE_RE.test(detail);
+}
 const TRANSIENT_STREAK_TO_REPORT = 3;
 const transientStreaks = new Map<string, number>();
 
@@ -273,7 +285,7 @@ async function reconcileOneItem(candidate: ReconcileCandidate, report: Inventory
   for (const o of check.outcomes) {
     const streakKey = `${candidate.id}:${o.market}`;
     if (o.status === 'failed') {
-      if (TRANSIENT_READ_FAILURE_RE.test(o.detail ?? '')) {
+      if (isTransientReadFailure(o.detail ?? '')) {
         const streak = (transientStreaks.get(streakKey) ?? 0) + 1;
         transientStreaks.set(streakKey, streak);
         if (streak < TRANSIENT_STREAK_TO_REPORT) {

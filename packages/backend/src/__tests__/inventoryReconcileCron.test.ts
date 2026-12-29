@@ -327,6 +327,63 @@ describe('runInventoryReconcile', () => {
     expect(r1.failed.map((x) => x.itemId)).toEqual(['i1']);
   });
 
+  // What inventoryStockSync's failedOutcome() puts in the detail when eBay never answers: the bare error message.
+  it.each([
+    'The operation was aborted due to timeout',
+    'This operation was aborted',
+    'AbortError: The user aborted a request.',
+    'fetch failed',
+    'read ECONNRESET',
+    'connect ETIMEDOUT 10.0.0.1:443',
+  ])('treats a check-pass read that never got an answer as transient until the 3rd in a row: %s', async (detail) => {
+    const w = newWorld();
+    w.inStock['i1'] = 1;
+    w.failedMarkets['i1'] = 'ebay';
+    w.failedDetail = { i1: detail };
+    installSyncFake(w);
+    const { deps, alerts } = makeDeps({ orgA: [{ id: 'i1', title: 'Lamp' }] });
+
+    for (let run = 1; run <= 2; run++) {
+      const r = await runInventoryReconcile({}, deps);
+      expect(r.failed).toEqual([]);
+      expect(r.skipped.map((x) => x.itemId)).toEqual(['i1']);
+    }
+    expect(Sentry.captureMessage).not.toHaveBeenCalled();
+    expect(alerts).toHaveLength(0);
+
+    const r3 = await runInventoryReconcile({}, deps);
+    expect(r3.failed.map((x) => x.itemId)).toEqual(['i1']);
+    expect(Sentry.captureMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('judges a detail that carries an HTTP status by the status, not by timeout wording in the body', async () => {
+    const w = newWorld();
+    w.inStock['i1'] = 1;
+    w.failedMarkets['i1'] = 'ebay';
+    w.failedDetail = { i1: 'eBay did not return the offer (HTTP 401) {"message":"upstream fetch failed"}' };
+    installSyncFake(w);
+    const { deps } = makeDeps({ orgA: [{ id: 'i1', title: 'Lamp' }] });
+    const r = await runInventoryReconcile({}, deps);
+    expect(r.failed.map((x) => x.itemId)).toEqual(['i1']);
+  });
+
+  it('reports a repair push that times out at once', async () => {
+    syncMock.mockImplementation(async (itemId: string, _reason: string, opts?: { checkOnly?: boolean }) => ({
+      itemId,
+      inStock: 3,
+      outcomes: [
+        opts?.checkOnly
+          ? { market: 'ebay', status: 'drift', expected: 3, live: 5 }
+          : { market: 'ebay', status: 'failed', expected: 3, detail: 'The operation was aborted due to timeout' },
+      ],
+    }));
+    const { deps, alerts } = makeDeps({ orgA: [{ id: 'i1', title: 'Lamp' }] });
+    const r = await runInventoryReconcile({}, deps);
+    expect(r.failed).toEqual([{ itemId: 'i1', title: 'Lamp', market: 'ebay', status: 'failed', detail: 'The operation was aborted due to timeout' }]);
+    expect(Sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(alerts).toHaveLength(1);
+  });
+
   it('respects the per-run item cap and continues from a rotating cursor on the next run', async () => {
     process.env.INVENTORY_RECONCILE_MAX_ITEMS = '2';
     try {

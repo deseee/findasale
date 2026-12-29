@@ -13,6 +13,7 @@ import { createRateLimitStore, isWhitelistedIP } from '../middleware/rateLimitSh
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { EMAIL_VERIFICATION_TTL_MS, reportVerificationSendFailure } from '../utils/emailVerificationSend'; // 2026-10-23
 import { createNotification } from '../lib/notificationService';
+import { suppressionService } from '../services/suppressionService';
 import { escapeHtml } from '../utils/htmlEscape';
 import { normalizeEmailInput, passwordProblem, stripSensitiveUserFields, hashOpaqueToken, tokenLookupCandidates } from '../utils/authSecurity';
 import { requireSameSiteOrigin } from '../middleware/requireSameSiteOrigin'; // 2026-09-30: Origin/Referer allowlist for the CSRF-exempt cookie POSTs /logout and /refresh
@@ -201,6 +202,17 @@ router.post('/resend-verification', resendVerificationLimiter, async (req: Reque
 
     if (!email) {
       return res.status(400).json({ message: 'Email is required' });
+    }
+
+    // 2026-12-29: the email rail refuses these addresses (hard bounce, complaint, or a domain with no real inbox), but this
+    // route still answered "a link has been sent". Checked before the account lookup and answered the same whether or not
+    // an account exists, so it says nothing about anyone's account. A failed check falls through to the usual answer.
+    const undeliverable = typeof email === 'string' && await suppressionService.isHardSuppressed(email).catch(() => false);
+    if (undeliverable) {
+      return res.status(422).json({
+        code: 'EMAIL_UNDELIVERABLE',
+        message: "We can't deliver email to this address. Use a different email or contact support@finda.sale.",
+      });
     }
 
     const user = await prisma.user.findUnique({ where: { email } });

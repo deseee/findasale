@@ -109,6 +109,12 @@ interface ProcessResult {
 // ---------------------------------------------------------------------------
 const BOUNCE_POLL_METHOD = (process.env.BOUNCE_POLL_METHOD || 'imap').toLowerCase();
 
+/** Both transports stop at this many messages, so a full page means more may exist. */
+const MAX_MESSAGES_PER_RUN = 2000;
+
+/** Gmail deletes trashed mail after 30 days and processBounces() trashes what it handles, so older messages are gone. */
+const MAILBOX_LOOKBACK_DAYS = 30;
+
 interface NormalizedBounceMessage {
   headers: Array<{ name?: string | null; value?: string | null }>;
   bodyText: string;
@@ -222,11 +228,13 @@ async function createImapBounceSession(): Promise<BounceMailboxSession> {
   return {
     async listMessageIds(query: string): Promise<string[]> {
       const uids = await client.search({ gmraw: query }, { uid: true });
-      if (uids === false) return [];
+      // imapflow answers false (it does not throw) when the server refuses the search or no mailbox is open.
+      // 2026-12-29: that used to be returned as [], which read as "no bounce messages". Both callers catch this.
+      if (!Array.isArray(uids)) throw new Error('IMAP search failed (no result from the server)');
       // Safety cap mirrors the OAuth path's maxPages*100 cap (2,000 msgs/run).
-      const capped = uids.slice(0, 2000);
+      const capped = uids.slice(0, MAX_MESSAGES_PER_RUN);
       if (uids.length > capped.length) {
-        console.warn(`[bounceSuppressService] IMAP search returned ${uids.length} UIDs — capping at 2000 for this run.`);
+        console.warn(`[bounceSuppressService] IMAP search returned ${uids.length} UIDs — capping at ${MAX_MESSAGES_PER_RUN} for this run.`);
       }
       return capped.map((uid: number) => String(uid));
     },
@@ -593,6 +601,33 @@ export const bounceSuppressService_runReclassifyBackfillIfNeeded = async (): Pro
   }
 };
 
+/**
+ * After a reclassify pass that read the mailbox: rows older than the mailbox lookback that are still unclassified have no
+ * message left to classify (opt-outs, pre-send checks, Resend-rail bounces, or mail Gmail has since deleted), so mark them
+ * reviewed. Without this the boot check above found the same rows on every deploy, forever (2026-12-29).
+ *
+ * Bookkeeping only: suppressionService decides on bounceHard, optedOut, complaintEmail, retryAfter and bounceSoftCount, and
+ * none of those is written here, so no address becomes blocked or unblocked. A real reason already on the row is kept.
+ * A later bounce still reclassifies the row (both jobs match by address, not by classifiedAt).
+ */
+async function markRowsWithoutMessageReviewed(): Promise<number> {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - MAILBOX_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+  const stale = { classifiedAt: null, createdAt: { lt: cutoff }, suppressedAt: { lt: cutoff } };
+  const unnamed = await prisma.emailSuppression.updateMany({
+    where: { ...stale, suppressionReason: null },
+    data: { classifiedAt: now, suppressionReason: 'UNKNOWN' },
+  });
+  const named = await prisma.emailSuppression.updateMany({ where: stale, data: { classifiedAt: now } });
+  const reviewed = unnamed.count + named.count;
+  if (reviewed > 0) {
+    console.log(
+      `[bounceSuppressService] reclassify: marked ${reviewed} row(s) older than ${MAILBOX_LOOKBACK_DAYS} days reviewed (no message left in the mailbox).`
+    );
+  }
+  return reviewed;
+}
+
 export const bounceSuppressService = {
   /**
    * Process bounce messages from the Gmail inbox.
@@ -760,6 +795,7 @@ export const bounceSuppressService = {
    * - Only UPDATES existing rows (updateMany) — never creates new rows, so a DSN
    *   for an address with no suppression row is a harmless no-op.
    * - Does NOT trash any messages.
+   * - Marks rows older than the mailbox lookback, with no message left, as reviewed.
    */
   async reclassifyBounces(): Promise<ProcessResult> {
     const result: ProcessResult = { processed: 0, suppressed: 0, errors: [] };
@@ -788,6 +824,7 @@ export const bounceSuppressService = {
     if (messageIds.length === 0) {
       console.log('[bounceSuppressService] reclassify: no bounce messages found.');
       await session.dispose();
+      await markRowsWithoutMessageReviewed();
       return result;
     }
 
@@ -847,6 +884,8 @@ export const bounceSuppressService = {
       `[bounceSuppressService] reclassify done. processed=${result.processed} updated=${result.suppressed} errors=${result.errors.length}`
     );
     await session.dispose();
+    // Only when every message was read: an unread or uncounted one could belong to one of these rows.
+    if (result.errors.length === 0 && messageIds.length < MAX_MESSAGES_PER_RUN) await markRowsWithoutMessageReviewed();
     return result;
   },
 };
