@@ -37,6 +37,8 @@ export interface Shot {
   unsure: 'made' | 'added' | null;
   /** The server that may have saved it would save it again. Only the organizer can say to send it once more. */
   onlyOnce: boolean;
+  /** The items the organizer saw when they said to send it once more. It goes after a last look at the list, or on leaving. */
+  chosen: Set<string> | null;
   askedBack: boolean;
   /** Why it failed, for the organizer. */
   failure: string;
@@ -244,6 +246,7 @@ export class CameraCaptures {
         if (!itemId) {
           shot.unsure = 'made';
           shot.onlyOnce = !!err.onlyOnce;
+          shot.chosen = null; // the question is a new one
         } else if (shot.url) shot.unsure = 'added';
       }
       if (unwanted()) return void (await this.leaveOut(item, shot));
@@ -351,6 +354,20 @@ export class CameraCaptures {
         previewUrl: this.preview(s),
         others: item.shots.filter((o) => o !== s && o.state === 'failed' && this.stopped(item, o)).length,
       }));
+  }
+
+  /**
+   * The organizer didn't find this photo in these items and wants it sent. `answerMaybeSaved` follows once the list has
+   * been loaded again.
+   */
+  chooseToSend(id: string, items: string[]): void {
+    const found = this.all().find(([, s]) => s.id === id && s.state === 'failed' && s.onlyOnce);
+    if (found) found[1].chosen = new Set(items);
+  }
+
+  /** These are the items now. A photo may be in one the organizer had not seen when they chose, so they have to look again. */
+  itemsLoaded(items: string[]): void {
+    this.all().forEach(([, s]) => s.chosen && items.some((i) => !s.chosen!.has(i)) && (s.chosen = null));
   }
 
   /**
@@ -530,6 +547,7 @@ export class CameraCaptures {
   /** The page goes away. Uploads carry on, and everything that is still here gets one more try. */
   leave(): void {
     this.left = true;
+    this.all().forEach(([, s]) => s.chosen && s.state === 'failed' && Object.assign(s, { onlyOnce: false, unsure: null }));
     const once = this.all().map(([, s]) => s).filter((s) => s.state === 'failed' && s.onlyOnce);
     if (once.length > 0) this.tell.failed(once, once[0].failure, false);
     once.forEach((s) => this.end(s, 'gone'));
@@ -613,6 +631,7 @@ function newShot(photo: CameraPhoto): Shot {
     madeItem: false,
     unsure: null,
     onlyOnce: false,
+    chosen: null,
     askedBack: false,
     failure: '',
     full: false,

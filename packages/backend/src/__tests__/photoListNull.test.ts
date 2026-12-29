@@ -131,7 +131,7 @@ describe('batch analyze, when the AI groups photos oddly or for more than the pl
       ungrouped: [2, { index: 3, photoRole: 'LABEL_BRAND' }, { index: 3, photoRole: 'LABEL_BRAND' }, -1],
     });
     expect(items.map((i) => i.photoUrls)).toEqual([urls('k0', 'k1'), urls('k2'), urls('k3'), urls('k4')]);
-    expect(items.map((i) => i.quantity)).toEqual([2, 1, 1, 1]);
+    expect(items.map((i) => i.quantity)).toEqual([1, 1, 1, 1]); // photos of an item are no count of what is in it
     expect(items[0].roles).toEqual({ [photo('k0')]: 'FRONT', [photo('k1')]: 'BACK_STAMP' });
     expect(items[2].roles).toEqual({ [photo('k3')]: 'LABEL_BRAND' });
     // By their place in the list that was sent: k4 is the sixth there.
@@ -145,7 +145,7 @@ describe('batch analyze, when the AI groups photos oddly or for more than the pl
     const kept = urls('m6', 'm0', 'm1', 'm2', 'm3');
 
     const simple = await run('SIMPLE', names, answer());
-    expect(simple.items.map((i) => [i.photoUrls, i.quantity])).toEqual([[kept, 7]]);
+    expect(simple.items.map((i) => [i.photoUrls, i.quantity])).toEqual([[kept, 1]]);
     expect(simple.body.leftOut).toEqual([
       { photoUrls: urls('m4', 'm5'), reason: expect.stringContaining('5 photos your plan allows'), upgradeRequired: true },
     ]);

@@ -537,6 +537,49 @@ test('an answer, and Try again, leave the other photos that may be saved alone',
   assert.deepEqual(t.saved(), ['a', 'b', 'c', 'd', 'c'], 'only the one that was asked for');
 });
 
+test('leaving sends such a photo once the organizer has said it is not there', async () => {
+  const cases: [string, string[] | null, boolean, string[]][] = [
+    ['while the list loads', null, true, ['a b']],
+    ['nothing new in the list', ['x'], true, ['a b']],
+    ['an item they had not seen', ['x', 'y'], true, ['b']],
+    ['not said', null, false, ['b']],
+  ];
+  for (const [name, loaded, says, want] of cases) {
+    const t = setup();
+    t.old(true);
+    t.fault('plain make', 'refused');
+    t.shoot('a b');
+    await settle();
+    t.old(false);
+    const [{ id }] = t.captures.maybeSaved();
+    if (says) t.captures.chooseToSend(id, ['x', 'z']);
+    if (loaded) t.captures.itemsLoaded(loaded);
+    await settle();
+    assert.deepEqual(t.saved(), [], 'it waits for the list');
+    t.captures.leave();
+    t.captures.answerMaybeSaved(id, false); // the list comes in after all
+    await settle();
+    assert.deepEqual(t.saved(), want, name);
+    assert.equal(t.told.some((s) => s.endsWith('not kept')), want[0] === 'b', name);
+  }
+});
+
+test('a choice is for one try: with that answer lost too, leaving does not send the photo again', async () => {
+  const t = setup();
+  t.old(true);
+  t.fault('plain make', 'refused');
+  t.shoot('a');
+  await settle();
+  const [{ id }] = t.captures.maybeSaved();
+  t.captures.chooseToSend(id, []);
+  t.fault('plain make', 'lost');
+  t.captures.answerMaybeSaved(id, false);
+  await settle();
+  t.captures.leave();
+  await settle();
+  assert.deepEqual(t.saved(), ['a']);
+});
+
 test('Retake on such a photo says to look for it', async () => {
   const t = setup();
   t.old(true);

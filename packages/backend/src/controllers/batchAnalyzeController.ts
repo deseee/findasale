@@ -45,8 +45,6 @@ const OLLAMA_VISION_MODEL = process.env.OLLAMA_VISION_MODEL || 'qwen3-vl:4b';
 interface ClusterSummary {
   itemId: string;
   photoIndices: number[];
-  isSet: boolean;
-  quantity: number;
   suggestedTitle: string;
   suggestedDescription?: string;
   suggestedCategory?: string;
@@ -280,13 +278,12 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
 
     for (let clusterIdx = 0; clusterIdx < groups.length; clusterIdx++) {
       const { photoIndices, overLimit, confidence } = groups[clusterIdx];
-      const quantity = photoIndices.length + overLimit.length; // photos the plan has no room for show copies too
       try {
         const item = await prisma.item.create({
           data: {
             title: 'Item', // Placeholder; will be updated by Haiku analysis
-            quantity,
-            isSet: quantity > 1,
+            // quantity ("Pieces in this lot") keeps its default of 1: the AI groups photos and doesn't count what is in
+            // them, and three photos can be one lamp from three sides.
             clusterConfidence: confidence,
             isAiTagged: true,
             saleId,
@@ -323,8 +320,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
 
       const batchResults = await Promise.allSettled(
         batch.map(async (clusterSpec) => {
-          const { photoIndices, itemId, photos: photoRoleData, overLimit } = clusterSpec;
-          const quantity = photoIndices.length + overLimit.length;
+          const { photoIndices, itemId, photos: photoRoleData } = clusterSpec;
 
           // Get images for this cluster
           const clusterImages = photoIndices.map(idx => downloadedImages[idx]);
@@ -396,8 +392,6 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
                 return {
                   itemId,
                   photoIndices,
-                  isSet: quantity > 1,
-                  quantity,
                   suggestedTitle: gateItem.title || 'Item',
                   suggestedDescription: undefined,
                   suggestedCategory: gateItem.category ?? undefined,
@@ -509,8 +503,6 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
           const summary: ClusterSummary = {
             itemId,
             photoIndices,
-            isSet: quantity > 1,
-            quantity,
             suggestedTitle: analysis?.title || 'Item',
             suggestedDescription: analysis?.description || 'No description available',
             suggestedCategory: analysis?.category || 'Other',

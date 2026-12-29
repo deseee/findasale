@@ -59,9 +59,10 @@ const MaybeSaved: React.FC<{ captures: CameraCaptures; loadItems: LoadItems }> =
   const load = useCallback(async () => {
     setListed(undefined);
     const ids = await latest.current().catch(() => null);
+    if (ids) captures.itemsLoaded(ids);
     setListed(ids);
     return ids;
-  }, []);
+  }, [captures]);
   const asked = photos.map((p) => p.id).join();
   useEffect(() => {
     setNewItems(false);
@@ -69,6 +70,7 @@ const MaybeSaved: React.FC<{ captures: CameraCaptures; loadItems: LoadItems }> =
   }, [asked, load]);
 
   const send = async (id: string) => {
+    captures.chooseToSend(id, listed ?? []);
     const before = new Set(listed);
     const now = await load();
     if (!now) return;
