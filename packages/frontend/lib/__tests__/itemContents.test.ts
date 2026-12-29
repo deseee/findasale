@@ -3,7 +3,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contentsPreviewText, contentsSchemaText, kitContentsView, lotPieceText } from '../itemContents';
+import { contentsPreviewText, contentsSchemaText, kitContentsView, lotCountToConfirm, lotPieceText } from '../itemContents';
 
 const kit = { lines: [{ title: 'Penny tube', quantity: 2 }, { title: 'Nickel tube', quantity: 1 }], otherPieceCount: 0, totalPieces: 3 };
 
@@ -41,4 +41,12 @@ test('preview and structured data text', () => {
 test('no em dashes in any wording', () => {
   const all = [lotPieceText(3), lotPieceText(3, { sold: true }), JSON.stringify(kitContentsView({ ...kit, otherPieceCount: 2 }))].join(' ');
   assert.equal(all.includes('\u2014'), false);
+});
+
+test('confirm is offered only for the saved number that still needs it', () => {
+  assert.equal(lotCountToConfirm(true, 40, '40'), 40);
+  assert.equal(lotCountToConfirm(true, 40, '41'), null);
+  assert.equal(lotCountToConfirm(false, 40, '40'), null);
+  assert.equal(lotCountToConfirm(undefined, 40, '40'), null);
+  assert.equal(lotCountToConfirm(true, 1, '1'), null);
 });

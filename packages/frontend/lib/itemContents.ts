@@ -53,3 +53,9 @@ export function contentsSchemaText(lotPieceCount: number | null | undefined, con
   if (kit) return `${kit.heading}: ${[...kit.lines, ...(kit.otherLine ? [kit.otherLine] : [])].join(', ')}.`;
   return lotPieceText(lotPieceCount, { stockTotal });
 }
+
+/** The saved lot number to offer for confirmation, or null (nothing to confirm, or the field holds an unsaved change). */
+export function lotCountToConfirm(needsConfirm: boolean | undefined, saved: number | null | undefined, typed: string): number | null {
+  if (!needsConfirm || typeof saved !== 'number' || saved < 2) return null;
+  return typed.trim() === String(saved) ? saved : null;
+}

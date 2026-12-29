@@ -21,7 +21,7 @@ describe('batchAnalyzeController lot quantity', () => {
 });
 
 describe('rows written before the fix', () => {
-  it('stay hidden until the organizer changes the number', () => {
+  it('stay hidden until the organizer changes or confirms the number', () => {
     expect(lotPieceCountOf({ quantity: 3, isSet: true, userEditedFields: ['title', 'price'] })).toBeNull();
     expect(lotPieceCountOf({ quantity: 8, isSet: true, userEditedFields: ['quantity'] })).toBe(8);
   });

@@ -4,7 +4,7 @@
  */
 
 const mockPrisma: any = {
-  item: { findUnique: jest.fn() },
+  item: { findUnique: jest.fn(), update: jest.fn() },
   itemKitComponent: { findMany: jest.fn() },
   organizer: { findUnique: jest.fn(), findFirst: jest.fn() },
   workspaceMember: { findFirst: jest.fn() },
@@ -70,10 +70,13 @@ jest.mock('../services/marketplace/reverbConnector', () => ({ withdrawReverbList
   '../services/itemCsvImport', '../services/itemDeletionService', '../services/ebaySaleReopenService',
 ].forEach((p) => jest.mock(p, () => ({})));
 
-const { getItemById } = require('../controllers/itemController');
-const { lotPieceCountOf } = require('../services/publicItemContents');
+const { getItemById, getItemForEdit, confirmLotCount } = require('../controllers/itemController');
+const { lotPieceCountOf, lotCountNeedsConfirm, LOT_LABEL_SINCE } = require('../services/publicItemContents');
 
 const HOUR = 3600000;
+const BEFORE_LABEL = new Date(LOT_LABEL_SINCE.getTime() - HOUR);
+const AFTER_LABEL = new Date(LOT_LABEL_SINCE.getTime() + HOUR);
+
 const OWNER = { id: 'owner_user', role: 'ORGANIZER', roles: ['ORGANIZER'] };
 const STAFF = { id: 'staff_user', role: 'USER', roles: ['USER'] };
 const SHOPPER = { id: 'shopper_user', role: 'USER', roles: ['USER'] };
@@ -182,7 +185,7 @@ describe('lot piece count', () => {
   it('is returned for a lot, without the internal fields used to decide it', async () => {
     mockPrisma.item.findUnique
       .mockResolvedValueOnce(item({ listingType: 'FIXED', quantity: 8 }))
-      .mockResolvedValueOnce({ isSet: false, userEditedFields: [], bulkLot: null });
+      .mockResolvedValueOnce({ createdAt: AFTER_LABEL, isSet: false, userEditedFields: [], bulkLot: null });
     const res = await get();
     expect(res.body.lotPieceCount).toBe(8);
     expect(res.body.kitContents).toBeNull();
@@ -197,11 +200,92 @@ describe('lot piece count', () => {
   });
 
   it('ignores photo counts, bulk lots, kits and stock', () => {
-    expect(lotPieceCountOf({ quantity: 3, isSet: true, userEditedFields: [] })).toBeNull();
-    expect(lotPieceCountOf({ quantity: 3, isSet: true, userEditedFields: ['quantity'] })).toBe(3);
-    expect(lotPieceCountOf({ quantity: 500, bulkLot: { id: 'b' } })).toBeNull();
-    expect(lotPieceCountOf({ quantity: 4, listingType: 'KIT' })).toBeNull();
-    expect(lotPieceCountOf({ quantity: 1, stockTotal: 40 } as any)).toBeNull();
-    expect(lotPieceCountOf({ quantity: null })).toBeNull();
+    const fresh = { createdAt: AFTER_LABEL, userEditedFields: [] as string[] };
+    expect(lotPieceCountOf({ ...fresh, quantity: 3 })).toBe(3);
+    expect(lotPieceCountOf({ ...fresh, quantity: 3, isSet: true })).toBeNull();
+    expect(lotPieceCountOf({ ...fresh, quantity: 3, isSet: true, userEditedFields: ['quantity'] })).toBe(3);
+    expect(lotPieceCountOf({ ...fresh, quantity: 500, bulkLot: { id: 'b' } })).toBeNull();
+    expect(lotPieceCountOf({ ...fresh, quantity: 4, listingType: 'KIT' })).toBeNull();
+    expect(lotPieceCountOf({ ...fresh, quantity: 1, stockTotal: 40 } as any)).toBeNull();
+    expect(lotPieceCountOf({ ...fresh, quantity: null })).toBeNull();
+  });
+
+  it('a row older than the label needs the organizer before it is claimed', () => {
+    const old = { quantity: 40, createdAt: BEFORE_LABEL, userEditedFields: ['title'] };
+    expect(lotPieceCountOf(old)).toBeNull();
+    expect(lotCountNeedsConfirm(old)).toBe(true);
+    expect(lotPieceCountOf({ ...old, userEditedFields: ['quantity'] })).toBe(40);
+    expect(lotCountNeedsConfirm({ ...old, userEditedFields: ['quantity'] })).toBe(false);
+    expect(lotPieceCountOf({ quantity: 40 })).toBeNull();
+    expect(lotCountNeedsConfirm({ quantity: 1, createdAt: BEFORE_LABEL })).toBe(false);
+    expect(lotCountNeedsConfirm({ quantity: 40, createdAt: BEFORE_LABEL, listingType: 'KIT' })).toBe(false);
+  });
+});
+
+describe('GRACE_LOCKED item on GET /items/:id', () => {
+  const locked = () => item({ listingType: 'FIXED', status: 'GRACE_LOCKED' });
+
+  it('is a 404 for the public', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(locked());
+    expect((await get()).statusCode).toBe(404);
+    expect((await get(SHOPPER)).statusCode).toBe(404);
+  });
+
+  it('is still visible to the owner, their staff and an admin', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(locked());
+    expect((await get(OWNER)).statusCode).toBe(200);
+    expect((await get({ id: 'admin', role: 'ADMIN', roles: ['ADMIN'] })).statusCode).toBe(200);
+    mockPrisma.workspaceMember.findFirst.mockResolvedValue({ id: 'm1' });
+    expect((await get(STAFF)).statusCode).toBe(200);
+  });
+});
+
+describe('organizer confirms the lot number', () => {
+  const row = (over: Record<string, any> = {}) => item({
+    listingType: 'FIXED', quantity: 40, createdAt: BEFORE_LABEL, userEditedFields: ['title'], isSet: false, bulkLot: null,
+    sale: { id: 's1', status: 'PUBLISHED', deletedAt: null, organizerId: 'org_owner', startDate: new Date('2020-06-01T00:00:00Z'),
+      organizer: { id: 'org_owner', userId: 'owner_user', timezone: 'America/Detroit' } },
+    ...over,
+  });
+  const call = async (handler: any, user: any, body?: any) => {
+    const res: any = {
+      statusCode: 200, body: undefined,
+      status(code: number) { this.statusCode = code; return this; },
+      json(payload: any) { this.body = payload; return this; },
+    };
+    await handler({ params: { id: 'k1' }, user, body } as any, res);
+    return res;
+  };
+
+  it('the edit read says a confirmation is needed, without returning the fields used to decide', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(row());
+    const res = await call(getItemForEdit, OWNER);
+    expect(res.body.lotCountNeedsConfirm).toBe(true);
+    for (const k of ['userEditedFields', 'isSet', 'bulkLot']) expect(res.body[k]).toBeUndefined();
+  });
+
+  it('records quantity as organizer-set, keeping earlier entries', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(row());
+    const res = await call(confirmLotCount, OWNER, { quantity: 40 });
+    expect(res.statusCode).toBe(200);
+    expect(mockPrisma.item.update).toHaveBeenCalledWith({ where: { id: 'k1' }, data: { userEditedFields: ['title', 'quantity'] } });
+  });
+
+  it('refuses a stale or meaningless number', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(row());
+    expect((await call(confirmLotCount, OWNER, { quantity: 39 })).statusCode).toBe(409);
+    for (const body of [undefined, {}, { quantity: '40' }, { quantity: 1 }]) {
+      expect((await call(confirmLotCount, OWNER, body)).statusCode).toBe(400);
+    }
+    expect(mockPrisma.item.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses anonymous viewers, shoppers and another organizer', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(row());
+    expect((await call(confirmLotCount, undefined, { quantity: 40 })).statusCode).toBe(403);
+    expect((await call(confirmLotCount, SHOPPER, { quantity: 40 })).statusCode).toBe(403);
+    const other = { id: 'other', role: 'ORGANIZER', roles: ['ORGANIZER'] };
+    expect((await call(confirmLotCount, other, { quantity: 40 })).statusCode).toBe(404);
+    expect(mockPrisma.item.update).not.toHaveBeenCalled();
   });
 });

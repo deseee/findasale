@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   getItemById,
   getItemForEdit,
+  confirmLotCount,
   getItemMarketplaceStatusHandler, // 2026-10-04 (U3)
   acknowledgeItemMarketplacePush, // 2026-10-04 (U1)
   repushItemToEbay, // 2026-10-04 (U1)
@@ -1366,6 +1367,7 @@ router.get('/:id', optionalAuthenticate, getItemById);
 router.get('/', optionalAuthenticate, getItemsBySaleId); // optional auth (2026-10-13): owner/staff/admin see their own embargoed items; everyone else gets the public list
 router.post('/', authenticate, uploadImages.array('images', 5), createItem);
 router.put('/:id', authenticate, updateItem);
+router.post('/:id/confirm-lot-count', authenticate, confirmLotCount);
 router.post('/:id/mark-sold-off-platform', authenticate, markItemSoldOffPlatform); // BYOR (2026-09-06): mark a plain AVAILABLE item sold using the organizer's own payment method
 router.post('/:id/reopen-ebay-cancelled-sale', authenticate, reopenEbayCancelledSale); // eBay sync hardening (2026-10-01): reopen an item whose eBay sale was cancelled/refunded (verified against eBay; 409 otherwise)
 router.post('/:id/undo-sold-off-platform', authenticate, undoItemSoldOffPlatform); // BYOR (2026-09-07): undo a mark-sold-off-platform action, scoped to un-invoiced OFF_PLATFORM_MANUAL items only

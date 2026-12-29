@@ -65,6 +65,7 @@ import { eBayConditionPreview, gradeApplies, normalizeCondition, normalizeGrade 
 import { computeSaveImpact, describeSaveImpact, isInformationalPushCode, informationalPushLabel } from '../../lib/marketplaceImpact';
 import { buildPlatformChips } from '../../lib/platformStatusView';
 import { useItemForEdit } from './useItemForEdit';
+import { lotCountToConfirm } from '../../lib/itemContents';
 import { useItemMarketplace } from './useItemMarketplace';
 import { stockCountNoteText } from '../../lib/stockCountNote';
 import { vintedListAgainNoteText } from '../../lib/vintedListAgainNote';
@@ -644,6 +645,15 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
       skipMarketplaceSync: !!opts && opts.skipMarketplaceSync === true,
     });
 
+  const confirmLotMutation = useMutation({
+    mutationFn: async (quantity: number) => api.post(`/items/${id}/confirm-lot-count`, { quantity }),
+    onSuccess: () => {
+      queryClient.setQueryData(['item', id], (old: any) => (old ? { ...old, lotCountNeedsConfirm: false } : old));
+      showToast('Shoppers can now see the number of pieces', 'success');
+    },
+    onError: (err: any) => showToast(err?.response?.data?.message || 'Could not confirm the number', 'error'),
+  });
+
   // PUT the current form state. Returns the snapshot that was saved and the response body.
   const commitSave = async (opts?: { skipMarketplaceSync?: boolean }): Promise<{ snapshot: SaveSnapshot; data: any }> => {
     const snapshot = makeCurrentSnapshot();
@@ -811,6 +821,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
   // S-IDOR-edit-item fix: the organizer-only, ownership-enforced endpoint (GET /items/:id/edit), not the public
   // GET /items/:id. The page shell reads the same query key, so the two share one request.
   const { data: item, isLoading } = useItemForEdit(id);
+  const lotToConfirm = lotCountToConfirm(item?.lotCountNeedsConfirm, item?.quantity, quantityText);
 
   // Per-platform status, the eBay hold, the last save's result and the hold actions. One status request on mount (a
   // read), refreshed after a save; the post-save poll is bounded (see useItemMarketplace).
@@ -3107,6 +3118,19 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg focus:ring-2 focus:ring-amber-500"
                   />
                   <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">Describes what is inside one lot (for example a "set of 8" sold together). It does not change your In stock number.</p>
+                  {lotToConfirm !== null && (
+                    <div className="mt-2" data-testid="lot-count-confirm">
+                      <p className="text-xs text-amber-700 dark:text-amber-300">Shoppers do not see this number yet. Confirm it only if one lot really has {lotToConfirm} pieces.</p>
+                      <button
+                        type="button"
+                        onClick={() => confirmLotMutation.mutate(lotToConfirm)}
+                        disabled={confirmLotMutation.isPending}
+                        className="mt-2 px-3 py-1.5 text-sm font-medium rounded-lg border border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-gray-700 disabled:opacity-50"
+                      >
+                        {`Yes, ${lotToConfirm} pieces per lot`}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* One stock number: "In stock". Saved as inStock; the server updates FindA.Sale and connected markets. A kit's number is derived (KitContentsSection below). */}

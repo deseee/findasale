@@ -6,8 +6,9 @@
  * cost, stock, status or notes. A component the viewer may not see (deleted, hidden, draft, held back by early access,
  * or in a sale that is not public) is not named; its pieces are only counted, so the total stays true.
  *
- * Item.quantity caveat: photo batch analysis also writes it, as the number of PHOTOS grouped into the item, and marks
- * such rows isSet. So an isSet row's number is shown only after the organizer has changed it (userEditedFields).
+ * Item.quantity is only claimed as pieces when it can be trusted from the row alone (see isLotCountTrusted). Older rows
+ * may hold a stock count typed before the field was labelled "Pieces in this lot", and photo batch analysis used to
+ * write the number of PHOTOS grouped into the item (those rows are isSet).
  */
 import { prisma } from '../lib/prisma';
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
@@ -25,7 +26,11 @@ export interface PublicItemContents {
   kitContents: PublicKitContents | null;
 }
 
+/** The edit form has called the field "Pieces in this lot" since 2026-10-03 (66e5dd164); a day of deploy margin added. */
+export const LOT_LABEL_SINCE = new Date('2026-10-05T00:00:00Z');
+
 export interface LotCountInput {
+  createdAt?: Date | string | null;
   quantity?: number | null;
   listingType?: string | null;
   isSet?: boolean | null;
@@ -33,14 +38,33 @@ export interface LotCountInput {
   bulkLot?: { id: string } | null;
 }
 
-/** Pieces sold together as one lot, or null when there is nothing truthful to say. Never stock. */
-export function lotPieceCountOf(item: LotCountInput): number | null {
+/**
+ * True when the organizer set or confirmed the number (userEditedFields), or the item is newer than the label and was
+ * not grouped by photo batch analysis.
+ */
+export function isLotCountTrusted(item: LotCountInput): boolean {
+  if ((item.userEditedFields ?? []).includes('quantity')) return true;
+  if (item.isSet || !item.createdAt) return false;
+  return new Date(item.createdAt).getTime() >= LOT_LABEL_SINCE.getTime();
+}
+
+/** The stored number when it would describe a lot at all, trusted or not. */
+function lotCandidateOf(item: LotCountInput): number | null {
   const n = item.quantity;
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 2) return null;
   if (item.listingType === KIT_LISTING_TYPE) return null; // a kit shows its contents instead
   if (item.bulkLot) return null; // a bulk lot's count is its stock, shown by the bulk lot card
-  if (item.isSet && !(item.userEditedFields ?? []).includes('quantity')) return null; // photo count, not pieces
   return n;
+}
+
+/** Pieces sold together as one lot, or null when there is nothing truthful to say. Never stock. */
+export function lotPieceCountOf(item: LotCountInput): number | null {
+  return isLotCountTrusted(item) ? lotCandidateOf(item) : null;
+}
+
+/** True when the item has a lot number that shoppers are not shown until the organizer confirms it. */
+export function lotCountNeedsConfirm(item: LotCountInput): boolean {
+  return lotCandidateOf(item) !== null && !isLotCountTrusted(item);
 }
 
 export interface KitComponentRow {
@@ -136,7 +160,7 @@ export async function loadPublicItemContents(
   if (typeof item.quantity !== 'number' || item.quantity < 2) return none;
   const extra = await prisma.item.findUnique({
     where: { id: item.id },
-    select: { isSet: true, userEditedFields: true, bulkLot: { select: { id: true } } },
+    select: { createdAt: true, isSet: true, userEditedFields: true, bulkLot: { select: { id: true } } },
   });
   return { ...none, lotPieceCount: lotPieceCountOf({ ...item, ...(extra ?? {}) }) };
 }
