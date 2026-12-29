@@ -109,7 +109,7 @@ export default function CreateHubPage() {
         <div className="text-center">
           <h1 className="text-2xl font-bold mb-4">Access Denied</h1>
           <p className="text-gray-600 dark:text-gray-400 mb-6">You must be an organizer to create hubs.</p>
-          <Link href="/" className="text-sage-600 hover:text-sage-700 font-medium">
+          <Link href="/" className="text-sage-600 dark:text-sage-300 hover:text-sage-700 dark:hover:text-sage-200 font-medium">
             Back to Home
           </Link>
         </div>
@@ -129,7 +129,7 @@ export default function CreateHubPage() {
       <div className="min-h-screen bg-gradient-to-b from-sage-50 to-white dark:from-gray-900 dark:to-gray-900">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           {/* Navigation */}
-          <Link href="/organizer/hubs" className="text-sage-600 hover:text-sage-700 font-medium mb-6 inline-block">
+          <Link href="/organizer/hubs" className="text-sage-600 dark:text-sage-300 hover:text-sage-700 dark:hover:text-sage-200 font-medium mb-6 inline-block">
             ← Back to Hubs
           </Link>
 
@@ -298,7 +298,7 @@ export default function CreateHubPage() {
                 </button>
                 <Link
                   href="/organizer/hubs"
-                  className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 dark:text-gray-300 font-medium py-3 rounded-lg transition-colors text-center"
+                  className="flex-1 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 font-medium py-3 rounded-lg transition-colors text-center"
                 >
                   Cancel
                 </Link>
