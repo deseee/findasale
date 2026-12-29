@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { saleDateFields } from '../utils/saleTimeZone';
+import { pinToSave } from '../lib/addressPin';
+import { geocodeAddressWithStatus } from '../services/geocodingService';
 
 // Haversine distance calculation (kilometers)
 function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -363,9 +365,27 @@ export const updateHub = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Unauthorized' });
     }
 
+    // A hub always has a position, so another address without one is looked up now. Without an address the hub stays put.
+    const { lat: _lat, lng: _lng, ...fields } = validated;
+    let pin = pinToSave(hub, validated);
+    if (pin.lat === null) {
+      const { address, city, state, zip } = { ...hub, ...fields };
+      if (!address?.trim()) {
+        pin = {};
+      } else {
+        const { result, status } = await geocodeAddressWithStatus(address, city ?? '', state ?? '', zip);
+        if (!result) {
+          return status === 'error'
+            ? res.status(503).json({ message: 'Address lookup is busy right now. Please try again in a few minutes.' })
+            : res.status(400).json({ message: "We couldn't find that address. Please give the full address: street, city, state and ZIP." });
+        }
+        pin = { lat: result.lat, lng: result.lng };
+      }
+    }
+
     await prisma.saleHub.update({
       where: { id: hubId },
-      data: validated,
+      data: { ...fields, ...(pin as { lat?: number; lng?: number }) },
     });
 
     res.json({ updated: true });

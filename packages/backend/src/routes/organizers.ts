@@ -9,6 +9,8 @@ import { saleHasProFeatures } from '../lib/saleProFeatures'; // 2026-10-23: per-
 import { authenticate, optionalAuthenticate, AuthRequest, checkTierLapse, requireOrganizer, requireAdmin } from '../middleware/auth';
 import { gateSalesForViewer } from '../lib/publicSaleGate';
 import { coarseCoord } from '../lib/saleLocationPrivacy';
+import { pinToSave } from '../lib/addressPin';
+import { lookUpOrganizerPin } from '../services/pinLookupService';
 import { getPerformanceMetricsHandler } from '../controllers/performanceController';
 import { exportOrganizer, exportOrganizerCommerceManagerFeed } from '../controllers/exportController';
 import { getCsvExportHandler } from '../controllers/csvExportController';
@@ -565,7 +567,7 @@ router.patch('/me', authenticate, async (req: AuthRequest, res: Response) => {
         ...(organizerTypes !== undefined && { organizerTypes }),
         ...(ebayDefaultShippingPolicyId !== undefined && { ebayDefaultShippingPolicyId }),
         ...(ebayStoreUrl !== undefined && { ebayStoreUrl }),
-        ...(address !== undefined && { address }),
+        ...(address !== undefined && { address, ...pinToSave(organizer, { address }) }),
         ...(skuAppendDate !== undefined && { skuAppendDate }),
         ...(skuAppendCost !== undefined && { skuAppendCost }),
         ...(skuAppendLocation !== undefined && { skuAppendLocation }),
@@ -581,6 +583,7 @@ router.patch('/me', authenticate, async (req: AuthRequest, res: Response) => {
     });
 
     res.json(stripOrganizerCredentials(updated));
+    if (organizer.lat !== null) void lookUpOrganizerPin(updated); // does nothing while the position is still there
   } catch (error) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation error', errors: error.errors });

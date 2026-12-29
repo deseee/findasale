@@ -13,6 +13,7 @@ import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
+import { pinFor, sameAddress, settleAddress, type AddressParts, type Pin, type PlacedAddress } from '../../../lib/typedAddress';
 import { useToast } from '../../../components/ToastContext';
 import { useFeedbackSurvey } from '../../../hooks/useFeedbackSurvey';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
@@ -73,6 +74,8 @@ const EditSalePage = () => {
   const [tierLimitError, setTierLimitError] = useState<any>(null); // Feature #249: Concurrent Sales Gate
   const [suggestions, setSuggestions] = useState<Array<{lat: string, lng: string, displayName: string}>>([]);
   const [isSettingLocation, setIsSettingLocation] = useState(false);
+  // A location set for an address that isn't saved yet. Saved with it, as long as the address stays the same (pinFor).
+  const [placed, setPlaced] = useState<PlacedAddress | null>(null);
   const formInitialized = useRef(false); // prevent background refetches from resetting form
   const formDataRef = useRef<any>(null); // Capture current formData to avoid stale closure in mutations
 
@@ -283,7 +286,9 @@ const EditSalePage = () => {
       attemptGeocode(sale.address, sale.city, sale.state, sale.zip).then(async (coords) => {
         if (coords) {
           try {
-            await api.patch(`/sales/${id}/coordinates`, { lat: coords.lat, lng: coords.lng });
+            // With the address that was looked up: the server refuses it if another one was saved meanwhile.
+            const { address, city, state, zip } = sale;
+            await api.patch(`/sales/${id}/coordinates`, { ...coords, address, city, state, zip });
             refetch();
           } catch {
             setGeocodingAttempted(true);
@@ -315,6 +320,33 @@ const EditSalePage = () => {
     }
   }, [formData.saleType, vendorBooths, formData.vendorBoothId]);
 
+  const ADDRESS_FIELDS = ['address', 'city', 'state', 'zip'] as const;
+  const addressOf = (f: AddressParts): AddressParts => ({ address: f.address ?? '', city: f.city ?? '', state: f.state ?? '', zip: f.zip ?? '' });
+  const addressEdited = !!sale && ADDRESS_FIELDS.some((k) => (formData[k] ?? '') !== (sale[k] ?? ''));
+
+  // The address to save with its map position. Nothing when it wasn't touched, so a position found meanwhile stays; null for
+  // an address without a known position, which tells the server to drop the old one and look the new address up.
+  const addressToSave = (f: AddressParts): (AddressParts & { lat: number | null; lng: number | null }) | { problem: string } | null => {
+    if (!addressEdited && !pinFor(addressOf(f), placed)) return null;
+    const settled = sale?.isOnlineOnly ? addressOf(f) : settleAddress(addressOf(f));
+    if ('problem' in settled) return settled;
+    const pin = pinFor(settled, placed) ?? pinFor(settled, sale ? { ...addressOf(sale), lat: sale.lat, lng: sale.lng } : null);
+    return { ...settled, lat: pin?.lat ?? null, lng: pin?.lng ?? null };
+  };
+
+  // A location found or set for the address `parts`: stored at once for the saved address, else together with the new one.
+  const setLocation = async (pin: Pin, parts: AddressParts) => {
+    if (sale && sameAddress(parts, addressOf(sale))) {
+      await api.patch(`/sales/${id}/coordinates`, { ...pin, ...addressOf(sale) });
+      showToast('Location set', 'success');
+      setGeocodingAttempted(false);
+      refetch();
+    } else {
+      setPlaced({ ...parts, ...pin });
+      showToast('Location set. Save your changes to keep it.', 'success');
+    }
+  };
+
   const updateMutation = useMutation({
     mutationFn: async () => {
       // Feature #91: Exclude markdown fields from main update (they go to separate endpoint)
@@ -323,8 +355,11 @@ const EditSalePage = () => {
       const { markdownEnabled, markdownFloor, startTime, endTime, ...rest } = formDataRef.current;
 
       // Recombine date + time into UTC ISO strings before submitting
+      const newAddress = addressToSave(rest);
+      if (newAddress && 'problem' in newAddress) throw { response: { data: { message: newAddress.problem } } };
       const saleData = {
         ...rest,
+        ...newAddress,
         startDate: rest.startDate ? new Date(`${rest.startDate}T${startTime}`).toISOString() : rest.startDate,
         endDate: rest.endDate ? new Date(`${rest.endDate}T${endTime}`).toISOString() : rest.endDate,
         // Feature #411: Dorm Dash: convert date-only string to ISO datetime for backend
@@ -1303,6 +1338,11 @@ const EditSalePage = () => {
                 <p className="text-sm text-warm-500 dark:text-gray-400 mb-3">
                   Drop a pin to show shoppers exactly where to park or enter. Especially useful for large properties.
                 </p>
+                {addressEdited && !pinFor(addressOf(formData), { ...addressOf(sale), lat: sale.lat, lng: sale.lng }) && (
+                  <p role="status" className="text-sm text-yellow-800 dark:text-yellow-200 mb-3">
+                    You changed the address. This map still shows the old one. We find the new address on the map when you save.
+                  </p>
+                )}
                 <EntrancePinPicker
                   saleAddress={formData.address}
                   saleLat={sale.lat}
@@ -1337,6 +1377,10 @@ const EditSalePage = () => {
                   </div>
                 )}
               </div>
+            ) : pinFor(addressOf(formData), placed) ? (
+              <p role="status" className="bg-blue-50 dark:bg-blue-900/20 border-l-4 border-blue-500 p-4 rounded text-blue-800 dark:text-blue-200 font-semibold">
+                📍 Location set for this address. Save your changes to keep it.
+              </p>
             ) : isAutoGeocodingOnLoad ? (
               <div className="bg-blue-50 dark:bg-blue-900/20 border-l-4 border-blue-500 p-4 rounded">
                 <p className="text-blue-800 dark:text-blue-200 font-semibold">
@@ -1351,9 +1395,12 @@ const EditSalePage = () => {
                   </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setGeocodingAttempted(false);
-                      attemptGeocode(formData.address, formData.city, formData.state, formData.zip);
+                    onClick={async () => {
+                      const parts = addressOf(formData);
+                      const coords = await attemptGeocode(parts.address, parts.city, parts.state, parts.zip);
+                      if (!coords) return;
+                      await setLocation(coords, parts).catch((error: any) =>
+                        showToast(error.response?.data?.message || 'Failed to save location', 'error'));
                     }}
                     className="text-sm bg-yellow-700 hover:bg-yellow-800 text-white py-2 px-4 rounded mt-3"
                   >
@@ -1374,14 +1421,12 @@ const EditSalePage = () => {
                         return;
                       }
                       setIsSettingLocation(true);
+                      const parts = addressOf(formData);
                       navigator.geolocation.getCurrentPosition(
                         async (pos) => {
                           try {
                             const { latitude: lat, longitude: lng } = pos.coords;
-                            await api.patch(`/sales/${id}/coordinates`, { lat, lng });
-                            showToast('Location set', 'success');
-                            setGeocodingAttempted(false);
-                            refetch();
+                            await setLocation({ lat, lng }, parts);
                           } catch (error: any) {
                             showToast(error.response?.data?.message || 'Failed to save location', 'error');
                           } finally {
@@ -1427,11 +1472,8 @@ const EditSalePage = () => {
                                   setIsSettingLocation(true);
                                   const lat = parseFloat(suggestion.lat);
                                   const lng = parseFloat(suggestion.lng);
-                                  await api.patch(`/sales/${id}/coordinates`, { lat, lng });
-                                  showToast('Location set', 'success');
-                                  setGeocodingAttempted(false);
+                                  await setLocation({ lat, lng }, addressOf(formData));
                                   setSuggestions([]);
-                                  refetch();
                                 } catch (error: any) {
                                   showToast(error.response?.data?.message || 'Failed to save location', 'error');
                                 } finally {

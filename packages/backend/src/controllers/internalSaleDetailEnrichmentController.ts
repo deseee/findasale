@@ -248,6 +248,7 @@ export async function bulkUpsertEnrichedSales(req: Request, res: Response): Prom
             state: true,
             zip: true,
             sourceName: true,
+            scrapedMetadata: true,
             organizer: { select: { isClaimed: true } },
           },
         });
@@ -274,6 +275,13 @@ export async function bulkUpsertEnrichedSales(req: Request, res: Response): Prom
             updateData[field] = value;
             didFillAddress = true;
           }
+        }
+
+        // Without a position of its own from the source, the sale's was looked up for the address as it was, often just the
+        // middle of the city. The backlog job looks up the full one.
+        if (didFillAddress && typeof (existing.scrapedMetadata as { lat?: unknown } | null)?.lat !== 'number') {
+          updateData.lat = null;
+          updateData.lng = null;
         }
 
         if (Object.keys(updateData).length > 0) {
