@@ -5,6 +5,7 @@ import Link from 'next/link';
 import ReturnRequestModal from './ReturnRequestModal';
 import DisputeForm from './DisputeForm';
 import { useAuth } from './AuthContext';
+import { getItemImageUrl } from '../lib/imageUtils';
 
 interface ReceiptItem {
   itemTitle: string;
@@ -94,7 +95,7 @@ export default function ReceiptCard({ receipt, returnWindowHours = 48, saleEndDa
               {item.photoUrl && (
                 <img
                   key={item.photoUrl}
-                  src={item.photoUrl}
+                  src={getItemImageUrl(item.photoUrl) ?? item.photoUrl}
                   alt={item.itemTitle}
                   className="w-12 h-12 object-cover rounded"
                 />

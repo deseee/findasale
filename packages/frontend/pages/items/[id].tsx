@@ -21,7 +21,7 @@ import { useToast } from '../../components/ToastContext';
 import ItemShareButton from '../../components/ItemShareButton';
 import SocialProofMessage from '../../components/SocialProofMessage'; // Feature #54
 import RarityBadge from '../../components/RarityBadge'; // Feature #57
-import { getThumbnailUrl, getOptimizedUrl } from '../../lib/imageUtils';
+import { getItemImageUrl, getThumbnailUrl, getOptimizedUrl } from '../../lib/imageUtils';
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import { useHeartAnimation } from '../../hooks/useHeartAnimation';
 import Skeleton from '../../components/Skeleton';
@@ -736,8 +736,8 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
                 className={`relative w-full bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden transition ${isSold ? 'cursor-default' : 'cursor-pointer group'}`}
               >
                 <img
-                  key={getOptimizedUrl(item.photoUrls[selectedPhotoIndex])}
-                  src={getOptimizedUrl(item.photoUrls[selectedPhotoIndex])}
+                  key={item.photoUrls[selectedPhotoIndex]}
+                  src={getItemImageUrl(getOptimizedUrl(item.photoUrls[selectedPhotoIndex])) ?? undefined}
                   alt={item.title}
                   className="w-full h-96 object-contain group-hover:opacity-90 transition"
                 />
@@ -754,7 +754,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
                 {item.photoUrls.map((url, index) => (
                   <img
                     key={index}
-                    src={getThumbnailUrl(url)}
+                    src={getItemImageUrl(getThumbnailUrl(url)) ?? undefined}
                     alt={`Photo ${index + 1}`}
                     onClick={isSold ? undefined : () => setSelectedPhotoIndex(index)}
                     className={`w-16 h-16 object-cover rounded border-2 transition ${isSold ? 'cursor-default' : 'cursor-pointer'} ${

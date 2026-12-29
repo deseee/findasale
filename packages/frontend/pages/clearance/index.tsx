@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { GetServerSideProps } from 'next';
 import { serverFetch } from '@/lib/serverFetch';
 import { describeShopperCondition } from '@/lib/shopperCondition';
+import { getItemImageUrl } from '@/lib/imageUtils';
 
 interface ClearanceItem {
   id: string;
@@ -51,7 +52,7 @@ function ItemCard({ item }: { item: ClearanceItem }) {
       <div className="aspect-square bg-gray-100 dark:bg-gray-700 overflow-hidden">
         {item.primaryPhoto ? (
           <img
-            src={item.primaryPhoto}
+            src={getItemImageUrl(item.primaryPhoto) ?? item.primaryPhoto}
             alt={item.name}
             className="w-full h-full object-cover"
             loading="lazy"

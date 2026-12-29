@@ -18,7 +18,7 @@ import EmptyState from '../../components/EmptyState';
 import { useFollows } from '../../hooks/useFollows';
 import { useToast } from '../../components/ToastContext';
 import WishlistAlertForm from '../../components/WishlistAlertForm';
-import { getItemImageUrl } from '../../lib/imageUtils';
+import { getItemImageUrl, getSaleImageUrl } from '../../lib/imageUtils';
 
 interface FavoriteItem {
   id: string;
@@ -329,7 +329,7 @@ const WishlistPage = () => {
                           <div className="flex gap-3 p-3">
                             {sale.photoUrls?.[0] ? (
                               <img
-                                src={sale.photoUrls[0]}
+                                src={getSaleImageUrl(sale.photoUrls[0]) ?? sale.photoUrls[0]}
                                 alt={sale.title}
                                 className="w-20 h-20 object-cover rounded-lg flex-shrink-0 bg-warm-100 dark:bg-gray-700"
                               />

@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../components/AuthContext';
 import { useRedirectWhen } from '../../../hooks/useRedirect';
 import api from '../../../lib/api';
-import { isCloudinaryUrl } from '../../../lib/imageUtils';
+import { getItemImageUrl, isCloudinaryUrl } from '../../../lib/imageUtils';
 import { formatSaleDate } from '../../../lib/saleDates';
 
 export default function PurchaseDetailPage() {
@@ -77,7 +77,7 @@ export default function PurchaseDetailPage() {
               <div className="flex items-center justify-center bg-warm-100 dark:bg-gray-700 rounded-lg overflow-hidden">
                 {purchase?.item?.imageUrl ? (
                   <Image
-                    src={purchase.item.imageUrl}
+                    src={getItemImageUrl(purchase.item.imageUrl) ?? purchase.item.imageUrl}
                     alt={purchase.item.title}
                     width={300}
                     height={300}

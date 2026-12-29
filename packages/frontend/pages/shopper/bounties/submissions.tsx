@@ -5,6 +5,7 @@ import { useAuth } from '../../../components/AuthContext';
 import { useRouter } from 'next/router';
 import { ArrowLeft, CheckCircle, XCircle, Clock, AlertTriangle, Image as ImageIcon, CreditCard } from 'lucide-react';
 import api from '../../../lib/api';
+import { getItemImageUrl } from '../../../lib/imageUtils';
 import { useToast } from '../../../components/ToastContext';
 import CheckoutModal from '../../../components/CheckoutModal';
 interface BountySubmission {
@@ -356,7 +357,7 @@ export default function SubmissionsPage() {
               const statusInfo = STATUS_LABELS[submission.status] || STATUS_LABELS.PENDING_REVIEW;
               const expiring = isExpiringSoon(submission.expiresAt) && submission.status === 'PENDING_REVIEW';
               const expired = isExpired(submission.expiresAt);
-              const itemPhoto = submission.item.photoUrls?.[0];
+              const itemPhoto = getItemImageUrl(submission.item.photoUrls?.[0]);
 
               return (
                 <div

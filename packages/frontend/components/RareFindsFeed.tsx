@@ -9,6 +9,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import api from '../lib/api';
+import { getItemImageUrl } from '../lib/imageUtils';
 import Skeleton from './Skeleton';
 
 interface RareItem {
@@ -89,7 +90,7 @@ const RareFindsFeed = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {data.data.map((item: RareItem) => {
           const colors = rarityColor[item.rarity] || rarityColor.RARE;
-          const photoUrl = item.photoUrls?.[0] || '/placeholder.png';
+          const photoUrl = getItemImageUrl(item.photoUrls?.[0]) || '/placeholder.png';
 
           return (
             <Link

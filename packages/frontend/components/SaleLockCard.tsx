@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { Lock } from 'lucide-react';
 import { RankBadge, ExplorerRank } from './RankBadge';
 import { formatUnlockTime } from '../lib/rankEarlyAccess';
+import { getSaleImageUrl } from '../lib/imageUtils';
 
 interface SaleLockCardProps {
   saleTitle: string;
@@ -36,7 +37,7 @@ const SaleLockCard: React.FC<SaleLockCardProps> = ({
       {photoUrl && (
         <div className="relative aspect-video w-full bg-warm-200 dark:bg-gray-700 overflow-hidden rounded-lg mb-6">
           <img
-            src={photoUrl}
+            src={getSaleImageUrl(photoUrl) ?? photoUrl}
             alt={saleTitle}
             className="w-full h-full object-cover opacity-40"
           />

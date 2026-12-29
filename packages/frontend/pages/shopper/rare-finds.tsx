@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import Head from 'next/head';
 import Link from 'next/link';
 import api from '../../lib/api';
+import { getItemImageUrl } from '../../lib/imageUtils';
 import { shopperConditionText } from '../../lib/shopperCondition';
 import { useAuth } from '../../components/AuthContext';
 import { useRedirectWhen } from '../../hooks/useRedirect';
@@ -199,7 +200,7 @@ const RareFindsPage = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 mb-12">
               {items.map((item: RareItem) => {
                 const colors = rarityColor[item.rarity] || rarityColor.RARE;
-                const photoUrl = item.photoUrls?.[0] || '/placeholder.png';
+                const photoUrl = getItemImageUrl(item.photoUrls?.[0]) || '/placeholder.png';
 
                 return (
                   <Link

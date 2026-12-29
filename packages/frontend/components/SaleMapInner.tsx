@@ -7,6 +7,7 @@ import HeatmapOverlay from './HeatmapOverlay'; // Feature #28
 import PhotoOpMarker from './PhotoOpMarker'; // Feature #39: Photo Op Stations
 import Link from 'next/link';
 import { formatSaleDate } from '../lib/saleDates';
+import { getSaleImageUrl } from '../lib/imageUtils';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
 import type { SalePin } from './SaleMap';
@@ -317,7 +318,7 @@ const SaleMapInner = ({
                   {pin.photoUrl && (
                     <img
                       key={pin.photoUrl}
-                      src={pin.photoUrl}
+                      src={getSaleImageUrl(pin.photoUrl) ?? pin.photoUrl}
                       alt={pin.title}
                       style={{ width: '100%', height: '100px', objectFit: 'cover', borderRadius: '4px', marginBottom: '8px' }}
                       loading="lazy"

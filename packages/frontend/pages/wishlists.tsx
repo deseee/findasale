@@ -7,7 +7,7 @@ import api from '../lib/api';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/ToastContext';
 import EmptyState from '../components/EmptyState';
-import { getThumbnailUrl } from '../lib/imageUtils';
+import { getItemImageUrl, getThumbnailUrl } from '../lib/imageUtils';
 import WishlistShareButton from '../components/WishlistShareButton';
 
 interface WishlistItem {
@@ -291,8 +291,8 @@ const WishlistsPage = () => {
                             <div className="relative w-full h-32 bg-warm-200 overflow-hidden">
                               {wishlistItem.item.photoUrls.length > 0 ? (
                                 <img
-                                  key={getThumbnailUrl(wishlistItem.item.photoUrls[0]) || wishlistItem.item.photoUrls[0]}
-                                  src={getThumbnailUrl(wishlistItem.item.photoUrls[0]) || wishlistItem.item.photoUrls[0]}
+                                  key={wishlistItem.item.photoUrls[0]}
+                                  src={getItemImageUrl(getThumbnailUrl(wishlistItem.item.photoUrls[0])) || wishlistItem.item.photoUrls[0]}
                                   alt={wishlistItem.item.title}
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                                   loading="lazy"

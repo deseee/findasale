@@ -1,6 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { formatSaleDate } from '../lib/saleDates';
+import { getSaleImageUrl } from '../lib/imageUtils';
 
 interface SecondarySaleCardProps {
   sale: {
@@ -54,7 +55,7 @@ const SecondarySaleCard: React.FC<SecondarySaleCardProps> = ({
   stats = {},
   onMakePrimary,
 }) => {
-  const thumbnail = sale.photoUrls?.[0] || null;
+  const thumbnail = getSaleImageUrl(sale.photoUrls?.[0]);
   const visitorCount = stats.visitorCount || 0;
   const itemCount = stats.itemCount || 0;
   const holdCount = stats.holdCount || 0;

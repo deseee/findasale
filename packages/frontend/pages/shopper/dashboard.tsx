@@ -18,6 +18,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import Link from 'next/link';
 import api from '../../lib/api';
+import { getItemImageUrl } from '../../lib/imageUtils';
 import { useAuth } from '../../components/AuthContext';
 import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
@@ -743,7 +744,7 @@ const ShopperDashboard = () => {
                       <div className="flex gap-4">
                         {hold.item.photoUrls && hold.item.photoUrls.length > 0 && (
                           <img
-                            src={hold.item.photoUrls[0]}
+                            src={getItemImageUrl(hold.item.photoUrls[0]) ?? hold.item.photoUrls[0]}
                             alt={hold.item.title}
                             className="w-20 h-20 object-cover rounded-md flex-shrink-0"
                           />

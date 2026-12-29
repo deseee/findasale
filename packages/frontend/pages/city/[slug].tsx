@@ -16,6 +16,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import WeekendEmailSignup from '../../components/WeekendEmailSignup';
 import { useClientNow } from '@/hooks/useClientNow';
+import ListingPhoto from '@/components/ListingPhoto';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import { buildFaqJsonLd } from '@/lib/seo/cityData';
 import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
@@ -288,20 +289,7 @@ export default function CityPage({
                     className="card overflow-hidden hover:shadow-lg transition-shadow"
                   >
                     {/* Photo */}
-                    {sale.photoUrl ? (
-                      <div className="aspect-video w-full overflow-hidden bg-warm-100 dark:bg-gray-800">
-                        <img
-                          src={sale.photoUrl}
-                          alt={sale.title}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
-                        />
-                      </div>
-                    ) : (
-                      <div className="aspect-video w-full bg-warm-100 dark:bg-gray-800 flex items-center justify-center">
-                        <span className="text-warm-400 dark:text-gray-500 text-sm">No photo</span>
-                      </div>
-                    )}
+                    <ListingPhoto photoUrl={sale.photoUrl} alt={sale.title} />
 
                     {/* Content */}
                     <div className="p-4">

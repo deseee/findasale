@@ -4,7 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useState } from 'react';
 import { usePublicLootLog } from '../../../../hooks/useLootLog';
-import { isCloudinaryUrl } from '../../../../lib/imageUtils';
+import { getItemImageUrl, isCloudinaryUrl } from '../../../../lib/imageUtils';
 
 export default function PublicLootLogPage() {
   const router = useRouter();
@@ -75,7 +75,7 @@ export default function PublicLootLogPage() {
                     <div className="relative w-full h-48 bg-warm-200 rounded-lg overflow-hidden mb-3">
                       {purchase.item.imageUrl ? (
                         <Image
-                          src={purchase.item.imageUrl}
+                          src={getItemImageUrl(purchase.item.imageUrl) ?? purchase.item.imageUrl}
                           alt={purchase.item.title}
                           layout="fill"
                           objectFit="cover"

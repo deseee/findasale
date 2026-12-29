@@ -17,7 +17,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import Image from 'next/image';
 import { GetStaticPropsContext, GetStaticPropsResult, GetStaticPathsResult } from 'next';
-import { isCloudinaryUrl } from '@/lib/imageUtils';
+import { getItemImageUrl, isCloudinaryUrl } from '@/lib/imageUtils';
 import { serverFetch } from '@/lib/serverFetch';
 import { shopperConditionText } from '@/lib/shopperCondition';
 
@@ -141,7 +141,7 @@ export default function TagPage({ tag, itemCount, items, ogImageUrl }: TagPagePr
                       <div className="relative aspect-square bg-warm-100 dark:bg-gray-700 overflow-hidden">
                         {item.thumbnailUrl ? (
                           <Image
-                            src={item.thumbnailUrl}
+                            src={getItemImageUrl(item.thumbnailUrl) ?? item.thumbnailUrl}
                             alt={item.title}
                             fill
                             className="object-cover"
