@@ -3,13 +3,15 @@
  * Edit hub details, set event date, and manage member sales
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useHubById, useUpdateHub, useSetHubEvent } from '../../../../hooks/useHubs';
 import HubManagementNav from '../../../../components/HubManagementNav';
 import AddressAutocomplete from '../../../../components/AddressAutocomplete';
+import api from '../../../../lib/api';
+import { addressLine, knownAddress, locateTypedAddress, splitTypedAddress, type PlacedAddress } from '../../../../lib/typedAddress';
 import { useAuth } from '../../../../components/AuthContext';
 import { useToast } from '../../../../components/ToastContext';
 import TierGate from '../../../../components/TierGate';
@@ -36,9 +38,13 @@ export default function HubManagePage() {
     phone: '',
     contactEmail: '',
     hoursText: '',
-    lat: 0,
-    lng: 0,
+    /** The address whose position is known: the suggestion picked last, or the line looked up last. */
+    placed: null as PlacedAddress | null,
   });
+  const latestForm = useRef(formData);
+  latestForm.current = formData;
+
+  const [isLocating, setIsLocating] = useState(false);
 
   const { data, isLoading } = useHubById(hubId as string, { enabled: !!hubId });
   const updateHubMutation = useUpdateHub(hubId as string);
@@ -60,8 +66,7 @@ export default function HubManagePage() {
       phone: data.hub.phone || '',
       contactEmail: data.hub.contactEmail || '',
       hoursText: data.hub.hoursText || '',
-      lat: data.hub.lat ?? 0,
-      lng: data.hub.lng ?? 0,
+      placed: null,
     });
     if (data.hub.saleDate) {
       // Build a local-time datetime-local string from the stored UTC timestamp
@@ -76,10 +81,42 @@ export default function HubManagePage() {
     }
   }, [data]);
 
+  /** Where the hub is now. */
+  const onFile: PlacedAddress | null = data?.hub
+    ? {
+        address: data.hub.address || '', city: data.hub.city || '', state: data.hub.state || '', zip: data.hub.zip || '',
+        lat: data.hub.lat ?? 0, lng: data.hub.lng ?? 0,
+      }
+    : null;
+  const shown = formData.address.trim() ? knownAddress(formData.address, [formData.placed, onFile]) : null;
+  const toLookUp = shown ? null : splitTypedAddress(formData.address, formData);
+
   const handleSaveHub = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!onFile) {
+      showToast('This hub could not be loaded. Please refresh the page.', 'error');
+      return;
+    }
+    setIsLocating(true);
+    // Without an address the hub stays where it is.
+    const found = formData.address.trim()
+      ? await locateTypedAddress(formData.address, formData, [formData.placed, onFile], api.get)
+      : { ...onFile, address: '' };
+    setIsLocating(false);
+    const { placed, ...latest } = latestForm.current; // may have been corrected during the lookup
+    if (latest.address !== formData.address || placed !== formData.placed) {
+      showToast('The address was changed while we looked it up. Please save again.', 'error');
+      return;
+    }
+    if ('problem' in found) {
+      showToast(found.problem, 'error');
+      return;
+    }
+    const hub = { ...latest, ...found };
+    const { lat: _lat, lng: _lng, ...parts } = found;
+    setFormData((prev) => ({ ...prev, ...parts, placed: found }));
     try {
-      await updateHubMutation.mutateAsync(formData);
+      await updateHubMutation.mutateAsync(hub);
       queryClient.invalidateQueries({ queryKey: ['hubs', 'my'] });
       queryClient.invalidateQueries({ queryKey: ['hubs', 'byId', hubId] });
       setEditMode(false);
@@ -229,7 +266,7 @@ export default function HubManagePage() {
                     id="hubAddress"
                     name="address"
                     value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value }))}
                     onSuggestionSelected={(suggestion) =>
                       setFormData((prev) => ({
                         ...prev,
@@ -237,16 +274,17 @@ export default function HubManagePage() {
                         city: suggestion.city,
                         state: suggestion.state,
                         zip: suggestion.zip,
-                        lat: suggestion.lat,
-                        lng: suggestion.lng,
+                        placed: suggestion,
                       }))
                     }
                     placeholder="123 Main St, Grand Rapids, MI"
                   />
                   <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">
-                    {formData.lat && formData.lng
-                      ? `📍 ${formData.address}`
-                      : 'Select an address from the suggestions to update this hub\'s map location'}
+                    {shown
+                      ? `📍 ${addressLine(shown)}`
+                      : toLookUp
+                        ? `We'll look up ${addressLine(toLookUp)} when you save. For another town, type the city, state and ZIP too.`
+                        : 'Without a pick from the suggestions, we look up the typed address when you save. Type it in full: street, city, state and ZIP.'}
                   </p>
                 </div>
 
@@ -286,9 +324,9 @@ export default function HubManagePage() {
                 <button
                   type="submit"
                   className="w-full bg-sage-600 hover:bg-sage-700 text-white font-medium py-2 rounded-lg transition-colors"
-                  disabled={updateHubMutation.isPending}
+                  disabled={updateHubMutation.isPending || isLocating}
                 >
-                  {updateHubMutation.isPending ? 'Saving...' : 'Save Changes'}
+                  {updateHubMutation.isPending || isLocating ? 'Saving...' : 'Save Changes'}
                 </button>
               </form>
             ) : (

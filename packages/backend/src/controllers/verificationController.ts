@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { organizerPinToSave } from '../lib/addressPin';
+import { lookUpOrganizerPin } from '../services/pinLookupService';
 import axios from 'axios';
 // BILLING LOCKDOWN — May 2026: $201 Google Maps charge. All Maps/Places API calls are
 // permanently disabled. Do NOT remove or set to false without Patrick's explicit approval.
@@ -437,7 +439,7 @@ export const confirmGoogleVerification = async (req: AuthRequest, res: Response)
     // Check if already verified via different source
     const organizer = await prisma.organizer.findUnique({
       where: { id: organizerId },
-      select: { verificationStatus: true, verificationSource: true }
+      select: { address: true, lat: true, verificationStatus: true, verificationSource: true }
     });
 
     if (organizer?.verificationStatus === 'VERIFIED' && organizer.verificationSource && organizer.verificationSource !== 'GOOGLE') {
@@ -494,6 +496,7 @@ export const confirmGoogleVerification = async (req: AuthRequest, res: Response)
           data: {
             businessName: place.name,
             address: place.formatted_address,
+            ...organizerPinToSave(organizer ?? {}, { address: place.formatted_address }),
             phone: place.formatted_phone_number || undefined,
             website: place.website || undefined,
             googlePlaceId: placeId,
@@ -541,6 +544,8 @@ export const confirmGoogleVerification = async (req: AuthRequest, res: Response)
 
         return updated;
       });
+
+      void lookUpOrganizerPin(updatedOrganizer);
 
       res.json({
         message: 'Business verified',
@@ -798,7 +803,7 @@ export const confirmYelpVerification = async (req: AuthRequest, res: Response) =
     // Check if already verified via different source
     const organizer = await prisma.organizer.findUnique({
       where: { id: organizerId },
-      select: { verificationStatus: true, verificationSource: true }
+      select: { address: true, lat: true, verificationStatus: true, verificationSource: true }
     });
 
     if (
@@ -832,6 +837,7 @@ export const confirmYelpVerification = async (req: AuthRequest, res: Response) =
         data: {
           businessName: business.name,
           address,
+          ...organizerPinToSave(organizer ?? {}, { address, lat: business.coordinates?.latitude, lng: business.coordinates?.longitude }),
           phone: business.phone || undefined,
           website: business.url || undefined,
           yelpBusinessId: businessId,
@@ -840,6 +846,8 @@ export const confirmYelpVerification = async (req: AuthRequest, res: Response) =
           verifiedAt: new Date()
         }
       });
+
+      void lookUpOrganizerPin(updatedOrganizer);
 
       res.json({
         message: 'Business verified',
