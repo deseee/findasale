@@ -12,6 +12,8 @@ import { useAuth } from '../../../components/AuthContext';
 import { useToast } from '../../../components/ToastContext';
 import { useQueryClient } from '@tanstack/react-query';
 import AddressAutocomplete from '../../../components/AddressAutocomplete';
+import api from '../../../lib/api';
+import { locateTypedAddress } from '../../../lib/typedAddress';
 import TierGate from '../../../components/TierGate';
 
 function generateSlug(name: string): string {
@@ -44,6 +46,7 @@ export default function CreateHubPage() {
     lat: 0,
     lng: 0,
   });
+  const [isLocating, setIsLocating] = useState(false);
 
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const name = e.target.value;
@@ -67,13 +70,21 @@ export default function CreateHubPage() {
       return;
     }
 
-    if (!formData.lat || !formData.lng) {
-      showToast("Please select this hub's address from the suggestions", 'error');
-      return;
+    let hub = formData;
+    if (!hub.lat || !hub.lng) {
+      setIsLocating(true);
+      const typed = await locateTypedAddress(formData.address, formData, api.get);
+      setIsLocating(false);
+      if ('problem' in typed) {
+        showToast(typed.problem, 'error');
+        return;
+      }
+      hub = { ...formData, ...typed };
+      setFormData(hub);
     }
 
     try {
-      const result = await createHubMutation.mutateAsync(formData);
+      const result = await createHubMutation.mutateAsync(hub);
       queryClient.invalidateQueries({ queryKey: ['hubs', 'my'] });
 
       // Redirect to manage page
@@ -180,7 +191,7 @@ export default function CreateHubPage() {
                 <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Venue Address</h3>
                 <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
                   Where is this market or mall located? Start typing and pick your address from the
-                  suggestions below.
+                  suggestions below, or type it in full: street, city, state and ZIP.
                 </p>
 
                 <label htmlFor="address" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
@@ -190,7 +201,7 @@ export default function CreateHubPage() {
                   id="address"
                   name="address"
                   value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value, lat: 0, lng: 0 })}
                   onSuggestionSelected={(suggestion) =>
                     setFormData((prev) => ({
                       ...prev,
@@ -209,7 +220,7 @@ export default function CreateHubPage() {
                 <p className="text-sm text-gray-600 dark:text-gray-400 mt-3">
                   {formData.lat && formData.lng
                     ? `📍 ${formData.address}`
-                    : "Select an address from the suggestions to set this hub's location"}
+                    : "Without a pick from the suggestions, we look up the typed address when you save"}
                 </p>
               </div>
 
@@ -271,10 +282,10 @@ export default function CreateHubPage() {
               <div className="flex gap-3 pt-6 border-t border-gray-200 dark:border-gray-700">
                 <button
                   type="submit"
-                  disabled={createHubMutation.isPending}
+                  disabled={createHubMutation.isPending || isLocating}
                   className="flex-1 bg-sage-600 hover:bg-sage-700 disabled:opacity-50 text-white font-medium py-3 rounded-lg transition-colors"
                 >
-                  {createHubMutation.isPending ? 'Creating Hub...' : 'Create Hub'}
+                  {createHubMutation.isPending || isLocating ? 'Creating Hub...' : 'Create Hub'}
                 </button>
                 <Link
                   href="/organizer/hubs"

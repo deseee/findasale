@@ -10,17 +10,20 @@
 
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
+import { MAX_WAITING, missKey, recordMisses, salesDue } from '../jobs/geocodeBacklogJob';
 
 interface GeocodedResult {
   id: string;
   lat: number;
   lng: number;
+  /** As given by the batch endpoint. Saved only while the sale still has the address that was looked up. */
+  key?: string;
 }
 
 /**
  * GET /api/internal/geocode-ungeocoded-sales/batch
  * Returns a paginated list of sales missing lat/lng, with their address fields.
- * Filtered to sources that never provide coordinates (GarageSaleFinder, FacebookEvents).
+ * Leaves out the sales whose next try isn't due yet (geocodeBacklogJob's schedule); `total` counts the due ones.
  * Protected by x-scraper-key header.
  */
 export async function getBatchOfUngeocodedSales(req: Request, res: Response): Promise<void> {
@@ -49,38 +52,29 @@ export async function getBatchOfUngeocodedSales(req: Request, res: Response): Pr
     // city/state/zip — they were never fetched into any batch and could never drain.
     // Requiring only city<>'' AND state<>'' (already enforced above) covers every
     // ungeocoded PUBLISHED row regardless of whether it has a street address.
-    const whereClause = sourceName
-      ? {
-          lat: null,
-          status: 'PUBLISHED',
-          city: { not: '' },
-          state: { not: '' },
-          sourceName,
-        }
-      : {
-          lat: null,
-          status: 'PUBLISHED',
-          city: { not: '' },
-          state: { not: '' },
-        };
-
-    const [sales, total] = await Promise.all([
-      prisma.sale.findMany({
-        where: whereClause,
-        select: {
-          id: true,
-          address: true,
-          city: true,
-          state: true,
-          zip: true,
-          sourceName: true,
-        },
-        orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }],
-        take: limit,
-        skip: offset,
-      }),
-      prisma.sale.count({ where: whereClause }),
-    ]);
+    const waiting = await prisma.sale.findMany({
+      where: {
+        lat: null,
+        status: 'PUBLISHED',
+        deletedAt: null,
+        city: { not: '' },
+        state: { not: '' },
+        ...(sourceName ? { sourceName } : {}),
+      },
+      select: {
+        id: true,
+        address: true,
+        city: true,
+        state: true,
+        zip: true,
+        sourceName: true,
+      },
+      orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }],
+      take: MAX_WAITING,
+    });
+    const due = await salesDue(waiting);
+    const total = due.length;
+    const sales = due.slice(offset, offset + limit);
 
     res.status(200).json({
       sales,
@@ -97,8 +91,9 @@ export async function getBatchOfUngeocodedSales(req: Request, res: Response): Pr
 
 /**
  * POST /api/internal/geocode-ungeocoded-sales/bulk
- * Accepts an array of { id, lat, lng } objects from the GitHub Actions workflow.
- * Only writes lat/lng if the sale still has null lat (prevents overwriting real data).
+ * Accepts { results: [{ id, lat, lng, key }], notFound: [key] } from the GitHub Actions workflow.
+ * Only writes lat/lng if the sale still has null lat (prevents overwriting real data) and the address that was looked up.
+ * notFound are the addresses that were looked for without an error and don't exist: they are tried again ever less often.
  * Protected by x-scraper-key header.
  */
 export async function bulkUpdateGeocodedSales(req: Request, res: Response): Promise<void> {
@@ -110,8 +105,9 @@ export async function bulkUpdateGeocodedSales(req: Request, res: Response): Prom
     }
 
     const results: GeocodedResult[] = req.body?.results;
+    const notFound = (Array.isArray(req.body?.notFound) ? req.body.notFound : []).filter((k: unknown) => typeof k === 'string');
 
-    if (!Array.isArray(results) || results.length === 0) {
+    if (!Array.isArray(results) || results.length + notFound.length === 0) {
       res.status(400).json({ error: 'results array is required and must be non-empty' });
       return;
     }
@@ -126,7 +122,7 @@ export async function bulkUpdateGeocodedSales(req: Request, res: Response): Prom
         !isNaN(r.lng)
     );
 
-    if (valid.length === 0) {
+    if (valid.length + notFound.length === 0) {
       res.status(400).json({ error: 'No valid results in payload (each must have id, lat, lng as number)' });
       return;
     }
@@ -140,10 +136,20 @@ export async function bulkUpdateGeocodedSales(req: Request, res: Response): Prom
       let updated = 0;
       let skipped = 0;
 
+      if (notFound.length > 0) await recordMisses(notFound);
+
       for (const result of valid) {
+        const sale = await prisma.sale.findUnique({
+          where: { id: result.id },
+          select: { id: true, address: true, city: true, state: true, zip: true },
+        });
+        if (!sale || (result.key && result.key !== missKey(sale))) {
+          skipped++;
+          continue;
+        }
         const count = await prisma.sale.updateMany({
           where: {
-            id: result.id,
+            ...sale,
             lat: null, // Only update if still ungeocoded — prevents overwriting real data
           },
           data: {
@@ -159,7 +165,7 @@ export async function bulkUpdateGeocodedSales(req: Request, res: Response): Prom
         }
       }
 
-      console.log(`[GeocodingBulk] Updated ${updated} sales, skipped ${skipped} (already had lat/lng or not found)`);
+      console.log(`[GeocodingBulk] Updated ${updated} sales, skipped ${skipped} (already had lat/lng, not found or address changed)`);
     })().catch((err) => console.error('[GeocodingBulk] background error:', err));
   } catch (error) {
     console.error('[GeocodingBulk] Request error:', error instanceof Error ? error.message : String(error));

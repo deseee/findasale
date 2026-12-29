@@ -1787,8 +1787,9 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
       geocodeAddress(updated.address, updated.city, updated.state, updated.zip || null)
         .then((geo) => {
           if (geo) {
-            return prisma.sale.update({
-              where: { id: updated.id },
+            // Not when the address was corrected during the lookup: this is the old one's position.
+            return prisma.sale.updateMany({
+              where: { id: updated.id, lat: null, address: updated.address, city: updated.city, state: updated.state, zip: updated.zip },
               data: { lat: geo.lat, lng: geo.lng },
             });
           }

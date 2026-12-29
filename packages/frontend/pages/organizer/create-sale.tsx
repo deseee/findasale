@@ -1333,7 +1333,8 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                 name="address"
                 value={form.address}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                  setForm(f => ({ ...f, address: e.target.value }))
+                  // The map position belongs to the picked address. A typed one is placed by the server.
+                  setForm(f => ({ ...f, address: e.target.value, lat: null, lng: null }))
                 }
                 onSuggestionSelected={(suggestion: {
                   address: string; city: string; state: string; zip: string; lat: number; lng: number;

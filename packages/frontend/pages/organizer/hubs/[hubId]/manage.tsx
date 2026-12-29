@@ -10,6 +10,8 @@ import Link from 'next/link';
 import { useHubById, useUpdateHub, useSetHubEvent } from '../../../../hooks/useHubs';
 import HubManagementNav from '../../../../components/HubManagementNav';
 import AddressAutocomplete from '../../../../components/AddressAutocomplete';
+import api from '../../../../lib/api';
+import { locateTypedAddress } from '../../../../lib/typedAddress';
 import { useAuth } from '../../../../components/AuthContext';
 import { useToast } from '../../../../components/ToastContext';
 import TierGate from '../../../../components/TierGate';
@@ -39,6 +41,8 @@ export default function HubManagePage() {
     lat: 0,
     lng: 0,
   });
+
+  const [isLocating, setIsLocating] = useState(false);
 
   const { data, isLoading } = useHubById(hubId as string, { enabled: !!hubId });
   const updateHubMutation = useUpdateHub(hubId as string);
@@ -78,8 +82,23 @@ export default function HubManagePage() {
 
   const handleSaveHub = async (e: React.FormEvent) => {
     e.preventDefault();
+    let hub = formData;
+    if (!hub.address.trim() || hub.address === data?.hub?.address) {
+      // No new address: the hub stays where it is.
+      if (!hub.lat || !hub.lng) hub = { ...hub, lat: data?.hub?.lat ?? 0, lng: data?.hub?.lng ?? 0 };
+    } else if (!hub.lat || !hub.lng) {
+      setIsLocating(true);
+      const typed = await locateTypedAddress(hub.address, hub, api.get);
+      setIsLocating(false);
+      if ('problem' in typed) {
+        showToast(typed.problem, 'error');
+        return;
+      }
+      hub = { ...hub, ...typed };
+      setFormData(hub);
+    }
     try {
-      await updateHubMutation.mutateAsync(formData);
+      await updateHubMutation.mutateAsync(hub);
       queryClient.invalidateQueries({ queryKey: ['hubs', 'my'] });
       queryClient.invalidateQueries({ queryKey: ['hubs', 'byId', hubId] });
       setEditMode(false);
@@ -229,7 +248,7 @@ export default function HubManagePage() {
                     id="hubAddress"
                     name="address"
                     value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                    onChange={(e) => setFormData({ ...formData, address: e.target.value, lat: 0, lng: 0 })}
                     onSuggestionSelected={(suggestion) =>
                       setFormData((prev) => ({
                         ...prev,
@@ -246,7 +265,7 @@ export default function HubManagePage() {
                   <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">
                     {formData.lat && formData.lng
                       ? `📍 ${formData.address}`
-                      : 'Select an address from the suggestions to update this hub\'s map location'}
+                      : 'Without a pick from the suggestions, we look up the typed address when you save'}
                   </p>
                 </div>
 
@@ -286,9 +305,9 @@ export default function HubManagePage() {
                 <button
                   type="submit"
                   className="w-full bg-sage-600 hover:bg-sage-700 text-white font-medium py-2 rounded-lg transition-colors"
-                  disabled={updateHubMutation.isPending}
+                  disabled={updateHubMutation.isPending || isLocating}
                 >
-                  {updateHubMutation.isPending ? 'Saving...' : 'Save Changes'}
+                  {updateHubMutation.isPending || isLocating ? 'Saving...' : 'Save Changes'}
                 </button>
               </form>
             ) : (

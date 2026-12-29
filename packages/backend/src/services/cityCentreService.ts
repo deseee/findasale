@@ -17,7 +17,7 @@ export interface CityCentre {
   geocoderStatus: GeocodeCityStateResult['status'];
 }
 
-/** The geocoder allows about one lookup a second, so a crawl of old pages must not build up a long queue. */
+/** Background lookups get 4 a minute, all jobs together, so a crawl of old pages must not build up a long queue. */
 const MAX_RECHECKS_AT_ONCE = 5;
 const rechecking = new Set<string>();
 

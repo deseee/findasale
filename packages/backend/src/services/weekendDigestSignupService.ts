@@ -418,6 +418,7 @@ const zipCache = new Map<string, { lat: number; lng: number } | null>();
 /**
  * Center of a ZIP code. First the average position of geocoded sales in that ZIP (no network call),
  * then OpenStreetMap Nominatim's postal-code search. Cached per process. Null when unknown.
+ * Only the weekly send asks (sendGuestWeeklyDigest), so the search waits its turn as a 'job': up to a few minutes.
  */
 export async function geocodeZip(zip: string): Promise<{ lat: number; lng: number } | null> {
   if (zipCache.has(zip)) return zipCache.get(zip) ?? null;

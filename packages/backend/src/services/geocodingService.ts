@@ -12,7 +12,7 @@
  */
 
 import axios from 'axios';
-import { NominatimUnavailableError, searchNominatim, type NominatimPriority } from './nominatimClient';
+import { NominatimUnavailableError, pagePatienceMs, searchNominatim, type NominatimPriority } from './nominatimClient';
 
 /** CityCoordinate.source of a centre whose match was checked to be a town of the name asked for (pickCityHit). */
 export const CHECKED_PLACE_SOURCE = 'nominatim-place';
@@ -27,6 +27,11 @@ export interface GeocodedResult {
 // In-memory cache, shared with the address form endpoint (geocodeController) and the backlog job
 const geocodeCache = new Map<string, GeocodedResult & { cachedAt: number }>();
 const CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+
+// Someone waiting for an address gets an answer within 10 s. Nominatim has the first 6, so the Census always gets its turn.
+const ADDRESS_LIMIT_MS = 10_000;
+const ADDRESS_NOMINATIM_LIMIT_MS = 6000;
+const CENSUS_TIMEOUT_MS = 8000;
 
 // Canadian (and other non-US) province/territory codes. US Census 400s on these,
 // so Strategy 3 is skipped and Nominatim (which covers Canada) is relied upon.
@@ -57,7 +62,8 @@ function logLookupError(what: string, err: unknown): void {
 
 /**
  * Geocode an address to lat/lng: Nominatim structured, Nominatim free text, then the US Census. An empty address gives the
- * middle of the city. While Nominatim can't be asked, the Census is still tried.
+ * middle of the city. While Nominatim can't be asked, the Census is still tried. With priority 'page' all of it together
+ * takes at most ADDRESS_LIMIT_MS.
  *
  * @param state  Two-letter state or province code
  * @param zip    ZIP code (optional but improves accuracy)
@@ -90,9 +96,12 @@ export async function geocodeAddressWithStatus(
     ['nominatim-freetext', { q: fullAddress, countrycodes: countryCode }],
   ];
   let sawError = false;
+  const startedAt = performance.now();
+  const leftOf = (limitMs: number) => limitMs - (performance.now() - startedAt);
   for (const [source, params] of lookups) {
     try {
-      const [hit] = await searchNominatim({ ...params, addressdetails: 1, limit: 1 }, priority);
+      const patience = Math.min(leftOf(ADDRESS_NOMINATIM_LIMIT_MS), pagePatienceMs());
+      const [hit] = await searchNominatim({ ...params, addressdetails: 1, limit: 1 }, priority, patience);
       if (hit && (countryCode === 'us' || cityResultMatchesRegion(hit, state, countryCode))) {
         return found({ lat: parseFloat(hit.lat), lng: parseFloat(hit.lon), displayName: hit.display_name, source });
       }
@@ -109,6 +118,7 @@ export async function geocodeAddressWithStatus(
   // requires `street` and 400s outright without it, rather than returning an
   // empty match list. Confirmed via live Railway logs 2026-07-20.
   if (countryCode !== 'us' || !(address || '').trim()) return nothing;
+  const censusTimeout = priority === 'page' ? Math.max(1, Math.min(CENSUS_TIMEOUT_MS, Math.floor(leftOf(ADDRESS_LIMIT_MS)))) : CENSUS_TIMEOUT_MS;
   try {
     const censusResponse = await axios.get('https://geocoding.geo.census.gov/geocoder/locations/address', {
       params: {
@@ -119,7 +129,8 @@ export async function geocodeAddressWithStatus(
         benchmark: 'Public_AR_Current',
         format: 'json',
       },
-      timeout: 8000,
+      timeout: censusTimeout,
+      signal: AbortSignal.timeout(censusTimeout), // `timeout` alone can miss a stuck connect
     });
 
     const match = censusResponse.data?.result?.addressMatches?.[0];
@@ -319,12 +330,24 @@ export function withApostrophe(city: string): string[] {
   return respelled === city ? [] : [respelled];
 }
 
+/** Lookups going on now. Visitors to the same new city page share one; a page never waits for a background job's. */
+const cityLookups = new Map<string, Promise<GeocodeCityStateResult>>();
+
 /** Centre of a city, with the difference between "no such place" and "couldn't find out" (see GeocodeOutcome). */
-export async function geocodeCityStateWithStatus(
+export function geocodeCityStateWithStatus(
   city: string,
   state: string,
   priority: NominatimPriority = 'page'
 ): Promise<GeocodeCityStateResult> {
+  const key = `${priority}|${city}|${state}`.toLowerCase();
+  const underWay = cityLookups.get(key);
+  if (underWay) return underWay;
+  const lookup = lookUpCity(city, state, priority).finally(() => cityLookups.delete(key));
+  cityLookups.set(key, lookup);
+  return lookup;
+}
+
+async function lookUpCity(city: string, state: string, priority: NominatimPriority): Promise<GeocodeCityStateResult> {
   if (!city || !state) return { result: null, status: 'not_found' };
 
   // An unrecognized state/province code can never be positively confirmed as
@@ -345,10 +368,13 @@ export async function geocodeCityStateWithStatus(
   const memoryKey = `${city}|${state}`.toLowerCase();
   if ((noSuchCity.get(memoryKey) ?? 0) > Date.now()) return { result: null, status: 'not_found' };
 
+  const giveUpAt = performance.now() + pagePatienceMs(); // for all the lookups below together
+
   try {
     const hits = await searchNominatim(
       { city, state, country: countryCode, addressdetails: 1, namedetails: 1, limit: 5 },
-      priority
+      priority,
+      giveUpAt - performance.now()
     );
 
     const hit = pickCityHit(hits, city, state, countryCode);
@@ -381,7 +407,8 @@ export async function geocodeCityStateWithStatus(
     try {
       const hits = await searchNominatim(
         { q: `${spelling}, ${state}`, addressdetails: 1, namedetails: 1, limit: 5, countrycodes: countryCode },
-        priority
+        priority,
+        giveUpAt - performance.now()
       );
 
       const hit = pickCityHit(hits, city, state, countryCode);

@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { geocodeAddressWithStatus, US_STATE_NAMES } from '../services/geocodingService';
-import { searchNominatim } from '../services/nominatimClient';
+import { NominatimUnavailableError, searchNominatim } from '../services/nominatimClient';
 
 // Reverse lookup: full state name -> USPS 2-letter code, built once from the
 // existing US_STATE_NAMES map (geocodingService.ts) so we don't hand-maintain
@@ -44,18 +44,39 @@ export const geocodeAddress = async (req: Request, res: Response) => {
 // create-sale wizard address step). This route did not previously exist --
 // every request 404'd and the frontend silently swallowed the error, so no
 // AddressAutocomplete picker on the site has ever returned real suggestions.
+//
+// OpenStreetMap's usage policy doesn't allow autocomplete on its public server (operations.osmfoundation.org/policies/
+// nominatim), so until this has a provider of its own it asks as little as it can: AddressAutocomplete.tsx asks only after
+// a pause in the typing, and the same text is never asked twice in a week, whoever types it.
+const SUGGESTION_MIN_LENGTH = 6; // the same as in AddressAutocomplete.tsx
+const SUGGESTION_PATIENCE_MS = 4000;
+const SUGGESTION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SUGGESTION_CACHE_MAX = 5000;
+/** Promises, so that a question still being answered is shared too. Failed ones are taken out again. */
+const suggestionCache = new Map<string, { at: number; hits: Promise<any[]> }>();
+
+function suggestionHits(q: string, countrycodes: string): Promise<any[]> {
+  const key = `${countrycodes}|${q}`.toLowerCase();
+  const cached = suggestionCache.get(key);
+  if (cached && Date.now() - cached.at < SUGGESTION_TTL_MS) return cached.hits;
+  const hits = searchNominatim({ q, addressdetails: 1, limit: 5, countrycodes }, 'page', SUGGESTION_PATIENCE_MS);
+  suggestionCache.delete(key); // so that it goes to the end of the map: the first key is always the oldest
+  if (suggestionCache.size >= SUGGESTION_CACHE_MAX) suggestionCache.delete(suggestionCache.keys().next().value as string);
+  suggestionCache.set(key, { at: Date.now(), hits });
+  hits.catch(() => suggestionCache.delete(key));
+  return hits;
+}
+
 export const autocompleteAddress = async (req: Request, res: Response) => {
   try {
     const { q, countrycodes } = req.query;
 
-    if (!q || typeof q !== 'string' || q.trim().length < 3) {
+    const text = typeof q === 'string' ? q.trim().replace(/\s+/g, ' ') : '';
+    if (text.length < SUGGESTION_MIN_LENGTH) {
       return res.json([]);
     }
 
-    const results = await searchNominatim(
-      { q, addressdetails: 1, limit: 5, countrycodes: typeof countrycodes === 'string' && countrycodes ? countrycodes : 'us' },
-      'page'
-    );
+    const results = await suggestionHits(text, typeof countrycodes === 'string' && countrycodes ? countrycodes : 'us');
 
     const suggestions = results.map((item: any) => {
       const addr = item.address || {};
@@ -76,10 +97,8 @@ export const autocompleteAddress = async (req: Request, res: Response) => {
 
     return res.json(suggestions);
   } catch (error: any) {
-    // Match the frontend's existing catch-and-clear behavior: on any failure
-    // (timeout, Nominatim down, etc.) return an empty list rather than a 500,
-    // since AddressAutocomplete.tsx already treats a thrown error as "no suggestions."
-    console.error('Autocomplete error:', error.message);
-    return res.json([]);
+    // Not an empty list: that reads as "No addresses found". AddressAutocomplete.tsx says to type the address instead.
+    if (!(error instanceof NominatimUnavailableError)) console.error('Autocomplete error:', error.message);
+    return res.status(503).json({ code: 'ADDRESS_SUGGESTIONS_BUSY', message: 'Address suggestions are busy right now. You can type the address yourself.' });
   }
 };

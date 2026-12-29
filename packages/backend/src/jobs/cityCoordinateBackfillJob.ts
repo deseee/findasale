@@ -26,7 +26,8 @@
  *   nothing. MAX_SLUGS_PER_RUN bounds wall-clock time; the next run picks up the rest.
  * - Prioritized: cities with the most ACTIVE inventory are geocoded first, so the
  *   runs that matter most land first.
- * - Rate-limited: lookups wait in nominatimClient.ts's queue, behind pages and forms.
+ * - Rate-limited: lookups wait in nominatimClient.ts's queue, behind pages and forms, and all
+ *   jobs together get 4 a minute.
  *   Nominatim is free; no billed geocoder is used here.
  * - Negative cache: slugs that cannot be resolved are recorded in CityGeocodeFailure
  *   so they stop consuming rate-limited requests a resolvable city could have used.
@@ -45,7 +46,7 @@ import { cronGuard } from '../utils/cronGuard';
 import { canonicalCitySlug } from '../utils/citySlug';
 import { geocodeCityStateWithStatus } from '../services/geocodingService';
 
-/** Bounded so one cron run cannot occupy the process for hours. */
+/** One to three lookups each, 15 s apart: 40 to 110 minutes, up to twice that while other jobs ask too. The next run is 6 hours later. */
 const MAX_SLUGS_PER_RUN = 150;
 
 /** Attempts before a slug is marked permanent, which means it is retried once in PERMANENT_RETRY_DAYS only. */
@@ -354,8 +355,8 @@ export async function runCityCoordinateBackfill(
 
 /**
  * Schedule the city-coordinate backfill cron — every 6 hours at :30.
- * Offset from geocodeBacklogJob (which runs on the hour, every 2 hours) so that the two
- * do not wait on each other in the Nominatim queue.
+ * Offset from geocodeBacklogJob (which runs on the hour, every 2 hours). While both run, they
+ * take turns in the Nominatim queue.
  */
 export function scheduleCityCoordinateBackfillCron(): void {
   cron.schedule(

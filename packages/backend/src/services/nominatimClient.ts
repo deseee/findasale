@@ -1,10 +1,13 @@
 /**
- * The only door to nominatim.openstreetmap.org. Every backend lookup goes through searchNominatim(), because the service
- * allows one request a second for the whole server and refuses all of them for a while once that is broken.
+ * The only door to nominatim.openstreetmap.org. Every backend lookup goes through searchNominatim(), because its usage
+ * policy (https://operations.osmfoundation.org/policies/nominatim/) allows one request a second for the whole server, and
+ * scripts that run on a schedule 4 a minute. Once that is broken it refuses all of them for a while.
  *
  *  - One request at a time, their starts at least MIN_GAP_MS apart, whoever asks.
- *  - 'page' (someone is waiting) goes ahead of 'job' (cron runs, background checks). A page whose turn would take longer
- *    than PAGE_MAX_WAIT_MS gets NominatimUnavailableError instead of a longer wait.
+ *  - 'job' (cron runs, background checks) starts at least JOB_GAP_MS after the job lookup before it, all jobs together. Its
+ *    turn can take minutes, so it has no time limit in the queue: only the request itself has one, REQUEST_TIMEOUT_MS.
+ *  - 'page' (someone is waiting) goes ahead of 'job' and never waits for JOB_GAP_MS. A page without its answer after
+ *    pagePatienceMs() gets NominatimUnavailableError instead of a longer wait.
  *  - When Nominatim refuses, nothing is asked until the pause is over: everyone waiting, and everyone who asks meanwhile,
  *    gets NominatimUnavailableError at once. Callers carry on with their other sources or answer "error".
  *
@@ -17,8 +20,11 @@ const SEARCH_URL = 'https://nominatim.openstreetmap.org/search';
 const USER_AGENT = 'FindA.Sale/1.0 (https://finda.sale; support@finda.sale)';
 
 const MIN_GAP_MS = 1100;
+const JOB_GAP_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 8000;
-const PAGE_MAX_WAIT_MS = 4000;
+// City pages set no time limit of their own; the backend cuts every request off after 30 s (middleware/requestTimeout.ts).
+const PAGE_PATIENCE_MS = 15_000; // about 13 city pages at once
+const PAGE_PATIENCE_WHEN_FAILING_MS = 4000;
 
 const FIRST_PAUSE_MS = 10 * 60 * 1000; // doubles with each refusal in a row
 const LONGEST_PAUSE_MS = 2 * 60 * 60 * 1000;
@@ -41,25 +47,44 @@ interface Waiting {
   timer?: ReturnType<typeof setTimeout>;
 }
 
+/** For the gap and the pause: unlike Date.now(), it never jumps when the server's clock is set. */
+const now = () => performance.now();
+
 const waiting: Record<NominatimPriority, Waiting[]> = { page: [], job: [] };
 let working = false;
-let lastStartedAt = 0;
+let lastStartedAt = -Infinity;
+let lastJobStartedAt = -Infinity;
+let wakeUp = () => {}; // ends the wait for the next turn early
+let failing = false; // the last request got no answer
 let pausedUntil = 0;
 let refusalsInARow = 0;
 
-/** Search Nominatim. Resolves to its matches (an empty list = it looked and there is none); rejects when it could not answer. */
-export function searchNominatim(params: Record<string, unknown>, priority: NominatimPriority): Promise<any[]> {
+/** How long a page should wait for its answer, all its lookups together: long while Nominatim answers, short when it doesn't. */
+export const pagePatienceMs = () => (failing ? PAGE_PATIENCE_WHEN_FAILING_MS : PAGE_PATIENCE_MS);
+
+/**
+ * Search Nominatim. Resolves to its matches (an empty list = it looked and there is none); rejects when it could not answer.
+ *
+ * @param patienceMs  For a page: how long to wait for the answer, its turn in the queue included. A job waits its turn.
+ */
+export function searchNominatim(
+  params: Record<string, unknown>,
+  priority: NominatimPriority,
+  patienceMs: number = pagePatienceMs()
+): Promise<any[]> {
   return new Promise((resolve, reject) => {
-    if (Date.now() < pausedUntil) return reject(new NominatimUnavailableError('paused'));
+    if (now() < pausedUntil) return reject(new NominatimUnavailableError('paused'));
     const ask: Waiting = { params, resolve, reject };
     if (priority === 'page') {
-      if (waiting.page.length * MIN_GAP_MS >= PAGE_MAX_WAIT_MS) return reject(new NominatimUnavailableError('busy'));
+      if (waiting.page.length * MIN_GAP_MS >= patienceMs) return reject(new NominatimUnavailableError('busy'));
       ask.timer = setTimeout(() => {
-        waiting.page.splice(waiting.page.indexOf(ask), 1);
+        const at = waiting.page.indexOf(ask);
+        if (at !== -1) waiting.page.splice(at, 1); // else it is being asked now, and the answer comes too late
         reject(new NominatimUnavailableError('busy'));
-      }, PAGE_MAX_WAIT_MS);
+      }, patienceMs);
     }
     waiting[priority].push(ask);
+    if (priority === 'page') wakeUp(); // the queue may be waiting for a job's turn
     void work();
   });
 }
@@ -68,29 +93,48 @@ async function work(): Promise<void> {
   if (working) return;
   working = true;
   while (waiting.page.length + waiting.job.length > 0) {
-    // The upper bound is for a clock that was set back.
-    const gap = Math.min(lastStartedAt + MIN_GAP_MS - Date.now(), MIN_GAP_MS);
-    if (gap > 0) await new Promise((r) => setTimeout(r, gap));
-    const ask = waiting.page.shift() ?? waiting.job.shift(); // picked after the gap, so a page that came meanwhile is first
-    if (!ask) continue;
-    clearTimeout(ask.timer);
-    lastStartedAt = Date.now();
+    const priority: NominatimPriority = waiting.page.length > 0 ? 'page' : 'job';
+    const turn = Math.max(lastStartedAt + MIN_GAP_MS, priority === 'job' ? lastJobStartedAt + JOB_GAP_MS : 0);
+    if (turn > now()) {
+      await sleepUntil(turn);
+      continue; // a page may have come meanwhile, or given up
+    }
+    const ask = waiting[priority].shift()!;
+    lastStartedAt = now();
+    if (priority === 'job') lastJobStartedAt = lastStartedAt;
     try {
       const hits = await request(ask.params);
       refusalsInARow = 0;
+      failing = false;
       ask.resolve(hits);
     } catch (err) {
-      const status = (err as any)?.response?.status;
-      if (isRefusal(status)) {
-        pause(status, (err as any).response.headers?.['retry-after']);
+      failing = true;
+      const status = err instanceof BlockPageError ? 'a block page' : (err as any)?.response?.status;
+      if (err instanceof BlockPageError || isRefusal(status)) {
+        pause(status, (err as any).response?.headers?.['retry-after']);
         ask.reject(new NominatimUnavailableError('paused'));
       } else {
         ask.reject(err);
       }
     }
+    clearTimeout(ask.timer);
   }
   working = false;
 }
+
+/** Until that time, or until wakeUp(). */
+function sleepUntil(time: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, Math.ceil(time - now()));
+    wakeUp = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+}
+
+/** Answered 200, but with a web page (or other text) where JSON belongs: a refusal in disguise. */
+class BlockPageError extends Error {}
 
 async function request(params: Record<string, unknown>): Promise<any[]> {
   const response = await axios.get(SEARCH_URL, {
@@ -99,7 +143,7 @@ async function request(params: Record<string, unknown>): Promise<any[]> {
     timeout: REQUEST_TIMEOUT_MS,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS + 2000), // `timeout` alone can miss a stuck connect, which would hold up the queue
   });
-  // A block page served as 200 must not read as "no match".
+  if (typeof response.data === 'string') throw new BlockPageError('Nominatim answered with a page instead of JSON');
   if (!Array.isArray(response.data)) throw new Error('Nominatim answered with something other than a list of matches');
   return response.data;
 }
@@ -120,15 +164,15 @@ function retryAfterMs(header: unknown): number | null {
   return ms > 0 ? Math.min(ms, LONGEST_RETRY_AFTER_MS) : null;
 }
 
-function pause(status: number, retryAfter: unknown): void {
+function pause(status: number | string, retryAfter: unknown): void {
   const ownPause = Math.min(FIRST_PAUSE_MS * 2 ** refusalsInARow, LONGEST_PAUSE_MS);
   const ms = Math.max(retryAfterMs(retryAfter) ?? ownPause, MIN_GAP_MS);
   refusalsInARow++;
-  pausedUntil = Date.now() + ms;
+  pausedUntil = now() + ms;
   const dropped = [...waiting.page.splice(0), ...waiting.job.splice(0)];
   for (const ask of dropped) {
     clearTimeout(ask.timer);
     ask.reject(new NominatimUnavailableError('paused'));
   }
-  console.warn(`[nominatim] refused with status ${status}: no lookups for ${Math.ceil(ms / 1000)}s (${dropped.length} waiting were turned away)`);
+  console.warn(`[nominatim] refused with ${status}: no lookups for ${Math.ceil(ms / 1000)}s (${dropped.length} waiting were turned away)`);
 }

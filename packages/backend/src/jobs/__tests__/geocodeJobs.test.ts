@@ -1,7 +1,7 @@
 /** The geocoding crons: a sale with no match is retried ever less often, and an outage counts against nobody. */
 const cursor: { value: string | null } = { value: null };
 const prisma = {
-  sale: { findMany: jest.fn(), updateMany: jest.fn() },
+  sale: { findMany: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
   cronCursor: {
     findUnique: jest.fn(async () => (cursor.value === null ? null : { cursor: cursor.value })),
     upsert: jest.fn(async ({ update }: any) => { cursor.value = update.cursor; }),
@@ -18,8 +18,9 @@ jest.mock('../../services/geocodingService', () => ({
   geocodeCityStateWithStatus: (...a: unknown[]) => city(...a),
 }));
 
-import { runGeocodeBacklog } from '../geocodeBacklogJob';
+import { recordMisses, runGeocodeBacklog } from '../geocodeBacklogJob';
 import { runCityCoordinateBackfill } from '../cityCoordinateBackfillJob';
+import { bulkUpdateGeocodedSales, getBatchOfUngeocodedSales } from '../../controllers/internalGeocodingController';
 
 const HOUR = 3600_000;
 const sale = (id: string, street = `${id} Main St`) => ({ id, address: street, city: 'Troy', state: 'MI', zip: '48083', sourceName: null });
@@ -83,8 +84,103 @@ describe('geocodeBacklog', () => {
     cursor.value = 'not json';
     address.mockResolvedValue({ result: { lat: 1, lng: 2 }, status: 'ok' });
     await run(runGeocodeBacklog);
-    expect(prisma.sale.updateMany).toHaveBeenCalledWith({ where: { id: '1', lat: null }, data: { lat: 1, lng: 2 } });
+    expect(prisma.sale.updateMany).toHaveBeenCalledWith({
+      where: { id: '1', lat: null, address: '1 Main St', city: 'Troy', state: 'MI', zip: '48083' }, // not if the address was corrected meanwhile
+      data: { lat: 1, lng: 2 },
+    });
     expect(cursor.value).toBe('{}');
+  });
+
+  it('stops after 55 minutes and leaves the rest for the next run, which waits its turn', async () => {
+    address.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 29_000)); // two lookups 15 s apart; the job itself waits 1 s more
+      return miss;
+    });
+    backlog = Array.from({ length: 150 }, (_, i) => sale(`${i}`));
+    const first = runGeocodeBacklog();
+    await jest.advanceTimersByTimeAsync(20 * 60_000);
+    await runGeocodeBacklog(); // does nothing: the first is still going
+    expect(prisma.sale.findMany).toHaveBeenCalledTimes(1);
+    expect(Object.keys(JSON.parse(cursor.value!))).toHaveLength(40); // a restart now would lose nothing
+    await jest.advanceTimersByTimeAsync(36 * 60_000);
+    await first;
+    expect(tried()).toHaveLength(110);
+
+    address.mockClear();
+    const second = runGeocodeBacklog();
+    await jest.advanceTimersByTimeAsync(56 * 60_000);
+    await second;
+    expect(tried()).toEqual(backlog.slice(110).map((s) => s.address));
+  });
+
+  it('runs again after a run that failed', async () => {
+    prisma.sale.findMany.mockRejectedValueOnce(new Error('no database'));
+    await expect(runGeocodeBacklog()).rejects.toThrow('no database');
+    await run(runGeocodeBacklog);
+    expect(tried()).toHaveLength(2);
+  });
+
+  it('leaves out removed sales, and forgets them, the last one too', async () => {
+    await run(runGeocodeBacklog);
+    expect(prisma.sale.findMany.mock.calls[0][0].where.deletedAt).toBeNull();
+    expect(Object.keys(JSON.parse(cursor.value!))).toHaveLength(2);
+    backlog = [];
+    await run(runGeocodeBacklog);
+    expect(cursor.value).toBe('{}');
+  });
+});
+
+describe('the GitHub workflow', () => {
+  const call = async (handler: Function, req: object) => {
+    const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) };
+    await handler({ headers: { 'x-scraper-key': 'k' }, query: {}, ...req }, res);
+    await jest.advanceTimersByTimeAsync(0);
+    return res.json.mock.calls[0][0];
+  };
+  const batch = (query = {}) => call(getBatchOfUngeocodedSales, { query });
+  const post = (body: object) => call(bulkUpdateGeocodedSales, { body });
+  const ids = (answer: any) => answer.sales.map((s: any) => s.id);
+  beforeEach(() => { process.env.INTERNAL_SCRAPER_KEY = 'k'; });
+  afterAll(() => { delete process.env.INTERNAL_SCRAPER_KEY; });
+
+  it('gets only the sales that are due', async () => {
+    await run(runGeocodeBacklog); // misses both
+    backlog = [sale('1'), sale('2'), sale('3'), sale('4')];
+    expect(await batch({ limit: '1', offset: '1' })).toMatchObject({ sales: [{ id: '4' }], total: 2, hasMore: false });
+    expect(prisma.sale.findMany.mock.lastCall![0].where).toMatchObject({ lat: null, deletedAt: null });
+    jest.advanceTimersByTime(25 * HOUR);
+    expect(ids(await batch())).toEqual(['3', '4', '1', '2']);
+  });
+
+  it('has its own misses put on the schedule, each once', async () => {
+    const { sales } = await batch();
+    await post({ results: [], notFound: [sales[0].key] });
+    await post({ results: [], notFound: [sales[0].key] });
+    expect(JSON.parse(cursor.value!)[sales[0].key][0]).toBe(1);
+    expect(ids(await batch())).toEqual(['2']);
+    await run(runGeocodeBacklog);
+    expect(tried()).toEqual(['2 Main St']);
+  });
+
+  it('keeps its misses when it reports them during a run of the job', async () => {
+    const { sales } = await batch();
+    backlog = [sale('1'), sale('2'), sale('3')];
+    address.mockImplementationOnce(async () => {
+      await recordMisses([sales[1].key]);
+      return miss;
+    }).mockResolvedValueOnce(outage);
+    await run(runGeocodeBacklog);
+    expect(Object.values(JSON.parse(cursor.value!)).map((m: any) => m[0])).toEqual([1, 1, 1]);
+  });
+
+  it('saves a position only for the address that was looked up', async () => {
+    const [one, two] = (await batch()).sales;
+    prisma.sale.findUnique.mockImplementation(async ({ where }: any) => {
+      const { sourceName: _s, ...row } = where.id === '1' ? sale('1', '1 Corrected Ave') : sale('2');
+      return row;
+    });
+    await post({ results: [{ id: '1', lat: 1, lng: 1, key: one.key }, { id: '2', lat: 2, lng: 2, key: two.key }] });
+    expect(prisma.sale.updateMany.mock.calls.map((c) => [c[0].where.id, c[0].where.address, c[0].data.lat])).toEqual([['2', '2 Main St', 2]]);
   });
 });
 

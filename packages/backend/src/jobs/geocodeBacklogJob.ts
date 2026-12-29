@@ -1,10 +1,14 @@
 /**
  * Geocode Backlog Cron — Automatically geocode published sales with missing lat/lng
  *
- * Runs every 2 hours. Looks up to 200 PUBLISHED sales with lat IS NULL, never-tried ones
- * first, via geocodingService (Nominatim, then US Census). An address that isn't found is
- * tried again a day later, and after three misses once a week, for as long as it is published.
+ * Runs every 2 hours, for at most MAX_RUN_MS. Looks up PUBLISHED sales with lat IS NULL, never-tried
+ * ones first, via geocodingService (Nominatim, then US Census). A sale takes up to two Nominatim
+ * lookups, 15 s apart (nominatimClient), so a run gets through 110 to 200, fewer while other jobs
+ * ask too. The rest is for the next run.
+ * An address that isn't found is tried again a day later, and after three misses once a week, for as
+ * long as it is published.
  * A lookup that couldn't be made (outage, refusal) is no miss: that sale is due again next run.
+ * The GitHub workflow geocode-ungeocoded-sales.yml keeps to the same schedule (internalGeocodingController).
  *
  * Google Maps API is intentionally NOT used (billing lockdown — see project docs).
  *
@@ -19,8 +23,10 @@ import { geocodeAddressWithStatus } from '../services/geocodingService';
 import { cronGuard } from '../utils/cronGuard';
 
 const BATCH_SIZE = 200;
+/** So that the 02:00 run is done when the GitHub workflow starts, at 03:00, and they don't look up the same sales. */
+const MAX_RUN_MS = 55 * 60 * 1000;
 /** How much of the backlog is read to pick a batch from; about 100 sales in December 2026. */
-const MAX_WAITING = 5000;
+export const MAX_WAITING = 5000;
 
 const CENSUS_GAP_MS = 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -47,8 +53,53 @@ async function loadMisses(): Promise<Misses> {
 const saveMisses = (misses: Misses, processed: number) =>
   saveCronCursor(JOB_NAME, JSON.stringify(Object.fromEntries(misses)), processed);
 
-function missKey(sale: { id: string; address: string | null; city: string | null; state: string | null; zip: string | null }): string {
+interface SaleAddress {
+  id: string;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  zip: string | null;
+}
+
+export function missKey(sale: SaleAddress): string {
   return createHash('sha1').update([sale.id, sale.address, sale.city, sale.state, sale.zip].join('|')).digest('hex').slice(0, 16);
+}
+
+/** The sales whose turn it is, never-tried ones first and then the longest overdue; and what is on record for the rest. */
+async function onSchedule<T extends SaleAddress>(sales: T[], now: number) {
+  const saved = await loadMisses();
+  const misses: Misses = new Map(); // only sales still waiting, so the row can't grow forever
+  const untried: Array<[string, T]> = [];
+  const retries: typeof untried = [];
+  for (const sale of sales) {
+    const key = missKey(sale);
+    const before = saved.get(key);
+    if (before) misses.set(key, before);
+    if (!before) untried.push([key, sale]);
+    else if (before[1] <= now) retries.push([key, sale]);
+  }
+  retries.sort(([a], [b]) => misses.get(a)![1] - misses.get(b)![1]);
+  return { misses, untried, retries };
+}
+
+/** The sales to look up now, for the GitHub workflow. Each has the key that names it and the address that is looked up. */
+export async function salesDue<T extends SaleAddress>(sales: T[]): Promise<Array<T & { key: string }>> {
+  const { untried, retries } = await onSchedule(sales, Date.now());
+  return [...untried, ...retries].map(([key, sale]) => ({ ...sale, key }));
+}
+
+function addMiss(misses: Misses, key: string, now: number): number {
+  const count = (misses.get(key)?.[0] ?? 0) + 1;
+  misses.set(key, [count, now + delayAfter(count)]);
+  return count;
+}
+
+/** Count misses found elsewhere, except for a sale that this job has just put off itself. */
+export async function recordMisses(keys: string[]): Promise<void> {
+  const misses = await loadMisses();
+  const now = Date.now();
+  for (const key of keys) if ((misses.get(key)?.[1] ?? 0) <= now) addMiss(misses, key, now);
+  await saveMisses(misses, keys.length);
 }
 
 /**
@@ -71,17 +122,33 @@ function isUngeocodeable(address: string, city: string, state: string): boolean 
   return !hasDigit && wordCount < 2;
 }
 
+let running = false;
+
 /**
  * Main backlog geocoding function.
  * Geocodes up to BATCH_SIZE PUBLISHED sales with null lat that are due,
- * and writes lat/lng back via Prisma.
+ * and writes lat/lng back via Prisma. Does nothing while an earlier run is still going.
  */
 export async function runGeocodeBacklog(): Promise<void> {
-  // Fetch sales missing coordinates — same filter as internalGeocodingController
+  if (running) {
+    console.warn('[geocodeBacklog] The previous run is still going — skipping this one.');
+    return;
+  }
+  running = true;
+  try {
+    await geocodeDueSales();
+  } finally {
+    running = false;
+  }
+}
+
+async function geocodeDueSales(): Promise<void> {
+  // Fetch sales missing coordinates — same filter as internalGeocodingController. Records of any other sale are dropped.
   const ungeocoded = await prisma.sale.findMany({
     where: {
       lat: null,
       status: 'PUBLISHED',
+      deletedAt: null,
       city: { not: '' },
       state: { not: '' },
     },
@@ -99,22 +166,12 @@ export async function runGeocodeBacklog(): Promise<void> {
 
   if (ungeocoded.length === 0) {
     console.log('[geocodeBacklog] No ungeocoded PUBLISHED sales found — backlog clear.');
+    await saveMisses(new Map(), 0);
     return;
   }
 
-  const saved = await loadMisses();
-  const misses: Misses = new Map(); // only sales still waiting, so the row can't grow forever
-  const untried: Array<[string, (typeof ungeocoded)[number]]> = [];
-  const retries: typeof untried = [];
   const now = Date.now();
-  for (const sale of ungeocoded) {
-    const key = missKey(sale);
-    const before = saved.get(key);
-    if (before) misses.set(key, before);
-    if (!before) untried.push([key, sale]);
-    else if (before[1] <= now) retries.push([key, sale]);
-  }
-  retries.sort(([a], [b]) => misses.get(a)![1] - misses.get(b)![1]); // the longest overdue first
+  const { misses, untried, retries } = await onSchedule(ungeocoded, now);
   const sales = [...untried, ...retries].slice(0, BATCH_SIZE);
 
   console.log(
@@ -122,12 +179,17 @@ export async function runGeocodeBacklog(): Promise<void> {
       `(${untried.length} new, ${retries.length} due again).`
   );
 
+  await saveMisses(misses, sales.length); // forgets the sales that no longer wait
+
   let succeeded = 0;
   let failed = 0;
   let unavailable = 0;
   let skipped = 0;
+  let processed = 0;
 
   for (const [key, sale] of sales) {
+    if (Date.now() - now >= MAX_RUN_MS) break;
+    processed++;
     try {
       // Skip clearly-hopeless fragments before burning all 3 strategies on them.
       if (isUngeocodeable(sale.address ?? '', sale.city ?? '', sale.state ?? '')) {
@@ -148,26 +210,26 @@ export async function runGeocodeBacklog(): Promise<void> {
       );
 
       if (result) {
-        // Only write if still null (guard against concurrent updates)
+        // Only write if still null and still at the address that was looked up (guard against concurrent updates)
         const updated = await prisma.sale.updateMany({
-          where: { id: sale.id, lat: null },
+          where: { id: sale.id, lat: null, address: sale.address, city: sale.city, state: sale.state, zip: sale.zip },
           data: { lat: result.lat, lng: result.lng },
         });
 
-        misses.delete(key);
         if (updated.count > 0) {
           succeeded++;
         } else {
-          // Race condition: another process already geocoded this sale — skip silently
-          console.log(`[geocodeBacklog] Sale ${sale.id} already geocoded by another process — skipping.`);
+          // A corrected address has another key, so the next run looks it up.
+          console.log(`[geocodeBacklog] Sale ${sale.id} was geocoded or had its address changed meanwhile — skipping.`);
         }
       } else if (status === 'error') {
         unavailable++;
       } else {
         failed++;
-        const count = (misses.get(key)?.[0] ?? 0) + 1;
-        misses.set(key, [count, now + delayAfter(count)]);
-        if (failed % 10 === 0) await saveMisses(misses, sales.length); // a restart mid-run loses little
+        const count = addMiss(misses, key, now);
+        // At once, because a restart is likely in a run this long. The workflow may have put misses on record meanwhile.
+        for (const [k, miss] of await loadMisses()) if (miss[1] > (misses.get(k)?.[1] ?? 0)) misses.set(k, miss);
+        await saveMisses(misses, processed);
         console.log(
           `[geocodeBacklog] No match for sale ${sale.id} (${sale.city}, ${sale.state}) ` +
             `source=${sale.sourceName ?? 'unknown'}, miss ${count}, next try in ${delayAfter(count) / DAY_MS}d`
@@ -182,14 +244,13 @@ export async function runGeocodeBacklog(): Promise<void> {
       );
     }
 
-    // Nominatim has its own queue. This is for the Census service, the only one asked while Nominatim refuses.
+    // Nominatim has its own, slower queue. This is for the Census service, the only one asked while Nominatim refuses.
     await sleep(CENSUS_GAP_MS);
   }
 
-  await saveMisses(misses, sales.length);
   console.log(
     `[geocodeBacklog] Run complete — geocoded: ${succeeded}, failed: ${failed}, lookup unavailable: ${unavailable}, ` +
-      `skipped: ${skipped}, total processed: ${sales.length}`
+      `skipped: ${skipped}, total processed: ${processed}, left for the next run: ${untried.length + retries.length - processed}`
   );
 }
 
