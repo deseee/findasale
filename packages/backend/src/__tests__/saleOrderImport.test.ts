@@ -308,6 +308,30 @@ describe('filling sales (database)', () => {
     expect(await salesOf(id)).toEqual([expect.objectContaining({ soldPrice: 30, priceSource: 'ORGANIZER' })]);
   });
 
+  it('one copy of several marked sold together gets a line of its own, and the others stay', async () => {
+    // Marked sold as a whole: the stock never counted the copies. And the usual case, where it did.
+    for (const over of [{ stockTotal: 6, stockSold: 0 }, { stockTotal: 10, stockSold: 6 }]) {
+      const { id } = await makeItem({ ...over, lastSoldVia: null });
+      const it = await prisma.item.findUniqueOrThrow({ where: { id } });
+      const lines = async () => (await salesOf(id)).map((r) => [r.quantity, r.channel, r.soldPrice]).sort((a, b) => Number(a[0]) - Number(b[0]));
+      expect(await editItemSale(it, `item:${id}`, { copies: 7, soldPrice: 6 })).toMatchObject({ ok: false, status: 409 });
+      expect(await editItemSale(it, `item:${id}`, { copies: 1, channel: 'FACEBOOK', soldPrice: 6, soldAt: day('2026-12-24') })).toMatchObject({ ok: true });
+      expect(await lines()).toEqual([[1, 'FACEBOOK', 6], [5, null, null]]);
+      const priced = (await salesOf(id)).find((r) => r.quantity === 1)!;
+      expect(await editItemSale(it, priced.key, { soldPrice: 7 })).toMatchObject({ ok: true });
+      expect(await editItemSale(it, `item:${id}`, { copies: 2, channel: 'IN_PERSON', soldPrice: 9 })).toMatchObject({ ok: true });
+      expect(await lines()).toEqual([[1, 'FACEBOOK', 7], [2, 'IN_PERSON', 9], [3, null, null]]);
+      const pair = (await salesOf(id)).find((r) => r.quantity === 2)!;
+      expect(await editItemSale(it, pair.key, { copies: 1, soldPrice: 4 })).toMatchObject({ ok: false, status: 409 });
+    }
+  });
+
+  it('an order for one of several copies marked sold together leaves the others on the list', async () => {
+    const { id, title } = await makeItem({ stockTotal: 6, stockSold: 0, lastSoldVia: null });
+    expect(await applySaleOrders(ORG, [{ channel: 'FACEBOOK', orderId: `${RUN}-six`, title, price: 6, source: 'ORDER_PAGE', soldAt: new Date() }])).toMatchObject({ filled: 1 });
+    expect((await salesOf(id)).map((r) => [r.quantity, r.channel, r.soldPrice]).sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual([[1, 'FACEBOOK', 6], [5, null, null]]);
+  });
+
   it('an undone sale does not take its old order back', async () => {
     const { id, title } = await makeItem({ lastSoldVia: 'POSHMARK' });
     const o: SaleOrder = { channel: 'POSHMARK', orderId: `${RUN}-p1`, title, price: 10, source: 'ORDER_PAGE', soldAt: new Date() };

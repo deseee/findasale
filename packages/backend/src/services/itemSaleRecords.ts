@@ -519,13 +519,37 @@ export interface ItemSalePatch {
   channel?: PickableSaleChannel | null;
   soldAt?: Date | null;
   soldPrice?: number | null;
+  /** Of a line of several copies: how many of them this is about. They get a line of their own. */
+  copies?: number;
 }
+
+/** What a transaction of our database client offers these functions. */
+export type SaleTx = Pick<typeof prisma, 'item' | 'itemSaleRecord'>;
 
 export type ItemSaleEditResult = { ok: true; sales: ItemSaleRow[] } | { ok: false; status: number; message: string };
 
+/**
+ * Takes `copies` off a line that stands for several copies, before they get a line of their own. The rest stays on it. A line that
+ * only comes from the stock count shrinks by itself, except when the stock does not count those copies: then the rest is saved.
+ * Gives the source for the new line, or null when the line changed in between.
+ */
+export async function takeCopiesOff(item: SoldInfoItem, rows: ItemSaleRow[], row: ItemSaleRow, copies: number, tx: SaleTx): Promise<string | null> {
+  const where = row.key.startsWith('rec:') ? { id: row.key.slice(4) } : { externalKey: row.key };
+  const saved = await tx.itemSaleRecord.findFirst({ where: { ...where, itemId: item.id, voidedAt: null }, select: { id: true, source: true } });
+  if (saved) {
+    const kept = await tx.itemSaleRecord.updateMany({ where: { id: saved.id, voidedAt: null, quantity: row.quantity }, data: { quantity: row.quantity - copies } });
+    return kept.count === 1 ? saved.source : null;
+  }
+  if (rows.reduce((n, r) => n + r.quantity, 0) > (item.stockSold ?? 0)) {
+    await tx.itemSaleRecord.create({ data: { itemId: item.id, channel: row.channel, quantity: row.quantity - copies, source: 'EDIT', externalKey: row.key } });
+  }
+  return 'EDIT';
+}
+
 /** Changes one sale of an item the caller owns. Only the sale's details change: never stock, status or Item.price. */
 export async function editItemSale(item: SoldInfoItem, key: string, patch: ItemSalePatch): Promise<ItemSaleEditResult> {
-  const row = (await loadItemSales([item])).get(item.id)?.find((r) => r.key === key);
+  const rows = (await loadItemSales([item])).get(item.id) ?? [];
+  const row = rows.find((r) => r.key === key);
   if (!row) return { ok: false, status: 404, message: 'That sale is no longer on this item. Refresh and try again.' };
   if (!row.editable) {
     return { ok: false, status: 409, message: 'This sale was paid through FindA.Sale, so its details come from the payment and cannot be changed.' };
@@ -540,7 +564,17 @@ export async function editItemSale(item: SoldInfoItem, key: string, patch: ItemS
     ...(patch.soldPrice !== undefined ? { soldPrice: patch.soldPrice, priceSource: patch.soldPrice === null ? null : 'ORGANIZER' } : {}),
     ...(patch.soldAt !== undefined ? { soldAt: patch.soldAt, soldAtBasis: patch.soldAt ? 'EDITED' : null } : {}),
   };
-  if (key.startsWith('rec:')) {
+  const copies = patch.copies ?? row.quantity;
+  if (copies > row.quantity) return { ok: false, status: 409, message: `This line has ${row.quantity} copies. Refresh and try again.` };
+  if (copies < row.quantity) {
+    if (!/^(?:item|rec):/.test(key) || row.soldPrice !== null) return { ok: false, status: 409, message: 'These copies were sold together, so they stay on one line.' };
+    const done = await prisma.$transaction(async (tx) => {
+      const source = await takeCopiesOff(item, rows, row, copies, tx);
+      if (source) await tx.itemSaleRecord.create({ data: { ...data, itemId: item.id, quantity: copies, source } });
+      return !!source;
+    });
+    if (!done) return { ok: false, status: 409, message: 'This item just changed. Refresh and try again.' };
+  } else if (key.startsWith('rec:')) {
     await prisma.itemSaleRecord.updateMany({ where: { id: key.slice(4), itemId: item.id }, data });
   } else {
     await prisma.itemSaleRecord.upsert({

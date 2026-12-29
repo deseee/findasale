@@ -76,7 +76,13 @@ export function planVintedLive(listings: readonly VintedListing[], items: readon
     if (!id) continue;
     recordedIds.add(id);
     const listing = byId.get(id);
-    if (listing?.state === 'live' || listing?.state === 'unsettled') continue;
+    if (listing?.state === 'live') continue;
+    if (listing?.state === 'unsettled') {
+      // An item with copies left that is up again under its own title: the new listing is the one to follow. The old record
+      // stays, so its sale can still be found by its listing id.
+      if (item.status === 'AVAILABLE' && settled(live.postRow.createdAt)) open.push(item);
+      continue;
+    }
     if (listing?.state === 'hidden') { plan.hidden.push({ itemId: item.id, title: item.title, vintedId: id }); continue; }
     if (!settled(live.postRow.createdAt)) continue;
     plan.close.push({ itemId: item.id, title: item.title, vintedId: id });

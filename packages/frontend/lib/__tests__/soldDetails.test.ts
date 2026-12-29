@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildSalePatch, channelLabel, channelsFromStatusKeys, hasReturns, hasSales, putBackText, undoneText, liveChannels, priceSourceText, saleChannelText, saleFormOf, soldChannelChoices, soldDateText, soldPriceHint, soldPriceText, soldSummaryText,
+  buildSalePatch, canSplitSale, channelLabel, channelsFromStatusKeys, hasReturns, hasSales, putBackText, undoneText, liveChannels, priceSourceText, saleChannelText, saleFormOf, soldChannelChoices, soldDateText, soldPriceHint, soldPriceText, soldSummaryText,
   type ItemSaleRow,
 } from '../soldDetails';
 
@@ -50,10 +50,19 @@ test('a correction sends only what changed', () => {
   const form = saleFormOf(r);
   assert.equal(buildSalePatch(r, form), null);
   assert.deepEqual(buildSalePatch(r, { ...form, channel: 'EBAY' }), { patch: { key: 'rec:1', channel: 'EBAY' } });
-  assert.deepEqual(buildSalePatch(r, { channel: '', day: '', price: '' }), { patch: { key: 'rec:1', channel: null, soldOn: null, soldPrice: null } });
+  assert.deepEqual(buildSalePatch(r, { ...form, channel: '', day: '', price: '' }), { patch: { key: 'rec:1', channel: null, soldOn: null, soldPrice: null } });
   assert.deepEqual(buildSalePatch(r, { ...form, price: '15' }), { patch: { key: 'rec:1', soldPrice: 15 } });
   assert.ok('error' in (buildSalePatch(r, { ...form, price: '0' }) ?? {}));
   assert.ok('error' in (buildSalePatch(r, { ...form, price: 'ten' }) ?? {}));
+  const six = { ...r, key: 'item:1', quantity: 6, soldPrice: null };
+  const one = { ...saleFormOf(six), copies: '1', price: '6' };
+  assert.equal(canSplitSale(six), true);
+  assert.equal(canSplitSale({ ...six, soldPrice: 12 }), false);
+  assert.equal(canSplitSale(r), false);
+  assert.deepEqual(buildSalePatch(six, one), { patch: { key: 'item:1', soldPrice: 6, copies: 1 } });
+  assert.deepEqual(buildSalePatch(six, { ...one, copies: '6' }), { patch: { key: 'item:1', soldPrice: 6 } });
+  assert.equal(buildSalePatch(six, { ...one, price: '' }), null);
+  for (const copies of ['0', '7', '1.5', '']) assert.ok('error' in (buildSalePatch(six, { ...one, copies }) ?? {}));
 });
 
 test('"outside FindA.Sale" is not a marketplace choice, so it is left alone unless one is picked', () => {

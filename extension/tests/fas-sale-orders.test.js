@@ -79,8 +79,9 @@ const src = fs.readFileSync(path.join(dir, 'background.js'), 'utf8').replace(/\r
 const start = src.indexOf("const FAS_SALE_ORDERS_KEY = "), end = src.indexOf('// A batch that came due while Chrome was closed runs once, now');
 assert.ok(start > 0 && end > start, 'block found');
 function world(o) {
-  o = Object.assign({ store: {}, wanted: [], busy: '', paused: [], open: [], now: NOW, orders: [{ orderId: 'x1234', title: 'T', price: 5 }], created: [], updated: [], removed: [], posts: [], reads: [], logs: [] }, o);
+  o = Object.assign({ store: {}, wanted: [], busy: '', paused: [], open: [], now: NOW, orders: [{ orderId: 'x1234', title: 'T', price: 5 }], created: [], updated: [], removed: [], posts: [], reads: [], logs: [], alarms: [] }, o);
   const chrome = {
+    alarms: { create: (name, when) => { o.alarms.push([name, when.delayInMinutes]); } },
     storage: { local: { get: async (k) => { const r = {}; k.forEach((x) => { if (x in o.store) r[x] = JSON.parse(JSON.stringify(o.store[x])); }); return r; }, set: async (v) => { Object.assign(o.store, JSON.parse(JSON.stringify(v))); } } },
     tabs: { create: async (t) => { o.created.push(t); return { id: 77 }; }, update: async (id, t) => { o.updated.push(t); return { id }; }, remove: async (id) => { o.removed.push(id); }, get: async () => ({ status: 'complete' }), query: async () => o.open },
     scripting: { executeScript: async (a) => { if (a.files) return [{}]; if (o.boom) throw new Error('no page'); o.reads.push(a.args); if (Array.isArray(a.args[0])) return [{ result: a.args[0] }]; return [{ result: { ok: true, orders: o.orders } }]; } },
@@ -113,11 +114,18 @@ const V = { platform: 'VINTED', sales: 3, key: 'k1' };
   for (const o of [{ busy: 'edit' }, { paused: ['VINTED'] }, { wanted: [] }, { apiDown: true }, { wanted: [{ platform: 'ETSY', key: 'k' }] }]) {
     w = world(Object.assign({ wanted: [V] }, o)); await w.run(); assert.strictEqual(w.created.length, 0, JSON.stringify(o));
   }
+  // while something else runs it asks again in two minutes, and never before the hour is over
+  w = world({ wanted: [V], busy: 'recent_work' }); assert.strictEqual(await w.run(), 'busy'); assert.deepStrictEqual(w.alarms, [['fasSaleOrdersRetry', 2]]);
+  w.busy = ''; assert.strictEqual(await w.run(), 'VINTED'); w.busy = 'edit'; assert.strictEqual(await w.run(), 'asked_recently'); assert.strictEqual(w.alarms.length, 1);
   // Facebook: only a page that is already open, only looked at, and never closed
   const F = { platform: 'FACEBOOK', sales: 1, key: 'f' };
   w = world({ wanted: [F] }); assert.strictEqual(await w.run(), 'nothing_due'); assert.strictEqual(w.created.length, 0);
   w = world({ wanted: [F], open: [{ id: 5 }] }); assert.strictEqual(await w.run(), 'FACEBOOK');
   assert.deepStrictEqual([w.created.length, w.removed.length, w.reads], [0, 0, [['FACEBOOK', true]]]);
+  // asleep, or with nothing on it yet: not a try, so it is read as soon as it is there
+  w = world({ wanted: [F], open: [{ id: 5, discarded: true }] }); assert.strictEqual(await w.run(), 'nothing_due'); assert.strictEqual(w.reads.length, 0);
+  w = world({ wanted: [F], open: [{ id: 5 }], orders: [] }); assert.strictEqual(await w.run(), 'nothing_due');
+  w.orders = [{ orderId: 'x1234', title: 'T', price: 5 }]; w.now += 2 * HOUR; assert.strictEqual(await w.run(), 'FACEBOOK');
   // the open page does not wait behind marketplaces that ask again every day
   w = world({ wanted: [V, { platform: 'MERCARI', key: 'm' }, F], open: [{ id: 5 }] }); assert.strictEqual(await w.run(), 'FACEBOOK, VINTED');
   assert.deepStrictEqual([w.posts.map((x) => x.platform), w.created.length, w.removed], [['FACEBOOK', 'VINTED'], 1, [77]]);

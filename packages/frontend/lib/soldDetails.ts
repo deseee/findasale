@@ -206,17 +206,22 @@ export interface SaleForm {
   channel: string;
   day: string;
   price: string;
+  copies: string;
 }
+
+/** Copies that were marked sold together, with nothing known about them, may have sold one by one. */
+export const canSplitSale = (row: ItemSaleRow): boolean => row.quantity > 1 && row.soldPrice === null && /^(?:item|rec):/.test(row.key);
 
 export function saleFormOf(row: ItemSaleRow): SaleForm {
   return {
     channel: row.channel && PICKABLE_CHANNELS.includes(row.channel) ? row.channel : '',
     day: soldDayInput(row.soldAt),
     price: row.soldPrice === null ? '' : row.soldPrice.toFixed(2),
+    copies: String(row.quantity),
   };
 }
 
-export type SalePatch = { key: string; channel?: string | null; soldOn?: string | null; soldPrice?: number | null };
+export type SalePatch = { key: string; channel?: string | null; soldOn?: string | null; soldPrice?: number | null; copies?: number };
 
 /** Only the fields the organizer changed. `error` when the price is not an amount. Null when nothing changed. */
 export function buildSalePatch(row: ItemSaleRow, form: SaleForm): { patch: SalePatch } | { error: string } | null {
@@ -229,5 +234,9 @@ export function buildSalePatch(row: ItemSaleRow, form: SaleForm): { patch: SaleP
     if (n !== null && !(Number.isFinite(n) && n > 0)) return { error: 'Enter the sold price as an amount, like 12.50.' };
     patch.soldPrice = n;
   }
-  return Object.keys(patch).length > 1 ? { patch } : null;
+  if (Object.keys(patch).length === 1) return null;
+  const copies = Number(form.copies);
+  if (!Number.isInteger(copies) || copies < 1 || copies > row.quantity) return { error: `Enter how many copies this is about, from 1 to ${row.quantity}.` };
+  if (copies < row.quantity) patch.copies = copies;
+  return { patch };
 }

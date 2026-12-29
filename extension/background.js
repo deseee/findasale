@@ -4110,6 +4110,7 @@ const FAS_SALE_ORDERS_KEY = 'fasSaleOrders';   // { askedAt, tab, seen: { VINTED
 const FAS_SALE_ORDERS_ASK_MS = 60 * 60 * 1000;
 const FAS_SALE_ORDERS_AGAIN_MS = 20 * 60 * 60 * 1000;
 const FAS_SALE_ORDERS_TRIES = 3;
+const FAS_SALE_ORDERS_RETRY_ALARM = 'fasSaleOrdersRetry';
 async function fasSaleOrdersLoaded(tabId) {
   for (let i = 0; i < 40; i++) {
     const tab = await chrome.tabs.get(tabId);
@@ -4129,7 +4130,11 @@ async function fasReadSaleOrders() {
   const save = (patch) => chrome.storage.local.set({ [FAS_SALE_ORDERS_KEY]: Object.assign(st, patch) });
   if (st.tab) { await chrome.tabs.remove(st.tab).catch(() => {}); await save({ tab: null }); }   // left behind by a reload
   if (Date.now() - (Number(st.askedAt) || 0) < FAS_SALE_ORDERS_ASK_MS) return 'asked_recently';
-  if (await fasSelfUpdateBusy()) return 'busy';
+  if (await fasSelfUpdateBusy()) {
+    // 1.0.119: other work runs every few minutes and could meet this alarm each time, so it asks again shortly instead of in ten minutes.
+    chrome.alarms.create(FAS_SALE_ORDERS_RETRY_ALARM, { delayInMinutes: 2 });
+    return 'busy';
+  }
   const r = await apiFetch('/extension/sale-orders');
   if (!r || !r.ok) return 'not_answered';
   await save({ askedAt: Date.now() });
@@ -4146,7 +4151,8 @@ async function fasReadSaleOrders() {
     if (same && last.tries >= FAS_SALE_ORDERS_TRIES) continue;
     if (Date.now() - (Number(last.at) || 0) < (same ? FAS_SALE_ORDERS_AGAIN_MS : FAS_SALE_ORDERS_ASK_MS)) continue;
     if (await fasIsPlatformPaused(w.platform)) continue;
-    const own = w.platform === 'FACEBOOK' ? (await chrome.tabs.query({ url: pages[0].split('?')[0] + '*' }))[0] : null;
+    // 1.0.119: a tab that Chrome put to sleep answers with an empty page.
+    const own = w.platform === 'FACEBOOK' ? (await chrome.tabs.query({ url: pages[0].split('?')[0] + '*' })).find((t) => !t.discarded && !t.frozen) : null;
     if (w.platform === 'FACEBOOK' && !own) continue;
 
     let found = [], why = '', orders = [], filled = 0, back = 0;
@@ -4178,6 +4184,7 @@ async function fasReadSaleOrders() {
       }
     } catch (e) { why = String((e && e.message) || e).slice(0, 120); }
     if (st.tab) { await chrome.tabs.remove(st.tab).catch(() => {}); await save({ tab: null }); }
+    if (own && !orders.length) continue;   // his page was still loading or empty: look again in an hour, this was no try
 
     seen[w.platform] = { key: w.key, tries: same ? last.tries + 1 : 1, at: Date.now() };
     await save({ seen: seen });
@@ -4194,6 +4201,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === FAS_SELF_UPDATE_ALARM) {
     const update = await fasSelfUpdateCheck().catch(() => '');   // a missing or half-written file: look again next time
     if (update !== 'reloading') await fasReadSaleOrders().catch(() => {});
+    return;
+  }
+  if (alarm.name === FAS_SALE_ORDERS_RETRY_ALARM) {
+    await fasReadSaleOrders().catch(() => {});
     return;
   }
   await fasGuardQueueOwner();
