@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { CREATOR_PROGRAM_DISPLAY, formatCents } from '../../lib/creatorProgram';
+import { formatSaleDate, NUMERIC_DATE } from '../../lib/saleDates';
 
 type CommissionState = 'PENDING' | 'APPROVED' | 'PAID' | 'REVERSED';
 
@@ -76,6 +77,8 @@ interface PromotableSale {
   city: string | null;
   state: string | null;
   startDate: string | null;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   isOngoing: boolean;
 }
 
@@ -419,7 +422,7 @@ const CreatorDashboard = () => {
                           <p className="font-medium text-warm-900 dark:text-warm-100 truncate">{sale.title}</p>
                           <p className="text-xs text-warm-500 dark:text-warm-400">
                             {placeLine(sale)}
-                            {sale.startDate ? ` · ${new Date(sale.startDate).toLocaleDateString()}` : ''}
+                            {sale.startDate ? ` · ${formatSaleDate(sale, 'startDate', NUMERIC_DATE)}` : ''}
                           </p>
                         </div>
                         <button

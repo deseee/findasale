@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { saleDateFields } from '../utils/saleTimeZone';
 
 export interface TopPerformer {
   id: string;
@@ -41,6 +42,8 @@ export interface FlipReport {
   saleType: string; // Feature #300: needed by ReturnToInventoryPanel for pre-selection logic
   saleStartDate: Date;
   saleEndDate: Date;
+  saleTimeZone: string;
+  datesAreDayOnly?: boolean;
   sellThroughRate: number; // percentage 0-100
   totalRevenue: number;
   totalCostBasis: number;
@@ -66,6 +69,7 @@ export async function getFlipReport(saleId: string, organizerId: string): Promis
   const sale = await prisma.sale.findUnique({
     where: { id: saleId },
     include: {
+      organizer: { select: { timezone: true } },
       // isTestTransaction exclusion (2026-08-29): test-transaction rows must never count as a real sale here
       purchases: {
         where: { status: 'PAID', isTestTransaction: false },
@@ -299,6 +303,7 @@ export async function getFlipReport(saleId: string, organizerId: string): Promis
     saleType: sale.saleType, // Feature #300: for ReturnToInventoryPanel pre-selection
     saleStartDate: sale.startDate,
     saleEndDate: sale.endDate,
+    ...saleDateFields(sale),
     sellThroughRate: Math.round(sellThroughRate * 100) / 100,
     totalRevenue: Math.round(totalRevenue * 100) / 100,
     totalCostBasis,

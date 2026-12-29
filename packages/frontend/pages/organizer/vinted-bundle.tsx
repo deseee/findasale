@@ -15,9 +15,9 @@
 import React, { useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import api from '../../lib/api';
 
 interface BundleOption {
@@ -54,7 +54,6 @@ const RESULT_LABEL: Record<MarkSoldResult['result'], string> = {
 };
 
 const VintedBundlePage = () => {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const { user, isLoading: authLoading } = useAuth();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -78,10 +77,9 @@ const VintedBundlePage = () => {
     },
   });
 
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const toggle = (id: string) => {
     setSelected((prev) => {

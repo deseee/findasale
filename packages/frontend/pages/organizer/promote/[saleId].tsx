@@ -15,11 +15,12 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import api from '../../../lib/api';
 import Link from 'next/link';
-import { format, parseISO } from 'date-fns';
+import { formatSaleDate } from '../../../lib/saleDates';
 
 interface Item {
   id: string;
@@ -38,6 +39,8 @@ interface Sale {
   zip: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   saleType?: string;
   organizer: {
     id: string;
@@ -183,10 +186,9 @@ export default function PromotePage(): JSX.Element {
   }, [saleId, sale, selectedTheme, selectedFormat]);
 
   // Redirect if not authenticated or not an organizer
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return <></>;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return <></>;
 
   // Loading state
   if (authLoading || saleLoading) {
@@ -363,10 +365,10 @@ export default function PromotePage(): JSX.Element {
   const generateTemplates = () => {
     if (!sale) return {};
 
-    const startDate = format(parseISO(sale.startDate), 'MMM d');
-    const endDate = format(parseISO(sale.endDate), 'MMM d, yyyy');
-    const fullStartDate = format(parseISO(sale.startDate), 'EEEE, MMM d, yyyy');
-    const fullEndDate = format(parseISO(sale.endDate), 'EEEE, MMM d, yyyy');
+    const startDate = formatSaleDate(sale, 'startDate');
+    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
+    const fullStartDate = formatSaleDate(sale, 'startDate', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+    const fullEndDate = formatSaleDate(sale, 'endDate', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
     const address = `${sale.address}, ${sale.city}, ${sale.state} ${sale.zip}`;
     const saleTypeLabel = getSaleTypeLabel(sale.saleType);
 
@@ -505,8 +507,8 @@ export default function PromotePage(): JSX.Element {
                 <>
                   <p>
                     📅{' '}
-                    {format(parseISO(sale.startDate), 'MMM d')} –{' '}
-                    {format(parseISO(sale.endDate), 'MMM d, yyyy')}
+                    {formatSaleDate(sale, 'startDate')} –{' '}
+                    {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
                   </p>
                   <p>
                     📍 {sale.address}, {sale.city}, {sale.state} {sale.zip}

@@ -85,6 +85,7 @@ import { NOT_INFORMATIONAL_PUSH_WHERE, INFORMATIONAL_ONLY_PUSH_WHERE } from '../
 import { ensureCurrentTermsId } from '../services/consignorTermsService';
 import { normalizeTextField } from '../services/textHomoglyphs'; // 2026-10-27: mixed-script homoglyph fix on title/description writes
 import { recordItemPriceHistory, markdownRestorePrice, MANUAL_PRICE_MARKDOWN_CLEAR, EXCLUDE_MARKDOWN_RESET } from '../utils/itemPriceHistory'; // 2026-10-29: price audit trail + markdown state rules
+import { hideSourceName, saleDateFields } from '../utils/saleTimeZone';
 
 /**
  * Bug #469: Live-listing edit propagation.
@@ -843,6 +844,8 @@ const ITEM_DETAIL_SELECT = {
             zip: true,
             address: true,
             city: true,
+            state: true,
+            sourceName: true, // for datesAreDayOnly only; both read paths strip it
             organizerId: true,
             status: true,
             deletedAt: true, // soft-deleted sale gate input only; getItemById strips it from the response
@@ -1158,10 +1161,11 @@ export const getItemById = async (req: Request, res: Response) => {
     let publicSale: any = item.sale;
     if (item.sale) {
       const { timezone: _tz, ...saleOrganizer } = (item.sale.organizer ?? {}) as any;
-      const { deletedAt: _deletedAt, ...saleForResponse } = item.sale as any; // gate input only
+      const { deletedAt: _deletedAt, sourceName: _sourceName, ...saleForResponse } = item.sale as any; // gate and date inputs only
       publicSale = {
         ...redactSaleLocation(saleForResponse, saleGate),
         ...(item.sale.organizer ? { organizer: saleOrganizer } : {}),
+        ...saleDateFields(item.sale),
         addressGate: saleGate,
       };
     }
@@ -1278,7 +1282,8 @@ export const getItemForEdit = async (req: AuthRequest, res: Response) => {
       viewerUserId: req.user.id,
     });
 
-    res.json({ ...itemWithCounts, ...holdFields });
+    const sale = item.sale && { ...hideSourceName(item.sale), ...saleDateFields(item.sale) };
+    res.json({ ...itemWithCounts, sale, ...holdFields });
   } catch (error) {
     console.error('Error fetching item for edit:', error);
     res.status(500).json({ message: 'Server error while fetching item' });

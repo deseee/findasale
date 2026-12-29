@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { getSaleAddressGate, isItemEmbargoedForViewer, SaleAddressGate, redactSalesForViewer, notEmbargoedForPublicWhere, hasNoLocationToProtect, publicScrapedMetadata } from '../lib/saleLocationPrivacy';
-import { stripInternalSaleFields } from '../lib/publicSaleGate'; // 2026-12-27: one list of owner/admin-only Sale fields
+import { addSaleDateFields, stripInternalSaleFields } from '../lib/publicSaleGate'; // 2026-12-27: one list of owner/admin-only Sale fields
 import { canAccessOrganizerSales, isOrganizerStaff } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff see the street address
 import { z } from 'zod';
 import QRCode from 'qrcode';
@@ -21,6 +21,7 @@ import { generateSaleDescription, isAnthropicAvailable } from '../services/cloud
 import { PUBLIC_ITEM_FILTER, isPublicItem } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { canRemoveWatermark } from '../utils/watermarkPolicy'; // #27b: iCal watermark footer
 import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET /sales/:id/calendar.ics
+import { datesAreDayOnly, saleDateFields, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
 import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
@@ -236,10 +237,11 @@ const PUBLICLY_RENDERED_SALE_FIELDS = [
  * sale local time; owner and admin always). These list routes carry no auth middleware, so in
  * practice every caller is anonymous here and gets city-level location; the street address is
  * revealed on the sale page itself. organizer.userId / organizer.timezone are selected only as gate
- * inputs and are removed again unless the endpoint already returned them (keepOrganizerKeys).
+ * inputs and are removed again unless the endpoint already returned them (keepOrganizerKeys). Each sale also gets
+ * saleTimeZone and datesAreDayOnly, which say how to show its dates.
  */
 function gateSalesForViewer<T extends Record<string, any>>(sales: T[], viewer: any, keepOrganizerKeys: string[] = []): T[] {
-  return redactSalesForViewer(sales, viewer).map((s: any) => {
+  return redactSalesForViewer(sales, viewer).map(addSaleDateFields).map((s: any) => {
     if (!s.organizer || typeof s.organizer !== 'object') return s;
     const organizer = { ...s.organizer };
     for (const k of ['userId', 'timezone']) if (!keepOrganizerKeys.includes(k)) delete organizer[k];
@@ -500,7 +502,8 @@ export const getMySales = async (req: AuthRequest, res: Response) => {
         isPinned: true,
         purchaseModel: true,
         alaCarteFeePaid: true,
-        organizer: { select: { userId: true, businessName: true, phone: true, address: true } },
+        sourceName: true,
+        organizer: { select: { userId: true, businessName: true, phone: true, address: true, timezone: true } },
         items: { where: { listingType: { not: 'CONSIGNOR_TAG' } }, select: { id: true, title: true, price: true, status: true, organizerDiscountAmount: true, draftStatus: true, isActive: true, listingType: true } },
         _count: { select: { items: { where: { listingType: { not: 'CONSIGNOR_TAG' } } } } }
       },
@@ -546,7 +549,7 @@ export const getMySales = async (req: AuthRequest, res: Response) => {
             .map((item: any) => item.organizerDiscountAmount))
         : null;
       return {
-        ...s,
+        ...withSaleDateFields(s),
         maxOrganizerDiscount: maxOrganizerDiscount || null,
         // Per-sale PRO features (Flip Report, Virtual Queue, 10 photos, 500 auto tags): PRO/TEAMS, or this sale has
         // the paid $9.99 a-la-carte upgrade. One shared rule, lib/saleProFeatures.ts; the frontend only reads this flag.
@@ -754,7 +757,7 @@ export const getSale = async (req: Request, res: Response) => {
       items: visibleItems,
       saleDays: serializeSaleDays(resolvedDays.days),
       saleDaysSource: resolvedDays.source,
-      saleTimeZone: resolvedDays.timeZone,
+      ...saleDateFields(sale), // saleTimeZone and datesAreDayOnly: how the page shows startDate and endDate
       // Raw scraper payload (source street address, exact pin) is for owner/admin only.
       scrapedMetadata: isPrivilegedViewer ? (sale as any).scrapedMetadata : publicScrapedMetadata((sale as any).scrapedMetadata),
       ...(addressGate.visible ? {} : {
@@ -1910,6 +1913,7 @@ export const generateIcal = async (req: Request, res: Response) => {
         updatedAt: sale.updatedAt,
         organizerName: sale.organizer?.businessName,
         days: icalDays.days,
+        dayOnly: datesAreDayOnly(sale),
       },
       { frontendUrl, includeWatermark: !canRemoveWatermark(sale.organizer) }
     );
@@ -1943,7 +1947,7 @@ export const getSalesByNeighborhood = async (req: Request, res: Response) => {
         OR: [{ isOngoing: true }, { endDate: { gte: now } }],
       },
       select: {
-        id: true, title: true, description: true, startDate: true, endDate: true,
+        id: true, title: true, description: true, startDate: true, endDate: true, sourceName: true,
         address: true, city: true, state: true, zip: true, lat: true, lng: true,
         neighborhood: true, photoUrls: true, tags: true,
         // userId + timezone: address gate inputs only (removed from the response by gateSalesForViewer)
@@ -1990,7 +1994,7 @@ export const getSalesByNeighborhood = async (req: Request, res: Response) => {
       };
     });
 
-    res.json({ neighborhood: slug, sales: gateSalesForViewer(enrichedSales, (req as any).user), total: enrichedSales.length });
+    res.json({ neighborhood: slug, sales: gateSalesForViewer(enrichedSales, (req as any).user).map(hideSourceName), total: enrichedSales.length });
   } catch (error) {
     console.error('Error fetching neighborhood sales:', error);
     res.status(500).json({ message: 'Server error' });
@@ -2021,7 +2025,7 @@ export const getSalesByCity = async (req: Request, res: Response) => {
       skip,
       take: limitNum,
       select: {
-        id: true, title: true, description: true, startDate: true, endDate: true,
+        id: true, title: true, description: true, startDate: true, endDate: true, sourceName: true,
         address: true, city: true, state: true, zip: true, lat: true, lng: true,
         photoUrls: true, tags: true,
         // userId + timezone: address gate inputs only (removed from the response by gateSalesForViewer)
@@ -2076,7 +2080,7 @@ export const getSalesByCity = async (req: Request, res: Response) => {
       };
     });
 
-    res.json({ sales: gateSalesForViewer(enrichedSales, (req as any).user), total, page: pageNum, totalPages: Math.ceil(total / limitNum) });
+    res.json({ sales: gateSalesForViewer(enrichedSales, (req as any).user).map(hideSourceName), total, page: pageNum, totalPages: Math.ceil(total / limitNum) });
   } catch (error) {
     console.error('Error fetching city sales:', error);
     res.status(500).json({ message: 'Server error while fetching city sales' });

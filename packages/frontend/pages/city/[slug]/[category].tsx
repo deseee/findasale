@@ -16,8 +16,11 @@ import { GetStaticProps, GetStaticPaths } from 'next';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { formatSaleDate } from '@/lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
+import { useClientNow } from '@/hooks/useClientNow';
+import ListingPhoto from '@/components/ListingPhoto';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import {
   buildFaqJsonLd,
@@ -30,8 +33,7 @@ import { mergeFaqs } from '@/lib/seo/cityFaqs';
 import { pickNearbyCities } from '@/lib/seo/cityCluster';
 import type { CitySlugRow, NearbyCityLinkData } from '@/lib/seo/cityCluster';
 import { CityNearbyLinks } from '@/components/CityNearbyLinks';
-import { CITY_SLUG_PATTERN } from '@/lib/seo/citySlug';
-import { hasKnownCityRegion } from '@/lib/seo/cityRegion';
+import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
 import CityLiveStats from '@/components/CityLiveStats';
 
 // Category slug → display label + saleType enum
@@ -51,6 +53,8 @@ interface SaleListing {
   saleType: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   city: string;
   state: string;
   address: string;
@@ -96,6 +100,10 @@ export default function CityCategoryPage({
   curatedFaqs,
   nearbyCities,
 }: CityCategoryPageProps) {
+  // Null on the server and on the first client render (this page is cached for a day), so the
+  // Live and Ended badges only appear after mount. See hooks/useClientNow.ts.
+  const clientNow = useClientNow();
+
   // S1071 crawl-budget policy: this exact page is only emitted in the sitemap when
   // activeByType[currentTypeKey] >= 3 (see server-sitemap.xml.tsx). Thin/gated
   // city+category combos below that threshold must not tell crawlers to index them --
@@ -182,7 +190,7 @@ export default function CityCategoryPage({
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
@@ -298,12 +306,11 @@ export default function CityCategoryPage({
               {sales.map((sale) => {
                 const start = new Date(sale.startDate);
                 const end = new Date(sale.endDate);
-                const now = new Date();
                 // Bug fix (566-row TODAY/Live badge bug, S1130 diagnostic): permanent
                 // storefronts (isOngoing) are always-live directory listings — never
                 // gate their Live/Ended badge off the frozen scrape-time date window.
-                const isActive = sale.isOngoing || (start <= now && now <= end);
-                const isEnded = !sale.isOngoing && now > end;
+                const isActive = sale.isOngoing || (clientNow !== null && start <= clientNow && clientNow <= end);
+                const isEnded = !sale.isOngoing && clientNow !== null && clientNow > end;
 
                 return (
                   <Link
@@ -312,20 +319,7 @@ export default function CityCategoryPage({
                     className="card overflow-hidden hover:shadow-lg transition-shadow"
                   >
                     {/* Photo */}
-                    {sale.photoUrl ? (
-                      <div className="aspect-video w-full overflow-hidden bg-warm-100 dark:bg-gray-800">
-                        <img
-                          src={sale.photoUrl}
-                          alt={sale.title}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
-                        />
-                      </div>
-                    ) : (
-                      <div className="aspect-video w-full bg-warm-100 dark:bg-gray-800 flex items-center justify-center">
-                        <span className="text-warm-400 dark:text-gray-500 text-sm">No photo</span>
-                      </div>
-                    )}
+                    <ListingPhoto photoUrl={sale.photoUrl} alt={sale.title} />
 
                     {/* Content */}
                     <div className="p-4">
@@ -354,9 +348,9 @@ export default function CityCategoryPage({
                       <p className="text-xs text-warm-600 dark:text-warm-400">
                         {sale.isOngoing ? 'Always open' : (
                           <>
-                            {start.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                            {formatSaleDate(sale, 'startDate')}
                             {' – '}
-                            {end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}
+                            {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
                           </>
                         )}
                       </p>
@@ -470,10 +464,12 @@ export const getStaticProps: GetStaticProps<CityCategoryPageProps> = async ({ pa
   // Also reject slugs whose region code is not a real US state/territory or
   // Canadian province (e.g. "nowhere-zz"), which otherwise rendered a 200
   // empty soft-404. Static check, so a real city with no sales stays 200 and
-  // a backend outage can never 404 a real page. See lib/seo/cityRegion.ts.
-  if (!CITY_SLUG_PATTERN.test(citySlug) || !hasKnownCityRegion(citySlug)) {
+  // a backend outage can never 404 a real page. See lib/seo/cityPage.ts.
+  const place = cityFromSlug(citySlug);
+  if (!place) {
     return { notFound: true, revalidate: 86400 };
   }
+  const { cityName, cityState: stateCode } = place;
 
   // Validate category
   if (!VALID_CATEGORIES.includes(categorySlug)) {
@@ -514,26 +510,19 @@ export const getStaticProps: GetStaticProps<CityCategoryPageProps> = async ({ pa
   const data = await res.json();
 
   // Geocoder confirmed this slug isn't a real place -- a genuine not-found.
-  if (data.geocoderStatus === 'not_found') {
+  const lookup = cityLookup(data);
+  if (lookup === 'not-found') {
     return { notFound: true, revalidate: 86400 };
   }
   // Geocoder call itself failed -- unknown either way, never 404 on this.
-  if (data.geocoderStatus === 'error') {
-    throw new Error(`[city/category] geocoderStatus=error for ${citySlug}/${categorySlug}`);
+  if (lookup === 'unavailable') {
+    throw new Error(`[city/category] no usable answer for ${citySlug}/${categorySlug}`);
   }
 
   sales = toPublicSaleList(data.sales); // location privacy: no street address / exact coords in cached HTML
   totalCount = data.totalCount ?? 0;
   allCategories = data.categories ?? [];
   activeByType = data.activeByType ?? {};
-
-  // Parse display city name + state from slug
-  const parts = citySlug.split('-');
-  const stateCode = parts[parts.length - 1].toUpperCase();
-  const cityName = parts
-    .slice(0, -1)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
 
   const stats = computeSaleStats(sales);
 

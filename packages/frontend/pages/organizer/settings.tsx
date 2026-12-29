@@ -12,6 +12,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import { useFeedbackSurvey } from '../../hooks/useFeedbackSurvey';
 import { useTheme } from '../../hooks/useTheme';
@@ -745,10 +746,9 @@ const OrganizerSettingsPage = () => {
     }
   };
 
-  if (!isLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !isLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const handleSaveProfile = async () => {
     setIsSaving(true);

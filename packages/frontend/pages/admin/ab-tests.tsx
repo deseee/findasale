@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
+import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
 
 interface VariantResult {
@@ -26,7 +27,7 @@ const ABTestsPage = () => {
   // Redirect if not admin
   useEffect(() => {
     if (!userLoading && (!user || !user.roles?.includes('ADMIN'))) {
-      router.push('/access-denied');
+      router.push(accessDeniedPath());
     }
   }, [user, userLoading, router]);
 

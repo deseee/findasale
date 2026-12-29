@@ -7,10 +7,10 @@
  */
 
 import React, { useState, useMemo } from 'react';
-import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import { useCommandCenter } from '../../hooks/useCommandCenter';
 import { useOrganizerActivityFeed } from '../../hooks/useOrganizerActivityFeed';
@@ -27,7 +27,6 @@ import TierGate from '../../components/TierGate';
 type StatusFilter = 'active' | 'upcoming' | 'recent' | 'all';
 
 const CommandCenterPage = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { canAccess } = useOrganizerTier();
   const { showToast } = useToast();
@@ -40,6 +39,9 @@ const CommandCenterPage = () => {
   const { data: activityData, isLoading: activityLoading } = useOrganizerActivityFeed(saleIds.length > 0 ? saleIds : undefined);
 
   // Show loading spinner during auth check
+  const needsLogin = !user || !user.roles?.includes('ORGANIZER');
+  useRedirectWhen(!authLoading && needsLogin, '/login');
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900">
@@ -52,10 +54,7 @@ const CommandCenterPage = () => {
   }
 
   // Redirect if not authenticated or not organizer
-  if (!user || !user.roles?.includes('ORGANIZER')) {
-    router.push('/login');
-    return null;
-  }
+  if (needsLogin) return null;
 
   // Handle API errors
   if (error) {

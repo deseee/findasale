@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api, { setSessionMarker, clearSessionMarker, hasSessionMarker, refreshSession } from '../lib/api';
+import { setSigningOut } from '../lib/loginArrival';
 import { REGISTER_PATH, clearSignedInStorage, isOfflineFailure, readRegisterSession } from '../lib/signedInStorage';
 import { TransientRefreshError, classifyRefreshError } from '../lib/authRefresh';
 
@@ -187,6 +188,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const login = useCallback((token: string) => {
+    setSigningOut(false);
     // Note: Token is now stored in httpOnly cookie by backend /login endpoint
     // No longer storing in localStorage for security
     // Decode token to get user info for immediate context update
@@ -223,6 +225,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(async () => {
+    setSigningOut(true); // until the next login(): see lib/loginArrival.ts
     // P0 Security Fix: Call logout endpoint to clear httpOnly cookies
     try {
       await api.post('/auth/logout');

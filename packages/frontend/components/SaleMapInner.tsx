@@ -6,12 +6,15 @@ import EntranceMarker from './EntranceMarker'; // Feature 35: Front Door Locator
 import HeatmapOverlay from './HeatmapOverlay'; // Feature #28
 import PhotoOpMarker from './PhotoOpMarker'; // Feature #39: Photo Op Stations
 import Link from 'next/link';
-import { format } from 'date-fns';
+import { formatSaleDate } from '../lib/saleDates';
+import { getSaleImageUrl } from '../lib/imageUtils';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
 import type { SalePin } from './SaleMap';
 import type { HeatmapTile } from '../types/heatmap';
 import type { PhotoOpStation } from '../hooks/usePhotoOps';
+
+const PIN_DATE = { month: 'short', day: 'numeric', year: 'numeric' } as const;
 
 interface TrailStop {
   id: string;
@@ -187,10 +190,6 @@ const SaleMapInner = ({
   const { showToast } = useToast();
   const [isLoadingTrail, setIsLoadingTrail] = useState(false);
 
-  const formatDate = (d: string) => {
-    try { return format(new Date(d), 'MMM d, yyyy'); } catch { return 'TBA'; }
-  };
-
   const handleViewTrail = async (shareToken: string) => {
     if (!shareToken || !setActiveTrail) return;
 
@@ -319,7 +318,7 @@ const SaleMapInner = ({
                   {pin.photoUrl && (
                     <img
                       key={pin.photoUrl}
-                      src={pin.photoUrl}
+                      src={getSaleImageUrl(pin.photoUrl) ?? pin.photoUrl}
                       alt={pin.title}
                       style={{ width: '100%', height: '100px', objectFit: 'cover', borderRadius: '4px', marginBottom: '8px' }}
                       loading="lazy"
@@ -333,7 +332,7 @@ const SaleMapInner = ({
                     {pin.city}, {pin.state}
                   </span>
                   <span style={{ fontSize: '12px', color: '#666', display: 'block', marginBottom: '8px' }}>
-                    {formatDate(pin.startDate)} – {formatDate(pin.endDate)}
+                    {formatSaleDate(pin, 'startDate', PIN_DATE) || 'TBA'} – {formatSaleDate(pin, 'endDate', PIN_DATE) || 'TBA'}
                   </span>
                   <span style={{ fontSize: '12px', color: '#888', display: 'block', marginBottom: '8px' }}>
                     by {pin.organizerName}

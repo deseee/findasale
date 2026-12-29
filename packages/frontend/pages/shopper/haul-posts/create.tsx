@@ -4,6 +4,7 @@ import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { Camera, Search, X } from 'lucide-react';
 import { useAuth } from '@/components/AuthContext';
+import { useRedirectWhen } from '@/hooks/useRedirect';
 import { useToast } from '@/components/ToastContext';
 import { useFeedbackSurvey } from '@/hooks/useFeedbackSurvey';
 import { useCreateHaulPost } from '@/hooks/useHaulPosts';
@@ -114,10 +115,9 @@ function CreateHaulPostPage() {
   };
 
   // Redirect if not authenticated
-  if (mounted && !authLoading && !user) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = mounted && !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const handleAddItem = (item: PurchasedItem) => {
     if (item.id && !linkedItemIds.includes(item.id)) {

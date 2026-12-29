@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
+import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
+import { formatSaleDate, NUMERIC_DATE } from '../../lib/saleDates';
 
 interface Sale {
   id: string;
@@ -9,6 +11,8 @@ interface Sale {
   status: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   organizerName: string;
   itemCount: number;
   revenue: number;
@@ -36,7 +40,7 @@ const AdminSales = () => {
 
   useEffect(() => {
     if (!isLoading && (!user || !user.roles?.includes('ADMIN'))) {
-      router.push('/access-denied');
+      router.push(accessDeniedPath());
     }
   }, [user, isLoading, router]);
 
@@ -177,8 +181,8 @@ const AdminSales = () => {
                     </td>
                     <td className="px-6 py-4 text-sm text-warm-600 dark:text-warm-400">
                       <div className="text-xs">
-                        <p>{new Date(sale.startDate).toLocaleDateString()}</p>
-                        <p className="text-warm-500 dark:text-warm-400">to {new Date(sale.endDate).toLocaleDateString()}</p>
+                        <p>{formatSaleDate(sale, 'startDate', NUMERIC_DATE)}</p>
+                        <p className="text-warm-500 dark:text-warm-400">to {formatSaleDate(sale, 'endDate', NUMERIC_DATE)}</p>
                       </div>
                     </td>
                     <td className="px-6 py-4 text-sm text-center">

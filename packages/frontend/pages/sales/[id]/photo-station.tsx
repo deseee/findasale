@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import Head from 'next/head';
 
@@ -126,10 +127,9 @@ const PhotoStationPage = () => {
     setRequestingLocation(true);
   };
 
-  if (!authLoading && !user) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const handleShare = async () => {
     if (!user || !scanData || !shareLink) return;

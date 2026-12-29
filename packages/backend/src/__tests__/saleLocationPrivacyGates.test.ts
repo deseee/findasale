@@ -183,6 +183,7 @@ describe('getSalesByCity (public list)', () => {
     expect(sale.lng).toBe(-85.67);
     expect(sale.city).toBe('Grand Rapids');
     expect(sale.organizer).toEqual({ businessName: 'Maple Co', avgRating: 4.5 });
+    expect(sale.saleTimeZone).toBe('America/Detroit');
 
     const select = mockPrisma.sale.findMany.mock.calls[0][0].select;
     const countWhere = select._count.select.items.where;

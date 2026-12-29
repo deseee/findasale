@@ -31,6 +31,7 @@ import {
 } from '../config/affiliateConfig';
 import { createNotification } from './notificationService';
 import { squareAppFeeNetOfProcessingCents } from '../utils/feeCalculator';
+import { withSaleDateFields } from '../utils/saleTimeZone';
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -224,16 +225,22 @@ export async function createOrGetSaleLink(creatorUserId: string, saleId: unknown
   return { link, url: buildAffiliateShareUrl(link.id) };
 }
 
+/** The sale beside a creator's link. sourceName and the organizer's zone are only for withSaleDateFields, which removes them. */
+const CREATOR_SALE_SELECT = {
+  title: true, city: true, state: true, startDate: true, endDate: true, status: true, isOngoing: true,
+  sourceName: true, organizer: { select: { timezone: true } },
+} as const;
+
 export async function listCreatorLinks(creatorUserId: string, take = 100) {
   const links = await prisma.affiliateLink.findMany({
     where: { userId: creatorUserId },
     orderBy: { createdAt: 'desc' },
     take,
     include: {
-      sale: { select: { title: true, city: true, state: true, startDate: true, endDate: true, status: true, isOngoing: true } },
+      sale: { select: CREATOR_SALE_SELECT },
     },
   });
-  return links.map((l) => ({ ...l, url: buildAffiliateShareUrl(l.id) }));
+  return links.map((l) => ({ ...l, sale: withSaleDateFields(l.sale), url: buildAffiliateShareUrl(l.id) }));
 }
 
 /** Public, published, upcoming-or-live sales a creator can promote (own sales excluded). */
@@ -260,11 +267,11 @@ export async function listPromotableSales(creatorUserId: string, q: unknown, lim
           }
         : {}),
     },
-    select: { id: true, title: true, city: true, state: true, startDate: true, endDate: true, isOngoing: true },
+    select: { ...CREATOR_SALE_SELECT, id: true, status: false },
     orderBy: { startDate: 'asc' },
     take: Math.min(Math.max(limit, 1), 25),
   });
-  return sales;
+  return sales.map(withSaleDateFields);
 }
 
 // ---------------------------------------------------------------------------
@@ -675,7 +682,7 @@ export async function getCreatorDashboard(creatorUserId: string, now: Date = new
       orderBy: { createdAt: 'desc' },
       take: 200,
       include: {
-        sale: { select: { title: true, city: true, state: true, startDate: true, endDate: true, status: true, isOngoing: true } },
+        sale: { select: CREATOR_SALE_SELECT },
       },
     }),
     prisma.affiliateConversion.findMany({
@@ -767,7 +774,7 @@ export async function getCreatorDashboard(creatorUserId: string, now: Date = new
       conversions: perLink.get(l.id)?.conversions ?? 0,
       commissionCents: perLink.get(l.id)?.commissionCents ?? 0,
       createdAt: l.createdAt,
-      sale: l.sale,
+      sale: withSaleDateFields(l.sale),
     })),
     recentConversions: recent,
     program: {

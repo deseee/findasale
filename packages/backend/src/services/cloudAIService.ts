@@ -23,6 +23,7 @@ import { estimatePrice } from './pricingEngine';
 import { isAudioFormatMatch } from './pricingEngine/adapters/discogs';
 import { isSpreadTooWide, stableShadowQuery } from './pricingEngine/adapters/ebayRelevance';
 import { applyCharmPricing } from '../utils/charmPricing';
+import { formatSaleDate } from '../utils/saleTimeZone';
 import type { AIRecordIdentity } from './marketplace/recordIdentity';
 import { normalizeAiCard, AICardResult } from './cardAiSuggestion'; // card-aware tagging: validates the optional `card` block
 import { extractFccIdFromText, normalizeFccIdStrict } from '../utils/fccId'; // FCC ID: OCR fallback + shape check for the model-read value
@@ -1993,10 +1994,17 @@ export async function generateSaleDescription(input: SaleDescriptionInput): Prom
     const { title, tags = [], city = regionConfig.city, isAuctionSale = false, saleType, startDate, endDate } = input;
 
     const tagContext = tags.length > 0 ? `Featured categories/items: ${tags.join(', ')}.` : '';
-    const dateContext =
-      startDate && endDate
-        ? `Sale runs ${new Date(startDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })} through ${new Date(endDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}.`
-        : '';
+    // The sale form sends plain days ("2026-12-18"), which read as the day before in any US zone.
+    const dates = startDate && endDate && {
+      startDate,
+      endDate: endDate.includes('T') ? endDate : `${endDate}T23:59:59Z`,
+      state: regionConfig.stateAbbrev,
+      sourceName: null,
+    };
+    const longDay = { month: 'long', day: 'numeric' } as const;
+    const dateContext = dates
+      ? `Sale runs ${formatSaleDate(dates, 'startDate', longDay)} through ${formatSaleDate(dates, 'endDate', longDay)}.`
+      : '';
 
     const saleTypeLabels: Record<string, string> = {
       ESTATE: 'estate sale',

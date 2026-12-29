@@ -27,12 +27,12 @@ export default function Document() {
         <meta name="msapplication-TileImage" content="/icons/icon-144x144.png" />
         <meta name="msapplication-config" content="none" />
 
-        {/* Default meta description lives in _app.tsx: next/document tags are not deduped. */}
+        {/* The default meta description lives in _app.tsx (next/head) so a page's own one replaces it. */}
         <meta name="keywords" content="yard sales, garage sales, auctions, flea markets, antiques, thrift, local sales" />
         <meta name="author" content="FindA.Sale" />
 
         {/* Facebook app id: global, never overridden per-page, so safe in next/document <Head>.
-            NOTE: og:type, og:site_name, and twitter:card defaults were MOVED to _app.tsx
+            NOTE: description, og:type, og:site_name, and twitter:card defaults were MOVED to _app.tsx
             (next/head). next/document <Head> tags are NOT deduped against next/head, so any
             structural default emitted here that a page also sets produced a DUPLICATE tag
             (FB Sharing Debugger saw twitter:card twice). Keep only never-overridden tags here. */}

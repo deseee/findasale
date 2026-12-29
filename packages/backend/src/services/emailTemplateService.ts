@@ -630,7 +630,7 @@ export function buildSaleDayReminderEmail(opts: {
   <h1 style="margin:0; font-size:28px; font-weight:700; letter-spacing:-0.025em; line-height:1.15; color:${T.ink}; font-family:${T.font};">${escapeHtml(saleName)}</h1>
   <div style="margin-top:16px; padding:14px 16px; background:${T.outer}; border-radius:8px;">
     <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
-      <tr><td style="font-size:15px; color:${T.ink}; padding:4px 0;">&#128197; <strong>${escapeHtml(saleDate)}</strong> <span style="color:${T.inkDim};">&middot; ${escapeHtml(saleTime)}</span></td></tr>
+      <tr><td style="font-size:15px; color:${T.ink}; padding:4px 0;">&#128197; <strong>${escapeHtml(saleDate)}</strong>${saleTime ? ` <span style="color:${T.inkDim};">&middot; ${escapeHtml(saleTime)}</span>` : ''}</td></tr>
       <tr><td style="font-size:15px; color:${T.ink}; padding:4px 0;">&#128205; ${escapeHtml(saleAddress)}${mapLink}</td></tr>${opts.addressNote ? `
       <tr><td style="font-size:13px; padding:2px 0;"><a href="${escapeHtml(ctaUrl)}" style="color:${T.accent}; text-decoration:none;">${escapeHtml(opts.addressNote)}</a></td></tr>` : ''}
     </table>

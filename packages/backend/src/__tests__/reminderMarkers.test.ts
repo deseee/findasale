@@ -47,6 +47,7 @@ jest.mock('../services/suppressionService', () => ({ suppressionService: { isSup
 const mockGenToken = jest.fn();
 jest.mock('../controllers/unsubscribeController', () => ({ generateUnsubscribeToken: (...a: unknown[]) => mockGenToken(...a) }));
 
+import { buildSaleDayReminderEmail } from '../services/emailTemplateService';
 import {
   REMINDER_WINDOWS,
   REMINDER_MAX_ATTEMPTS,
@@ -127,9 +128,11 @@ beforeEach(() => {
       (s) =>
         s.status === where.status &&
         s.deletedAt === where.deletedAt &&
-        s.startDate > where.startDate.gt &&
+        (!where.startDate.in || where.startDate.in.some((d: Date) => d.getTime() === s.startDate.getTime())) &&
+        (where.startDate.in ||
+        (s.startDate > where.startDate.gt &&
         s.startDate <= where.startDate.lte &&
-        s.endDate > where.endDate.gt,
+        s.endDate > where.endDate.gt)),
     ),
   );
   // Ledger fake with the table's unique (subscriberId, saleId, kind) semantics. Synchronous body = atomic claim.
@@ -194,14 +197,15 @@ describe('due bands', () => {
     expect(where.startDate.gte).toBeUndefined();
     expect(where.endDate.gt.getTime()).toBe(DAY_NOON.getTime());
     await processReminderPass('TWO_HOURS', TWO_NOON, {});
-    const where2 = mockSaleFindMany.mock.calls[1][0].where;
+    // calls[1] is the day-before run's look for sales with a day and no time.
+    const where2 = mockSaleFindMany.mock.calls[2][0].where;
     expect(where2.startDate.gt.getTime()).toBe(TWO_NOON.getTime());
     expect(where2.startDate.lte.getTime()).toBe(TWO_NOON.getTime() + 2 * HOUR);
   });
 
   it('processReminderEmails runs both passes and returns a summary', async () => {
     const summary = await processReminderEmails(DAY_NOON);
-    expect(mockSaleFindMany).toHaveBeenCalledTimes(2);
+    expect(mockSaleFindMany).toHaveBeenCalledTimes(3); // the day-before pass also looks for sales with a day and no time
     expect(summary).toMatchObject({ salesChecked: 0, sent: 0, alreadySent: 0, skippedQuietHours: 0, ledgerUnavailable: false });
   });
 
@@ -418,7 +422,7 @@ describe('processReminderPass once-only sending', () => {
     expect(summary.ledgerUnavailable).toBe(true);
     expect(sends).toHaveLength(0);
     expect(mockTwilioCreate).not.toHaveBeenCalled();
-    expect(mockSaleFindMany).toHaveBeenCalledTimes(1); // second pass not attempted
+    expect(mockSaleFindMany).toHaveBeenCalledTimes(2); // both from the first pass; second pass not attempted
     const errors = (console.error as jest.Mock).mock.calls.filter((c) => /SaleReminderSent/.test(String(c[0])));
     expect(errors).toHaveLength(1);
     expect(String(errors[0][0])).toMatch(/sent nothing/);
@@ -722,5 +726,58 @@ describe('reminder email recipient: the account\'s own address only (2026-09-30)
     allSales = [sale([subscriber({ email: null, user: { email: 'owner@example.com' } })])];
     await processReminderPass('DAY_BEFORE', DAY_NOON, {});
     expect(sends).toHaveLength(0);
+  });
+});
+
+describe('sales whose listing gives a day and no time', () => {
+  // Saturday January 2, 2027, the way the importers store it.
+  const saturday = (over: Record<string, unknown> = {}) =>
+    sale([subscriber({ phone: '(269) 555-0142', smsConsentAt: consent })], {
+      startDate: new Date('2027-01-02T00:00:00Z'),
+      endDate: new Date('2027-01-02T23:59:59Z'),
+      sourceName: 'Facebook Events',
+      organizer: { id: 'org1', businessName: 'Oak Street Estates', timezone: null, subscriptionTier: 'PRO' },
+      ...over,
+    });
+  /** The hourly job at :06, from Wednesday noon to Sunday, in UTC. Returns the runs in which something was sent. */
+  const runWeek = async () => {
+    const sentAt: string[] = [];
+    for (let t = Date.parse('2026-12-30T12:06:00Z'); t < Date.parse('2027-01-03T12:00:00Z'); t += HOUR) {
+      const before = sends.length + mockTwilioCreate.mock.calls.length;
+      await processReminderEmails(new Date(t));
+      if (sends.length + mockTwilioCreate.mock.calls.length > before) sentAt.push(new Date(t).toISOString().slice(0, 16));
+    }
+    return sentAt;
+  };
+
+  it.each([
+    ['Michigan', { state: 'MI' }, '2027-01-01T14:06'],
+    ['California', { state: 'CA' }, '2027-01-01T17:06'],
+    ['Hawaii', { state: 'HI' }, '2027-01-01T19:06'],
+    ['the organizer setting over the state', { state: 'MI', organizer: { id: 'org1', businessName: 'Oak', timezone: 'America/Denver', subscriptionTier: 'PRO' } }, '2027-01-01T16:06'],
+    ['GarageSaleFinder, midnight at both ends', { state: 'MI', sourceName: 'GarageSaleFinder', endDate: new Date('2027-01-02T00:00:00Z') }, '2027-01-01T14:06'],
+  ])('one reminder at 9 AM on the day before: %s', async (_name, over, at) => {
+    allSales = [saturday(over)];
+    expect(await runWeek()).toEqual([at]);
+    expect(sends.map((s) => s.subject)).toEqual(['Your sale is tomorrow: Oak Street Sale']);
+    expect(ledgerKinds()).toEqual(['DAY_BEFORE', 'DAY_BEFORE_SMS']);
+    const text = mockTwilioCreate.mock.calls[0][0].body;
+    expect(text).toContain('starts tomorrow, Sat, Jan 2.');
+    expect(text).not.toMatch(/\d:\d\d|2 hours/);
+    const email = (buildSaleDayReminderEmail as jest.Mock).mock.calls[0][0];
+    expect([email.saleDate, email.saleTime, email.dayWord]).toEqual(['Saturday, January 2', '', 'tomorrow']);
+  });
+
+  it('nobody who already has the day-before reminder gets it again', async () => {
+    allSales = [saturday()];
+    ledgerRows = ['DAY_BEFORE', 'DAY_BEFORE_SMS'].map((kind) => ({ subscriberId: 'sub1', saleId: 's1', kind }));
+    expect(await runWeek()).toEqual([]);
+  });
+
+  it('a sale with real times at midnight UTC keeps both reminders', async () => {
+    // Friday 7 PM to Saturday 7 PM in Detroit
+    allSales = [saturday({ sourceName: null, endDate: new Date('2027-01-03T00:00:00Z') })];
+    expect(await runWeek()).toEqual(['2027-01-01T00:06', '2027-01-01T22:06']);
+    expect(twoHourEmails()).toHaveLength(1);
   });
 });

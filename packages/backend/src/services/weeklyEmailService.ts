@@ -9,7 +9,7 @@ import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { publicItemWhere } from '../lib/publicSaleGate';
 import { escapeHtml, safeHttpsUrl } from '../utils/htmlEscape';
-import { saleTimeZone } from '../utils/saleDays';
+import { datesAreDayOnly, saleTimeZone } from '../utils/saleTimeZone';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 // Gap between consecutive weekly-picks sends. The Sunday run mails every active shopper back to back;
@@ -32,6 +32,7 @@ interface WeeklyPickItem {
   saleEndDate: Date;
   saleIsOngoing: boolean;
   saleTimeZone: string;
+  saleDatesAreDayOnly: boolean;
   saleCity: string;
   saleId: string;
 }
@@ -111,6 +112,7 @@ const buildPersonalizedPicks = async (
         saleEndDate: new Date(sale.endDate),
         saleIsOngoing: !!sale.isOngoing,
         saleTimeZone: saleTimeZone(sale.state, sale.organizer?.timezone),
+        saleDatesAreDayOnly: datesAreDayOnly(sale),
         saleCity: sale.city || regionConfig.city,
         saleId: sale.id,
       });
@@ -122,25 +124,26 @@ const buildPersonalizedPicks = async (
 
 /** When the sale is on, in its own time zone. A start in the past reads as running, never as "Today". */
 export const formatPickDate = (
-  sale: { saleStartDate: Date; saleEndDate: Date; saleIsOngoing: boolean; saleTimeZone: string },
+  sale: Pick<WeeklyPickItem, 'saleStartDate' | 'saleEndDate' | 'saleIsOngoing' | 'saleTimeZone' | 'saleDatesAreDayOnly'>,
   now: Date = new Date(),
 ): string => {
-  // Midnight UTC marks a date with no time of day: shifting it into a US zone would show the day before.
-  const zoneFor = (d: Date) => (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 ? 'UTC' : sale.saleTimeZone);
+  // A date with no time of day stays in UTC: shifting it into a US zone would show the day before.
+  const zone = sale.saleDatesAreDayOnly ? 'UTC' : sale.saleTimeZone;
   const dayKey = (d: Date, timeZone: string) =>
     new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-  const label = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: zoneFor(d) });
+  const label = (d: Date, timeZone: string) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone });
   const today = dayKey(now, sale.saleTimeZone);
-  const startDay = dayKey(sale.saleStartDate, zoneFor(sale.saleStartDate));
+  const startDay = dayKey(sale.saleStartDate, zone);
   const daysUntil = Math.round((Date.parse(startDay) - Date.parse(today)) / 86400000);
 
-  if (daysUntil < 0 || sale.saleStartDate.getTime() <= now.getTime()) {
+  // A day with no time starts at its midnight UTC, which is still the evening before at the sale.
+  if (sale.saleDatesAreDayOnly ? daysUntil <= 0 : sale.saleStartDate.getTime() <= now.getTime()) {
     if (sale.saleIsOngoing) return 'Open now';
-    return dayKey(sale.saleEndDate, zoneFor(sale.saleEndDate)) === today ? 'On now, ends today' : `On now through ${label(sale.saleEndDate)}`;
+    return dayKey(sale.saleEndDate, zone) === today ? 'On now, ends today' : `On now through ${label(sale.saleEndDate, zone)}`;
   }
-  if (daysUntil === 0) return `${label(sale.saleStartDate)} (Today)`;
-  if (daysUntil === 1) return `${label(sale.saleStartDate)} (Tomorrow)`;
-  return `${label(sale.saleStartDate)} (In ${daysUntil} days)`;
+  if (daysUntil === 0) return `${label(sale.saleStartDate, zone)} (Today)`;
+  if (daysUntil === 1) return `${label(sale.saleStartDate, zone)} (Tomorrow)`;
+  return `${label(sale.saleStartDate, zone)} (In ${daysUntil} days)`;
 };
 
 // Build HTML email using the FindA.Sale design system

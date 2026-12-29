@@ -63,6 +63,16 @@ module.exports = {
           950: '#0C1812',
         },
       },
+      opacity: {
+        // Steps used as colour modifiers (border-white/8, border-black/18, bg-black/92). Tailwind only knows
+        // multiples of 5, so without these entries it silently drops the class.
+        6: '0.06',
+        8: '0.08',
+        12: '0.12',
+        14: '0.14',
+        18: '0.18',
+        92: '0.92',
+      },
       fontFamily: {
         // CD1: Fraunces — serif headlines (heritage, premium feel)
         heading: ['Fraunces', 'Georgia', 'ui-serif', 'serif'],

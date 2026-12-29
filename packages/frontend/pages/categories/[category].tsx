@@ -89,7 +89,7 @@ const TrendingSection: React.FC<{ categorySlug: string; categoryLabel: string }>
             {/* Image */}
             {find.imageUrl ? (
               <img
-                src={find.imageUrl}
+                src={getItemImageUrl(find.imageUrl) ?? find.imageUrl}
                 alt={find.itemTitle}
                 className="aspect-square w-full object-cover rounded-lg mb-2 group-hover:opacity-80 transition-opacity"
                 loading="lazy"

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
+import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
 
 const AdminBroadcast = () => {
@@ -25,7 +26,7 @@ const AdminBroadcast = () => {
 
   useEffect(() => {
     if (!isLoading && (!user || !user.roles?.includes('ADMIN'))) {
-      router.push('/access-denied');
+      router.push(accessDeniedPath());
     }
   }, [user, isLoading, router]);
 

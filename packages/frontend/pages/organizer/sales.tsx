@@ -6,10 +6,10 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/router';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import { useToast } from '../../components/ToastContext';
 import OrganizerSaleCard from '../../components/OrganizerSaleCard';
@@ -41,7 +41,6 @@ interface Sale {
 }
 
 const OrganizerSalesPage = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { canAccess } = useOrganizerTier();
   const { showToast } = useToast();
@@ -70,10 +69,9 @@ const OrganizerSalesPage = () => {
   const consignorSummary: Record<string, { unsettledCount: number }> = consignorSummaryQuery.data || {};
 
   // Auth guard — after all hooks
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const isLoading = !isClient || authLoading || salesLoading;
 

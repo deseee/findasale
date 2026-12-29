@@ -79,11 +79,12 @@ describe('findHubPublicSale', () => {
   it('prefers the sale covering the hub event date and returns no location fields', async () => {
     mockPrisma.sale.findMany.mockResolvedValue([
       sale('a', { startDate: new Date('2026-10-24T00:00:00Z'), endDate: new Date('2026-10-24T00:00:00Z') }),
-      sale('b', { startDate: new Date('2026-11-07T00:00:00Z'), endDate: new Date('2026-11-08T00:00:00Z') }),
+      sale('b', { startDate: new Date('2026-11-07T00:00:00Z'), endDate: new Date('2026-11-08T00:00:00Z'), sourceName: 'GarageSaleFinder' }),
     ]);
     const picked = await findHubPublicSale({ ...hub, saleDate: new Date('2026-11-07T15:00:00Z') }, NOW);
     expect(picked?.id).toBe('b');
-    expect(Object.keys(picked as object).sort()).toEqual(['endDate', 'id', 'isOngoing', 'startDate', 'title']);
+    expect(Object.keys(picked as object).sort()).toEqual(['datesAreDayOnly', 'endDate', 'id', 'isOngoing', 'saleTimeZone', 'startDate', 'title']);
+    expect(picked?.datesAreDayOnly).toBe(true);
   });
 
   it('falls back to the nearest sale at the venue (within 2 km)', async () => {

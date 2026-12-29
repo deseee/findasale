@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildEventPlace, buildEventOrganizer, buildSeriesSubEvent, saleEventStatus, JsonLdNode } from '@/lib/seo/eventJsonLd';
+import { buildSaleProductsJsonLd } from '@/lib/seo/productJsonLd';
 import { logIsrWrite } from '@/lib/isrWriteLogger'; // ADR-2026-09-16: ISR regeneration logging
 import { isValidSaleId, goneSaleRedirectPath, isThinSale } from '@/lib/seo/salePage'; // 2026-11-19: GSC 404 cleanup
 import { canonicalCitySlug } from '../../lib/seo/citySlug';
+import { dayKeyIn, formatSaleDate, formatSaleTime, saleDayKey, saleIsoDate, saleTimeZoneOf, type SaleDateField } from '../../lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
 import WeekendEmailSignup from '../../components/WeekendEmailSignup';
@@ -18,7 +20,7 @@ import { useAuth } from '../../components/AuthContext';
 import CheckoutModal from '../../components/CheckoutModal';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../components/ToastContext';
-import { format, parseISO } from 'date-fns';
+import { parseISO } from 'date-fns';
 import FavoriteButton from '../../components/FavoriteButton';
 import CSVImportModal from '../../components/CSVImportModal';
 import SaleShareButton from '../../components/SaleShareButton';
@@ -144,6 +146,7 @@ interface Sale {
   saleDays?: { startsAt: string; endsAt: string }[];
   saleDaysSource?: 'explicit' | 'derived' | 'single';
   saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   address: string;
   // Server-side street address gate (GET /sales/:id): address is '' unless the viewer is signed in and
   // it is the day before the sale or later (sale local time). Organizer + admin always get it.
@@ -281,6 +284,8 @@ interface InitialSaleData {
   zip: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string | null;
+  datesAreDayOnly?: boolean | null;
   saleType?: string;
   isOngoing?: boolean; // permanent storefront (RETAIL)
   status?: string | null; // Sale.status: drives JSON-LD eventStatus (CANCELLED -> EventCancelled)
@@ -1038,9 +1043,9 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 '@type': initialData.isOngoing ? 'Store' : 'Event',
                 'name': initialData.title,
                 'description': initialData.description || `${initialData.title} in ${initialData.city}, ${initialData.state}. Browse items, dates, and details on FindA.Sale.`,
-                'startDate': initialData.startDate,
+                'startDate': saleIsoDate(initialData, 'startDate') || initialData.startDate,
                 ...(initialData.isOngoing ? {} : {
-                  'endDate': initialData.endDate,
+                  'endDate': saleIsoDate(initialData, 'endDate') || initialData.endDate,
                   'eventStatus': saleEventStatus(initialData.status),
                   'eventAttendanceMode': 'https://schema.org/OfflineEventAttendanceMode',
                 }),
@@ -1063,7 +1068,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                     '@type': 'AggregateOffer',
                     'url': `https://finda.sale/sales/${initialData.id}`,
                     'priceCurrency': 'USD',
-                    'validFrom': initialData.startDate,
+                    'validFrom': saleIsoDate(initialData, 'startDate') || initialData.startDate,
                     // Ported from the removed client-side duplicate (Task: dedupe Event
                     // JSON-LD, 2026-09-24) -- an ENDED sale's offers should read SoldOut,
                     // not a blanket InStock regardless of sale status.
@@ -1113,42 +1118,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
         {initialData && initialData.isClaimed && initialData.items.length > 0 && (
           <Head>
             <script type="application/ld+json" dangerouslySetInnerHTML={{
-              __html: jsonLdSafe(
-                initialData.items.map((item) => {
-                  const conditionMap: Record<string, string> = {
-                    NEW: 'https://schema.org/NewCondition',
-                    LIKE_NEW: 'https://schema.org/RefurbishedCondition',
-                    EXCELLENT: 'https://schema.org/RefurbishedCondition',
-                    GOOD: 'https://schema.org/UsedCondition',
-                    FAIR: 'https://schema.org/UsedCondition',
-                    POOR: 'https://schema.org/UsedCondition',
-                    USED: 'https://schema.org/UsedCondition',
-                    REFURBISHED: 'https://schema.org/RefurbishedCondition',
-                  };
-                  const schemaCondition = item.condition
-                    ? (conditionMap[item.condition.toUpperCase()] || 'https://schema.org/UsedCondition')
-                    : undefined;
-                  return {
-                    '@context': 'https://schema.org',
-                    '@type': 'Product',
-                    'name': item.title,
-                    ...(item.description ? { 'description': item.description } : {}),
-                    ...(item.photoUrls?.[0] ? { 'image': item.photoUrls[0] } : {}),
-                    ...(item.category ? { 'category': item.category } : {}),
-                    ...(schemaCondition ? { 'itemCondition': schemaCondition } : {}),
-                    'offers': {
-                      '@type': 'Offer',
-                      'priceCurrency': 'USD',
-                      ...(item.price != null ? { 'price': item.price.toFixed(2) } : {}),
-                      'availability': 'https://schema.org/InStock',
-                      'seller': {
-                        '@type': 'Organization',
-                        'name': initialData.organizer.businessName || initialData.title,
-                      },
-                    },
-                  };
-                })
-              )
+              __html: jsonLdSafe(buildSaleProductsJsonLd(initialData.items, initialData.organizer.businessName || initialData.title)),
             }} />
           </Head>
         )}
@@ -1238,7 +1208,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
             <meta property="og:image:width" content="1200" />
             <meta property="og:image:height" content="630" />
             <meta property="og:url" content={`${process.env.NEXT_PUBLIC_SITE_URL || 'https://finda.sale'}/sales/${sale.id}`} />
-            <meta property="og:type" content="website" />
+            <meta property="og:type" content="website" key="og:type" />
             <meta name="twitter:card" content="summary_large_image" />
             <meta name="twitter:title" content={`${sale.title}. FindA.Sale`} />
             <meta name="twitter:description" content={sale.description} />
@@ -1274,42 +1244,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
       {initialData && initialData.isClaimed && initialData.items.length > 0 && (
         <Head>
           <script type="application/ld+json" dangerouslySetInnerHTML={{
-            __html: jsonLdSafe(
-              initialData.items.map((item) => {
-                const conditionMap: Record<string, string> = {
-                  NEW: 'https://schema.org/NewCondition',
-                  LIKE_NEW: 'https://schema.org/RefurbishedCondition',
-                  EXCELLENT: 'https://schema.org/RefurbishedCondition',
-                  GOOD: 'https://schema.org/UsedCondition',
-                  FAIR: 'https://schema.org/UsedCondition',
-                  POOR: 'https://schema.org/UsedCondition',
-                  USED: 'https://schema.org/UsedCondition',
-                  REFURBISHED: 'https://schema.org/RefurbishedCondition',
-                };
-                const schemaCondition = item.condition
-                  ? (conditionMap[item.condition.toUpperCase()] || 'https://schema.org/UsedCondition')
-                  : undefined;
-                return {
-                  '@context': 'https://schema.org',
-                  '@type': 'Product',
-                  'name': item.title,
-                  ...(item.description ? { 'description': item.description } : {}),
-                  ...(item.photoUrls?.[0] ? { 'image': item.photoUrls[0] } : {}),
-                  ...(item.category ? { 'category': item.category } : {}),
-                  ...(schemaCondition ? { 'itemCondition': schemaCondition } : {}),
-                  'offers': {
-                    '@type': 'Offer',
-                    'priceCurrency': 'USD',
-                    ...(item.price != null ? { 'price': item.price.toFixed(2) } : {}),
-                    'availability': 'https://schema.org/InStock',
-                    'seller': {
-                      '@type': 'Organization',
-                      'name': initialData.organizer.businessName || initialData.title,
-                    },
-                  },
-                };
-              })
-            )
+            __html: jsonLdSafe(buildSaleProductsJsonLd(initialData.items, initialData.organizer.businessName || initialData.title)),
           }} />
         </Head>
       )}
@@ -1448,7 +1383,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 return (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono tracking-wide" style={HERO_PILL_BASE_STYLE(HERO_PILL_UPCOMING)}>
                     <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ background: HERO_PILL_UPCOMING }} />
-                    {saleStartDate && !isNaN(saleStartDate.getTime()) ? `Starts ${format(saleStartDate, 'MMM d')}` : 'Upcoming'}
+                    {saleStartDate && !isNaN(saleStartDate.getTime()) ? `Starts ${formatSaleDate(sale, 'startDate')}` : 'Upcoming'}
                   </span>
                 );
               })()}
@@ -1480,7 +1415,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
               <div className="mt-3 flex flex-wrap items-center gap-4 text-sm" style={{ color: 'rgba(242,240,234,0.85)' }}>
                 <span className="flex items-center gap-1.5">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
-                  {displaySaleType === 'RETAIL' ? 'Permanent storefront' : `${format(parseISO(sale.startDate), 'MMM d')}–${format(parseISO(sale.endDate), 'MMM d, yyyy')}`}
+                  {displaySaleType === 'RETAIL' ? 'Permanent storefront' : `${formatSaleDate(sale, 'startDate')}–${formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}`}
                 </span>
                 <span className="w-px h-3 bg-white/20" />
                 <span className="flex items-center gap-1.5">
@@ -1627,7 +1562,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                   ) : (
                     <>
                       <div className="font-semibold text-base mb-2" style={{ fontFamily: '"Inter Tight", "Inter", sans-serif' }}>
-                        {format(parseISO(sale.startDate), 'EEE MMM d')} → {format(parseISO(sale.endDate), 'EEE MMM d, yyyy')}
+                        {formatSaleDate(sale, 'startDate', { weekday: 'short', month: 'short', day: 'numeric' })} → {formatSaleDate(sale, 'endDate', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
                       </div>
                       {(sale.scrapedMetadata as any)?.dateApproximate === true && (
                         <p className="text-xs mb-2 text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">
@@ -1668,20 +1603,18 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                               )}
                             </>
                           );
-                        })() : [{ date: sale.startDate, label: format(parseISO(sale.startDate), 'EEEE, MMMM d') },
-                          ...(sale.startDate !== sale.endDate ? [{ date: sale.endDate, label: format(parseISO(sale.endDate), 'EEEE, MMMM d') }] : [])
-                        ].map((day, i) => {
-                          const dayDate = parseISO(day.date);
-                          const isToday = mounted && dayDate >= new Date(new Date().setHours(0,0,0,0)) && dayDate < new Date(new Date().setHours(24,0,0,0));
+                        })() : (['startDate', ...(sale.startDate !== sale.endDate ? ['endDate'] : [])] as SaleDateField[]).map((field, i) => {
+                          const isToday = mounted && saleDayKey(sale, field) === dayKeyIn(new Date(), saleTimeZoneOf(sale));
+                          const time = formatSaleTime(sale, field);
                           return (
                             <div key={i} className="flex items-center justify-between px-2.5 py-1.5 rounded-md" style={{ background: isToday ? 'rgba(200,85,43,0.10)' : 'transparent', border: isToday ? '1px solid rgba(200,85,43,0.18)' : '1px solid transparent' }}>
                               <span className="flex items-center gap-2" style={{ color: isToday ? accent : 'inherit', fontWeight: isToday ? 500 : 400 }}>
                                 {isToday && <span className="w-1.5 h-1.5 rounded-full bg-[#C2410C] dark:bg-[#E97C4D] inline-block" />}
-                                {day.label}
+                                {formatSaleDate(sale, field, { weekday: 'long', month: 'long', day: 'numeric' })}
                               </span>
-                              {parseISO(day.date).getUTCHours() !== 0 || parseISO(day.date).getUTCMinutes() !== 0 ? (
+                              {time ? (
                                 <span className={`text-xs ${isToday ? 'text-[#C2410C] dark:text-[#E97C4D]' : 'text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]'}`} style={{ fontFamily: 'ui-monospace, monospace' }}>
-                                  {format(parseISO(day.date), 'h:mm a')}
+                                  {time}
                                 </span>
                               ) : null}
                             </div>
@@ -1696,7 +1629,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                           {user && <div className="flex-1 min-w-0"><RemindMeButton saleId={sale.id} saleName={sale.title} disabled={saleHasEnded} /></div>}
                           <div className="flex-1 min-w-0"><SaleShareButton saleId={sale.id} saleTitle={sale.title} saleLocation={`${sale.city}, ${sale.state}`} saleDate={sale.startDate} userId={user?.id} /></div>
                           {!saleHasEnded && (
-                            <div className="flex-1 min-w-0"><AddToCalendarButton saleId={sale.id} title={sale.title} startDate={sale.startDate} endDate={sale.endDate} address={sale.address} city={sale.city} state={sale.state} description={sale.description} days={sale.saleDays} /></div>
+                            <div className="flex-1 min-w-0"><AddToCalendarButton saleId={sale.id} title={sale.title} startDate={sale.startDate} endDate={sale.endDate} address={sale.address} city={sale.city} state={sale.state} description={sale.description} days={sale.saleDays} datesAreDayOnly={sale.datesAreDayOnly} /></div>
                           )}
                         </div>
                         {/* Primary CTA: Going */}
@@ -2893,6 +2826,8 @@ export const getStaticProps: GetStaticProps<SaleDetailPageProps> = async ({ para
       zip: sale.zip || '',
       startDate: sale.startDate || '',
       endDate: sale.endDate || '',
+      saleTimeZone: sale.saleTimeZone || null,
+      datesAreDayOnly: sale.datesAreDayOnly ?? null,
       saleType: sale.saleType || undefined,
       isOngoing: sale.isOngoing ?? false,
       status: sale.status || null,

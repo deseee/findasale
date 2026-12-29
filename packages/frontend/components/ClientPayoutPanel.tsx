@@ -76,7 +76,7 @@ export default function ClientPayoutPanel({
     return (
       <div>
         <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-3">{clientLabel} Payout</h4>
-        <div className="bg-gray-50 dark:bg-gray-750 rounded-lg p-4">
+        <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm text-gray-600 dark:text-gray-400">Recipient</span>
             <span className="text-sm font-medium text-gray-900 dark:text-white">{existingPayout.clientName}</span>

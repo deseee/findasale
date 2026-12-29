@@ -99,7 +99,7 @@ export const listStations = async (req: Request, res: Response) => {
     const viewer = authReq.user;
     const gateSale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { startDate: true, address: true, organizer: { select: { userId: true, timezone: true } } },
+      select: { startDate: true, endDate: true, state: true, sourceName: true, address: true, organizer: { select: { userId: true, timezone: true } } },
     });
     const privileged = Boolean(
       viewer && (viewer.role === 'ADMIN' || viewer.roles?.includes?.('ADMIN') || (gateSale?.organizer?.userId && gateSale.organizer.userId === viewer.id))

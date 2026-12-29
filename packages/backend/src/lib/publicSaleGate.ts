@@ -4,23 +4,35 @@
 // local time); owner organizer and admin always. In list contexts only owner/admin are privileged.
 // Select GATE_ORGANIZER_SELECT on the sale's organizer so the owner check and the sale time zone
 // work; gateSalesForViewer strips those helper keys again unless the endpoint already returned them.
+// The start day is read from startDate, endDate, state and sourceName (hideSourceName takes the last one out again).
 // ---------------------------------------------------------------------------------------------
 import { redactSalesForViewer, notEmbargoedForPublicWhere } from './saleLocationPrivacy';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
+import { saleDateFields } from '../utils/saleTimeZone';
 
 /** Organizer fields the gate needs (owner check + sale local time zone). */
 export const GATE_ORGANIZER_SELECT = { userId: true, timezone: true } as const;
 
 type Viewer = { id?: string; role?: string } | null | undefined;
 
-/** Gates every sale in a list for the viewer and removes gate-only organizer keys. */
+/**
+ * The sale with what a page needs to show its dates: the time zone, and whether they are days with no time. The
+ * organizer's own zone is stripped from public answers, so the page could not tell a Friday 7 PM start (Saturday in UTC)
+ * from a Saturday one. The query has to select sourceName for the second one. Rows without sale dates are left alone.
+ */
+export function addSaleDateFields<T extends Record<string, any>>(sale: T): T {
+  if (!sale || !('startDate' in sale) || !('endDate' in sale)) return sale;
+  return { ...sale, ...saleDateFields(sale as any) };
+}
+
+/** Gates every sale in a list for the viewer, adds saleTimeZone and datesAreDayOnly, and removes gate-only organizer keys. */
 export function gateSalesForViewer<T extends Record<string, any>>(
   sales: T[],
   viewer: Viewer,
   keepOrganizerKeys: string[] = [],
   now: Date = new Date()
 ): T[] {
-  return redactSalesForViewer(sales, viewer, now).map((s: any) => {
+  return redactSalesForViewer(sales, viewer, now).map(addSaleDateFields).map((s: any) => {
     if (!s || !s.organizer || typeof s.organizer !== 'object') return s;
     const organizer = { ...s.organizer };
     for (const k of ['userId', 'timezone']) if (!keepOrganizerKeys.includes(k)) delete organizer[k];

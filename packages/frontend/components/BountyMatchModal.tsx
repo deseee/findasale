@@ -97,7 +97,7 @@ const BountyMatchModal: React.FC<Props> = ({ isOpen, matches, itemId, itemTitle,
                 <button
                   onClick={() => submitMutation.mutate(match.bountyId)}
                   disabled={submitMutation.isPending}
-                  className="w-full rounded-md bg-sage-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-sage-green-700 disabled:opacity-50 transition-colors"
+                  className="w-full rounded-md bg-sage-600 px-4 py-2 text-sm font-medium text-white hover:bg-sage-700 disabled:opacity-50 transition-colors"
                 >
                   {submitMutation.isPending ? 'Submitting...' : 'Submit to Bounty'}
                 </button>

@@ -44,8 +44,8 @@ export interface PreviewModalProps {
   onDelete: (itemId: string) => void | Promise<void>;
   onRetake: (itemId: string) => void;
   // Re-run Smart tagging on this item's already-stored photos (no re-upload).
-  // Optional so existing PreviewModal call sites (e.g. quality/face-detection
-  // retake flows) that don't wire this up keep working unchanged.
+  // Optional so existing PreviewModal call sites (e.g. the quality
+  // retake flow) that don't wire this up keep working unchanged.
   onReanalyze?: (itemId: string) => void;
   // Parent (owns rapidItems state) tracks in-flight re-analyze per item and
   // passes the current item's loading state down.

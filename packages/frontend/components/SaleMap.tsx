@@ -13,6 +13,8 @@ export interface SalePin {
   state: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   organizerName: string;
   photoUrl?: string;
   status?: 'active' | 'upcoming-soon' | 'upcoming';

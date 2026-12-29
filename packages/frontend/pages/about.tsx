@@ -4,9 +4,6 @@ import Head from 'next/head';
 import Link from 'next/link';
 
 const AboutPage = () => {
-  const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY || 'your area';
-  const defaultState = process.env.NEXT_PUBLIC_DEFAULT_STATE || '';
-
   return (
     <>
       <Head>

@@ -12,6 +12,7 @@ import api from '../../../../lib/api';
 import { describeBlockedPushes } from '../../../../lib/marketplaceImpact';
 import BlockedPushSummary from '../../../../components/BlockedPushSummary';
 import { useAuth } from '../../../../components/AuthContext';
+import { useRedirectWhen } from '../../../../hooks/useRedirect';
 import { useToast } from '../../../../components/ToastContext';
 import { useEbayConnection } from '../../../../lib/useEbayConnection';
 import { useOrganizerTier } from '../../../../hooks/useOrganizerTier';
@@ -206,10 +207,9 @@ const SaleDetailPage = () => {
     }
   }, [sale, items, id, showedPostSaleToast, postSaleToastDismissed]);
 
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const isLoading = authLoading || saleLoading || itemsLoading;
 

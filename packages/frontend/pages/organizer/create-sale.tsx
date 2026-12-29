@@ -23,6 +23,7 @@ import AddressAutocomplete from '../../components/AddressAutocomplete';
 import SaleNameHint from '../../components/SaleNameHint';
 import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialog';
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
+import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import Head from 'next/head';
@@ -714,8 +715,11 @@ interface Step1Props {
   // isn't BOOTH). Owned by CreateSalePage so the same fetch also drives validateStep/publish.
   vendorBooths: VendorBoothOption[] | null;
   vendorBoothsLoading: boolean;
+  /** The check itself failed, so we do not know how many booths they have (not the same as zero). */
+  vendorBoothsError: boolean;
+  onRetryVendorBooths: () => void;
 }
-function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading }: Step1Props) {
+function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoothsError, onRetryVendorBooths }: Step1Props) {
   const [showDescription, setShowDescription] = useState(!!form.description);
 
   const selectedTile = SALE_TYPE_TILES.find(t => t.key === form.saleType);
@@ -733,6 +737,8 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading }: Step1Pro
   // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
   const showBoothOnboarding = form.saleType === 'BOOTH' && !vendorBoothsLoading && vendorBooths !== null && vendorBooths.length === 0;
   const showBoothPicker = form.saleType === 'BOOTH' && !vendorBoothsLoading && vendorBooths !== null && vendorBooths.length > 1;
+  const showBoothError = form.saleType === 'BOOTH' && vendorBoothsError;
+  const showBoothChecking = form.saleType === 'BOOTH' && !vendorBoothsError && (vendorBoothsLoading || vendorBooths === null);
 
   return (
     <div style={{ padding: '0 0 24px' }}>
@@ -937,6 +943,48 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading }: Step1Pro
       }}>
         ℹ Online-only sales? Set that on the next step, "No physical address. Items ship to buyers".
       </div>
+
+      {showBoothChecking && (
+        <div
+          role="status"
+          style={{
+            marginBottom: 20, padding: 20,
+            background: c.surface, border: `1.5px dashed ${c.borderStrong}`, borderRadius: 14,
+            fontSize: 13.5, color: c.textDim, fontFamily: 'Inter, sans-serif',
+          }}
+        >
+          Checking your vendor booths...
+        </div>
+      )}
+
+      {showBoothError && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: 20, padding: 20,
+            background: c.surface, border: `1.5px solid ${c.warn}`, borderRadius: 14,
+            fontFamily: 'Inter, sans-serif',
+          }}
+        >
+          <div style={{ fontSize: 15, fontWeight: 600, color: c.text, marginBottom: 6 }}>
+            Couldn't check your vendor booths
+          </div>
+          <p style={{ fontSize: 13.5, color: c.textDim, lineHeight: 1.5, margin: '0 0 12px' }}>
+            Something went wrong on our side or with your connection. Try again to keep going.
+          </p>
+          <button
+            type="button"
+            onClick={onRetryVendorBooths}
+            style={{
+              minHeight: 44, padding: '10px 18px', borderRadius: 8,
+              background: c.accent, color: c.accentInk, border: 'none',
+              fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: 'Inter, sans-serif',
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {showBoothPicker && (
         <div style={{
@@ -2565,14 +2613,18 @@ const CreateSalePage: React.FC = () => {
   // ADR vendor-booth-sale-onboarding-gate (2026-09-25): the user's own claimed vendor
   // booths, fetched lazily the first time 'BOOTH' is selected as the sale type (same
   // GET /api/vendor-booth/my-booths call MyVendorBoothsCard.tsx already makes). null =
-  // not fetched yet; [] = fetched, zero booths (onboarding panel gate).
+  // not fetched yet (or the last check failed: vendorBoothsError); [] = fetched, zero booths
+  // (onboarding panel gate).
   const [vendorBooths, setVendorBooths] = useState<VendorBoothOption[] | null>(null);
   const [vendorBoothsLoading, setVendorBoothsLoading] = useState(false);
+  const [vendorBoothsError, setVendorBoothsError] = useState(false);
+  const [vendorBoothsAttempt, setVendorBoothsAttempt] = useState(0); // bumped by "Try again"
 
   useEffect(() => {
     if (form.saleType !== 'BOOTH' || vendorBooths !== null || vendorBoothsLoading) return;
     let cancelled = false;
     setVendorBoothsLoading(true);
+    setVendorBoothsError(false);
     api.get('/vendor-booth/my-booths')
       .then(response => {
         if (cancelled) return;
@@ -2580,14 +2632,20 @@ const CreateSalePage: React.FC = () => {
       })
       .catch(() => {
         if (cancelled) return;
-        // Fail closed: treat a fetch failure the same as zero booths rather than silently
-        // letting the organizer past a gate we could not actually verify.
-        setVendorBooths([]);
+        // Fail closed: vendorBooths stays null, which blocks Next and publish just like zero
+        // booths does. It is NOT recorded as zero booths, because that told people who have a
+        // booth to go and get one when only the check had failed.
+        setVendorBoothsError(true);
       })
       .finally(() => {
         if (!cancelled) setVendorBoothsLoading(false);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      // Switching to another sale type mid-check drops this request, so it can never clear the
+      // loading flag itself. Clear it here or switching back to BOOTH would wait forever.
+      setVendorBoothsLoading(false);
+    };
     // Deliberately NOT depending on vendorBooths/vendorBoothsLoading: this effect's own
     // setVendorBoothsLoading(true) call changes vendorBoothsLoading, and if that were a
     // dependency, React tears this effect down (running the cleanup above, which sets
@@ -2597,10 +2655,15 @@ const CreateSalePage: React.FC = () => {
     // rebuilt effect's own guard (vendorBoothsLoading is now true) blocks any replacement
     // fetch from starting, so state gets stuck at {vendorBooths: null, vendorBoothsLoading:
     // true} forever, no matter how many times the request actually succeeds server-side.
-    // Only form.saleType should gate when this effect (re)runs; vendorBooths/
+    // Only form.saleType (or a "Try again" tap, which bumps vendorBoothsAttempt after the last
+    // request has settled) should gate when this effect (re)runs; vendorBooths/
     // vendorBoothsLoading are read once per run purely as one-shot guards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.saleType]);
+  }, [form.saleType, vendorBoothsAttempt]);
+
+  // Step 1 is waiting on the booth check (drives the footer label and validateStep).
+  const checkingVendorBooths =
+    form.saleType === 'BOOTH' && !vendorBoothsError && (vendorBoothsLoading || vendorBooths === null);
 
   // Auto-select silently when exactly one claimed booth exists.
   useEffect(() => {
@@ -2758,6 +2821,10 @@ const CreateSalePage: React.FC = () => {
       }
       // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
       if (form.saleType === 'BOOTH') {
+        if (vendorBoothsError) {
+          showToast("Couldn't check your vendor booths. Tap Try again.", 'error');
+          return false;
+        }
         if (vendorBoothsLoading || vendorBooths === null) {
           showToast('Still checking your vendor booths. Try again in a moment.', 'error');
           return false;
@@ -2977,21 +3044,27 @@ const CreateSalePage: React.FC = () => {
         // Verify to publish (2026-10-23): the sale itself is saved as a draft (creating one no longer needs a
         // verified email), only publishing does. Send a fresh link once, then let them keep going: add items.
         let linkSent = false;
+        let undeliverable: string | null = null; // we can't mail that address: say so, a link will never arrive
         if (!verificationResentRef.current && user?.email) {
           verificationResentRef.current = true;
           try {
             await api.post('/auth/resend-verification', { email: user.email });
             linkSent = true;
-          } catch {
+          } catch (resendErr) {
             verificationResentRef.current = false;
+            undeliverable = undeliverableEmailMessage(resendErr);
           }
         }
-        showToast(
-          `Your sale is saved as a draft. Verify your email to publish it${
-            linkSent ? `: we just sent a new link to ${user?.email}` : ''
-          }. You can add items while you wait.`,
-          'info'
-        );
+        if (undeliverable) {
+          showToast(`Your sale is saved as a draft. You need to verify your email to publish it. ${undeliverable}`, 'warning');
+        } else {
+          showToast(
+            `Your sale is saved as a draft. Verify your email to publish it${
+              linkSent ? `: we just sent a new link to ${user?.email}` : ''
+            }. You can add items while you wait.`,
+            'info'
+          );
+        }
         clearStoredWizardDraft();
         setServerSale(null);
         router.push(`/organizer/add-items/${savedSaleId}`);
@@ -3005,9 +3078,9 @@ const CreateSalePage: React.FC = () => {
           try {
             await api.post('/auth/resend-verification', { email: user.email });
             showToast(`Please verify your email first. We just sent a new verification link to ${user.email}. Check your inbox and spam folder.`, 'error');
-          } catch {
+          } catch (resendErr) {
             verificationResentRef.current = false;
-            showToast(err.response.data.message || 'Please verify your email address before creating a sale.', 'error');
+            showToast(undeliverableEmailMessage(resendErr) ?? (err.response.data.message || 'Please verify your email address before creating a sale.'), 'error');
           }
         } else {
           showToast(`Please verify your email first. We sent a verification link to ${user?.email ?? 'your email'}. Check your inbox and spam folder.`, 'error');
@@ -3290,6 +3363,8 @@ const CreateSalePage: React.FC = () => {
                   c={c} form={form} setForm={setForm}
                   vendorBooths={vendorBooths}
                   vendorBoothsLoading={vendorBoothsLoading}
+                  vendorBoothsError={vendorBoothsError}
+                  onRetryVendorBooths={() => setVendorBoothsAttempt(n => n + 1)}
                 />
               )}
               {currentStep === 2 && (
@@ -3336,6 +3411,8 @@ const CreateSalePage: React.FC = () => {
                   ? (isSubmitting ? 'Publishing…' : 'Publish now')
                   : currentStep === 3 && photoUrls.length === 0
                   ? 'Skip photos'
+                  : currentStep === 1 && checkingVendorBooths
+                  ? 'Checking...'
                   : 'Continue'
               }
               warn={

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '../components/AuthContext';
+import { undeliverableEmailMessage } from '../lib/undeliverableEmail';
 import api from '../lib/api';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -24,6 +25,7 @@ const JoinPage = () => {
   const [error, setError] = useState('');
   const [verifyFirst, setVerifyFirst] = useState(false);
   const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!router.isReady) return;
@@ -63,7 +65,8 @@ const JoinPage = () => {
     try {
       await api.post('/auth/resend-verification', { email: user.email });
       setResendState('sent');
-    } catch {
+    } catch (err: any) {
+      setResendMessage(undeliverableEmailMessage(err));
       setResendState('error');
     }
   };
@@ -155,7 +158,7 @@ const JoinPage = () => {
             >
               {resendState === 'sending' ? 'Sending...' : resendState === 'sent' ? 'New link sent' : 'Send the link again'}
             </button>
-            {resendState === 'error' && <p className="mt-1">We could not send it just now. Please try again in a few minutes.</p>}
+            {resendState === 'error' && <p className="mt-1">{resendMessage ?? 'We could not send it just now. Please try again in a few minutes.'}</p>}
           </div>
         )}
 

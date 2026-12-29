@@ -6,23 +6,17 @@ import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml } from '../lib/messageSaleLocation';
 import { publicItemWhere } from '../lib/publicSaleGate';
 import { escapeHtml } from '../utils/htmlEscape';
+import { formatSaleDate, formatSaleTime } from '../utils/saleTimeZone';
 
 const SITE_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
 // ─── Dedup guard: tracks (saleId, userId) pairs already emailed this run ───
 const sentThisRun = new Set<string>();
 
-function formatSaleDay(date: Date): string {
-  return date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-}
-
-function formatSaleTime(date: Date): string {
-  return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-}
-
 function buildSneakPeekHtml(opts: {
   saleName: string;
   saleDay: string;
+  /** '' when the listing gives only a day. */
   saleTime: string;
   saleAddress: string;
   /** Pre-built HTML link shown when the street is withheld (2026-10-13); '' or omitted otherwise. */
@@ -58,7 +52,7 @@ function buildSneakPeekHtml(opts: {
         Sale details
       </div>
       <div style="font-size:14px; color:#1A1814; line-height:1.7;">
-        &#128197; <strong>${saleDay}</strong> &middot; ${saleTime}<br>
+        &#128197; <strong>${saleDay}</strong>${saleTime ? ` &middot; ${saleTime}` : ''}<br>
         &#128205; ${escapeHtml(saleAddress)}${noteLine}
       </div>
     </td>
@@ -207,8 +201,8 @@ export async function sendPresaleSneakPeekEmails(): Promise<void> {
       }
 
       const saleUrl     = `${SITE_URL}/sales/${sale.id}`;
-      const saleDay     = formatSaleDay(sale.startDate);
-      const saleTime    = formatSaleTime(sale.startDate);
+      const saleDay     = formatSaleDate(sale, 'startDate', { weekday: 'long', month: 'long', day: 'numeric' });
+      const saleTime    = formatSaleTime(sale, 'startDate');
 
       // Collect recipient user IDs from subscribers + RSVPs (deduplicated)
       const recipientUserIds = new Set<string>();

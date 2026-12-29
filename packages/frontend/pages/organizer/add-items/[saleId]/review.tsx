@@ -21,6 +21,7 @@ import api from '../../../../lib/api';
 import { describeBlockedPushes } from '../../../../lib/marketplaceImpact';
 import BlockedPushSummary from '../../../../components/BlockedPushSummary';
 import { useAuth } from '../../../../components/AuthContext';
+import { useRedirectWhen } from '../../../../hooks/useRedirect';
 import { useToast } from '../../../../components/ToastContext';
 import { useEbayConnection } from '../../../../lib/useEbayConnection';
 import { useOrganizerTier } from '../../../../hooks/useOrganizerTier';
@@ -952,10 +953,9 @@ const ReviewPage = () => {
   }, [bulkPanelOpen, overlayOpen]);
 
   // Auth + saleId guards (MUST be after all hooks to respect Rules of Hooks)
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   if (!saleId) {
     return (

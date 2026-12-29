@@ -162,12 +162,6 @@ interface RapidCaptureProps {
     onRetake: () => void;
     onSkip: () => void;
   } | null;
-  /** Face detection overlay state: renders modal inside camera if set */
-  faceDetectionOverlay?: {
-    onUploadAnyway: () => void;
-    onRetake: () => void;
-    pendingPhoto?: { blob: Blob; previewUrl: string };
-  } | null;
   /** Called when user clicks "Analyze" in regular mode */
   onAnalyze?: (photos: { blob: Blob; previewUrl: string }[]) => void | Promise<void>;
   /** Whether Analyze button is in loading state */
@@ -214,7 +208,6 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
   onDeletePhoto,
   onEnhanceAll,
   qualityOverlay,
-  faceDetectionOverlay,
   onAnalyze,
   isAnalyzing = false,
   isObscured = false,
@@ -1453,45 +1446,6 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
                       </div>
                     </>
                   )}
-                </div>
-              )}
-
-              {/* Face detection warning modal */}
-              {faceDetectionOverlay && faceDetectionOverlay.pendingPhoto && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center z-40 pointer-events-auto">
-                  {/* Dark overlay */}
-                  <div className="absolute inset-0 bg-black/40" />
-                  {/* Modal dialog */}
-                  <div className="relative bg-white dark:bg-gray-800 rounded-2xl p-6 max-w-sm mx-4 shadow-2xl flex flex-col items-center">
-                    {/* Thumbnail of captured image */}
-                    <div className="mb-4 w-24 h-24 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-600">
-                      <img
-                        src={faceDetectionOverlay.pendingPhoto.previewUrl}
-                        alt="Captured photo"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <h3 className="font-bold text-lg text-gray-900 dark:text-white mb-2 text-center">
-                      Photo may contain a person
-                    </h3>
-                    <p className="text-gray-600 dark:text-gray-300 text-sm mb-4 text-center">
-                      This photo may contain a person's face. Do you want to upload it anyway?
-                    </p>
-                    <div className="flex gap-3 w-full">
-                      <button
-                        onClick={faceDetectionOverlay.onRetake}
-                        className="flex-1 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-900 dark:text-white py-2.5 rounded-lg text-sm font-medium transition-colors"
-                      >
-                        Retake
-                      </button>
-                      <button
-                        onClick={faceDetectionOverlay.onUploadAnyway}
-                        className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-lg text-sm font-medium transition-colors"
-                      >
-                        Upload Anyway
-                      </button>
-                    </div>
-                  </div>
                 </div>
               )}
 

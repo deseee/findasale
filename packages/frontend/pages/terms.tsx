@@ -4,14 +4,14 @@ import Link from 'next/link';
 import { describeInclusiveRates, MINIMUM_TRANSACTION_FEE_LABEL } from '../lib/platformFees';
 
 const TermsPage = () => {
-  const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY || 'your area';
+  const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY;
   const effectiveDate = 'August 9, 2026';
 
   return (
     <>
       <Head>
         <title>Terms of Service. FindA.Sale</title>
-        <meta name="description" content={`Terms of Service for FindA.Sale. The marketplace for yard sales, garage sales, flea markets, and auctions in ${defaultCity} and beyond.`} />
+        <meta name="description" content={`Terms of Service for FindA.Sale. The marketplace for yard sales, garage sales, flea markets, and auctions ${defaultCity ? `in ${defaultCity} and beyond` : 'near you'}.`} />
       </Head>
       <div className="min-h-screen bg-white dark:bg-gray-800">
         <div className="max-w-4xl mx-auto px-4 py-12">

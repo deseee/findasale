@@ -4,10 +4,10 @@
  */
 
 import React, { useState } from 'react';
-import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -32,7 +32,6 @@ type Webhook = {
 };
 
 const OrganizerWebhooksPage = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -76,10 +75,9 @@ const OrganizerWebhooksPage = () => {
     onError: (err: any) => showToast(err.response?.data?.message || 'Failed to delete', 'error'),
   });
 
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const toggleEvent = (ev: string) => {
     setNewEvents(prev =>

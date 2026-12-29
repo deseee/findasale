@@ -74,8 +74,6 @@ import { useToast } from './ToastContext';
 import api from '../lib/api';
 
 const Layout = ({ children, noFooter }: { children: React.ReactNode; noFooter?: boolean }) => {
-  const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY || 'your area';
-
   const router = useRouter();
   const { user, logout } = useAuth();
   const { canAccess, isLapsed, tierKnown } = useOrganizerTier();

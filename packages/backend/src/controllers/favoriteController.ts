@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
+import { withSaleDateFields } from '../utils/saleTimeZone';
 
 export const toggleItemFavorite = async (req: AuthRequest, res: Response) => {
   try {
@@ -79,8 +80,10 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
                 title: true,
                 startDate: true,
                 endDate: true,
+                state: true,
+                sourceName: true,
                 status: true,
-                organizer: { select: { id: true, businessName: true } },
+                organizer: { select: { id: true, businessName: true, timezone: true } },
               },
             },
           },
@@ -111,7 +114,8 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
             saleType: true,
             saleSubtype: true,
             isCharitySale: true,
-            organizer: { select: { id: true, businessName: true } },
+            sourceName: true,
+            organizer: { select: { id: true, businessName: true, timezone: true } },
           },
         },
       },
@@ -129,8 +133,8 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
     )].sort();
 
     res.json({
-      favorites: itemFavorites.map(f => f.item).filter(Boolean),
-      saleFavorites: saleFavorites.map(f => f.sale).filter(Boolean),
+      favorites: itemFavorites.flatMap(({ item }) => (item ? [{ ...item, sale: item.sale && withSaleDateFields(item.sale) }] : [])),
+      saleFavorites: saleFavorites.flatMap(({ sale }) => (sale ? [withSaleDateFields(sale)] : [])),
       categories,
       total: itemFavorites.length,
       saleTotal: saleFavorites.length,

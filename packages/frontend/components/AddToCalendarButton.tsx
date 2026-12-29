@@ -3,6 +3,7 @@ import { format, parseISO } from 'date-fns';
 import { useToast } from './ToastContext';
 import api from '../lib/api';
 import { formatPublicLocation } from '@/lib/seo/publicSaleLocation';
+import { isDayOnly, saleDayKey } from '@/lib/saleDates';
 
 interface AddToCalendarButtonProps {
   saleId: string;
@@ -15,6 +16,8 @@ interface AddToCalendarButtonProps {
   description?: string;
   /** Per-day open/close windows from GET /sales/:id (saleDays). Two or more => one event per day. */
   days?: { startsAt: string; endsAt: string }[];
+  /** From the API: the dates are days with no time, so the event is all day. */
+  datesAreDayOnly?: boolean;
 }
 
 const AddToCalendarButton: React.FC<AddToCalendarButtonProps> = ({
@@ -27,6 +30,7 @@ const AddToCalendarButton: React.FC<AddToCalendarButtonProps> = ({
   state,
   description,
   days,
+  datesAreDayOnly,
 }) => {
   const { showToast } = useToast();
   const [isDownloading, setIsDownloading] = useState(false);
@@ -72,13 +76,18 @@ const AddToCalendarButton: React.FC<AddToCalendarButtonProps> = ({
       .filter((w) => !isNaN(w.start.getTime()) && !isNaN(w.end.getTime()) && w.end > w.start);
     const windows = dayWindows.length >= 2 ? dayWindows : [{ start, end }];
     const multiDay = windows.length >= 2;
+    const sale = { startDate, endDate, state, datesAreDayOnly };
+    const allDay = !multiDay && isDayOnly(sale, 'startDate');
+    // An all-day event ends on the day after its last one.
+    const dayAfterEnd = () => formatDate(new Date(Date.parse(saleDayKey(sale, 'endDate')) + 24 * 60 * 60 * 1000)).slice(0, 8);
     const events = windows.flatMap((w, i) => [
       'BEGIN:VEVENT',
       i === 0 ? `UID:sale-${saleId}@finda.sale` : `UID:sale-${saleId}-${formatDate(w.start).slice(0, 8)}@finda.sale`,
       `DTSTAMP:${formatDate(new Date())}`,
-      `DTSTART:${formatDate(w.start)}`,
-      `DTEND:${formatDate(w.end)}`,
-      ...(multiDay ? ['SEQUENCE:1'] : []),
+      ...(allDay
+        ? [`DTSTART;VALUE=DATE:${formatDate(w.start).slice(0, 8)}`, `DTEND;VALUE=DATE:${dayAfterEnd()}`, 'TRANSP:TRANSPARENT']
+        : [`DTSTART:${formatDate(w.start)}`, `DTEND:${formatDate(w.end)}`]),
+      ...(multiDay || allDay ? ['SEQUENCE:1'] : []),
       `SUMMARY:${esc(title)}`,
       `DESCRIPTION:${esc(eventDescription)}`,
       `LOCATION:${esc(location)}`,

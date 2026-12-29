@@ -6,14 +6,16 @@ import { searchNearbyPlaces, haversineDistance, completionBonus } from '../lib/p
 import { spendXp, getSpendableXp, awardXp, applyHuntPassMultiplier } from '../services/xpService';
 import { qrScanConfig } from '../services/qrScanGuardService'; // #188: same impossible-speed thresholds as QR scans
 import { referralTrancheService } from '../services/referralTrancheService'; // Feature: Referral tranche system
-import { GATE_ORGANIZER_SELECT, gateSalesForViewer } from '../lib/publicSaleGate';
-import { redactSaleLocation } from '../lib/saleLocationPrivacy';
+import { GATE_ORGANIZER_SELECT } from '../lib/publicSaleGate';
+import { redactSaleLocation, redactSalesForViewer } from '../lib/saleLocationPrivacy';
 import { isAdminViewer } from '../utils/saleStaffAccess';
 
 // Address gate (2026-10-13): a SALE stop's street address / exact pin follows the sale address rule
 // (signed-in viewers from the day before the sale starts; the sale's owner and admin always).
 // Non-sale stops (cafes, shops, landmarks) are public businesses and are left as entered.
-const TRAIL_GATE_SALE_SELECT = { select: { startDate: true, organizer: { select: GATE_ORGANIZER_SELECT } } } as const;
+const TRAIL_GATE_SALE_SELECT = {
+  select: { startDate: true, endDate: true, state: true, sourceName: true, organizer: { select: GATE_ORGANIZER_SELECT } },
+} as const;
 
 function gateTrailStops(stops: any[], anchorSale: any, viewer: any): any[] {
   return (stops || []).map((stop) => {
@@ -26,8 +28,9 @@ function gateTrailStops(stops: any[], anchorSale: any, viewer: any): any[] {
         ? rest
         : redactSaleLocation(rest, { visible: false, reason: 'SIGN_IN', revealsOn: '' });
     }
-    const [gated] = gateSalesForViewer([{ ...rest, startDate: ref.startDate, organizer: ref.organizer }], viewer);
-    const { startDate: _s, organizer: _o, ...out } = gated as any;
+    const { startDate, endDate, state, sourceName, organizer } = ref;
+    const [gated] = redactSalesForViewer([{ ...rest, startDate, endDate, state, sourceName, organizer }], viewer);
+    const { startDate: _s, endDate: _e, state: _st, sourceName: _n, organizer: _o, ...out } = gated as any;
     return out;
   });
 }

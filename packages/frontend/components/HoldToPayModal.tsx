@@ -9,6 +9,7 @@ import api from '../lib/api';
 import { useToast } from './ToastContext';
 import { useFeedbackSurvey } from '../hooks/useFeedbackSurvey';
 import AccessibleModal from './AccessibleModal';
+import { getItemImageUrl } from '../lib/imageUtils';
 import { calculateOrganizerCommission, formatFeeRate } from '../lib/platformFees';
 
 interface HoldToPayModalProps {
@@ -129,7 +130,7 @@ export default function HoldToPayModal({
         <div className="mb-6 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
           {itemPhoto && (
             <img
-              src={itemPhoto}
+              src={getItemImageUrl(itemPhoto) ?? itemPhoto}
               alt={itemTitle}
               className="w-full h-32 object-cover rounded-lg mb-3"
             />

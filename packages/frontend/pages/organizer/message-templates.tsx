@@ -3,7 +3,7 @@ import Head from 'next/head';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
-import { useRouter } from 'next/router';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import Link from 'next/link';
 
 interface Template {
@@ -18,7 +18,6 @@ const CATEGORIES = ['general', 'pricing', 'pickup', 'availability'];
 
 export default function TemplatesPage() {
   const { user, isLoading } = useAuth();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<string | null>(null);
   const [editData, setEditData] = useState({ title: '', body: '', category: 'general' });
@@ -45,10 +44,9 @@ export default function TemplatesPage() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['message-templates'] }); setIsAdding(false); setEditData({ title: '', body: '', category: 'general' }); },
   });
 
-  if (!isLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !isLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const templates: Template[] = data?.templates || [];
 

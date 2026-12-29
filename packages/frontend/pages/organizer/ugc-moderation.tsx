@@ -1,24 +1,23 @@
 import React, { useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { usePendingModerationPhotos, useModeratePhoto } from '../../hooks/useUGCPhotos';
 import { useToast } from '../../components/ToastContext';
 
 export default function UGCModerationPage() {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { data: photos = [], isLoading, error } = usePendingModerationPhotos();
   const moderateMutation = useModeratePhoto();
   const [actionPhotoId, setActionPhotoId] = useState<number | null>(null);
   const { showToast } = useToast();
 
+  const needsLogin = !user || !user.roles?.includes('ORGANIZER');
+  useRedirectWhen(!authLoading && needsLogin, '/login');
+
   if (authLoading) return null;
-  if (!user || !user.roles?.includes('ORGANIZER')) {
-    router.push('/login');
-    return null;
-  }
+  if (needsLogin) return null;
 
   const handleApprove = async (photoId: number) => {
     try {

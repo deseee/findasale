@@ -20,8 +20,9 @@
  */
 
 import type { FaqItem } from './cityData';
+import { saleDayKey, type SaleDates } from '../saleDates';
 
-export interface SaleDateRange {
+export interface SaleDateRange extends SaleDates {
   startDate: string;
   endDate: string;
 }
@@ -70,24 +71,35 @@ export const SALE_TYPE_PAGES: Record<
 };
 
 /**
- * Friday 00:00 through Sunday 23:59:59 of the current week when we are
- * already inside that window, otherwise the upcoming weekend.
+ * Returns the next Friday–Sunday range (handles all day-of-week cases). Worked out once, on the
+ * server, and passed down as props. UTC throughout, because the range is formatted in the browser
+ * too: local getters there would print Thursday for a Friday 00:00 UTC start.
  */
-function getWeekendWindow(now: Date): { start: Date; end: Date } {
-  const day = now.getDay(); // 0 Sun ... 5 Fri, 6 Sat
+export function getThisWeekendRange(now: Date = new Date()): { start: Date; end: Date } {
+  const day = now.getUTCDay(); // 0=Sun, 1=Mon…6=Sat
+  // Fri/Sat/Sun: use the weekend currently in progress (offset back to this Friday).
+  // Mon-Thu: use the upcoming weekend (offset forward to the next Friday).
+  // Fixed 2026-08-28 (seo-geo-monitor S dispatch) — the old `|| 7` fallback always
+  // jumped to NEXT Friday even when today WAS Friday/Sat/Sun, so the page showed next
+  // weekend instead of the one that's happening right now on 3 of every 7 days.
+  const fridayOffset = day === 5 ? 0 : day === 6 ? -1 : day === 0 ? -2 : 5 - day;
   const friday = new Date(now);
-  if (day === 0) {
-    friday.setDate(now.getDate() - 2);
-  } else if (day === 6) {
-    friday.setDate(now.getDate() - 1);
-  } else {
-    friday.setDate(now.getDate() + (5 - day));
-  }
-  friday.setHours(0, 0, 0, 0);
+  friday.setUTCDate(now.getUTCDate() + fridayOffset);
+  friday.setUTCHours(0, 0, 0, 0);
   const sunday = new Date(friday);
-  sunday.setDate(friday.getDate() + 2);
-  sunday.setHours(23, 59, 59, 999);
+  sunday.setUTCDate(friday.getUTCDate() + 2);
+  sunday.setUTCHours(23, 59, 59, 999);
   return { start: friday, end: sunday };
+}
+
+/**
+ * True when the sale is on for at least one day of that weekend, counted by the day at the sale: a Thursday evening is
+ * already Friday in UTC. Shared by the /this-weekend page and the counts on the city pages.
+ */
+export function isOnWeekend(sale: SaleDates, friday: Date, sunday: Date): boolean {
+  const start = saleDayKey(sale, 'startDate');
+  const end = saleDayKey(sale, 'endDate');
+  return start !== '' && end !== '' && start <= sunday.toISOString().slice(0, 10) && end >= friday.toISOString().slice(0, 10);
 }
 
 /** Computes live/weekend/total counts from the fetched sales array. */
@@ -95,7 +107,7 @@ export function computeSaleStats(
   sales: SaleDateRange[],
   now: Date = new Date()
 ): CitySaleStats {
-  const { start: weekendStart, end: weekendEnd } = getWeekendWindow(now);
+  const { start: weekendStart, end: weekendEnd } = getThisWeekendRange(now);
 
   let liveNow = 0;
   let thisWeekend = 0;
@@ -104,11 +116,11 @@ export function computeSaleStats(
     const end = new Date(sale.endDate);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) continue;
     if (start <= now && now <= end) liveNow += 1;
-    if (start <= weekendEnd && end >= weekendStart) thisWeekend += 1;
+    if (isOnWeekend(sale, weekendStart, weekendEnd)) thisWeekend += 1;
   }
 
   const fmt = (d: Date) =>
-    d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
   return {
     total: sales.length,

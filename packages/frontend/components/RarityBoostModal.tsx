@@ -3,6 +3,7 @@ import api from '../lib/api';
 import { useToast } from './ToastContext';
 import { useXpSink } from '@/hooks/useXpSink';
 import AccessibleModal from './AccessibleModal';
+import { formatSaleDate, NUMERIC_DATE } from '../lib/saleDates';
 
 interface Sale {
   id: string;
@@ -10,6 +11,8 @@ interface Sale {
   city: string;
   address: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
 }
 
 interface RarityBoostModalProps {
@@ -151,7 +154,7 @@ export const RarityBoostModal: React.FC<RarityBoostModalProps> = ({
                       {sale.title}
                     </p>
                     <p className="text-xs text-gray-600 dark:text-gray-400">
-                      {sale.city} • Ends {new Date(sale.endDate).toLocaleDateString()}
+                      {sale.city} • Ends {formatSaleDate(sale, 'endDate', NUMERIC_DATE)}
                     </p>
                   </div>
                 ))}

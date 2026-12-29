@@ -9,6 +9,7 @@ import HoldTimer from './HoldTimer';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
 import ConfirmDialog from './ConfirmDialog';
+import { getItemImageUrl } from '../lib/imageUtils';
 
 interface ClaimCardProps {
   invoiceId: string;
@@ -127,7 +128,7 @@ export default function ClaimCard({
       <div className="mb-4 flex gap-3">
         {itemPhoto && (
           <img
-            src={itemPhoto}
+            src={getItemImageUrl(itemPhoto) ?? itemPhoto}
             alt={displayTitle}
             className="w-16 h-16 object-cover rounded-lg flex-shrink-0"
           />

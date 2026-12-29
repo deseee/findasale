@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../index';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
+import { formatSaleDate, DatedSale } from '../utils/saleTimeZone';
 
 /**
  * Social Template Controller — Sprint 2
@@ -34,17 +35,11 @@ function formatPrice(price: number | null): string {
 /**
  * Format sale dates for display
  */
-function formatSaleDates(startDate: Date | null, endDate: Date | null): string {
-  if (!startDate) return 'upcoming';
-  const start = new Date(startDate);
-  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
-  const startStr = start.toLocaleDateString('en-US', opts);
-  if (!endDate) return startStr;
-  const end = new Date(endDate);
-  if (start.getMonth() === end.getMonth()) {
-    return `${startStr}–${end.getDate()}`;
-  }
-  return `${startStr} – ${end.toLocaleDateString('en-US', opts)}`;
+function formatSaleDates(sale: DatedSale): string {
+  const start = formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric' });
+  const end = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric' });
+  const [endMonth, endDay] = end.split(' ');
+  return start.startsWith(`${endMonth} `) ? `${start}–${endDay}` : `${start} – ${end}`;
 }
 
 /**
@@ -157,8 +152,9 @@ export const getSocialTemplate = async (req: AuthRequest, res: Response) => {
             state: true,
             startDate: true,
             endDate: true,
+            sourceName: true,
             organizer: {
-              select: { id: true, userId: true, subscriptionTier: true, lat: true, lng: true },
+              select: { id: true, timezone: true, userId: true, subscriptionTier: true, lat: true, lng: true },
             },
           },
         },
@@ -183,7 +179,7 @@ export const getSocialTemplate = async (req: AuthRequest, res: Response) => {
     }
 
     const city = sale.city || 'your area';
-    const saleDates = formatSaleDates(sale.startDate, sale.endDate);
+    const saleDates = formatSaleDates(sale);
     const price = formatPrice(item.price);
 
     // Generate post text

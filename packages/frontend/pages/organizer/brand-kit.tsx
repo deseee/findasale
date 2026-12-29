@@ -10,9 +10,9 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/router';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import TierGate from '../../components/TierGate';
@@ -33,7 +33,6 @@ interface BrandData {
 }
 
 const BrandKitPage = () => {
-  const router = useRouter();
   const { user, isLoading } = useAuth();
   const { showToast } = useToast();
   const { tier } = useOrganizerTier();
@@ -103,10 +102,9 @@ const BrandKitPage = () => {
   }, [user?.id, showToast]);
 
   // Redirect if not authenticated or not an organizer
-  if (!isLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !isLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;

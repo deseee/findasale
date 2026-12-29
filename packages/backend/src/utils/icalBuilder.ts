@@ -12,6 +12,8 @@
  *   - Multi-day sales (2026-12-17): when `days` holds two or more windows, one VEVENT per day. The first
  *     day keeps the original UID (so re-importing replaces an old single long event); later days use
  *     sale-<id>-<YYYYMMDD>@finda.sale. SEQUENCE:1 marks these as newer than the old single event.
+ *   - Listings with days and no times (`dayOnly`): one all-day event (VALUE=DATE, end exclusive) that doesn't block the
+ *     day and has no "starts in 1 hour" alarm. SEQUENCE:1 again, so it replaces an earlier download.
  *   - TEAMS "remove watermark" policy (#27b): the "Shared via FindA.Sale" footer is included unless the
  *     caller passes includeWatermark=false (decided with utils/watermarkPolicy.canRemoveWatermark)
  */
@@ -32,6 +34,8 @@ export interface SaleIcsInput {
   organizerName?: string | null;
   /** Per-day open/close windows (utils/saleDays.resolveSaleDays). Two or more => one event per day. */
   days?: { startsAt: Date | string; endsAt: Date | string }[] | null;
+  /** The dates are days with no time (utils/saleTimeZone.datesAreDayOnly). Per-day windows, which have hours, win. */
+  dayOnly?: boolean;
 }
 
 export interface BuildSaleIcsOptions {
@@ -115,7 +119,7 @@ export function foldIcsLine(line: string): string {
   return out.join('\r\n ');
 }
 
-/** YYYYMMDD of a UTC instant, for per-day UIDs. */
+/** YYYYMMDD of a UTC instant, for per-day UIDs and all-day events. */
 function icsUidDate(d: Date): string {
   return d.toISOString().slice(0, 10).replace(/-/g, '');
 }
@@ -131,6 +135,7 @@ export function buildSaleIcs(sale: SaleIcsInput, opts: BuildSaleIcsOptions): str
     .filter((w) => !Number.isNaN(w.start.getTime()) && !Number.isNaN(w.end.getTime()) && w.end.getTime() > w.start.getTime())
     .sort((a, b) => a.start.getTime() - b.start.getTime());
   const multiDay = dayWindows.length >= 2;
+  const allDay = !multiDay && sale.dayOnly === true;
   const windows = multiDay ? dayWindows : [{ start: new Date(sale.startDate), end: new Date(sale.endDate) }];
 
   const cityStateZip = [sale.city, [sale.state, sale.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
@@ -164,10 +169,11 @@ export function buildSaleIcs(sale: SaleIcsInput, opts: BuildSaleIcsOptions): str
       'BEGIN:VEVENT',
       `UID:${uid}`,
       `DTSTAMP:${icsDateTime(now)}`,
-      `DTSTART:${icsDateTime(start)}`,
-      `DTEND:${icsDateTime(end)}`,
+      ...(allDay
+        ? [`DTSTART;VALUE=DATE:${icsUidDate(start)}`, `DTEND;VALUE=DATE:${icsUidDate(new Date(end.getTime() + 24 * 60 * 60 * 1000))}`]
+        : [`DTSTART:${icsDateTime(start)}`, `DTEND:${icsDateTime(end)}`]),
     );
-    if (multiDay) lines.push('SEQUENCE:1');
+    if (multiDay || allDay) lines.push('SEQUENCE:1');
     if (sale.updatedAt) lines.push(`LAST-MODIFIED:${icsDateTime(new Date(sale.updatedAt))}`);
     lines.push(
       `SUMMARY:${icsEscapeText(sale.title)}`,
@@ -181,12 +187,14 @@ export function buildSaleIcs(sale: SaleIcsInput, opts: BuildSaleIcsOptions): str
       `URL:${saleUrl}`,
       `ORGANIZER;CN="${cn}":mailto:noreply@finda.sale`,
       'STATUS:CONFIRMED',
-      'TRANSP:OPAQUE',
-      'BEGIN:VALARM',
-      'ACTION:DISPLAY',
-      `DESCRIPTION:${icsEscapeText(`${sale.title} starts in 1 hour`)}`,
-      'TRIGGER:-PT1H',
-      'END:VALARM',
+      `TRANSP:${allDay ? 'TRANSPARENT' : 'OPAQUE'}`,
+      ...(allDay ? [] : [
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${icsEscapeText(`${sale.title} starts in 1 hour`)}`,
+        'TRIGGER:-PT1H',
+        'END:VALARM',
+      ]),
       'END:VEVENT',
     );
   });

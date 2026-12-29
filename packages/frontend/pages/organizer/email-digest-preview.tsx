@@ -6,10 +6,10 @@
  */
 
 import React, { useState } from 'react';
-import { useRouter } from 'next/router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import Head from 'next/head';
 import Link from 'next/link';
 import TierGate from '../../components/TierGate';
@@ -46,7 +46,6 @@ interface DigestPreviewData {
 
 export default function EmailDigestPreview() {
   const { user, isLoading: authLoading } = useAuth();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const [previewDate] = useState<string>(new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
 
@@ -101,6 +100,9 @@ export default function EmailDigestPreview() {
     await updatePreferenceMutation.mutateAsync(!isOrganizerDigestOn(userSettings.notificationPrefs));
   };
 
+  const needsLogin = !user;
+  useRedirectWhen(!authLoading && !settingsLoading && needsLogin, '/login');
+
   if (authLoading || settingsLoading) {
     return (
       <div className="min-h-screen bg-stone-50 dark:bg-gray-900 flex items-center justify-center">
@@ -109,10 +111,7 @@ export default function EmailDigestPreview() {
     );
   }
 
-  if (!user) {
-    router.push('/login');
-    return null;
-  }
+  if (needsLogin) return null;
 
   const isEmailEnabled = isOrganizerDigestOn(userSettings?.notificationPrefs);
 

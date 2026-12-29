@@ -11,10 +11,8 @@
  * - autoEnhanceImage: Canvas brightness+saturation correction (non-blocking)
  * - cropTo4x3: Center crop to 4:3 aspect ratio
  * - checkImageQuality: Detect dark images for retake toast
- * - detectFace: Stub for TensorFlow.js COCO-SSD (on-device privacy)
- * - Rapidfire pipeline: capture → enhance → crop → quality check → face detect → upload
+ * - Rapidfire pipeline: capture → enhance → crop → quality check → upload
  * - Retake toast for dark images
- * - Face detection modal before upload
  * - Pre-capture quality hint on viewfinder
  *
  * Session 132 fixes:
@@ -315,10 +313,6 @@ async function checkImageQuality(blob: Blob): Promise<ImageQualityResult> {
     };
     img.src = url;
   });
-}
-// Requires: pnpm add @tensorflow/tfjs @tensorflow-models/coco-ssd
-async function detectFace(_blob: Blob): Promise<boolean> {
-  return false;
 }
 
 type ActiveTab = 'camera' | 'batch' | 'manual';
@@ -652,7 +646,7 @@ const AddItemsDetailPage = () => {
   // still-in-flight append call that reaches resolveAppendTargetId AFTER the item's
   // own creation already resolved doesn't find a missing entry and wrongly throw
   // "item no longer available". Root cause: the per-photo pipeline (auto-enhance ->
-  // crop -> quality check -> face detect) can take several seconds, during which a
+  // crop -> quality check) can take several seconds, during which a
   // sibling photo's item-creation call can finish and delete the pending-promise
   // entry first. Confirmed via Sentry FINDASALE-NEXTJS-Q, 2026-07-14.
   const resolvedTempIds = useRef<Record<string, string>>({});
@@ -722,12 +716,6 @@ const AddItemsDetailPage = () => {
   // The overlay shows the oldest entry; see lib/qualityReviewQueue.ts.
   const [qualityQueue, setQualityQueue] = useState<QualityReviewEntry<Blob>[]>([]);
   const currentQuality = currentQualityReview(qualityQueue);
-
-  // Face detection modal state
-  const [faceDetectionOpen, setFaceDetectionOpen] = useState(false);
-  const [pendingFaceBlob, setPendingFaceBlob] = useState<Blob | null>(null);
-  const [pendingFaceTempId, setPendingFaceTempId] = useState<string | null>(null);
-  const [pendingFaceAppendId, setPendingFaceAppendId] = useState<string | null>(null);
 
   // Bundle delete confirmation state: replaces native confirm() at row level
   const [confirmingBundleId, setConfirmingBundleId] = useState<string | null>(null);
@@ -1309,18 +1297,6 @@ const AddItemsDetailPage = () => {
     return () => clearInterval(interval);
   }, [rapidItems, aiPaused]);
 
-  // Hoisted preview URL for pendingFaceBlob: prevents per-render leak of object URLs.
-  // Memoized so we only create one URL per blob, and revoked on unmount/blob change.
-  const pendingFacePreviewUrl = useMemo(
-    () => (pendingFaceBlob ? URL.createObjectURL(pendingFaceBlob) : null),
-    [pendingFaceBlob]
-  );
-  useEffect(() => {
-    return () => {
-      if (pendingFacePreviewUrl) URL.revokeObjectURL(pendingFacePreviewUrl);
-    };
-  }, [pendingFacePreviewUrl]);
-
   // HOOKS RULE: All mutations must be called unconditionally before any early returns
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -1581,9 +1557,14 @@ const AddItemsDetailPage = () => {
     },
   });
 
+  // Auth guard: redirect from an effect, never during render
+  const isBlocked = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useEffect(() => {
+    if (isBlocked) router.push('/login');
+  }, [isBlocked, router]);
+
   // Early returns after all hooks and mutations
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
+  if (isBlocked) {
     return null;
   }
 
@@ -1934,7 +1915,7 @@ const AddItemsDetailPage = () => {
   };
 
   // Background upload handler for rapidfire photos: called async from onPhotoCapture
-  // Processes one photo: enhance → crop → quality check → face detect → upload
+  // Processes one photo: enhance → crop → quality check → upload
   // On success: swaps temp ID with real itemId
   // Does NOT block the camera; runs in background
   const processAndUploadRapidPhoto = async (
@@ -1974,19 +1955,7 @@ const AddItemsDetailPage = () => {
       }
       // Tier 1: No warning, proceed to upload
 
-      // 4. Face detection
-      const hasFace = await detectFace(processedBlob);
-      if (discardedTempIds.current.has(tempId)) return; // deleted while processing
-      if (hasFace) {
-        // Face detected: show modal overlay inside camera
-        setPendingFaceBlob(processedBlob);
-        setPendingFaceTempId(tempId);
-        setPendingFaceAppendId(appendToItemId);
-        setFaceDetectionOpen(true);
-        return; // Stop processing, wait for user decision
-      }
-
-      // 5. Upload
+      // 4. Upload
       if (appendToItemId) {
         // Bug fix (2026-07-03): wait for the target item's real id if it's still a
         // temp- placeholder instead of racing it (see tempItemResolvers doc above).
@@ -2279,110 +2248,6 @@ const AddItemsDetailPage = () => {
     dropQualityCapture(entry);
   };
 
-  // Face detection modal handlers
-  const handleFaceDetectionRetake = () => {
-    setFaceDetectionOpen(false);
-    setPendingFaceBlob(null);
-    setPendingFaceTempId(null);
-    setPendingFaceAppendId(null);
-    // Camera remains open for retake
-  };
-
-  const handleFaceDetectionUploadAnyway = async () => {
-    // User chose to upload despite face detection warning
-    setFaceDetectionOpen(false);
-
-    if (!pendingFaceBlob || !pendingFaceTempId) {
-      if (process.env.NODE_ENV !== 'production') console.error('Missing face detection context for resuming upload');
-      showToast('Upload failed. Please try again.', 'error');
-      return;
-    }
-
-    try {
-      // Resume upload from phase 5 (face detection passed)
-      // 5. Upload
-      if (pendingFaceAppendId) {
-        // Bug fix (2026-07-03): same temp-id race as processAndUploadRapidPhoto: wait
-        // for the real item id instead of racing it.
-        const resolvedAppendId = await resolveAppendTargetId(pendingFaceAppendId);
-        // Append photo to existing item
-        const fd = new FormData();
-        fd.append('photos', pendingFaceBlob, 'rapidfire.jpg');
-        fd.append('saleId', saleId as string);
-        const uploadRes = await postWithRetry('/upload/sale-photos', fd, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        const urls: string[] = uploadRes.data?.urls || uploadRes.data || [];
-        if (urls[0]) {
-          await postWithRetry(`/items/${resolvedAppendId}/photos`, { url: urls[0] });
-          setRapidItems((prev) =>
-            prev.map((item) =>
-              item.id === resolvedAppendId
-                ? { ...item, photoUrls: [...(item.photoUrls || []), urls[0]] }
-                : item
-            )
-          );
-        }
-      } else {
-        // Create new item
-        const fd = new FormData();
-        fd.append('image', pendingFaceBlob, 'rapidfire.jpg');
-        fd.append('saleId', saleId as string);
-        fd.append('autoEnhanced', 'false');
-        // Consignor-scoped capture session (2026-09-25): see the main create path above.
-        if (scopedConsignorRef.current) {
-          fd.append('consignorId', scopedConsignorRef.current.id);
-        }
-
-        const res = await api.post('/upload/rapidfire', fd, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-
-        const { itemId, photoUrl } = res.data;
-        if (await removeDiscardedUpload(pendingFaceTempId, itemId, photoUrl)) return;
-
-        // Swap temp id for real DB item id
-        setRapidItems((prev) =>
-          prev.map((item) =>
-            item.id === pendingFaceTempId
-              ? { ...item, id: itemId, draftStatus: 'DRAFT', photoUrls: photoUrl ? [photoUrl] : [] }
-              : item
-          )
-        );
-        if (pendingFaceTempId) resolveTempItem(pendingFaceTempId, itemId);
-
-        queryClient.invalidateQueries({ queryKey: ['items', saleId] });
-        pollForAI(itemId);
-      }
-    } catch (err: any) {
-      console.error('[face detection] Resume upload failed:', err);
-      Sentry.captureException(err, {
-        tags: { feature: 'rapidfire-upload-face-resume' },
-        extra: { status: err?.response?.status, responseData: err?.response?.data, hasResponse: !!err?.response },
-      });
-      const msg = err?.response?.data?.message || err?.message;
-      const errorMessage = msg ? `Upload failed: ${msg}` : 'Upload failed. Please try again.';
-      showToast(errorMessage, 'error');
-
-      if (!pendingFaceAppendId && pendingFaceTempId) {
-        // Create-new-item call failed after the face-detection "Upload Anyway" resume.
-        // Same class of bug as the quality-resume path above -- mark it failed instead
-        // of leaving it stuck on the amber "still processing" icon, and unblock any
-        // pending append waiting on this tempId.
-        setRapidItems((prev) =>
-          prev.map((item) =>
-            item.id === pendingFaceTempId ? { ...item, aiError: errorMessage } : item
-          )
-        );
-        rejectTempItem(pendingFaceTempId, `This item couldn't be created: ${errorMessage}`);
-      }
-    } finally {
-      setPendingFaceBlob(null);
-      setPendingFaceTempId(null);
-      setPendingFaceAppendId(null);
-    }
-  };
-
   // Poll for auto-analysis draft completion (draftStatus: DRAFT → PENDING_REVIEW)
   const pollForAI = (itemId: string) => {
     let attempts = 0;
@@ -2462,7 +2327,6 @@ const AddItemsDetailPage = () => {
     }, 3000); // Poll every 3 seconds
   };
 
-  // Face modal handlers
   const handleCategoryChange = (newCategory: string) => {
     setFormData((prev) => ({
       ...prev,
@@ -2559,7 +2423,6 @@ const AddItemsDetailPage = () => {
     discardedTempIds.current.add(itemId);
     rejectTempItem(itemId, 'The item this photo was for was deleted.');
     setQualityQueue((q) => removeQualityReview(q, itemId));
-    if (pendingFaceTempId === itemId) handleFaceDetectionRetake();
     removeFromCarousel([itemId]);
   };
 
@@ -3417,18 +3280,6 @@ const AddItemsDetailPage = () => {
                       onUsePhoto: handleQualityUsePhoto,
                       onRetake: handleQualityRetake,
                       onSkip: handleQualitySkipItem,
-                    }
-                  : null
-              }
-              faceDetectionOverlay={
-                faceDetectionOpen && pendingFaceBlob && pendingFacePreviewUrl
-                  ? {
-                      onUploadAnyway: handleFaceDetectionUploadAnyway,
-                      onRetake: handleFaceDetectionRetake,
-                      pendingPhoto: {
-                        blob: pendingFaceBlob,
-                        previewUrl: pendingFacePreviewUrl,
-                      },
                     }
                   : null
               }
@@ -4302,7 +4153,7 @@ const AddItemsDetailPage = () => {
           <div className="bg-white dark:bg-gray-800 rounded-lg border border-warm-200 dark:border-gray-700">
             <button
               onClick={() => setBundlePanelOpen((o) => !o)}
-              className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-warm-50 dark:hover:bg-gray-750 transition-colors rounded-lg"
+              className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-warm-50 dark:hover:bg-gray-700/50 transition-colors rounded-lg"
             >
               <div className="flex items-center gap-2">
                 <span className="text-lg">🛍️</span>
@@ -4332,7 +4183,7 @@ const AddItemsDetailPage = () => {
                   <div className="space-y-3">
                     <h3 className="text-sm font-semibold text-warm-700 dark:text-gray-300">Active Bundles</h3>
                     {bundles.map((bundle: any) => (
-                      <div key={bundle.id} className="flex items-start justify-between p-3 bg-warm-50 dark:bg-gray-750 rounded-lg border border-warm-200 dark:border-gray-700">
+                      <div key={bundle.id} className="flex items-start justify-between p-3 bg-warm-50 dark:bg-gray-700/50 rounded-lg border border-warm-200 dark:border-gray-700">
                         <div>
                           <p className="font-medium text-warm-900 dark:text-gray-100 text-sm">{bundle.title}</p>
                           <p className="text-xs text-warm-500 dark:text-gray-400 mt-0.5">
@@ -4431,7 +4282,7 @@ const AddItemsDetailPage = () => {
                     ) : (
                       <div className="max-h-48 overflow-y-auto border border-warm-200 dark:border-gray-700 rounded-lg divide-y divide-warm-100 dark:divide-gray-700">
                         {(items as any[]).map((item: any) => (
-                          <label key={item.id} className="flex items-center gap-3 px-3 py-2 hover:bg-warm-50 dark:hover:bg-gray-750 cursor-pointer">
+                          <label key={item.id} className="flex items-center gap-3 px-3 py-2 hover:bg-warm-50 dark:hover:bg-gray-700/50 cursor-pointer">
                             <input
                               type="checkbox"
                               checked={bundleItemIds.has(item.id)}

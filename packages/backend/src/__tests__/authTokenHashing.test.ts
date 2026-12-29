@@ -5,6 +5,7 @@
  */
 var mockPrisma: any;
 var mockSend: jest.Mock;
+var mockSuppressionFind: jest.Mock;
 var mockSentry: { captureMessage: jest.Mock; captureException: jest.Mock };
 jest.mock('@sentry/node', () => {
   mockSentry = { captureMessage: jest.fn(), captureException: jest.fn() };
@@ -19,6 +20,11 @@ jest.mock('../index', () => {
     $transaction: jest.fn(async (fn: any) => fn(mockPrisma)),
   };
   return { prisma: mockPrisma };
+});
+// The real suppressionService runs against this one lookup.
+jest.mock('../lib/prisma', () => {
+  mockSuppressionFind = jest.fn();
+  return { prisma: { emailSuppression: { findUnique: (...a: unknown[]) => mockSuppressionFind(...a) } } };
 });
 jest.mock('../lib/transactionalEmailService', () => {
   mockSend = jest.fn();
@@ -69,6 +75,7 @@ beforeEach(() => {
   mockPrisma.user.updateMany.mockReset();
   mockPrisma.refreshToken.updateMany.mockClear();
   mockSend.mockReset().mockResolvedValue({});
+  mockSuppressionFind.mockReset().mockResolvedValue(null);
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -232,5 +239,40 @@ describe('POST /auth/resend-verification stores only a hash', () => {
     expect(mail.html).toContain('7 days');
     await new Promise((r) => setImmediate(r));
     expect(mockSentry.captureMessage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('POST /auth/resend-verification for an address we cannot deliver to (2026-12-29)', () => {
+  const account = { id: 'u1', email: 'gone@shop.co', emailVerified: false, emailVerificationToken: null };
+
+  it('says so instead of claiming a link was sent, with the same answer whether or not an account exists', async () => {
+    mockSuppressionFind.mockResolvedValue({ bounceHard: true });
+    const answers: unknown[] = [];
+    for (const user of [account, { ...account, emailVerified: true }, null]) {
+      mockPrisma.user.findUnique.mockResolvedValue(user);
+      answers.push(await post('/auth/resend-verification', { email: ' Gone@Shop.co ' }));
+    }
+    expect(answers[0]).toEqual({
+      status: 422,
+      json: {
+        code: 'EMAIL_UNDELIVERABLE',
+        message: "We can't deliver email to this address. Use a different email or contact support@finda.sale.",
+      },
+    });
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[2]).toEqual(answers[0]);
+    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('still sends to someone who only opted out of marketing, and when the suppression check itself fails', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue(account);
+    mockSuppressionFind.mockResolvedValueOnce({ bounceHard: false, complaintEmail: null, optedOut: new Date() });
+    expect((await post('/auth/resend-verification', { email: account.email })).status).toBe(200);
+    mockSuppressionFind.mockRejectedValueOnce(new Error('db down'));
+    expect((await post('/auth/resend-verification', { email: account.email })).status).toBe(200);
+    await new Promise((r) => setImmediate(r));
+    expect(mockSend).toHaveBeenCalledTimes(2);
   });
 });

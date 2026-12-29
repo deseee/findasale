@@ -13,6 +13,7 @@ import { isAICostCeilingExceeded } from '../lib/aiCostTracker';
 import { takeVisitorAiCall, recordVisitorVisionCall } from '../lib/visitorAiBudget';
 import { captureUnmetDemand } from '../services/unmetDemandService';
 import { conditionFilterValues } from '../utils/conditionFilter';
+import { saleDateFields, withSaleDateFields } from '../utils/saleTimeZone';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // 2026-10-13: public lists never show items still in an early-access window
 
 const router = Router();
@@ -136,7 +137,8 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
               photoUrls: true,
               isAuctionSale: true,
               saleType: true,
-              organizer: { select: { id: true, businessName: true, reputationTier: true } },
+              sourceName: true,
+              organizer: { select: { id: true, businessName: true, reputationTier: true, timezone: true } },
             },
             take: limit,
             skip: type === 'sales' ? skip : 0,
@@ -166,6 +168,8 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
                   status: true,
                   startDate: true,
                   endDate: true,
+                  sourceName: true,
+                  organizer: { select: { timezone: true } },
                 },
               },
             },
@@ -239,7 +243,8 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
             photoUrls: true,
             isAuctionSale: true,
             saleType: true,
-            organizer: { select: { id: true, businessName: true, reputationTier: true } },
+            sourceName: true,
+            organizer: { select: { id: true, businessName: true, reputationTier: true, timezone: true } },
           },
         });
         // Merge: deduplicate by ID, keep the original sale results and add any new ones
@@ -258,9 +263,10 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
 
     res.json({
       query: q,
-      sales: finalSalesResult,
+      sales: finalSalesResult.map((sale: any) => withSaleDateFields(sale)),
       items: itemsResult.map((item: any) => ({
         ...item,
+        sale: item.sale && withSaleDateFields(item.sale),
         price: item.price != null ? Number(item.price) : null,
       })),
     });
@@ -312,6 +318,8 @@ router.get('/categories/:category', async (req: Request, res: Response) => {
               state: true,
               startDate: true,
               endDate: true,
+              sourceName: true,
+              organizer: { select: { timezone: true } },
             },
           },
         },
@@ -326,6 +334,7 @@ router.get('/categories/:category', async (req: Request, res: Response) => {
       category,
       items: items.map((item: any) => ({
         ...item,
+        sale: item.sale && withSaleDateFields(item.sale),
         price: item.price != null ? Number(item.price) : null,
       })),
       pagination: {
@@ -371,6 +380,8 @@ router.get('/random', async (req: Request, res: Response) => {
       sale_state: string;
       sale_start_date: Date;
       sale_end_date: Date;
+      sale_source_name: string | null;
+      organizer_timezone: string | null;
     };
 
     // Build optional SQL fragments using Prisma.sql for safe parameterization
@@ -428,9 +439,12 @@ router.get('/random', async (req: Request, res: Response) => {
         s.city AS sale_city,
         s.state AS sale_state,
         s."startDate" AS sale_start_date,
-        s."endDate" AS sale_end_date
+        s."endDate" AS sale_end_date,
+        s."sourceName" AS sale_source_name,
+        o.timezone AS organizer_timezone
       FROM "Item" i
       JOIN "Sale" s ON i."saleId" = s.id
+      JOIN "Organizer" o ON s."organizerId" = o.id
       WHERE
         i.status = 'AVAILABLE'
         AND s.status = 'PUBLISHED'
@@ -459,6 +473,13 @@ router.get('/random', async (req: Request, res: Response) => {
         state: row.sale_state,
         startDate: row.sale_start_date,
         endDate: row.sale_end_date,
+        ...saleDateFields({
+          startDate: row.sale_start_date,
+          endDate: row.sale_end_date,
+          state: row.sale_state,
+          sourceName: row.sale_source_name,
+          organizer: { timezone: row.organizer_timezone },
+        }),
       },
     }));
 

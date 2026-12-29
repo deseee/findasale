@@ -48,6 +48,7 @@ import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 import { NOT_RESERVED_SEARCH_QUERY } from './weekendDigestSignupService';
+import { formatSaleDate } from '../utils/saleTimeZone';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -79,7 +80,8 @@ export interface MatchedSale {
   title: string;
   city: string;
   state: string;
-  startDate: Date;
+  /** "Sat, Jan 2", on the calendar at the sale. */
+  startsOn: string;
 }
 
 export interface NotifyMeRunSummary {
@@ -294,7 +296,10 @@ export async function findMatchesForTarget(
     }),
     prisma.sale.findMany({
       where: saleWhere,
-      select: { id: true, title: true, city: true, state: true, startDate: true },
+      select: {
+        id: true, title: true, city: true, state: true, startDate: true, endDate: true, sourceName: true,
+        organizer: { select: { timezone: true } },
+      },
       orderBy: { createdAt: 'desc' },
       take: MAX_SALES_IN_EMAIL,
     }),
@@ -314,7 +319,7 @@ export async function findMatchesForTarget(
       title: s.title,
       city: s.city,
       state: s.state,
-      startDate: s.startDate,
+      startsOn: formatSaleDate(s, 'startDate'),
     })),
   };
 }
@@ -363,10 +368,9 @@ export function buildNotifyMeEmail(opts: {
 
   const saleRows = sales
     .map((s) => {
-      const when = new Date(s.startDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
       return `<tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4;">
         <a href="${FRONTEND_URL}/sales/${esc(s.id)}" style="color:#b45309;font-weight:600;text-decoration:none;">${esc(s.title)}</a><br/>
-        <span style="font-size:13px;color:#78716c;">${esc([s.city, s.state].filter(Boolean).join(', '))} | starts ${esc(when)}</span></td></tr>`;
+        <span style="font-size:13px;color:#78716c;">${esc([s.city, s.state].filter(Boolean).join(', '))} | starts ${esc(s.startsOn)}</span></td></tr>`;
     })
     .join('');
 

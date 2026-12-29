@@ -9,7 +9,7 @@ import React, { useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useAuth } from '../../../components/AuthContext';
-import { useRouter } from 'next/router';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 
 interface ChecklistItem {
   id: string;
@@ -76,14 +76,12 @@ function buildInitialState(): Record<string, boolean> {
 
 export default function ChecklistPage() {
   const { user, isLoading: authLoading } = useAuth();
-  const router = useRouter();
   const [checked, setChecked] = useState<Record<string, boolean>>(buildInitialState);
 
   // Auth guard — after all hooks
-  if (!authLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER' || user.role === 'ADMIN'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER' || user.role === 'ADMIN'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const toggle = (id: string) => {
     setChecked((prev) => ({ ...prev, [id]: !prev[id] }));

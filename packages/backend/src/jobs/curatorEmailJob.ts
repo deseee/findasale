@@ -10,6 +10,7 @@ import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { suppressionService } from '../services/suppressionService';
 import { escapeHtml } from '../utils/htmlEscape';
+import { formatSaleDate } from '../utils/saleTimeZone';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -22,16 +23,17 @@ interface UpcomingSale {
   state: string;
   startDate: Date;
   endDate: Date;
+  sourceName: string | null;
   isOngoing: boolean;
 }
 
 const buildDigestHtml = (
-  organizerName: string,
+  organizer: { name: string; timezone: string | null },
   sales: UpcomingSale[],
   unsubToken: string
 ): string => {
-  const formatDate = (d: Date) =>
-    d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const organizerName = organizer.name;
+  const day = (s: UpcomingSale, field: 'startDate' | 'endDate') => formatSaleDate({ ...s, organizer }, field);
 
   const saleRows = sales
     .map(
@@ -44,7 +46,7 @@ const buildDigestHtml = (
           </a><br/>
           <span style="font-size:13px; color:#6b5f52;">
             📍 ${escapeHtml(s.city)}, ${escapeHtml(s.state)} &nbsp;·&nbsp;
-            ${s.isOngoing ? 'Always open' : `${formatDate(s.startDate)} – ${formatDate(s.endDate)}`}
+            ${s.isOngoing ? 'Always open' : `${day(s, 'startDate')} – ${day(s, 'endDate')}`}
           </span>
         </td>
         <td style="padding:14px 0; border-bottom:1px solid #e8e0d8; text-align:right; white-space:nowrap;">
@@ -155,7 +157,7 @@ export const sendWeeklyCuratorDigest = async (): Promise<void> => {
           startDate: { gte: now, lte: sevenDaysOut },
         },
         orderBy: { startDate: 'asc' },
-        select: { id: true, title: true, city: true, state: true, startDate: true, endDate: true, isOngoing: true },
+        select: { id: true, title: true, city: true, state: true, startDate: true, endDate: true, sourceName: true, isOngoing: true },
       },
     },
   });
@@ -203,7 +205,7 @@ export const sendWeeklyCuratorDigest = async (): Promise<void> => {
       try {
         const { generateUnsubscribeToken } = await import('../controllers/unsubscribeController');
         const unsubToken = await generateUnsubscribeToken(recipientId, 'newSales'); // FIX (findasale-hacker 2026-09-05): 'emailNewSalesFromFollowed' is a TYPE_TO_PREF_MAP *value*, not a key -- always 400'd on click. 'newSales' is the correct key.
-        const html = buildDigestHtml(organizerName, organizer.sales as UpcomingSale[], unsubToken);
+        const html = buildDigestHtml({ name: organizerName, timezone: organizer.timezone }, organizer.sales, unsubToken);
 
         await subscriberEmailService.emails.send({
           to: recipientEmail,

@@ -16,6 +16,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import Skeleton from '../../../components/Skeleton';
 import ItemFormBody from '../../../components/itemForm/ItemFormBody';
@@ -47,10 +48,9 @@ const EditItemPage = () => {
   };
 
   // Auth guard: placed after all hooks to comply with Rules of Hooks
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   if (authLoading || isLoading) {
     return (

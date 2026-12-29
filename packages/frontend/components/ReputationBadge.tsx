@@ -12,7 +12,7 @@ interface ReputationBadgeProps {
  * Feature #71: Reputation Badge Component
  *
  * Displays 1–5 stars (float, supports 0.5 increments) + "New Organizer" badge
- * Colors: sage-green for established, warm-gray for new
+ * Colors: amber stars, with a warm gray pill for new organizers
  */
 const ReputationBadge: React.FC<ReputationBadgeProps> = ({
   score,

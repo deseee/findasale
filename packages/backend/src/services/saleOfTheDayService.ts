@@ -12,12 +12,16 @@
 
 import { prisma } from '../lib/prisma';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
+import { saleDateFields } from '../utils/saleTimeZone';
 
 export interface SaleOfTheDayResult {
   saleId: string;
   title: string;
   organizerName: string;
   startDate: string;
+  endDate: string;
+  saleTimeZone: string; // the zone the card shows startDate in
+  datesAreDayOnly?: boolean;
   city: string;
   state: string;
   itemCount: number;
@@ -50,15 +54,18 @@ export async function selectSaleOfTheDay(): Promise<SaleOfTheDayResult | null> {
       title: true,
       description: true,
       startDate: true,
+      endDate: true,
       city: true,
       state: true,
       saleType: true,
       saleSubtype: true,
       isCharitySale: true,
       photoUrls: true,
+      sourceName: true,
       organizer: {
         select: {
           businessName: true,
+          timezone: true,
         },
       },
       _count: {
@@ -93,6 +100,8 @@ export async function selectSaleOfTheDay(): Promise<SaleOfTheDayResult | null> {
     title: sale.title,
     organizerName: sale.organizer.businessName,
     startDate: sale.startDate.toISOString(),
+    endDate: sale.endDate.toISOString(),
+    ...saleDateFields(sale),
     city: sale.city,
     state: sale.state,
     itemCount,
