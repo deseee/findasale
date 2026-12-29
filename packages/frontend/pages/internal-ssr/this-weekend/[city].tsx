@@ -41,6 +41,7 @@ interface SaleListing {
   saleType: string;
   startDate: string;
   endDate: string;
+  isOngoing?: boolean; // Permanent storefront: always open, no real end date
   saleTimeZone?: string;
   datesAreDayOnly?: boolean;
   city: string;
@@ -219,8 +220,8 @@ export default function ThisWeekendPage({
               {sales.map((sale) => {
                 const start = new Date(sale.startDate);
                 const end = new Date(sale.endDate);
-                const isActive = clientNow !== null && start <= clientNow && clientNow <= end;
-                const isEnded = clientNow !== null && clientNow > end;
+                const isActive = sale.isOngoing || (clientNow !== null && start <= clientNow && clientNow <= end);
+                const isEnded = !sale.isOngoing && clientNow !== null && clientNow > end;
 
                 return (
                   <Link
@@ -256,9 +257,9 @@ export default function ThisWeekendPage({
                       )}
 
                       <p className="text-xs text-warm-600 dark:text-warm-400">
-                        {formatSaleDate(sale, 'startDate')}
-                        {' – '}
-                        {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
+                        {sale.isOngoing
+                          ? 'Always open'
+                          : `${formatSaleDate(sale, 'startDate')} – ${formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}`}
                       </p>
 
                       {sale.address && (
