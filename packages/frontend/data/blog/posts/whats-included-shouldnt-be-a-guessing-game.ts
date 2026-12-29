@@ -2,17 +2,17 @@ import { BlogPost } from '../index';
 
 export const postAN: BlogPost = {
   slug: 'whats-included-shouldnt-be-a-guessing-game',
-  title: "The Listing Said 'Stool.' The Photos Said Something Else.",
+  title: "The Listing Said Stool. The Photos Showed a Stand Too.",
   metaDescription:
     "A Reddit dispute over whether a stand came with an auction win shows why listings need an explicit answer for what's included, not a guess.",
-  publishDate: '2026-12-24',
+  publishDate: "2027-01-21",
   category: 'tips',
   readingTimeMinutes: 5,
   excerpt:
-    "A buyer and seller argued for five minutes over whether a pictured stand was part of the win. Here's why that keeps happening, and what actually fixes it.",
+    "A buyer and seller disagreed over whether a pictured stand was part of the win. Here's why that keeps happening, and how to head it off.",
   body: `## A stand, a stool, and a five-minute argument nobody needed to have
 
-A buyer won a carved horse sculpture at a seller-hosted online auction this month, picked it up, and watched the deal go sideways in about five minutes. In every photo, the horse sat on a wooden stand. The listing's title called the piece a "stool." When the buyer went to collect it, the seller handed over the horse alone and kept the stand, saying she'd only used it to take the photos and it was too nice to give away.
+A buyer won a carved horse sculpture at a seller-hosted online auction, picked it up, and watched the deal go sideways. In every photo, the horse sat on a wooden stand. The listing's title called the piece a stool. When the buyer went to collect it, the seller handed over the horse alone and kept the stand, saying she'd only used it to take the photos and it was too nice to give away.
 
 What followed on Reddit was a genuinely split comment section. Half the replies sided with the buyer: it was in every photo, nothing in the description said "stand not included," so of course it should come with it. The other half sided with the seller: the listing used the word "stool," a stand is not a stool, and a buyer should read the words, not just the pictures. Both sides had a real argument. That's the actual problem.
 
@@ -28,15 +28,15 @@ Most cataloging tools, free or paid, are built around a photo and a short descri
 
 ## What actually closes the gap
 
-The fix isn't "write better descriptions." Organizers running a sale with hundreds of items don't have time to write a careful paragraph per piece, and shouldn't need to. The fix is giving "what's included" its own place in the listing, separate from the title and separate from the photo, so it isn't something a buyer has to reconstruct from context clues after the fact.
+The fix isn't a careful essay for every item. Organizers running a sale with hundreds of pieces don't have time for that. It's one plain sentence on the pieces where a photo could mislead: anything shown on a stand, with a cord, in a case, or next to something that isn't for sale.
 
-On FindA.Sale, item details, condition notes, and what's included with a piece are fields organizers fill in once, per item, when they catalog it, not an assumption buyers have to make from a photo angle. A stand, a cord, a remote, a case: if it's part of the deal, it's written down as part of the deal, and both sides see the same answer before money changes hands, not after.
+On FindA.Sale, you have a few ways to make that answer visible. Write it in the item's description, such as "stand not included" or "comes with charger and case". If several pieces are sold together as one lot, record how many pieces are in it. If separate items belong together, make them a kit, which lists its contents. Either way, both sides can read the same answer before money changes hands, not after.
 
 That's a small thing until the moment it isn't, until there's a buyer standing in a driveway holding half of what they thought they won, and an organizer who now has to decide whether to argue, give in, or lose a review over a word choice in a title. None of that is a good use of anyone's Saturday morning.
 
 ## The broader pattern
 
-This is really the same lesson as every other version of this problem: a sticky note left at checkout, a handwritten price tag, a photo that didn't match what buyers found in person. Every one of them is small on its own. Every one of them is a structure problem wearing a specific costume. The fix is never "be more careful." Careful doesn't scale across a few hundred items and a full day of buyers. The fix is building the structure so the careful version is just the default version, every time, for every item, without anyone having to remember to do it.
+This is really the same lesson as every other version of this problem: a sticky note left at checkout, a handwritten price tag, a photo that didn't match what buyers found in person. Every one of them is small on its own. Each one gets easier when the answer is written where both sides can see it, and when writing it down is a habit and not an afterthought.
 
 Estate sales, yard sales, auctions, flea markets, consignment sales: every one of them runs on items changing hands between people who've never met and won't see each other again after pickup. The fewer things left to a guess, the fewer arguments happen in the driveway.
 

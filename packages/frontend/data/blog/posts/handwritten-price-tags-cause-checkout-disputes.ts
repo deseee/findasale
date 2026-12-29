@@ -4,17 +4,17 @@ export const postAM: BlogPost = {
   slug: 'handwritten-price-tags-cause-checkout-disputes',
   title: 'The Price Tag That Said Two Different Numbers',
   metaDescription:
-    "A misread price tag sparked a checkout dispute on Reddit. Here's why handwritten pricing invites disputes, and what actually fixes it.",
-  publishDate: '2026-12-17',
+    "A misread price dot sparked a checkout dispute. Why handwritten pricing invites mix-ups, what printed tags fix, and what they don't.",
+  publishDate: "2027-01-14",
   category: 'tips',
   readingTimeMinutes: 6,
   excerpt:
-    "A handwritten price dot led to a checkout dispute over a misread digit. Here's why printed, digital pricing closes that gap for good.",
+    "A handwritten price dot led to a checkout dispute over a misread digit. Printed tags fix the reading problem, as long as you keep them current.",
   body: `## A sewing machine, a price dot, and two different numbers
 
-An estate sale organizer posted something small on Reddit this week that a lot of people running sales will recognize instantly. They'd priced an old sewing machine at $40 the night before a sale, writing the number by hand directly on the price dot. At checkout, a buyer picked it up and read the price as $5. The organizer was certain: they'd priced it themselves, the night before, for $40. Both of them looked at the same handwritten digit. One saw a 4. The other saw a 5.
+An estate sale organizer shared a small story on Reddit that a lot of people running sales will recognize instantly. They'd priced an old sewing machine at $40 the night before a sale, writing the number by hand directly on the price dot. At checkout, a buyer picked it up and read the price as $5. The organizer was certain: they'd priced it themselves, the night before, for $40. Both of them looked at the same handwritten digit. One saw a 4. The other saw a 5.
 
-Nobody did anything wrong here. That's the detail worth sitting with. This wasn't a shopper trying to get one over on the organizer, and it wasn't an organizer trying to overcharge. It was two people looking at the same piece of handwriting and genuinely seeing two different numbers. The organizer's own conclusion, in their words: "this is why I prefer printing out price tags."
+Nobody did anything wrong here. That's the detail worth sitting with. This wasn't a shopper trying to get one over on the organizer, and it wasn't an organizer trying to overcharge. It was two people looking at the same piece of handwriting and genuinely seeing two different numbers. The organizer's own takeaway was that this is why they prefer printing price tags.
 
 ## Handwriting doesn't scale the way a sale does
 
@@ -26,7 +26,7 @@ The cost isn't really the misread item itself. It's what happens next: a stopped
 
 This is a narrower, more specific problem than theft or dishonesty, and it calls for a narrower fix. A price typed once, when an item is cataloged, is the same price every time it's displayed afterward: same digits, same font, no version of it that depends on whose handwriting is doing the work or how tired they were when they wrote it. When FindA.Sale generates a price tag for an item, it's printing the exact number stored in that item's record, not re-transcribing a number from memory or a notepad.
 
-That matters because the price a buyer sees online, the price printed on the tag, and the price that shows up at checkout all come from the same place. There's no point in that chain where a number gets rewritten by hand and has a chance to drift. A buyer and an organizer can still disagree about whether something's worth the price. They can't disagree about what the price actually says.
+That matters because the tag starts from the same record as the price a buyer sees online and the price that comes up at the register. Nobody rewrites the number by hand along the way. A buyer and an organizer can still disagree about whether something's worth the price. They're much less likely to disagree about what the tag says.
 
 ## It's bigger than one dispute
 
@@ -34,7 +34,7 @@ None of this is about catching anyone out. It's about removing a kind of frictio
 
 ## Printed tags help. A shared record helps more
 
-A label printer alone solves the legibility problem: a printed 4 won't turn into a 5. But a printed tag that isn't tied to anything still leaves a gap: nothing stops a tag from getting swapped, dropped, or reprinted wrong, and nothing connects what's printed on it to what the system thinks that item is actually worth. A digital catalog closes that gap completely, because the tag, the sale page, and the checkout screen are all reading the exact same record instead of three separate copies of a number that each had their own chance to go wrong.
+A label printer solves the legibility problem: a printed 4 won't turn into a 5. It doesn't keep itself up to date, though. When a price changes, say after a scheduled markdown, the tag already on the item still shows the old number until someone swaps it. That is why FindA.Sale has a Markdown Re-tag List: it shows which items need a new tag, so the floor catches up with the record. A shared record helps you find the mismatch. Someone still has to change the sticker.
 
 Whether you're running an estate sale, a yard sale, an auction, or a flea market, the fix isn't neater handwriting. It's not needing handwriting to carry the price at all.
 

@@ -3,40 +3,40 @@ import { BlogPost } from '../index';
 export const postAQ: BlogPost = {
   slug: 'what-a-free-sale-finder-app-actually-gives-you',
   title: "What a Free Sale-Finder App Actually Gives You",
-  metaDescription: "Free apps get buyers to a pin on a map. Here's exactly what they don't do — and why that gap still costs organizers time and sales.",
-  publishDate: '2027-01-21',
+  metaDescription: "Free sale-finder apps put your sale on a map. Here is what two of them say they offer, and what running a sale still takes.",
+  publishDate: "2027-02-11",
   category: 'guides',
   readingTimeMinutes: 5,
-  excerpt: "We checked two popular free sale-finder apps directly this week. Here's exactly what \"free\" gets you — and what it leaves an organizer to handle alone.",
+  excerpt: "We looked at what two free sale-finder apps say they offer: what posting gets you, and what it leaves an organizer to handle.",
   body: `## "Free" is doing a lot of work in that sentence
 
-Every few months another app launches promising free garage sale or estate sale discovery, and it's worth taking that promise literally instead of assuming what it means. So this week, instead of guessing, we looked directly at two of the apps buyers already use to find local sales: a crowdsourced map popular on the West Coast, and a map-first yard sale finder that's been expanding since its spring launch.
+New apps keep promising free garage sale and estate sale discovery, and it's worth taking that promise literally instead of assuming what it means. So we looked at what two of them publish about themselves: a community map of garage, yard and estate sales, and a map-first yard sale finder.
 
-Both are exactly as free as they advertise. Neither charges a listing fee. Neither takes a commission. Posting a sale takes a few minutes on either one.
+Both say posting your sale is free. One also says it runs no ads or paid placement.
 
-Here's what that free posting actually includes, on both apps: a pin on a map, a date, a sale type, and whatever photos you upload directly into that single post. That's it. No separate item catalog. No way for a buyer to browse what's inside before they drive over. No payment processing — a sale that happens through one of these apps still runs on cash, Venmo requests typed out by hand, or whatever an organizer sets up on their own. One of them even lets anyone drop an unverified "sighting" pin without an account, which tells buyers where something might be happening, not what's actually there.
+What a post gives you is a place on the map with your dates and details, and photos so buyers can see some of what you have. One of the two also lets anyone drop a quick pin for a sale they've spotted, which tells buyers where something might be happening, not what's there. Neither app handles the money: one calls itself a directory that doesn't take payments, and the other says it isn't involved in transactions between users.
 
-None of this is a knock on either app. They're built to solve exactly one problem — "where is a sale happening near me" — and they solve it well, for free, which is genuinely useful to buyers. The problem shows up for organizers who assume that posting to one of these is the same as running a sale, instead of one piece of it.
+None of this is a knock on either app. They're built to answer where the sales are, which is useful to buyers. The problem shows up for organizers who assume that posting to one of them is the same as running a sale, instead of one piece of it.
 
 ## What posting doesn't solve
 
-A pin on a map answers "where." It doesn't answer "what's there," "how much," or "how do I pay." Buyers show up to a location with no idea whether the things they're driving to see are worth the trip, because there's nowhere to look before they arrive. That's the gap between a sale that gets *found* and a sale that gets *browsed*.
+A post on a map answers where, and it can show a few photos. It doesn't necessarily answer what each thing costs, whether it has sold, or how to pay. Buyers may still be driving over to find out.
 
-It also doesn't solve checkout. A sale with fifty people wandering a driveway on a Saturday morning, making change out of a cash box, is still how most of these free-app-listed sales actually run at the register. That's fine for some organizers. It's a real bottleneck for others, especially anyone running a sale with real inventory value instead of a few dozen dollar-priced items spread across a driveway.
+It also doesn't solve checkout. Payment is between you and the buyer, which often means a cash box and whatever payment apps you set up yourself. That's fine for some organizers. It's a real bottleneck for others, especially anyone running a sale with real inventory value.
 
-And it doesn't track anything. No record of what sold, for how much, or what's left. If a sale spans more than one day, or an organizer wants to know what to do with unsold inventory afterward, that's a separate spreadsheet, not something either app keeps for you.
+And a discovery listing isn't a sales record. If a sale spans more than one day, or you want to know what to do with unsold inventory afterward, plan on keeping that yourself.
 
 ## What "running it" actually requires
 
 None of this means the free discovery apps are doing something wrong. It means discovery and management are two different jobs, and a tool built for one isn't automatically doing the other, no matter how good its map is.
 
-Running a sale, whether it's an estate sale, a yard sale, a flea market, or a timed auction, means buyers can see what's actually available before they show up, an organizer can track what's sold and what's left without a separate spreadsheet, and payment doesn't depend on everyone having cash or the same payment app installed. That's a browsable catalog, a shareable sale page, and built-in checkout, on top of the map pin that gets someone in the door in the first place.
+Running a sale, whether it's an estate sale, a yard sale, a flea market, or a timed auction, goes better when buyers can see what's available before they show up, the organizer can track what's sold and what's left without a separate spreadsheet, and payment doesn't depend on everyone carrying cash. That's an item catalog, a shareable sale page, and checkout, on top of the map pin that gets someone in the door.
 
 ## Both halves, one sale
 
-FindA.Sale was built to cover both halves at once: a sale page buyers can actually browse item by item, with photos and pricing instead of a single post and a pin, plus payment built in so a sale isn't dependent on cash in hand or a Venmo request typed out mid-transaction. Organizers get a real catalog instead of a driveway full of unlabeled boxes, and a record of what sold without a separate spreadsheet.
+FindA.Sale is built to cover both halves: a sale page buyers can browse item by item, with photos and prices, plus checkout, so a sale isn't dependent on cash in hand. Organizers get a catalog and a record of what sold. To be plain about cost: the SIMPLE plan is free, and a platform fee applies to sales paid on the website or rung up on the FindA.Sale register. Sales you make outside FindA.Sale carry no fee.
 
-Posting your sale is the easy part, and it should stay free. Running it is the part that actually takes the work off an organizer's plate, and it's worth checking whether the tool doing your "free" posting is built to do that too.
+Posting your sale is the easy part. Running it is where the work is, and it's worth checking what the tool you post with does and doesn't do before sale day.
 
 finda.sale is free to try.`,
 };
