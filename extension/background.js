@@ -4110,6 +4110,7 @@ const FAS_SALE_ORDERS_KEY = 'fasSaleOrders';   // { askedAt, tab, seen: { VINTED
 const FAS_SALE_ORDERS_ASK_MS = 60 * 60 * 1000;
 const FAS_SALE_ORDERS_AGAIN_MS = 20 * 60 * 60 * 1000;
 const FAS_SALE_ORDERS_TRIES = 3;
+const FAS_SALE_ORDERS_RETRY_ALARM = 'fasSaleOrdersRetry';
 async function fasSaleOrdersLoaded(tabId) {
   for (let i = 0; i < 40; i++) {
     const tab = await chrome.tabs.get(tabId);
@@ -4129,7 +4130,11 @@ async function fasReadSaleOrders() {
   const save = (patch) => chrome.storage.local.set({ [FAS_SALE_ORDERS_KEY]: Object.assign(st, patch) });
   if (st.tab) { await chrome.tabs.remove(st.tab).catch(() => {}); await save({ tab: null }); }   // left behind by a reload
   if (Date.now() - (Number(st.askedAt) || 0) < FAS_SALE_ORDERS_ASK_MS) return 'asked_recently';
-  if (await fasSelfUpdateBusy()) return 'busy';
+  if (await fasSelfUpdateBusy()) {
+    // 1.0.119: other work runs every few minutes and could meet this alarm each time, so it asks again shortly instead of in ten minutes.
+    chrome.alarms.create(FAS_SALE_ORDERS_RETRY_ALARM, { delayInMinutes: 2 });
+    return 'busy';
+  }
   const r = await apiFetch('/extension/sale-orders');
   if (!r || !r.ok) return 'not_answered';
   await save({ askedAt: Date.now() });
@@ -4196,6 +4201,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === FAS_SELF_UPDATE_ALARM) {
     const update = await fasSelfUpdateCheck().catch(() => '');   // a missing or half-written file: look again next time
     if (update !== 'reloading') await fasReadSaleOrders().catch(() => {});
+    return;
+  }
+  if (alarm.name === FAS_SALE_ORDERS_RETRY_ALARM) {
+    await fasReadSaleOrders().catch(() => {});
     return;
   }
   await fasGuardQueueOwner();
