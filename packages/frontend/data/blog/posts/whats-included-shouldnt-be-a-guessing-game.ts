@@ -14,7 +14,7 @@ export const postAN: BlogPost = {
 
 A buyer won a carved horse sculpture at a seller-hosted online auction recently, picked it up, and watched the deal go sideways in about five minutes. In every photo, the horse sat on a wooden stand. The listing's title called the piece a "stool." When the buyer went to collect it, the seller handed over the horse alone and kept the stand, saying she'd only used it to take the photos and it was too nice to give away.
 
-What followed on Reddit was a genuinely split comment section. Half the replies sided with the buyer: it was in every photo, nothing in the description said "stand not included," so of course it should come with it. The other half sided with the seller: the listing used the word "stool," a stand is not a stool, and a buyer should read the words, not just the pictures. Both sides had a real argument. That's the actual problem.
+What followed on Reddit was a genuinely split comment section. Half the replies sided with the buyer: it was in every photo, nothing in the description added the words stand not included, so of course it should come with it. The other half sided with the seller: the listing used the word "stool," a stand is not a stool, and a buyer should read the words, not just the pictures. Both sides had a real argument. That's the actual problem.
 
 ## The dispute wasn't about honesty. It was about structure.
 
@@ -30,7 +30,7 @@ Most cataloging tools, free or paid, are built around a photo and a short descri
 
 The fix isn't "write better descriptions." Organizers running a sale with hundreds of items don't have time to write a careful paragraph per piece, and shouldn't need to. The fix is giving "what's included" its own plain sentence on the pieces where a photo could mislead, separate from the title and separate from the photo, so it isn't something a buyer has to reconstruct from context clues after the fact.
 
-On FindA.Sale, organizers can write that once, in the item's description, when they catalog it, so it isn't an assumption buyers have to make from a photo angle. A stand, a cord, a remote, a case: write "stand not included" or "comes with charger and case." If several pieces are sold together as one lot, record how many pieces are in it. If separate items belong together, make them a kit, which lists its contents. Either way, both sides can read the same answer before money changes hands, not after.
+On FindA.Sale, organizers can write that once, in the item's description, when they catalog it, so it isn't an assumption buyers have to make from a photo angle. A stand, a cord, a remote, a case: write "stand not included" or "comes with charger and case." If several pieces are sold together as one lot, record how many pieces are in it, and put that number in the description too, because the FindA.Sale item page does not show the count. If separate items belong together, you can make them a kit. The kit's list of contents is added to its listings on outside marketplaces and to exports, but not to the FindA.Sale item page, so name the pieces in the description as well. Written there, both sides can read the same answer before money changes hands, not after.
 
 That's a small thing until the moment it isn't, until there's a buyer standing in a driveway holding half of what they thought they won, and an organizer who now has to decide whether to argue, give in, or lose a review over a word choice in a title. None of that is a good use of anyone's Saturday morning.
 
