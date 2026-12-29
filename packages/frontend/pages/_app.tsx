@@ -589,6 +589,11 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }: AppProps) {
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="FindA.Sale" />
         <meta name="twitter:card" content="summary_large_image" />
+        {/* Default description: a page-level description replaces it (next/head name dedup, so no key). */}
+        <meta
+          name="description"
+          content="FindA.Sale. Discover yard sales, garage sales, auctions, flea markets, and more near you. Browse items, favorite sales, and buy online."
+        />
       </Head>
       <ToastProvider>
         <AuthProvider>

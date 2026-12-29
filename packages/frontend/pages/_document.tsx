@@ -27,11 +27,7 @@ export default function Document() {
         <meta name="msapplication-TileImage" content="/icons/icon-144x144.png" />
         <meta name="msapplication-config" content="none" />
 
-        {/* Default SEO meta: pages should override these with next/head */}
-        <meta
-          name="description"
-          content="FindA.Sale. Discover yard sales, garage sales, auctions, flea markets, and more near you. Browse items, favorite sales, and buy online."
-        />
+        {/* Default meta description lives in _app.tsx: next/document tags are not deduped. */}
         <meta name="keywords" content="yard sales, garage sales, auctions, flea markets, antiques, thrift, local sales" />
         <meta name="author" content="FindA.Sale" />
 
