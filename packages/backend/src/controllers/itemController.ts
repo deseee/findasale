@@ -4644,6 +4644,9 @@ export const addItemPhoto = async (req: AuthRequest, res: Response) => {
     const found = await getItemForOrganizer(id, req.user.id);
     if (!found) return res.status(404).json({ message: 'Item not found or access denied' });
     const { item, owner } = found;
+    // A repeat of a request whose answer got lost: the photo is on the item already. Before the limit, which the first
+    // request may just have reached.
+    if (item.photoUrls.includes(url)) return res.json({ photoUrls: item.photoUrls });
 
     // Feature #75: Check photo limit before adding. The tier comes from the resolved owner organizer, so sale items
     // and inventory items (no sale) are both handled without a separate sale lookup.
@@ -4662,10 +4665,21 @@ export const addItemPhoto = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    const updated = await prisma.item.update({
-      where: { id },
-      data: { photoUrls: [...item.photoUrls, url], ...organizerEditStampAlways(), ...importedPhotoEditMark(item, [...item.photoUrls, url]) },
-    });
+    // Added by the database itself and only if it is not there, so a repeat that comes in while the first request is
+    // still at work adds nothing, and two different photos at once don't overwrite each other.
+    const updated = await prisma.item
+      .update({
+        where: { id, NOT: { photoUrls: { has: url } } },
+        data: { photoUrls: { push: url }, ...organizerEditStampAlways(), ...importedPhotoEditMark(item, [...item.photoUrls, url]) },
+      })
+      .catch((err: any) => {
+        if (err?.code === 'P2025') return null;
+        throw err;
+      });
+    if (!updated) {
+      const now = await prisma.item.findUnique({ where: { id }, select: { photoUrls: true } });
+      return now ? res.json({ photoUrls: now.photoUrls }) : res.status(404).json({ message: 'Item not found or access denied' });
+    }
     // #319/#325/#328: Sync Photo table — fire-and-forget
     prisma.photo.create({
       data: {

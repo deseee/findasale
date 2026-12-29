@@ -14,6 +14,9 @@ import { getAiGate, resolveTier, MAX_RAPID_BATCH_FILES } from '../middleware/aiU
 import { checkAiTagQuota } from '../lib/aiTagsQuotaTracker';
 import { prepareImageForPublicUpload } from '../utils/imageMetadata';
 import { ensureCurrentTermsId } from '../services/consignorTermsService';
+import { capturedItemId, findCapturedItem, isCaptureId, isTakenBack, markTakenBack, wasDeleted, CapturedItem } from '../services/captureIdempotency';
+import { createOrFindExisting } from '../utils/uniqueViolation';
+import { platformPublicIdFromUrl } from '../utils/cloudinaryOwnership';
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -511,9 +514,49 @@ export const analyzePhotoWithAI = async (req: Request, res: Response): Promise<v
   }
 };
 
+const itemOfCapture = (item: CapturedItem) => ({ itemId: item.id, status: 'DRAFT', photoUrl: item.photoUrls[0] });
+
+/** An upload nothing refers to. Best effort, like every other image clean-up. */
+const destroyUnusedUpload = async (photoUrl: string): Promise<void> => {
+  const publicId = platformPublicIdFromUrl(photoUrl);
+  if (!publicId) return;
+  await cloudinary.uploader
+    .destroy(publicId)
+    .catch((err: unknown) => console.warn('[rapidfire] Could not delete an unused upload:', err));
+};
+
+// POST /api/upload/rapidfire/take-back { saleId, captureId }
+// For a photo that was sent to /rapidfire without an answer coming back: is there an item from it? Also stops an upload
+// of it that is still running. Returns { itemId, photoUrl } or { itemId: null }.
+export const takeBackRapidfire = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { saleId, captureId } = req.body ?? {};
+    if (!req.user || typeof saleId !== 'string' || !isCaptureId(captureId)) {
+      res.status(400).json({ message: 'saleId and captureId are required' });
+      return;
+    }
+    const sale = await prisma.sale.findUnique({
+      where: { id: saleId },
+      select: { organizer: { select: { id: true, userId: true } } },
+    });
+    if (!sale || sale.organizer.userId !== req.user.id) {
+      res.status(404).json({ message: 'Sale not found' });
+      return;
+    }
+    const itemId = capturedItemId(sale.organizer.id, saleId, captureId);
+    await markTakenBack(itemId);
+    const item = await findCapturedItem(itemId);
+    res.json(item ? itemOfCapture(item) : { itemId: null });
+  } catch (error) {
+    console.error('[rapidfire] takeBackRapidfire error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
 // POST /api/upload/rapidfire — Phase 2A: Single image upload for Rapidfire Mode
 // Accepts { saleId: string, imageBase64: string } OR multipart form
 // Creates DRAFT Item immediately, queues background AI processing
+// With a captureId (made on the device, one per photo) a repeat returns the first item instead of making another one.
 // Returns { itemId, status: 'DRAFT' }
 export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -523,7 +566,7 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
-    const { saleId, consignorId } = req.body;
+    const { saleId, consignorId, captureId } = req.body;
     const file = req.file;
 
     if (!saleId) {
@@ -552,6 +595,25 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
     if (sale.organizer.userId !== req.user.id) {
       res.status(403).json({ message: 'Not your sale' });
       return;
+    }
+
+    // Older app versions send no captureId. An empty or odd one would make different photos share an item.
+    if (captureId !== undefined && !isCaptureId(captureId)) {
+      res.status(400).json({ message: 'Invalid captureId' });
+      return;
+    }
+    const captured = captureId === undefined ? null : capturedItemId(sale.organizer.id, saleId, captureId);
+    const goneAnswer = () => res.status(410).json({ code: 'ITEM_DELETED', message: 'This photo or its item was deleted.' });
+    if (captured) {
+      const existing = await findCapturedItem(captured);
+      if (existing) {
+        res.json(itemOfCapture(existing));
+        return;
+      }
+      if ((await isTakenBack(captured)) || (await wasDeleted(captured))) {
+        goneAnswer();
+        return;
+      }
     }
 
     // Smart-tag metering (2026-09-29): the background job (jobs/processRapidDraft.ts) calls the paid
@@ -608,8 +670,10 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
 
     // Create DRAFT Item with minimal required fields
     const autoEnhanced = req.body.autoEnhanced === true || req.body.autoEnhanced === 'true';
-    const item = await prisma.item.create({
+    const consignorTermsId = resolvedConsignorId ? await ensureCurrentTermsId(prisma, resolvedConsignorId) : undefined;
+    const create = () => prisma.item.create({
       data: {
+        ...(captured ? { id: captured } : {}),
         saleId,
         organizerId: sale.organizerId,
         title: 'Untitled Item',
@@ -621,9 +685,25 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
         isActive: true,
         autoEnhanced,
         consignorId: resolvedConsignorId,
-        ...(resolvedConsignorId ? { consignorTermsId: await ensureCurrentTermsId(prisma, resolvedConsignorId) } : {}),
+        ...(consignorTermsId ? { consignorTermsId } : {}),
       }
     });
+    const { row: item, created } = captured
+      ? await createOrFindExisting<CapturedItem>(create, () => findCapturedItem(captured))
+      : { row: await create(), created: true };
+    if (!created) {
+      // The first try was still running when this one came in, and finished before it.
+      await destroyUnusedUpload(photoUrl);
+      res.json(itemOfCapture(item));
+      return;
+    }
+    if (captured && (await isTakenBack(captured))) {
+      // Retake or Delete came while this was uploading. Nobody has seen the item yet.
+      await prisma.item.delete({ where: { id: item.id } });
+      await destroyUnusedUpload(photoUrl);
+      goneAnswer();
+      return;
+    }
 
     // #319/#325/#328: Sync Photo table — fire-and-forget, never blocks response
     prisma.photo.create({

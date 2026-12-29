@@ -134,7 +134,7 @@ export interface RapidItem {
 interface RapidCaptureProps {
   /** Called when user taps "Done" with all captured photos */
   onComplete: (photos: { blob: Blob; previewUrl: string }[]) => void;
-  /** Called when user taps "X" / cancels */
+  /** Called when the camera closes. Unsaved photos were asked about before. */
   onCancel: () => void;
   /** Max photos allowed (default 20) */
   maxPhotos?: number;
@@ -356,6 +356,16 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
   const photosThisItem = tray.total;
   const canSaveTray = !isRapidfire && tray.canSave;
   useLeaveWarning(() => canSaveTray);
+  // Set while asking what to do with an unsaved tray; it holds what the organizer was about to do.
+  const [leavingTray, setLeavingTray] = useState<{ go: () => void } | null>(null);
+  // Going back in the browser takes the camera away without a chance to ask, so the photos are saved then.
+  const trayToSave = useRef<() => void>(() => {});
+  trayToSave.current = () => {
+    if (!canSaveTray || !onAnalyze) return;
+    onAnalyze(photos.map(({ blob, previewUrl }) => ({ blob, previewUrl })));
+    showToast(photos.length === 1 ? 'Your photo is being saved.' : `Your ${photos.length} photos are being saved.`, 'info');
+  };
+  useEffect(() => () => trayToSave.current(), []);
   // The next lighting question comes up in the same place, so a double tap must not answer both.
   const lightingTaps = useRef(new SteadyTap()).current;
   lightingTaps.show(qualityOverlay?.key ?? null);
@@ -795,30 +805,44 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
   // interface for callsite stability: callers never need to receive a programmatic completion
   // because both onComplete and onCancel were wired to identical cleanup paths in practice.
 
+  // Photos in the regular-mode tray are lost if this goes ahead, so ask first.
+  const askAboutTray = (go: () => void) => {
+    if (canSaveTray) setLeavingTray({ go });
+    else go();
+  };
+
+  const throwTrayAway = () => {
+    photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+    forgetTray();
+    setPhotos([]);
+    trayToSave.current = () => {};
+  };
+
   // Cancel: stop camera, clean up
-  const handleCancel = () => {
+  const closeCamera = () => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
     }
-    photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
-    forgetTray();
+    if (isRapidfire) photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
     onCancel();
   };
+  const handleCancel = () => askAboutTray(closeCamera);
 
   // Handle mode change: reset all captured photos and counters when switching
   const handleModeChange = (newMode: 'rapidfire' | 'regular') => {
-    if (newMode !== mode) {
+    if (newMode === mode) return;
+    askAboutTray(() => {
       // Revoke blob URLs for any photos captured in the outgoing mode
-      photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
-      forgetTray();
+      if (isRapidfire) photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
       setPhotos([]);
       onModeChange(newMode);
-    }
+    });
   };
 
   // Regular mode "Save": hands the tray over as one item and empties it for the next.
   const saveTray = () => {
     setPhotos([]);
+    trayToSave.current = () => {};
     onAnalyze?.(photos.map(({ blob, previewUrl }) => ({ blob, previewUrl })));
   };
 
@@ -837,6 +861,53 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
           In landscape on mobile the layout flips to flex-row so controls sit on the right
           instead of collapsing below the viewfinder. */}
       <div className={`w-full h-full lg:max-w-2xl lg:max-h-[85vh] lg:rounded-2xl lg:overflow-hidden lg:shadow-2xl bg-black relative ${isLandscape ? 'flex flex-row' : 'flex flex-col'}`}>
+        {leavingTray && (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="unsaved-tray-title"
+            className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          >
+            <div className="w-full max-w-xs rounded-2xl bg-white dark:bg-gray-800 p-6 shadow-2xl">
+              <h3 id="unsaved-tray-title" className="mb-4 text-lg font-bold text-gray-900 dark:text-white">
+                {photos.length === 1 ? 'Save this photo first?' : `Save these ${photos.length} photos first?`}
+              </h3>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => {
+                    setLeavingTray(null);
+                    saveTray();
+                    leavingTray.go();
+                  }}
+                  className="min-h-[44px] rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium transition-colors"
+                >
+                  {photos.length === 1 ? 'Save photo' : 'Save photos'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeavingTray(null);
+                    throwTrayAway();
+                    leavingTray.go();
+                  }}
+                  className="min-h-[44px] rounded-lg bg-warm-100 dark:bg-gray-700 text-warm-900 dark:text-warm-100 text-sm font-medium hover:bg-warm-200 dark:hover:bg-gray-600 transition-colors"
+                >
+                  Throw away
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeavingTray(null)}
+                  className="min-h-[44px] text-sm font-medium text-warm-700 dark:text-warm-300"
+                >
+                  Keep shooting
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Hidden canvas for frame capture */}
         <canvas ref={canvasRef} className="hidden" />
 

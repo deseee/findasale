@@ -17,7 +17,7 @@ import {
 } from '../personCheck/decision';
 import { CheckAnswer, CheckerDeps, CheckRequest, createPersonChecker, WorkerLike } from '../personCheck/client';
 import { loadFaceModel, photoHasPerson } from '../personCheck/model';
-import { inTurn, PhotoLedger, planTakeBack, removePhotoPath, takeBackPhoto, urlsByFile } from '../personCheck/takeBack';
+import { inTurn, planTakeBack, removePhotoPath, takeBackPhoto, urlsByFile } from '../personCheck/takeBack';
 
 /* ---------- decision ---------- */
 
@@ -250,55 +250,11 @@ test('changes to one item wait for each other, and one that fails does not hold 
   assert.deepEqual(order, ['other item', 'slow', 'next']);
 });
 
-test('a photo held for a question and started again still answers whoever waits for it', async () => {
-  const ledger = new PhotoLedger();
-  ledger.start('p', 'temp-1');
-  const waiting = ledger.whereIs('p');
-  ledger.start('p', null);
-  assert.deepEqual(ledger.pendingTargets(), []);
-  const where = { itemId: 'i', url: 'u', madeItem: true };
-  ledger.settle('p', where);
-  assert.deepEqual(await waiting, where);
-});
-
-test('the ledger waits for the upload and knows what is still on its way', async () => {
-  const ledger = new PhotoLedger();
-  ledger.start('p1', null);
-  ledger.start('p2', 'temp-1');
-  assert.deepEqual(ledger.pendingTargets(), ['temp-1']);
-  const later = ledger.whereIs('p2');
-  const where = { itemId: 'i', url: 'u', madeItem: false };
-  assert.equal(ledger.settle('p2', where), true);
-  assert.equal(ledger.settle('p2', null), false, 'the first word is final');
-  assert.deepEqual(await later, where);
-  assert.deepEqual(ledger.keysOn('i'), ['p2']);
-  assert.deepEqual(ledger.pendingTargets(), []);
-  assert.equal(await ledger.whereIs('unknown'), null);
-});
-
 test('the removal names the photo itself, not only its place in a list that may have changed', () => {
   assert.equal(
     removePhotoPath('i', 2, 'https://x.test/a.jpg?v=1&w=2'),
     '/items/i/photos/2?url=https%3A%2F%2Fx.test%2Fa.jpg%3Fv%3D1%26w%3D2'
   );
-});
-
-test('Retake on a photo still waiting its turn stops it, and whoever asked hears that it is over', async () => {
-  const ledger = new PhotoLedger();
-  assert.equal(ledger.busy(), false);
-  ['p1', 'p2', 'p3'].forEach((key) => ledger.start(key, 'i')); // the whole batch, before the first upload
-  ledger.askBack('p3');
-  const answer = ledger.whereIs('p3');
-  ledger.start('p3', 'i'); // its turn comes
-  assert.equal(ledger.isAskedBack('p3'), true);
-  assert.equal(ledger.isAskedBack('p1'), false);
-  ledger.settle('p3', null);
-  assert.equal(await answer, null);
-  ledger.settle('p1', { itemId: 'i', url: 'u', madeItem: false });
-  assert.equal(ledger.isOver('p1'), true);
-  assert.equal(ledger.busy(), true, 'p2 is still on its way');
-  ledger.settle('p2', null);
-  assert.equal(ledger.busy(), false);
 });
 
 test('picked files are matched to their URLs even when one failed', () => {

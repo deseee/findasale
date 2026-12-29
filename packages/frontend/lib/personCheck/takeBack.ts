@@ -1,5 +1,5 @@
 /**
- * "Retake" on a photo that may already be uploaded: work out what to undo, and where each camera photo went.
+ * "Retake" on a photo that may already be uploaded: work out what to undo.
  */
 
 export interface SavedItem {
@@ -75,89 +75,6 @@ async function takeBackNow(api: Api, itemId: string, url: string, mayDelete: () 
   if (plan.do === 'deleteItem') await api.delete(`/items/${itemId}`);
   if (plan.do === 'removePhoto') await api.delete(removePhotoPath(itemId, plan.index, url));
   return plan;
-}
-
-export interface UploadedPhoto {
-  itemId: string;
-  url: string;
-  /** This photo's upload created the item (as opposed to being added to one). */
-  madeItem: boolean;
-}
-
-interface LedgerEntry {
-  /** The item the photo is being added to (its temp id if it has no real one yet), or null for a new item. */
-  target: string | null;
-  over: boolean;
-  askedBack: boolean;
-  photo: UploadedPhoto | null;
-  settle: (p: UploadedPhoto | null) => void;
-  done: Promise<UploadedPhoto | null>;
-}
-
-/** Remembers where each camera photo ended up. Keys are the photos' preview URLs. */
-export class PhotoLedger {
-  private entries = new Map<string, LedgerEntry>();
-
-  /** An upload is starting for this photo. Starting again (it was held for a question) keeps whoever waits for it. */
-  start(key: string, target: string | null): void {
-    const known = this.entries.get(key);
-    if (known && !known.over) {
-      known.target = target;
-      return;
-    }
-    let settle!: (p: UploadedPhoto | null) => void;
-    const done = new Promise<UploadedPhoto | null>((resolve) => {
-      settle = resolve;
-    });
-    this.entries.set(key, { target, over: false, askedBack: false, photo: null, settle, done });
-  }
-
-  /**
-   * The upload is over; null when the photo never made it onto an item. Only the first call counts, and only
-   * that one returns true.
-   */
-  settle(key: string | undefined, photo: UploadedPhoto | null): boolean {
-    const entry = key === undefined ? undefined : this.entries.get(key);
-    if (!entry || entry.over) return false;
-    entry.over = true;
-    entry.photo = photo;
-    entry.settle(photo);
-    return true;
-  }
-
-  /** The organizer tapped Retake. An upload that has not reached the item yet can stop. */
-  askBack(key: string): void {
-    const entry = this.entries.get(key);
-    if (entry) entry.askedBack = true;
-  }
-
-  isAskedBack(key: string): boolean {
-    return !!this.entries.get(key)?.askedBack;
-  }
-
-  isOver(key: string): boolean {
-    return !!this.entries.get(key)?.over;
-  }
-
-  /** True while any photo has not reached its item yet. */
-  busy(): boolean {
-    return Array.from(this.entries.values()).some((e) => !e.over);
-  }
-
-  /** Waits for the upload to be over. Null for a photo it never heard of. */
-  whereIs(key: string): Promise<UploadedPhoto | null> {
-    return this.entries.get(key)?.done ?? Promise.resolve(null);
-  }
-
-  /** The photos known to be on this item. */
-  keysOn(itemId: string): string[] {
-    return Array.from(this.entries).filter(([, e]) => e.photo?.itemId === itemId).map(([key]) => key);
-  }
-
-  /** Items that photos are on their way to right now. Such an item must not be deleted. */
-  pendingTargets(): string[] {
-    return Array.from(this.entries.values()).flatMap((e) => (!e.over && e.target ? [e.target] : []));
-  }
 }
 
 /**

@@ -339,6 +339,30 @@ describe('addItemPhoto (via getItemForOrganizer): owner matrix (B1)', () => {
     expect(mockPrisma.item.update).not.toHaveBeenCalled();
   });
 
+  it('a repeat of a request whose answer got lost adds nothing and answers the same, also at the limit', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(saleItem({ photoUrls: ['a', PLATFORM_PHOTO_URL] }));
+    mockPhotoLimit.mockResolvedValueOnce({ isOverLimit: true, limit: 2 });
+    const res = makeRes();
+    await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ photoUrls: ['a', PLATFORM_PHOTO_URL] });
+    expect(mockPrisma.item.update).not.toHaveBeenCalled();
+    expect(mockPrisma.photo.create).not.toHaveBeenCalled();
+  });
+
+  it('a repeat that comes in while the first request is still at work adds nothing either', async () => {
+    mockPrisma.item.findUnique
+      .mockResolvedValueOnce(saleItem({ photoUrls: ['a'] }))
+      .mockResolvedValueOnce({ photoUrls: ['a', PLATFORM_PHOTO_URL] });
+    mockPrisma.item.update.mockRejectedValueOnce(Object.assign(new Error('not found'), { code: 'P2025' }));
+    const res = makeRes();
+    await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, res);
+    expect(mockPrisma.item.update.mock.calls[0][0].where).toEqual({ id: 'i1', NOT: { photoUrls: { has: PLATFORM_PHOTO_URL } } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ photoUrls: ['a', PLATFORM_PHOTO_URL] });
+    expect(mockPrisma.photo.create).not.toHaveBeenCalled();
+  });
+
   it('the photo limit uses the resolved owner tier for an inventory item (no sale lookup)', async () => {
     mockPrisma.item.findUnique.mockResolvedValue(inventoryItem());
     mockPrisma.item.update.mockResolvedValue({ photoUrls: ['u'] });
