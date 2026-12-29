@@ -4,6 +4,7 @@
 // local time); owner organizer and admin always. In list contexts only owner/admin are privileged.
 // Select GATE_ORGANIZER_SELECT on the sale's organizer so the owner check and the sale time zone
 // work; gateSalesForViewer strips those helper keys again unless the endpoint already returned them.
+// The start day is read from startDate, endDate, state and sourceName (hideSourceName takes the last one out again).
 // ---------------------------------------------------------------------------------------------
 import { redactSalesForViewer, notEmbargoedForPublicWhere } from './saleLocationPrivacy';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';

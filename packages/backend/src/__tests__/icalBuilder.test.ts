@@ -191,3 +191,28 @@ describe('buildSaleIcs with per-day hours', () => {
     expect(unfold(buildSaleIcs({ ...base, days: null }, opts))).toBe(unfold(buildSaleIcs(base, opts)));
   });
 });
+
+describe('buildSaleIcs for days with no time', () => {
+  const build = (end: string, over = {}) =>
+    unfold(buildSaleIcs({ ...base, startDate: new Date('2026-12-18T00:00:00Z'), endDate: new Date(end), dayOnly: true, ...over }, opts));
+
+  it('is one all-day event that ends on the day after the last one', () => {
+    for (const end of ['2026-12-20T23:59:59Z', '2026-12-20T00:00:00Z']) {
+      const ics = build(end);
+      expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+      expect(ics).toContain('DTSTART;VALUE=DATE:20261218\r\nDTEND;VALUE=DATE:20261221\r\nSEQUENCE:1');
+      expect(ics).toContain('TRANSP:TRANSPARENT');
+      expect(ics).not.toContain('starts in 1 hour');
+    }
+    expect(build('2026-12-18T00:00:00Z')).toContain('DTEND;VALUE=DATE:20261219');
+    expect(build('2026-12-31T23:59:59Z')).toContain('DTEND;VALUE=DATE:20270101');
+  });
+
+  it('uses the hours of each day when the sale has them', () => {
+    const days = [
+      { startsAt: '2026-12-18T14:00:00Z', endsAt: '2026-12-18T18:00:00Z' },
+      { startsAt: '2026-12-19T14:00:00Z', endsAt: '2026-12-19T18:00:00Z' },
+    ];
+    expect(build('2026-12-19T23:59:59Z', { days })).toContain('DTSTART:20261219T140000Z');
+  });
+});

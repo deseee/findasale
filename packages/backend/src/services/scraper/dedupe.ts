@@ -6,6 +6,7 @@
 
 import { prisma } from '../../lib/prisma';
 import { ParsedListing } from './htmlParser';
+import { datesAreDayOnly, saleIsoDate, type DatedSale } from '../../utils/saleTimeZone';
 
 export interface DedupeResult {
   isDuplicate: boolean;
@@ -107,6 +108,16 @@ export function hasDistinctiveTitleCore(normalizedTitle: string): boolean {
 // reusing a similar name. Covers weekly + monthly cadences with margin for the
 // 7-day metro-shard scrape cron. See STATE.md P2 "231 groups w/ 2+ copies".
 const RECURRING_ROLL_FORWARD_MAX_GAP_DAYS = 45;
+
+/**
+ * Facebook gave a day for one of these and a time for the other, and they share a calendar day at the sale. The day is
+ * stored from 00:00 to 23:59:59 UTC, which an evening in the US falls outside of.
+ */
+function sameDayOneWithoutTime(a: DatedSale, b: DatedSale): boolean {
+  if (datesAreDayOnly(a) === datesAreDayOnly(b)) return false;
+  const day = (sale: DatedSale, field: 'startDate' | 'endDate') => saleIsoDate(sale, field).slice(0, 10);
+  return day(a, 'startDate') <= day(b, 'endDate') && day(b, 'startDate') <= day(a, 'endDate');
+}
 
 /**
  * Check if a scraped listing is a duplicate of an existing sale
@@ -298,11 +309,14 @@ export async function checkDuplicate(
           select: { id: true, title: true, startDate: true, endDate: true },
         });
 
+        const { state } = listing;
+        const incoming: DatedSale = { startDate: incomingStart, endDate: incomingEnd, state, sourceName };
         for (const candidate of candidates) {
           if (!candidate.title || normalizeEventTitle(candidate.title) !== normalizedIncoming) continue;
 
           const overlaps =
-            candidate.startDate <= incomingEnd && candidate.endDate >= incomingStart;
+            (candidate.startDate <= incomingEnd && candidate.endDate >= incomingStart) ||
+            sameDayOneWithoutTime(incoming, { startDate: candidate.startDate, endDate: candidate.endDate, state, sourceName });
           if (overlaps) {
             return {
               isDuplicate: true,

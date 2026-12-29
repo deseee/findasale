@@ -21,7 +21,7 @@ import { generateSaleDescription, isAnthropicAvailable } from '../services/cloud
 import { PUBLIC_ITEM_FILTER, isPublicItem } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { canRemoveWatermark } from '../utils/watermarkPolicy'; // #27b: iCal watermark footer
 import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET /sales/:id/calendar.ics
-import { saleDateFields, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
+import { datesAreDayOnly, saleDateFields, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
 import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
@@ -1913,6 +1913,7 @@ export const generateIcal = async (req: Request, res: Response) => {
         updatedAt: sale.updatedAt,
         organizerName: sale.organizer?.businessName,
         days: icalDays.days,
+        dayOnly: datesAreDayOnly(sale),
       },
       { frontendUrl, includeWatermark: !canRemoveWatermark(sale.organizer) }
     );

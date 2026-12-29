@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { gateSaleForViewer, GATE_ORGANIZER_SELECT } from '../lib/publicSaleGate';
+import { hideSourceName } from '../utils/saleTimeZone';
 
 // 2026-10-13 public sale privacy gate. A pickup booking can be created by any signed-in user (bookSlot does not
 // require a purchase), so the sale address on a booking is only treated as buyer-owned pickup info when the user
@@ -14,6 +15,8 @@ const BOOKING_SALE_SELECT = {
   state: true,
   zip: true,
   startDate: true,
+  endDate: true,
+  sourceName: true, // address gate and datesAreDayOnly; not sent
   organizer: { select: GATE_ORGANIZER_SELECT },
 } as const;
 
@@ -46,8 +49,8 @@ async function buyerSaleIds(userId: string, saleIds: string[]): Promise<Set<stri
 /** Buyer keeps the full address; anyone else gets the public gate. Gate-only organizer keys never leave. */
 function gateBookingSale<T extends { id: string; organizer?: unknown }>(sale: T, viewer: AuthRequest['user'], buyerSales: Set<string>) {
   const shown: any = buyerSales.has(sale.id) ? sale : gateSaleForViewer(sale as any, viewer);
-  const { organizer: _gateOnly, ...rest } = shown;
-  return rest as Omit<T, 'organizer'>;
+  const { organizer: _gateOnly, ...rest } = hideSourceName(shown);
+  return rest as Omit<T, 'organizer' | 'sourceName'>;
 }
 
 // POST /api/pickup/slots — organizer creates a pickup slot for their sale

@@ -126,7 +126,7 @@ test('the zone is the one the API sends, then the state, then Michigan', () => {
 test('the zone list matches the backend one, and every zone exists', () => {
   const source = fs.readFileSync(path.join(__dirname, '../../../backend/src/utils/saleTimeZone.ts'), 'utf8');
   const block = source.slice(source.indexOf('STATE_TIME_ZONES'), source.indexOf('};'));
-  const backend = Object.fromEntries([...block.matchAll(/\b([A-Z]{2}): '([^']+)'/g)].map((m) => [m[1], m[2]]));
+  const backend = Object.fromEntries(Array.from(block.matchAll(/\b([A-Z]{2}): '([^']+)'/g)).map((m) => [m[1], m[2]]));
   assert.deepEqual(backend, STATE_TIME_ZONES);
   for (const timeZone of Object.values(STATE_TIME_ZONES)) new Intl.DateTimeFormat('en-US', { timeZone });
 });

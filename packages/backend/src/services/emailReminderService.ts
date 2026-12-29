@@ -16,6 +16,8 @@ import { organizerHasTier } from '../utils/tierAccess';
 import { sanitizeHeaderText } from '../utils/htmlEscape';
 import { maskEmail } from '../utils/logMask';
 import { messageSaleLocation } from '../lib/messageSaleLocation';
+import { datesAreDayOnly, saleTimeZone } from '../utils/saleTimeZone';
+import type { Prisma } from '@prisma/client';
 
 
 // DEAD (2026-09-29): reminder texts go through services/compliantSms.ts, which owns the Twilio client.
@@ -49,6 +51,8 @@ interface ReminderEmail {
   startDate: Date;
   saleUrl: string;
   reminderType: 'one-day' | 'two-hours';
+  /** The listing gives a day and no time: startDate is 00:00 UTC on that day, and no time is written. */
+  dayOnly?: boolean;
   /** Organizer timezone (IANA). Times in the email are shown in it, not in the server's timezone. */
   orgTimeZone?: string | null;
   /** Test seam / run clock: decides "today" vs "tomorrow" copy. */
@@ -65,6 +69,8 @@ interface ReminderSMS {
   saleUrl?: string;
   startDate: Date;
   reminderType: 'one-day' | 'two-hours';
+  /** The listing gives a day and no time: startDate is 00:00 UTC on that day, and no time is written. */
+  dayOnly?: boolean;
   /**
    * Recorded opt-in (SaleSubscriber.smsConsentAt). REQUIRED: without it nothing is sent
    * (TCPA/CTIA, same rule as POST /notifications/send-sms). A bare phone number is not consent.
@@ -89,14 +95,15 @@ interface ReminderSMS {
 /** Same outcomes as services/compliantSms.ts (adds skipped_tier and skipped_daily_cap to the original set). */
 export type ReminderSmsOutcome = CompliantSmsOutcome;
 
-/** 'today' when the sale starts on the same calendar day as `now` in `timeZone`, otherwise 'tomorrow'. */
-export const saleDayWord = (startDate: Date, now: Date, timeZone: string): 'today' | 'tomorrow' => {
-  const dayKey = (d: Date) =>
-    new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-  return dayKey(startDate) === dayKey(now) ? 'today' : 'tomorrow';
-};
+const dayKeyIn = (d: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
-const formatSaleDateTime = (date: Date, timeZone?: string): string => {
+/** 'today' when the sale starts on the same calendar day as `now` in `timeZone`, otherwise 'tomorrow'. */
+export const saleDayWord = (startDate: Date, now: Date, timeZone: string, dayOnly = false): 'today' | 'tomorrow' =>
+  dayKeyIn(startDate, dayOnly ? 'UTC' : timeZone) === dayKeyIn(now, timeZone) ? 'today' : 'tomorrow';
+
+const formatSaleDateTime = (date: Date, timeZone?: string, dayOnly = false): string => {
+  if (dayOnly) return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
   return date.toLocaleString('en-US', {
     weekday: 'short',
     month: 'short',
@@ -112,9 +119,9 @@ const getEmailTemplate = (reminder: ReminderEmail, unsubToken: string, unsubUrlO
   // Everything is formatted in the ORGANIZER's timezone (2026-09-29): the server runs in UTC, so a 10:00 AM
   // sale used to be described as "3:00 PM" (or the wrong day) in every reminder email.
   const timeZone = resolveSendTimeZone(reminder.orgTimeZone);
-  const dayWord = saleDayWord(reminder.startDate, reminder.now ?? new Date(), timeZone);
-  const formattedDate = formatSaleDateTime(reminder.startDate, timeZone);
-  const dateOnly = reminder.startDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone });
+  const dayWord = saleDayWord(reminder.startDate, reminder.now ?? new Date(), timeZone, reminder.dayOnly);
+  const formattedDate = formatSaleDateTime(reminder.startDate, timeZone, reminder.dayOnly);
+  const dateOnly = reminder.startDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: reminder.dayOnly ? 'UTC' : timeZone });
   const timeOnly = reminder.startDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone, timeZoneName: 'short' });
 
   const safeName = sanitizeHeaderText(reminder.saleName, 120);
@@ -125,7 +132,7 @@ const getEmailTemplate = (reminder: ReminderEmail, unsubToken: string, unsubUrlO
   const html = buildSaleDayReminderEmail({
     saleName:     reminder.saleName,
     saleDate:     reminder.reminderType === 'one-day' ? dateOnly : formattedDate,
-    saleTime:     reminder.reminderType === 'one-day' ? `Opens ${timeOnly}` : `Starting at ${timeOnly}`,
+    saleTime:     reminder.dayOnly ? '' : reminder.reminderType === 'one-day' ? `Opens ${timeOnly}` : `Starting at ${timeOnly}`,
     saleAddress:  reminder.saleAddress,
     addressNote:  reminder.addressNote || undefined,
     ctaUrl:       reminder.saleUrl,
@@ -173,8 +180,8 @@ export const getSMSTemplate = (reminder: ReminderSMS, compact = false): string =
   const address = compact ? '' : ` Address: ${reminder.saleAddress.slice(0, 80)}${note ? `.${note}` : ''}`;
 
   if (reminder.reminderType === 'one-day') {
-    const dayWord = saleDayWord(reminder.startDate, reminder.now ?? new Date(), timeZone);
-    return `Reminder: ${name} starts ${dayWord}, ${formatSaleDateTime(reminder.startDate, timeZone)}.${address}`;
+    const dayWord = saleDayWord(reminder.startDate, reminder.now ?? new Date(), timeZone, reminder.dayOnly);
+    return `Reminder: ${name} starts ${dayWord}, ${formatSaleDateTime(reminder.startDate, timeZone, reminder.dayOnly)}.${address}`;
   }
 
   return `Sale happening soon! ${name} starts in about 2 hours.${address}`;
@@ -398,6 +405,20 @@ export const reminderWindow = (kind: ReminderKind, now: Date): { from: Date; to:
   to: new Date(now.getTime() + REMINDER_WINDOWS[kind].toMs),
 });
 
+/**
+ * Sales whose listing gives a day and no time are stored as 00:00 UTC, which is the evening before in the US, so the
+ * bands above would remind people two days early and then "2 hours" before midnight. They get the day-before reminder
+ * only: from 9 AM on the calendar day before, in the sale's own zone. Other sales get theirs at their opening hour, and
+ * 9 AM is the one the sale form starts with. The ledger kind is the same, so nobody already reminded gets another.
+ */
+export const DAY_ONLY_REMINDER_HOUR = 9;
+const DAY_MS = 24 * HOUR_MS;
+
+export const dayOnlyReminderDue = (startDate: Date, now: Date, timeZone: string): boolean => {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', hour: '2-digit' }).format(now));
+  return dayKeyIn(now, timeZone) === dayKeyIn(new Date(startDate.getTime() - DAY_MS), 'UTC') && hour >= DAY_ONLY_REMINDER_HOUR;
+};
+
 /** Failed sends per (subscriber, sale, kind) before later runs stop retrying. */
 export const REMINDER_MAX_ATTEMPTS = 3;
 
@@ -536,7 +557,8 @@ const accountEmailOf = (subscriber: { user?: { email?: string | null } | null })
 
 /**
  * One reminder pass (email + push + SMS) for a kind: every subscriber of every published sale that is due
- * for `kind` at `now` and has not yet been sent it. Returns how many sales were due. Counters go into
+ * for `kind` at `now` (dayOnlyReminderDue decides for sales with a day and no time) and has not yet been
+ * sent it. Returns how many sales were due. Counters go into
  * `smsOutcomes` (SMS outcome names plus already_claimed_*, email_handled, email_failed, skipped_quiet_hours,
  * skipped_started, retries_exhausted, claim_errors). Each subscriber is isolated: one failure never stops
  * the rest of the pass. Throws only when the ledger is unavailable (see isLedgerUnavailable).
@@ -556,13 +578,8 @@ export const processReminderPass = async (
   const runStartedAt = Date.now();
   const clock = () => new Date(now.getTime() + (Date.now() - runStartedAt));
 
-  const sales = await prisma.sale.findMany({
-    where: {
-      status: 'PUBLISHED',
-      deletedAt: null,
-      startDate: { gt: from, lte: to },
-      endDate: { gt: now },
-    },
+  const findSales = (dates: Prisma.SaleWhereInput) => prisma.sale.findMany({
+    where: { status: 'PUBLISHED', deletedAt: null, ...dates },
     include: {
       subscribers: {
         // user.email: reminder emails go to the ACCOUNT's own address, never to SaleSubscriber.email (see below).
@@ -571,13 +588,26 @@ export const processReminderPass = async (
       organizer: { select: { id: true, businessName: true, timezone: true, subscriptionTier: true } },
     },
   });
+  const zoneOf = (sale: { state: string; organizer: { timezone: string | null } | null }) =>
+    saleTimeZone(sale.state, sale.organizer?.timezone);
+  const sales = (await findSales({ startDate: { gt: from, lte: to }, endDate: { gt: now } })).filter((s) => !datesAreDayOnly(s));
+  if (kind === 'DAY_BEFORE') {
+    // Tomorrow somewhere in the US is one of these three days in UTC.
+    const todayUtc = Math.floor(now.getTime() / DAY_MS) * DAY_MS;
+    const days = [0, 1, 2].map((n) => new Date(todayUtc + n * DAY_MS));
+    const listed = await findSales({ startDate: { in: days } });
+    sales.push(...listed.filter((s) => datesAreDayOnly(s) && dayOnlyReminderDue(s.startDate, now, zoneOf(s))));
+  }
   if (sales.length === 0) return 0;
 
   const ledger = await loadLedger(sales.map((s: any) => s.id));
 
   for (const sale of sales) {
     const saleUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/sales/${sale.id}`;
-    const orgTimeZone = (sale as any).organizer?.timezone ?? null;
+    const dayOnly = datesAreDayOnly(sale);
+    const orgTimeZone = dayOnly ? zoneOf(sale) : (sale as any).organizer?.timezone ?? null;
+    const tooLate = () =>
+      dayOnly ? !dayOnlyReminderDue(sale.startDate, clock(), zoneOf(sale)) : clock().getTime() >= sale.startDate.getTime();
     // 2026-10-13: the street address goes only to account holders (a User row) and only from the day before the
     // sale starts (organizer time zone, evaluated at send time). Guest subscribers get city / state / zip.
     const locationFor = (isAccountHolder: boolean) => messageSaleLocation(sale, orgTimeZone, isAccountHolder, clock());
@@ -595,7 +625,7 @@ export const processReminderPass = async (
             bump('already_claimed_email_push');
           } else if (failures >= REMINDER_MAX_ATTEMPTS) {
             bump('retries_exhausted');
-          } else if (clock().getTime() >= sale.startDate.getTime()) {
+          } else if (tooLate()) {
             bump('skipped_started');
           } else {
             claim = await tryClaim(subscriber.id, sale.id, kind);
@@ -624,6 +654,7 @@ export const processReminderPass = async (
                   startDate: sale.startDate,
                   saleUrl,
                   reminderType: cfg.reminderType,
+                  dayOnly,
                   orgTimeZone,
                   now: clock(),
                 });
@@ -647,6 +678,7 @@ export const processReminderPass = async (
                   startDate: sale.startDate,
                   saleUrl,
                   reminderType: cfg.reminderType,
+                  dayOnly,
                   orgTimeZone,
                   now: clock(),
                 });
@@ -697,7 +729,7 @@ export const processReminderPass = async (
             bump('already_claimed_sms');
           } else if (failures >= REMINDER_MAX_ATTEMPTS) {
             bump('retries_exhausted');
-          } else if (clock().getTime() >= sale.startDate.getTime()) {
+          } else if (tooLate()) {
             bump('skipped_started');
           } else if (!organizerHasTier(orgTier, 'PRO')) {
             // Reminder texts are a PRO/TEAMS feature (same as organizer text updates): no claim, no marker.
@@ -723,6 +755,7 @@ export const processReminderPass = async (
                   saleUrl,
                   startDate: sale.startDate,
                   reminderType: cfg.reminderType,
+                  dayOnly,
                   smsConsentAt: subscriber.smsConsentAt,
                   orgName: (sale as any).organizer?.businessName ?? null,
                   orgTimeZone,

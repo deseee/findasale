@@ -184,6 +184,8 @@ export const sendApproachNotification = async (req: AuthRequest, res: Response) 
         state: true,
         zip: true,
         startDate: true,
+        endDate: true,
+        sourceName: true,
         organizerId: true,
         organizer: { select: { timezone: true } },
       },

@@ -7,16 +7,30 @@
 //     2 decimals (~1 km) and no entrance pin. Owning organizer, its staff and admin always see everything.
 // Responses from cached/ISR/anonymous endpoints are public: gating must happen here, server-side.
 // ---------------------------------------------------------------------------------------------
-export const DEFAULT_SALE_TIMEZONE = 'America/Detroit';
+import { datesAreDayOnly, knownSaleTimeZone } from '../utils/saleTimeZone';
 
-function localDateKey(d: Date, timeZone: string): string {
-  const fmt = (tz: string) =>
-    new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-  try {
-    return fmt(timeZone);
-  } catch {
-    return fmt(DEFAULT_SALE_TIMEZONE); // invalid IANA zone stored on the organizer
-  }
+const localDateKey = (d: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+
+/** The last zone in the US to reach a new day. */
+const LATEST_ZONE = 'Pacific/Pago_Pago';
+
+/** What the gate reads. Select all four: without endDate, state or sourceName the address may open later than it should. */
+export interface GatedSaleDates {
+  startDate: Date | string | null;
+  endDate?: Date | string | null;
+  state?: string | null;
+  sourceName?: string | null;
+}
+
+/** The calendar day the sale starts. A start at midnight UTC that can't be told from a day with no time counts as one. */
+function saleStartDay(sale: GatedSaleDates, start: Date, timeZone: string): string {
+  const end = new Date(sale.endDate ?? NaN);
+  const dayOnly =
+    sale.sourceName === undefined || Number.isNaN(end.getTime())
+      ? start.getUTCHours() === 0 && start.getUTCMinutes() === 0 && start.getUTCSeconds() === 0
+      : datesAreDayOnly({ startDate: start, endDate: end, sourceName: sale.sourceName });
+  return localDateKey(start, dayOnly ? 'UTC' : timeZone);
 }
 
 export type SaleAddressGate =
@@ -25,26 +39,26 @@ export type SaleAddressGate =
 
 /**
  * Decides whether the full street address of a sale may be shown to a viewer.
- * Calendar day of the sale start: date-only starts are stored as 00:00:00Z (the UTC date IS the intended
+ * Calendar day of the sale start: days with no time are stored as 00:00:00Z (the UTC date IS the intended
  * day); timed starts are real instants, so their day is read in the sale's local time zone.
  * Visible when viewer is signed in AND today (sale local time) >= start day - 1.
+ * Local time is the organizer's zone, else the state's. With neither, the start day is read in UTC and today in the
+ * last US zone, so the address never opens early.
  */
 export function getSaleAddressGate(
-  sale: { startDate: Date | string | null },
-  timeZone: string | null | undefined,
+  sale: GatedSaleDates,
+  organizerTimeZone: string | null | undefined,
   signedIn: boolean,
   now: Date = new Date()
 ): SaleAddressGate {
-  const tz = timeZone || DEFAULT_SALE_TIMEZONE;
+  const tz = knownSaleTimeZone(sale.state, organizerTimeZone);
   const start = sale.startDate ? new Date(sale.startDate) : null;
   let revealsOn = '';
   let reached = true;
   if (start && !Number.isNaN(start.getTime())) {
-    const dateOnly = start.getUTCHours() === 0 && start.getUTCMinutes() === 0 && start.getUTCSeconds() === 0;
-    const startDay = dateOnly ? start.toISOString().slice(0, 10) : localDateKey(start, tz);
-    const [y, m, d] = startDay.split('-').map(Number);
+    const [y, m, d] = saleStartDay(sale, start, tz ?? 'UTC').split('-').map(Number);
     revealsOn = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
-    reached = localDateKey(now, tz) >= revealsOn;
+    reached = localDateKey(now, tz ?? LATEST_ZONE) >= revealsOn;
   }
   if (!reached) return { visible: false, reason: 'NOT_YET', revealsOn };
   if (!signedIn) return { visible: false, reason: 'SIGN_IN', revealsOn };
@@ -85,7 +99,7 @@ export function hasNoLocationToProtect(sale: Record<string, any>): boolean {
 }
 
 export function saleAddressGateForViewer(
-  sale: { startDate: Date | string | null; address?: string | null; [k: string]: any },
+  sale: GatedSaleDates & { address?: string | null; [k: string]: any },
   timeZone: string | null | undefined,
   viewer: { id?: string } | null | undefined,
   privileged: boolean,
@@ -135,8 +149,8 @@ export function redactSaleLocation<T extends Record<string, any>>(sale: T, gate:
 
 /**
  * One-call helper for list/search endpoints: gates every sale for the viewer. Each sale needs
- * startDate, address and (for the time zone / ownership check) organizer.{userId, timezone} when
- * available; missing organizer data falls back to the default time zone and non-owner.
+ * startDate, endDate, state, sourceName, address and (for the time zone / ownership check)
+ * organizer.{userId, timezone}; without the organizer the zone comes from the state and the viewer is no owner.
  */
 export function redactSalesForViewer<T extends Record<string, any>>(
   sales: T[],

@@ -38,11 +38,15 @@ function isValidTimeZone(tz: string | null | undefined): tz is string {
   }
 }
 
+/** The zone the organizer's setting or the sale's state gives, or null when neither does. */
+export function knownSaleTimeZone(state: string | null | undefined, organizerTimeZone?: string | null): string | null {
+  if (isValidTimeZone(organizerTimeZone)) return organizerTimeZone;
+  return (state ? STATE_TIME_ZONES[state.trim().toUpperCase()] : undefined) ?? null;
+}
+
 /** The sale's local time zone: organizer setting, else the sale's state, else the platform default. */
 export function saleTimeZone(state: string | null | undefined, organizerTimeZone?: string | null): string {
-  if (isValidTimeZone(organizerTimeZone)) return organizerTimeZone;
-  const fromState = state ? STATE_TIME_ZONES[state.trim().toUpperCase()] : undefined;
-  return fromState || DEFAULT_SALE_DAYS_TIMEZONE;
+  return knownSaleTimeZone(state, organizerTimeZone) ?? DEFAULT_SALE_DAYS_TIMEZONE;
 }
 
 export type SaleDateField = 'startDate' | 'endDate';
