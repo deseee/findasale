@@ -17,9 +17,8 @@ import { maskPhoneDisplay } from '../utils/logMask';
 import {
   LINE_CLOSE_MARKER,
   LINE_TOLD_PREFIX,
-  ensureInLine,
   getLineSession,
-  lineDb,
+  joinOpenLine,
   lineJoinBlock,
   loadLineHours,
   nextPosition,
@@ -139,21 +138,40 @@ const getOrganizerForSale = async (userId: string, saleId: string) => {
 const LINE_OPENED_LOG = '[line] line opened';
 const NOT_WAITING = 'That person is no longer waiting in line';
 
-const writeMarker = async (organizerId: string, saleId: string, message: string): Promise<void> => {
-  try {
-    await writeLineMarker(lineDb, organizerId, saleId, message);
-  } catch (err) {
-    console.warn('[line] could not write a line record:', (err as Error)?.message);
-  }
-};
-
 // "Your turn" texts per person per line: skipping and calling again cannot keep texting them.
 const TURN_TEXT_GAP_MS = 10 * 60 * 1000;
 const TURN_TEXT_MAX = 2;
 
-/** Remember who a text reached, so Start Line can resume a send the daily cap cut short without repeating any. */
-const recordTold = async (organizerId: string, saleId: string, userIds: string[]): Promise<void> => {
-  if (userIds.length > 0) await writeMarker(organizerId, saleId, LINE_TOLD_PREFIX + JSON.stringify(userIds));
+// Anything that stops a repeat text is written BEFORE the send. If it cannot be written, nothing is sent; if a
+// later clean-up fails, the person counts as texted. Either way nobody is texted twice.
+
+/** A bookkeeping row that can be taken back if the send does not happen. Returns its id; throws if not written. */
+const claimRecord = async (organizerId: string, saleId: string, message: string): Promise<string> => {
+  const row = await prisma.smsSendLog.create({
+    data: {
+      organizerId, saleId, message,
+      segments: 0, recipientCount: 0, sentCount: 0, status: 'COMPLETE', createdAt: new Date(),
+    },
+  });
+  return row.id;
+};
+
+const releaseRecord = async (id: string): Promise<void> => {
+  try {
+    await prisma.smsSendLog.deleteMany({ where: { id } });
+  } catch (err) {
+    console.warn('[line] could not release a send record:', (err as Error)?.message);
+  }
+};
+
+/** Marks shoppers as told before texting them; call the result with those the text did reach. */
+const claimTold = async (organizerId: string, saleId: string, userIds: string[]) => {
+  const id = await claimRecord(organizerId, saleId, LINE_TOLD_PREFIX + JSON.stringify(userIds));
+  return async (reached: string[]): Promise<void> => {
+    if (reached.length === userIds.length) return;
+    if (reached.length === 0) return releaseRecord(id);
+    await prisma.smsSendLog.update({ where: { id }, data: { message: LINE_TOLD_PREFIX + JSON.stringify(reached) } });
+  };
 };
 
 const toldSince = async (organizerId: string, saleId: string, since: Date): Promise<Set<string>> => {
@@ -268,8 +286,11 @@ export const startLine = async (req: AuthRequest, res: Response) => {
       lineSmsContext(ctx.organizer, ctx.sale, {
         exclusive: true,
         logMessage: LINE_OPENED_LOG,
-        onSent: (phones) =>
-          recordTold(ctx.organizer.id, saleId, phones.flatMap((phone) => usersByPhone.get(phone) ?? [])),
+        beforeSend: async (phones) => {
+          const idsFor = (list: string[]) => list.flatMap((phone) => usersByPhone.get(phone) ?? []);
+          const settle = await claimTold(ctx.organizer.id, saleId, idsFor(phones));
+          return (accepted: string[]) => settle(idsFor(accepted));
+        },
       })
     );
 
@@ -330,16 +351,25 @@ export const callNext = async (req: AuthRequest, res: Response) => {
 
     // One-to-one, real time: not held back by quiet hours (see lineSmsContext). Still needs confirmed consent.
     let smsOutcome: string = 'skipped_no_phone';
-    const turnLog = `[line] your turn ${nextEntry.id}`;
-    const earlier = await prisma.smsSendLog.findMany({
-      where: { organizerId: ctx.organizer.id, saleId, message: turnLog, sentCount: { gt: 0 }, createdAt: { gte: line!.openedAt } },
-      select: { createdAt: true },
-    });
-    const textedRecently =
-      earlier.length >= TURN_TEXT_MAX || earlier.some((r) => Date.now() - r.createdAt.getTime() < TURN_TEXT_GAP_MS);
-    if (textedRecently) {
-      smsOutcome = 'skipped_already_sent';
-    } else if (subscriber?.phone) {
+    // The claim that limits repeats; released again if no text goes out.
+    let turnClaim: string | null = null;
+    if (subscriber?.phone) {
+      try {
+        const turnKey = `[line] turn claim ${nextEntry.id}`;
+        const earlier = await prisma.smsSendLog.findMany({
+          where: { organizerId: ctx.organizer.id, saleId, message: turnKey, createdAt: { gte: line!.openedAt } },
+          select: { createdAt: true },
+        });
+        const textedRecently =
+          earlier.length >= TURN_TEXT_MAX || earlier.some((r) => Date.now() - r.createdAt.getTime() < TURN_TEXT_GAP_MS);
+        if (textedRecently) smsOutcome = 'skipped_already_sent';
+        else turnClaim = await claimRecord(ctx.organizer.id, saleId, turnKey);
+      } catch (err) {
+        console.warn('[line] not texting: the send could not be recorded:', (err as Error)?.message);
+        smsOutcome = 'skipped_not_recorded';
+      }
+    }
+    if (subscriber?.phone && turnClaim) {
       const turnTitle = cleanSmsText(ctx.sale.title, 40);
       const sent = await sendCompliantSms(
         {
@@ -348,9 +378,10 @@ export const callNext = async (req: AuthRequest, res: Response) => {
           message: `It's your turn at "${turnTitle}"! Please proceed to the entrance now.`,
           altMessage: `It's your turn! Please proceed to the entrance now.`,
         },
-        lineSmsContext(ctx.organizer, ctx.sale, { enforceQuietHours: false, logMessage: turnLog })
+        lineSmsContext(ctx.organizer, ctx.sale, { enforceQuietHours: false, logMessage: '[line] your turn' })
       );
       smsOutcome = sent.outcome;
+      if (sent.outcome !== 'sent') await releaseRecord(turnClaim);
     }
     await pushToShopper(nextEntry.userId, saleId, "You're up", `Head to the entrance now: ${ctx.sale.title}`);
 
@@ -586,12 +617,12 @@ export const joinLine = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'This sale is not open to you yet' });
     }
 
-    const line = await getLineSession(sale, saleOrganizer?.timezone);
-    if (!line?.acceptingJoins) {
+    const userId = req.user.id;
+    const joined = await joinOpenLine(sale, saleOrganizer?.timezone, userId);
+    if (!joined) {
       return res.status(400).json({ message: 'The line is not open right now' });
     }
-    const userId = req.user.id;
-    const { entry, added, leftToday } = await withLineLock(saleId, (tx) => ensureInLine(tx, saleId, userId, line));
+    const { entry, added, leftToday } = joined;
     if (!added) {
       return res.status(409).json({
         message: 'You are already in line',
@@ -610,6 +641,13 @@ export const joinLine = async (req: AuthRequest, res: Response) => {
       // The shopper just tapped Join, so this confirmation is real time (no quiet hours), but it still
       // needs confirmed consent, the STOP list, the organizer's PRO tier and the daily cap.
       const joinTitle = cleanSmsText(sale.title, 40);
+      let settle: ((reached: string[]) => Promise<void>) | null = null;
+      try {
+        settle = await claimTold(saleOrganizer.id, saleId, [userId]);
+      } catch (err) {
+        console.warn('[line] not texting: the send could not be recorded:', (err as Error)?.message);
+      }
+      if (settle) {
       const confirmation = await sendCompliantSms(
         {
           to: subscriber.phone,
@@ -619,7 +657,8 @@ export const joinLine = async (req: AuthRequest, res: Response) => {
         },
         lineSmsContext(saleOrganizer, sale, { enforceQuietHours: false, logMessage: '[line] joined' })
       );
-      if (confirmation.outcome === 'sent') await recordTold(saleOrganizer.id, saleId, [userId]);
+      if (confirmation.outcome !== 'sent') await settle([]);
+      }
     }
 
     res.status(201).json({
@@ -736,13 +775,21 @@ export const skipEntry = async (req: AuthRequest, res: Response) => {
     if (!result.entry) return res.status(409).json({ message: result.error });
     const updatedEntry = result.entry;
 
-    // At most one "moved back" text and notification per person per line.
+    // At most one "moved back" text and notification per person per line, recorded before either goes out.
     const movedLog = `[line] moved back ${entry.id}`;
-    const alreadyTold = await prisma.smsSendLog.count({
-      where: { organizerId: organizer.id, saleId, message: movedLog, createdAt: { gte: line.openedAt } },
-    });
     let smsOutcome = 'skipped_already_sent';
-    if (!alreadyTold) {
+    let tell = false;
+    try {
+      tell = !(await prisma.smsSendLog.count({
+        where: { organizerId: organizer.id, saleId, message: movedLog, createdAt: { gte: line.openedAt } },
+      }));
+      if (tell) await claimRecord(organizer.id, saleId, movedLog);
+    } catch (err) {
+      console.warn('[line] not telling them: it could not be recorded:', (err as Error)?.message);
+      smsOutcome = 'skipped_not_recorded';
+      tell = false;
+    }
+    if (tell) {
       const title = cleanSmsText(sale.title, 40);
       const subscriber = await prisma.saleSubscriber.findUnique({ where: { saleId_userId: { userId, saleId } } });
       smsOutcome = 'skipped_no_phone';
@@ -754,12 +801,10 @@ export const skipEntry = async (req: AuthRequest, res: Response) => {
             message: `You've been moved back in the line for "${title}". You are now #${updatedEntry.position}.`,
             altMessage: `You've been moved back in line. You are now #${updatedEntry.position}.`,
           },
-          lineSmsContext(organizer, sale, { enforceQuietHours: false, logMessage: movedLog })
+          lineSmsContext(organizer, sale, { enforceQuietHours: false, logMessage: '[line] moved back' })
         );
         smsOutcome = sent.outcome;
       }
-      // A text that went out wrote its own row. Record the rest too, so the notification is not repeated.
-      if (smsOutcome !== 'sent') await writeMarker(organizer.id, saleId, movedLog);
       await pushToShopper(userId, saleId, "You've been moved back", `You are now #${updatedEntry.position} in line: ${sale.title}`);
     }
 

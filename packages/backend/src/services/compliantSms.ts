@@ -122,10 +122,10 @@ export interface SmsBatchOptions extends SmsSenderContext {
   /** Refuse to start while another bulk send for this organizer is in flight (double-click / multi-process guard). */
   exclusive?: boolean;
   /**
-   * Awaited after each chunk with the normalized numbers Twilio accepted, so a caller can record them as the send
-   * goes and resume a send that was cut short.
+   * Awaited before each chunk is sent, so a caller can record who is about to be texted. If it throws, the chunk
+   * is not sent (counted as failed). It may return a callback that gets the numbers Twilio accepted.
    */
-  onSent?: (phones: string[]) => void | Promise<void>;
+  beforeSend?: (phones: string[]) => Promise<(accepted: string[]) => Promise<void>>;
 }
 
 export type SmsBatchBlock =
@@ -537,6 +537,16 @@ export async function sendCompliantSmsBatch(items: SmsItem[], opts: SmsBatchOpti
         }
         if (chunk.length === 0) continue;
       }
+      let afterSend: ((accepted: string[]) => Promise<void>) | undefined;
+      if (opts.beforeSend) {
+        try {
+          afterSend = await opts.beforeSend(chunk.map((c) => c.phone));
+        } catch (err) {
+          console.error('[SMS] chunk not sent: could not record it first:', (err as Error)?.message);
+          result.failed += chunk.length;
+          continue;
+        }
+      }
       const settled = await Promise.all(
         chunk.map((c) => twilioSend(client, c.body, c.phone, Math.max(1, opts.maxAttempts ?? 1), opts.baseDelayMs ?? 1000))
       );
@@ -554,12 +564,11 @@ export async function sendCompliantSmsBatch(items: SmsItem[], opts: SmsBatchOpti
           console.error(`[SMS] Failed to send to ${maskPhone(chunk[j].phone)}: ${describeSendError(r.error)}`);
         }
       }
-      const accepted = chunk.filter((_, j) => settled[j].ok).map((c) => c.phone);
-      if (accepted.length > 0 && opts.onSent) {
+      if (afterSend) {
         try {
-          await opts.onSent(accepted);
+          await afterSend(chunk.filter((_, j) => settled[j].ok).map((c) => c.phone));
         } catch (err) {
-          console.error('[SMS] could not record sent numbers:', (err as Error)?.message);
+          console.error('[SMS] could not update the send record:', (err as Error)?.message);
         }
       }
     }

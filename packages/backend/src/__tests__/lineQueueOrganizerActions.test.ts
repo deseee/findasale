@@ -16,6 +16,7 @@ jest.mock('../utils/webpush', () => ({ sendPushNotification: (...a: unknown[]) =
 import {
   skipEntry, removeEntry, callNext, getLineStatus, getMyPosition, joinLine, leaveLine, startLine, markAsEntered, closeLine, broadcastPositionUpdates,
 } from '../controllers/lineController';
+import { joinOpenLine } from '../lib/lineQueue';
 
 const DAY1 = new Date('2026-09-30T15:00:00Z');
 const DAY2 = new Date('2026-10-01T15:00:00Z');
@@ -363,5 +364,79 @@ describe('repeat texts and counts', () => {
     });
     await call(startLine, 'ou');
     expect(toldBeforeLastSend[toldBeforeLastSend.length - 1]).toBeGreaterThan(0);
+  });
+});
+
+describe('the line is read again inside the lock', () => {
+  /** Runs something between the caller's earlier reads and the locked section. */
+  const beforeLock = (fn: () => void) => {
+    const real = mockFake.prisma.$transaction;
+    mockFake.prisma.$transaction = async (cb: any) => {
+      mockFake.prisma.$transaction = real;
+      fn();
+      return real(cb);
+    };
+  };
+
+  it('nobody joins a line closed a moment earlier', async () => {
+    beforeLock(() =>
+      mockFake.prisma.smsSendLog.insert({ organizerId: 'org1', saleId: 's1', message: '[line] closed', sentCount: 0, createdAt: new Date() })
+    );
+    expect((await call(joinLine, 'a')).statusCode).toBe(400);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('check-in still gives an existing shopper their number once the line is closed or hours ended', async () => {
+    row('a', 3);
+    await call(closeLine, 'ou');
+    const s = () => mockFake.prisma.sale.rows[0];
+    expect((await joinOpenLine(s(), 'America/Chicago', 'a', false))?.entry.position).toBe(3);
+    expect(await joinOpenLine(s(), 'America/Chicago', 'b')).toBeNull();
+    jest.setSystemTime(new Date('2026-09-30T22:30:00Z')); // after closing time
+    expect((await joinOpenLine(s(), 'America/Chicago', 'a', false))?.entry.position).toBe(3);
+    expect(rows()).toHaveLength(1);
+  });
+});
+
+describe('a send that cannot be recorded is not made', () => {
+  const consent = () =>
+    mockFake.prisma.saleSubscriber.insert({ saleId: 's1', userId: 'a', phone: '+12695550101', smsConsentAt: DAY1 });
+  const failWrites = (prefix: string) => {
+    const log = mockFake.prisma.smsSendLog;
+    const real = log.create.bind(log);
+    return jest.spyOn(log, 'create').mockImplementation(async (args: any) => {
+      if (args.data.message.startsWith(prefix)) throw new Error('write failed');
+      return real(args);
+    });
+  };
+
+  it('Start Line sends nothing, then sends once when the record can be written', async () => {
+    consent();
+    const spy = failWrites('[line] told ');
+    expect((await call(startLine, 'ou')).body.sms.failed).toBe(1);
+    expect(mockCreate).not.toHaveBeenCalled();
+    spy.mockRestore();
+    await call(startLine, 'ou');
+    await call(startLine, 'ou');
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a text Twilio refused is retried by the next Start Line', async () => {
+    consent();
+    mockCreate.mockRejectedValueOnce(new Error('twilio down'));
+    await call(startLine, 'ou');
+    await call(startLine, 'ou');
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['Join Line', '[line] told ', () => call(joinLine, 'a')],
+    ['Call Next', '[line] turn claim ', () => (row('a', 1), call(callNext, 'ou'))],
+    ['Skip', '[line] moved back ', () => (row('a', 1), row('b', 2), call(skipEntry, 'ou', { lineEntryId: 'le-a' }))],
+  ])('%s still works but sends no text', async (_n, prefix, act) => {
+    consent();
+    failWrites(prefix as string);
+    expect((await (act as () => Promise<any>)()).statusCode).toBeLessThan(300);
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 });

@@ -31,7 +31,7 @@ describe('checkInToSale line wiring', () => {
   it('puts nobody in line unless the sale may have one and the organizer opened it', () => {
     const helper = src.slice(src.indexOf('const joinLineOnCheckin'), src.indexOf('export const checkInToSale'));
     expect(helper).toContain('lineJoinBlock(sale, sale.organizer)');
-    expect(helper).toContain('!line?.acceptingJoins');
+    expect(helper).toContain('joinOpenLine(sale, sale.organizer?.timezone, userId, mayJoin)');
     expect(helper).toContain('isSaleLocked(sale.publishedAt');
   });
 });

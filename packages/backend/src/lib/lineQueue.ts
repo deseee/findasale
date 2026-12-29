@@ -280,3 +280,29 @@ export async function ensureInLine(tx: Prisma.TransactionClient, saleId: string,
   // leftToday: they left (or were removed) from this line and are coming back.
   return { entry, added: true, leftToday: !!existing && !stale };
 }
+
+/**
+ * Joins the open line. The line is read again inside the lock, so nobody joins after Close Line or takes a number
+ * from a line that was just replaced. Someone who already holds a place gets it back even when the line no longer
+ * takes new people (added: false). Null when they have no place and may not take one.
+ */
+export async function joinOpenLine(
+  sale: LineSaleRecord,
+  organizerTimeZone: string | null | undefined,
+  userId: string,
+  mayJoin: boolean = true
+) {
+  if (sale.deletedAt || sale.status !== 'PUBLISHED') return null;
+  const timeZone = saleTimeZone(sale.state ?? null, organizerTimeZone);
+  const hours = await loadLineHours(sale);
+  return withLineLock(sale.id, async (tx) => {
+    const line = await readLineSession(tx, sale, timeZone, hours);
+    if (!line) return null;
+    const existing = await tx.lineEntry.findUnique({ where: { saleId_userId: { saleId: sale.id, userId } } });
+    if (existing && line.isCurrent(existing) && existing.status !== 'CANCELLED') {
+      return { entry: existing, added: false, leftToday: false };
+    }
+    if (!mayJoin || !line.acceptingJoins) return null;
+    return ensureInLine(tx, sale.id, userId, line);
+  });
+}

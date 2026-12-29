@@ -44,7 +44,7 @@ import { geocodeAddress } from '../services/geocodingService'; // Map pin fix: g
 import { redis } from '../lib/redis'; // Perf: short-TTL cache for getCities GROUP BY
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // anti-spoof guard for check-in (2026-09-29)
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
-import { ensureInLine, getLineSession, lineJoinBlock, withLineLock } from '../lib/lineQueue';
+import { joinOpenLine, lineJoinBlock } from '../lib/lineQueue';
 import { publicShopperLabel } from '../utils/publicDisplayName';
 import { getSalePublishReadiness } from '../services/salePublishReadinessService';
 import { canPublish, emailNotVerifiedBody } from '../lib/publishGate'; // 2026-10-23: verification is required to publish, not to set up // 2026-10-23: publish a sale together with its ready items // Privacy: public activity names are opt-in, first name + last initial
@@ -2752,24 +2752,24 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
 };
 
 /**
- * The shopper's number after a check-in: only on a sale whose organizer opened its line. Null otherwise, or once they
- * have gone in. Best effort: never fails the check-in.
+ * The shopper's number after a check-in: only on a sale whose organizer opened its line. Someone already in it sees
+ * their number even once it takes no new people. Null otherwise, or once they have gone in. Best effort: never fails
+ * the check-in.
  */
 const joinLineOnCheckin = async (
   saleId: string,
   userId: string,
   sale: Parameters<typeof lineJoinBlock>[0] &
-    Parameters<typeof getLineSession>[0] & { organizer?: Parameters<typeof lineJoinBlock>[1]; publishedAt?: Date | null },
+    Parameters<typeof joinOpenLine>[0] & { organizer?: Parameters<typeof lineJoinBlock>[1]; publishedAt?: Date | null },
   explorerRank?: Parameters<typeof isSaleLocked>[1]
 ): Promise<number | null> => {
   try {
-    if (lineJoinBlock(sale, sale.organizer)) return null;
-    // Same early-access rule as Join Line.
-    if (sale.publishedAt && isSaleLocked(sale.publishedAt, explorerRank || 'INITIATE')) return null;
-    const line = await getLineSession(sale, sale.organizer?.timezone);
-    if (!line?.acceptingJoins) return null;
-    const { entry } = await withLineLock(saleId, (tx) => ensureInLine(tx, saleId, userId, line));
-    return entry.status === 'ENTERED' ? null : entry.position;
+    // Who may take a new place: the same rules as Join Line, including early access.
+    const mayJoin =
+      !lineJoinBlock(sale, sale.organizer) &&
+      !(sale.publishedAt && isSaleLocked(sale.publishedAt, explorerRank || 'INITIATE'));
+    const joined = await joinOpenLine(sale, sale.organizer?.timezone, userId, mayJoin);
+    return !joined || joined.entry.status === 'ENTERED' ? null : joined.entry.position;
   } catch (err) {
     console.error('Check-in line join failed:', err);
     return null;
