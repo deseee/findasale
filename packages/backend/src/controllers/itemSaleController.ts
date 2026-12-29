@@ -22,6 +22,7 @@ const bodySchema = z
     channel: z.enum(PICKABLE_SALE_CHANNELS).nullable().optional(),
     soldOn: z.string().refine((v) => parseSaleDay(v) !== null).nullable().optional(),
     soldPrice: z.number().finite().positive().max(1_000_000).nullable().optional(),
+    copies: z.number().int().positive().max(100_000).optional(),
   })
   .strict();
 
@@ -29,6 +30,7 @@ const FIELD_MESSAGES: Record<string, string> = {
   channel: 'Choose one of the listed marketplaces.',
   soldOn: 'The sold date must be a real day, not in the future.',
   soldPrice: 'The sold price must be more than 0.',
+  copies: 'The number of copies must be a whole number, 1 or more.',
 };
 
 const isOrganizer = (req: AuthRequest): boolean => !!req.user && (!!req.user.roles?.includes('ORGANIZER') || req.user.role === 'ORGANIZER');
@@ -54,7 +56,7 @@ export const updateItemSale = async (req: AuthRequest, res: Response) => {
       const field = String(parsed.error.issues[0]?.path[0] ?? '');
       return res.status(400).json({ message: FIELD_MESSAGES[field] ?? 'That change could not be read.', ...(field ? { field } : {}) });
     }
-    const { key, channel, soldOn, soldPrice } = parsed.data;
+    const { key, channel, soldOn, soldPrice, copies } = parsed.data;
 
     const item = await ownItem(req);
     if (!item) return res.status(404).json({ message: 'Item not found' });
@@ -63,6 +65,7 @@ export const updateItemSale = async (req: AuthRequest, res: Response) => {
       ...(channel !== undefined ? { channel } : {}),
       ...(soldOn !== undefined ? { soldAt: soldOn === null ? null : parseSaleDay(soldOn) } : {}),
       ...(soldPrice !== undefined ? { soldPrice: soldPrice === null ? null : Math.round(soldPrice * 100) / 100 } : {}),
+      ...(copies !== undefined ? { copies } : {}),
     });
     if (!result.ok) return res.status(result.status).json({ message: result.message });
     return res.json({ ok: true, sales: result.sales });

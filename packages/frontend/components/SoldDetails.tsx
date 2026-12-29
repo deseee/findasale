@@ -8,7 +8,7 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 import api from '../lib/api';
 import { useToast } from './ToastContext';
 import {
-  PICKABLE_CHANNELS, SalePatch, buildSalePatch, channelLabel, priceSourceText, saleChannelText, saleFormOf, soldDateText, soldDayInput, soldPriceHint, soldPriceText, soldSummaryText, putBackText, undoneText,
+  PICKABLE_CHANNELS, SalePatch, buildSalePatch, channelLabel, priceSourceText, saleChannelText, saleFormOf, canSplitSale, soldDateText, soldDayInput, soldPriceHint, soldPriceText, soldSummaryText, putBackText, undoneText,
   type ItemSaleRow, type ItemSoldInfo,
 } from '../lib/soldDetails';
 
@@ -99,6 +99,8 @@ function SaleEditForm({ itemId, sale, askingPrice, onDone }: { itemId: string; s
     onError: (err: any) => setError(err?.response?.data?.message || 'Could not save the sale details. Try again.'),
   });
 
+  const split = canSplitSale(sale);
+  const about = Number(form.copies) || sale.quantity;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const change = buildSalePatch(sale, form);
@@ -110,7 +112,13 @@ function SaleEditForm({ itemId, sale, askingPrice, onDone }: { itemId: string; s
 
   return (
     <form onSubmit={submit} className="mt-2 p-3 rounded-lg border border-warm-200 dark:border-gray-600 bg-warm-50 dark:bg-gray-900">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className={`grid grid-cols-1 gap-3 ${split ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
+        {split && (
+          <label>
+            <span className={LABEL}>{`How many of the ${sale.quantity}`}</span>
+            <input type="number" inputMode="numeric" step="1" min="1" max={sale.quantity} value={form.copies} onChange={(e) => setForm({ ...form, copies: e.target.value })} className={FIELD} />
+          </label>
+        )}
         <label>
           <span className={LABEL}>Marketplace</span>
           <select value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })} className={FIELD}>
@@ -125,7 +133,7 @@ function SaleEditForm({ itemId, sale, askingPrice, onDone }: { itemId: string; s
           <input type="date" value={form.day} max={soldDayInput(new Date().toISOString())} onChange={(e) => setForm({ ...form, day: e.target.value })} className={`${FIELD} dark:[color-scheme:dark]`} />
         </label>
         <label>
-          <span className={LABEL}>{sale.quantity > 1 ? `Sold price for all ${sale.quantity} ($)` : 'Sold price ($)'}</span>
+          <span className={LABEL}>{about > 1 ? `Sold price for all ${about} ($)` : 'Sold price ($)'}</span>
           <input type="number" inputMode="decimal" step="0.01" min="0" placeholder={soldPriceHint(sale, askingPrice)} value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className={FIELD} />
         </label>
       </div>

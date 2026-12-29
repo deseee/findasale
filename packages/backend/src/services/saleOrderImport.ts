@@ -11,7 +11,7 @@
 import { createHash } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { loadItemSales, saleOrderKey, type ItemSaleRow, type SaleChannel, type SoldAtBasis, type SoldInfoItem, type UndoneState } from './itemSaleRecords';
+import { loadItemSales, saleOrderKey, takeCopiesOff, type ItemSaleRow, type SaleChannel, type SaleTx, type SoldAtBasis, type SoldInfoItem, type UndoneState } from './itemSaleRecords';
 import { cleanSalePrice, type SalePriceSource } from './saleFacts';
 import { poshmarkCartTitle, truncatePoshmarkTitle } from './poshmarkTitle';
 import { SOLD_EMAIL_SRC_TAG, soldEmailSourceHash } from './soldEmailSourceGuard';
@@ -440,6 +440,14 @@ async function setOrder(row: { id: string; itemId: string; orderKey: string | nu
   });
 }
 
+/** A line of its own for a copy that so far was on the line of several copies without details: the others stay on that line. */
+async function oneOffTheLine(itemId: string, copies: number, tx: SaleTx): Promise<boolean> {
+  const item = await tx.item.findUniqueOrThrow({ where: { id: itemId }, select: { id: true, status: true, lastSoldVia: true, stockTotal: true, stockSold: true, listingType: true } });
+  const rows = (await loadItemSales([item])).get(itemId) ?? [];
+  const line = rows.find((r) => r.key.startsWith('item:') && r.quantity > copies && openPrice(r));
+  return !line || !!(await takeCopiesOff(item, rows, line, copies, tx));
+}
+
 /** Saves one planned fill. False when the sale changed in between, which leaves it as it is. */
 async function saveFill(f: SaleFill): Promise<boolean> {
   const data = {
@@ -464,8 +472,11 @@ async function saveFill(f: SaleFill): Promise<boolean> {
     }
     if (key.startsWith('rec:')) return false;
     const shown = f.shown.soldAt ? { soldAt: new Date(f.shown.soldAt), soldAtBasis: f.shown.soldAtBasis } : {};
-    await prisma.itemSaleRecord.create({ data: { ...shown, ...data, itemId: f.itemId, quantity: f.quantity, source: 'MARKETPLACE', externalKey: key } });
-    return true;
+    return await prisma.$transaction(async (tx) => {
+      if (!f.key && !(await oneOffTheLine(f.itemId, f.quantity, tx))) return false;
+      await tx.itemSaleRecord.create({ data: { ...shown, ...data, itemId: f.itemId, quantity: f.quantity, source: 'MARKETPLACE', externalKey: key } });
+      return true;
+    });
   } catch (err: any) {
     if (err?.code !== 'P2002') console.warn(`[SaleOrders] could not save the sale of item ${f.itemId}:`, err?.message || err);
     return false;
