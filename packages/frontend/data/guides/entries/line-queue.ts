@@ -59,6 +59,11 @@ You can set a maximum queue size if you want to cap it (optional).
 
 ## How to manage it on sale day
 
+### Start the line first
+
+Each sale day, open the line queue page and tap **Start Line**. Nobody can join until you do, even if you have printed the QR code.
+You can start it up to 24 hours before the sale opens, and it closes when the sale closes for the day.
+
 ### Open /organizer/line-queue on your device
 
 Keep this tab open on a tablet near the entrance or on a second phone.

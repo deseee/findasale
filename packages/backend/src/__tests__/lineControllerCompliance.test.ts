@@ -38,55 +38,17 @@ const mkReq = (userId: string, saleId = 's1') => ({ user: { id: userId }, params
 const allLogged = () =>
   [...(console.log as jest.Mock).mock.calls, ...(console.info as jest.Mock).mock.calls, ...(console.warn as jest.Mock).mock.calls, ...(console.error as jest.Mock).mock.calls].map((c) => c.join(' ')).join('\n');
 
-// Minimal lineEntry table (the shared fake does not model it).
-let lineRows: any[] = [];
-const attachLineTable = () => {
-  const match = (r: any, w: any = {}) =>
-    Object.entries(w).every(([k, v]: [string, any]) => {
-      if (k === 'saleId_userId') return r.saleId === v.saleId && r.userId === v.userId;
-      if (v && typeof v === 'object' && 'in' in v) return v.in.includes(r[k]);
-      return r[k] === v;
-    });
-  mockFake.prisma.$executeRaw = async () => 0;
-  mockFake.prisma.saleCheckin = { findMany: async () => [] };
-  mockFake.prisma.lineEntry = {
-    deleteMany: async ({ where }: any) => {
-      lineRows = lineRows.filter((r) => !match(r, where));
-      return {};
-    },
-    create: async ({ data }: any) => {
-      const row = { id: `le${lineRows.length + 1}`, ...data };
-      lineRows.push(row);
-      return { ...row };
-    },
-    findFirst: async ({ where, orderBy }: any) => {
-      let out = lineRows.filter((r) => match(r, where));
-      if (orderBy?.position) out = [...out].sort((a, b) => (orderBy.position === 'asc' ? a.position - b.position : b.position - a.position));
-      return out[0] ?? null;
-    },
-    findUnique: async ({ where }: any) => lineRows.find((r) => match(r, where)) ?? null,
-    findMany: async ({ where, include }: any) =>
-      lineRows
-        .filter((r) => match(r, where))
-        .map((r) => ({
-          ...r,
-          ...(include?.user ? { user: (mockFake.prisma.user.rows.find((u: any) => u.id === r.userId) ?? null) && { name: 'Pat', phone: mockFake.prisma.user.rows.find((u: any) => u.id === r.userId).phone } } : {}),
-        })),
-    update: async ({ where, data }: any) => {
-      const r = lineRows.find((x) => x.id === where.id);
-      Object.assign(r, data);
-      return { ...r };
-    },
-  };
-};
+const lineRows = () => mockFake.prisma.lineEntry.rows as any[];
+const addLine = (row: Record<string, unknown>) => mockFake.prisma.lineEntry.insert(row);
+/** What Start Line writes: without it the line is not open. */
+const openLine = () =>
+  mockFake.prisma.smsSendLog.insert({ organizerId: 'org1', saleId: 's1', message: '[line] open', sentCount: 0, status: 'COMPLETE', createdAt: new Date() });
 
 const seedSubscriber = (userId: string, phone: string | null, consent: Date | null, extra: Record<string, unknown> = {}) =>
   mockFake.prisma.saleSubscriber.insert({ saleId: 's1', userId, phone, smsConsentAt: consent, ...extra });
 
 beforeEach(() => {
   mockFake.reset();
-  attachLineTable();
-  lineRows = [];
   mockCreate.mockReset();
   mockCreate.mockResolvedValue({ sid: 'SM1' });
   process.env.TWILIO_ACCOUNT_SID = 'ACtest';
@@ -124,7 +86,7 @@ describe('startLine', () => {
     expect(sent.to).toBe('+12695550101');
     expect(sent.body.startsWith('Oak Street Estates via FindA.Sale: ')).toBe(true);
     expect(sent.body.endsWith('Reply STOP to opt out.')).toBe(true);
-    expect(mockFake.prisma.smsSendLog.rows).toHaveLength(1); // audit row
+    expect(mockFake.prisma.smsSendLog.rows.filter((r: any) => r.sentCount === 1)).toHaveLength(1); // audit row
   });
 
   it('does not text during quiet hours but still opens the line, and says why', async () => {
@@ -139,13 +101,14 @@ describe('startLine', () => {
     expect(res.body.smsNote).toMatch(/8:00 AM to 9:00 PM/);
   });
 
-  it('a free (SIMPLE) organizer texts nobody', async () => {
+  it('a free (SIMPLE) organizer cannot open a line and texts nobody', async () => {
     mockFake.prisma.organizer.rows[0].subscriptionTier = 'SIMPLE';
     seedSubscriber('a', '+12695550101', CONSENT);
     const res = mkRes();
     await startLine(mkReq('ou'), res);
+    expect(res.statusCode).toBe(400);
     expect(mockCreate).not.toHaveBeenCalled();
-    expect(res.body.sms.blocked).toBe('tier');
+    expect(lineRows()).toHaveLength(0);
   });
 
   it('403 for someone who does not run the sale', async () => {
@@ -176,7 +139,8 @@ describe('startLine', () => {
 
 describe('callNext', () => {
   const queue = () => {
-    lineRows.push({ id: 'le1', saleId: 's1', userId: 'a', position: 1, status: 'WAITING' });
+    openLine();
+    addLine({ id: 'le1', saleId: 's1', userId: 'a', position: 1, status: 'WAITING' });
   };
 
   it('texts the next shopper only with confirmed consent, even outside business hours (real-time one-to-one)', async () => {
@@ -227,7 +191,8 @@ describe('callNext', () => {
 
 describe('getLineStatus', () => {
   it('returns masked phone numbers only', async () => {
-    lineRows.push({ id: 'le1', saleId: 's1', userId: 'shopper1', position: 1, status: 'WAITING' });
+    openLine();
+    addLine({ id: 'le1', saleId: 's1', userId: 'shopper1', position: 1, status: 'WAITING' });
     const res = mkRes();
     await getLineStatus(mkReq('ou'), res);
     expect(res.statusCode).toBe(200);
@@ -240,8 +205,9 @@ describe('getLineStatus', () => {
 
 describe('broadcastPositionUpdates', () => {
   const wait = (n: number) => {
+    openLine();
     for (let i = 0; i < n; i++) {
-      lineRows.push({ id: `le${i}`, saleId: 's1', userId: `u${i}`, position: i + 1, status: 'WAITING' });
+      addLine({ id: `le${i}`, saleId: 's1', userId: `u${i}`, position: i + 1, status: 'WAITING' });
       seedSubscriber(`u${i}`, `+1269555${String(3000 + i)}`, i === 0 ? null : CONSENT);
     }
   };
@@ -277,6 +243,8 @@ describe('broadcastPositionUpdates', () => {
 });
 
 describe('joinLine', () => {
+  beforeEach(() => void openLine());
+
   it('confirms by text only with confirmed consent', async () => {
     seedSubscriber('shopper1', '+12695550142', CONSENT);
     const res = mkRes();

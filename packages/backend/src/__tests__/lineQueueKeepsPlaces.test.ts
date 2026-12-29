@@ -18,45 +18,17 @@ const DAY1 = new Date('2026-09-30T15:00:00Z'); // 10:00 AM CDT, first sale day
 const DAY2 = new Date('2026-10-01T15:00:00Z');
 const CONSENT = new Date('2026-09-01T00:00:00Z');
 
-let lineRows: any[] = [];
-let checkins: any[] = [];
-let seq = 0;
-
-const match = (r: any, w: any = {}) =>
-  Object.entries(w).every(([k, v]: [string, any]) => {
-    if (k === 'saleId_userId') return r.saleId === v.saleId && r.userId === v.userId;
-    if (v && typeof v === 'object' && 'in' in v) return v.in.includes(r[k]);
-    return r[k] === v;
-  });
-const attach = () => {
-  mockFake.prisma.$executeRaw = async () => 0;
-  mockFake.prisma.saleCheckin = { findMany: async () => checkins };
-  mockFake.prisma.lineEntry = {
-    findUnique: async ({ where }: any) => lineRows.find((r) => match(r, where)) ?? null,
-    findFirst: async ({ where }: any) => lineRows.filter((r) => match(r, where)).sort((a, b) => b.position - a.position)[0] ?? null,
-    findMany: async ({ where }: any) => lineRows.filter((r) => match(r, where)).sort((a, b) => a.position - b.position).map((r) => ({ ...r })),
-    create: async ({ data }: any) => {
-      const row = { id: `le${++seq}`, updatedAt: new Date(), ...data };
-      lineRows.push(row);
-      return { ...row };
-    },
-    update: async ({ where, data }: any) => {
-      const r = lineRows.find((x) => x.id === where.id);
-      Object.assign(r, data, { updatedAt: new Date() });
-      return { ...r };
-    },
-    deleteMany: async ({ where }: any) => {
-      lineRows = lineRows.filter((r) => !match(r, where));
-      return {};
-    },
-  };
-};
+const lineRows = () => mockFake.prisma.lineEntry.rows as any[];
+const openLine = (at: Date = new Date()) =>
+  mockFake.prisma.smsSendLog.insert({ organizerId: 'org1', saleId: 's1', message: '[line] open', sentCount: 0, status: 'COMPLETE', createdAt: at });
+const checkin = (userId: string, at: Date = new Date()) =>
+  mockFake.prisma.saleCheckin.insert({ saleId: 's1', userId, checkinAt: at });
 
 const row = (userId: string, position: number, status = 'WAITING', updatedAt: Date = new Date()) =>
-  lineRows.push({ id: `seed-${userId}`, saleId: 's1', userId, position, status, updatedAt });
+  mockFake.prisma.lineEntry.insert({ id: `seed-${userId}`, saleId: 's1', userId, position, status, updatedAt });
 const subscriber = (userId: string, last: number) =>
   mockFake.prisma.saleSubscriber.insert({ saleId: 's1', userId, phone: `+1269555010${last}`, smsConsentAt: CONSENT });
-const snapshot = () => [...lineRows].sort((a, b) => a.position - b.position).map((r) => [r.userId, r.position, r.status]);
+const snapshot = () => [...lineRows()].sort((a, b) => a.position - b.position).map((r) => [r.userId, r.position, r.status]);
 const call = async (handler: any, userId: string) => {
   const res: any = {
     statusCode: 200,
@@ -69,10 +41,6 @@ const call = async (handler: any, userId: string) => {
 
 beforeEach(() => {
   mockFake.reset();
-  attach();
-  lineRows = [];
-  checkins = [];
-  seq = 0;
   mockCreate.mockReset();
   mockCreate.mockResolvedValue({ sid: 'SM1' });
   process.env.TWILIO_ACCOUNT_SID = 'ACtest';
@@ -94,11 +62,13 @@ afterEach(() => {
 
 describe('startLine keeps places', () => {
   it('keeps every current position and status and appends the missing after them', async () => {
+    openLine();
     row('early', 1, 'ENTERED');
     row('called', 2, 'NOTIFIED');
     row('waiting', 3);
     row('left', 4, 'CANCELLED');
-    checkins = [{ userId: 'missing-checkin', checkinAt: DAY1 }, { userId: 'waiting', checkinAt: DAY1 }];
+    checkin('missing-checkin');
+    checkin('waiting');
     subscriber('waiting', 1);
     subscriber('left', 2);
     subscriber('newsub', 3);
@@ -143,17 +113,21 @@ describe('startLine keeps places', () => {
     row('gone', 1, 'WAITING', DAY1);
     row('done', 2, 'ENTERED', DAY1);
     row('back', 3, 'WAITING', DAY1);
+    openLine(DAY1);
     jest.setSystemTime(DAY2);
-    checkins = [{ userId: 'back', checkinAt: DAY2 }];
+    checkin('back');
     const res = await call(startLine, 'ou');
     expect(res.body).toMatchObject({ lineCount: 1, addedCount: 1 });
-    expect(lineRows).toHaveLength(3);
-    expect(lineRows.find((r) => r.userId === 'back')).toMatchObject({ position: 1, status: 'WAITING' });
-    expect(lineRows.find((r) => r.userId === 'done')).toMatchObject({ status: 'ENTERED' });
+    expect(lineRows()).toHaveLength(3);
+    expect(lineRows().find((r) => r.userId === 'back')).toMatchObject({ position: 1, status: 'WAITING' });
+    expect(lineRows().find((r) => r.userId === 'done')).toMatchObject({ status: 'ENTERED' });
   });
 
-  it('nothing is stale on the first day, so someone who joined the evening before stays', async () => {
-    row('presale', 1, 'WAITING', new Date('2026-09-29T23:00:00Z'));
+  it('the line opened the evening before keeps the people who joined then', async () => {
+    jest.setSystemTime(new Date('2026-09-29T23:00:00Z'));
+    await call(startLine, 'ou');
+    await call(joinLine, 'presale');
+    jest.setSystemTime(DAY1);
     await call(startLine, 'ou');
     expect(snapshot()).toEqual([['presale', 1, 'WAITING']]);
   });
@@ -161,9 +135,11 @@ describe('startLine keeps places', () => {
 
 describe('joinLine', () => {
   it('lets someone who went in on an earlier day join again, but not the same day', async () => {
-    row('a', 1, 'ENTERED', DAY1);
+    openLine();
+    row('a', 1, 'ENTERED');
     expect((await call(joinLine, 'a')).statusCode).toBe(409);
     jest.setSystemTime(DAY2);
+    openLine();
     const res = await call(joinLine, 'a');
     expect(res.statusCode).toBe(201);
     expect(snapshot()).toEqual([['a', 1, 'WAITING']]);

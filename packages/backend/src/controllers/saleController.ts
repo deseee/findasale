@@ -44,7 +44,7 @@ import { geocodeAddress } from '../services/geocodingService'; // Map pin fix: g
 import { redis } from '../lib/redis'; // Perf: short-TTL cache for getCities GROUP BY
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // anti-spoof guard for check-in (2026-09-29)
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
-import { ensureInLine, lineDay, withLineLock, LineSale } from '../lib/lineQueue';
+import { ensureInLine, getLineSession, lineJoinBlock, withLineLock } from '../lib/lineQueue';
 import { publicShopperLabel } from '../utils/publicDisplayName';
 import { getSalePublishReadiness } from '../services/salePublishReadinessService';
 import { canPublish, emailNotVerifiedBody } from '../lib/publishGate'; // 2026-10-23: verification is required to publish, not to set up // 2026-10-23: publish a sale together with its ready items // Privacy: public activity names are opt-in, first name + last initial
@@ -2751,15 +2751,21 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
   }
 };
 
-/** The shopper's number after a check-in, or null once they have gone in. Best effort: never fails the check-in. */
+/**
+ * The shopper's number after a check-in: only on a sale whose organizer opened its line. Null otherwise, or once they
+ * have gone in. Best effort: never fails the check-in.
+ */
 const joinLineOnCheckin = async (
   saleId: string,
   userId: string,
-  sale: LineSale & { organizer?: { timezone?: string | null } | null }
+  sale: Parameters<typeof lineJoinBlock>[0] &
+    Parameters<typeof getLineSession>[0] & { organizer?: Parameters<typeof lineJoinBlock>[1] }
 ): Promise<number | null> => {
   try {
-    const day = lineDay(sale, sale.organizer?.timezone);
-    const { entry } = await withLineLock(saleId, (tx) => ensureInLine(tx, saleId, userId, day));
+    if (lineJoinBlock(sale, sale.organizer)) return null;
+    const line = await getLineSession(sale, sale.organizer?.timezone);
+    if (!line?.acceptingJoins) return null;
+    const { entry } = await withLineLock(saleId, (tx) => ensureInLine(tx, saleId, userId, line));
     return entry.status === 'ENTERED' ? null : entry.position;
   } catch (err) {
     console.error('Check-in line join failed:', err);
@@ -2787,7 +2793,8 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
       select: {
         id: true, title: true, status: true, lat: true, lng: true, startDate: true, endDate: true,
         state: true, sourceName: true,
-        organizer: { select: { timezone: true } },
+        organizerId: true, deletedAt: true, isOngoing: true, purchaseModel: true, alaCarteFeePaid: true,
+        organizer: { select: { id: true, timezone: true, subscriptionTier: true } },
       },
     });
 

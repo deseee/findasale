@@ -8,7 +8,8 @@
  *  - "Call Next" — SMS the next person in line
  *  - "Notify All" — position update SMS blast to all waiting shoppers
  *  - "Mark as Entered", "Skip" (to the end) and "Remove" per person, with how long each has waited
- *  - "Start Line" adds checked-in shoppers and text subscribers who are not in today's line yet
+ *  - "Start Line" opens the line for the sale day (nobody can join before that) and adds checked-in shoppers and
+ *    text subscribers who are not in it yet
  *  - Auto-polls every 10 seconds
  */
 
@@ -41,9 +42,10 @@ interface StartResult {
 }
 
 const START_LINE_MESSAGE = [
-  "This adds anyone who checked in today and is not in the line yet, then your sale's text subscribers who are not in it yet. Nobody already in line is moved or removed.",
-  'Added people who confirmed text updates get a "line is open" text with their number (8:00 AM to 9:00 PM only). If it has not gone out today, everyone waiting who confirmed gets it.',
-  'On a multi-day sale, run it each morning: every day has its own line.',
+  'This opens the line for this sale day, even if nobody is waiting yet. Until you do, shoppers cannot join it. You can open it up to 24 hours before the day starts, and it closes when the sale closes.',
+  "It adds anyone who checked in for this day and is not in the line yet, then your sale's text subscribers who are not in it yet. Nobody already in line is moved or removed.",
+  'People who confirmed text updates get a "line is open" text with their number, once per day (8:00 AM to 9:00 PM only). If the daily text limit is reached, run it again after the limit resets.',
+  'On a multi-day sale, run it each day: every day has its own line.',
 ].join('\n\n');
 
 const describeStart = (r: StartResult): string => {
@@ -53,7 +55,7 @@ const describeStart = (r: StartResult): string => {
     : r.sms?.blocked
     ? 'Texts were not sent.'
     : `${r.sms?.sent ?? 0} text${r.sms?.sent === 1 ? '' : 's'} sent${r.sms?.failed ? `, ${r.sms.failed} failed` : ''}.`;
-  return `${added}. ${r.lineCount} in today's line. ${texts}`;
+  return `The line is open. ${added}. ${r.lineCount} in line. ${texts}`;
 };
 
 const waitedFor = (since: string | undefined, now: Date): string => {
@@ -86,6 +88,7 @@ const LineQueuePage = () => {
   const [planLocked, setPlanLocked] = useState(false);
 
   const [entries, setEntries] = useState<LineEntry[]>([]);
+  const [lineOpen, setLineOpen] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -105,8 +108,10 @@ const LineQueuePage = () => {
       return;
     }
     try {
-      const res = await api.get(`/lines/${saleId}/status`);
-      setEntries(res.data);
+      const res = await api.get(`/lines/${saleId}/status?detail=1`);
+      // A plain list means an older server that does not report whether the line is open.
+      setEntries(Array.isArray(res.data) ? res.data : res.data.entries);
+      setLineOpen(Array.isArray(res.data) ? null : res.data.open);
       setLoadError(null);
       setLastSyncedAt(new Date());
       hasLoadedOnce.current = true;
@@ -152,12 +157,12 @@ const LineQueuePage = () => {
   const handleAction = async (
     label: string,
     apiCall: () => Promise<any>,
-    successMsg: string
+    successMsg: string | ((data: any) => string)
   ) => {
     setActionLoading(label);
     try {
-      await apiCall();
-      showToast(successMsg, 'success');
+      const res = await apiCall();
+      showToast(typeof successMsg === 'function' ? successMsg(res?.data) : successMsg, 'success');
       await loadStatus();
     } catch (err: any) {
       showToast(err?.response?.data?.message ?? `Failed: ${label}`, 'error');
@@ -262,7 +267,8 @@ const LineQueuePage = () => {
               </p>
             )}
             <p className="mt-2 text-xs text-warm-500 dark:text-gray-400">
-              Safe to run again. On a multi-day sale, start it each morning.{' '}
+              {lineOpen === true ? 'The line is open. ' : lineOpen === false ? 'The line is not open, so shoppers cannot join yet. ' : ''}
+              Safe to run again. On a multi-day sale, start it each day.{' '}
               <Link href={`/organizer/print-kit/${saleId}`} className="underline">
                 Print the entrance QR code
               </Link>
@@ -304,7 +310,10 @@ const LineQueuePage = () => {
               onClick={() => handleAction(
                 'callNext',
                 () => api.post(`/lines/${saleId}/next`),
-                'Next person notified via SMS'
+                (data) =>
+                  data?.smsOutcome === 'sent'
+                    ? 'Next person notified by text'
+                    : 'Next person called. No text was sent, so call their number out loud.'
               )}
               className="flex-1 bg-amber-600 text-white py-3 rounded-xl font-semibold disabled:opacity-40 hover:bg-amber-700 dark:hover:bg-amber-700 transition-colors"
             >
@@ -348,7 +357,11 @@ const LineQueuePage = () => {
             <div className="text-center py-12">
               <p className="text-4xl mb-3">🏁</p>
               <p className="text-warm-600 dark:text-gray-400 font-medium">No one in line yet.</p>
-              <p className="text-warm-500 dark:text-gray-500 text-sm mt-1">Shoppers can join from the sale page or the entrance QR code, or tap Start Line.</p>
+              <p className="text-warm-500 dark:text-gray-500 text-sm mt-1">
+                {lineOpen === false
+                  ? 'Tap Start Line to open it.'
+                  : 'Shoppers can join from the sale page or the entrance QR code.'}
+              </p>
             </div>
           )}
 

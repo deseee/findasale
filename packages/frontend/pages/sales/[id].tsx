@@ -1489,7 +1489,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
           <div className="flex flex-col gap-6 min-w-0">
 
             {/* Virtual line: join and see your place (renders nothing when the sale has no line) */}
-            {user && !isOrganizer && !saleHasEnded && sale.status === 'PUBLISHED' && (
+            {user && !isOrganizer && sale.status === 'PUBLISHED' && (
               <JoinLineCard saleId={sale.id} userId={user.id} />
             )}
 

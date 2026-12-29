@@ -121,6 +121,8 @@ export interface SmsSenderContext {
 export interface SmsBatchOptions extends SmsSenderContext {
   /** Refuse to start while another bulk send for this organizer is in flight (double-click / multi-process guard). */
   exclusive?: boolean;
+  /** Called with each normalized number Twilio accepted, so a caller can resume a send the cap cut short. */
+  onSent?: (phone: string) => void;
 }
 
 export type SmsBatchBlock =
@@ -539,6 +541,7 @@ export async function sendCompliantSmsBatch(items: SmsItem[], opts: SmsBatchOpti
         const r = settled[j];
         if (r.ok) {
           result.sent++;
+          opts.onSent?.(chunk[j].phone);
         } else if (r.carrierBlocked) {
           carrierBlocked++;
           await recordSmsOptOut(chunk[j].phone, null, 'TWILIO_21610').catch((e: unknown) =>
