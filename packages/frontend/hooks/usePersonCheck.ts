@@ -15,7 +15,7 @@ export interface PersonCheck {
   wentQuiet: boolean;
   /** Looks at a photo in the background. `key` is how the caller knows the photo later. */
   check: (key: string, photo: Blob, opts?: { cropped?: boolean }) => void;
-  keep: () => void;
+  keep: (key: string) => void;
   /** The organizer is taking this photo again; the caller removes the photo itself. */
   retake: (key: string) => void;
   /** The photo is gone for another reason. */
@@ -71,9 +71,7 @@ export function usePersonCheck(): PersonCheck {
   }, [state.quiet]);
 
   const current = state.waiting[0];
-  const keep = useCallback(() => {
-    if (current) dispatch({ type: 'keep', key: current });
-  }, [current]);
+  const keep = useCallback((key: string) => dispatch({ type: 'keep', key }), []);
   const retake = useCallback((key: string) => dispatch({ type: 'retake', key }), []);
   const forget = useCallback((key: string) => dispatch({ type: 'forget', key }), []);
   const startSession = useCallback(() => {

@@ -4694,11 +4694,18 @@ export const removeItemPhoto = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Access denied' });
     }
     const { id, photoIndex } = req.params;
-    const idx = parseInt(photoIndex, 10);
+    let idx = parseInt(photoIndex, 10);
     if (isNaN(idx)) return res.status(400).json({ message: 'Invalid photoIndex' });
     const found = await getItemForOrganizer(id, req.user.id);
     if (!found) return res.status(404).json({ message: 'Item not found or access denied' });
     const { item } = found;
+    // The caller's list may be older than this one (photos reordered or removed meanwhile), so a given address beats the
+    // position. A photo that is gone already needs no change.
+    const { url } = req.query;
+    if (typeof url === 'string' && url && item.photoUrls[idx] !== url) {
+      idx = item.photoUrls.indexOf(url);
+      if (idx === -1) return res.json({ photoUrls: item.photoUrls });
+    }
     if (idx < 0 || idx >= item.photoUrls.length) {
       return res.status(400).json({ message: 'Photo index out of range' });
     }

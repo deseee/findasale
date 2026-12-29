@@ -29,11 +29,18 @@ interface Api {
   delete: (path: string) => Promise<unknown>;
 }
 
+/**
+ * Names the photo as well as its position: the list may have been reordered since it was read, and the server goes by
+ * the address when it gets one.
+ */
+export const removePhotoPath = (itemId: string, index: number, url: string) =>
+  `/items/${itemId}/photos/${index}?url=${encodeURIComponent(url)}`;
+
 const lanes = new Map<string, Promise<unknown>>();
 
 /**
  * Runs changes to one item's photos one after the other. The server reads the list, changes it and writes it back,
- * and removes by position, so two at once could lose a new photo or remove the wrong one.
+ * so two at once could lose a new photo or bring back a removed one.
  */
 export function inTurn<T>(itemId: string, change: () => Promise<T>): Promise<T> {
   const result = (lanes.get(itemId) ?? Promise.resolve()).then(change);
@@ -66,7 +73,7 @@ async function takeBackNow(api: Api, itemId: string, url: string, mayDelete: () 
   }
   const plan = planTakeBack({ ...data, photoUrls: data?.photoUrls ?? [] }, url, mayDelete());
   if (plan.do === 'deleteItem') await api.delete(`/items/${itemId}`);
-  if (plan.do === 'removePhoto') await api.delete(`/items/${itemId}/photos/${plan.index}`);
+  if (plan.do === 'removePhoto') await api.delete(removePhotoPath(itemId, plan.index, url));
   return plan;
 }
 
@@ -81,6 +88,7 @@ interface LedgerEntry {
   /** The item the photo is being added to (its temp id if it has no real one yet), or null for a new item. */
   target: string | null;
   over: boolean;
+  askedBack: boolean;
   photo: UploadedPhoto | null;
   settle: (p: UploadedPhoto | null) => void;
   done: Promise<UploadedPhoto | null>;
@@ -101,7 +109,7 @@ export class PhotoLedger {
     const done = new Promise<UploadedPhoto | null>((resolve) => {
       settle = resolve;
     });
-    this.entries.set(key, { target, over: false, photo: null, settle, done });
+    this.entries.set(key, { target, over: false, askedBack: false, photo: null, settle, done });
   }
 
   /**
@@ -115,6 +123,25 @@ export class PhotoLedger {
     entry.photo = photo;
     entry.settle(photo);
     return true;
+  }
+
+  /** The organizer tapped Retake. An upload that has not reached the item yet can stop. */
+  askBack(key: string): void {
+    const entry = this.entries.get(key);
+    if (entry) entry.askedBack = true;
+  }
+
+  isAskedBack(key: string): boolean {
+    return !!this.entries.get(key)?.askedBack;
+  }
+
+  isOver(key: string): boolean {
+    return !!this.entries.get(key)?.over;
+  }
+
+  /** True while any photo has not reached its item yet. */
+  busy(): boolean {
+    return Array.from(this.entries.values()).some((e) => !e.over);
   }
 
   /** Waits for the upload to be over. Null for a photo it never heard of. */

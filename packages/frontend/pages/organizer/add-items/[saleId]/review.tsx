@@ -828,7 +828,7 @@ const ReviewPage = () => {
         const url: string = uploadRes.data.url;
 
         // Step 2: Append URL to item's photoUrls
-        const addRes = await api.post(`/items/${itemId}/photos`, { url });
+        const addRes = await inTurn(itemId, () => api.post(`/items/${itemId}/photos`, { url }));
         currentPhotos = addRes.data.photoUrls;
       }
 
@@ -846,6 +846,8 @@ const ReviewPage = () => {
     if (!inlineCaptureItemId || !saleId) return;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     cameraRetake.start(photo.previewUrl, inlineCaptureItemId);
+    // Retake was tapped before it was this photo's turn.
+    if (cameraRetake.isAskedBack(photo.previewUrl)) return cameraRetake.over(photo.previewUrl);
     // Add temp thumbnail immediately so the strip updates
     setInlineRapidItems(prev => [...prev, { id: tempId, thumbnailUrl: photo.previewUrl, draftStatus: 'DRAFT' }]);
     try {
@@ -854,8 +856,12 @@ const ReviewPage = () => {
       fd.append('saleId', String(saleId));
       const res = await api.post('/upload/sale-photos', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       const urls: string[] = res.data?.urls || [];
-      if (urls[0]) {
-        await inTurn(inlineCaptureItemId, () => api.post(`/items/${inlineCaptureItemId}/photos`, { url: urls[0] }));
+      const added = await inTurn(inlineCaptureItemId, async () => {
+        if (!urls[0] || cameraRetake.isAskedBack(photo.previewUrl)) return false;
+        await api.post(`/items/${inlineCaptureItemId}/photos`, { url: urls[0] });
+        return true;
+      });
+      if (added) {
         cameraRetake.uploaded(photo.previewUrl, inlineCaptureItemId, urls[0]);
         // Remove temp entry, update target item's photoUrls
         setInlineRapidItems(prev =>
@@ -864,18 +870,23 @@ const ReviewPage = () => {
           )
         );
         queryClient.invalidateQueries({ queryKey: ['items', saleId, 'review'] });
+      } else {
+        setInlineRapidItems(prev => prev.filter(i => i.id !== tempId));
+        if (!urls[0]) showToast('Photo upload failed', 'error');
       }
     } catch (err: any) {
       setInlineRapidItems(prev => prev.filter(i => i.id !== tempId));
-      showToast('Photo upload failed', 'error');
+      if (!cameraRetake.isAskedBack(photo.previewUrl)) showToast('Photo upload failed', 'error');
     } finally {
       cameraRetake.over(photo.previewUrl);
     }
   };
 
   const handleInlineCameraAnalyze = async (photos: { blob: Blob; previewUrl: string }[]) => {
+    if (inlineCaptureItemId) photos.forEach((p) => cameraRetake.start(p.previewUrl, inlineCaptureItemId));
     for (const photo of photos) await handleInlineCameraCapture(photo);
-    setInlineCameraOpen(false);
+    // After a Retake the camera stays open for the new shot.
+    if (!photos.some((p) => cameraRetake.isAskedBack(p.previewUrl))) setInlineCameraOpen(false);
     // Explicit post-close refetch so thumbnails update without a page refresh
     queryClient.invalidateQueries({ queryKey: ['items', saleId, 'review'] });
   };

@@ -47,6 +47,8 @@ export interface PreviewModalProps {
   // Optional so existing PreviewModal call sites (e.g. the quality
   // retake flow) that don't wire this up keep working unchanged.
   onReanalyze?: (itemId: string) => void;
+  // Sends a photo that failed to upload again. Given only while the parent still holds that photo.
+  onRetryUpload?: () => void;
   // Parent (owns rapidItems state) tracks in-flight re-analyze per item and
   // passes the current item's loading state down.
   reanalyzing?: boolean;
@@ -63,6 +65,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
   onDelete,
   onRetake,
   onReanalyze,
+  onRetryUpload,
   reanalyzing = false,
   reanalyzeError = null,
 }) => {
@@ -235,7 +238,19 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
         {aiErrored && (
           <div className="bg-red-50 dark:bg-red-950/30 border-b border-red-200 dark:border-red-900 p-4 text-sm text-red-700 dark:text-red-400">
             {item.aiError || 'Analysis failed. Please review and fill in details manually.'}
-            {isUnsavedTemp ? (
+            {isUnsavedTemp && onRetryUpload ? (
+              <div className="mt-2">
+                <p className="text-xs text-red-800 dark:text-red-300">
+                  The photo is kept on this page. Try again when you have a signal.
+                </p>
+                <button
+                  onClick={onRetryUpload}
+                  className="mt-3 min-h-[44px] px-4 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-medium transition-colors"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : isUnsavedTemp ? (
               // This item was never actually created server-side -- Re-analyze/Full Edit/
               // Retake all target a real item id and don't work against a temp- placeholder.
               // Delete (in the footer below) is the one action that's actually safe here --

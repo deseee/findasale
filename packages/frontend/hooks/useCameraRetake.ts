@@ -6,6 +6,7 @@ import { useMemo, useRef } from 'react';
 import api from '../lib/api';
 import { useToast } from '../components/ToastContext';
 import { PhotoLedger, takeBackPhoto } from '../lib/personCheck/takeBack';
+import { useLeaveWarning } from './useLeaveWarning';
 import type { PersonCheck } from './usePersonCheck';
 
 export function useCameraRetake(personCheck: PersonCheck, onRemoved: (itemId: string, url: string) => void) {
@@ -14,10 +15,14 @@ export function useCameraRetake(personCheck: PersonCheck, onRemoved: (itemId: st
   const latest = useRef({ onRemoved, showToast });
   latest.current = { onRemoved, showToast };
   const { forget } = personCheck;
+  useLeaveWarning(() => ledger.current.busy());
 
   return useMemo(
     () => ({
+      /** Call for every photo of a batch before the first upload, so Retake knows the ones still waiting their turn. */
       start: (key: string, itemId: string) => ledger.current.start(key, itemId),
+      /** Retake was tapped. Check before each step of the upload and stop there. */
+      isAskedBack: (key: string) => ledger.current.isAskedBack(key),
       uploaded: (key: string, itemId: string, url: string) => {
         ledger.current.settle(key, { itemId, url, madeItem: false });
       },
@@ -26,8 +31,13 @@ export function useCameraRetake(personCheck: PersonCheck, onRemoved: (itemId: st
         if (ledger.current.settle(key, null)) forget(key);
       },
       retake: async (key: string) => {
+        ledger.current.askBack(key);
         const photo = await ledger.current.whereIs(key);
-        if (!photo) return;
+        if (!photo) {
+          // Stopped before it reached the item.
+          if (ledger.current.isAskedBack(key)) latest.current.showToast('Photo removed.', 'success');
+          return;
+        }
         try {
           const done = await takeBackPhoto(api, photo.itemId, photo.url, () => false);
           if (done.do === 'nothing') return;

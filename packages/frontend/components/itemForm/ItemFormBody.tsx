@@ -755,7 +755,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
         const url: string = uploadRes.data.url;
 
         // Step 2: Append URL to item's photoUrls
-        await api.post(`/items/${id}/photos`, { url });
+        await inTurn(String(id), () => api.post(`/items/${id}/photos`, { url }));
       }
 
       // Refetch item to reflect new photos
@@ -775,6 +775,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
     if (!id || !item) return;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     cameraRetake.start(photo.previewUrl, String(id));
+    // Retake was tapped before it was this photo's turn.
+    if (cameraRetake.isAskedBack(photo.previewUrl)) return cameraRetake.over(photo.previewUrl);
     setInlineRapidItems(prev => [...prev, { id: tempId, thumbnailUrl: photo.previewUrl, draftStatus: 'DRAFT' }]);
     try {
       const fd = new FormData();
@@ -782,8 +784,12 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
       if (item.saleId) fd.append('saleId', item.saleId);
       const res = await api.post('/upload/sale-photos', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       const urls: string[] = res.data?.urls || [];
-      if (urls[0]) {
-        await inTurn(String(id), () => api.post(`/items/${id}/photos`, { url: urls[0] }));
+      const added = await inTurn(String(id), async () => {
+        if (!urls[0] || cameraRetake.isAskedBack(photo.previewUrl)) return false;
+        await api.post(`/items/${id}/photos`, { url: urls[0] });
+        return true;
+      });
+      if (added) {
         cameraRetake.uploaded(photo.previewUrl, String(id), urls[0]);
         setInlineRapidItems(prev =>
           prev.filter(i => i.id !== tempId).map(i =>
@@ -791,18 +797,23 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
           )
         );
         queryClient.invalidateQueries({ queryKey: ['item', id] });
+      } else {
+        setInlineRapidItems(prev => prev.filter(i => i.id !== tempId));
+        if (!urls[0]) showToast('Photo upload failed', 'error');
       }
     } catch (err: any) {
       setInlineRapidItems(prev => prev.filter(i => i.id !== tempId));
-      showToast('Photo upload failed', 'error');
+      if (!cameraRetake.isAskedBack(photo.previewUrl)) showToast('Photo upload failed', 'error');
     } finally {
       cameraRetake.over(photo.previewUrl);
     }
   };
 
   const handleInlineCameraAnalyze = async (photos: { blob: Blob; previewUrl: string }[]) => {
+    if (id) photos.forEach((p) => cameraRetake.start(p.previewUrl, String(id)));
     for (const photo of photos) await handleInlineCameraCapture(photo);
-    setInlineCameraOpen(false);
+    // After a Retake the camera stays open for the new shot.
+    if (!photos.some((p) => cameraRetake.isAskedBack(p.previewUrl))) setInlineCameraOpen(false);
     // Explicit post-close refetch so thumbnails update without a page refresh
     queryClient.invalidateQueries({ queryKey: ['item', id] });
   };

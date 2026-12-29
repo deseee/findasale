@@ -2,8 +2,9 @@
  * Small notice under or over a photo that may show a person. It asks, it never blocks: the photo is already
  * uploading, focus stays where it was, and doing nothing keeps the photo.
  */
-import React from 'react';
+import React, { useRef } from 'react';
 import type { PersonCheck } from '../hooks/usePersonCheck';
+import { SteadyTap } from '../lib/steadyTap';
 
 interface PersonNoticeProps {
   check: PersonCheck;
@@ -16,6 +17,8 @@ interface PersonNoticeProps {
 
 const PersonNotice: React.FC<PersonNoticeProps> = ({ check, onRetake, retakeLabel = 'Retake', className = '' }) => {
   const { notice, waiting, wentQuiet } = check;
+  const taps = useRef(new SteadyTap()).current;
+  taps.show(notice?.key ?? null);
   const text = notice
     ? `There may be a person in this photo${waiting > 1 ? ` (1 of ${waiting})` : ''}`
     : wentQuiet
@@ -41,17 +44,17 @@ const PersonNotice: React.FC<PersonNoticeProps> = ({ check, onRetake, retakeLabe
           {text}
         </p>
         {notice && (
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex gap-2" onPointerDown={() => taps.press()}>
             <button
               type="button"
-              onClick={() => onRetake(notice.key)}
+              onClick={() => taps.accepts() && onRetake(notice.key)}
               className="flex-1 min-h-[44px] px-3 rounded-lg text-sm font-medium bg-warm-100 dark:bg-gray-700 text-warm-900 dark:text-warm-100 hover:bg-warm-200 dark:hover:bg-gray-600 transition-colors"
             >
               {retakeLabel}
             </button>
             <button
               type="button"
-              onClick={check.keep}
+              onClick={() => taps.accepts() && check.keep(notice.key)}
               className="flex-1 min-h-[44px] px-3 rounded-lg text-sm font-medium bg-amber-700 hover:bg-amber-800 text-white transition-colors"
             >
               Keep it

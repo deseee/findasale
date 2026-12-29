@@ -49,6 +49,8 @@ import RapidCapture from '../../../components/RapidCapture';
 import PersonNotice from '../../../components/PersonNotice';
 import { usePersonCheck } from '../../../hooks/usePersonCheck';
 import { inTurn, PhotoLedger, takeBackPhoto, urlsByFile } from '../../../lib/personCheck/takeBack';
+import { useLeaveWarning } from '../../../hooks/useLeaveWarning';
+import { waitUnlessHeld } from '../../../lib/waitUnlessHeld';
 import PreviewModal from '../../../components/camera/PreviewModal';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import VerifyEmailToPublishBanner from '../../../components/VerifyEmailToPublishBanner'; // 2026-10-23: verify to publish, add items freely
@@ -317,6 +319,42 @@ async function checkImageQuality(blob: Blob): Promise<ImageQualityResult> {
     };
     img.src = url;
   });
+}
+
+/** Why an upload failed, in words for the organizer. */
+function uploadErrorMessage(err: any): string {
+  if (err.response?.status === 429) {
+    const retryAfter = err.response.headers['retry-after'];
+    const retryAfterSecs = retryAfter ? parseInt(retryAfter, 10) : 60;
+    return `Rate limited. Please wait ${retryAfterSecs}s before trying`;
+  } else if (err.response?.status === 403 && err.response?.data?.upgradeRequired) {
+    // Photo limit reached
+    const tier = err.response?.data?.tier || 'your tier';
+    const limit = err.response?.data?.limit || 0;
+    return `Photo limit reached for ${tier} (${limit} photos max per item). Upgrade to PRO for 10 photos per item.`;
+  } else if (err.response?.status === 413) {
+    // Bug fix (2026-07-03): should be rare now that autoEnhanceImage caps resolution
+    // before upload, but keep an honest message instead of the generic fallback if a
+    // device still somehow produces an oversized file.
+    return 'Photo too large. Try a lower-detail shot or check your camera settings.';
+  } else if (err.response?.data?.message) {
+    return err.response.data.message;
+  } else if (!axios.isAxiosError(err) && err instanceof Error && err.message) {
+    // Bug fix (2026-07-14): a plain client-thrown Error (not an HTTP/network
+    // failure) was previously falling into the "no response" branch below and
+    // getting relabeled "Network error: check your connection and try again",
+    // even on a fully healthy connection. These errors already carry an accurate,
+    // user-friendly message (e.g. "The item you were adding this photo to is no
+    // longer available."): show that instead of a misleading network message.
+    // Confirmed via Sentry FINDASALE-NEXTJS-Q, 2026-07-14 (real organizer test account).
+    return err.message;
+  } else if (!err.response) {
+    // No response at all on a real AxiosError = genuine network-level failure
+    // (offline, DNS, request aborted): distinct from a server error or a plain
+    // client-side Error, worth telling the user which it was.
+    return 'Network error. Check your connection and try again';
+  }
+  return 'Upload failed';
 }
 
 type ActiveTab = 'camera' | 'batch' | 'manual';
@@ -658,6 +696,21 @@ const AddItemsDetailPage = () => {
   const discardedTempIds = useRef<Set<string>>(new Set());
   // Saved items deleted on this page, so photos still on their way to one are not reported as failed.
   const discardedItemIds = useRef<Set<string>>(new Set());
+  // Captures waiting for the answer to the lighting question, by temp id. The queue on screen follows this one.
+  const heldCaptures = useRef(new Map<string, QualityReviewEntry<Blob>>());
+  // New items whose only photo was left out for being dark. A photo that was meant to join one starts the item instead.
+  const leftOutItems = useRef(new Set<string>());
+  // Temp ids that stand for another item: a photo being added to one, or a left out item that another photo started.
+  const sameItemAs = useRef(new Map<string, string>());
+  const itemBehind = (id: string): string => {
+    const other = sameItemAs.current.get(id);
+    return other ? itemBehind(other) : id;
+  };
+  // Photos whose upload failed, by their entry in the strip. They stay here for "Try again". `target` is the item they
+  // belong to, or null when they still have to become one.
+  const keptPhotos = useRef(new Map<string, { photos: CameraPhoto<Blob>[]; target: string | null }>());
+  // The page is gone, though uploads still finish. Nobody can tap "Try again" any more.
+  const hasLeft = useRef(false);
 
   const registerTempItem = (tempId: string) => {
     let resolveFn!: (id: string) => void;
@@ -693,26 +746,42 @@ const AddItemsDetailPage = () => {
   };
 
   // Resolves a possibly-still-temporary append target to its real item id before use.
-  // Waits up to 20s for the underlying item's own creation to finish; if there's nothing
-  // to wait on (already failed/removed) or it never resolves in time, throws instead of
-  // attempting a request that would just 404.
-  const resolveAppendTargetId = async (appendToItemId: string): Promise<string> => {
-    if (!appendToItemId.startsWith('temp-')) return appendToItemId;
+  // Waits up to 20s for the underlying item's own creation to finish (not counting the time its lighting question
+  // is open); if there's nothing to wait on (already failed/removed) or it never resolves in time, throws instead of
+  // attempting a request that would just 404. Null means: the item was never made, so this capture starts it.
+  const resolveAppendTargetId = async (appendToItemId: string, tempId: string): Promise<string | null> => {
+    const target = itemBehind(appendToItemId);
+    if (!target.startsWith('temp-')) return target;
     // Check the resolved-value cache first (see resolvedTempIds doc above): the
     // target item may have already finished creating even though this specific
     // append call is only now reaching this point.
-    const alreadyResolved = resolvedTempIds.current[appendToItemId];
+    const alreadyResolved = resolvedTempIds.current[target];
     if (alreadyResolved) return alreadyResolved;
-    const pending = tempItemResolvers.current[appendToItemId];
-    if (!pending) {
-      throw new Error('The item you were adding this photo to is no longer available.');
+    const pending = tempItemResolvers.current[target];
+    if (pending) {
+      try {
+        return await waitUnlessHeld(pending.promise, () => heldCaptures.current.has(target), {
+          limitMs: 20000,
+          message: 'Timed out waiting for the item to finish creating.',
+        });
+      } catch (err) {
+        if (!leftOutItems.current.has(target)) throw err;
+        return resolveAppendTargetId(target, tempId); // another photo may have started it already
+      }
     }
-    return Promise.race([
-      pending.promise,
-      new Promise<string>((_, reject) =>
-        setTimeout(() => reject(new Error('Timed out waiting for the item to finish creating.')), 20000)
-      ),
-    ]);
+    if (leftOutItems.current.has(target)) {
+      if (!discardedTempIds.current.has(tempId)) {
+        sameItemAs.current.delete(tempId);
+        sameItemAs.current.set(target, tempId);
+        registerTempItem(tempId);
+      }
+      return null;
+    }
+    throw new Error(
+      keptPhotos.current.has(target)
+        ? "The first photo of this item isn't uploaded yet"
+        : 'The item you were adding this photo to is no longer available.'
+    );
   };
   const { queue, enqueue, uploadingCount } = useUploadQueue(saleId as string);
 
@@ -749,6 +818,18 @@ const AddItemsDetailPage = () => {
       cameraOpenRef.current = false;
     };
   }, [cameraOpen, qualityQueue]);
+  // Leaving the page (it is mounted anew for every address) is closing the camera too, and the last chance for photos
+  // that failed. Uploads carry on after the page is gone. (Set further down, where the functions it calls exist.)
+  const finishUploads = useRef(() => {});
+  useEffect(() => {
+    hasLeft.current = false;
+    return () => {
+      hasLeft.current = true;
+      finishUploads.current();
+    };
+  }, []);
+  // Held, uploading and failed photos are all still in the ledger.
+  useLeaveWarning(() => cameraPhotos.current.busy());
 
   // Bundle delete confirmation state: replaces native confirm() at row level
   const [confirmingBundleId, setConfirmingBundleId] = useState<string | null>(null);
@@ -1965,8 +2046,13 @@ const AddItemsDetailPage = () => {
     additionalPhotos: CameraPhoto<Blob>[] = [],
     lightingAnswered = false
   ): Promise<void> => {
+    const photos = [photo, ...additionalPhotos];
     let heldForLighting = false;
+    let target = appendToItemId;
+    let savedTo: string | null = null; // the item, once it is known to exist
+    let failure = '';
     try {
+      if (appendToItemId) sameItemAs.current.set(tempId, appendToItemId);
       cameraPhotos.current.start(photo.previewUrl, appendToItemId);
       additionalPhotos.forEach((p) => cameraPhotos.current.start(p.previewUrl, appendToItemId ?? tempId));
 
@@ -1998,6 +2084,7 @@ const AddItemsDetailPage = () => {
           photoKey: photo.previewUrl,
           otherPhotos: additionalPhotos,
         };
+        heldCaptures.current.set(tempId, entry);
         setQualityQueue((q) => enqueueQualityReview(q, entry));
         heldForLighting = true;
         return; // Stop processing, wait for user action
@@ -2005,11 +2092,12 @@ const AddItemsDetailPage = () => {
       // Tier 1: No warning, proceed to upload
 
       // 4. Upload
-      if (appendToItemId) {
-        // Bug fix (2026-07-03): wait for the target item's real id if it's still a
-        // temp- placeholder instead of racing it (see tempItemResolvers doc above).
-        const resolvedAppendId = await resolveAppendTargetId(appendToItemId);
-        if (discardedTempIds.current.has(tempId)) return;
+      // Bug fix (2026-07-03): wait for the target item's real id if it's still a
+      // temp- placeholder instead of racing it (see tempItemResolvers doc above).
+      const resolvedAppendId = appendToItemId ? await resolveAppendTargetId(appendToItemId, tempId) : null;
+      if (discardedTempIds.current.has(tempId)) return;
+      if (resolvedAppendId) {
+        savedTo = resolvedAppendId;
         try {
           // Append photo to existing item
           const fd = new FormData();
@@ -2019,25 +2107,39 @@ const AddItemsDetailPage = () => {
             headers: { 'Content-Type': 'multipart/form-data' },
           });
           const urls: string[] = uploadRes.data?.urls || uploadRes.data || [];
-          if (urls[0]) {
-            // Append URL to existing item
-            await inTurn(resolvedAppendId, () => postWithRetry(`/items/${resolvedAppendId}/photos`, { url: urls[0] }));
-            cameraPhotos.current.settle(photo.previewUrl, { itemId: resolvedAppendId, url: urls[0], madeItem: false });
-            // Update target item's photo count and remove the orphan temp entry
-            setRapidItems((prev) =>
-              prev
-                .filter((item) => item.id !== tempId)
-                .map((item) =>
-                  item.id === resolvedAppendId
-                    ? { ...item, photoUrls: [...(item.photoUrls || []), urls[0]] }
-                    : item
-                )
-            );
-          }
+          if (!urls[0]) throw new Error('Upload failed');
+          // Append URL to existing item
+          await inTurn(resolvedAppendId, () => postWithRetry(`/items/${resolvedAppendId}/photos`, { url: urls[0] }));
+          cameraPhotos.current.settle(photo.previewUrl, { itemId: resolvedAppendId, url: urls[0], madeItem: false });
+          // Update target item's photo count and remove the orphan temp entry
+          setRapidItems((prev) =>
+            prev
+              .filter((item) => item.id !== tempId)
+              .map((item) =>
+                item.id === resolvedAppendId
+                  ? { ...item, photoUrls: [...(item.photoUrls || []), urls[0]] }
+                  : item
+              )
+          );
         } finally {
-          await attachAdditionalPhotos(resolvedAppendId, additionalPhotos);
+          failure = await attachAdditionalPhotos(resolvedAppendId, additionalPhotos);
         }
       } else {
+        if (appendToItemId) {
+          // The item it was meant for was left out (see leftOutItems), so this capture is the item now.
+          target = null;
+          cameraPhotos.current.start(photo.previewUrl, null);
+          additionalPhotos.forEach((p) => cameraPhotos.current.start(p.previewUrl, tempId));
+          setRapidItems((prev) =>
+            prev.some((i) => i.id === tempId)
+              ? prev
+              : [...prev, { id: tempId, thumbnailUrl: photo.previewUrl, draftStatus: 'DRAFT' }]
+          );
+          if (addingToItemIdRef.current === appendToItemId) {
+            addingToItemIdRef.current = tempId;
+            setAddingToItemId(tempId);
+          }
+        }
         // Create new item
         const fd = new FormData();
         fd.append('image', processedBlob, 'rapidfire.jpg');
@@ -2055,13 +2157,14 @@ const AddItemsDetailPage = () => {
 
         const { itemId, photoUrl } = res.data;
         if (await removeDiscardedUpload(tempId, itemId, photoUrl)) return;
-        if (photoUrl) cameraPhotos.current.settle(photo.previewUrl, { itemId, url: photoUrl, madeItem: true });
+        savedTo = itemId;
+        cameraPhotos.current.settle(photo.previewUrl, photoUrl ? { itemId, url: photoUrl, madeItem: true } : null);
 
         // Swap temp id for real DB item id
         setRapidItems((prev) =>
           prev.map((item) =>
             item.id === tempId
-              ? { ...item, id: itemId, draftStatus: 'DRAFT', thumbnailUrl: photo.previewUrl, photoUrls: photoUrl ? [photoUrl] : [photo.previewUrl], autoEnhanced }
+              ? { ...item, id: itemId, draftStatus: 'DRAFT', thumbnailUrl: item.thumbnailUrl ?? photo.previewUrl, photoUrls: photoUrl ? [photoUrl] : [photo.previewUrl], autoEnhanced }
               : item
           )
         );
@@ -2082,7 +2185,7 @@ const AddItemsDetailPage = () => {
         pollForAI(itemId);
 
         // Upload additional photos (regular mode multi-photo items)
-        await attachAdditionalPhotos(itemId, additionalPhotos);
+        failure = await attachAdditionalPhotos(itemId, additionalPhotos);
       }
     } catch (err: any) {
       // Bug fix (2026-07-03): this previously only console.error'd in dev builds -- in
@@ -2105,63 +2208,81 @@ const AddItemsDetailPage = () => {
         },
       });
 
-      // Determine error message based on error type
-      let errorMessage = 'Upload failed';
-      if (err.response?.status === 429) {
-        const retryAfter = err.response.headers['retry-after'];
-        const retryAfterSecs = retryAfter ? parseInt(retryAfter, 10) : 60;
-        errorMessage = `Rate limited. Please wait ${retryAfterSecs}s before trying`;
-      } else if (err.response?.status === 403 && err.response?.data?.upgradeRequired) {
-        // Photo limit reached
-        const tier = err.response?.data?.tier || 'your tier';
-        const limit = err.response?.data?.limit || 0;
-        errorMessage = `Photo limit reached for ${tier} (${limit} photos max per item). Upgrade to PRO for 10 photos per item.`;
-      } else if (err.response?.status === 413) {
-        // Bug fix (2026-07-03): should be rare now that autoEnhanceImage caps resolution
-        // before upload, but keep an honest message instead of the generic fallback if a
-        // device still somehow produces an oversized file.
-        errorMessage = 'Photo too large. Try a lower-detail shot or check your camera settings.';
-      } else if (err.response?.data?.message) {
-        errorMessage = err.response.data.message;
-      } else if (!axios.isAxiosError(err) && err instanceof Error && err.message) {
-        // Bug fix (2026-07-14): a plain client-thrown Error (not an HTTP/network
-        // failure) was previously falling into the "no response" branch below and
-        // getting relabeled "Network error: check your connection and try again",
-        // even on a fully healthy connection. These errors already carry an accurate,
-        // user-friendly message (e.g. "The item you were adding this photo to is no
-        // longer available."): show that instead of a misleading network message.
-        // Confirmed via Sentry FINDASALE-NEXTJS-Q, 2026-07-14 (real organizer test account).
-        errorMessage = err.message;
-      } else if (!err.response) {
-        // No response at all on a real AxiosError = genuine network-level failure
-        // (offline, DNS, request aborted): distinct from a server error or a plain
-        // client-side Error, worth telling the user which it was.
-        errorMessage = 'Network error. Check your connection and try again';
-      }
+      failure = uploadErrorMessage(err);
 
-      setRapidItems((prev) =>
-        prev.map((item) =>
-          item.id === tempId ? { ...item, aiError: errorMessage } : item
-        )
-      );
-      showToast(`Photo failed: ${errorMessage}`, 'error');
-
-      if (!appendToItemId) {
-        // This was a create-new-item call (not an append) -- unblock any append
-        // already waiting on this tempId instead of leaving it to time out. See
-        // rejectTempItem doc above (Sentry FINDASALE-NEXTJS-T/V, 2026-07-18).
-        rejectTempItem(tempId, `This item couldn't be created: ${errorMessage}`);
-      }
+      // If this was a create-new-item call -- unblock any append
+      // already waiting on this tempId instead of leaving it to time out. See
+      // rejectTempItem doc above (Sentry FINDASALE-NEXTJS-T/V, 2026-07-18).
+      rejectTempItem(tempId, `This item couldn't be created: ${failure}`);
     } finally {
-      // Whatever did not reach an item by now never will. Photos held for the lighting question are settled by its answer.
-      if (!heldForLighting) [photo, ...additionalPhotos].forEach((p) => forgetCameraPhoto(p.previewUrl));
+      // Photos held for the lighting question are settled by its answer.
+      if (!heldForLighting) {
+        const missing = photos.filter((p) => !cameraPhotos.current.isOver(p.previewUrl));
+        const discarded = discardedTempIds.current.has(tempId) || (!!savedTo && discardedItemIds.current.has(savedTo));
+        const wanted =
+          failure && !discarded ? missing.filter((p) => !cameraPhotos.current.isAskedBack(p.previewUrl)) : [];
+        const kept = hasLeft.current ? [] : wanted;
+        missing.filter((p) => !kept.includes(p)).forEach((p) => forgetCameraPhoto(p.previewUrl));
+        if (kept.length > 0) keepForRetry(tempId, kept, savedTo ?? target, failure);
+        else if (failure) setRapidItems((prev) => prev.filter((i) => i.id !== tempId));
+        if (wanted.length > 0) {
+          showToast(
+            `Photo failed: ${failure}` +
+              (kept.length === 0
+                ? ''
+                : `${/[.!?]$/.test(failure) ? '' : '.'} ${kept.length === 1 ? 'It is' : 'They are'} kept: tap ⚠ or Try again.`),
+            'error'
+          );
+        }
+      }
     }
   };
 
-  // Adds an item's other photos (regular mode), one at a time. One that fails says so and the next still goes.
-  const attachAdditionalPhotos = async (itemId: string, photos: CameraPhoto<Blob>[]) => {
+  // Failed photos keep their place in the strip, with the reason, until they are sent again or deleted.
+  const keepForRetry = (tempId: string, photos: CameraPhoto<Blob>[], target: string | null, reason: string) => {
+    // The item itself may be saved already, with only these photos missing. Then they need an entry of their own.
+    const id = resolvedTempIds.current[tempId] ? `${tempId}-rest` : tempId;
+    keptPhotos.current.set(id, { photos, target });
+    if (target) sameItemAs.current.set(id, target);
+    // Its own picture: closing the camera drops the one it was captured with.
+    const thumbnailUrl = URL.createObjectURL(photos[0].blob);
+    setRapidItems((prev) => {
+      const entry: RapidItem = { id, thumbnailUrl, draftStatus: 'DRAFT', aiError: reason };
+      return prev.some((i) => i.id === id) ? prev.map((i) => (i.id === id ? { ...i, ...entry } : i)) : [...prev, entry];
+    });
+  };
+
+  // "Try again" sends everything that failed: no signal rarely stops just one photo, and a photo may need another's item.
+  const retryKeptPhotos = () => {
+    const isGone = (target: string) => {
+      const id = itemBehind(target);
+      return discardedTempIds.current.has(id) || discardedItemIds.current.has(resolvedTempIds.current[id] ?? id);
+    };
+    const again = Array.from(keptPhotos.current, ([id, { photos, target }]) => ({
+      id,
+      photos,
+      target: target && isGone(target) ? null : target, // its item was deleted: it becomes one itself
+    }));
+    keptPhotos.current.clear();
+    const ids = new Set(again.map((a) => a.id));
+    setRapidItems((prev) => prev.map((i) => (ids.has(i.id) ? { ...i, aiError: undefined } : i)));
+    again.forEach(({ id, target }) => {
+      if (target) return;
+      sameItemAs.current.delete(id);
+      registerTempItem(id);
+    });
+    again.forEach(({ id, photos: [first, ...others], target }) => {
+      void processAndUploadRapidPhoto(first, id, target, others, true);
+    });
+  };
+
+  // Adds an item's other photos (regular mode), one at a time. After one that fails the next still goes.
+  // Returns why the last one failed, or an empty string.
+  const attachAdditionalPhotos = async (itemId: string, photos: CameraPhoto<Blob>[]): Promise<string> => {
+    let failure = '';
     for (const addPhoto of photos) {
-      if (discardedItemIds.current.has(itemId)) return; // the item was deleted meanwhile
+      if (discardedItemIds.current.has(itemId)) return ''; // the item was deleted meanwhile
+      if (cameraPhotos.current.isAskedBack(addPhoto.previewUrl)) continue; // Retake came before its turn
       try {
         const cappedBlob = await capImageDimensions(addPhoto.blob);
         const fd = new FormData();
@@ -2171,19 +2292,19 @@ const AddItemsDetailPage = () => {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
         const urls: string[] = uploadRes.data?.urls || uploadRes.data || [];
-        if (urls[0]) {
-          await inTurn(itemId, () => postWithRetry(`/items/${itemId}/photos`, { url: urls[0] }));
-          cameraPhotos.current.settle(addPhoto.previewUrl, { itemId, url: urls[0], madeItem: false });
-          setRapidItems((prev) =>
-            prev.map((i) => (i.id === itemId ? { ...i, photoUrls: [...(i.photoUrls || []), urls[0]] } : i))
-          );
-        }
+        if (!urls[0]) throw new Error('Upload failed');
+        await inTurn(itemId, () => postWithRetry(`/items/${itemId}/photos`, { url: urls[0] }));
+        cameraPhotos.current.settle(addPhoto.previewUrl, { itemId, url: urls[0], madeItem: false });
+        setRapidItems((prev) =>
+          prev.map((i) => (i.id === itemId ? { ...i, photoUrls: [...(i.photoUrls || []), urls[0]] } : i))
+        );
       } catch (addErr) {
-        if (discardedItemIds.current.has(itemId)) return;
+        if (discardedItemIds.current.has(itemId)) return '';
         if (process.env.NODE_ENV !== 'production') console.error('[regular] Additional photo upload failed:', addErr);
-        showToast('An additional photo failed to upload', 'error');
+        failure = uploadErrorMessage(addErr);
       }
     }
+    return failure;
   };
 
   // Rapidfire mode handler: simplified after S305 refactor
@@ -2207,10 +2328,33 @@ const AddItemsDetailPage = () => {
     if (cameraPhotos.current.settle(key, null)) cameraPersonCheck.forget(key);
   };
 
+  // Retake on a photo that failed to upload and is kept for another try.
+  const dropKeptPhoto = (key: string) => {
+    Array.from(keptPhotos.current).forEach(([id, { photos, target }]) => {
+      const rest = photos.filter((p) => p.previewUrl !== key);
+      if (rest.length === photos.length) return;
+      if (rest.length > 0) {
+        keptPhotos.current.set(id, { photos: rest, target });
+        const thumbnailUrl = URL.createObjectURL(rest[0].blob);
+        setRapidItems((prev) => prev.map((i) => (i.id === id ? { ...i, thumbnailUrl } : i)));
+      } else {
+        keptPhotos.current.delete(id);
+        setRapidItems((prev) => prev.filter((i) => i.id !== id));
+      }
+      forgetCameraPhoto(key);
+    });
+  };
+
   // "Retake" on the person notice. The camera stays open for the new shot.
   const handlePersonRetake = async (key: string) => {
+    cameraPhotos.current.askBack(key);
+    dropKeptPhoto(key);
     const uploaded = await cameraPhotos.current.whereIs(key);
-    if (!uploaded) return; // it never reached an item, or was deleted already
+    if (!uploaded) {
+      // It was stopped before it reached an item.
+      if (cameraPhotos.current.isAskedBack(key)) showToast('Photo removed. Take it again when you are ready.', 'success');
+      return;
+    }
     const { itemId, url, madeItem } = uploaded;
     // Leave the item alone if more photos are being added to it.
     const inUse = () =>
@@ -2226,7 +2370,8 @@ const AddItemsDetailPage = () => {
             if (i.id !== itemId) return i;
             const photoUrls = (i.photoUrls || []).filter((u) => u !== url);
             // The strip must not go on showing the photo that was just taken off.
-            return { ...i, photoUrls, thumbnailUrl: i.thumbnailUrl === key ? photoUrls[0] : i.thumbnailUrl };
+            const wasCover = i.thumbnailUrl === key || i.photoUrls?.[0] === url;
+            return { ...i, photoUrls, thumbnailUrl: wasCover ? photoUrls[0] : i.thumbnailUrl };
           })
         );
       }
@@ -2245,6 +2390,7 @@ const AddItemsDetailPage = () => {
   // The answer to the lighting question, for one capture. It decides about the dim photo only: the item's other
   // photos always go on to the item ("skip" is the one that leaves the whole item out).
   const answerLighting = (entry: QualityReviewEntry<Blob>, answer: 'use' | 'retake' | 'skip') => {
+    if (!heldCaptures.current.delete(entry.captureId)) return; // answered already
     setQualityQueue((q) => removeQualityReview(q, entry.captureId));
     const [first, ...others] = photosAfterAnswer(entry, answer);
     if (answer !== 'use') {
@@ -2253,9 +2399,12 @@ const AddItemsDetailPage = () => {
     }
     if (!first) {
       // Nothing left to upload: drop the temp entry and unblock any photo waiting to append to it
-      // (that append fails fast with a clear message instead of timing out). Camera remains open.
+      // (after "Retake" that photo starts the item, see leftOutItems). Camera remains open.
       setRapidItems((prev) => prev.filter((item) => item.id !== entry.captureId));
-      if (!entry.appendToItemId) rejectTempItem(entry.captureId, 'The photo for this item was not used.');
+      if (!entry.appendToItemId) {
+        if (answer === 'retake') leftOutItems.current.add(entry.captureId);
+        rejectTempItem(entry.captureId, 'The photo for this item was not used.');
+      }
       return;
     }
     if (answer === 'retake') {
@@ -2448,8 +2597,11 @@ const AddItemsDetailPage = () => {
     }
     discardedTempIds.current.add(itemId);
     rejectTempItem(itemId, 'The item this photo was for was deleted.');
-    const held = qualityQueue.find((e) => e.captureId === itemId);
-    if (held) heldPhotos(held).forEach((p) => forgetCameraPhoto(p.previewUrl));
+    const held = heldCaptures.current.get(itemId);
+    const mine = held ? heldPhotos(held) : keptPhotos.current.get(itemId)?.photos ?? [];
+    mine.forEach((p) => forgetCameraPhoto(p.previewUrl));
+    heldCaptures.current.delete(itemId);
+    keptPhotos.current.delete(itemId);
     setQualityQueue((q) => removeQualityReview(q, itemId));
     removeFromCarousel([itemId]);
   };
@@ -2568,6 +2720,17 @@ const AddItemsDetailPage = () => {
       </>
     );
   }
+
+  finishUploads.current = () => {
+    heldCaptures.current.forEach((entry) => answerLighting(entry, 'use'));
+    retryKeptPhotos();
+    const addingTo = addingToItemIdRef.current;
+    if (addingTo && !addingTo.startsWith('temp-')) api.post(`/items/${addingTo}/release-analysis`).catch(() => {});
+    addingToItemIdRef.current = null;
+  };
+
+  // Every change to the kept photos also changes the strip, so this is up to date on each render.
+  const keptCount = Array.from(keptPhotos.current.values()).reduce((n, k) => n + k.photos.length, 0);
 
   // Feature #75: Calculate tier-aware max photos per item
   // SIMPLE tier: 5 photos (10 for ala carte sales)
@@ -3255,6 +3418,26 @@ const AddItemsDetailPage = () => {
             </div>
           )}
 
+          {/* Photos that failed to upload. In the camera they are in the strip with a ⚠. */}
+          {!cameraOpen && keptCount > 0 && (
+            <div
+              role="status"
+              className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-4 text-sm text-red-700 dark:text-red-400"
+            >
+              <span>
+                {keptCount === 1 ? '1 photo is' : `${keptCount} photos are`} not uploaded yet. Keep this page open until{' '}
+                {keptCount === 1 ? 'it is' : 'they are'} sent.
+              </span>
+              <button
+                type="button"
+                onClick={retryKeptPhotos}
+                className="min-h-[44px] px-4 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-medium transition-colors"
+              >
+                Try again
+              </button>
+            </div>
+          )}
+
           {/* Quality overlays are now rendered inside RapidCapture via qualityOverlay prop */}
 
           {/* RapidCapture fullscreen overlay */}
@@ -3347,6 +3530,7 @@ const AddItemsDetailPage = () => {
               qualityOverlay={
                 currentQuality
                   ? {
+                      key: currentQuality.captureId,
                       tier: currentQuality.tier,
                       onUsePhoto: () => answerLighting(currentQuality, 'use'),
                       onRetake: () => answerLighting(currentQuality, 'retake'),
@@ -4439,7 +4623,7 @@ const AddItemsDetailPage = () => {
               // uploading in that case, so tell the organizer the real state instead.
               showToast(
                 previewItem?.aiError
-                  ? "This item couldn't be created. Delete it and capture the photo again."
+                  ? "This photo isn't uploaded yet. Use Try again first."
                   : 'Item is still uploading. Please wait...',
                 previewItem?.aiError ? 'error' : 'warning'
               );
@@ -4465,6 +4649,14 @@ const AddItemsDetailPage = () => {
           onDelete={handleDeleteDraft}
           onRetake={() => setPreviewItemId(null)}
           onReanalyze={handleReanalyzeFromPreview}
+          onRetryUpload={
+            keptPhotos.current.has(previewItemId)
+              ? () => {
+                  setPreviewItemId(null);
+                  retryKeptPhotos();
+                }
+              : undefined
+          }
           reanalyzing={previewItemId ? reanalyzingIds.has(previewItemId) : false}
           reanalyzeError={previewItemId ? reanalyzeErrors.get(previewItemId) ?? null : null}
         />

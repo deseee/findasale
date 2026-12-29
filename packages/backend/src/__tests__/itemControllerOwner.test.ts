@@ -19,7 +19,7 @@ const mockPrisma: any = {
   organizerWorkspace: { findFirst: jest.fn() },
   consignor: { findFirst: jest.fn() },
   priceOverrideLog: { create: jest.fn() },
-  photo: { create: jest.fn() },
+  photo: { create: jest.fn(), deleteMany: jest.fn(), updateMany: jest.fn() },
   bid: { findMany: jest.fn() },
   $transaction: jest.fn(),
 };
@@ -94,7 +94,7 @@ jest.mock('../services/marketplace/reverbConnector', () => ({ withdrawReverbList
 
 // Required AFTER the mocks above (imports are hoisted, so a plain import would load the real modules first).
 const {
-  getCompSummary, publishItem, publishItemForUser, applyOrganizerDiscount, removeOrganizerDiscount, addItemPhoto, updateItem, appendDescription, getBids,
+  getCompSummary, publishItem, publishItemForUser, applyOrganizerDiscount, removeOrganizerDiscount, addItemPhoto, removeItemPhoto, updateItem, appendDescription, getBids,
   deleteItem,
 } = require('../controllers/itemController');
 
@@ -368,6 +368,38 @@ describe('addItemPhoto (via getItemForOrganizer): owner matrix (B1)', () => {
     mockPrisma.item.findUnique.mockResolvedValue(saleItem({ sale: { id: 's1', status: 'PUBLISHED', purchaseModel: 'ALA_CARTE', alaCarteFeePaid: true, organizerId: 'org_sale', organizer: saleOrganizer({ subscriptionTier: 'TEAMS' }) } }));
     await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, makeRes());
     expect(mockPhotoLimit).toHaveBeenLastCalledWith('i1', 'TEAMS');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe('removeItemPhoto: a given address beats the position', () => {
+  const remove = async (photoIndex: string, query: Record<string, string>, userId = OWNER_USER) => {
+    mockPrisma.item.findUnique.mockResolvedValue(saleItem({ photoUrls: ['c', 'a', 'b'] }));
+    mockPrisma.item.update.mockImplementation(async ({ data }: any) => ({ photoUrls: data.photoUrls }));
+    mockPrisma.photo.deleteMany.mockResolvedValue({});
+    mockPrisma.photo.updateMany.mockResolvedValue({});
+    const res = makeRes();
+    await removeItemPhoto({ user: asUser(userId), params: { id: 'i1', photoIndex }, query }, res);
+    return res;
+  };
+
+  it('removes the named photo after the list was reordered', async () => {
+    expect((await remove('0', { url: 'a' })).body).toEqual({ photoUrls: ['c', 'b'] });
+    expect((await remove('9', { url: 'b' })).body).toEqual({ photoUrls: ['c', 'a'] });
+    expect((await remove('1', { url: 'a' })).body).toEqual({ photoUrls: ['c', 'b'] });
+  });
+
+  it('a photo that is gone already changes nothing', async () => {
+    const res = await remove('0', { url: 'gone' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ photoUrls: ['c', 'a', 'b'] });
+    expect(mockPrisma.item.update).not.toHaveBeenCalled();
+  });
+
+  it('without an address the position still counts, and another organizer gets 404', async () => {
+    expect((await remove('0', {})).body).toEqual({ photoUrls: ['a', 'b'] });
+    expect((await remove('9', {})).statusCode).toBe(400);
+    expect((await remove('0', { url: 'c' }, OTHER_USER)).statusCode).toBe(404);
   });
 });
 

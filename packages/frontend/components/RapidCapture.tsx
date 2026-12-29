@@ -6,6 +6,8 @@ import { computeCropRect } from '../lib/cropGeometry';
 import { cameraTray } from '../lib/cameraTray';
 import { useToast } from './ToastContext';
 import PersonNotice from './PersonNotice';
+import { SteadyTap } from '../lib/steadyTap';
+import { useLeaveWarning } from '../hooks/useLeaveWarning';
 import type { PersonCheck } from '../hooks/usePersonCheck';
 
 /**
@@ -160,6 +162,8 @@ interface RapidCaptureProps {
   onEnhanceAll?: () => void;
   /** Quality overlay state (Tier 2 or 3 warning): renders overlay inside camera if set */
   qualityOverlay?: {
+    /** The photo in question. Another key is another question. */
+    key: string;
     tier: 2 | 3;
     onUsePhoto: () => void;
     onRetake: () => void;
@@ -351,6 +355,10 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
   const tray = cameraTray(photos.length, addingItem?.photoUrls?.length ?? 0, MAX_REGULAR);
   const photosThisItem = tray.total;
   const canSaveTray = !isRapidfire && tray.canSave;
+  useLeaveWarning(() => canSaveTray);
+  // The next lighting question comes up in the same place, so a double tap must not answer both.
+  const lightingTaps = useRef(new SteadyTap()).current;
+  lightingTaps.show(qualityOverlay?.key ?? null);
 
   // Start camera on mount and when facingMode changes
   // Auto-scroll carousel to show newest thumbnail (rightmost) on each capture
@@ -1430,7 +1438,10 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
 
               {/* Phase 3.5: Post-capture quality overlay (Tier 2 or 3) */}
               {qualityOverlay && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center z-40 pointer-events-auto">
+                <div
+                  className="absolute inset-0 flex flex-col items-center justify-center z-40 pointer-events-auto"
+                  onPointerDown={() => lightingTaps.press()}
+                >
                   {qualityOverlay.tier === 3 && (
                     <>
                       {/* Dark overlay */}
@@ -1445,7 +1456,7 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
                         </p>
                         <div className="flex gap-3">
                           <button
-                            onClick={qualityOverlay.onRetake}
+                            onClick={() => lightingTaps.accepts() && qualityOverlay.onRetake()}
                             className="flex-1 bg-amber-600 hover:bg-amber-700 text-white py-2.5 rounded-lg text-sm font-medium transition-colors"
                           >
                             Retake
@@ -1463,13 +1474,13 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
                         </p>
                         <div className="flex gap-2">
                           <button
-                            onClick={qualityOverlay.onUsePhoto}
+                            onClick={() => lightingTaps.accepts() && qualityOverlay.onUsePhoto()}
                             className="flex-1 bg-white dark:bg-warm-800 text-amber-700 dark:text-amber-300 font-medium py-2 rounded-lg text-sm hover:bg-amber-50 dark:hover:bg-warm-700 transition-colors"
                           >
                             Use Anyway
                           </button>
                           <button
-                            onClick={qualityOverlay.onRetake}
+                            onClick={() => lightingTaps.accepts() && qualityOverlay.onRetake()}
                             className="flex-1 bg-amber-600 hover:bg-amber-700 text-white font-medium py-2 rounded-lg text-sm transition-colors"
                           >
                             Retake
