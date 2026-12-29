@@ -30,7 +30,7 @@ import { escapeHtml, safeHttpsUrl } from '../utils/htmlEscape';
 import { maskEmail, safeErrorForLog } from '../utils/logMask';
 import { messageSaleLocation } from '../lib/messageSaleLocation';
 import { dedupeDigestSales, isInternalTestAddress } from '../utils/digestAudience';
-import { formatSaleDate, withSaleDateFields } from '../utils/saleTimeZone';
+import { formatSaleDateRange, withSaleDateFields } from '../utils/saleTimeZone';
 
 // Lazy-loaded Twilio client
 let _twilioClient: any = null;
@@ -658,8 +658,6 @@ export const buildDigestHtml = (
     const locationNote = location.note
       ? `<p style="margin:0 0 6px;font-size:12px;"><a href="${saleHref}" style="color:#2563eb;text-decoration:none;">${escapeHtml(location.note)}</a></p>`
       : '';
-    const startDate = formatSaleDate(sale, 'startDate');
-    const endDate = formatSaleDate(sale, 'endDate');
     // Untrusted text (sale titles, addresses, business names) and the photo URL are escaped / validated:
     // an unescaped title or a photo URL such as `" onerror="...` would otherwise become markup in every
     // recipient's inbox (utils/htmlEscape.ts).
@@ -672,7 +670,7 @@ export const buildDigestHtml = (
           <h3 style="margin:0 0 4px;font-size:16px;color:#111827;">${escapeHtml(sale.title)}</h3>
           <p style="margin:0 0 6px;font-size:13px;color:#6b7280;">${escapeHtml(location.line)}</p>
           ${locationNote}
-          <p style="margin:0 0 10px;font-size:13px;color:#374151;">${startDate} – ${endDate}</p>
+          <p style="margin:0 0 10px;font-size:13px;color:#374151;">${formatSaleDateRange(sale)}</p>
           <p style="margin:0 0 10px;font-size:12px;color:#9ca3af;">By ${escapeHtml(sale.organizer?.businessName || 'Unknown Organizer')}</p>
           <a href="${escapeHtml(frontendUrl)}/sales/${escapeHtml(sale.id)}" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:8px 16px;border-radius:6px;font-size:13px;font-weight:600;">View Sale →</a>
         </div>

@@ -25,6 +25,7 @@ import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialo
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
 import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
+import { describeSaleDates, firstSaleDateProblem, localDateString, parseLocalDate, saleDateProblems, shownSaleDateProblems } from '../../lib/saleDateForm';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -377,32 +378,6 @@ function resolveStructuredHours(
   const allSame = openDays.every((h) => h.openTime === first.openTime && h.closeTime === first.closeTime);
   if (!allSame) return null;
   return { startTime: first.openTime, endTime: first.closeTime };
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// DATE HELPERS (local-timezone-safe)
-// ─────────────────────────────────────────────────────────────────────────────
-// Bug fix (2026-08-08, P1): `new Date("YYYY-MM-DD")` parses a date-only ISO string as
-// UTC midnight (per spec). Every US timezone is behind UTC, so once that Date object is
-// read back through LOCAL getters/setters (e.g. `.setHours(0,0,0,0)`, `.toISOString()`
-// after local arithmetic), the represented calendar date silently shifts by one day.
-// Confirmed: an organizer in Eastern time picking their own literal today's start date
-// had it evaluated as yesterday, tripping "Start date must be today or in the future"
-// on a valid date -- and the native date-picker's `min` bound (computed the same way)
-// could similarly block today's date in the evening, since UTC has already rolled to
-// tomorrow while it is still today locally. Fix: always derive "today" and parse
-// "YYYY-MM-DD" date-input values using LOCAL calendar components, never via
-// `new Date(dateOnlyString)` or `.toISOString()`.
-function getLocalDateString(d: Date = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function parseLocalDateInput(dateStr: string): Date {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  return new Date(y, m - 1, d);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1156,21 +1131,9 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
 
   const isRetail = form.saleType === 'RETAIL';
 
-  const validateDates = () => {
-    const errs: Record<string, string> = {};
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    if (form.startDate) {
-      const sd = parseLocalDateInput(form.startDate);
-      if (sd < today) errs.startDate = 'Start date must be today or in the future';
-    }
-    if (form.startDate && form.endDate) {
-      const sd = parseLocalDateInput(form.startDate);
-      const ed = parseLocalDateInput(form.endDate);
-      if (ed <= sd) errs.endDate = 'End date must be after start date';
-    }
-    setValidationErrors(prev => ({ ...prev, ...errs }));
-    return Object.keys(errs).length === 0;
-  };
+  const dateProblems = saleDateProblems(form);
+  const validateDates = () => setValidationErrors({ ...dateProblems });
+  const shownProblems = shownSaleDateProblems(validationErrors, dateProblems);
 
   const inputStyle: React.CSSProperties = {
     padding: '11px 14px', borderRadius: 8, width: '100%', boxSizing: 'border-box',
@@ -1235,12 +1198,12 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                   value={form.startDate}
                   onChange={e => setForm(f => ({ ...f, startDate: e.target.value }))}
                   onBlur={validateDates}
-                  min={getLocalDateString()}
+                  min={localDateString()}
                   required
                   style={{ ...inputStyle }}
                 />
-                {validationErrors.startDate && (
-                  <span style={{ fontSize: 11, color: '#D44' }}>{validationErrors.startDate}</span>
+                {shownProblems.startDate && (
+                  <span role="alert" style={{ fontSize: 11, color: '#D44' }}>{shownProblems.startDate}</span>
                 )}
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontFamily: 'Inter, sans-serif' }}>
@@ -1250,12 +1213,12 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                   value={form.endDate}
                   onChange={e => setForm(f => ({ ...f, endDate: e.target.value }))}
                   onBlur={validateDates}
-                  min={form.startDate || getLocalDateString()}
+                  min={form.startDate || localDateString()}
                   required
                   style={{ ...inputStyle }}
                 />
-                {validationErrors.endDate && (
-                  <span style={{ fontSize: 11, color: '#D44' }}>{validationErrors.endDate}</span>
+                {shownProblems.endDate && (
+                  <span role="alert" style={{ fontSize: 11, color: '#D44' }}>{shownProblems.endDate}</span>
                 )}
               </label>
             </div>
@@ -1284,6 +1247,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                     type="time"
                     value={form.startTime}
                     onChange={e => setForm(f => ({ ...f, startTime: e.target.value }))}
+                    onBlur={validateDates}
                     style={{ ...inputStyle, fontFamily: '"JetBrains Mono", monospace' }}
                   />
                 </label>
@@ -1293,10 +1257,16 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                     type="time"
                     value={form.endTime}
                     onChange={e => setForm(f => ({ ...f, endTime: e.target.value }))}
+                    onBlur={validateDates}
                     style={{ ...inputStyle, fontFamily: '"JetBrains Mono", monospace' }}
                   />
                 </label>
               </div>
+              {shownProblems.hours && (
+                <p role="alert" style={{ fontSize: 11, color: '#D44', marginTop: 8, fontFamily: 'Inter, sans-serif' }}>
+                  {shownProblems.hours}
+                </p>
+              )}
               <p style={{ fontSize: 11, color: c.textFaint, marginTop: 8, fontFamily: 'Inter, sans-serif' }}>
                 Times are in your local timezone.
               </p>
@@ -2117,7 +2087,7 @@ function Step5({
       value: form.saleType === 'RETAIL'
         ? 'Retail. Always live'
         : (form.startDate && form.endDate
-          ? `${form.startDate} → ${form.endDate} · ${form.startTime}–${form.endTime}`
+          ? describeSaleDates(form)
           : '(dates not set)'),
     },
     {
@@ -2785,7 +2755,7 @@ const CreateSalePage: React.FC = () => {
   const restoredDraftIsStale = (() => {
     if (!restoredFromDraft) return false;
     const today = new Date(); today.setHours(0, 0, 0, 0);
-    const past = (d: string) => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d) && parseLocalDateInput(d) < today;
+    const past = (d: string) => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d) && parseLocalDate(d) < today;
     return past(form.startDate) || past(form.endDate);
   })();
   const showStaleDraftNotice = restoredDraftIsStale && !staleDraftDismissed;
@@ -2863,23 +2833,17 @@ const CreateSalePage: React.FC = () => {
       }
     }
     if (step === 2) {
-      const isRetail = form.saleType === 'RETAIL';
-      if (!isRetail && !form.isOnlineOnly) {
-        if (!form.startDate || !form.endDate) {
-          showToast('Please set start and end dates.', 'error');
+      if (form.saleType !== 'RETAIL') {
+        // An online-only sale may leave both dates open. Dates that are filled in have to make sense for every sale.
+        if (!form.startDate !== !form.endDate || (!form.isOnlineOnly && !form.startDate)) {
+          showToast(form.isOnlineOnly ? 'Please set both dates, or leave both open.' : 'Please set start and end dates.', 'error');
           return false;
         }
-        const errs: Record<string, string> = {};
-        const today = new Date(); today.setHours(0, 0, 0, 0);
-        const sd = parseLocalDateInput(form.startDate);
-        if (sd < today) errs.startDate = 'Start date must be today or in the future';
-        if (form.endDate) {
-          const ed = parseLocalDateInput(form.endDate);
-          if (ed <= sd) errs.endDate = 'End date must be after start date';
-        }
-        if (Object.keys(errs).length > 0) {
-          setValidationErrors(errs);
-          showToast('Please fix date errors.', 'error');
+        const problems = saleDateProblems(form);
+        setValidationErrors({ ...problems });
+        const problem = firstSaleDateProblem(problems);
+        if (problem) {
+          showToast(`Please fix the dates. ${problem}`, 'error');
           return false;
         }
       }
@@ -3203,20 +3167,20 @@ const CreateSalePage: React.FC = () => {
     start.setDate(today.getDate() + daysUntilSaturday);
     const end = new Date(start);
     end.setDate(start.getDate() + 1);
-    const fmt = (d: Date) => d.toISOString().split('T')[0];
-    return { startDate: fmt(start), endDate: fmt(end) };
+    return { startDate: localDateString(start), endDate: localDateString(end) };
   };
 
   const handleSwitchToFreeType = async () => {
     const defaults = getNextWeekendDates();
+    const hours = { startTime: form.startTime || '09:00', endTime: form.endTime || '15:00' };
+    // Dates from before the sale became a storefront are kept as a pair, if they still work.
+    const keepDates = !!form.startDate && !!form.endDate && !firstSaleDateProblem(saleDateProblems({ ...form, ...hours }));
     const updatedForm: WizardFormData = {
       ...form,
       saleType: 'YARD',
       saleSubtype: 'yard',
-      startDate: form.startDate || defaults.startDate,
-      endDate: form.endDate || defaults.endDate,
-      startTime: form.startTime || '09:00',
-      endTime: form.endTime || '15:00',
+      ...(keepDates ? {} : defaults),
+      ...hours,
     };
     setForm(updatedForm);
     if (!checkAddress(updatedForm)) {
@@ -3224,9 +3188,9 @@ const CreateSalePage: React.FC = () => {
       return;
     }
     showToast(
-      form.startDate
+      keepDates
         ? 'Switched to Yard Sale. Publishing now…'
-        : `Switched to Yard Sale (defaulted to ${defaults.startDate} – ${defaults.endDate}, 9am–3pm. Editable after publish). Publishing now…`,
+        : `Switched to Yard Sale (${describeSaleDates(updatedForm)}. Editable after publish). Publishing now…`,
       'success'
     );
     await publishSale(buildPayload(updatedForm), 'YARD');
@@ -3236,6 +3200,16 @@ const CreateSalePage: React.FC = () => {
   // created) and opens add-items. Shared by Step 5 "Save as draft", the footer "Save draft & exit"
   // and the dialog's "Add items first". On failure the local draft is kept and an error is shown.
   const handleSaveAsDraft = async () => {
+    // Past dates are fine in a draft. An end before the start isn't: the server refuses it too.
+    const problem = form.saleType === 'RETAIL' ? null : firstSaleDateProblem(saleDateProblems(form, { allowPast: true }));
+    if (problem) {
+      saveDraft();
+      setValidationErrors({ ...saleDateProblems(form) });
+      setCurrentStep(2);
+      window.scrollTo(0, 0);
+      showToast(`Please fix the dates. ${problem.replace(/\.$/, '')}. Your draft is still saved on this device.`, 'error');
+      return;
+    }
     setIsSubmitting(true);
     try {
       const { id } = await ensureServerSale(buildPayload());

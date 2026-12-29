@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { formatSaleDate } from '../lib/saleDates';
+import { formatSaleDateRange } from '../lib/saleDates';
 import { getSaleImageUrl, isCloudinaryUrl } from '../lib/imageUtils';
 import Skeleton from './Skeleton';
 import api from '../lib/api';
@@ -174,7 +174,7 @@ const OrganizerSaleCard: React.FC<OrganizerSaleCardProps> = ({ sale }) => {
               {sale.title}
             </h3>
             <p className="text-xs text-warm-500 dark:text-gray-400">
-              {formatSaleDate(sale, 'startDate') || 'TBA'} – {formatSaleDate(sale, 'endDate') || 'TBA'}&nbsp;·&nbsp;{sale.city}, {sale.state}
+              {formatSaleDateRange(sale, { missing: 'TBA' })}&nbsp;·&nbsp;{sale.city}, {sale.state}
             </p>
           </Link>
 

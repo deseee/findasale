@@ -5,7 +5,7 @@ import { buildSaleProductsJsonLd } from '@/lib/seo/productJsonLd';
 import { logIsrWrite } from '@/lib/isrWriteLogger'; // ADR-2026-09-16: ISR regeneration logging
 import { isValidSaleId, goneSaleRedirectPath, isThinSale } from '@/lib/seo/salePage'; // 2026-11-19: GSC 404 cleanup
 import { canonicalCitySlug } from '../../lib/seo/citySlug';
-import { dayKeyIn, formatSaleDate, formatSaleTime, saleDayKey, saleIsoDate, saleTimeZoneOf, type SaleDateField } from '../../lib/saleDates';
+import { dayKeyIn, formatSaleDate, formatSaleTime, saleDayKey, saleIsoDate, saleTimeZoneOf, type SaleDateField, SHORT_DAY_AND_YEAR, formatSaleDateRange, isOneDaySale } from '../../lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
 import WeekendEmailSignup from '../../components/WeekendEmailSignup';
@@ -1415,7 +1415,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
               <div className="mt-3 flex flex-wrap items-center gap-4 text-sm" style={{ color: 'rgba(242,240,234,0.85)' }}>
                 <span className="flex items-center gap-1.5">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
-                  {displaySaleType === 'RETAIL' ? 'Permanent storefront' : `${formatSaleDate(sale, 'startDate')}–${formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}`}
+                  {displaySaleType === 'RETAIL' ? 'Permanent storefront' : formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR, separator: '–' })}
                 </span>
                 <span className="w-px h-3 bg-white/20" />
                 <span className="flex items-center gap-1.5">
@@ -1562,7 +1562,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                   ) : (
                     <>
                       <div className="font-semibold text-base mb-2" style={{ fontFamily: '"Inter Tight", "Inter", sans-serif' }}>
-                        {formatSaleDate(sale, 'startDate', { weekday: 'short', month: 'short', day: 'numeric' })} → {formatSaleDate(sale, 'endDate', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
+                        {formatSaleDateRange(sale, { start: { weekday: 'short', month: 'short', day: 'numeric' }, end: { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }, separator: ' → ' })}
                       </div>
                       {(sale.scrapedMetadata as any)?.dateApproximate === true && (
                         <p className="text-xs mb-2 text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">
@@ -1603,9 +1603,12 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                               )}
                             </>
                           );
-                        })() : (['startDate', ...(sale.startDate !== sale.endDate ? ['endDate'] : [])] as SaleDateField[]).map((field, i) => {
+                        })() : ((isOneDaySale(sale) ? ['startDate'] : ['startDate', 'endDate']) as SaleDateField[]).map((field, i) => {
                           const isToday = mounted && saleDayKey(sale, field) === dayKeyIn(new Date(), saleTimeZoneOf(sale));
-                          const time = formatSaleTime(sale, field);
+                          // One day is one row with both its hours. More days without hours of their own show first and last.
+                          const time = (isOneDaySale(sale) ? [formatSaleTime(sale, 'startDate'), formatSaleTime(sale, 'endDate')] : [formatSaleTime(sale, field)])
+                            .filter((t, n, all) => t && all.indexOf(t) === n)
+                            .join(' – ');
                           return (
                             <div key={i} className="flex items-center justify-between px-2.5 py-1.5 rounded-md" style={{ background: isToday ? 'rgba(200,85,43,0.10)' : 'transparent', border: isToday ? '1px solid rgba(200,85,43,0.18)' : '1px solid transparent' }}>
                               <span className="flex items-center gap-2" style={{ color: isToday ? accent : 'inherit', fontWeight: isToday ? 500 : 400 }}>

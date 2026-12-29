@@ -7,7 +7,7 @@ import BoostPurchaseModal from './BoostPurchaseModal';
 import ConfirmDialog from './ConfirmDialog';
 import { Clock, ShoppingCart } from 'lucide-react';
 import type { SaleMetrics } from '../types/commandCenter';
-import { formatSaleDate } from '../lib/saleDates';
+import { formatSaleDateRange } from '../lib/saleDates';
 
 interface CommandCenterCardProps {
   sale: SaleMetrics;
@@ -107,7 +107,7 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
           </div>
 
           <p className="text-sm text-warm-600 dark:text-gray-400 mb-4">
-            {formatSaleDate(sale, 'startDate')} – {formatSaleDate(sale, 'endDate')}
+            {formatSaleDateRange(sale)}
           </p>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">

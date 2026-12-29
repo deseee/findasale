@@ -89,6 +89,7 @@ import lineRoutes from './routes/lines';
 import geocodeRoutes from './routes/geocode';
 import uploadRoutes from './routes/upload';
 import organizerRoutes from './routes/organizers';
+import { warmLabelBrowser } from './controllers/labelComposerController';
 import contactRoutes from './routes/contact';
 import pushRoutes from './routes/push';
 import feedRoutes from './routes/feed'; // Phase 28: personalized activity feed
@@ -1109,6 +1110,9 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(`FindA.Sale backend running on port ${PORT} (HTTP + Socket.io)`);
   console.log('[boot] Card + Etsy mounts: /api/cards, /api/item-cards, /api/card-intake, /api/etsy/webhook, /api/etsy (connect + listings); both stay inert until CARD_CATALOG_ENABLED / ETSY_CONNECTOR_ENABLED are true');
+
+  // Label printing keeps one browser warm; start it with the server so the first print is quick
+  void warmLabelBrowser();
 
   // S1065: one-time (self-limiting) reclassify-bounces backfill check -- no-op once caught up
   bounceSuppressService_runReclassifyBackfillIfNeeded();

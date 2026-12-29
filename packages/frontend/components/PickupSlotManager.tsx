@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
-import { format, parseISO, addDays, startOfDay } from 'date-fns';
+import { format, parseISO } from 'date-fns';
+import { saleDayKeys } from '../lib/saleDates';
 
 interface PickupSlot {
   id: string;
@@ -17,6 +18,9 @@ interface Sale {
   id: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
+  state?: string | null;
 }
 
 interface Props {
@@ -61,20 +65,6 @@ const generateSlotsForDay = (
   return slots;
 };
 
-// Helper: Generate dates between startDate and endDate
-const generateDateRange = (startDate: string, endDate: string): string[] => {
-  const dates = [];
-  let current = new Date(startDate);
-  const end = new Date(endDate);
-
-  while (current <= end) {
-    dates.push(current.toISOString().split('T')[0]);
-    current = addDays(current, 1);
-  }
-
-  return dates;
-};
-
 const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -106,8 +96,8 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
   // Pre-populate selected dates from sale
   useEffect(() => {
     if (sale?.startDate && sale?.endDate && selectedDates.length === 0) {
-      const dates = generateDateRange(sale.startDate, sale.endDate);
-      setSelectedDates(dates);
+      const dates = saleDayKeys(sale);
+      if (dates.length > 0) setSelectedDates(dates);
     }
   }, [sale, selectedDates]);
 
@@ -301,7 +291,7 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
             <label className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-3">Which days?</label>
             {sale?.startDate && sale?.endDate ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {generateDateRange(sale.startDate, sale.endDate).map((date) => (
+                {saleDayKeys(sale).map((date) => (
                   <label key={date} className="flex items-center cursor-pointer">
                     <input
                       type="checkbox"

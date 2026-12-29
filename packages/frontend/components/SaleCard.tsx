@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Lock } from 'lucide-react';
 import { getOptimizedUrl, getLqipUrl, getSaleImageUrl, getCloudinarySrcSet } from '../lib/imageUtils';
 import { formatUnlockTime } from '../lib/rankEarlyAccess';
-import { formatSaleDate } from '../lib/saleDates';
+import { formatSaleDateRange } from '../lib/saleDates';
 import Skeleton from './Skeleton';
 import TierBadge from './TierBadge'; // Phase 22
 import ReputationBadge from './ReputationBadge'; // Feature #71
@@ -262,7 +262,7 @@ const SaleCard: React.FC<SaleCardProps> = ({ sale, priority = false }) => {
           <p className="text-xs text-warm-600 dark:text-gray-400">
             {sale.isOngoing
               ? 'Always open'
-              : `${formatSaleDate(sale, 'startDate') || 'TBA'} – ${formatSaleDate(sale, 'endDate') || 'TBA'}`}
+              : formatSaleDateRange(sale, { missing: 'TBA' })}
             &nbsp;·&nbsp;{sale.city}, {sale.state}
           </p>
           {(sale.scrapedMetadata as { dateApproximate?: boolean } | null | undefined)?.dateApproximate === true && (

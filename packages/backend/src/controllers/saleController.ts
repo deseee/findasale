@@ -21,6 +21,7 @@ import { generateSaleDescription, isAnthropicAvailable } from '../services/cloud
 import { PUBLIC_ITEM_FILTER, isPublicItem } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { canRemoveWatermark } from '../utils/watermarkPolicy'; // #27b: iCal watermark footer
 import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET /sales/:id/calendar.ics
+import { SALE_ENDS_BEFORE_START, endsAfterStart } from '../utils/saleDateOrder';
 import { datesAreDayOnly, saleDateFields, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
 import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
@@ -929,6 +930,11 @@ export const createSale = async (req: AuthRequest, res: Response) => {
       saleData.endDate = calculatedEndDate.toISOString();
     }
 
+    // Dates may be left open (online-only and dorm sales, a half-finished draft); the database needs some, so fill them in.
+    const startDate = saleData.startDate ?? new Date().toISOString();
+    const endDate = saleData.endDate ?? new Date(Date.parse(startDate) + 3 * 24 * 60 * 60 * 1000);
+    if (!requestedSaleDays?.length && !endsAfterStart(startDate, endDate)) return res.status(400).json(SALE_ENDS_BEFORE_START);
+
     // Feature #249: Check concurrent sales gate before creating draft
     let isFirstSaleFreePro = false;
     if (organizer) {
@@ -978,15 +984,13 @@ export const createSale = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    // DORM_DASH and isOnlineOnly sales may omit address/date fields — provide DB-required defaults
-    const now = new Date().toISOString();
-    const threeDaysOut = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+    // DORM_DASH and isOnlineOnly sales may omit address fields — provide DB-required defaults
     const sale = await prisma.sale.create({
       data: {
         ...saleData,
         photoUrls: saleData.photoUrls ?? [],
-        startDate: saleData.startDate ?? now,
-        endDate: saleData.endDate ?? threeDaysOut,
+        startDate,
+        endDate,
         address: saleData.address ?? '',
         city: saleData.city ?? '',
         state: saleData.state ?? '',
@@ -1096,6 +1100,17 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       saleUpdate.vendorBoothId = boothResult.vendorBoothId;
     }
 
+    // Only when the dates change, so an old sale with odd dates can still get a new title. Per-day hours set the window themselves.
+    const datesMoved =
+      (saleData.startDate !== undefined && new Date(saleData.startDate).getTime() !== existingSale.startDate.getTime()) ||
+      (saleData.endDate !== undefined && new Date(saleData.endDate).getTime() !== existingSale.endDate.getTime());
+    if (
+      datesMoved && effectiveSaleType !== 'RETAIL' && !requestedSaleDays?.length &&
+      !endsAfterStart(saleData.startDate ?? existingSale.startDate, saleData.endDate ?? existingSale.endDate)
+    ) {
+      return res.status(400).json(SALE_ENDS_BEFORE_START);
+    }
+
     const sale = await prisma.sale.update({ where: { id }, data: saleUpdate });
 
     // 2026-12-17: per-day hours. Sent => store exactly these (empty clears). Not sent but the overall
@@ -1109,10 +1124,7 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
         sale.startDate = aligned.startDate;
         sale.endDate = aligned.endDate;
       }
-    } else if (
-      (saleData.startDate !== undefined && new Date(saleData.startDate as any).getTime() !== existingSale.startDate.getTime()) ||
-      (saleData.endDate !== undefined && new Date(saleData.endDate as any).getTime() !== existingSale.endDate.getTime())
-    ) {
+    } else if (datesMoved) {
       if ((await loadSaleDays(id)).length > 0) {
         const stored = await replaceSaleDays(id, []);
         saleDaysChanged = stored === 'cleared';

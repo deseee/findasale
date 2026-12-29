@@ -20,7 +20,7 @@ import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import api from '../../../lib/api';
 import Link from 'next/link';
-import { formatSaleDate } from '../../../lib/saleDates';
+import { SHORT_DAY_AND_YEAR, formatSaleDateRange, isOneDaySale } from '../../../lib/saleDates';
 
 interface Item {
   id: string;
@@ -365,31 +365,31 @@ export default function PromotePage(): JSX.Element {
   const generateTemplates = () => {
     if (!sale) return {};
 
-    const startDate = formatSaleDate(sale, 'startDate');
-    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
-    const fullStartDate = formatSaleDate(sale, 'startDate', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
-    const fullEndDate = formatSaleDate(sale, 'endDate', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+    const oneDay = isOneDaySale(sale);
+    const dates = formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR, separator: ' - ' });
+    const fullDates = (separator: string) =>
+      formatSaleDateRange(sale, { start: { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }, separator });
     const address = `${sale.address}, ${sale.city}, ${sale.state} ${sale.zip}`;
     const saleTypeLabel = getSaleTypeLabel(sale.saleType);
 
     return {
-      facebook: `🏷️ ${sale.title}\n\nFind amazing deals on quality items! ${itemCount ? `We have ${itemCount}+ items` : 'Great selection of items available'}.\n\n📍 ${address}\n📅 ${startDate} - ${endDate}\n\n#LocalSales ${getHashtagsForSaleType(sale.saleType)} #Bargains #ShoppingLocal\n\nDon't miss out! Visit us today.`,
+      facebook: `🏷️ ${sale.title}\n\nFind amazing deals on quality items! ${itemCount ? `We have ${itemCount}+ items` : 'Great selection of items available'}.\n\n📍 ${address}\n📅 ${dates}\n\n#LocalSales ${getHashtagsForSaleType(sale.saleType)} #Bargains #ShoppingLocal\n\nDon't miss out! Visit us today.`,
 
-      instagram: `🏷️ ${sale.title}\n\nFind amazing deals on quality items! ${itemCount ? `We have ${itemCount}+ items` : 'Great selection of items available'}.\n\n📍 ${address}\n📅 ${startDate} - ${endDate}\n\n#LocalSales ${getHashtagsForSaleType(sale.saleType)} #Bargains #ShoppingLocal`,
+      instagram: `🏷️ ${sale.title}\n\nFind amazing deals on quality items! ${itemCount ? `We have ${itemCount}+ items` : 'Great selection of items available'}.\n\n📍 ${address}\n📅 ${dates}\n\n#LocalSales ${getHashtagsForSaleType(sale.saleType)} #Bargains #ShoppingLocal`,
 
-      nextdoor: `Neighbors. ${sale.title} this ${startDate} - ${endDate} at ${address}\n\n${saleTypeLabel.charAt(0).toUpperCase() + saleTypeLabel.slice(1)} open to the public. Items include furniture, household goods, collectibles, and more. Early arrival recommended.\n\nFull item list at finda.sale. Search "${sale.city}"\n\nHope to see some familiar faces!`,
+      nextdoor: `Neighbors. ${sale.title} this ${dates} at ${address}\n\n${saleTypeLabel.charAt(0).toUpperCase() + saleTypeLabel.slice(1)} open to the public. Items include furniture, household goods, collectibles, and more. Early arrival recommended.\n\nFull item list at finda.sale. Search "${sale.city}"\n\nHope to see some familiar faces!`,
 
-      threads: `Running a ${saleTypeLabel} this weekend in ${sale.city}. ${sale.title}\n\nLots of ${sale.title} items: furniture, vintage pieces, collectibles, and more. Everything must go.\n\n📍 ${address} · ${startDate} - ${endDate}\nBrowse the inventory at finda.sale`,
+      threads: `Running a ${saleTypeLabel} this weekend in ${sale.city}. ${sale.title}\n\nLots of ${sale.title} items: furniture, vintage pieces, collectibles, and more. Everything must go.\n\n📍 ${address} · ${dates}\nBrowse the inventory at finda.sale`,
 
-      email: `SUBJECT: You're invited to ${sale.title}: Limited time sale!\n\n---\n\nHello Friend,\n\nI'm excited to invite you to our upcoming sale:\n\n${sale.title}\n\nWhen:\n${fullStartDate} through ${fullEndDate}\n[Your Hours]\n\nWhere:\n${address}\n\nWhat to expect:\n${itemCount ? `Over ${itemCount} quality items` : 'A wide selection of quality items'} at unbeatable prices. From treasures to everyday finds, there's something for everyone!\n\n${sale.description ? `About this sale: ${sale.description}\n\n` : ''}Why shop with us?\n• Quality merchandise\n• Competitive pricing\n• First-come, first-served items\n• Friendly staff\n\nWe look forward to seeing you there!\n\nBest regards,\n[Your Name]`,
+      email: `SUBJECT: You're invited to ${sale.title}: Limited time sale!\n\n---\n\nHello Friend,\n\nI'm excited to invite you to our upcoming sale:\n\n${sale.title}\n\nWhen:\n${fullDates(' through ')}\n[Your Hours]\n\nWhere:\n${address}\n\nWhat to expect:\n${itemCount ? `Over ${itemCount} quality items` : 'A wide selection of quality items'} at unbeatable prices. From treasures to everyday finds, there's something for everyone!\n\n${sale.description ? `About this sale: ${sale.description}\n\n` : ''}Why shop with us?\n• Quality merchandise\n• Competitive pricing\n• First-come, first-served items\n• Friendly staff\n\nWe look forward to seeing you there!\n\nBest regards,\n[Your Name]`,
 
-      pinterest: `${sale.title}. ${saleTypeLabel.charAt(0).toUpperCase() + saleTypeLabel.slice(1)} in ${sale.city}\n\nDiscover unique vintage furniture, antiques, collectibles, and one-of-a-kind finds at this ${sale.city} ${saleTypeLabel}. Browse curated items from ${startDate} - ${endDate}. Shop in person or browse the full inventory online at FindA.Sale.\n\n📍 ${address}\n🗓️ ${startDate} - ${endDate}\n\n${getHashtagsForSaleType(sale.saleType)}\n\nFind more ${saleTypeLabel}s near you → finda.sale`,
+      pinterest: `${sale.title}. ${saleTypeLabel.charAt(0).toUpperCase() + saleTypeLabel.slice(1)} in ${sale.city}\n\nDiscover unique vintage furniture, antiques, collectibles, and one-of-a-kind finds at this ${sale.city} ${saleTypeLabel}. Browse curated items ${oneDay ? 'on' : 'from'} ${dates}. Shop in person or browse the full inventory online at FindA.Sale.\n\n📍 ${address}\n🗓️ ${dates}\n\n${getHashtagsForSaleType(sale.saleType)}\n\nFind more ${saleTypeLabel}s near you → finda.sale`,
 
-      tiktok: `${saleTypeLabel.charAt(0).toUpperCase() + saleTypeLabel.slice(1)} haul alert 🏷️ ${sale.title} in ${sale.city}. Furniture, collectibles, vintage finds and more\n\n📍 ${address}\n🗓️ ${startDate} - ${endDate}\n🔗 Link in bio → finda.sale\n\n${getHashtagsForSaleType(sale.saleType)} #thrifting #vintagefinds #${sale.city.toLowerCase().replace(/\s/g, '')}thrift #secondhand #thrifthaul`,
+      tiktok: `${saleTypeLabel.charAt(0).toUpperCase() + saleTypeLabel.slice(1)} haul alert 🏷️ ${sale.title} in ${sale.city}. Furniture, collectibles, vintage finds and more\n\n📍 ${address}\n🗓️ ${dates}\n🔗 Link in bio → finda.sale\n\n${getHashtagsForSaleType(sale.saleType)} #thrifting #vintagefinds #${sale.city.toLowerCase().replace(/\s/g, '')}thrift #secondhand #thrifthaul`,
 
-      flyer: `✨ ${sale.title.toUpperCase()} ✨\n\nDATE: ${fullStartDate} – ${fullEndDate}\nTIME: [Your Hours]\nLOCATION: ${address}\n\nHIGHLIGHTS:\n• ${itemCount ? `${itemCount}+ quality items` : 'Wide selection of items'}\n• Quality merchandise\n• Unbeatable prices\n• First come, first served\n${sale.description ? `• ${sale.description.substring(0, 60)}...` : ''}\n\n👉 DON'T MISS THIS OPPORTUNITY!\n\nDIRECTIONS: ${sale.city}, ${sale.state}\nQuestions? [Your Phone] | [Your Email]`,
+      flyer: `✨ ${sale.title.toUpperCase()} ✨\n\nDATE: ${fullDates(' – ')}\nTIME: [Your Hours]\nLOCATION: ${address}\n\nHIGHLIGHTS:\n• ${itemCount ? `${itemCount}+ quality items` : 'Wide selection of items'}\n• Quality merchandise\n• Unbeatable prices\n• First come, first served\n${sale.description ? `• ${sale.description.substring(0, 60)}...` : ''}\n\n👉 DON'T MISS THIS OPPORTUNITY!\n\nDIRECTIONS: ${sale.city}, ${sale.state}\nQuestions? [Your Phone] | [Your Email]`,
 
-      whatsapp: `Check out ${sale.title}! ${startDate}–${endDate} at ${address}. Browse items at: ${typeof window !== 'undefined' ? window.location.origin : 'https://finda.sale'}/sales/${sale.id}`,
+      whatsapp: `Check out ${sale.title}! ${formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR, separator: '–' })} at ${address}. Browse items at: ${typeof window !== 'undefined' ? window.location.origin : 'https://finda.sale'}/sales/${sale.id}`,
     };
   };
 
@@ -507,8 +507,7 @@ export default function PromotePage(): JSX.Element {
                 <>
                   <p>
                     📅{' '}
-                    {formatSaleDate(sale, 'startDate')} –{' '}
-                    {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
+                    {formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR })}
                   </p>
                   <p>
                     📍 {sale.address}, {sale.city}, {sale.state} {sale.zip}

@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import TierGate from '../../components/TierGate';
-import { formatSaleDate, NUMERIC_DATE, saleDayKey } from '../../lib/saleDates';
+import { NUMERIC_DATE, saleDayKey, formatSaleDateRange } from '../../lib/saleDates';
 
 interface Sale {
   id: string;
@@ -292,7 +292,7 @@ export default function OrganizerCalendarPage() {
                               <span className="font-medium">Type:</span> {sale.saleType || 'ESTATE'}
                             </p>
                             <p>
-                              <span className="font-medium">Dates:</span> {formatSaleDate(sale, 'startDate', NUMERIC_DATE)} – {formatSaleDate(sale, 'endDate', NUMERIC_DATE)}
+                              <span className="font-medium">Dates:</span> {formatSaleDateRange(sale, { start: NUMERIC_DATE })}
                             </p>
                           </div>
                         </button>

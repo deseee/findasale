@@ -64,7 +64,7 @@ import SmartSearchViewsCard from '../../components/SmartSearchViewsCard';
 import DemandSignalsCard from '../../components/DemandSignalsCard';
 import PlatformHighlightsWidget from '../../components/PlatformHighlightsWidget';
 import { describeInclusiveRates, formatInclusiveFeeRate, getInclusivePlatformFeeRate } from '../../lib/platformFees';
-import { formatSaleDate } from '../../lib/saleDates';
+import { formatSaleDate, formatSaleDateRange } from '../../lib/saleDates';
 
 // DEAD CODE, intentionally kept (not approved for removal): this constant was never rendered.
 // The Selling Tools quick-access grid is now built from lib/organizerNav.ts (entries flagged
@@ -1305,13 +1305,7 @@ const OrganizerDashboard = () => {
                                     {' • '}
                                     {activeSale.status === 'PUBLISHED' ? (
                                       <>
-                                        📅 {formatSaleDate(activeSale, 'startDate')}
-                                        {activeSale.endDate && (
-                                          <>
-                                            {' – '}
-                                            {formatSaleDate(activeSale, 'endDate')}
-                                          </>
-                                        )}
+                                        📅 {activeSale.endDate ? formatSaleDateRange(activeSale) : formatSaleDate(activeSale, 'startDate')}
                                       </>
                                     ) : (
                                       formatSaleDate(activeSale, 'startDate')

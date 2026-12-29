@@ -24,6 +24,7 @@ export interface SaleItemSummary {
   updatedAt?: string | null;
   createdAt?: string | null;
   startDate?: string | null;
+  datesAreDayOnly?: boolean | null;
   stats?: {
     itemCount?: number;
     liveItemCount?: number;

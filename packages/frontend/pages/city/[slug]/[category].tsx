@@ -16,7 +16,7 @@ import { GetStaticProps, GetStaticPaths } from 'next';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
-import { formatSaleDate } from '@/lib/saleDates';
+import { SHORT_DAY_AND_YEAR, formatSaleDateRange } from '@/lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useClientNow } from '@/hooks/useClientNow';
@@ -348,11 +348,7 @@ export default function CityCategoryPage({
 
                       <p className="text-xs text-warm-600 dark:text-warm-400">
                         {sale.isOngoing ? 'Always open' : (
-                          <>
-                            {formatSaleDate(sale, 'startDate')}
-                            {' – '}
-                            {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
-                          </>
+                          formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR })
                         )}
                       </p>
 

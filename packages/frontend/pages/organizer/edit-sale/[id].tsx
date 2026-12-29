@@ -34,6 +34,7 @@ import SaleItemsNudgeBanner from '../../../components/SaleItemsNudgeBanner';
 import RedateSalePrompt from '../../../components/RedateSalePrompt';
 import VerifyEmailToPublishBanner from '../../../components/VerifyEmailToPublishBanner'; // 2026-10-23: verify to publish // 2026-10-23: one-click re-date when the dates have passed
 import { saleDatesHavePassed } from '../../../lib/saleRedate';
+import { firstSaleDateProblem, saleDateFieldsOf, saleDateProblems, saleDatesToSave, saleDatesTouched } from '../../../lib/saleDateForm';
 import { useSaleItemStatus, getSaleItemState, isSecondSaleOrLater } from '../../../hooks/useSaleItemStatus';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../../lib/platformFees'; // platform-set auction buyer premium — not organizer-configurable
 
@@ -228,28 +229,10 @@ const EditSalePage = () => {
     if (formInitialized.current) return; // Skip resets after first init
     formInitialized.current = true;
 
-    // Convert ISO date strings to YYYY-MM-DD format for input type="date"
-    const formatDate = (isoDate: string | undefined) => {
-      if (!isoDate) return '';
-      return new Date(isoDate).toISOString().split('T')[0];
-    };
-
-    // Extract local HH:MM from ISO string for time inputs
-    const formatTime = (isoDate: string | undefined, fallback: string) => {
-      if (!isoDate) return fallback;
-      const d = new Date(isoDate);
-      const h = d.getHours().toString().padStart(2, '0');
-      const m = d.getMinutes().toString().padStart(2, '0');
-      return `${h}:${m}`;
-    };
-
     setFormData({
       title: sale.title,
       description: sale.description ?? '',
-      startDate: formatDate(sale.startDate),
-      endDate: formatDate(sale.endDate),
-      startTime: formatTime(sale.startDate, '09:00'),
-      endTime: formatTime(sale.endDate, '15:00'),
+      ...saleDateFieldsOf(sale),
       address: sale.address,
       city: sale.city,
       state: sale.state,
@@ -361,8 +344,7 @@ const EditSalePage = () => {
       const saleData = {
         ...rest,
         ...newAddress,
-        startDate: rest.startDate ? new Date(`${rest.startDate}T${startTime}`).toISOString() : rest.startDate,
-        endDate: rest.endDate ? new Date(`${rest.endDate}T${endTime}`).toISOString() : rest.endDate,
+        ...saleDatesToSave({ startDate: rest.startDate, endDate: rest.endDate, startTime, endTime }, sale ?? {}),
         // Feature #411: Dorm Dash: convert date-only string to ISO datetime for backend
         moveOutDate: rest.moveOutDate ? new Date(`${rest.moveOutDate}T23:59:59`).toISOString() : undefined,
       };
@@ -736,24 +718,14 @@ const EditSalePage = () => {
 
   // After a one-click re-date, show the new dates in the form (it only initialises once) and refetch.
   const handleRedated = (dates: { startDate: string; endDate: string }) => {
-    const toDateInput = (iso: string) => {
-      const d = new Date(iso);
-      const pad = (n: number) => n.toString().padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    };
-    const toTimeInput = (iso: string) => {
-      const d = new Date(iso);
-      return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
-    };
-    setFormData(prev => ({
-      ...prev,
-      startDate: toDateInput(dates.startDate),
-      endDate: toDateInput(dates.endDate),
-      startTime: toTimeInput(dates.startDate),
-      endTime: toTimeInput(dates.endDate),
-    }));
+    setFormData(prev => ({ ...prev, ...saleDateFieldsOf({ ...dates, datesAreDayOnly: false }) }));
     refetch();
   };
+
+  // Same rule as the create-sale form. A sale that exists may lie in the past, and one day is fine if it closes after it opens.
+  const dateProblem = !formData.startDate || !formData.endDate
+    ? 'Set a start date and an end date'
+    : firstSaleDateProblem(saleDateProblems(formData, { allowPast: true }));
 
   const focusDateFields = () => {
     const el = document.getElementById('edit-startDate');
@@ -948,6 +920,7 @@ const EditSalePage = () => {
               saleId={id}
               startDate={sale.startDate || sale.endDate}
               endDate={sale.endDate}
+              datesAreDayOnly={sale.datesAreDayOnly}
               onRedated={handleRedated}
               onPickOtherDates={focusDateFields}
               className="mb-4"
@@ -1053,6 +1026,12 @@ const EditSalePage = () => {
                   showToast('Please choose which vendor booth this sale is for.', 'error');
                   return;
                 }
+              }
+              // Odd dates from an import don't stand in the way of a new title.
+              if (dateProblem && formData.saleType !== 'RETAIL' && saleDatesTouched(formData, sale ?? {})) {
+                showToast(`Please fix the dates. ${dateProblem}`, 'error');
+                focusDateFields();
+                return;
               }
               updateMutation.mutate();
             }}
@@ -1243,6 +1222,9 @@ const EditSalePage = () => {
                     />
                   </div>
                 </div>
+                {dateProblem && saleDatesTouched(formData, sale ?? {}) && (
+                  <p role="alert" className="text-sm text-red-600 dark:text-red-400">{dateProblem}</p>
+                )}
               </>
             )}
 
