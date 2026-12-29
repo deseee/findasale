@@ -4,7 +4,7 @@
  */
 
 const mockPrisma: any = {
-  item: { findUnique: jest.fn(), update: jest.fn() },
+  item: { findUnique: jest.fn(), updateMany: jest.fn() },
   itemKitComponent: { findMany: jest.fn() },
   organizer: { findUnique: jest.fn(), findFirst: jest.fn() },
   workspaceMember: { findFirst: jest.fn() },
@@ -264,11 +264,27 @@ describe('organizer confirms the lot number', () => {
     for (const k of ['userEditedFields', 'isSet', 'bulkLot']) expect(res.body[k]).toBeUndefined();
   });
 
-  it('records quantity as organizer-set, keeping earlier entries', async () => {
+  it('appends quantity without rewriting the other field locks', async () => {
     mockPrisma.item.findUnique.mockResolvedValue(row());
+    mockPrisma.item.updateMany.mockResolvedValue({ count: 1 });
     const res = await call(confirmLotCount, OWNER, { quantity: 40 });
     expect(res.statusCode).toBe(200);
-    expect(mockPrisma.item.update).toHaveBeenCalledWith({ where: { id: 'k1' }, data: { userEditedFields: ['title', 'quantity'] } });
+    expect(mockPrisma.item.updateMany).toHaveBeenCalledWith({
+      where: { id: 'k1', quantity: 40 },
+      data: { userEditedFields: { push: 'quantity' } },
+    });
+  });
+
+  it('is a 409 when the number changes between the read and the write', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(row());
+    mockPrisma.item.updateMany.mockResolvedValue({ count: 0 });
+    expect((await call(confirmLotCount, OWNER, { quantity: 40 })).statusCode).toBe(409);
+  });
+
+  it('writes nothing when already confirmed', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(row({ userEditedFields: ['quantity'] }));
+    expect((await call(confirmLotCount, OWNER, { quantity: 40 })).statusCode).toBe(200);
+    expect(mockPrisma.item.updateMany).not.toHaveBeenCalled();
   });
 
   it('refuses a stale or meaningless number', async () => {
@@ -277,7 +293,7 @@ describe('organizer confirms the lot number', () => {
     for (const body of [undefined, {}, { quantity: '40' }, { quantity: 1 }]) {
       expect((await call(confirmLotCount, OWNER, body)).statusCode).toBe(400);
     }
-    expect(mockPrisma.item.update).not.toHaveBeenCalled();
+    expect(mockPrisma.item.updateMany).not.toHaveBeenCalled();
   });
 
   it('refuses anonymous viewers, shoppers and another organizer', async () => {
@@ -286,6 +302,6 @@ describe('organizer confirms the lot number', () => {
     expect((await call(confirmLotCount, SHOPPER, { quantity: 40 })).statusCode).toBe(403);
     const other = { id: 'other', role: 'ORGANIZER', roles: ['ORGANIZER'] };
     expect((await call(confirmLotCount, other, { quantity: 40 })).statusCode).toBe(404);
-    expect(mockPrisma.item.update).not.toHaveBeenCalled();
+    expect(mockPrisma.item.updateMany).not.toHaveBeenCalled();
   });
 });

@@ -1360,10 +1360,17 @@ export const confirmLotCount = async (req: AuthRequest, res: Response) => {
     if (quantity !== item.quantity) {
       return res.status(409).json({ message: 'The saved number changed. Reload the item and check it again.' });
     }
-    await prisma.item.update({
-      where: { id: item.id },
-      data: { userEditedFields: Array.from(new Set([...(item.userEditedFields ?? []), 'quantity'])) },
-    });
+    if (!(item.userEditedFields ?? []).includes('quantity')) {
+      // push, never a rewrite of the array read above (that would drop a field lock saved in between); the quantity
+      // in the where clause refuses a number that changed in between.
+      const { count } = await prisma.item.updateMany({
+        where: { id: item.id, quantity },
+        data: { userEditedFields: { push: 'quantity' } },
+      });
+      if (count === 0) {
+        return res.status(409).json({ message: 'The saved number changed. Reload the item and check it again.' });
+      }
+    }
     res.json({ lotCountNeedsConfirm: false });
   } catch (error) {
     console.error('Error confirming lot count:', error);
