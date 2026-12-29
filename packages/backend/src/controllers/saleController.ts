@@ -2759,10 +2759,13 @@ const joinLineOnCheckin = async (
   saleId: string,
   userId: string,
   sale: Parameters<typeof lineJoinBlock>[0] &
-    Parameters<typeof getLineSession>[0] & { organizer?: Parameters<typeof lineJoinBlock>[1] }
+    Parameters<typeof getLineSession>[0] & { organizer?: Parameters<typeof lineJoinBlock>[1]; publishedAt?: Date | null },
+  explorerRank?: Parameters<typeof isSaleLocked>[1]
 ): Promise<number | null> => {
   try {
     if (lineJoinBlock(sale, sale.organizer)) return null;
+    // Same early-access rule as Join Line.
+    if (sale.publishedAt && isSaleLocked(sale.publishedAt, explorerRank || 'INITIATE')) return null;
     const line = await getLineSession(sale, sale.organizer?.timezone);
     if (!line?.acceptingJoins) return null;
     const { entry } = await withLineLock(saleId, (tx) => ensureInLine(tx, saleId, userId, line));
@@ -2793,7 +2796,7 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
       select: {
         id: true, title: true, status: true, lat: true, lng: true, startDate: true, endDate: true,
         state: true, sourceName: true,
-        organizerId: true, deletedAt: true, isOngoing: true, purchaseModel: true, alaCarteFeePaid: true,
+        organizerId: true, publishedAt: true, deletedAt: true, isOngoing: true, purchaseModel: true, alaCarteFeePaid: true,
         organizer: { select: { id: true, timezone: true, subscriptionTier: true } },
       },
     });
@@ -2849,7 +2852,7 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
 
     if (todayCheckin) {
       // A repeat scan still puts a shopper who has no place into the line (2026-12-29).
-      const repeatPosition = await joinLineOnCheckin(saleId, userId, sale);
+      const repeatPosition = await joinLineOnCheckin(saleId, userId, sale, (req as any).user?.explorerRank);
       return res.json({
         success: true,
         xpEarned: 0,
@@ -2882,7 +2885,7 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
       return res.status(500).json({ message: 'Failed to award XP' });
     }
 
-    const queuePosition = await joinLineOnCheckin(saleId, userId, sale);
+    const queuePosition = await joinLineOnCheckin(saleId, userId, sale, (req as any).user?.explorerRank);
 
     // Feature #399: Local Legend badge — check after recording check-in
     // SaleCheckin is the source of truth for unique visits per sale per user

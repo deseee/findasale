@@ -121,8 +121,11 @@ export interface SmsSenderContext {
 export interface SmsBatchOptions extends SmsSenderContext {
   /** Refuse to start while another bulk send for this organizer is in flight (double-click / multi-process guard). */
   exclusive?: boolean;
-  /** Called with each normalized number Twilio accepted, so a caller can resume a send the cap cut short. */
-  onSent?: (phone: string) => void;
+  /**
+   * Awaited after each chunk with the normalized numbers Twilio accepted, so a caller can record them as the send
+   * goes and resume a send that was cut short.
+   */
+  onSent?: (phones: string[]) => void | Promise<void>;
 }
 
 export type SmsBatchBlock =
@@ -541,7 +544,6 @@ export async function sendCompliantSmsBatch(items: SmsItem[], opts: SmsBatchOpti
         const r = settled[j];
         if (r.ok) {
           result.sent++;
-          opts.onSent?.(chunk[j].phone);
         } else if (r.carrierBlocked) {
           carrierBlocked++;
           await recordSmsOptOut(chunk[j].phone, null, 'TWILIO_21610').catch((e: unknown) =>
@@ -550,6 +552,14 @@ export async function sendCompliantSmsBatch(items: SmsItem[], opts: SmsBatchOpti
         } else {
           result.failed++;
           console.error(`[SMS] Failed to send to ${maskPhone(chunk[j].phone)}: ${describeSendError(r.error)}`);
+        }
+      }
+      const accepted = chunk.filter((_, j) => settled[j].ok).map((c) => c.phone);
+      if (accepted.length > 0 && opts.onSent) {
+        try {
+          await opts.onSent(accepted);
+        } catch (err) {
+          console.error('[SMS] could not record sent numbers:', (err as Error)?.message);
         }
       }
     }

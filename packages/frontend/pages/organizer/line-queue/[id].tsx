@@ -6,6 +6,7 @@
  * Features:
  *  - Waiting / Notified / Entered breakdown
  *  - "Call Next" — SMS the next person in line
+ *  - "Close Line" stops new people joining; Start Line reopens it
  *  - "Notify All" — position update SMS blast to all waiting shoppers
  *  - "Mark as Entered", "Skip" (to the end) and "Remove" per person, with how long each has waited
  *  - "Start Line" opens the line for the sale day (nobody can join before that) and adds checked-in shoppers and
@@ -89,6 +90,10 @@ const LineQueuePage = () => {
 
   const [entries, setEntries] = useState<LineEntry[]>([]);
   const [lineOpen, setLineOpen] = useState<boolean | null>(null);
+  const [acceptingJoins, setAcceptingJoins] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  // Set when starting the next day would end an earlier line that still has people in it.
+  const [endPreviousMessage, setEndPreviousMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -112,6 +117,7 @@ const LineQueuePage = () => {
       // A plain list means an older server that does not report whether the line is open.
       setEntries(Array.isArray(res.data) ? res.data : res.data.entries);
       setLineOpen(Array.isArray(res.data) ? null : res.data.open);
+      setAcceptingJoins(Array.isArray(res.data) ? false : !!res.data.acceptingJoins);
       setLoadError(null);
       setLastSyncedAt(new Date());
       hasLoadedOnce.current = true;
@@ -171,15 +177,20 @@ const LineQueuePage = () => {
     }
   };
 
-  const startLine = async () => {
+  const startLine = async (confirmEndPrevious = false) => {
     setConfirmStart(false);
+    setEndPreviousMessage(null);
     setStartResult(null);
     setActionLoading('start');
     try {
-      const res = await api.post(`/lines/${saleId}/start`);
+      const res = await api.post(`/lines/${saleId}/start`, confirmEndPrevious ? { confirmEndPrevious: true } : {});
       setStartResult({ ok: true, text: describeStart(res.data) });
       await loadStatus();
     } catch (err: any) {
+      if (err?.response?.data?.code === 'PREVIOUS_LINE_ACTIVE') {
+        setEndPreviousMessage(err.response.data.message);
+        return;
+      }
       setStartResult({ ok: false, text: err?.response?.data?.message ?? 'Could not start the line. Try again.' });
     } finally {
       setActionLoading(null);
@@ -267,7 +278,13 @@ const LineQueuePage = () => {
               </p>
             )}
             <p className="mt-2 text-xs text-warm-500 dark:text-gray-400">
-              {lineOpen === true ? 'The line is open. ' : lineOpen === false ? 'The line is not open, so shoppers cannot join yet. ' : ''}
+              {lineOpen === false
+                ? 'The line is not open, so shoppers cannot join yet. '
+                : lineOpen
+                ? acceptingJoins
+                  ? 'The line is open. '
+                  : 'The line is closed to new people. Finish the people already in it. '
+                : ''}
               Safe to run again. On a multi-day sale, start it each day.{' '}
               <Link href={`/organizer/print-kit/${saleId}`} className="underline">
                 Print the entrance QR code
@@ -280,8 +297,37 @@ const LineQueuePage = () => {
             title="Start the line?"
             message={START_LINE_MESSAGE}
             confirmLabel="Start Line"
-            onConfirm={startLine}
+            onConfirm={() => startLine()}
             onCancel={() => setConfirmStart(false)}
+          />
+          <ConfirmDialog
+            isOpen={!!endPreviousMessage}
+            title="End the earlier line?"
+            message={`${endPreviousMessage ?? ''} To keep calling them, cancel and finish that line first.`}
+            confirmLabel="Start next day"
+            variant="danger"
+            onConfirm={() => startLine(true)}
+            onCancel={() => setEndPreviousMessage(null)}
+          />
+          {acceptingJoins && (
+            <button
+              disabled={actionLoading !== null}
+              onClick={() => setConfirmClose(true)}
+              className="w-full mb-4 border border-warm-300 dark:border-gray-700 text-warm-800 dark:text-gray-300 py-3 rounded-xl font-semibold hover:bg-warm-100 dark:hover:bg-gray-700 disabled:opacity-40"
+            >
+              {actionLoading === 'close' ? 'Closing…' : 'Close Line'}
+            </button>
+          )}
+          <ConfirmDialog
+            isOpen={confirmClose}
+            title="Close the line?"
+            message="Nobody new can join. Everyone already in line keeps their place and can still be called. Start Line opens it again."
+            confirmLabel="Close Line"
+            onConfirm={() => {
+              setConfirmClose(false);
+              handleAction('close', () => api.post(`/lines/${saleId}/close`), 'The line is closed to new people');
+            }}
+            onCancel={() => setConfirmClose(false)}
           />
           <ConfirmDialog
             isOpen={!!removeTarget}
@@ -324,7 +370,10 @@ const LineQueuePage = () => {
               onClick={() => handleAction(
                 'notifyAll',
                 () => api.post(`/lines/${saleId}/notify`),
-                `Position update sent to ${waiting.length} shopper${waiting.length !== 1 ? 's' : ''}`
+                (data) =>
+                  data?.smsSent
+                    ? `Position update texted to ${data.smsSent} shopper${data.smsSent !== 1 ? 's' : ''}`
+                    : 'No texts were sent'
               )}
               className="flex-1 bg-white dark:bg-gray-800 border border-warm-300 dark:border-gray-700 text-warm-800 dark:text-gray-300 py-3 rounded-xl font-semibold disabled:opacity-40 hover:bg-warm-50 dark:hover:bg-gray-700 transition-colors"
             >

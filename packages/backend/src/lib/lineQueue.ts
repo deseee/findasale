@@ -16,6 +16,9 @@ import { loadSaleDays, zonedWallTimeToUtc } from '../utils/saleDays';
 import { saleHasProFeatures, SaleEntitlementFields } from './saleProFeatures';
 
 export const LINE_OPEN_MARKER = '[line] open';
+// "Close Line": no new people. Written and counted like the open marker; Start Line writes the reopen.
+export const LINE_CLOSE_MARKER = '[line] closed';
+export const LINE_REOPEN_MARKER = '[line] reopened';
 /** SmsSendLog.message prefix listing the shoppers a "line is open" or "joined" text reached. */
 export const LINE_TOLD_PREFIX = '[line] told ';
 
@@ -95,28 +98,70 @@ export interface LineSaleRecord extends LineSale {
   deletedAt?: Date | null;
 }
 
-async function saleWindows(sale: LineSaleRecord, timeZone: string, now: Date): Promise<LineWindow[]> {
-  return lineWindows(sale, timeZone, now, sale.isOngoing ? [] : await loadSaleDays(sale.id));
+/** Explicit per-day hours. Read before taking the lock: a failed query inside a transaction would abort it. */
+export async function loadLineHours(sale: LineSaleRecord): Promise<LineWindow[]> {
+  return sale.isOngoing ? [] : loadSaleDays(sale.id);
 }
 
 export interface LineSession {
   openedAt: Date;
   window: LineWindow;
-  /** False once the day's hours are over (the organizer still has a short grace to finish). */
+  /** False once the day's hours are over or the organizer closed the line. */
   acceptingJoins: boolean;
+  /** The organizer tapped Close Line: nobody new joins, the people in line are still called. */
+  closedByOrganizer: boolean;
   isCurrent(entry: { updatedAt?: Date | string | null }): boolean;
   current<T extends { updatedAt?: Date | string | null }>(entries: T[]): T[];
 }
 
-const session = (openedAt: Date, window: LineWindow, now: Date): LineSession => ({
+const session = (openedAt: Date, window: LineWindow, now: Date, closed: boolean): LineSession => ({
   openedAt,
   window,
-  acceptingJoins: now < window.endsAt,
+  acceptingJoins: !closed && now < window.endsAt,
+  closedByOrganizer: closed,
   isCurrent: (e) => !e.updatedAt || new Date(e.updatedAt) >= openedAt,
   current(entries) {
     return entries.filter((e) => this.isCurrent(e));
   },
 });
+
+type Db = Pick<Prisma.TransactionClient, 'smsSendLog'>;
+// The extended client's types differ only nominally from Prisma.TransactionClient.
+export const lineDb = prisma as unknown as Db;
+
+/** The line as stored, read through the given client. Use getLineSession outside a transaction. */
+export async function readLineSession(
+  db: Db,
+  sale: LineSaleRecord,
+  timeZone: string,
+  hours: LineWindow[],
+  now: Date = new Date()
+): Promise<LineSession | null> {
+  const where = { organizerId: sale.organizerId, saleId: sale.id };
+  const marker = await db.smsSendLog.findFirst({
+    where: { ...where, message: LINE_OPEN_MARKER },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!marker) return null;
+  const window = lineWindows(sale, timeZone, marker.createdAt, hours).find((w) => w.endsAt > marker.createdAt);
+  if (!window || now.getTime() >= window.endsAt.getTime() + LINE_MANAGE_GRACE_MS) return null;
+  // The sale was moved after the line was opened.
+  if (window.startsAt.getTime() - marker.createdAt.getTime() > LINE_OPEN_LEAD_MS) return null;
+  const since = { gte: marker.createdAt };
+  const closes = await db.smsSendLog.count({ where: { ...where, message: LINE_CLOSE_MARKER, createdAt: since } });
+  const reopens = await db.smsSendLog.count({ where: { ...where, message: LINE_REOPEN_MARKER, createdAt: since } });
+  return session(marker.createdAt, window, now, closes > reopens);
+}
+
+/** A bookkeeping row: sentCount 0, so it never counts against the text cap. */
+export async function writeLineMarker(db: Db, organizerId: string, saleId: string, message: string, at: Date = new Date()) {
+  await db.smsSendLog.create({
+    data: {
+      organizerId, saleId, message,
+      segments: 0, recipientCount: 0, sentCount: 0, status: 'COMPLETE', createdAt: at,
+    },
+  });
+}
 
 /** The line that is open right now, or null. Fails closed. */
 export async function getLineSession(
@@ -126,35 +171,33 @@ export async function getLineSession(
 ): Promise<LineSession | null> {
   if (sale.deletedAt || sale.status !== 'PUBLISHED') return null;
   try {
-    const marker = await prisma.smsSendLog.findFirst({
-      where: { organizerId: sale.organizerId, saleId: sale.id, message: LINE_OPEN_MARKER },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (!marker) return null;
     const timeZone = saleTimeZone(sale.state ?? null, organizerTimeZone);
-    const windows = await saleWindows(sale, timeZone, marker.createdAt);
-    const window = windows.find((w) => w.endsAt > marker.createdAt);
-    if (!window || now.getTime() >= window.endsAt.getTime() + LINE_MANAGE_GRACE_MS) return null;
-    // The sale was moved after the line was opened.
-    if (window.startsAt.getTime() - marker.createdAt.getTime() > LINE_OPEN_LEAD_MS) return null;
-    return session(marker.createdAt, window, now);
+    return await readLineSession(lineDb, sale, timeZone, await loadLineHours(sale), now);
   } catch (err) {
     console.warn('[line] could not read the line state:', (err as Error)?.message);
     return null;
   }
 }
 
+export type OpenLineResult =
+  | { line: LineSession; checkinsSince: Date }
+  /** The earlier day's line still has people in it; opening the next day ends it. */
+  | { peopleStillWaiting: number };
+
 /**
- * Opens the line for the current or next sale day, or returns the one already open for it. Null when no day starts
- * within 24 hours. Call inside withLineLock.
+ * Opens (or reopens) the line for the current or next sale day. Null when no day starts within 24 hours.
+ * Call inside withLineLock, with hours from loadLineHours read before it.
  */
 export async function openLineSession(
+  tx: Prisma.TransactionClient,
   sale: LineSaleRecord,
-  organizerTimeZone?: string | null,
+  organizerTimeZone: string | null | undefined,
+  hours: LineWindow[],
+  confirmEndPrevious: boolean,
   now: Date = new Date()
-): Promise<(LineSession & { checkinsSince: Date }) | null> {
+): Promise<OpenLineResult | null> {
   const timeZone = saleTimeZone(sale.state ?? null, organizerTimeZone);
-  const windows = await saleWindows(sale, timeZone, now);
+  const windows = lineWindows(sale, timeZone, now, hours);
   const index = windows.findIndex((w) => w.endsAt > now);
   const window = windows[index];
   if (!window || window.startsAt.getTime() - now.getTime() > LINE_OPEN_LEAD_MS) return null;
@@ -164,22 +207,21 @@ export async function openLineSession(
       ? window.startsAt
       : windows[index - 1]?.endsAt ?? new Date(window.startsAt.getTime() - LINE_OPEN_LEAD_MS);
 
-  const open = await getLineSession(sale, organizerTimeZone, now);
-  if (open && open.window.endsAt.getTime() === window.endsAt.getTime()) return Object.assign(open, { checkinsSince });
+  const open = await readLineSession(tx, sale, timeZone, hours, now);
+  if (open && open.window.endsAt.getTime() === window.endsAt.getTime()) {
+    if (!open.closedByOrganizer) return { line: open, checkinsSince };
+    await writeLineMarker(tx, sale.organizerId, sale.id, LINE_REOPEN_MARKER, now);
+    return { line: session(open.openedAt, window, now, false), checkinsSince };
+  }
+  if (open && !confirmEndPrevious) {
+    const stillThere = open
+      .current(await tx.lineEntry.findMany({ where: { saleId: sale.id } }))
+      .filter((e) => e.status === 'WAITING' || e.status === 'NOTIFIED').length;
+    if (stillThere > 0) return { peopleStillWaiting: stillThere };
+  }
 
-  await prisma.smsSendLog.create({
-    data: {
-      organizerId: sale.organizerId,
-      saleId: sale.id,
-      message: LINE_OPEN_MARKER,
-      segments: 0,
-      recipientCount: 0,
-      sentCount: 0,
-      status: 'COMPLETE',
-      createdAt: now,
-    },
-  });
-  return Object.assign(session(now, window, now), { checkinsSince });
+  await writeLineMarker(tx, sale.organizerId, sale.id, LINE_OPEN_MARKER, now);
+  return { line: session(now, window, now, false), checkinsSince };
 }
 
 /** True once the sale is over. Permanent storefronts never end. */

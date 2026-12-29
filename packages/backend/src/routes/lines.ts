@@ -10,6 +10,7 @@ import {
   leaveLine,
   skipEntry,
   removeEntry,
+  closeLine,
 } from '../controllers/lineController';
 import { authenticate } from '../middleware/auth';
 import { requireTierOrSaleUpgrade } from '../middleware/requireTier';
@@ -36,6 +37,7 @@ const proOrUpgradedSaleOfEntry = requireTierOrSaleUpgrade('PRO', async (req) => 
 // (/start, /next, /notify, /broadcast) go through services/compliantSms.ts (consent, STOP list, quiet hours,
 // sender prefix + STOP footer, daily cap, SmsSendLog) and, for the bulk ones, the line burst/hourly limiters.
 router.post('/:saleId/start', authenticate, proOrUpgradedSale, lineSmsBurstLimiter, lineSmsHourlyLimiter, startLine);
+router.post('/:saleId/close', authenticate, proOrUpgradedSale, closeLine);
 router.post('/:saleId/next', authenticate, proOrUpgradedSale, callNext);
 router.get('/:saleId/status', authenticate, proOrUpgradedSale, getLineStatus);
 // T4: /notify — "now serving #N" SMS blast to all waiting shoppers

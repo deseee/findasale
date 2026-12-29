@@ -14,7 +14,7 @@ const mockPush = jest.fn((..._a: unknown[]) => Promise.resolve());
 jest.mock('../utils/webpush', () => ({ sendPushNotification: (...a: unknown[]) => mockPush(...a) }));
 
 import {
-  skipEntry, removeEntry, callNext, getLineStatus, getMyPosition, joinLine, leaveLine, startLine, markAsEntered,
+  skipEntry, removeEntry, callNext, getLineStatus, getMyPosition, joinLine, leaveLine, startLine, markAsEntered, closeLine, broadcastPositionUpdates,
 } from '../controllers/lineController';
 
 const DAY1 = new Date('2026-09-30T15:00:00Z');
@@ -261,5 +261,107 @@ describe('texts around starting the line', () => {
     jest.setSystemTime(DAY1);
     expect((await call(joinLine, 'a')).statusCode).toBe(201);
     expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the next day does not silently end a line still being finished', () => {
+  const nextDayInGrace = () => jest.setSystemTime(new Date('2026-09-30T23:00:00Z')); // 6 PM CDT, day 1 closed at 5 PM
+  const start = async (body: Record<string, unknown> = {}) => {
+    const res: any = { statusCode: 200, status(c: number) { this.statusCode = c; return this; }, json(b: any) { this.body = b; return this; } };
+    await startLine({ user: { id: 'ou' }, params: { saleId: 's1' }, body, headers: {} } as any, res);
+    return res;
+  };
+
+  it('asks first, changes nothing, and lets the organizer finish the earlier line', async () => {
+    row('a', 1);
+    nextDayInGrace();
+    const res = await start();
+    expect(res.statusCode).toBe(409);
+    expect(res.body).toMatchObject({ code: 'PREVIOUS_LINE_ACTIVE', waiting: 1 });
+    expect((await call(callNext, 'ou')).statusCode).toBe(200);
+  });
+
+  it('starts the next day once confirmed', async () => {
+    row('a', 1);
+    nextDayInGrace();
+    const res = await start({ confirmEndPrevious: true });
+    expect(res.statusCode).toBe(200);
+    expect((await call(getLineStatus, 'ou')).body).toEqual([]);
+  });
+
+  it('does not ask when nobody is left', async () => {
+    row('a', 1, 'ENTERED');
+    nextDayInGrace();
+    expect((await start()).statusCode).toBe(200);
+  });
+});
+
+describe('close line', () => {
+  it('stops new people, keeps the line callable, and Start Line reopens it', async () => {
+    row('a', 1);
+    expect((await call(closeLine, 'ou')).statusCode).toBe(200);
+    expect((await call(joinLine, 'b')).statusCode).toBe(400);
+    expect((await call(getMyPosition, 'b')).body).toMatchObject({ canJoin: false, closed: true });
+    expect((await call(callNext, 'ou')).statusCode).toBe(200);
+    expect((await call(closeLine, 'ou')).statusCode).toBe(409);
+    jest.setSystemTime(new Date(DAY1.getTime() + 60000));
+    expect((await call(startLine, 'ou')).statusCode).toBe(200);
+    expect((await call(joinLine, 'b')).statusCode).toBe(201);
+    expect(snapshot()).toEqual([['a', 1, 'NOTIFIED'], ['b', 2, 'WAITING']]);
+  });
+
+  it('another organizer is refused', async () => {
+    expect((await call(closeLine, 'other')).statusCode).toBe(403);
+  });
+});
+
+describe('repeat texts and counts', () => {
+  const consent = (userId: string, phone: string) =>
+    mockFake.prisma.saleSubscriber.insert({ saleId: 's1', userId, phone, smsConsentAt: DAY1 });
+  const turnTexts = () => mockCreate.mock.calls.filter((c: any[]) => c[0].body.includes('your turn at')).length;
+
+  it('skip then call again does not keep sending "your turn"', async () => {
+    consent('a', '+12695550101');
+    row('a', 1);
+    row('b', 2);
+    const cycle = async () => {
+      await call(callNext, 'ou');
+      await call(skipEntry, 'ou', { lineEntryId: 'le-a' });
+      await call(skipEntry, 'ou', { lineEntryId: 'le-b' });
+    };
+    await cycle();
+    await cycle();
+    expect(turnTexts()).toBe(1);
+    for (let i = 1; i <= 3; i++) {
+      jest.setSystemTime(new Date(DAY1.getTime() + i * 11 * 60000));
+      await cycle();
+    }
+    expect(turnTexts()).toBe(2);
+  });
+
+  it('one number held by two accounts is texted once, not again on the next start', async () => {
+    consent('a', '+12695550101');
+    consent('b', '(269) 555-0101');
+    await call(startLine, 'ou');
+    await call(startLine, 'ou');
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('Notify All reports texts sent, not people waiting', async () => {
+    consent('a', '+12695550101');
+    row('a', 1);
+    row('b', 2);
+    expect((await call(broadcastPositionUpdates, 'ou')).body).toMatchObject({ smsSent: 1, totalWaiting: 2 });
+  });
+
+  it('records who was texted chunk by chunk, so a cut-off send does not repeat them', async () => {
+    for (let i = 0; i < 25; i++) consent(`u${i}`, `+1269555${3000 + i}`);
+    const toldBeforeLastSend: number[] = [];
+    mockCreate.mockImplementation(async () => {
+      toldBeforeLastSend.push(mockFake.prisma.smsSendLog.rows.filter((r: any) => r.message.startsWith('[line] told ')).length);
+      return { sid: 'SM' };
+    });
+    await call(startLine, 'ou');
+    expect(toldBeforeLastSend[toldBeforeLastSend.length - 1]).toBeGreaterThan(0);
   });
 });

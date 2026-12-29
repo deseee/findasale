@@ -10,6 +10,7 @@ import { useToast } from './ToastContext';
 
 interface LineState {
   canJoin: boolean;
+  closed?: boolean;
   position?: number;
   aheadOfYou?: number;
   status?: 'WAITING' | 'NOTIFIED' | 'ENTERED' | 'CANCELLED';
@@ -28,7 +29,7 @@ const JoinLineCard: React.FC<{ saleId: string; userId: string }> = ({ saleId, us
         return res.data.open === false ? null : (res.data as LineState);
       } catch (err: any) {
         // Not in the line yet: the 404 says whether joining is possible.
-        if (err?.response?.status === 404) return { canJoin: !!err.response.data?.canJoin };
+        if (err?.response?.status === 404) return { canJoin: !!err.response.data?.canJoin, closed: !!err.response.data?.closed };
         throw err;
       }
     },
@@ -72,6 +73,13 @@ const JoinLineCard: React.FC<{ saleId: string; userId: string }> = ({ saleId, us
         <button type="button" onClick={() => refetch()} className="underline font-medium">
           Retry
         </button>
+      </div>
+    );
+  }
+  if (data?.closed && !inLine && !entered) {
+    return (
+      <div role="status" className="rounded-xl border border-black/10 dark:border-white/10 bg-[#FBF8F2] dark:bg-[#121826] p-4 text-sm">
+        The line for this sale is closed to new people.
       </div>
     );
   }

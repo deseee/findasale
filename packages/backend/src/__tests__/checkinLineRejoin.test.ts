@@ -25,13 +25,14 @@ describe('checkInToSale line wiring', () => {
   const body = src.slice(src.indexOf('export const checkInToSale'));
   it('joins the line on the already-checked-in path too', () => {
     const repeat = body.slice(body.indexOf('if (todayCheckin)'), body.indexOf("message: 'Already checked in today'"));
-    expect(repeat).toContain('joinLineOnCheckin(saleId, userId, sale)');
+    expect(repeat).toContain('joinLineOnCheckin(saleId, userId, sale, ');
     expect(repeat).toContain('queuePosition');
   });
   it('puts nobody in line unless the sale may have one and the organizer opened it', () => {
     const helper = src.slice(src.indexOf('const joinLineOnCheckin'), src.indexOf('export const checkInToSale'));
     expect(helper).toContain('lineJoinBlock(sale, sale.organizer)');
     expect(helper).toContain('!line?.acceptingJoins');
+    expect(helper).toContain('isSaleLocked(sale.publishedAt');
   });
 });
 

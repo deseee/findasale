@@ -15,17 +15,23 @@ import type { SmsBatchOptions, SmsBatchResult } from '../services/compliantSms';
 import { describeAllowedWindow } from '../services/smsComplianceService';
 import { maskPhoneDisplay } from '../utils/logMask';
 import {
+  LINE_CLOSE_MARKER,
   LINE_TOLD_PREFIX,
   ensureInLine,
   getLineSession,
+  lineDb,
   lineJoinBlock,
+  loadLineHours,
   nextPosition,
   openLineSession,
+  readLineSession,
   saleIsOver,
   withLineLock,
+  writeLineMarker,
 } from '../lib/lineQueue';
 import { normalizePhoneE164 } from '../services/smsComplianceService';
 import { isSaleLocked } from '../services/rankService';
+import { saleTimeZone } from '../utils/saleTimeZone';
 import { sendPushNotification } from '../utils/webpush';
 
 // Initialize Twilio client only if credentials are available
@@ -133,19 +139,17 @@ const getOrganizerForSale = async (userId: string, saleId: string) => {
 const LINE_OPENED_LOG = '[line] line opened';
 const NOT_WAITING = 'That person is no longer waiting in line';
 
-/** A bookkeeping row in SmsSendLog: sentCount 0, so it never counts against the text cap. */
 const writeMarker = async (organizerId: string, saleId: string, message: string): Promise<void> => {
   try {
-    await prisma.smsSendLog.create({
-      data: {
-        organizerId, saleId, message,
-        segments: 0, recipientCount: 0, sentCount: 0, status: 'COMPLETE', createdAt: new Date(),
-      },
-    });
+    await writeLineMarker(lineDb, organizerId, saleId, message);
   } catch (err) {
     console.warn('[line] could not write a line record:', (err as Error)?.message);
   }
 };
+
+// "Your turn" texts per person per line: skipping and calling again cannot keep texting them.
+const TURN_TEXT_GAP_MS = 10 * 60 * 1000;
+const TURN_TEXT_MAX = 2;
 
 /** Remember who a text reached, so Start Line can resume a send the daily cap cut short without repeating any. */
 const recordTold = async (organizerId: string, saleId: string, userIds: string[]): Promise<void> => {
@@ -181,11 +185,14 @@ export const startLine = async (req: AuthRequest, res: Response) => {
       take: 1000,
     });
 
+    const hours = await loadLineHours(ctx.sale);
+    const confirmEndPrevious = req.body?.confirmEndPrevious === true;
     const opened = await withLineLock(saleId, async (tx) => {
-      const line = await openLineSession(ctx.sale, ctx.organizer.timezone);
-      if (!line) return null;
+      const result = await openLineSession(tx, ctx.sale, ctx.organizer.timezone, hours, confirmEndPrevious);
+      if (!result || 'peopleStillWaiting' in result) return result;
+      const { line, checkinsSince } = result;
       const checkins = await tx.saleCheckin.findMany({
-        where: { saleId, checkinAt: { gte: line.checkinsSince } },
+        where: { saleId, checkinAt: { gte: checkinsSince } },
         orderBy: { checkinAt: 'asc' },
       });
 
@@ -220,6 +227,14 @@ export const startLine = async (req: AuthRequest, res: Response) => {
     if (!opened) {
       return res.status(400).json({ message: 'The line can be opened from 24 hours before the sale opens.' });
     }
+    if ('peopleStillWaiting' in opened) {
+      const n = opened.peopleStillWaiting;
+      return res.status(409).json({
+        code: 'PREVIOUS_LINE_ACTIVE',
+        waiting: n,
+        message: `${n} ${n === 1 ? 'person is' : 'people are'} still in the earlier line. Starting the next day's line ends it.`,
+      });
+    }
     const { line, lineEntries, addedCount } = opened;
 
     // Notify subscribers of their position (compliant path: consent, STOP list, quiet hours, prefix +
@@ -233,10 +248,12 @@ export const startLine = async (req: AuthRequest, res: Response) => {
       const userId = subscriber.userId as string;
       return !!subscriber.phone && positionByUser.has(userId) && !told.has(userId);
     });
-    const userByPhone = new Map(
-      due.map((sub) => [normalizePhoneE164(sub.phone as string) as string, sub.userId as string])
-    );
-    const reached: string[] = [];
+    // Two accounts can hold the same number; it gets one text, which covers both.
+    const usersByPhone = new Map<string, string[]>();
+    for (const sub of due) {
+      const phone = normalizePhoneE164(sub.phone as string);
+      if (phone) usersByPhone.set(phone, [...(usersByPhone.get(phone) ?? []), sub.userId as string]);
+    }
     const lineTitle = cleanSmsText(ctx.sale.title, 40);
     const smsResult = await sendCompliantSmsBatch(
       due.map((subscriber) => {
@@ -251,13 +268,10 @@ export const startLine = async (req: AuthRequest, res: Response) => {
       lineSmsContext(ctx.organizer, ctx.sale, {
         exclusive: true,
         logMessage: LINE_OPENED_LOG,
-        onSent: (phone) => {
-          const userId = userByPhone.get(phone);
-          if (userId) reached.push(userId);
-        },
+        onSent: (phones) =>
+          recordTold(ctx.organizer.id, saleId, phones.flatMap((phone) => usersByPhone.get(phone) ?? [])),
       })
     );
-    await recordTold(ctx.organizer.id, saleId, reached);
 
     const smsNote =
       smsResult.blocked === 'quiet_hours'
@@ -316,7 +330,16 @@ export const callNext = async (req: AuthRequest, res: Response) => {
 
     // One-to-one, real time: not held back by quiet hours (see lineSmsContext). Still needs confirmed consent.
     let smsOutcome: string = 'skipped_no_phone';
-    if (subscriber?.phone) {
+    const turnLog = `[line] your turn ${nextEntry.id}`;
+    const earlier = await prisma.smsSendLog.findMany({
+      where: { organizerId: ctx.organizer.id, saleId, message: turnLog, sentCount: { gt: 0 }, createdAt: { gte: line!.openedAt } },
+      select: { createdAt: true },
+    });
+    const textedRecently =
+      earlier.length >= TURN_TEXT_MAX || earlier.some((r) => Date.now() - r.createdAt.getTime() < TURN_TEXT_GAP_MS);
+    if (textedRecently) {
+      smsOutcome = 'skipped_already_sent';
+    } else if (subscriber?.phone) {
       const turnTitle = cleanSmsText(ctx.sale.title, 40);
       const sent = await sendCompliantSms(
         {
@@ -325,7 +348,7 @@ export const callNext = async (req: AuthRequest, res: Response) => {
           message: `It's your turn at "${turnTitle}"! Please proceed to the entrance now.`,
           altMessage: `It's your turn! Please proceed to the entrance now.`,
         },
-        lineSmsContext(ctx.organizer, ctx.sale, { enforceQuietHours: false, logMessage: '[line] your turn' })
+        lineSmsContext(ctx.organizer, ctx.sale, { enforceQuietHours: false, logMessage: turnLog })
       );
       smsOutcome = sent.outcome;
     }
@@ -335,6 +358,34 @@ export const callNext = async (req: AuthRequest, res: Response) => {
   } catch (error) {
     console.error('Error calling next person:', error);
     res.status(500).json({ message: 'Failed to call next person' });
+  }
+};
+
+// ─── ORGANIZER: Close the line to new people ──────────
+export const closeLine = async (req: AuthRequest, res: Response) => {
+  try {
+    const { saleId } = req.params;
+    if (!req.user) return res.status(401).json({ message: 'Unauthorized' });
+
+    const ctx = await getOrganizerForSale(req.user.id, saleId);
+    if (!ctx) {
+      return res.status(403).json({ message: 'Not authorized to manage this sale' });
+    }
+
+    const hours = await loadLineHours(ctx.sale);
+    const timeZone = saleTimeZone(ctx.sale.state ?? null, ctx.organizer.timezone);
+    const closed = await withLineLock(saleId, async (tx) => {
+      const line = await readLineSession(tx, ctx.sale, timeZone, hours);
+      if (!line?.acceptingJoins) return false;
+      await writeLineMarker(tx, ctx.organizer.id, saleId, LINE_CLOSE_MARKER);
+      return true;
+    });
+    if (!closed) return res.status(409).json({ message: 'The line is not open to new people.' });
+
+    res.json({ message: 'The line is closed to new people' });
+  } catch (error) {
+    console.error('Error closing line:', error);
+    res.status(500).json({ message: 'Failed to close the line' });
   }
 };
 
@@ -367,7 +418,14 @@ export const getLineStatus = async (req: AuthRequest, res: Response) => {
     }));
     // ?detail=1 also says whether the line is open. Without it the answer stays a plain list.
     res.json(
-      req.query?.detail ? { open: !!line, closesAt: line?.window.endsAt ?? null, entries: visible } : visible
+      req.query?.detail
+        ? {
+            open: !!line,
+            acceptingJoins: !!line?.acceptingJoins,
+            closesAt: line?.window.endsAt ?? null,
+            entries: visible,
+          }
+        : visible
     );
   } catch (error) {
     console.error('Error fetching line status:', error);
@@ -598,7 +656,8 @@ export const getMyPosition = async (req: AuthRequest, res: Response) => {
     });
 
     if (!line || !entry || !line.isCurrent(entry)) {
-      return res.status(404).json({ message: 'You are not in this line', canJoin });
+      // closed: the organizer stopped taking new people, so the sale page can say so.
+      return res.status(404).json({ message: 'You are not in this line', canJoin, closed: !!line?.closedByOrganizer });
     }
     // A sale that is over shows no line, even while the organizer finishes it.
     const open = !saleIsOver(sale, organizer?.timezone);

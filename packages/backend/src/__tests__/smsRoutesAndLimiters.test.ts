@@ -55,6 +55,7 @@ describe('lines routes', () => {
   it('every organizer line route requires PRO', () => {
     for (const [m, p] of [
       ['post', '/:saleId/start'],
+      ['post', '/:saleId/close'],
       ['post', '/:saleId/next'],
       ['get', '/:saleId/status'],
       ['post', '/:saleId/notify'],
