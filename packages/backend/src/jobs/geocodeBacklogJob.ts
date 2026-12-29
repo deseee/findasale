@@ -1,68 +1,54 @@
 /**
  * Geocode Backlog Cron — Automatically geocode published sales with missing lat/lng
  *
- * Runs every 2 hours. Fetches up to 200 PUBLISHED sales with lat IS NULL and
- * attempts geocoding via Nominatim (OSM) → US Census fallback strategy.
+ * Runs every 2 hours. Looks up to 200 PUBLISHED sales with lat IS NULL, never-tried ones
+ * first, via geocodingService (Nominatim, then US Census). An address that isn't found is
+ * tried again a day later, and after three misses once a week, for as long as it is published.
+ * A lookup that couldn't be made (outage, refusal) is no miss: that sale is due again next run.
  *
- * Nominatim ToS: 1 request/sec max. This job enforces 1,100ms between requests.
  * Google Maps API is intentionally NOT used (billing lockdown — see project docs).
  *
  * Wired in: packages/backend/src/index.ts alongside scheduleGeocodingAuditCron
  */
 
 import cron from 'node-cron';
-import axios from 'axios';
+import { createHash } from 'crypto';
+import { getCronCursor, saveCronCursor } from '../lib/cronCursor';
 import { prisma } from '../lib/prisma';
+import { geocodeAddressWithStatus } from '../services/geocodingService';
 import { cronGuard } from '../utils/cronGuard';
 
 const BATCH_SIZE = 200;
-const MIN_REQUEST_INTERVAL_MS = 1100; // Nominatim requires 1 req/sec; 1,100ms is safe
+/** How much of the backlog is read to pick a batch from; about 100 sales in December 2026. */
+const MAX_WAITING = 5000;
+
+const CENSUS_GAP_MS = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DAILY_MISSES = 3;
+const delayAfter = (misses: number) => (misses <= DAILY_MISSES ? DAY_MS : 7 * DAY_MS);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Module-level rate limit tracker shared within this job's run
-let lastNominatimRequestTime = 0;
-
 /**
- * Rate-limit-aware Nominatim GET with automatic delay enforcement.
+ * Misses so far and the time of the next try, per sale and address: a corrected address has another key, so it is tried at
+ * once. Kept as JSON in this job's CronCursor row, so it outlives a restart. If the row can't be read, every sale is due.
  */
-async function nominatimGet(params: Record<string, string | undefined>): Promise<any[]> {
-  const now = Date.now();
-  const elapsed = now - lastNominatimRequestTime;
-  if (elapsed < MIN_REQUEST_INTERVAL_MS) {
-    await sleep(MIN_REQUEST_INTERVAL_MS - elapsed);
+const JOB_NAME = 'geocodeBacklog';
+type Misses = Map<string, [misses: number, nextTryAt: number]>;
+
+async function loadMisses(): Promise<Misses> {
+  try {
+    return new Map(Object.entries(JSON.parse((await getCronCursor(JOB_NAME)) ?? '{}')));
+  } catch {
+    return new Map();
   }
-  lastNominatimRequestTime = Date.now();
-
-  const response = await axios.get('https://nominatim.openstreetmap.org/search', {
-    params: {
-      ...params,
-      format: 'json',
-      limit: 1,
-      countrycodes: 'us',
-    },
-    headers: {
-      'User-Agent': 'FindA.Sale/1.0 (https://finda.sale; support@finda.sale)',
-    },
-    timeout: 8000,
-  });
-
-  return Array.isArray(response.data) ? response.data : [];
 }
 
-interface GeoResult {
-  lat: number;
-  lng: number;
-}
+const saveMisses = (misses: Misses, processed: number) =>
+  saveCronCursor(JOB_NAME, JSON.stringify(Object.fromEntries(misses)), processed);
 
-// Canadian (and other non-US) province/territory codes. US Census 400s on these,
-// so we skip Strategy 3 and rely on Nominatim (which covers Canada).
-const NON_US_STATE_CODES = new Set([
-  'AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT',
-]);
-
-function isNonUsState(state: string): boolean {
-  return NON_US_STATE_CODES.has((state || '').trim().toUpperCase());
+function missKey(sale: { id: string; address: string | null; city: string | null; state: string | null; zip: string | null }): string {
+  return createHash('sha1').update([sale.id, sale.address, sale.city, sale.state, sale.zip].join('|')).digest('hex').slice(0, 16);
 }
 
 /**
@@ -86,108 +72,13 @@ function isUngeocodeable(address: string, city: string, state: string): boolean 
 }
 
 /**
- * Geocode a single address using the same 3-strategy chain as geocodeController.ts:
- *   Strategy 1: Nominatim structured query (street + city + state + zip)
- *   Strategy 2: Nominatim free-text fallback
- *   Strategy 3: US Census Geocoder (authoritative for US addresses)
- *
- * Returns null if all strategies fail.
- */
-async function geocodeSaleAddress(
-  address: string,
-  city: string,
-  state: string,
-  zip: string,
-  saleId: string
-): Promise<GeoResult | null> {
-  // Strategy 1: Structured Nominatim query
-  try {
-    const results = await nominatimGet({
-      street: address || undefined,
-      city,
-      state,
-      postalcode: zip || undefined,
-      country: 'us',
-    });
-
-    if (results.length > 0) {
-      return {
-        lat: parseFloat(results[0].lat),
-        lng: parseFloat(results[0].lon),
-      };
-    }
-  } catch (err) {
-    console.warn(`[geocodeBacklog] Strategy 1 (Nominatim structured) error for sale ${saleId}:`, (err as Error).message);
-  }
-
-  // Strategy 2: Nominatim free-text fallback
-  const fullAddress = [address, city, state, zip].filter(Boolean).join(', ');
-  try {
-    const results = await nominatimGet({
-      q: fullAddress,
-    });
-
-    if (results.length > 0) {
-      return {
-        lat: parseFloat(results[0].lat),
-        lng: parseFloat(results[0].lon),
-      };
-    }
-  } catch (err) {
-    console.warn(`[geocodeBacklog] Strategy 2 (Nominatim free-text) error for sale ${saleId}:`, (err as Error).message);
-  }
-
-  // Strategy 3: US Census Geocoder (US-only — skip for Canadian/non-US states,
-  // and skip when there's no street — the Census structured /address endpoint
-  // requires `street` and 400s outright without it, rather than returning an
-  // empty match list. Confirmed via live Railway logs 2026-07-20: repeated
-  // "Strategy 3 (US Census) error: Request failed with status code 400" for
-  // the 10 PUBLISHED sales that have city/state but no street on file.
-  if (isNonUsState(state) || !(address || '').trim()) {
-    return null;
-  }
-  try {
-    const censusResponse = await axios.get(
-      'https://geocoding.geo.census.gov/geocoder/locations/address',
-      {
-        params: {
-          street: address || undefined,
-          city,
-          state,
-          zip: zip || undefined,
-          benchmark: 'Public_AR_Current',
-          format: 'json',
-        },
-        timeout: 8000,
-      }
-    );
-
-    const matches = censusResponse.data?.result?.addressMatches;
-    if (Array.isArray(matches) && matches.length > 0) {
-      const match = matches[0];
-      return {
-        lat: match.coordinates.y,
-        lng: match.coordinates.x,
-      };
-    }
-  } catch (err) {
-    console.warn(`[geocodeBacklog] Strategy 3 (US Census) error for sale ${saleId} (street="${address}", zip="${zip}"):`, (err as Error).message);
-  }
-
-  return null;
-}
-
-/**
  * Main backlog geocoding function.
- * Fetches up to BATCH_SIZE PUBLISHED sales with null lat, geocodes each,
+ * Geocodes up to BATCH_SIZE PUBLISHED sales with null lat that are due,
  * and writes lat/lng back via Prisma.
  */
-async function runGeocodeBacklog(): Promise<void> {
-  // Reset rate limit clock at the start of each run
-  lastNominatimRequestTime = 0;
-
+export async function runGeocodeBacklog(): Promise<void> {
   // Fetch sales missing coordinates — same filter as internalGeocodingController
-  const sales = await prisma.sale.findMany({
+  const ungeocoded = await prisma.sale.findMany({
     where: {
       lat: null,
       status: 'PUBLISHED',
@@ -203,22 +94,40 @@ async function runGeocodeBacklog(): Promise<void> {
       sourceName: true,
     },
     orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }],
-    take: BATCH_SIZE,
+    take: MAX_WAITING,
   });
 
-  if (sales.length === 0) {
+  if (ungeocoded.length === 0) {
     console.log('[geocodeBacklog] No ungeocoded PUBLISHED sales found — backlog clear.');
     return;
   }
 
-  console.log(`[geocodeBacklog] Processing ${sales.length} ungeocoded sales.`);
+  const saved = await loadMisses();
+  const misses: Misses = new Map(); // only sales still waiting, so the row can't grow forever
+  const untried: Array<[string, (typeof ungeocoded)[number]]> = [];
+  const retries: typeof untried = [];
+  const now = Date.now();
+  for (const sale of ungeocoded) {
+    const key = missKey(sale);
+    const before = saved.get(key);
+    if (before) misses.set(key, before);
+    if (!before) untried.push([key, sale]);
+    else if (before[1] <= now) retries.push([key, sale]);
+  }
+  retries.sort(([a], [b]) => misses.get(a)![1] - misses.get(b)![1]); // the longest overdue first
+  const sales = [...untried, ...retries].slice(0, BATCH_SIZE);
+
+  console.log(
+    `[geocodeBacklog] Processing ${sales.length} of ${ungeocoded.length} ungeocoded sales ` +
+      `(${untried.length} new, ${retries.length} due again).`
+  );
 
   let succeeded = 0;
   let failed = 0;
-
+  let unavailable = 0;
   let skipped = 0;
 
-  for (const sale of sales) {
+  for (const [key, sale] of sales) {
     try {
       // Skip clearly-hopeless fragments before burning all 3 strategies on them.
       if (isUngeocodeable(sale.address ?? '', sale.city ?? '', sale.state ?? '')) {
@@ -230,12 +139,12 @@ async function runGeocodeBacklog(): Promise<void> {
         continue;
       }
 
-      const result = await geocodeSaleAddress(
+      const { result, status } = await geocodeAddressWithStatus(
         sale.address ?? '',
         sale.city ?? '',
         sale.state ?? '',
         sale.zip ?? '',
-        sale.id
+        'job'
       );
 
       if (result) {
@@ -245,17 +154,23 @@ async function runGeocodeBacklog(): Promise<void> {
           data: { lat: result.lat, lng: result.lng },
         });
 
+        misses.delete(key);
         if (updated.count > 0) {
           succeeded++;
         } else {
           // Race condition: another process already geocoded this sale — skip silently
           console.log(`[geocodeBacklog] Sale ${sale.id} already geocoded by another process — skipping.`);
         }
+      } else if (status === 'error') {
+        unavailable++;
       } else {
         failed++;
+        const count = (misses.get(key)?.[0] ?? 0) + 1;
+        misses.set(key, [count, now + delayAfter(count)]);
+        if (failed % 10 === 0) await saveMisses(misses, sales.length); // a restart mid-run loses little
         console.log(
-          `[geocodeBacklog] Failed to geocode sale ${sale.id} ` +
-            `(${sale.city}, ${sale.state}) source=${sale.sourceName ?? 'unknown'}`
+          `[geocodeBacklog] No match for sale ${sale.id} (${sale.city}, ${sale.state}) ` +
+            `source=${sale.sourceName ?? 'unknown'}, miss ${count}, next try in ${delayAfter(count) / DAY_MS}d`
         );
       }
     } catch (err) {
@@ -267,15 +182,14 @@ async function runGeocodeBacklog(): Promise<void> {
       );
     }
 
-    // Politeness delay between successive outbound geocode requests.
-    // OSM Nominatim policy is ~1 req/sec; enforce a minimum inter-request gap
-    // at the loop level so the actual outbound calls are throttled (the
-    // un-geocodeable `continue` skip above makes no outbound call and is exempt).
-    await sleep(MIN_REQUEST_INTERVAL_MS);
+    // Nominatim has its own queue. This is for the Census service, the only one asked while Nominatim refuses.
+    await sleep(CENSUS_GAP_MS);
   }
 
+  await saveMisses(misses, sales.length);
   console.log(
-    `[geocodeBacklog] Run complete — geocoded: ${succeeded}, failed: ${failed}, skipped: ${skipped}, total processed: ${sales.length}`
+    `[geocodeBacklog] Run complete — geocoded: ${succeeded}, failed: ${failed}, lookup unavailable: ${unavailable}, ` +
+      `skipped: ${skipped}, total processed: ${sales.length}`
   );
 }
 
@@ -284,6 +198,6 @@ async function runGeocodeBacklog(): Promise<void> {
  * Called during app startup (index.ts) alongside scheduleGeocodingAuditCron.
  */
 export function scheduleGeocodeBacklogCron(): void {
-  cron.schedule('0 */2 * * *', cronGuard({ jobName: 'geocodeBacklog' }, runGeocodeBacklog));
+  cron.schedule('0 */2 * * *', cronGuard({ jobName: JOB_NAME }, runGeocodeBacklog));
   console.log('[geocodeBacklog] Scheduled — runs every 2 hours');
 }

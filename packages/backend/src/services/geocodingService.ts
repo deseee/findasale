@@ -7,15 +7,12 @@
  *   2. Free-text Nominatim query (full address string)
  *   3. US Census Geocoder (authoritative for US addresses)
  *
- * Rate limiting: Nominatim requires ≤1 request per second.
- * The module-level `lastNominatimRequestTime` variable is shared across all callers
- * in the same process, so concurrent callers self-serialize correctly.
- *
- * For high-volume batch operations (>100 addresses), callers MUST add an additional
- * 1100ms delay between calls to avoid breaching Nominatim ToS.
+ * Rate limiting: every Nominatim call goes through nominatimClient.ts, one queue for the whole process. Pass priority
+ * 'job' from crons and background work so that people waiting for a page or a form go first.
  */
 
 import axios from 'axios';
+import { NominatimUnavailableError, searchNominatim, type NominatimPriority } from './nominatimClient';
 
 /** CityCoordinate.source of a centre whose match was checked to be a town of the name asked for (pickCityHit). */
 export const CHECKED_PLACE_SOURCE = 'nominatim-place';
@@ -27,15 +24,9 @@ export interface GeocodedResult {
   source: 'nominatim-structured' | 'nominatim-freetext' | 'census' | typeof CHECKED_PLACE_SOURCE;
 }
 
-// In-memory cache shared with the geocodeController module instance
+// In-memory cache, shared with the address form endpoint (geocodeController) and the backlog job
 const geocodeCache = new Map<string, GeocodedResult & { cachedAt: number }>();
 const CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
-
-// Shared rate-limit state for Nominatim (process-scoped)
-let lastNominatimRequestTime = 0;
-const MIN_NOMINATIM_INTERVAL_MS = 1100;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Canadian (and other non-US) province/territory codes. US Census 400s on these,
 // so Strategy 3 is skipped and Nominatim (which covers Canada) is relied upon.
@@ -47,111 +38,77 @@ function isNonUsState(state: string): boolean {
   return NON_US_STATE_CODES.has((state || '').trim().toUpperCase());
 }
 
-async function waitForNominatimSlot(): Promise<void> {
-  const now = Date.now();
-  const elapsed = now - lastNominatimRequestTime;
-  if (elapsed < MIN_NOMINATIM_INTERVAL_MS) {
-    await sleep(MIN_NOMINATIM_INTERVAL_MS - elapsed);
-  }
-  lastNominatimRequestTime = Date.now();
+export interface GeocodeOutcome {
+  result: GeocodedResult | null;
+  /**
+   * - 'ok'        — a match was found and accepted.
+   * - 'not_found' — the geocoder looked, without an error, and there is no match.
+   * - 'error'     — no match, and at least one lookup failed or was turned away (outage, refusal, queue too long): we
+   *                 don't know whether the place exists.
+   */
+  status: 'ok' | 'not_found' | 'error';
+}
+
+/** A paused or busy Nominatim is logged once, by nominatimClient; anything else is worth a line of its own. */
+function logLookupError(what: string, err: unknown): void {
+  if (err instanceof NominatimUnavailableError) return;
+  console.error(`[geocodingService] ${what} error:`, err instanceof Error ? err.message : err);
 }
 
 /**
- * Geocode a US address to lat/lng coordinates.
- * Returns null if all three strategies fail.
+ * Geocode an address to lat/lng: Nominatim structured, Nominatim free text, then the US Census. An empty address gives the
+ * middle of the city. While Nominatim can't be asked, the Census is still tried.
  *
- * @param address  Street address line (e.g. "123 Main St")
- * @param city     City name
- * @param state    Two-letter state abbreviation
- * @param zip      ZIP code (optional but improves accuracy)
+ * @param state  Two-letter state or province code
+ * @param zip    ZIP code (optional but improves accuracy)
  */
-export async function geocodeAddress(
+export async function geocodeAddressWithStatus(
   address: string,
   city: string,
   state: string,
-  zip?: string | null
-): Promise<GeocodedResult | null> {
-  if (!address || !city || !state) return null;
+  zip?: string | null,
+  priority: NominatimPriority = 'page'
+): Promise<GeocodeOutcome> {
+  if (!city || !state) return { result: null, status: 'not_found' };
 
-  const fullAddress = `${address}, ${city}, ${state}${zip ? ' ' + zip : ''}`;
+  const fullAddress = [address, city, zip ? `${state} ${zip}` : state].filter(Boolean).join(', ');
   const cacheKey = fullAddress.toLowerCase().trim();
-
-  // Return cached result if fresh
   const cached = geocodeCache.get(cacheKey);
   if (cached && Date.now() - cached.cachedAt < CACHE_TTL_MS) {
     const { cachedAt: _cachedAt, ...result } = cached;
-    return result;
+    return { result, status: 'ok' };
   }
+  const found = (result: GeocodedResult): GeocodeOutcome => {
+    geocodeCache.set(cacheKey, { ...result, cachedAt: Date.now() });
+    return { result, status: 'ok' };
+  };
 
-  // Strategy 1: Structured Nominatim query
-  await waitForNominatimSlot();
-
-  try {
-    const response1 = await axios.get('https://nominatim.openstreetmap.org/search', {
-      params: {
-        street: address,
-        city,
-        state,
-        postalcode: zip || undefined,
-        country: 'us',
-        format: 'json',
-        limit: 1,
-      },
-      headers: { 'User-Agent': 'FindA.Sale/1.0 (https://finda.sale; support@finda.sale)' },
-      timeout: 8000,
-    });
-
-    if (response1.data?.length > 0) {
-      const result: GeocodedResult = {
-        lat: parseFloat(response1.data[0].lat),
-        lng: parseFloat(response1.data[0].lon),
-        displayName: response1.data[0].display_name,
-        source: 'nominatim-structured',
-      };
-      geocodeCache.set(cacheKey, { ...result, cachedAt: Date.now() });
-      return result;
+  // Canadian addresses used to be searched in the US only: no match, or a US place of the same name.
+  const countryCode: 'us' | 'ca' = isNonUsState(state) ? 'ca' : 'us';
+  const lookups: Array<[GeocodedResult['source'], Record<string, unknown>]> = [
+    ['nominatim-structured', { street: address || undefined, city, state, postalcode: zip || undefined, country: countryCode }],
+    ['nominatim-freetext', { q: fullAddress, countrycodes: countryCode }],
+  ];
+  let sawError = false;
+  for (const [source, params] of lookups) {
+    try {
+      const [hit] = await searchNominatim({ ...params, addressdetails: 1, limit: 1 }, priority);
+      if (hit && (countryCode === 'us' || cityResultMatchesRegion(hit, state, countryCode))) {
+        return found({ lat: parseFloat(hit.lat), lng: parseFloat(hit.lon), displayName: hit.display_name, source });
+      }
+    } catch (err) {
+      sawError = true;
+      logLookupError(source, err);
+      if (err instanceof NominatimUnavailableError) break;
     }
-  } catch (err) {
-    console.error('[geocodingService] Strategy 1 (Nominatim structured) error:', err instanceof Error ? err.message : err);
   }
-
-  // Strategy 2: Free-text Nominatim query
-  await waitForNominatimSlot();
-
-  try {
-    const response2 = await axios.get('https://nominatim.openstreetmap.org/search', {
-      params: {
-        q: fullAddress,
-        format: 'json',
-        limit: 1,
-        countrycodes: 'us',
-      },
-      headers: { 'User-Agent': 'FindA.Sale/1.0 (https://finda.sale; support@finda.sale)' },
-      timeout: 8000,
-    });
-
-    if (response2.data?.length > 0) {
-      const result: GeocodedResult = {
-        lat: parseFloat(response2.data[0].lat),
-        lng: parseFloat(response2.data[0].lon),
-        displayName: response2.data[0].display_name,
-        source: 'nominatim-freetext',
-      };
-      geocodeCache.set(cacheKey, { ...result, cachedAt: Date.now() });
-      return result;
-    }
-  } catch (err) {
-    console.error('[geocodingService] Strategy 2 (Nominatim free-text) error:', err instanceof Error ? err.message : err);
-  }
+  const nothing: GeocodeOutcome = { result: null, status: sawError ? 'error' : 'not_found' };
 
   // Strategy 3: US Census Geocoder (US-only — skip for Canadian/non-US states,
   // and skip when there's no street — the Census structured /address endpoint
   // requires `street` and 400s outright without it, rather than returning an
-  // empty match list. Confirmed via live Railway logs 2026-07-20 (mirrors the
-  // same fix in geocodeBacklogJob.ts's copy of this strategy chain).
-  if (isNonUsState(state) || !(address || '').trim()) {
-    return null;
-  }
+  // empty match list. Confirmed via live Railway logs 2026-07-20.
+  if (countryCode !== 'us' || !(address || '').trim()) return nothing;
   try {
     const censusResponse = await axios.get('https://geocoding.geo.census.gov/geocoder/locations/address', {
       params: {
@@ -165,24 +122,25 @@ export async function geocodeAddress(
       timeout: 8000,
     });
 
-    const matches = censusResponse.data?.result?.addressMatches;
-    if (matches?.length > 0) {
-      const match = matches[0];
-      const result: GeocodedResult = {
-        lat: match.coordinates.y,
-        lng: match.coordinates.x,
-        displayName: match.matchedAddress,
-        source: 'census',
-      };
-      geocodeCache.set(cacheKey, { ...result, cachedAt: Date.now() });
-      return result;
+    const match = censusResponse.data?.result?.addressMatches?.[0];
+    if (match) {
+      return found({ lat: match.coordinates.y, lng: match.coordinates.x, displayName: match.matchedAddress, source: 'census' });
     }
   } catch (err) {
-    console.error('[geocodingService] Strategy 3 (Census) error:', err instanceof Error ? err.message : err);
+    logLookupError('census', err);
   }
+  return nothing;
+}
 
-  // All strategies failed
-  return null;
+/** The address's position, or null when it wasn't found or couldn't be looked up. */
+export async function geocodeAddress(
+  address: string,
+  city: string,
+  state: string,
+  zip?: string | null
+): Promise<GeocodedResult | null> {
+  if (!address) return null;
+  return (await geocodeAddressWithStatus(address, city, state, zip)).result;
 }
 
 /**
@@ -190,10 +148,10 @@ export async function geocodeAddress(
  * which requires a street and returns null immediately without one (Strategy 3/Census
  * 400s on address-less structured queries). Used to resolve a page's city-slug
  * (e.g. "foley-al" -> "Foley", "AL") to a lat/lng so /sales/by-city can run a radius
- * query. Reuses this module's shared Nominatim rate-limiter (waitForNominatimSlot) --
- * do not add a second one. Callers are expected to persist the result (CityCoordinate
- * table) since this function does not use the module's in-memory geocodeCache -- a city
- * centroid should be looked up once, ever, not re-fetched every 7 days.
+ * query. Callers are expected to persist the result (CityCoordinate table) since this
+ * function does not use the module's in-memory geocodeCache -- a city centroid should be
+ * looked up once, ever, not re-fetched every 7 days. Only a clean "not found" is
+ * remembered here (noSuchCity below).
  *
  * 2026-07-28 -- COUNTRY ROUTING + RESULT VALIDATION (this was silently poisoning the
  * CityCoordinate cache, not merely failing):
@@ -225,7 +183,7 @@ export async function geocodeAddress(
 
 // Full names as Nominatim reports them in `address.state`, keyed by the two-letter
 // code that appears in a city slug. Used to reject mismatched results. An unknown
-// code is treated as not_found up front by geocodeCityStateInternal (see below) --
+// code is treated as not_found up front by geocodeCityStateWithStatus (see below) --
 // it no longer reaches cityResultMatchesRegion at all, closing the gap where an
 // unrecognized code used to skip the state check entirely.
 export const US_STATE_NAMES: Record<string, string> = {
@@ -340,28 +298,20 @@ export function pickCityHit(hits: unknown, city: string, state: string, countryC
   return named(true) ?? named(false) ?? null;
 }
 
-export interface GeocodeCityStateResult {
-  result: GeocodedResult | null;
-  /**
-   * ADR (2026-09-24, fake-city soft-404 fix, `/sales/by-city`):
-   * - 'ok'        — a match was found and accepted.
-   * - 'not_found' — the geocoder ran cleanly (no thrown/network error on
-   *                 every attempt made) and confirmed no matching place, OR
-   *                 the state/province code isn't one we recognize at all
-   *                 (see the up-front check below -- an unrecognized code
-   *                 used to SKIP the region check entirely and let a
-   *                 same-named city in the wrong/nonexistent region through).
-   * - 'error'     — at least one geocoder attempt threw (network error,
-   *                 timeout, non-2xx) and no match was found on any attempt
-   *                 -- we don't actually know whether the place exists.
-   * Callers that need to tell "definitely not a real place" apart from
-   * "the geocoder itself is having a bad day" (so they don't turn a
-   * transient outage into a false 404) should use this, not the plain
-   * `geocodeCityState` wrapper below, which only preserves the old
-   * `GeocodedResult | null` contract for its existing caller.
-   */
-  status: 'ok' | 'not_found' | 'error';
-}
+/**
+ * ADR (2026-09-24, fake-city soft-404 fix, `/sales/by-city`): a page may answer 404 on 'not_found' only, never on 'error'.
+ * 'not_found' also covers a state/province code we don't recognize at all (see the up-front check below).
+ */
+export type GeocodeCityStateResult = GeocodeOutcome;
+
+/**
+ * Cities the geocoder looked for and doesn't know, with the time we may ask again, so that a made-up slug costs its lookups
+ * once and not on every visit. Errors are never put here. Callers with a listing under the city's own name check that
+ * themselves (cityCentreService.hasOwnListing), so a new listing works at once. Process memory: a restart forgets it.
+ */
+const noSuchCity = new Map<string, number>();
+const NO_SUCH_CITY_TTL_MS = 1000 * 60 * 60 * 24 * 7;
+const NO_SUCH_CITY_MAX = 5000;
 
 /** A city slug has no apostrophes, and the geocoder can't find O'Fallon as "Ofallon" or Coeur d'Alene as "Coeur Dalene". */
 export function withApostrophe(city: string): string[] {
@@ -369,7 +319,12 @@ export function withApostrophe(city: string): string[] {
   return respelled === city ? [] : [respelled];
 }
 
-async function geocodeCityStateInternal(city: string, state: string): Promise<GeocodeCityStateResult> {
+/** Centre of a city, with the difference between "no such place" and "couldn't find out" (see GeocodeOutcome). */
+export async function geocodeCityStateWithStatus(
+  city: string,
+  state: string,
+  priority: NominatimPriority = 'page'
+): Promise<GeocodeCityStateResult> {
   if (!city || !state) return { result: null, status: 'not_found' };
 
   // An unrecognized state/province code can never be positively confirmed as
@@ -387,24 +342,16 @@ async function geocodeCityStateInternal(city: string, state: string): Promise<Ge
   const countryCode: 'us' | 'ca' = isNonUsState(state) ? 'ca' : 'us';
   let sawError = false;
 
-  await waitForNominatimSlot();
+  const memoryKey = `${city}|${state}`.toLowerCase();
+  if ((noSuchCity.get(memoryKey) ?? 0) > Date.now()) return { result: null, status: 'not_found' };
 
   try {
-    const response = await axios.get('https://nominatim.openstreetmap.org/search', {
-      params: {
-        city,
-        state,
-        country: countryCode,
-        format: 'json',
-        addressdetails: 1,
-        namedetails: 1,
-        limit: 5,
-      },
-      headers: { 'User-Agent': 'FindA.Sale/1.0 (https://finda.sale; support@finda.sale)' },
-      timeout: 8000,
-    });
+    const hits = await searchNominatim(
+      { city, state, country: countryCode, addressdetails: 1, namedetails: 1, limit: 5 },
+      priority
+    );
 
-    const hit = pickCityHit(response.data, city, state, countryCode);
+    const hit = pickCityHit(hits, city, state, countryCode);
     if (hit) {
       return {
         result: {
@@ -416,37 +363,28 @@ async function geocodeCityStateInternal(city: string, state: string): Promise<Ge
         status: 'ok',
       };
     }
-    if (response.data?.[0]) {
+    if (hits[0]) {
       console.warn(
-        `[geocodingService] geocodeCityState rejected structured hit for "${city}, ${state}": ${response.data[0].display_name}`
+        `[geocodingService] geocodeCityState rejected structured hit for "${city}, ${state}": ${hits[0].display_name}`
       );
     }
   } catch (err) {
+    if (err instanceof NominatimUnavailableError) return { result: null, status: 'error' };
     sawError = true;
-    console.error('[geocodingService] geocodeCityState structured error:', err instanceof Error ? err.message : err);
+    logLookupError('geocodeCityState structured', err);
   }
 
   // Free-text fallback (covers small towns Nominatim's structured city/state
   // params sometimes miss, e.g. unincorporated places). This is the strategy that
   // matched wrong-state STREETS, so the same validation applies.
   for (const spelling of [city, ...withApostrophe(city)]) {
-    await waitForNominatimSlot();
-
     try {
-      const response = await axios.get('https://nominatim.openstreetmap.org/search', {
-        params: {
-          q: `${spelling}, ${state}`,
-          format: 'json',
-          addressdetails: 1,
-          namedetails: 1,
-          limit: 5,
-          countrycodes: countryCode,
-        },
-        headers: { 'User-Agent': 'FindA.Sale/1.0 (https://finda.sale; support@finda.sale)' },
-        timeout: 8000,
-      });
+      const hits = await searchNominatim(
+        { q: `${spelling}, ${state}`, addressdetails: 1, namedetails: 1, limit: 5, countrycodes: countryCode },
+        priority
+      );
 
-      const hit = pickCityHit(response.data, city, state, countryCode);
+      const hit = pickCityHit(hits, city, state, countryCode);
       if (hit) {
         return {
           result: {
@@ -458,36 +396,22 @@ async function geocodeCityStateInternal(city: string, state: string): Promise<Ge
           status: 'ok',
         };
       }
-      if (response.data?.[0]) {
+      if (hits[0]) {
         console.warn(
-          `[geocodingService] geocodeCityState rejected free-text hit for "${spelling}, ${state}": ${response.data[0].display_name}`
+          `[geocodingService] geocodeCityState rejected free-text hit for "${spelling}, ${state}": ${hits[0].display_name}`
         );
       }
     } catch (err) {
+      if (err instanceof NominatimUnavailableError) return { result: null, status: 'error' };
       sawError = true;
-      console.error('[geocodingService] geocodeCityState free-text error:', err instanceof Error ? err.message : err);
+      logLookupError('geocodeCityState free-text', err);
     }
   }
 
-  return { result: null, status: sawError ? 'error' : 'not_found' };
-}
+  if (sawError) return { result: null, status: 'error' };
 
-/**
- * Full result + status. Use this for any caller that needs to distinguish a
- * confirmed-nonexistent place from a geocoder outage (e.g. `/sales/by-city`,
- * which surfaces this as `geocoderStatus` so the frontend can 404 only on a
- * genuine not_found, never on a transient error).
- */
-export async function geocodeCityStateWithStatus(city: string, state: string): Promise<GeocodeCityStateResult> {
-  return geocodeCityStateInternal(city, state);
-}
-
-/**
- * Backward-compatible wrapper preserving the original `GeocodedResult | null`
- * contract (used by jobs/cityCoordinateBackfillJob.ts, which doesn't need the
- * not_found/error distinction -- it just retries next run either way).
- */
-export async function geocodeCityState(city: string, state: string): Promise<GeocodedResult | null> {
-  const { result } = await geocodeCityStateInternal(city, state);
-  return result;
+  noSuchCity.delete(memoryKey); // so that it goes to the end of the map: the first key is always the oldest
+  if (noSuchCity.size >= NO_SUCH_CITY_MAX) noSuchCity.delete(noSuchCity.keys().next().value as string);
+  noSuchCity.set(memoryKey, Date.now() + NO_SUCH_CITY_TTL_MS);
+  return { result: null, status: 'not_found' };
 }

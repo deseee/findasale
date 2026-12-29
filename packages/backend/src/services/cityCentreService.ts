@@ -17,7 +17,7 @@ export interface CityCentre {
   geocoderStatus: GeocodeCityStateResult['status'];
 }
 
-/** The geocoder allows about one lookup a second, so a crawl of old pages must not build up a queue in front of everyone else. */
+/** The geocoder allows about one lookup a second, so a crawl of old pages must not build up a long queue. */
 const MAX_RECHECKS_AT_ONCE = 5;
 const rechecking = new Set<string>();
 
@@ -50,7 +50,7 @@ export async function recheckSavedCity(slug: string, city: string, state: string
       await prisma.cityCoordinate.updateMany({ where: { slug }, data: { source: CHECKED_PLACE_SOURCE } });
       return 'kept';
     }
-    const { result, status } = await geocodeCityStateWithStatus(city, state);
+    const { result, status } = await geocodeCityStateWithStatus(city, state, 'job');
     if (result) {
       await save(slug, city, state, result);
       return 'corrected';
