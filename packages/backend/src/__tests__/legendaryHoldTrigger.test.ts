@@ -99,6 +99,10 @@ it('the switch holds no live auction and no item with bids', async () => {
   await prisma.item.update({ where: { id: auction }, data: { isLegendary: true } });
   await expectNotHeld(auction);
 
+  const startPrice = await make(live, { isLegendary: false, auctionStartPrice: 5 });
+  await prisma.item.update({ where: { id: startPrice }, data: { isLegendary: true } });
+  await expectNotHeld(startPrice);
+
   const bidOn = await make(live, { isLegendary: false });
   await prisma.bid.create({ data: { itemId: bidOn, userId: USER_ID, amount: 5 } });
   await prisma.item.update({ where: { id: bidOn }, data: { isLegendary: true } });
@@ -223,35 +227,114 @@ it('the public where clause hides exactly the rows the viewer rule hides for an 
   expect(expected.length).toBeLessThan(ids.length);
 });
 
-it('backfill: stamps only items that are or were public, and keeps recent switch items held', async () => {
-  const sql = readFileSync(join(__dirname, '../../../database/prisma/migrations/z20261229000001_item_legendary_hold/migration.sql'), 'utf8');
-  const [update, insert] = sql.split('-- backfill:start')[1].split('-- backfill:end')[0].split('-- backfill:split')
-    .map((part) => part.replace('/*SCOPE*/', `AND i."id" LIKE '${RUN}bf-%'`).trim().replace(/;$/, ''));
-  const old = new Date(Date.now() - 100 * HOUR);
-  const sale = await makeSale('PUBLISHED');
-  const draft = await makeSale('DRAFT');
-  const bf = async (name: string, saleId: string, extra: Record<string, unknown>) => {
-    await prisma.item.create({ data: { ...itemData(saleId, extra), id: `${RUN}bf-${name}` } as any });
-    return `${RUN}bf-${name}`;
-  };
+// The second migration is one DO statement; it is run here again, limited to this test's rows.
+async function runBackfill() {
+  const sql = readFileSync(join(__dirname, '../../../database/prisma/migrations/z20261229000002_item_legendary_hold_backfill/migration.sql'), 'utf8');
+  await prisma.$executeRawUnsafe(sql.slice(sql.indexOf('DO $$')).split('/*SCOPE*/').join(`AND i."id" LIKE '${RUN}bf-%'`));
+}
+const bf = async (name: string, saleId: string | null, extra: Record<string, unknown> = {}) => {
+  await prisma.item.create({ data: { ...itemData(saleId, extra), id: `${RUN}bf-${name}` } as any });
+  return `${RUN}bf-${name}`;
+};
+/** Rows as they were before the migration: no trigger, no stamp. */
+async function asExistingRows(build: () => Promise<void>) {
   try {
-    // Rows as they were before the migration: no trigger, no stamp.
     await prisma.$executeRawUnsafe('ALTER TABLE "Item" DISABLE TRIGGER "Item_legendary_hold"');
-    const recent = await bf('recent', sale, {});
-    const longPublic = await bf('old', sale, { createdAt: old });
-    const auction = await bf('auction', sale, { listingType: 'AUCTION' });
-    const unpublishedSale = await bf('draftsale', draft, { earlyAccessUntil: new Date(Date.now() + HOUR) });
-    await prisma.$executeRawUnsafe(update);
-    await prisma.$executeRawUnsafe(insert);
-
-    await expectFullHold(recent);
-    await expectNotHeld(longPublic);
-    await expectNotHeld(auction);
-    expect(await holdOf(longPublic)).not.toBeNull();
-    expect(await holdOf(unpublishedSale)).toBeNull();
+    await build();
   } finally {
     await prisma.$executeRawUnsafe('ALTER TABLE "Item" ENABLE TRIGGER "Item_legendary_hold"');
   }
+}
+const wasPublicSale = async (status: string) => {
+  const id = await makeSale(status);
+  await prisma.sale.update({ where: { id }, data: { publishedAt: new Date(Date.now() - 100 * HOUR) } });
+  return id;
+};
+
+it('backfill: stamps only items that are or were public, keeps recent switch items held, and can run twice', async () => {
+  const old = new Date(Date.now() - 100 * HOUR);
+  const sale = await makeSale('PUBLISHED');
+  const draft = await makeSale('DRAFT');
+  const ids: Record<string, string> = {};
+  await asExistingRows(async () => {
+    ids.recent = await bf('recent', sale);
+    ids.old = await bf('old', sale, { createdAt: old });
+    ids.auction = await bf('auction', sale, { listingType: 'AUCTION' });
+    ids.startPrice = await bf('startprice', sale, { auctionStartPrice: 5 });
+    ids.draftSale = await bf('draftsale', draft, { earlyAccessUntil: new Date(Date.now() + HOUR) });
+    ids.favorited = await bf('favorited', sale, { draftStatus: 'DRAFT' });
+    ids.neverShown = await bf('nevershown', sale, { draftStatus: 'DRAFT' });
+    ids.ebay = await bf('ebay', sale, { draftStatus: 'PENDING_REVIEW', listedOnEbayAt: old });
+    await prisma.favorite.create({ data: { itemId: ids.favorited, userId: USER_ID } });
+  });
+  await runBackfill();
+  await runBackfill();
+
+  await expectFullHold(ids.recent);
+  for (const name of ['old', 'auction', 'startPrice']) await expectNotHeld(ids[name]);
+  expect(await holdOf(ids.old)).not.toBeNull();
+  expect(await holdOf(ids.draftSale)).toBeNull();
+  expect(await holdOf(ids.neverShown)).toBeNull();
+  expect(await holdOf(ids.favorited)).not.toBeNull();
+  expect(await holdOf(ids.ebay)).not.toBeNull();
+
   await prisma.sale.update({ where: { id: draft }, data: { status: 'PUBLISHED' } });
-  await expectFullHold(`${RUN}bf-draftsale`);
+  await expectFullHold(ids.draftSale);
+});
+
+it('backfill: a row another transaction has locked is waited for, not skipped', async () => {
+  const sale = await makeSale('PUBLISHED');
+  let id = '';
+  await asExistingRows(async () => { id = await bf('locked', sale, { createdAt: new Date(Date.now() - 100 * HOUR) }); });
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let locked!: () => void;
+  const isLocked = new Promise<void>((r) => { locked = r; });
+  const holder = prisma.$transaction(async (tx) => {
+    await tx.$queryRawUnsafe(`SELECT "id" FROM "Item" WHERE "id" = '${id}' FOR UPDATE`);
+    locked();
+    await gate;
+  }, { timeout: 20000 });
+  await isLocked;
+  const running = runBackfill();
+  await new Promise((r) => setTimeout(r, 1500));
+  release();
+  await Promise.all([holder, running]);
+  expect(await holdOf(id)).not.toBeNull();
+});
+
+// The window between the two migrations: triggers exist, existing rows are not stamped yet.
+it.each([
+  ['unpublished and republished', async (id: string) => {
+    await prisma.item.update({ where: { id }, data: { draftStatus: 'DRAFT' } });
+    await prisma.item.update({ where: { id }, data: { rarity: 'LEGENDARY' } });
+    await prisma.item.update({ where: { id }, data: { draftStatus: 'PUBLISHED' } });
+  }],
+  ['its sale unpublished and republished', async (id: string) => {
+    const { saleId } = (await prisma.item.findUnique({ where: { id }, select: { saleId: true } }))!;
+    await prisma.sale.update({ where: { id: saleId! }, data: { status: 'DRAFT' } });
+    await prisma.sale.update({ where: { id: saleId! }, data: { status: 'PUBLISHED' } });
+  }],
+])('before the backfill, an old public item %s is not hidden', async (name, change) => {
+  const sale = await wasPublicSale('PUBLISHED');
+  let id = '';
+  await asExistingRows(async () => {
+    id = await bf(`window-${name.replace(/ /g, '-')}`, sale, { createdAt: new Date(Date.now() - 100 * HOUR) });
+  });
+  await change(id);
+  await expectNotHeld(id);
+  expect(await holdOf(id)).not.toBeNull();
+});
+
+it('before the backfill, republishing a sale that was public does not hide its items', async () => {
+  const sale = await wasPublicSale('DRAFT');
+  let id = '';
+  await asExistingRows(async () => { id = await bf('republish', sale, { rarity: 'LEGENDARY', createdAt: new Date(Date.now() - 100 * HOUR) }); });
+  const done = await prisma.$executeRawUnsafe(`DELETE FROM "ItemLegendaryHold" WHERE "itemId" = '__backfill_done__'`);
+  try {
+    await prisma.sale.update({ where: { id: sale }, data: { status: 'PUBLISHED' } });
+    await expectNotHeld(id);
+  } finally {
+    if (done) await prisma.$executeRawUnsafe(`INSERT INTO "ItemLegendaryHold" ("itemId") VALUES ('__backfill_done__') ON CONFLICT DO NOTHING`);
+  }
 });

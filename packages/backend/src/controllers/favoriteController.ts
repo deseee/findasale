@@ -5,6 +5,7 @@ import { withSaleDateFields } from '../utils/saleTimeZone';
 import { viewerMaySeeItem, ITEM_VISIBILITY_SALE_SELECT } from './itemController';
 import { PURCHASABLE_ITEM_SELECT } from '../helpers/purchasableItem';
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
+import { isOrganizerStaff } from '../utils/saleStaffAccess';
 
 export const toggleItemFavorite = async (req: AuthRequest, res: Response) => {
   try {
@@ -95,7 +96,7 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
             category: true,
             condition: true,
             photoUrls: true,
-            createdAt: true, rarity: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true, // early-access gate
+            createdAt: true, rarity: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true, organizerId: true, // early-access gate
             sale: {
               select: {
                 id: true,
@@ -156,11 +157,19 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
 
     // A favorite on an item that is held right now (switch turned on later, or an older favorite) is left out until it
     // opens for this shopper. The favorite itself is kept.
+    // Held items show to the owner and their workspace staff. Staff is looked up once per organizer, and only for held items.
+    const staffOf = new Map<string, boolean>();
+    for (const { item } of itemFavorites as any[]) {
+      if (!item || !isItemEmbargoedForViewer(item, req.user)) continue;
+      const organizerId = item.sale?.organizer?.id ?? item.organizerId;
+      if (organizerId && !staffOf.has(organizerId)) staffOf.set(organizerId, await isOrganizerStaff(req.user.id, organizerId));
+    }
     const visibleFavorites = itemFavorites.flatMap(({ item }) => {
       if (!item) return [];
-      const { createdAt, rarity, earlyAccessUntil, isLegendary, legendaryVisibleAt, sale, ...rest } = item as any;
+      const { createdAt, rarity, earlyAccessUntil, isLegendary, legendaryVisibleAt, organizerId, sale, ...rest } = item as any;
       const { userId: ownerUserId, ...organizer } = sale?.organizer ?? {};
-      if (ownerUserId !== req.user.id && isItemEmbargoedForViewer(item, req.user)) return [];
+      const insider = ownerUserId === req.user.id || staffOf.get(sale?.organizer?.id ?? organizerId) === true;
+      if (!insider && isItemEmbargoedForViewer(item, req.user)) return [];
       return [{ ...rest, sale: sale && withSaleDateFields({ ...sale, organizer: sale.organizer && organizer }) }];
     });
 

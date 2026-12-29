@@ -62,6 +62,21 @@ describe('holds', () => {
     expect(mockPrisma.itemReservation.create).not.toHaveBeenCalled();
   });
 
+  it('workspace staff see the hold on a held item and keep their favorite on it', async () => {
+    const reservation = { itemId: 'i1', status: 'PENDING', expiresAt: new Date() };
+    const staff = { id: 'staff', role: 'USER', roles: ['USER'] };
+    mockPrisma.item.findUnique.mockResolvedValue(heldItem);
+    mockPrisma.itemReservation.findUnique.mockResolvedValue(reservation);
+    mockPrisma.organizer.findUnique.mockResolvedValue(null);
+    mockPrisma.workspaceMember.findFirst.mockResolvedValue({ id: 'wm1' });
+    expect((await run(getItemReservation, { params: { itemId: 'i1' }, user: staff })).body).toEqual(reservation);
+    mockPrisma.favorite.findMany.mockImplementation(async (args: any) =>
+      args.where.itemId && args.include ? [{ item: { ...heldItem, sale: { ...sale, startDate: new Date(), endDate: new Date() } } }] : []);
+    expect((await run(getUserFavorites, { user: staff })).body.favorites).toHaveLength(1);
+    mockPrisma.workspaceMember.findFirst.mockResolvedValue(null);
+    expect((await run(getUserFavorites, { user: staff })).body.favorites).toEqual([]);
+  });
+
   it('GET hold by item: null for a viewer without access, the countdown for Hunt Pass and the owner', async () => {
     const reservation = { itemId: 'i1', status: 'PENDING', expiresAt: new Date() };
     mockPrisma.item.findUnique.mockResolvedValue(heldItem);

@@ -1,4 +1,5 @@
 import { Response, Request } from 'express';
+import { isOrganizerStaff } from '../utils/saleStaffAccess';
 import { gateCardCharge, linesFromItemPrices, CardPaymentBlockedError } from '../services/restrictedItem/cardPaymentGate'; // 2026-11-06 restricted-item card gate
 import { randomUUID } from 'crypto';
 import * as Sentry from '@sentry/node';
@@ -702,11 +703,12 @@ export const getItemReservation = async (req: AuthRequest, res: Response) => {
     // 2026-10-13 early-access embargo: a hidden item reveals nothing here, not even that it is on hold.
     const embargoItem = await prisma.item.findUnique({
       where: { id: itemId },
-      select: { rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true, sale: { select: { organizer: { select: { userId: true } } } } },
+      select: { rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true, organizerId: true, sale: { select: { organizerId: true, organizer: { select: { userId: true } } } } },
     });
     const isOwnerOrAdmin = Boolean(req.user) && (req.user.role === 'ADMIN' || req.user.roles?.includes('ADMIN')
       || embargoItem?.sale?.organizer?.userId === req.user.id);
-    if (embargoItem && !isOwnerOrAdmin && isItemEmbargoedForViewer(embargoItem, req.user)) {
+    if (embargoItem && !isOwnerOrAdmin && isItemEmbargoedForViewer(embargoItem, req.user)
+      && !(await isOrganizerStaff(req.user?.id, embargoItem.sale?.organizerId ?? embargoItem.organizerId))) {
       return res.json(null);
     }
 
