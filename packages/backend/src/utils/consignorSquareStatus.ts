@@ -59,3 +59,11 @@ export function consignorHasSquareData(row: Partial<ConsignorSquareRow>): boolea
       row.squarePortalOAuthNonce
   );
 }
+
+/** What is needed to revoke a payout account that waits for confirmation (ConsignorPayoutAccountChange). */
+export const WAITING_PAYOUT_ACCOUNT_SELECT = { consignorId: true, squareAccountId: true, squareAccessTokenEncrypted: true } as const;
+export interface WaitingPayoutAccount {
+  consignorId: string;
+  squareAccountId: string;
+  squareAccessTokenEncrypted: string | null;
+}
