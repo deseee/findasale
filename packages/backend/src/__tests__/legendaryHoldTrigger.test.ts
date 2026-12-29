@@ -230,18 +230,24 @@ it('the public where clause hides exactly the rows the viewer rule hides for an 
 // The second migration is one DO statement; it is run here again, limited to this test's rows.
 async function runBackfill() {
   const sql = readFileSync(join(__dirname, '../../../database/prisma/migrations/z20261229000002_item_legendary_hold_backfill/migration.sql'), 'utf8');
+  // As on its first run: not yet marked done (it writes the marker again at the end).
+  await prisma.$executeRawUnsafe(`DELETE FROM "ItemLegendaryHold" WHERE "itemId" = '__backfill_done__'`);
   await prisma.$executeRawUnsafe(sql.slice(sql.indexOf('DO $$')).split('/*SCOPE*/').join(`AND i."id" LIKE '${RUN}bf-%'`));
 }
 const bf = async (name: string, saleId: string | null, extra: Record<string, unknown> = {}) => {
   await prisma.item.create({ data: { ...itemData(saleId, extra), id: `${RUN}bf-${name}` } as any });
   return `${RUN}bf-${name}`;
 };
-/** Rows as they were before the migration: no trigger, no stamp. */
+/** Rows as they were before the migration: no trigger, no stamp, created before the triggers, backfill not done. */
 async function asExistingRows(build: () => Promise<void>) {
   try {
     await prisma.$executeRawUnsafe('ALTER TABLE "Item" DISABLE TRIGGER "Item_legendary_hold"');
+    await prisma.$executeRawUnsafe(`DELETE FROM "ItemLegendaryHold" WHERE "itemId" = '__backfill_done__'`);
+    // This test's rows are "older than the triggers".
+    await prisma.$executeRawUnsafe(`UPDATE "ItemLegendaryHold" SET "heldAt" = (now() AT TIME ZONE 'UTC') + interval '1 hour' WHERE "itemId" = '__triggers_installed__'`);
     await build();
   } finally {
+    await prisma.$executeRawUnsafe(`UPDATE "ItemLegendaryHold" SET "heldAt" = now() AT TIME ZONE 'UTC' WHERE "itemId" = '__triggers_installed__'`);
     await prisma.$executeRawUnsafe('ALTER TABLE "Item" ENABLE TRIGGER "Item_legendary_hold"');
   }
 }
@@ -337,4 +343,85 @@ it('before the backfill, republishing a sale that was public does not hide its i
   } finally {
     if (done) await prisma.$executeRawUnsafe(`INSERT INTO "ItemLegendaryHold" ("itemId") VALUES ('__backfill_done__') ON CONFLICT DO NOTHING`);
   }
+});
+
+it('after the backfill, an item added to a sale that went back to draft is held when the sale returns', async () => {
+  await runBackfill();
+  const sale = await makeSale('PUBLISHED');
+  await prisma.sale.update({ where: { id: sale }, data: { publishedAt: new Date(), status: 'DRAFT' } });
+  const id = await make(sale, { isLegendary: false });
+  await prisma.item.update({ where: { id }, data: { isLegendary: true } });
+  expect(await holdOf(id)).toBeNull();
+  await prisma.sale.update({ where: { id: sale }, data: { status: 'PUBLISHED' } });
+  await expectFullHold(id);
+});
+
+it('before the backfill, an item created after the sale went back to draft is not taken for a public one', async () => {
+  const sale = await wasPublicSale('DRAFT');
+  await new Promise((r) => setTimeout(r, 20));
+  let id = '';
+  await asExistingRows(async () => { id = await bf('added-in-draft', sale, { isLegendary: false, createdAt: new Date() }); });
+  try {
+    await prisma.item.update({ where: { id }, data: { isLegendary: true } });
+    expect(await holdOf(id)).toBeNull();
+    await prisma.sale.update({ where: { id: sale }, data: { status: 'PUBLISHED' } });
+    await expectFullHold(id);
+  } finally {
+    await runBackfill();
+  }
+});
+
+it('backfill: more rows than one batch are all stamped in the one pass', async () => {
+  const sale = await makeSale('PUBLISHED');
+  const createdAt = new Date(Date.now() - 100 * HOUR);
+  const ids = Array.from({ length: 1201 }, (_, n) => `${RUN}bf-many-${String(n).padStart(4, '0')}`);
+  await asExistingRows(async () => {
+    await prisma.item.createMany({ data: ids.map((id) => ({ ...itemData(sale, { createdAt }), id })) as any });
+  });
+  await runBackfill();
+  expect(await prisma.item.count({ where: { id: { in: ids }, legendaryVisibleAt: null } })).toBe(0);
+});
+
+describe('apply-prod-migrations: recovering a failed backfill', () => {
+  const { recover, BACKFILL, MARKER, DETECT_SQL } = require('../../../database/scripts/resolve-failed-backfill');
+  const fake = (check: { status: number; output: string }) => {
+    const calls: string[][] = [];
+    const run = (args: string[]) => { calls.push(args); return args[0] === 'db' ? check : { status: 0, output: '' }; };
+    return { calls, run, log: () => undefined };
+  };
+
+  it('resolves only the backfill, only when it is expected and recorded as failed', () => {
+    const failed = fake({ status: 1, output: `ERROR: ${MARKER}` });
+    expect(recover({ expected: `a_migration, ${BACKFILL}`, ...failed })).toBe('resolved');
+    expect(failed.calls[1].slice(0, 4)).toEqual(['migrate', 'resolve', '--rolled-back', BACKFILL]);
+
+    const other = fake({ status: 1, output: MARKER });
+    expect(recover({ expected: 'z20261229000001_item_legendary_hold', ...other })).toBe('not-expected');
+    expect(other.calls).toEqual([]);
+
+    const fine = fake({ status: 0, output: '' });
+    expect(recover({ expected: BACKFILL, ...fine })).toBe('nothing-to-do');
+    expect(fine.calls).toHaveLength(1);
+
+    const broken = fake({ status: 1, output: 'cannot reach database server' });
+    expect(() => recover({ expected: BACKFILL, ...broken })).toThrow('Could not check');
+    expect(broken.calls).toHaveLength(1);
+  });
+
+  it('the check fires on an unfinished record and not on a finished or rolled-back one', async () => {
+    const id = `${RUN}mig`;
+    const insert = (name: string) => prisma.$executeRawUnsafe(
+      `INSERT INTO "_prisma_migrations" ("id", "checksum", "migration_name") VALUES ('${id}', 'x', '${name}')`);
+    try {
+      await prisma.$executeRawUnsafe(DETECT_SQL);
+      await insert('some_other_migration');
+      await prisma.$executeRawUnsafe(DETECT_SQL);
+      await prisma.$executeRawUnsafe(`UPDATE "_prisma_migrations" SET "migration_name" = '${BACKFILL}' WHERE "id" = '${id}'`);
+      await expect(prisma.$executeRawUnsafe(DETECT_SQL)).rejects.toThrow(MARKER);
+      await prisma.$executeRawUnsafe(`UPDATE "_prisma_migrations" SET "rolled_back_at" = now() WHERE "id" = '${id}'`);
+      await prisma.$executeRawUnsafe(DETECT_SQL);
+    } finally {
+      await prisma.$executeRawUnsafe(`DELETE FROM "_prisma_migrations" WHERE "id" = '${id}'`);
+    }
+  });
 });

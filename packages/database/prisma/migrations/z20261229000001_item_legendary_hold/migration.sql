@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS "ItemLegendaryHold" (
   CONSTRAINT "ItemLegendaryHold_pkey" PRIMARY KEY ("itemId")
 );
 
+-- When the triggers arrived. Items created since then are stamped by the triggers the moment they are public.
+INSERT INTO "ItemLegendaryHold" ("itemId", "heldAt")
+VALUES ('__triggers_installed__', now() AT TIME ZONE 'UTC') ON CONFLICT DO NOTHING;
+
 CREATE OR REPLACE FUNCTION fas_sale_is_public(sale_id text) RETURNS boolean AS $$
   SELECT EXISTS (SELECT 1 FROM "Sale" s WHERE s."id" = sale_id AND s."status" IN ('PUBLISHED', 'ENDED'));
 $$ LANGUAGE sql STABLE;
@@ -51,12 +55,22 @@ CREATE OR REPLACE FUNCTION fas_item_has_public_evidence(i "Item") RETURNS boolea
     OR EXISTS (SELECT 1 FROM "WishlistItem" x WHERE x."itemId" = i."id");
 $$ LANGUAGE sql STABLE;
 
+-- Could this item have been public in a sale that is not public now? Only asked until the backfill has finished: from then
+-- on every item that was public carries a stamp, so a sale's old publishedAt says nothing about an unstamped item. No for
+-- an item created after the triggers arrived, or created after the sale's last change (it cannot have left public since).
+CREATE OR REPLACE FUNCTION fas_item_may_predate_stamps(created timestamp, sale_updated timestamp) RETURNS boolean AS $$
+  SELECT NOT EXISTS (SELECT 1 FROM "ItemLegendaryHold" h WHERE h."itemId" = '__backfill_done__')
+    AND created <= sale_updated
+    AND created < COALESCE((SELECT h."heldAt" FROM "ItemLegendaryHold" h WHERE h."itemId" = '__triggers_installed__'), 'infinity');
+$$ LANGUAGE sql STABLE;
+
 -- Is, or was, visible to the public.
 CREATE OR REPLACE FUNCTION fas_item_was_public(i "Item") RETURNS boolean AS $$
   SELECT (i."saleId" IS NULL AND i."draftStatus" = 'PUBLISHED')
     OR ((i."draftStatus" = 'PUBLISHED' OR i."earlyAccessUntil" IS NOT NULL) AND EXISTS (
           SELECT 1 FROM "Sale" s
-           WHERE s."id" = i."saleId" AND (s."status" IN ('PUBLISHED', 'ENDED') OR s."publishedAt" IS NOT NULL)))
+           WHERE s."id" = i."saleId" AND (s."status" IN ('PUBLISHED', 'ENDED')
+             OR (s."publishedAt" IS NOT NULL AND fas_item_may_predate_stamps(i."createdAt", s."updatedAt")))))
     OR fas_item_has_public_evidence(i);
 $$ LANGUAGE sql STABLE;
 
@@ -122,7 +136,6 @@ $$ LANGUAGE plpgsql;
 CREATE OR REPLACE FUNCTION fas_sale_publish_legendary_hold() RETURNS trigger AS $$
 DECLARE
   publishing boolean := NEW."status" IN ('PUBLISHED', 'ENDED');
-  backfilled boolean := EXISTS (SELECT 1 FROM "ItemLegendaryHold" h WHERE h."itemId" = '__backfill_done__');
 BEGIN
   WITH stamped AS (
     UPDATE "Item" i
@@ -130,7 +143,7 @@ BEGIN
              WHEN NOT publishing
                OR fas_item_has_public_evidence(i)
                -- before the backfill has finished, a sale that had been public may still hold unstamped items
-               OR (NOT backfilled AND OLD."publishedAt" IS NOT NULL)
+               OR (OLD."publishedAt" IS NOT NULL AND fas_item_may_predate_stamps(i."createdAt", OLD."updatedAt"))
              THEN fas_item_existing_stamp(i)
              WHEN (i."isLegendary" OR i."rarity" = 'LEGENDARY')
               AND NOT EXISTS (SELECT 1 FROM "ItemLegendaryHold" h WHERE h."itemId" = i."id")
