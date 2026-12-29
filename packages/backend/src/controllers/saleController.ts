@@ -983,6 +983,7 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     const sale = await prisma.sale.create({
       data: {
         ...saleData,
+        photoUrls: saleData.photoUrls ?? [],
         startDate: saleData.startDate ?? now,
         endDate: saleData.endDate ?? threeDaysOut,
         address: saleData.address ?? '',
