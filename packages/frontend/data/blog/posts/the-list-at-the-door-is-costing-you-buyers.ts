@@ -34,7 +34,23 @@ The organizers getting blamed in threads like these usually aren't running a sca
 
 The fix isn't a stricter clipboard. It's moving as much of the part that creates the problem (in-person, first-come-first-served access to a limited physical space) off the sidewalk as you can. When a sale lives on a shareable online listing, buyers browse the catalog, see what's actually available, and don't need to physically hold a spot in a line just to find out what's there. A virtual line can replace the sheet taped to the door and the $5 fee for the privilege of maybe getting inside.
 
-On FindA.Sale, the items you publish are visible online before and during the sale, so a buyer checking from their phone at home can see what's there before deciding whether the trip is worth it. (Some items are held back at first. Items marked Legendary, by the organizer or automatically from a price of $500, open to everyone 12 hours after they're published; Hunt Pass members see them right away, and higher shopper ranks get in 1 to 6 hours early. Rare items, priced from $75 up to $500, are held for their first 6 hours in the catalog from anyone without Hunt Pass.) For the line itself there is the Virtual Queue, included on PRO and TEAMS plans and in the $9.99 upgrade for a single sale. When the organizer starts the line, the first numbers go to signed-in shoppers who had already signed up for that sale's updates with a phone number, and those who agreed to texts are told their number. After that, signed-in shoppers who scan the sale's check-in code get the next number. Start the line before anyone checks in: starting it clears any earlier places, and someone who had already checked in that day is not put back by scanning again. Nobody has to buy that spot, since getting a number costs a shopper nothing, and once the line is running, the place is saved in the app, not on a sheet that can blow away or be rewritten. The organizer sees the list, calls the next person and marks people as they enter, and a shopper who gave a number and agreed to texts gets a message when called. The organizer still runs the door, and people still show up in person. What changes is that, once the line is running, the order is recorded instead of living on a clipboard or under a rock, which takes away much of what turns one bad morning into a permanent blacklist.
+On FindA.Sale, the items you publish are visible online before and during the sale, so a buyer checking from their phone at home can see what's there before deciding whether the trip is worth it.
+
+For the line itself there is the Virtual Queue, included on PRO and TEAMS plans and in the $9.99 upgrade for a single sale.
+
+The organizer opens the line with Start Line, once for each sale day, as early as 24 hours before that day begins. Nobody can join until then.
+
+Starting it adds anyone who has already checked in for that day, followed by signed-in shoppers who had signed up for the sale's text updates with a phone number. Those who agreed to texts are told their number, with those texts sent only between 8:00 AM and 9:00 PM.
+
+From then on, a signed-in shopper can tap Join Line on the sale page, or scan the sale's check-in code, and get the next number. Scanning again doesn't cost them their place. Nobody has to buy that spot, since getting a number costs a shopper nothing.
+
+The place is saved in the app, not on a sheet that can blow away or be rewritten. The organizer sees the list, calls the next person and marks people as they enter, and a shopper who gave a number and agreed to texts gets a message when called.
+
+When the organizer wants no one else added, Close Line stops new people from joining. Everyone already in line keeps their place and can still be called, and Start Line opens it again. The line also stops taking new people when that day's hours end.
+
+The organizer still runs the door, and people still show up in person. What changes is that, once the line is running, the order is recorded instead of living on a clipboard or under a rock, which takes away much of what turns one bad morning into a permanent blacklist.
+
+One more thing to know when browsing: Legendary items (marked by the organizer, or automatically from a price of $500) open to everyone 12 hours after they're published, with Hunt Pass members seeing them right away and higher shopper ranks getting in 1 to 6 hours early, while Rare items (from $75 up to $500) are held for their first 6 hours in the catalog from anyone without Hunt Pass.
 
 ## Beyond estate sales
 

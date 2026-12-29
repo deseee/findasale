@@ -30,7 +30,19 @@ The common thread is that none of it was written down anywhere a buyer could che
 
 The fix isn't "be fairer" or "try harder." Most organizers already think they're being fair. The fix is making the rules visible before anyone shows up, so there's nothing left to negotiate at the table or discover after the fact.
 
-On FindA.Sale, you can put a price on each item as you catalog it: an actual number, attached to that item, visible to every buyer who looks at the listing, so there's no separate pile of "ask us" items sitting next to the priced ones. Where you'd rather not fix a price, you can run the item as an auction, and the listing shows that it is one. Offers work differently: FindA.Sale's item and sale pages have no make-an-offer button, but you can turn offers on for an item's eBay or Discogs listing. Sale dates, items and active discounts appear on the sale's pages, not relayed differently to different people depending on who's asking. Once an item is open to everyone, a buyer scrolling the listing at midnight sees the same listed prices a dealer sees walking in at 9 a.m. Early access exists here too, and we'd rather say so: Items marked Legendary, by the organizer or automatically from a price of $500, stay hidden from shoppers without early access for 12 hours after they're published. Hunt Pass, a $4.99 monthly membership for shoppers, includes a 12-hour head start on items marked Legendary, and higher shopper ranks get early access as well, waiting 1 to 6 hours less. Rare items, priced from $75 up to $500, are held for their first 6 hours in the catalog from anyone without Hunt Pass. The point is that those terms are published, so nobody has to discover them at the door.
+On FindA.Sale, you can put a price on each item as you catalog it: an actual number, attached to that item, visible to every buyer who looks at the listing, so there's no separate pile of "ask us" items sitting next to the priced ones.
+
+Where you'd rather not fix a price, you can run the item as an auction, and the listing shows that it is one. Offers work differently: FindA.Sale's item and sale pages have no make-an-offer button, but you can turn offers on for an item's eBay or Discogs listing.
+
+Sale dates, items and active discounts appear on the sale's pages, not relayed differently to different people depending on who's asking. Once an item is open to everyone, a buyer scrolling the listing at midnight sees the same listed prices a dealer sees walking in at 9 a.m.
+
+Early access exists here too, and we'd rather say so. Items marked Legendary, by the organizer or automatically from a price of $500, stay hidden from shoppers without early access for 12 hours after they're published.
+
+Hunt Pass, a $4.99 monthly membership for shoppers, includes a 12-hour head start on items marked Legendary. Higher shopper ranks get early access as well, waiting 1 to 6 hours less.
+
+Rare items, priced from $75 up to $500, are held for their first 6 hours in the catalog from anyone without Hunt Pass.
+
+The point is that those terms are published, so nobody has to discover them at the door.
 
 That's a small operational choice with an outsized effect on trust. It doesn't require an organizer to be more generous, more careful, or more available to answer questions: it just asks that the terms be visible up front, which removes the places where two reasonable people could end up with two different understandings of the deal. The buyer who shows up already knowing the price doesn't need to negotiate it, and the organizer never has to defend a decision they never consciously made.
 
