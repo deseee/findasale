@@ -22,6 +22,8 @@ module.exports = {
           800: '#2D261C',
           900: '#1A1A1A',  // primary text (17:1 contrast on warm-100)
         },
+        // Between Tailwind's gray-700 and gray-800. Used by dark panels and their hover, which stayed light without it.
+        gray: { 750: '#2B3544' },
         amber: {
           DEFAULT: '#C2410C',  // accent / CTA (was #F97316; darkened 2026-10-23 so white text meets WCAG AA, 5.18:1)
           50: '#FFFBEB',
