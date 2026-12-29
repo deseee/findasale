@@ -6,7 +6,10 @@
 //   z20261229000002  commits in batches and skips rows already stamped.
 // This marks such a record rolled back so the deploy runs it again. It never resolves any other migration, and only
 // acts on a name the run's `expected` list contains.
-// (`prisma migrate status` does not report failed migrations, so the record is checked directly.)
+// (`prisma migrate status` only reports failed migrations when nothing else is pending, so the record is checked
+// directly.)
+// A cancelled job can leave its database session running, still holding Prisma's advisory lock, and deploy would then
+// stop with P1002. The script first waits for that lock to be free.
 const { spawnSync } = require('child_process');
 
 const RECOVERABLE = ['z20261229000001_item_legendary_hold', 'z20261229000002_item_legendary_hold_backfill'];
@@ -17,6 +20,32 @@ const detectSql = (name) => `DO $$ BEGIN
     RAISE EXCEPTION '${MARKER}';
   END IF;
 END $$;`;
+
+// The key `prisma migrate` takes with pg_advisory_lock.
+const PRISMA_LOCK = 72707369;
+const LOCK_MARKER = 'FAS_MIGRATION_LOCKED';
+const LOCK_SQL = `DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_locks
+              WHERE locktype = 'advisory' AND classid = 0 AND objid = ${PRISMA_LOCK} AND objsubid = 1 AND granted
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) THEN
+    RAISE EXCEPTION '${LOCK_MARKER}';
+  END IF;
+END $$;`;
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** Waits while another migration run holds the lock (default 24 x 15s = 6 minutes). */
+function waitForMigrationLock({ run = prisma, log = console.log, sleep = sleepSync, attempts = 24, delayMs = 15000 } = {}) {
+  for (let attempt = 0; ; attempt += 1) {
+    const check = run(['db', 'execute', '--schema', 'prisma/schema.prisma', '--stdin'], LOCK_SQL);
+    if (check.status === 0) return attempt;
+    if (!check.output.includes(LOCK_MARKER)) throw new Error(`Could not check the migration lock:\n${check.output}`);
+    if (attempt >= attempts) {
+      throw new Error('A previous migration run is still finishing (it holds the migration lock). Wait a few minutes and re-run.');
+    }
+    log('A previous migration run is still finishing; waiting for it.');
+    sleep(delayMs);
+  }
+}
 
 function prisma(args, input) {
   const r = spawnSync('npx', ['prisma', ...args], { input, encoding: 'utf8', shell: process.platform === 'win32' });
@@ -46,10 +75,11 @@ function recover({ expected, run = prisma, log = console.log }) {
   return resolved;
 }
 
-module.exports = { recover, RECOVERABLE, MARKER, detectSql };
+module.exports = { recover, waitForMigrationLock, LOCK_SQL, LOCK_MARKER, RECOVERABLE, MARKER, detectSql };
 
 if (require.main === module) {
   try {
+    waitForMigrationLock();
     recover({ expected: process.env.EXPECTED });
   } catch (error) {
     console.error(`::error::${error.message}`);
