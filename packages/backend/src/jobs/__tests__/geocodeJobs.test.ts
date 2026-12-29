@@ -23,7 +23,9 @@ import { runCityCoordinateBackfill } from '../cityCoordinateBackfillJob';
 import { bulkUpdateGeocodedSales, getBatchOfUngeocodedSales } from '../../controllers/internalGeocodingController';
 
 const HOUR = 3600_000;
-const sale = (id: string, street = `${id} Main St`) => ({ id, address: street, city: 'Troy', state: 'MI', zip: '48083', sourceName: null });
+const sale = (id: string, street = `${id} Main St`, pin: { lat: number; lng: number } | null = null) => ({
+  id, address: street, city: 'Troy', state: 'MI', zip: '48083', lat: pin && pin.lat, lng: pin && pin.lng, sourceName: null,
+});
 const miss = { result: null, status: 'not_found' };
 const outage = { result: null, status: 'error' };
 let backlog: ReturnType<typeof sale>[];
@@ -42,7 +44,9 @@ beforeEach(() => {
   cursor.value = null;
   backlog = [sale('1'), sale('2')];
   prisma.sale.findMany.mockImplementation(async () => backlog);
+  prisma.sale.findUnique.mockResolvedValue(null);
   prisma.sale.updateMany.mockResolvedValue({ count: 1 });
+  prisma.$queryRaw.mockResolvedValue([]);
   address.mockResolvedValue(miss);
   for (const m of ['log', 'warn', 'error'] as const) jest.spyOn(console, m).mockImplementation(() => {});
 });
@@ -89,6 +93,42 @@ describe('geocodeBacklog', () => {
       data: { lat: 1, lng: 2 },
     });
     expect(cursor.value).toBe('{}');
+  });
+
+  it('an entrance pin of the address before goes when the new position is far from it, and stays when it is near', async () => {
+    backlog = [sale('1')];
+    address.mockResolvedValue({ result: { lat: 42.6, lng: -83.1 }, status: 'ok' });
+    prisma.sale.findUnique.mockResolvedValue({ entranceLat: 42.61, entranceLng: -83.1 });
+    await run(runGeocodeBacklog);
+    expect(prisma.sale.updateMany).toHaveBeenCalledTimes(1);
+    prisma.sale.findUnique.mockResolvedValue({ entranceLat: 42.2, entranceLng: -85.9 });
+    await run(runGeocodeBacklog);
+    expect(prisma.sale.updateMany).toHaveBeenLastCalledWith({
+      where: { id: '1', entranceLat: 42.2, entranceLng: -85.9 }, data: { entranceLat: null, entranceLng: null },
+    });
+  });
+
+  it("looks up a sale that is still at its city's position too, and leaves it there until something better is found", async () => {
+    prisma.$queryRaw.mockResolvedValue([{ id: '1' }]);
+    backlog = [sale('1', '1 Main St', { lat: 42.5, lng: -83 })];
+    await run(runGeocodeBacklog);
+    expect(prisma.sale.findMany.mock.calls[0][0].where).toMatchObject({ OR: [{ lat: null }, { id: { in: ['1'] } }], status: 'PUBLISHED' });
+    expect(prisma.sale.updateMany).not.toHaveBeenCalled();
+
+    jest.advanceTimersByTime(25 * HOUR);
+    address.mockResolvedValue({ result: { lat: 42.5, lng: -83 }, status: 'ok' }); // the same again: no reason to ask every two hours
+    await run(runGeocodeBacklog);
+    await run(runGeocodeBacklog);
+    expect(tried()).toEqual([]);
+    expect(prisma.sale.updateMany).not.toHaveBeenCalled();
+
+    jest.advanceTimersByTime(25 * HOUR);
+    address.mockResolvedValue({ result: { lat: 42.6, lng: -83.1 }, status: 'ok' });
+    await run(runGeocodeBacklog);
+    expect(prisma.sale.updateMany).toHaveBeenCalledWith({
+      where: { id: '1', address: '1 Main St', city: 'Troy', state: 'MI', zip: '48083', lat: 42.5, lng: -83 }, // not if it was placed by hand meanwhile
+      data: { lat: 42.6, lng: -83.1 },
+    });
   });
 
   it('stops after 55 minutes and leaves the rest for the next run, which waits its turn', async () => {
@@ -147,7 +187,7 @@ describe('the GitHub workflow', () => {
     await run(runGeocodeBacklog); // misses both
     backlog = [sale('1'), sale('2'), sale('3'), sale('4')];
     expect(await batch({ limit: '1', offset: '1' })).toMatchObject({ sales: [{ id: '4' }], total: 2, hasMore: false });
-    expect(prisma.sale.findMany.mock.lastCall![0].where).toMatchObject({ lat: null, deletedAt: null });
+    expect(prisma.sale.findMany.mock.lastCall![0].where).toMatchObject({ OR: [{ lat: null }, { id: { in: [] } }], deletedAt: null });
     jest.advanceTimersByTime(25 * HOUR);
     expect(ids(await batch())).toEqual(['3', '4', '1', '2']);
   });
@@ -181,6 +221,32 @@ describe('the GitHub workflow', () => {
     });
     await post({ results: [{ id: '1', lat: 1, lng: 1, key: one.key }, { id: '2', lat: 2, lng: 2, key: two.key }] });
     expect(prisma.sale.updateMany.mock.calls.map((c) => [c[0].where.id, c[0].where.address, c[0].data.lat])).toEqual([['2', '2 Main St', 2]]);
+  });
+});
+
+describe("the GitHub workflow's results", () => {
+  const post = async (body: object) => {
+    const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) };
+    await bulkUpdateGeocodedSales({ headers: { 'x-scraper-key': 'k' }, query: {}, body } as any, res);
+    await jest.advanceTimersByTimeAsync(0);
+  };
+  beforeEach(() => { process.env.INTERNAL_SCRAPER_KEY = 'k'; });
+  afterAll(() => { delete process.env.INTERNAL_SCRAPER_KEY; });
+
+  it("replace the city's position, never another one", async () => {
+    const city = { lat: 42.5, lng: -83 };
+    const rows: Record<string, object> = {
+      city: { ...sale('city', '1 A St', city), scrapedMetadata: { cityPin: city } },
+      byHand: { ...sale('byHand', '1 A St', { lat: 42.51, lng: -83 }), scrapedMetadata: { cityPin: city } },
+      own: { ...sale('own', '1 A St', city), scrapedMetadata: null },
+    };
+    prisma.sale.findUnique.mockImplementation(async ({ where }: any) => rows[where.id]);
+    await post({ results: Object.keys(rows).map((id) => ({ id, lat: 42.6, lng: -83.1 })) });
+    expect(prisma.sale.updateMany.mock.calls.map((c) => c[0].where.id)).toEqual(['city']);
+    prisma.sale.updateMany.mockClear();
+    await post({ results: [{ id: 'city', ...city }] });
+    expect(prisma.sale.updateMany).not.toHaveBeenCalled();
+    expect(Object.keys(JSON.parse(cursor.value!))).toHaveLength(1); // tried again ever less often
   });
 });
 

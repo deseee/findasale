@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
-import { pinToSave } from '../lib/addressPin';
+import { organizerPinToSave } from '../lib/addressPin';
 import { lookUpOrganizerPin } from '../services/pinLookupService';
 import axios from 'axios';
 // BILLING LOCKDOWN — May 2026: $201 Google Maps charge. All Maps/Places API calls are
@@ -496,7 +496,7 @@ export const confirmGoogleVerification = async (req: AuthRequest, res: Response)
           data: {
             businessName: place.name,
             address: place.formatted_address,
-            ...pinToSave(organizer ?? {}, { address: place.formatted_address }),
+            ...organizerPinToSave(organizer ?? {}, { address: place.formatted_address }),
             phone: place.formatted_phone_number || undefined,
             website: place.website || undefined,
             googlePlaceId: placeId,
@@ -545,7 +545,7 @@ export const confirmGoogleVerification = async (req: AuthRequest, res: Response)
         return updated;
       });
 
-      if (organizer?.lat != null) void lookUpOrganizerPin(updatedOrganizer); // does nothing while the position is still there
+      void lookUpOrganizerPin(updatedOrganizer);
 
       res.json({
         message: 'Business verified',
@@ -837,7 +837,7 @@ export const confirmYelpVerification = async (req: AuthRequest, res: Response) =
         data: {
           businessName: business.name,
           address,
-          ...pinToSave(organizer ?? {}, { address, lat: business.coordinates?.latitude, lng: business.coordinates?.longitude }),
+          ...organizerPinToSave(organizer ?? {}, { address, lat: business.coordinates?.latitude, lng: business.coordinates?.longitude }),
           phone: business.phone || undefined,
           website: business.url || undefined,
           yelpBusinessId: businessId,
@@ -847,7 +847,7 @@ export const confirmYelpVerification = async (req: AuthRequest, res: Response) =
         }
       });
 
-      if (organizer?.lat != null) void lookUpOrganizerPin(updatedOrganizer); // does nothing while the position is still there
+      void lookUpOrganizerPin(updatedOrganizer);
 
       res.json({
         message: 'Business verified',

@@ -43,62 +43,115 @@ const COUNTRY = '(?:USA|U\\.S\\.A\\.?|US|U\\.S\\.?|United States(?: of America)?
 const ZIP = '\\d{5}(?:-\\d{4})?|[A-Za-z]\\d[A-Za-z] ?\\d[A-Za-z]\\d';
 /** "…, MI 49503 USA" at the end of a line: what is before it, the separator, the state, the ZIP. */
 const REGION_END = new RegExp(`^(.+?)(\\s*,\\s*|\\s+)(${Array.from(CODE_OF.keys()).join('|')})\\.?(?:[\\s,]*(${ZIP}))?(?:[\\s,]+${COUNTRY})?$`, 'i');
+const DIRECTIONS = 'n|s|e|w|ne|nw|se|sw|north|south|east|west|northeast|northwest|southeast|southwest';
 const UNIT_WORDS = 'apt|apartment|unit|suite|ste|bldg|building|fl|floor|lot|room|rm|space|spc|stall|booth|hall|gate|level|rear|upper|lower|front|back|basement|garage|north|south|east|west';
-/** "Suite B", "East Entrance", "2nd floor": part of the street, never a city. "East Lansing" is a city. */
-const UNIT = new RegExp(`\\d|^#|^(?:${UNIT_WORDS})(?:\\s+(?:[a-z]|entrance|level|floor|unit|side|end|wing|door|lot|building|half|parking))?$`, 'i');
+/** "Suite B", "East Entrance", "2nd floor", "NE": part of the street, never a city. "East Lansing" is a city. */
+const UNIT = new RegExp(`\\d|^#|^(?:${DIRECTIONS})\\.?$|^(?:${UNIT_WORDS})(?:\\s+(?:[a-z]|entrance|level|floor|unit|side|end|wing|door|lot|building|half|parking))?$`, 'i');
 const STREET_WORDS = 'st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|boulevard|hwy|highway|pkwy|parkway|way|pl|place|ter|terrace|cir|circle|ct|court|trl|trail';
-/** More words after the street ("5 Oak St Grand Rapids"), so they may be a city. */
-const WORDS_AFTER_STREET = new RegExp(`^\\S+\\s+\\S+\\s(?:.*\\s)?(?:${STREET_WORDS})\\b\\.?,?\\s+(?!(?:[nsew]|[ns][ew]|${STREET_WORDS}|${UNIT_WORDS})\\b)[a-z]`, 'i');
-/** States whose short form is also a street ending or a word, so on its own it doesn't show that a line names a state. */
-const ALWAYS_WORDS = ['CT', 'LA', 'PR', 'AL'];
-const WORDS_UNLESS_CAPITALS = ['CO', 'IN', 'OR', 'ME', 'HI', 'OK', 'DE', 'PA', 'MA', 'ID'];
+const ENDS_LIKE_A_STREET = new RegExp(`(?:^|\\s)(?:${STREET_WORDS})\\.?$`, 'i');
+/** What may follow a street word and still be the same street: "Terrace Park Blvd NE", "County Road PA", "Highway Business 31". */
+const SAME_STREET =
+  `(?:${DIRECTIONS}|${UNIT_WORDS}|double)\\b|[a-z]{1,2}\\.?(?:\\s+(?:${DIRECTIONS}|${UNIT_WORDS})\\b.*)?$|.*\\d|` +
+  `(?:.*\\s)?(?:${STREET_WORDS}|alley|aly|loop|run|pass|pike|plaza|square|sq|row|crossing|xing|ext|extension)\\.?(?:\\s+(?:${DIRECTIONS}|${UNIT_WORDS}|[a-z])\\b\\.?)*$`;
+/** More words after the street ("5 Oak St Grand Rapids"), so they may be a city. Not "100 N St Clair", where St is Saint. */
+const WORDS_AFTER_STREET = new RegExp(
+  `^(?!\\S+\\s+(?:[nsew]\\.?|rue|boul\\.?|boulevard|blvd|avenue|ave|av\\.?)\\s+st\\.?\\s+\\S+(?:\\s+(?:${DIRECTIONS}|est|ouest|o))?$)` +
+  `\\S+\\s+\\S+\\s(?:.*\\s)?(?:${STREET_WORDS})\\b\\.?,?\\s+(?:(?:${DIRECTIONS})\\b\\.?\\s+)?(?!${SAME_STREET})[a-z]`, 'i');
+/**
+ * Short forms that are also a street ending, a direction or a word ("Monroe Ave NE", "Via La", "Big Store Co"). After a comma
+ * or before a ZIP code of that state they are the state. The first list is doubtful in capitals too.
+ */
+const OFTEN_STREET = ['NE', 'CT', 'LA', 'PR', 'AL'];
+const WORDS_UNLESS_CAPITALS = ['CO', 'IN', 'OR', 'ME', 'HI', 'OK', 'DE', 'PA', 'MA', 'ID', 'ON', 'MS', 'MT'];
+/** What the ZIP codes of each state begin with: the NE in "1400 Monroe Ave NE 49505" isn't Nebraska. */
+const ZIP_STARTS: Record<string, string> = {
+  0: 'CT MA ME NH NJ RI VT PR VI', 1: 'DE NY PA', 2: 'DC MD NC SC VA WV', 3: 'AL FL GA MS TN', 4: 'IN KY MI OH', 5: 'IA MN MT ND SD WI',
+  6: 'IL KS MO NE', 7: 'AR LA OK TX', 8: 'AZ CO ID NM NV UT WY', 9: 'AK CA GU HI OR WA',
+  A: 'NL', B: 'NS', C: 'PE', E: 'NB', G: 'QC', H: 'QC', J: 'QC', K: 'ON', L: 'ON', M: 'ON', N: 'ON', P: 'ON', R: 'MB', S: 'SK', T: 'AB',
+  V: 'BC', X: 'NT NU', Y: 'YT',
+};
 
 const norm = (s: string | null | undefined) => (s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 const stateCode = (s: string) => CODE_OF.get(norm(s).replace(/\.$/, '')) ?? s.trim();
 const zip5 = (s: string) => norm(s).split('-')[0].replace(' ', '');
 
+type CityStateZip = Omit<AddressParts, 'address'>;
 type Line =
   | { is: 'full'; parts: AddressParts }
   | { is: 'street'; address: string }
   | { is: 'maybe' } // the street and something else that may be a city or a place ("123 Main St, Downtown")
-  | { is: 'unclear' }; // names a state or ZIP, but where the street ends and the city starts can't be told
+  | { is: 'cityless'; address: string; state: string; zip: string }; // a state or ZIP, but no city that can be told from the street
 
-/** What a typed line holds. `city` is the city it is expected in, if any: it helps to find where the street ends. */
-function readLine(typed: string, city: string): Line {
-  const line = typed.trim().replace(/\s+/g, ' ').replace(/[\s,]+$/, '').replace(new RegExp(`\\s*,\\s*${COUNTRY}$`, 'i'), '');
+/** A trailing code is only a state when a city is typed before it, after a comma, or a ZIP code of that state follows. */
+function namesState(region: string, afterComma: boolean, parts: string[], zip: string, onFile: CityStateZip): boolean {
+  const state = stateCode(region);
+  if (zip && ZIP_STARTS[zip[0].toUpperCase()]?.includes(state)) return true;
+  const oftenStreet = region.length > 2 || OFTEN_STREET.includes(state);
+  if (!oftenStreet && !WORDS_UNLESS_CAPITALS.includes(state)) return parts.length > 1 || afterComma;
+  if (zip) return false;
+  const hasCity = parts.length > 1 && !UNIT.test(parts[parts.length - 1]);
+  if (afterComma) return hasCity || region.length > 2 || state === stateCode(onFile.state);
+  if (!hasCity || (region.length === 2 && region !== state) || ENDS_LIKE_A_STREET.test(parts[parts.length - 1])) return false;
+  return !oftenStreet || !onFile.state.trim() || state === stateCode(onFile.state) || /^\S*\d/.test(parts[0]);
+}
+
+/** What a typed line holds. `onFile` is where it is expected to be, if known: it helps to find where the street ends. */
+function readLine(typed: string, onFile: CityStateZip): Line {
+  let line = typed.trim().replace(/\s+/g, ' ').replace(/[\s,]+$/, '').replace(new RegExp(`\\s*,\\s*${COUNTRY}$`, 'i'), '');
+  const city = norm(onFile.city);
+  /** "5 Oak St Paw Paw" without the city on file, or null. */
+  const beforeCity = (text: string) => {
+    const street = city && norm(text).endsWith(` ${city}`) ? text.slice(0, -city.length).trim() : '';
+    return /\S\s+\S/.test(street) ? street : null;
+  };
   const end = REGION_END.exec(line);
   if (end) {
     const [, head, separator, region, zip = ''] = end;
     const state = stateCode(region);
     const found = (address: string, foundCity: string): Line => ({ is: 'full', parts: { address, city: foundCity, state, zip } });
-    // "5 Elm Ct" is a court and "219 E Michigan" an avenue. "5 Oak St Grand Rapids MI" is neither.
-    const maybeStreet = !zip && !separator.includes(',') &&
-      (region.length > 2 || ALWAYS_WORDS.includes(state) || (WORDS_UNLESS_CAPITALS.includes(state) && region !== state));
     const parts = head.split(',').map((p) => p.trim()).filter((p, i) => p && !(i > 1 && /\bcounty$/i.test(p)));
     const last = parts[parts.length - 1] ?? '';
-    if (parts.length > 1 && !UNIT.test(last) && !maybeStreet) return found(parts.slice(0, -1).join(', '), last);
-    if (city && parts.length === 1 && norm(last) === norm(city)) return { is: 'maybe' }; // "Grand Rapids, MI": no street
-    const street = [...parts.slice(0, -1), last.slice(0, -norm(city).length || undefined).trim()].join(', ');
-    if (city && norm(last).endsWith(` ${norm(city)}`) && /\S\s+\S/.test(street) && !maybeStreet) return found(street, city.trim());
-    if (!maybeStreet) return { is: 'unclear' };
+    if (namesState(region, separator.includes(','), parts, zip, onFile)) {
+      if (parts.length > 1 && (!UNIT.test(last) || norm(last) === city)) return found(parts.slice(0, -1).join(', '), last);
+      if (city && parts.length === 1 && norm(last) === city) return { is: 'maybe' }; // "Grand Rapids, MI": no street
+      const street = beforeCity(parts.join(', '));
+      if (street) return found(street, onFile.city.trim());
+      // "5 Oak St, MI 49503" is 5 Oak St, but "12 Elm Ct 06010", "Monroe Ave NE 68508" and "County Road PA 15001" keep the last word.
+      const isStreetEnd = !separator.includes(',') && (OFTEN_STREET.includes(state) || /(?:^|\s)(?:road|rd|highway|hwy|route|rte)\.?$/i.test(last));
+      const inStreet = isStreetEnd ? ` ${region}` : '';
+      return { is: 'cityless', address: parts.join(', ') + inStreet, state, zip };
+    }
+    // "5 Oak St Paw Paw MI", without a comma or ZIP: the city on file shows where the street ends.
+    const street = state === stateCode(onFile.state) || !onFile.state.trim() ? beforeCity(parts.join(', ')) : null;
+    if (street && !zip && region === state) return found(street, onFile.city.trim());
   }
+  const lastZip = /[\s,]+(\d{5})(?:-\d{4})?$/.exec(line);
+  if (lastZip && lastZip[1] === zip5(onFile.zip)) line = line.slice(0, lastZip.index);
   const [street, ...rest] = line.split(',').map((p) => p.trim()).filter(Boolean);
-  if (!street) return { is: 'unclear' };
-  if (city && rest.length > 0 && norm(rest[rest.length - 1]) === norm(city)) rest.pop();
-  const address = [street, ...rest].join(', ');
+  if (!street) return { is: 'maybe' };
+  if (city && rest.length > 0 && norm(rest[rest.length - 1]) === city) rest.pop();
+  let address = [street, ...rest].join(', ');
+  const withoutCity = WORDS_AFTER_STREET.test(address) ? beforeCity(address) : null;
+  if (withoutCity && !WORDS_AFTER_STREET.test(withoutCity)) address = withoutCity;
   const maybeCity = rest.some((p) => !UNIT.test(p)) || WORDS_AFTER_STREET.test(address) || /\s\d{5}(?:-\d{4})?$/.test(address);
   return maybeCity ? { is: 'maybe' } : { is: 'street', address };
 }
+
+/** Whether a line that names a state or ZIP but no city is a street in the city that is on file or in the boxes. */
+const fits = (line: { address: string; state: string; zip: string }, { state, zip }: CityStateZip) =>
+  /\d/.test(line.address) && !WORDS_AFTER_STREET.test(line.address) &&
+  (!state.trim() || stateCode(state) === line.state) && (!line.zip || !zip.trim() || zip5(zip) === zip5(line.zip));
 
 /**
  * "123 Main St, Grand Rapids, MI 49503" in parts. A picked suggestion leaves only the street in the field, so a line that is
  * just a street ("123 Main St Unit 4") keeps the city, state and ZIP already on file. Null when it isn't clear what the city
  * or state is: another city must never be saved under the one on file.
  */
-export function splitTypedAddress(line: string, onFile: Omit<AddressParts, 'address'>): AddressParts | null {
-  const read = readLine(line, onFile.city);
+export function splitTypedAddress(line: string, onFile: CityStateZip): AddressParts | null {
+  const read = readLine(line, onFile);
   if (read.is === 'full') return read.parts;
-  if (read.is !== 'street' || !onFile.city || !onFile.state) return null;
+  if (read.is === 'maybe' || !onFile.city || !onFile.state) return null;
+  if (read.is === 'cityless' && (!fits(read, onFile) || (read.zip && !onFile.zip))) return null;
   return { address: read.address, city: onFile.city, state: onFile.state, zip: onFile.zip };
 }
 
@@ -108,7 +161,7 @@ export function splitTypedAddress(line: string, onFile: Omit<AddressParts, 'addr
  */
 export function settleAddress(typed: AddressParts): AddressParts | { problem: string } {
   if (!typed.address.trim()) return typed;
-  const read = readLine(typed.address, typed.city);
+  const read = readLine(typed.address, typed);
   if (read.is === 'full') {
     const { address, city, state, zip } = read.parts;
     const differs = (box: string, found: string) => !!box && !!found && box !== found;
@@ -118,7 +171,9 @@ export function settleAddress(typed: AddressParts): AddressParts | { problem: st
     return { address, city: typed.city.trim() || city, state: typed.state.trim() || state, zip: typed.zip.trim() || zip };
   }
   if (!typed.city.trim() || !typed.state.trim()) return { problem: CITY_NEEDED };
-  return read.is === 'unclear' ? { problem: ADDRESS_MISMATCH } : typed;
+  if (read.is === 'maybe') return typed;
+  if (read.is === 'street') return { ...typed, address: read.address }; // without the city and ZIP that are in the boxes
+  return fits(read, typed) ? { ...typed, address: read.address, zip: typed.zip.trim() || read.zip } : { problem: ADDRESS_MISMATCH };
 }
 
 const addressKey = (parts: AddressParts) => {
@@ -150,7 +205,7 @@ export const addressLine = ({ address, city, state, zip }: AddressParts) =>
  */
 export async function locateTypedAddress(
   line: string,
-  onFile: Omit<AddressParts, 'address'>,
+  onFile: CityStateZip,
   known: Array<PlacedAddress | null>,
   get: (url: string, config: { params: AddressParts }) => Promise<{ data: any }>
 ): Promise<PlacedAddress | { problem: string }> {

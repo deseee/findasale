@@ -24,6 +24,7 @@ import SaleNameHint from '../../components/SaleNameHint';
 import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialog';
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
 import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
+import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -2981,8 +2982,9 @@ const CreateSalePage: React.FC = () => {
         // status is never accepted by the sale schema; leave it out of the update.
         const { status: _ignored, ...updateBody } = payload;
         void _ignored;
-        const res = await api.put(`/sales/${existing.id}`, updateBody);
-        return { id: existing.id, status: res.data?.status, record: existing };
+        const { data, oldPinKept } = await saveSale(api, existing.id, updateBody);
+        if (oldPinKept) showToast(OLD_PIN_KEPT, 'warning');
+        return { id: existing.id, status: data?.status, record: existing };
       } catch (error: unknown) {
         const status = (error as { response?: { status?: number } })?.response?.status;
         // The remembered sale is gone or no longer ours: forget it and create a new one below.

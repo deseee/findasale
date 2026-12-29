@@ -30,6 +30,25 @@ export function pinToSave(before: AddressFields, next: AddressFields & Position)
   return addressChanged(before, next) ? { lat: null, lng: null } : {};
 }
 
+/**
+ * The same for an organizer, whose address is one line. Its end left out ("2 B St, Troy" for "2 B St, Troy, MI 48083") doesn't
+ * move anybody, and such a line couldn't be looked up (services/pinLookupService.ts), so the position stays.
+ */
+export const organizerPinToSave = (before: AddressFields, next: { address: string } & Position) =>
+  norm(next.address) && norm(before.address).startsWith(`${norm(next.address).replace(/,$/, '')},`) && typeof next.lat !== 'number'
+    ? {}
+    : pinToSave(before, next);
+
+/**
+ * A scraped sale's position from when only its city was known. When the street comes in, the position stays, so that the sale
+ * doesn't leave the map, and it is noted in scrapedMetadata.cityPin: while the sale is still exactly there, it is looked up like
+ * one without a position (services/pinLookupService.ts). Any other position, found or placed by hand, ends that by itself.
+ */
+export const isAtCityPin = (sale: Position & { scrapedMetadata?: unknown }) => {
+  const cityPin = (sale.scrapedMetadata as { cityPin?: Position } | null | undefined)?.cityPin;
+  return cityPin != null && sale.lat != null && cityPin.lat === sale.lat && cityPin.lng === sale.lng;
+};
+
 /** An address without its city or state can't be found on the map by anyone, now or later. */
 export const lacksCity = (sale: AddressFields & { isOnlineOnly?: boolean | null }) =>
   !sale.isOnlineOnly && !!norm(sale.address) && (!norm(sale.city) || !norm(sale.state));

@@ -2,6 +2,8 @@
  * A map position belongs to exactly the address it was found for (lib/addressPin.ts): saving another address without one
  * drops the old position and looks the new address up. Sales, hubs, organizers and scraped sales whose address is filled in.
  */
+process.env.SOCIAL_TOKEN_ENC_KEY ??= 'a'.repeat(64);
+process.env.JWT_SECRET ??= 's';
 let row: any; // the sale, hub or organizer under test
 const table = () => ({
   findUnique: jest.fn(async () => row && { ...row, organizer: { isClaimed: false } }),
@@ -19,9 +21,14 @@ const mockPrisma: any = {
   saleDay: { findMany: jest.fn(async () => []) },
   item: { count: jest.fn(async () => 1), findMany: jest.fn(async () => []) },
 };
+mockPrisma.user = { update: jest.fn(async () => user), findUniqueOrThrow: jest.fn(async () => user) };
+mockPrisma.userRoleSubscription = { findFirst: jest.fn(async () => null) };
+mockPrisma.$transaction = jest.fn(async (all: unknown[]) => Promise.all(all));
+jest.mock('../index', () => ({ prisma: mockPrisma, io: { to: () => ({ emit: jest.fn() }) } }));
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 const geocode = jest.fn();
 jest.mock('../services/geocodingService', () => ({
+  US_STATE_NAMES: { MI: 'Michigan', NY: 'New York' },
   geocodeAddress: (...a: unknown[]) => geocode(...a),
   geocodeAddressWithStatus: async (...a: unknown[]) => {
     const result = await geocode(...a);
@@ -36,13 +43,18 @@ jest.mock('../services/revalidationService', () => ({
   citySlugFromCityState: () => 'troy-mi',
 }));
 jest.mock('../services/commandCenterService', () => ({ invalidateCommandCenterCache: jest.fn(async () => undefined) }));
+const mockYelp = jest.fn();
+jest.mock('axios', () => ({ __esModule: true, default: { get: (...a: unknown[]) => mockYelp(...a), create: jest.fn(() => ({})) } }));
 jest.mock('@sentry/node', () => new Proxy({ __esModule: true }, { get: (t: any, k: string) => (k in t ? t[k] : jest.fn()) }));
 
 import { saleCreateSchema, updateSale, updateSaleStatus } from '../controllers/saleController';
-import { updateHub } from '../controllers/hubController';
+import { createHub, setHubEvent, updateHub } from '../controllers/hubController';
+import { confirmYelpVerification } from '../controllers/verificationController';
+import organizerRoutes from '../routes/organizers';
+import userRoutes from '../routes/users';
 import { bulkUpsertEnrichedSales } from '../controllers/internalSaleDetailEnrichmentController';
 import { lookUpOrganizerPin, lookUpSalePin } from '../services/pinLookupService';
-import { pinToSave } from '../lib/addressPin';
+import { isAtCityPin, organizerPinToSave } from '../lib/addressPin';
 
 const user = { id: 'u1', role: 'ORGANIZER', roles: ['ORGANIZER'], emailVerified: true, organizerProfile: { id: 'org1' } };
 const FOUND = { lat: 42.6, lng: -83.1 };
@@ -184,8 +196,8 @@ describe('saving a hub', () => {
 
 describe('an organizer', () => {
   it('another address drops the position; a complete line is looked up', async () => {
-    expect(pinToSave({ address: '1 A St, Troy, MI 48083' }, { address: '1 a st, Troy, MI 48083' })).toEqual({});
-    expect(pinToSave({ address: '1 A St, Troy, MI 48083' }, { address: '2 A St, Troy, MI 48083' })).toEqual({ lat: null, lng: null });
+    expect(organizerPinToSave({ address: '1 A St, Troy, MI 48083' }, { address: '1 a st, Troy, MI 48083' })).toEqual({});
+    expect(organizerPinToSave({ address: '1 A St, Troy, MI 48083' }, { address: '2 A St, Troy, MI 48083' })).toEqual({ lat: null, lng: null });
     Object.assign(row, { address: '2 A St, Suite 4, Troy, MI 48083, USA', lat: null, lng: null });
     await lookUpOrganizerPin({ ...row });
     expect(geocode).toHaveBeenCalledWith('2 A St, Suite 4', 'Troy', 'MI', '48083');
@@ -199,13 +211,112 @@ describe('an organizer', () => {
   });
 });
 
+describe("an organizer's saved address", () => {
+  const handler = (router: any, method: string, path: string) =>
+    router.stack.find((l: any) => l.route?.path === path && l.route.methods[method]).route.stack.at(-1).handle;
+  const saves: Array<[string, (address: string) => Promise<any>]> = [
+    ['the settings page', (address) => call(handler(organizerRoutes, 'patch', '/me'), { address })],
+    ['the organizer setup', (address) => call(handler(userRoutes, 'post', '/setup-organizer'), { address })],
+  ];
+  beforeEach(() => {
+    Object.assign(row, { address: '1 A St, Paw Paw, MI 49079', userId: 'u1' });
+    mockPrisma.organizer.findUnique.mockImplementation(async () => ({ ...row }));
+  });
+
+  it.each(saves)('%s: saved incomplete, it is looked up as soon as it is complete', async (_name, save) => {
+    await save('2 B St, Troy');
+    expect(pin()).toEqual({ lat: null, lng: null });
+    expect(geocode).not.toHaveBeenCalled();
+    await save('2 B St, Troy, MI 48083');
+    expect(geocode).toHaveBeenCalledWith('2 B St', 'Troy', 'MI', '48083');
+    expect(pin()).toEqual(FOUND);
+  });
+
+  it.each(saves)('%s: the end left out keeps the position, and a lookup that failed is made again on the next save', async (_name, save) => {
+    await save('1 A St, Paw Paw');
+    expect(pin()).toEqual(OLD);
+    geocode.mockResolvedValueOnce(null);
+    await save('2 B St, Troy, MI 48083');
+    expect(pin()).toEqual({ lat: null, lng: null });
+    await save('2 B St, Troy, MI 48083');
+    expect(pin()).toEqual(FOUND);
+    await save('');
+    if (_name === 'the settings page') expect(pin()).toEqual({ lat: null, lng: null });
+  });
+
+  it.each([
+    ['2 B St, Troy MI 48083', ['2 B St', 'Troy', 'MI', '48083']],
+    ['2 B St, Suite 4, Troy, MI', ['2 B St, Suite 4', 'Troy', 'MI', null]],
+    ['2 B St, Troy, Michigan 48083-1234, USA', ['2 B St', 'Troy', 'MI', '48083']],
+    ['2 B St, Troy, New York', ['2 B St', 'Troy', 'NY', null]],
+    ['1400 Monroe Ave NE, Grand Rapids, MI 49505', ['1400 Monroe Ave NE', 'Grand Rapids', 'MI', '49505']],
+    ['2 King St, Hope, BC V0X 1L0, Canada', ['2 King St', 'Hope', 'BC', 'V0X 1L0']],
+    ['2 B St, Grand Rapids', null], ['Suite 4, Monroe Ave NE', null], ['1400 Monroe Ave NE', null],
+  ])('%s', async (address, asked) => {
+    await lookUpOrganizerPin({ id: 'org1', address, lat: null });
+    expect(geocode.mock.calls).toEqual(asked ? [asked] : []);
+  });
+
+  it('from Yelp: its position is taken, and without one the address is looked up, also for an organizer who had none', async () => {
+    process.env.YELP_API_KEY = 'y';
+    const business = (more: object) => mockYelp.mockResolvedValue({
+      data: { name: 'B', location: { address1: '2 B St', city: 'Troy', state: 'MI', zip_code: '48083' }, ...more },
+    });
+    business({ coordinates: { latitude: 1, longitude: 2 } });
+    expect((await call(confirmYelpVerification, { businessId: 'b' })).statusCode).toBe(200);
+    expect(pin()).toEqual({ lat: 1, lng: 2 });
+    Object.assign(row, { address: '1 A St', lat: null, lng: null });
+    business({ coordinates: { latitude: null, longitude: null } });
+    await call(confirmYelpVerification, { businessId: 'b' });
+    expect(geocode).toHaveBeenCalledWith('2 B St', 'Troy', 'MI', '48083');
+    expect(pin()).toEqual(FOUND);
+  });
+});
+
+describe("a hub's optional fields", () => {
+  const hub = { name: 'Mall', slug: 'mall', lat: 1, lng: 2, contactEmail: '' };
+  beforeEach(() => {
+    mockPrisma.saleHub.findUnique.mockImplementationOnce(async () => null);
+    mockPrisma.saleHub.create = jest.fn(async ({ data }: any) => ({ id: 'h1', ...data }));
+  });
+
+  it('may be blank: the contact email, and the event date', async () => {
+    expect((await call(createHub, hub)).statusCode).toBe(200);
+    expect(mockPrisma.saleHub.create.mock.calls[0][0].data.contactEmail).toBeNull();
+    row.contactEmail = 'a@x.co';
+    expect((await call(updateHub, { contactEmail: '' })).statusCode).toBe(200);
+    expect(row.contactEmail).toBeNull();
+    expect((await call(setHubEvent, { saleDate: '', eventName: 'Fair' })).statusCode).toBe(200);
+    expect(row).toMatchObject({ saleDate: null, eventName: 'Fair' });
+    await call(updateHub, { name: 'N' });
+    expect(mockPrisma.saleHub.update.mock.lastCall[0].data).toEqual({ name: 'N' });
+  });
+
+  it.each([[createHub, { ...hub, contactEmail: 'nope' }, /^Contact email: .*valid email/], [updateHub, { name: '' }, /^Name: /], [setHubEvent, { saleDate: 'x' }, /^Sale date: /]])(
+    'a refusal is text that can be shown', async (handler: any, body, text) => {
+      const res = await call(handler, body);
+      expect(res.statusCode).toBe(400);
+      expect(res.body.message).toMatch(text);
+    });
+});
+
 describe('a scraped sale whose address is filled in later', () => {
   const fill = () => call(bulkUpsertEnrichedSales, { results: [{ id: 's1', address: '5 Oak St' }] }, { headers: { 'x-scraper-key': 'k' } });
   beforeEach(() => { process.env.INTERNAL_SCRAPER_KEY = 'k'; Object.assign(row, { address: '', sourceName: 'X', scrapedMetadata: null }); });
 
-  it('loses the position found for the city alone, so that the backlog job looks up the address', async () => {
+  it('stays at the position found for the city alone, marked so that the backlog job looks up the address', async () => {
+    row.scrapedMetadata = { hours_display: 'x' };
     await fill();
-    expect(row).toMatchObject({ address: '5 Oak St', lat: null, lng: null });
+    expect(row).toMatchObject({ address: '5 Oak St', ...OLD, scrapedMetadata: { hours_display: 'x', cityPin: OLD } });
+    expect(isAtCityPin(row)).toBe(true);
+    Object.assign(row, FOUND); // found, or placed by hand
+    expect(isAtCityPin(row)).toBe(false);
+  });
+
+  it('loses a position from before its city was known', async () => {
+    row.city = '';
+    await call(bulkUpsertEnrichedSales, { results: [{ id: 's1', address: '5 Oak St', city: 'Troy' }] }, { headers: { 'x-scraper-key': 'k' } });
+    expect(row).toMatchObject({ city: 'Troy', lat: null, lng: null, scrapedMetadata: null });
   });
 
   it('keeps the position that the source gave for the sale', async () => {

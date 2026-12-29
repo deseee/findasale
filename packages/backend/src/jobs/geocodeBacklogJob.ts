@@ -1,7 +1,8 @@
 /**
  * Geocode Backlog Cron — Automatically geocode published sales with missing lat/lng
  *
- * Runs every 2 hours, for at most MAX_RUN_MS. Looks up PUBLISHED sales with lat IS NULL, never-tried
+ * Runs every 2 hours, for at most MAX_RUN_MS. Looks up PUBLISHED sales with lat IS NULL, or whose position is
+ * still only that of the city (pinLookupService.salesToPlace), never-tried
  * ones first, via geocodingService (Nominatim, then US Census). A sale takes up to two Nominatim
  * lookups, 15 s apart (nominatimClient), so a run gets through 110 to 200, fewer while other jobs
  * ask too. The rest is for the next run.
@@ -20,6 +21,7 @@ import { createHash } from 'crypto';
 import { getCronCursor, saveCronCursor } from '../lib/cronCursor';
 import { prisma } from '../lib/prisma';
 import { geocodeAddressWithStatus } from '../services/geocodingService';
+import { placeSale, salesToPlace } from '../services/pinLookupService';
 import { cronGuard } from '../utils/cronGuard';
 
 const BATCH_SIZE = 200;
@@ -94,6 +96,12 @@ function addMiss(misses: Misses, key: string, now: number): number {
   return count;
 }
 
+/** At once, because a restart is likely in a run this long. The workflow may have put misses on record meanwhile. */
+async function saveWithOthers(misses: Misses, processed: number): Promise<void> {
+  for (const [k, miss] of await loadMisses()) if (miss[1] > (misses.get(k)?.[1] ?? 0)) misses.set(k, miss);
+  await saveMisses(misses, processed);
+}
+
 /** Count misses found elsewhere, except for a sale that this job has just put off itself. */
 export async function recordMisses(keys: string[]): Promise<void> {
   const misses = await loadMisses();
@@ -126,7 +134,7 @@ let running = false;
 
 /**
  * Main backlog geocoding function.
- * Geocodes up to BATCH_SIZE PUBLISHED sales with null lat that are due,
+ * Geocodes up to BATCH_SIZE of the sales waiting for a position that are due,
  * and writes lat/lng back via Prisma. Does nothing while an earlier run is still going.
  */
 export async function runGeocodeBacklog(): Promise<void> {
@@ -145,19 +153,15 @@ export async function runGeocodeBacklog(): Promise<void> {
 async function geocodeDueSales(): Promise<void> {
   // Fetch sales missing coordinates — same filter as internalGeocodingController. Records of any other sale are dropped.
   const ungeocoded = await prisma.sale.findMany({
-    where: {
-      lat: null,
-      status: 'PUBLISHED',
-      deletedAt: null,
-      city: { not: '' },
-      state: { not: '' },
-    },
+    where: await salesToPlace(),
     select: {
       id: true,
       address: true,
       city: true,
       state: true,
       zip: true,
+      lat: true,
+      lng: true,
       sourceName: true,
     },
     orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }],
@@ -209,14 +213,13 @@ async function geocodeDueSales(): Promise<void> {
         'job'
       );
 
-      if (result) {
-        // Only write if still null and still at the address that was looked up (guard against concurrent updates)
-        const updated = await prisma.sale.updateMany({
-          where: { id: sale.id, lat: null, address: sale.address, city: sale.city, state: sale.state, zip: sale.zip },
-          data: { lat: result.lat, lng: result.lng },
-        });
-
-        if (updated.count > 0) {
+      if (result && result.lat === sale.lat && result.lng === sale.lng) {
+        // The middle of the city again: nothing better for now.
+        failed++;
+        addMiss(misses, key, now);
+        await saveWithOthers(misses, processed);
+      } else if (result) {
+        if (await placeSale(sale, result)) {
           succeeded++;
         } else {
           // A corrected address has another key, so the next run looks it up.
@@ -227,9 +230,7 @@ async function geocodeDueSales(): Promise<void> {
       } else {
         failed++;
         const count = addMiss(misses, key, now);
-        // At once, because a restart is likely in a run this long. The workflow may have put misses on record meanwhile.
-        for (const [k, miss] of await loadMisses()) if (miss[1] > (misses.get(k)?.[1] ?? 0)) misses.set(k, miss);
-        await saveMisses(misses, processed);
+        await saveWithOthers(misses, processed);
         console.log(
           `[geocodeBacklog] No match for sale ${sale.id} (${sale.city}, ${sale.state}) ` +
             `source=${sale.sourceName ?? 'unknown'}, miss ${count}, next try in ${delayAfter(count) / DAY_MS}d`

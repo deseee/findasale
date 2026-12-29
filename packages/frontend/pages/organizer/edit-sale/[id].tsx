@@ -14,6 +14,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
 import { pinFor, sameAddress, settleAddress, type AddressParts, type Pin, type PlacedAddress } from '../../../lib/typedAddress';
+import { OLD_PIN_KEPT, saveSale } from '../../../lib/saveSale';
 import { useToast } from '../../../components/ToastContext';
 import { useFeedbackSurvey } from '../../../hooks/useFeedbackSurvey';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
@@ -367,7 +368,7 @@ const EditSalePage = () => {
       };
 
       // First update the sale (includes treasure hunt fields and holdsEnabled)
-      await api.put(`/sales/${id}`, saleData);
+      const { oldPinKept } = await saveSale(api, id as string, saleData);
 
       // Then update markdown config. The default Day 2 / Day 3 markdown schedule is free for every
       // tier (Patrick, 2026-09-29, D3), so a failure here is a real failure and must be shown, not
@@ -382,7 +383,7 @@ const EditSalePage = () => {
       } catch (err: any) {
         markdownError = err?.response?.data?.message || 'The markdown settings could not be saved.';
       }
-      return { markdownError };
+      return { markdownError, oldPinKept };
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['sale', id] });
@@ -391,7 +392,8 @@ const EditSalePage = () => {
         showToast(`Sale updated, but the auto markdown setting was not saved: ${result.markdownError}`, 'error');
         return;
       }
-      showToast('Sale updated', 'success');
+      if (result?.oldPinKept) showToast(OLD_PIN_KEPT, 'warning');
+      else showToast('Sale updated', 'success');
       router.push(`/organizer/dashboard`);
     },
     onError: (error: any) => {

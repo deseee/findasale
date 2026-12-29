@@ -11,6 +11,8 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { MAX_WAITING, missKey, recordMisses, salesDue } from '../jobs/geocodeBacklogJob';
+import { isAtCityPin } from '../lib/addressPin';
+import { placeSale, salesToPlace } from '../services/pinLookupService';
 
 interface GeocodedResult {
   id: string;
@@ -22,7 +24,7 @@ interface GeocodedResult {
 
 /**
  * GET /api/internal/geocode-ungeocoded-sales/batch
- * Returns a paginated list of sales missing lat/lng, with their address fields.
+ * Returns a paginated list of sales missing lat/lng, or placed at the middle of their city only, with their address fields.
  * Leaves out the sales whose next try isn't due yet (geocodeBacklogJob's schedule); `total` counts the due ones.
  * Protected by x-scraper-key header.
  */
@@ -53,14 +55,7 @@ export async function getBatchOfUngeocodedSales(req: Request, res: Response): Pr
     // Requiring only city<>'' AND state<>'' (already enforced above) covers every
     // ungeocoded PUBLISHED row regardless of whether it has a street address.
     const waiting = await prisma.sale.findMany({
-      where: {
-        lat: null,
-        status: 'PUBLISHED',
-        deletedAt: null,
-        city: { not: '' },
-        state: { not: '' },
-        ...(sourceName ? { sourceName } : {}),
-      },
+      where: await salesToPlace(sourceName ? { sourceName } : {}),
       select: {
         id: true,
         address: true,
@@ -92,7 +87,8 @@ export async function getBatchOfUngeocodedSales(req: Request, res: Response): Pr
 /**
  * POST /api/internal/geocode-ungeocoded-sales/bulk
  * Accepts { results: [{ id, lat, lng, key }], notFound: [key] } from the GitHub Actions workflow.
- * Only writes lat/lng if the sale still has null lat (prevents overwriting real data) and the address that was looked up.
+ * Only writes lat/lng if the sale still has null lat or its city's position (prevents overwriting real data) and the address
+ * that was looked up.
  * notFound are the addresses that were looked for without an error and don't exist: they are tried again ever less often.
  * Protected by x-scraper-key header.
  */
@@ -141,24 +137,20 @@ export async function bulkUpdateGeocodedSales(req: Request, res: Response): Prom
       for (const result of valid) {
         const sale = await prisma.sale.findUnique({
           where: { id: result.id },
-          select: { id: true, address: true, city: true, state: true, zip: true },
+          select: { id: true, address: true, city: true, state: true, zip: true, lat: true, lng: true, scrapedMetadata: true },
         });
-        if (!sale || (result.key && result.key !== missKey(sale))) {
+        // A sale with a position of its own keeps it — prevents overwriting real data
+        if (!sale || (result.key && result.key !== missKey(sale)) || (sale.lat !== null && !isAtCityPin(sale))) {
           skipped++;
           continue;
         }
-        const count = await prisma.sale.updateMany({
-          where: {
-            ...sale,
-            lat: null, // Only update if still ungeocoded — prevents overwriting real data
-          },
-          data: {
-            lat: result.lat,
-            lng: result.lng,
-          },
-        });
+        if (result.lat === sale.lat && result.lng === sale.lng) {
+          await recordMisses([missKey(sale)]); // the middle of the city again: nothing better for now
+          skipped++;
+          continue;
+        }
 
-        if (count.count > 0) {
+        if (await placeSale(sale, result)) {
           updated++;
         } else {
           skipped++;

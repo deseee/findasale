@@ -29,7 +29,7 @@ jest.mock('express', () => {
 
 const mockPrisma: any = {
   $transaction: jest.fn(),
-  sale: { findFirst: jest.fn(), update: jest.fn() },
+  sale: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   saleSettlement: { findUnique: jest.fn() },
   organizer: { findUnique: jest.fn() },
   organizerWorkspace: { findUnique: jest.fn() },
@@ -271,6 +271,8 @@ describe('a map position is stored only for the address it was found for', () =>
     mockPrisma.organizer.findUnique.mockResolvedValue({ id: 'org-1' });
     mockPrisma.sale.findFirst.mockResolvedValue(saved);
     mockPrisma.sale.update.mockReset().mockImplementation(async ({ data }: any) => data);
+    mockPrisma.sale.updateMany.mockReset();
+    mockPrisma.sale.findUnique.mockResolvedValue({ entranceLat: 1.01, entranceLng: 2 });
     const res = makeRes();
     await findHandler('patch', '/:id/coordinates')({ params: { id: 'sale-1' }, body, user: { id: 'user-1' } }, res);
     return res;
@@ -281,6 +283,15 @@ describe('a map position is stored only for the address it was found for', () =>
       expect((await send(body)).statusCode).toBe(200);
       expect(mockPrisma.sale.update).toHaveBeenCalledWith({ where: { id: 'sale-1' }, data: { lat: 1, lng: 2 } });
     }
+  });
+
+  it('the entrance pin stays when it is near, and goes when it stood at the address before', async () => {
+    await send({ lat: 1, lng: 2 });
+    expect(mockPrisma.sale.updateMany).not.toHaveBeenCalled();
+    await send({ lat: 5, lng: 2 });
+    expect(mockPrisma.sale.updateMany).toHaveBeenCalledWith({
+      where: { id: 'sale-1', entranceLat: 1.01, entranceLng: 2 }, data: { entranceLat: null, entranceLng: null },
+    });
   });
 
   it('refuses it when another address was saved during the lookup', async () => {
