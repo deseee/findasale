@@ -1,6 +1,7 @@
 import { getServerSideSitemapLegacy as getServerSideSitemap } from 'next-sitemap';
 import api from '../lib/api';
 import { publishedPosts } from '../data/blog/index';
+import { isCityPageSlug } from '../lib/seo/cityPage';
 
 export async function getServerSideProps(ctx: any) {
   try {
@@ -102,7 +103,8 @@ export async function getServerSideProps(ctx: any) {
                 activeByType: item.activeByType || {},
               }
         )
-        .filter((row: CityRow) => Boolean(row.slug));
+        // Never list a slug whose page answers 404 (no city part, or a region that is not in the US or Canada).
+        .filter((row: CityRow) => isCityPageSlug(row.slug));
     } catch {
       // Endpoint may not exist yet — skip city URLs gracefully
     }

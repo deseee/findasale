@@ -19,6 +19,7 @@ interface Sale {
   description: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   address: string;
   city: string;
   state: string;
@@ -219,6 +220,7 @@ const MapPage = ({ initialSales }: MapPageProps) => {
           state: s.state,
           startDate: s.startDate,
           endDate: s.endDate,
+          saleTimeZone: s.saleTimeZone,
           organizerName: s.organizer?.businessName ?? '',
           photoUrl: s.photoUrls?.[0],
           status: isActive ? 'active' : isWithin7Days ? 'upcoming-soon' : 'upcoming',

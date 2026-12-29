@@ -15,6 +15,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useRedirectWhen } from '../../hooks/useRedirect';
+import { accessDeniedPath } from '../../lib/loginArrival';
 import Skeleton from '../../components/Skeleton';
 import PlatformGapPanel from '../../components/PlatformGapPanel';
 import SyncIssuesPanel from '../../components/SyncIssuesPanel';
@@ -415,7 +416,7 @@ export default function PlatformsPage() {
 
   // Auth guard
   const noAccess = !authLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER' || user.role === 'ADMIN'));
-  useRedirectWhen(noAccess, '/access-denied');
+  useRedirectWhen(noAccess, accessDeniedPath());
   if (noAccess) return null;
 
   const isLoading = authLoading || statsLoading;

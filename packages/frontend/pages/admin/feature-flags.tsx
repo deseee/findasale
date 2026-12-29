@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
+import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
 
 interface FeatureFlag {
@@ -68,7 +69,7 @@ export default function AdminFeatureFlagsPage() {
 
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ADMIN'))) {
-      router.push('/access-denied');
+      router.push(accessDeniedPath());
     }
   }, [user, authLoading, router]);
 

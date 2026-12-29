@@ -11,14 +11,14 @@ import { GetStaticProps, GetStaticPaths } from 'next';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { formatSaleDate } from '@/lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
 import WeekendEmailSignup from '../../components/WeekendEmailSignup';
 import { useClientNow } from '@/hooks/useClientNow';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import { buildFaqJsonLd } from '@/lib/seo/cityData';
-import { CITY_SLUG_PATTERN } from '@/lib/seo/citySlug';
-import { hasKnownCityRegion } from '@/lib/seo/cityRegion';
+import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
 import CityLiveStats from '@/components/CityLiveStats';
 // ADR-074 city cluster (wired 2026-09-29): fresh finds, editorial tips, public directory, internal links.
 import { CityTopFinds } from '@/components/CityTopFinds';
@@ -57,6 +57,7 @@ interface SaleListing {
   saleType: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   city: string;
   state: string;
   address: string;
@@ -328,9 +329,9 @@ export default function CityPage({
                       <p className="text-xs text-warm-600 dark:text-warm-400">
                         {sale.isOngoing ? 'Always open' : (
                           <>
-                            {start.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                            {formatSaleDate(sale, 'startDate')}
                             {' – '}
-                            {end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}
+                            {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
                           </>
                         )}
                       </p>
@@ -448,18 +449,12 @@ export const getStaticProps: GetStaticProps<CityPageProps> = async ({ params }) 
   // Also reject slugs whose region code is not a real US state/territory or
   // Canadian province (e.g. "nowhere-zz"), which otherwise rendered a 200
   // empty soft-404. Static check, so a real city with no sales stays 200 and
-  // a backend outage can never 404 a real page. See lib/seo/cityRegion.ts.
-  if (!CITY_SLUG_PATTERN.test(citySlug) || !hasKnownCityRegion(citySlug)) {
+  // a backend outage can never 404 a real page. See lib/seo/cityPage.ts.
+  const place = cityFromSlug(citySlug);
+  if (!place) {
     return { notFound: true, revalidate: 86400 };
   }
-
-  // Parse display name + state from slug
-  const parts = citySlug.split('-');
-  const stateCode = parts[parts.length - 1].toUpperCase();
-  const cityName = parts
-    .slice(0, -1)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
+  const { cityName, cityState: stateCode } = place;
 
   let sales: SaleListing[] = [];
   let totalCount = 0;
@@ -489,12 +484,13 @@ export const getStaticProps: GetStaticProps<CityPageProps> = async ({ params }) 
   const data = await res.json();
 
   // Geocoder confirmed this slug isn't a real place -- a genuine not-found.
-  if (data.geocoderStatus === 'not_found') {
+  const lookup = cityLookup(data);
+  if (lookup === 'not-found') {
     return { notFound: true, revalidate: 86400 };
   }
   // Geocoder call itself failed -- unknown either way, never 404 on this.
-  if (data.geocoderStatus === 'error') {
-    throw new Error(`[city/[slug]] geocoderStatus=error for ${citySlug}`);
+  if (lookup === 'unavailable') {
+    throw new Error(`[city/[slug]] no usable answer for ${citySlug}`);
   }
 
   sales = toPublicSaleList(data.sales); // location privacy: no street address / exact coords in cached HTML

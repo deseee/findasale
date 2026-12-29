@@ -188,6 +188,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const login = useCallback((token: string) => {
+    setSigningOut(false);
     // Note: Token is now stored in httpOnly cookie by backend /login endpoint
     // No longer storing in localStorage for security
     // Decode token to get user info for immediate context update
@@ -224,7 +225,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(async () => {
-    setSigningOut(true); // the login page may open before this request finishes: see lib/loginArrival.ts
+    setSigningOut(true); // until the next login(): see lib/loginArrival.ts
     // P0 Security Fix: Call logout endpoint to clear httpOnly cookies
     try {
       await api.post('/auth/logout');
@@ -237,7 +238,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     clearSessionMarker(); // EPN review fix: no session on this browser anymore
     void clearSignedInStorage();
     setUser(null);
-    setSigningOut(false);
   }, []);
 
   const updateUser = useCallback((updates: Partial<User>) => {

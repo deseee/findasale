@@ -16,6 +16,7 @@
 
 import { ImageResponse } from 'next/og';
 import { formatPublicLocation } from '@/lib/seo/publicSaleLocation';
+import { formatSaleDate } from '@/lib/saleDates';
 
 export const config = { runtime: 'edge' };
 
@@ -627,16 +628,9 @@ export default async function handler(req: Request) {
 
     // XP gate deferred — guildXp not available via Authorization header auth
 
-    // Format dates
-    const startDate = new Date(sale.startDate).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-    });
-    const endDate = new Date(sale.endDate).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    // Format dates (this runs on the server, in UTC: lib/saleDates.ts gives the day at the sale)
+    const startDate = formatSaleDate(sale, 'startDate');
+    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
 
     // Location privacy (2026-10-13): a share card is posted publicly, so it carries the city,
     // state and zip only, never the street address (signed-in shoppers see that on the sale page

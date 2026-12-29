@@ -20,6 +20,7 @@ import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { hasKnownCityRegion } from '@/lib/seo/cityRegion';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { formatSaleDate } from '@/lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useClientNow } from '@/hooks/useClientNow';
@@ -77,6 +78,7 @@ interface SaleListing {
   saleType: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   city: string;
   state: string;
   address: string;
@@ -370,14 +372,9 @@ export default function YardSalesCityPage({
                       )}
 
                       <p className="text-xs text-warm-600 dark:text-warm-400">
-                        {start.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                        {formatSaleDate(sale, 'startDate')}
                         {' – '}
-                        {end.toLocaleDateString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                          timeZone: 'UTC',
-                        })}
+                        {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
                       </p>
 
                       {sale.address && (

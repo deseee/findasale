@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Lock } from 'lucide-react';
 import { getOptimizedUrl, getLqipUrl, getSaleImageUrl, getCloudinarySrcSet } from '../lib/imageUtils';
 import { formatUnlockTime } from '../lib/rankEarlyAccess';
+import { formatSaleDate } from '../lib/saleDates';
 import Skeleton from './Skeleton';
 import TierBadge from './TierBadge'; // Phase 22
 import ReputationBadge from './ReputationBadge'; // Feature #71
@@ -18,6 +19,7 @@ interface Sale {
   description: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   address: string;
   city: string;
   state: string;
@@ -127,21 +129,6 @@ const SaleCard: React.FC<SaleCardProps> = ({ sale, priority = false }) => {
       setShowToday(false);
     }
   }, [sale.startDate, sale.endDate, sale.isOngoing]);
-
-  const formatSaleDate = (dateString: string | null | undefined): string => {
-    if (!dateString) return 'TBA';
-    try {
-      const date = new Date(dateString);
-      if (isNaN(date.getTime())) return 'TBA';
-      // Use UTC values to match SSR output and prevent React hydration mismatch #418/#425.
-      // format(date, 'MMM d') from date-fns uses local timezone on the client but UTC on
-      // the server, producing different strings and triggering hydration errors on every SaleCard.
-      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-      return `${months[date.getUTCMonth()]} ${date.getUTCDate()}`;
-    } catch {
-      return 'TBA';
-    }
-  };
 
   const getStatusBadge = (): BadgeConfig | null => {
     if (sale.isSold) return { label: 'SOLD', classes: 'bg-warm-700 text-white' };
@@ -274,7 +261,7 @@ const SaleCard: React.FC<SaleCardProps> = ({ sale, priority = false }) => {
           <p className="text-xs text-warm-600 dark:text-gray-400">
             {sale.isOngoing
               ? 'Always open'
-              : `${formatSaleDate(sale.startDate)} – ${formatSaleDate(sale.endDate)}`}
+              : `${formatSaleDate(sale, 'startDate') || 'TBA'} – ${formatSaleDate(sale, 'endDate') || 'TBA'}`}
             &nbsp;·&nbsp;{sale.city}, {sale.state}
           </p>
           {(sale.scrapedMetadata as { dateApproximate?: boolean } | null | undefined)?.dateApproximate === true && (

@@ -38,6 +38,11 @@ describe('formatPickDate', () => {
   });
   it('keeps the calendar day of a date stored without a time', () => {
     expect(when('2027-01-02T00:00:00Z', '2027-01-03T00:00:00Z')).toBe('Sat, Jan 2 (In 5 days)');
+    expect(when('2026-12-26T00:00:00Z', '2027-01-02T23:59:59Z')).toBe('On now through Sat, Jan 2');
+  });
+  it('gives the evening a sale ends or starts at 7 PM in winter, which is midnight UTC', () => {
+    expect(when('2026-12-26T14:00:00Z', '2027-01-03T00:00:00Z')).toBe('On now through Sat, Jan 2');
+    expect(when('2027-01-02T00:00:00Z', '2027-01-02T02:00:00Z')).toBe('Fri, Jan 1 (In 4 days)');
   });
 });
 

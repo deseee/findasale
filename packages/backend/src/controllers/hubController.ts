@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
+import { saleTimeZone } from '../utils/saleTimeZone';
 
 // Haversine distance calculation (kilometers)
 function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -152,7 +153,7 @@ export async function getPublicHubVendors(hubId: string): Promise<Array<{ boothN
     .sort((a, b) => a.boothNumber.localeCompare(b.boothNumber, undefined, { numeric: true, sensitivity: 'base' }));
 }
 
-export type HubPublicSale = { id: string; title: string; startDate: Date; endDate: Date; isOngoing: boolean };
+export type HubPublicSale = { id: string; title: string; startDate: Date; endDate: Date; isOngoing: boolean; saleTimeZone: string };
 
 /** Max distance (km) between a hub pin and a sale pin for the two to count as the same venue. */
 const HUB_SALE_MAX_KM = 2;
@@ -163,7 +164,7 @@ const HUB_SALE_MAX_KM = 2;
  * FLEA_MARKET, publicly visible (PUBLISHED, not deleted, not ended, past any early-access publishedAt), then
  * 1) a sale whose dates cover the hub's event date, 2) otherwise the nearest sale within HUB_SALE_MAX_KM of the hub pin,
  * 3) otherwise the organizer's only such sale. Anything ambiguous returns null rather than linking the wrong market.
- * Only id, title and dates are returned: the sale page applies its own street-address gate.
+ * Only id, title, dates and the zone to read them in are returned: the sale page applies its own street-address gate.
  */
 export async function findHubPublicSale(
   hub: { organizerId: string; lat: number | null; lng: number | null; saleDate: Date | null },
@@ -180,7 +181,10 @@ export async function findHubPublicSale(
         { OR: [{ publishedAt: null }, { publishedAt: { lte: now } }] },
       ],
     },
-    select: { id: true, title: true, startDate: true, endDate: true, isOngoing: true, lat: true, lng: true },
+    select: {
+      id: true, title: true, startDate: true, endDate: true, isOngoing: true, lat: true, lng: true, state: true,
+      organizer: { select: { timezone: true } },
+    },
     orderBy: { startDate: 'asc' },
     take: 50,
   });
@@ -192,6 +196,7 @@ export async function findHubPublicSale(
     startDate: s.startDate,
     endDate: s.endDate,
     isOngoing: s.isOngoing,
+    saleTimeZone: saleTimeZone(s.state, s.organizer?.timezone),
   });
 
   const hubHasPin = typeof hub.lat === 'number' && typeof hub.lng === 'number';

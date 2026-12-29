@@ -7,17 +7,19 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { format, parseISO } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 import api from '../lib/api';
 import Skeleton from './Skeleton';
 import { getSaleImageUrl } from '../lib/imageUtils';
+import { formatSaleDate } from '../lib/saleDates';
 
 interface SaleOfTheDayResult {
   saleId: string;
   title: string;
   organizerName: string;
   startDate: string;
+  endDate?: string;
+  saleTimeZone?: string;
   city: string;
   state: string;
   itemCount: number;
@@ -85,12 +87,7 @@ const SaleOfTheDayCard: React.FC = () => {
   const { sale } = data;
   const photoUrl = sale.photoUrl ? getSaleImageUrl(sale.photoUrl) : null;
   const saleTypeLabel = SALE_TYPE_LABEL[sale.saleType] ?? sale.saleType;
-  let formattedDate = '';
-  try {
-    formattedDate = format(parseISO(sale.startDate), 'EEE, MMM d');
-  } catch {
-    formattedDate = sale.startDate;
-  }
+  const formattedDate = formatSaleDate(sale, 'startDate', { weekday: 'short', month: 'short', day: 'numeric' });
 
   return (
     <div className="mb-6 rounded-xl border border-amber-200 dark:border-amber-800 bg-white dark:bg-gray-800 overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-200">

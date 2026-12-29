@@ -15,6 +15,7 @@ import Link from 'next/link';
 import api from '../../../lib/api';
 import { safeHref, UNTRUSTED_LINK_REL } from '../../../lib/safeUrl';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../../lib/platformFees';
+import { formatSaleDate } from '../../../lib/saleDates';
 import ClaimListingModal from '../../../components/ClaimListingModal';
 
 interface Shopper {
@@ -63,6 +64,7 @@ interface Sale {
   description: string | null;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   address: string;
   city: string;
   state: string;
@@ -639,7 +641,7 @@ const OrganizerStorefront = () => {
                     const saleEnd = new Date(sale.endDate);
                     const isLive = sale.status === 'PUBLISHED' && saleStart <= now && saleEnd >= now;
                     const isArchived = sale.status !== 'PUBLISHED' || saleEnd < now;
-                    const dateStr = saleStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                    const dateStr = formatSaleDate(sale, 'startDate');
 
                     return (
                       <Link
@@ -787,7 +789,7 @@ const OrganizerStorefront = () => {
                                 letterSpacing: '0.03em',
                               }}
                             >
-                              {saleStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                              {formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric', year: 'numeric' })}
                             </span>
                           )}
                         </div>

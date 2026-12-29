@@ -20,13 +20,14 @@ import { GetServerSideProps } from 'next';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { formatSaleDate } from '@/lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
+import CityPageUnavailable from '@/components/CityPageUnavailable';
 import { useClientNow } from '@/hooks/useClientNow';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import { buildFaqJsonLd, getCityMeta, getNearbyLinks, hasCuratedCityMeta } from '@/lib/seo/cityData';
-import { CITY_SLUG_PATTERN } from '@/lib/seo/citySlug';
-import { hasKnownCityRegion } from '@/lib/seo/cityRegion';
+import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
 import CityLiveStats from '@/components/CityLiveStats';
 // ADR-074 city cluster, static parts only. CityTopFinds and CityDirectorySection (shown on the
 // curated ISR page) need their own backend fetches, which this SSR page deliberately does not add.
@@ -56,6 +57,7 @@ interface SaleListing {
   saleType: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   city: string;
   state: string;
   address: string;
@@ -66,6 +68,7 @@ interface SaleListing {
 }
 
 interface CityPageProps {
+  unavailable?: boolean; // the backend could not answer: 503, never cached
   citySlug: string;
   cityName: string;
   cityState: string;
@@ -90,11 +93,13 @@ export default function CityPage({
   stats,
   tips,
   nearbyCities,
+  unavailable,
 }: CityPageProps) {
   // Client-only "now" for live/ended badges — avoids hydration mismatch on this
   // ISR page (revalidate: 86400). Server always renders with clientNow === null
   // (no badge); the real value is computed after mount, once hydration is safe.
   const clientNow = useClientNow();
+  if (unavailable) return <CityPageUnavailable cityName={cityName} cityState={cityState} />;
 
   const title = `Yard Sales, Auctions & More in ${cityName}, ${cityState} | FindA.Sale`;
   const description = `Browse ${totalCount} sales in ${cityName}, ${cityState}. Find yard sales, auctions, flea markets and more on FindA.Sale.`;
@@ -320,9 +325,9 @@ export default function CityPage({
                       <p className="text-xs text-warm-600 dark:text-warm-400">
                         {sale.isOngoing ? 'Always open' : (
                           <>
-                            {start.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                            {formatSaleDate(sale, 'startDate')}
                             {' – '}
-                            {end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}
+                            {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
                           </>
                         )}
                       </p>
@@ -413,18 +418,12 @@ export const getServerSideProps: GetServerSideProps<CityPageProps> = async ({ pa
   // Also reject slugs whose region code is not a real US state/territory or
   // Canadian province (e.g. "nowhere-zz"), which otherwise rendered a 200
   // empty soft-404. Static check, so a real city with no sales stays 200 and
-  // a backend outage can never 404 a real page. See lib/seo/cityRegion.ts.
-  if (!CITY_SLUG_PATTERN.test(citySlug) || !hasKnownCityRegion(citySlug)) {
+  // a backend outage can never 404 a real page. See lib/seo/cityPage.ts.
+  const place = cityFromSlug(citySlug);
+  if (!place) {
     return { notFound: true };
   }
-
-  // Parse display name + state from slug
-  const parts = citySlug.split('-');
-  const stateCode = parts[parts.length - 1].toUpperCase();
-  const cityName = parts
-    .slice(0, -1)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
+  const { cityName, cityState: stateCode } = place;
 
   let sales: SaleListing[] = [];
   let totalCount = 0;
@@ -439,6 +438,27 @@ export const getServerSideProps: GetServerSideProps<CityPageProps> = async ({ pa
   // no-store so a transient blip is never CDN-cached as stale content or a
   // false not-found. Only a backend response that affirmatively confirms
   // this isn't a real place (geocoderStatus === 'not_found') 404s.
+  const unavailable = (reason: string, err?: unknown) => {
+    console.error(reason, ...(err === undefined ? [] : [err]));
+    res.statusCode = 503;
+    res.setHeader('Cache-Control', 'no-store');
+    return {
+      props: {
+        citySlug,
+        cityName,
+        cityState: stateCode,
+        sales: [],
+        totalCount: 0,
+        allCategories: [],
+        activeByType: {},
+        stats: computeSaleStats([]),
+        tips: [],
+        nearbyCities: [],
+        unavailable: true,
+      },
+    };
+  };
+
   let apiRes: Response;
   try {
     apiRes = await fetch(
@@ -446,29 +466,21 @@ export const getServerSideProps: GetServerSideProps<CityPageProps> = async ({ pa
       { headers: { 'Content-Type': 'application/json', ...(process.env.REVALIDATE_SECRET ? { 'x-ssr-secret': process.env.REVALIDATE_SECRET } : {}) } }
     );
   } catch (err) {
-    console.error(`[internal-ssr/city/[slug]] getServerSideProps fetch threw for ${citySlug}:`, err);
-    res.statusCode = 503;
-    res.setHeader('Cache-Control', 'no-store');
-    return { props: { citySlug, cityName: '', cityState: '', sales: [], totalCount: 0, allCategories: [], activeByType: {}, stats: computeSaleStats([]), tips: [], nearbyCities: [] } };
+    return unavailable(`[internal-ssr/city/[slug]] getServerSideProps fetch threw for ${citySlug}:`, err);
   }
 
   if (!apiRes.ok) {
-    console.error(`[internal-ssr/city/[slug]] by-city returned ${apiRes.status} for ${citySlug}`);
-    res.statusCode = 503;
-    res.setHeader('Cache-Control', 'no-store');
-    return { props: { citySlug, cityName: '', cityState: '', sales: [], totalCount: 0, allCategories: [], activeByType: {}, stats: computeSaleStats([]), tips: [], nearbyCities: [] } };
+    return unavailable(`[internal-ssr/city/[slug]] by-city returned ${apiRes.status} for ${citySlug}`);
   }
 
-  const data = await apiRes.json();
+  const data = await apiRes.json().catch(() => null);
 
-  if (data.geocoderStatus === 'not_found') {
+  const lookup = cityLookup(data);
+  if (lookup === 'not-found') {
     return { notFound: true };
   }
-  if (data.geocoderStatus === 'error') {
-    console.error(`[internal-ssr/city/[slug]] geocoderStatus=error for ${citySlug}`);
-    res.statusCode = 503;
-    res.setHeader('Cache-Control', 'no-store');
-    return { props: { citySlug, cityName: '', cityState: '', sales: [], totalCount: 0, allCategories: [], activeByType: {}, stats: computeSaleStats([]), tips: [], nearbyCities: [] } };
+  if (lookup === 'unavailable') {
+    return unavailable(`[internal-ssr/city/[slug]] no usable answer for ${citySlug}`);
   }
 
   sales = toPublicSaleList(data.sales); // location privacy: no street address / exact coords in cached HTML

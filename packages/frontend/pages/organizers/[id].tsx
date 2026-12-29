@@ -18,6 +18,7 @@ import { useAuth } from '../../components/AuthContext';
 import { useClientNow } from '@/hooks/useClientNow';
 import { safeHref, UNTRUSTED_LINK_REL } from '@/lib/safeUrl';
 import { toPublicOrganizer, toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { formatSaleDate } from '@/lib/saleDates';
 
 interface ScrapedMetadata {
   aiEnriched?: {
@@ -37,6 +38,7 @@ interface Sale {
   zip: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   photoUrls: string[];
   status: string;
   isAuctionSale: boolean;
@@ -795,12 +797,6 @@ const SaleCard = ({ sale }: { sale: Sale }) => {
   const [imgError, setImgError] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
 
-  const formatDate = (d: string) => {
-    try {
-      return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-    } catch { return ''; }
-  };
-
   const photoUrl = sale.photoUrls?.[0] ?? null;
   const optimizedUrl = photoUrl ? getSaleImageUrl(photoUrl) : null;
   const lqipUrl = optimizedUrl; // proxy URL doubles as LQIP; CSS blur handles visual effect
@@ -851,7 +847,7 @@ const SaleCard = ({ sale }: { sale: Sale }) => {
           <div className="absolute inset-0 bg-gray-800 border border-gray-700 rounded-lg flex flex-col items-center justify-center p-4">
             <div className="text-3xl mb-2">📍</div>
             <h4 className="text-white text-sm font-semibold text-center line-clamp-2 mb-1">{sale.title}</h4>
-            <p className="text-gray-400 text-xs text-center">{formatDate(sale.startDate)}</p>
+            <p className="text-gray-400 text-xs text-center">{formatSaleDate(sale, 'startDate')}</p>
           </div>
         )}
         {/* Badge overlays */}
@@ -868,7 +864,7 @@ const SaleCard = ({ sale }: { sale: Sale }) => {
       <div className="flex flex-col flex-1 p-3">
         <Link href={`/sales/${sale.id}`}>
           <h3 className="font-semibold text-sm text-warm-900 dark:text-gray-100 leading-snug line-clamp-1 mb-1">{sale.title}</h3>
-          <p className="text-xs text-warm-500 dark:text-gray-400">{formatDate(sale.startDate)}</p>
+          <p className="text-xs text-warm-500 dark:text-gray-400">{formatSaleDate(sale, 'startDate')}</p>
         </Link>
         {/* Enriched listing metadata for scraped sales */}
         {sale.scrapedMetadata?.aiEnriched && (

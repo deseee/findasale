@@ -4,7 +4,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ARRIVAL_LOOP_WINDOW_MS, isArrivalLoop, signedInArrivalTarget } from '../loginArrival';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ARRIVAL_LOOP_WINDOW_MS, accessDeniedPath, isArrivalLoop, setSigningOut, signedInArrivalTarget } from '../loginArrival';
 
 const shopper = { role: 'USER', roles: ['USER'] };
 const organizer = { role: 'ORGANIZER', roles: ['USER', 'ORGANIZER'] };
@@ -39,11 +41,48 @@ test('off-site redirects fall back to the role default', () => {
 });
 
 test('nobody is bounced back to a page they lack the role for', () => {
-  for (const redirect of ['/organizer/add-items', '/organizer', '/organizer?x=1', '/%6Frganizer/pos', '/x/../organizer/pos', '/admin', '/admin/creators']) {
+  for (const redirect of ['/organizer/add-items', '/organizer', '/organizer?x=1', '/%6Frganizer/dashboard', '/x/../organizer/dashboard', '/organizer/posters', '/organizer/pos/x', '/organizer/members', '/organizer/bulk-lots/abc', '/admin', '/admin/creators']) {
     assert.equal(signedInArrivalTarget(shopper, { redirect }), '/', redirect);
   }
   assert.equal(signedInArrivalTarget(organizer, { redirect: '/admin' }), '/organizer/dashboard');
-  assert.equal(signedInArrivalTarget(admin, { redirect: '/organizer/workspace' }), '/');
+  assert.equal(signedInArrivalTarget(admin, { redirect: '/organizer/settings' }), '/');
+});
+
+// Every page in OPEN_ORGANIZER_PAGES, with the file whose guard has to agree.
+const TEAM_PAGES: Record<string, string> = {
+  '/organizer/pos?saleId=s1&action=add-misc': 'pos.tsx',
+  '/organizer/workspace': 'workspace.tsx',
+  '/organizer/markdown-retag/': 'markdown-retag.tsx',
+  '/organizer/bulk-lots/s1/holds': 'bulk-lots/[saleId]/holds.tsx',
+  '/organizer/hubs/h1/cart': 'hubs/[hubId]/cart.tsx',
+  '/organizer/hubs/h1/cashiers': 'hubs/[hubId]/cashiers.tsx',
+  '/organizer/hubs/h1/vendor-booths': 'hubs/[hubId]/vendor-booths.tsx',
+  '/organizer/storefront/maple-co': 'storefront/[slug].tsx',
+};
+
+test('a team member returns to the organizer pages that open without the ORGANIZER role', () => {
+  for (const redirect of Object.keys(TEAM_PAGES)) {
+    assert.equal(signedInArrivalTarget(shopper, { redirect }), redirect);
+    assert.equal(signedInArrivalTarget(organizer, { redirect }), redirect);
+    assert.equal(signedInArrivalTarget(null, { redirect }), null);
+  }
+});
+
+test('none of those pages sends a signed-in visitor without the role back to /login', () => {
+  for (const file of Object.values(TEAM_PAGES)) {
+    const source = fs.readFileSync(path.join(__dirname, '../../pages/organizer', file), 'utf8');
+    for (const line of source.split('\n').filter((l) => /needsLogin =|if \(.*\) router\.(push|replace)\('\/login/.test(l))) {
+      assert.doesNotMatch(line, /ORGANIZER|roles/, file);
+    }
+  }
+});
+
+test('after logging out a page sends its visitor to /login, otherwise to /access-denied', () => {
+  assert.equal(accessDeniedPath(), '/access-denied');
+  setSigningOut(true);
+  assert.equal(accessDeniedPath(), '/login');
+  setSigningOut(false);
+  assert.equal(accessDeniedPath(), '/access-denied');
 });
 
 test('the public organizer profile is not an organizer page', () => {

@@ -28,6 +28,7 @@ interface Sale {
   description: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   address: string;
   city: string;
   state: string;
@@ -153,6 +154,7 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
         state: s.state,
         startDate: s.startDate,
         endDate: s.endDate,
+        saleTimeZone: s.saleTimeZone,
         organizerName: s.organizer.businessName,
         status: 'active' as const,
       }));

@@ -4,8 +4,9 @@ import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, parseISO, differenceInDays } from 'date-fns';
+import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, addDays, parseISO, differenceInDays } from 'date-fns';
 import api from '../lib/api';
+import { formatSaleDate, saleDayKey } from '../lib/saleDates';
 import Skeleton from '../components/Skeleton';
 import RemindMeButton from '../components/RemindMeButton';
 
@@ -14,6 +15,7 @@ interface Sale {
   title: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   city: string;
   state: string;
   organizer: {
@@ -81,12 +83,12 @@ const CalendarPage = () => {
 
     regularSales.forEach((sale) => {
       try {
-        const startDate = parseISO(sale.startDate);
-        const endDate = parseISO(sale.endDate);
-        const currentDay = new Date(startDate);
-        while (currentDay <= endDate) {
-          addToDate(format(currentDay, 'yyyy-MM-dd'), sale);
-          currentDay.setDate(currentDay.getDate() + 1);
+        // The days the sale is on where it takes place, not where the visitor is.
+        const lastKey = saleDayKey(sale, 'endDate');
+        let key = saleDayKey(sale, 'startDate');
+        while (key && key <= lastKey) {
+          addToDate(key, sale);
+          key = format(addDays(parseISO(key), 1), 'yyyy-MM-dd');
         }
       } catch {
         // Skip sales with invalid dates
@@ -96,9 +98,10 @@ const CalendarPage = () => {
     // Ongoing sales only appear on their start and end dates
     ongoingSales.forEach((sale) => {
       try {
-        addToDate(format(parseISO(sale.startDate), 'yyyy-MM-dd'), sale);
-        const endKey = format(parseISO(sale.endDate), 'yyyy-MM-dd');
-        if (endKey !== format(parseISO(sale.startDate), 'yyyy-MM-dd')) {
+        const startKey = saleDayKey(sale, 'startDate');
+        const endKey = saleDayKey(sale, 'endDate');
+        addToDate(startKey, sale);
+        if (endKey !== startKey) {
           addToDate(endKey, sale);
         }
       } catch {
@@ -244,7 +247,7 @@ const CalendarPage = () => {
                   >
                     <span className="font-medium line-clamp-1">{sale.title}</span>
                     <span className="text-blue-500 dark:text-blue-400 text-xs whitespace-nowrap">
-                      {format(parseISO(sale.startDate), 'MMM d')} – {format(parseISO(sale.endDate), 'MMM d')}
+                      {formatSaleDate(sale, 'startDate')} – {formatSaleDate(sale, 'endDate')}
                     </span>
                   </Link>
                 ))}

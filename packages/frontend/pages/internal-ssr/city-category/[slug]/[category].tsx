@@ -24,8 +24,10 @@ import { GetServerSideProps } from 'next';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { formatSaleDate } from '@/lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
+import CityPageUnavailable from '@/components/CityPageUnavailable';
 import { useClientNow } from '@/hooks/useClientNow';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import {
@@ -41,8 +43,7 @@ import type { FaqItem } from '@/lib/seo/cityData';
 import { mergeFaqs } from '@/lib/seo/cityFaqs';
 import { CityNearbyLinks } from '@/components/CityNearbyLinks';
 import type { CityNearbyLink } from '@/components/CityNearbyLinks';
-import { CITY_SLUG_PATTERN } from '@/lib/seo/citySlug';
-import { hasKnownCityRegion } from '@/lib/seo/cityRegion';
+import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
 import CityLiveStats from '@/components/CityLiveStats';
 
 // Category slug → display label + saleType enum
@@ -62,6 +63,7 @@ interface SaleListing {
   saleType: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   city: string;
   state: string;
   address: string;
@@ -72,6 +74,7 @@ interface SaleListing {
 }
 
 interface CityCategoryPageProps {
+  unavailable?: boolean; // the backend could not answer: 503, never cached
   citySlug: string;
   categorySlug: string;
   cityName: string;
@@ -109,10 +112,12 @@ export default function CityCategoryPage({
   curatedAbout,
   curatedFaqs,
   nearbyCities,
+  unavailable,
 }: CityCategoryPageProps) {
   // Null on the server and on the first client render (this page is cached for a day), so the
   // Live and Ended badges only appear after mount. See hooks/useClientNow.ts.
   const clientNow = useClientNow();
+  if (unavailable) return <CityPageUnavailable cityName={cityName} cityState={cityState} />;
 
   // S1071 crawl-budget policy: this exact page is only emitted in the sitemap when
   // activeByType[currentTypeKey] >= 3 (see server-sitemap.xml.tsx). Thin/gated
@@ -371,9 +376,9 @@ export default function CityCategoryPage({
                       <p className="text-xs text-warm-600 dark:text-warm-400">
                         {sale.isOngoing ? 'Always open' : (
                           <>
-                            {start.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                            {formatSaleDate(sale, 'startDate')}
                             {' – '}
-                            {end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}
+                            {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
                           </>
                         )}
                       </p>
@@ -477,10 +482,12 @@ export const getServerSideProps: GetServerSideProps<CityCategoryPageProps> = asy
   // Also reject slugs whose region code is not a real US state/territory or
   // Canadian province (e.g. "nowhere-zz"), which otherwise rendered a 200
   // empty soft-404. Static check, so a real city with no sales stays 200 and
-  // a backend outage can never 404 a real page. See lib/seo/cityRegion.ts.
-  if (!CITY_SLUG_PATTERN.test(citySlug) || !hasKnownCityRegion(citySlug)) {
+  // a backend outage can never 404 a real page. See lib/seo/cityPage.ts.
+  const place = cityFromSlug(citySlug);
+  if (!place) {
     return { notFound: true };
   }
+  const { cityName, cityState: stateCode } = place;
 
   // Validate category
   if (!VALID_CATEGORIES.includes(categorySlug)) {
@@ -488,15 +495,6 @@ export const getServerSideProps: GetServerSideProps<CityCategoryPageProps> = asy
   }
 
   const meta = CATEGORY_META[categorySlug];
-
-  // Parse display city name + state from slug (moved ahead of the fetch so
-  // the early-return failure branches below can still populate valid props).
-  const parts = citySlug.split('-');
-  const stateCode = parts[parts.length - 1].toUpperCase();
-  const cityName = parts
-    .slice(0, -1)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
 
   // Curated per-city/per-type content and editorial nearby cities. Both are pure static lookups
   // (no backend fetch, so this SSR page's per-request cost is unchanged). Nearby links come only
@@ -522,6 +520,29 @@ export const getServerSideProps: GetServerSideProps<CityCategoryPageProps> = asy
   // failure/timeout, or a geocoder error, must never render as the
   // unconditional 24h-cacheable 200/404 set above -- override with a 503 +
   // no-store. Only geocoderStatus === 'not_found' 404s.
+  const unavailable = (reason: string, err?: unknown) => {
+    console.error(reason, ...(err === undefined ? [] : [err]));
+    res.statusCode = 503;
+    res.setHeader('Cache-Control', 'no-store');
+    return {
+      props: {
+        citySlug,
+        categorySlug,
+        cityName,
+        cityState: stateCode,
+        categoryLabel: meta.label,
+        categoryPlural: meta.plural,
+        sales: [],
+        totalCount: 0,
+        allCategories: [],
+        activeByType: {},
+        stats: computeSaleStats([]),
+        ...curatedProps,
+        unavailable: true,
+      },
+    };
+  };
+
   let apiRes: Response;
   try {
     apiRes = await fetch(
@@ -529,53 +550,21 @@ export const getServerSideProps: GetServerSideProps<CityCategoryPageProps> = asy
       { headers: { 'Content-Type': 'application/json', ...(process.env.REVALIDATE_SECRET ? { 'x-ssr-secret': process.env.REVALIDATE_SECRET } : {}) } }
     );
   } catch (err) {
-    console.error(`[internal-ssr/city-category] fetch threw for ${citySlug}/${categorySlug}:`, err);
-    res.statusCode = 503;
-    res.setHeader('Cache-Control', 'no-store');
-    return {
-      props: {
-        citySlug, categorySlug, cityName, cityState: stateCode,
-        categoryLabel: meta.label, categoryPlural: meta.plural,
-        sales: [], totalCount: 0, allCategories: [], activeByType: {},
-        stats: computeSaleStats([]),
-        ...curatedProps,
-      },
-    };
+    return unavailable(`[internal-ssr/city-category] fetch threw for ${citySlug}/${categorySlug}:`, err);
   }
 
   if (!apiRes.ok) {
-    console.error(`[internal-ssr/city-category] by-city returned ${apiRes.status} for ${citySlug}/${categorySlug}`);
-    res.statusCode = 503;
-    res.setHeader('Cache-Control', 'no-store');
-    return {
-      props: {
-        citySlug, categorySlug, cityName, cityState: stateCode,
-        categoryLabel: meta.label, categoryPlural: meta.plural,
-        sales: [], totalCount: 0, allCategories: [], activeByType: {},
-        stats: computeSaleStats([]),
-        ...curatedProps,
-      },
-    };
+    return unavailable(`[internal-ssr/city-category] by-city returned ${apiRes.status} for ${citySlug}/${categorySlug}`);
   }
 
-  const data = await apiRes.json();
+  const data = await apiRes.json().catch(() => null);
 
-  if (data.geocoderStatus === 'not_found') {
+  const lookup = cityLookup(data);
+  if (lookup === 'not-found') {
     return { notFound: true };
   }
-  if (data.geocoderStatus === 'error') {
-    console.error(`[internal-ssr/city-category] geocoderStatus=error for ${citySlug}/${categorySlug}`);
-    res.statusCode = 503;
-    res.setHeader('Cache-Control', 'no-store');
-    return {
-      props: {
-        citySlug, categorySlug, cityName, cityState: stateCode,
-        categoryLabel: meta.label, categoryPlural: meta.plural,
-        sales: [], totalCount: 0, allCategories: [], activeByType: {},
-        stats: computeSaleStats([]),
-        ...curatedProps,
-      },
-    };
+  if (lookup === 'unavailable') {
+    return unavailable(`[internal-ssr/city-category] no usable answer for ${citySlug}/${categorySlug}`);
   }
 
   sales = toPublicSaleList(data.sales); // location privacy: no street address / exact coords in cached HTML

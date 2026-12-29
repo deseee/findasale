@@ -3,6 +3,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
+import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
 
 // ADR-139 §7: admin page for the organizer recruit channel. Response shapes mirror
@@ -104,7 +105,7 @@ export default function AdminRecruitPage() {
   const [manual, setManual] = useState({ email: '', businessName: '', state: '', consentNote: '' });
 
   useEffect(() => {
-    if (!authLoading && !isAdmin) router.push('/access-denied');
+    if (!authLoading && !isAdmin) router.push(accessDeniedPath());
   }, [authLoading, isAdmin, router]);
 
   const showToast = (kind: 'ok' | 'err', text: string) => {

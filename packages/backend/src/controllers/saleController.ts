@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { getSaleAddressGate, isItemEmbargoedForViewer, SaleAddressGate, redactSalesForViewer, notEmbargoedForPublicWhere, hasNoLocationToProtect, publicScrapedMetadata } from '../lib/saleLocationPrivacy';
-import { stripInternalSaleFields } from '../lib/publicSaleGate'; // 2026-12-27: one list of owner/admin-only Sale fields
+import { stripInternalSaleFields, withSaleTimeZone } from '../lib/publicSaleGate'; // 2026-12-27: one list of owner/admin-only Sale fields
 import { canAccessOrganizerSales, isOrganizerStaff } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff see the street address
 import { z } from 'zod';
 import QRCode from 'qrcode';
@@ -236,10 +236,11 @@ const PUBLICLY_RENDERED_SALE_FIELDS = [
  * sale local time; owner and admin always). These list routes carry no auth middleware, so in
  * practice every caller is anonymous here and gets city-level location; the street address is
  * revealed on the sale page itself. organizer.userId / organizer.timezone are selected only as gate
- * inputs and are removed again unless the endpoint already returned them (keepOrganizerKeys).
+ * inputs and are removed again unless the endpoint already returned them (keepOrganizerKeys). Each sale also gets
+ * saleTimeZone, the zone its dates are shown in.
  */
 function gateSalesForViewer<T extends Record<string, any>>(sales: T[], viewer: any, keepOrganizerKeys: string[] = []): T[] {
-  return redactSalesForViewer(sales, viewer).map((s: any) => {
+  return redactSalesForViewer(sales, viewer).map(withSaleTimeZone).map((s: any) => {
     if (!s.organizer || typeof s.organizer !== 'object') return s;
     const organizer = { ...s.organizer };
     for (const k of ['userId', 'timezone']) if (!keepOrganizerKeys.includes(k)) delete organizer[k];

@@ -24,18 +24,33 @@ const hasRole = (user: ArrivalUser, role: string): boolean => user.role === role
 const isUnder = (path: string, root: string): boolean => path === root || path.startsWith(`${root}/`);
 
 /**
- * True when `target` is a page this user can stay on. The organizer and admin pages send anyone without the role
- * straight back to /login, so returning them there would loop. The sign-in pages are never a destination either.
+ * The pages under /organizer that open for any signed-in account: people who work a team's register or booths keep the
+ * plain shopper role, and the page (or the server behind it) checks their access. Every other page there sends them back
+ * to /login. /organizer/members is left out on purpose: it sends back anyone who is in no workspace, which can't be
+ * known here. Compare with the page's own guard before adding one.
+ */
+const OPEN_ORGANIZER_PAGES: RegExp[] = [
+  /^\/organizer\/pos$/,
+  /^\/organizer\/workspace$/,
+  /^\/organizer\/markdown-retag$/,
+  /^\/organizer\/bulk-lots\/[^/]+\/holds$/,
+  /^\/organizer\/hubs\/[^/]+\/(cart|cashiers|vendor-booths)$/,
+  /^\/organizer\/storefront\/[^/]+$/, // public: an organizer's storefront
+];
+
+/**
+ * True when `target` is a page this user can stay on. Most organizer pages and all admin pages send anyone without the
+ * role straight back to /login, so returning them there would loop. The sign-in pages are never a destination either.
  */
 function canStayOn(target: string, user: ArrivalUser): boolean {
   let path: string;
   try {
-    path = decodeURIComponent(new URL(target, 'https://finda.sale').pathname).toLowerCase();
+    path = decodeURIComponent(new URL(target, 'https://finda.sale').pathname).toLowerCase().replace(/(.)\/+$/, '$1');
   } catch {
     return false;
   }
   if (isUnder(path, '/login') || isUnder(path, '/register')) return false;
-  if (isUnder(path, '/organizer')) return hasRole(user, 'ORGANIZER');
+  if (isUnder(path, '/organizer')) return hasRole(user, 'ORGANIZER') || OPEN_ORGANIZER_PAGES.some((page) => page.test(path));
   if (isUnder(path, '/admin')) return hasRole(user, 'ADMIN');
   return true;
 }
@@ -75,9 +90,16 @@ export function claimArrivalRedirect(now: number = Date.now()): boolean {
 }
 
 // "Log out" opens /login at once, while the logout request is still running and `user` is still set. Without this
-// flag the login page would send the visitor straight back into the account they are leaving.
+// flag the login page would send the visitor straight back into the account they are leaving. It stays set until the
+// next sign-in, because the logout can also finish first: the page being left then sees no user (see accessDeniedPath).
 let signingOut = false;
 export const setSigningOut = (value: boolean): void => {
   signingOut = value;
 };
 export const isSigningOut = (): boolean => signingOut;
+
+/**
+ * Where a page sends a visitor who may not see it. Someone who has just logged out from it belongs on /login, not on
+ * "access denied", which would also replace the /login page that is still loading.
+ */
+export const accessDeniedPath = (): '/login' | '/access-denied' => (signingOut ? '/login' : '/access-denied');

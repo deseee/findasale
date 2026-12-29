@@ -83,7 +83,7 @@ describe('findHubPublicSale', () => {
     ]);
     const picked = await findHubPublicSale({ ...hub, saleDate: new Date('2026-11-07T15:00:00Z') }, NOW);
     expect(picked?.id).toBe('b');
-    expect(Object.keys(picked as object).sort()).toEqual(['endDate', 'id', 'isOngoing', 'startDate', 'title']);
+    expect(Object.keys(picked as object).sort()).toEqual(['endDate', 'id', 'isOngoing', 'saleTimeZone', 'startDate', 'title']);
   });
 
   it('falls back to the nearest sale at the venue (within 2 km)', async () => {

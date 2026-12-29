@@ -15,6 +15,7 @@ import { useClientNow } from '@/hooks/useClientNow';
 import { getSaleImageUrl } from '../../lib/imageUtils';
 import { serverFetch } from '@/lib/serverFetch';
 import { toPublicSaleList, formatPublicLocation } from '@/lib/seo/publicSaleLocation';
+import { formatSaleDate } from '@/lib/saleDates';
 
 interface NeighborhoodSale {
   id: string;
@@ -22,6 +23,7 @@ interface NeighborhoodSale {
   description: string | null;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
   address: string;
   city: string;
   state: string;
@@ -40,8 +42,7 @@ interface Props {
   total: number;
 }
 
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const WEEKDAY_AND_DATE = { weekday: 'short', month: 'short', day: 'numeric' } as const;
 
 // `now` is null until the page has mounted (see hooks/useClientNow.ts): this page is CDN cached.
 const isActive = (start: string, end: string, now: Date | null) =>
@@ -178,7 +179,7 @@ const NeighborhoodPage = ({ slug, name, description, sales, total }: Props) => {
                       </p>
 
                       <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">
-                        📅 {formatDate(sale.startDate)} – {formatDate(sale.endDate)}
+                        📅 {formatSaleDate(sale, 'startDate', WEEKDAY_AND_DATE)} – {formatSaleDate(sale, 'endDate', WEEKDAY_AND_DATE)}
                       </p>
 
                       <p className="text-xs text-warm-500 dark:text-warm-400 mt-0.5 truncate">
