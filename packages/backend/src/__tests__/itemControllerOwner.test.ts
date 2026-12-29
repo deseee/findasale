@@ -810,3 +810,22 @@ describe('a SOLD consigned item keeps its price and consignor, and is not delete
     expect(res.body.code).toBe('CONSIGNED_ITEM_SOLD');
   });
 });
+
+describe('publishItemForUser: republishing never restarts an early-access hold', () => {
+  it.each([
+    ['was public before (legendaryVisibleAt set)', { legendaryVisibleAt: new Date(0), earlyAccessUntil: null }],
+    ['was held before (earlyAccessUntil set)', { legendaryVisibleAt: null, earlyAccessUntil: new Date(0) }],
+  ])('a Legendary item that %s gets no new earlyAccessUntil', async (_label, stamps) => {
+    mockPrisma.item.findUnique.mockImplementation(async (args: any) => {
+      const sel = args && args.select;
+      if (sel && 'rarity' in sel && 'createdAt' in sel) return { rarity: 'LEGENDARY', createdAt: new Date(), ...stamps };
+      if (sel && 'userEditedFields' in sel) return { userEditedFields: [] };
+      return { ...saleItem({ price: 600 }), draftStatus: 'PENDING_REVIEW' };
+    });
+    mockPrisma.item.update.mockResolvedValue({ id: 'i1', saleId: 's1', title: 'Lamp', draftStatus: 'PUBLISHED' });
+    const res = makeRes();
+    await publishItem({ user: asUser(OWNER_USER), params: { itemId: 'i1' }, body: {} }, res);
+    expect(res.statusCode).toBe(200);
+    expect(mockPrisma.item.update.mock.calls[0][0].data).not.toHaveProperty('earlyAccessUntil');
+  });
+});

@@ -3115,7 +3115,8 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     }
 
     // Feature #70: Emit price drop event if price was reduced (skip-if-null: inventory items have no saleId)
-    if (price !== undefined && item.price && updateData.price !== undefined && updateData.price < item.price && item.saleId) {
+    if (price !== undefined && item.price && updateData.price !== undefined && updateData.price < item.price && item.saleId
+        && !isItemEmbargoedForViewer(updatedItem, null)) { // public feed: anonymous rule
       try {
         const io = getIO();
         pushEvent(io, item.saleId, {

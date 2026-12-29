@@ -269,6 +269,14 @@ describe('shopper routes', () => {
     expect(db.bulkLotHold.rows).toHaveLength(0);
   });
 
+  it('a Hunt Pass holder can hold a lot that is still inside its early-access window', async () => {
+    const h = build();
+    db.item.rows.find((r: any) => r.id === lotId).earlyAccessUntil = new Date(Date.now() + 3_600_000);
+    const user = { id: 'u_shop1', huntPassActive: true, huntPassExpiry: new Date(Date.now() + 86_400_000) };
+    const r = await call(h.placeShopperHold as any, { user, params: { itemId: lotId }, body: { quantity: 5 } });
+    expect(r.status).toBe(201);
+  });
+
   it('answers 404 for a lot still inside its early-access window', async () => {
     const h = build();
     db.item.rows.find((r: any) => r.id === lotId).earlyAccessUntil = new Date(Date.now() + 3_600_000);

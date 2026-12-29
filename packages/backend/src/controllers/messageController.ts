@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { createNotification } from '../lib/notificationService';
@@ -174,9 +175,10 @@ export const sendMessage = async (req: AuthRequest, res: Response) => {
     if (itemId) {
       const item = await prisma.item.findUnique({
         where: { id: itemId },
-        select: { saleId: true },
+        select: { saleId: true, rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true },
       });
-      if (!item || item.saleId !== (saleId ?? null)) {
+      // An item the sender cannot see yet is rejected like a wrong one: the reply would echo its title.
+      if (!item || item.saleId !== (saleId ?? null) || isItemEmbargoedForViewer(item, req.user)) {
         return res.status(400).json({ message: 'Invalid item for this sale.' });
       }
     }

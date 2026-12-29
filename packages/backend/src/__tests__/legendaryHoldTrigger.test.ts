@@ -4,7 +4,10 @@
  * Never point it at production.
  */
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { PrismaClient } from '@prisma/client';
+import { isItemEmbargoedForViewer, notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 
 const prisma = new PrismaClient();
 const RUN = `lgh-${randomUUID().slice(0, 8)}-`;
@@ -74,11 +77,48 @@ it('createMany (CSV imports) starts the hold', async () => {
   for (const r of rows) await expectFullHold(r.id);
 });
 
-it('ordinary items and unpublished items get no hold', async () => {
-  expect(await holdOf(await make(live, { isLegendary: false }))).toBeNull();
+it('ordinary public items are only marked as public; unpublished items get nothing', async () => {
+  await expectNotHeld(await make(live, { isLegendary: false }));
+  expect(await holdOf(await make(live, { isLegendary: false }))).not.toBeNull();
   expect(await holdOf(await make(live, { draftStatus: 'DRAFT' }))).toBeNull();
   expect(await holdOf(await make(live, { draftStatus: 'PENDING_REVIEW' }))).toBeNull();
-  expect(await holdOf(await make(null))).toBeNull();
+  expect(await holdOf(await make(await makeSale('DRAFT')))).toBeNull();
+});
+
+it('a published switch-marked item with no sale is held, and moving it into a sale does not restart the hold', async () => {
+  const id = await make(null);
+  await expectFullHold(id);
+  const past = new Date(Date.now() - HOUR);
+  await prisma.item.update({ where: { id }, data: { legendaryVisibleAt: past } });
+  await prisma.item.update({ where: { id }, data: { saleId: live } });
+  expect((await holdOf(id))!.getTime()).toBe(past.getTime());
+});
+
+it('the switch holds no live auction and no item with bids', async () => {
+  const auction = await make(live, { isLegendary: false, listingType: 'AUCTION' });
+  await prisma.item.update({ where: { id: auction }, data: { isLegendary: true } });
+  await expectNotHeld(auction);
+
+  const bidOn = await make(live, { isLegendary: false });
+  await prisma.bid.create({ data: { itemId: bidOn, userId: USER_ID, amount: 5 } });
+  await prisma.item.update({ where: { id: bidOn }, data: { isLegendary: true } });
+  await expectNotHeld(bidOn);
+});
+
+it('the switch still holds a public item after a price change raised it to LEGENDARY rarity', async () => {
+  const id = await make(live, { isLegendary: false });
+  await prisma.item.update({ where: { id }, data: { rarity: 'LEGENDARY' } });
+  await expectNotHeld(id);
+  await prisma.item.update({ where: { id }, data: { isLegendary: true } });
+  await expectFullHold(id);
+});
+
+it.each(['DRAFT', 'PENDING_REVIEW'])('public, %s, repriced to LEGENDARY, republished: never hidden again', async (between) => {
+  const id = await make(live, { isLegendary: false });
+  await prisma.item.update({ where: { id }, data: { draftStatus: between } });
+  await prisma.item.update({ where: { id }, data: { rarity: 'LEGENDARY', price: 900 } });
+  await prisma.item.update({ where: { id }, data: { draftStatus: 'PUBLISHED' } });
+  await expectNotHeld(id);
 });
 
 it('single publish (update) and bulk publish (updateMany) start the hold; upsert too', async () => {
@@ -103,8 +143,8 @@ it('sale publish starts the hold for items already marked published in the draft
   await expectFullHold(id);
 });
 
-it('moving an inventory item into a live sale starts the hold', async () => {
-  const id = await make(null);
+it('moving an unpublished-to-shoppers item (draft sale) into a live sale starts the hold', async () => {
+  const id = await make(await makeSale('DRAFT'));
   await prisma.item.update({ where: { id }, data: { saleId: live } });
   await expectFullHold(id);
 });
@@ -145,4 +185,73 @@ it('reopening an ended sale does not hide its items', async () => {
   await prisma.sale.update({ where: { id: sale }, data: { status: 'ENDED' } });
   await prisma.sale.update({ where: { id: sale }, data: { status: 'PUBLISHED' } });
   expect((await holdOf(id))!.getTime()).toBe(past.getTime());
+});
+
+it('the public where clause hides exactly the rows the viewer rule hides for an anonymous shopper', async () => {
+  const sale = await makeSale('PUBLISHED');
+  const past = new Date(Date.now() - HOUR);
+  const future = new Date(Date.now() + HOUR);
+  const old = new Date(Date.now() - 100 * HOUR);
+  const rows: Record<string, unknown>[] = [
+    { isLegendary: false },
+    { isLegendary: false, createdAt: old, rarity: 'RARE' },
+    { isLegendary: false, rarity: 'RARE' },
+    { isLegendary: false, earlyAccessUntil: future },
+    { isLegendary: false, earlyAccessUntil: past },
+    { legendaryVisibleAt: future, createdAt: old },
+    { legendaryVisibleAt: past },
+    { isLegendary: false, rarity: 'LEGENDARY', legendaryVisibleAt: past },
+    { isLegendary: false, rarity: 'LEGENDARY', legendaryVisibleAt: future, createdAt: old },
+    { isLegendary: false, legendaryVisibleAt: future },
+  ];
+  const ids: string[] = [];
+  for (const extra of rows) {
+    const id = await make(sale, extra);
+    if (extra.legendaryVisibleAt) await prisma.item.update({ where: { id }, data: { legendaryVisibleAt: extra.legendaryVisibleAt as Date } });
+    ids.push(id);
+  }
+  // A never-stamped LEGENDARY row (draft) exercises the SQL NULL branch.
+  ids.push(await make(sale, { isLegendary: false, rarity: 'LEGENDARY', draftStatus: 'DRAFT' }));
+  ids.push(await make(sale, { isLegendary: false, rarity: 'LEGENDARY', draftStatus: 'DRAFT', createdAt: old }));
+
+  const now = new Date();
+  const all = await prisma.item.findMany({ where: { id: { in: ids } } });
+  const open = await prisma.item.findMany({ where: { AND: [{ id: { in: ids } }, notEmbargoedForPublicWhere(now)] } });
+  const expected = all.filter((i) => !isItemEmbargoedForViewer(i, null, now)).map((i) => i.id).sort();
+  expect(open.map((i) => i.id).sort()).toEqual(expected);
+  expect(expected.length).toBeGreaterThan(0);
+  expect(expected.length).toBeLessThan(ids.length);
+});
+
+it('backfill: stamps only items that are or were public, and keeps recent switch items held', async () => {
+  const sql = readFileSync(join(__dirname, '../../../database/prisma/migrations/z20261229000001_item_legendary_hold/migration.sql'), 'utf8');
+  const [update, insert] = sql.split('-- backfill:start')[1].split('-- backfill:end')[0].split('-- backfill:split')
+    .map((part) => part.replace('/*SCOPE*/', `AND i."id" LIKE '${RUN}bf-%'`).trim().replace(/;$/, ''));
+  const old = new Date(Date.now() - 100 * HOUR);
+  const sale = await makeSale('PUBLISHED');
+  const draft = await makeSale('DRAFT');
+  const bf = async (name: string, saleId: string, extra: Record<string, unknown>) => {
+    await prisma.item.create({ data: { ...itemData(saleId, extra), id: `${RUN}bf-${name}` } as any });
+    return `${RUN}bf-${name}`;
+  };
+  try {
+    // Rows as they were before the migration: no trigger, no stamp.
+    await prisma.$executeRawUnsafe('ALTER TABLE "Item" DISABLE TRIGGER "Item_legendary_hold"');
+    const recent = await bf('recent', sale, {});
+    const longPublic = await bf('old', sale, { createdAt: old });
+    const auction = await bf('auction', sale, { listingType: 'AUCTION' });
+    const unpublishedSale = await bf('draftsale', draft, { earlyAccessUntil: new Date(Date.now() + HOUR) });
+    await prisma.$executeRawUnsafe(update);
+    await prisma.$executeRawUnsafe(insert);
+
+    await expectFullHold(recent);
+    await expectNotHeld(longPublic);
+    await expectNotHeld(auction);
+    expect(await holdOf(longPublic)).not.toBeNull();
+    expect(await holdOf(unpublishedSale)).toBeNull();
+  } finally {
+    await prisma.$executeRawUnsafe('ALTER TABLE "Item" ENABLE TRIGGER "Item_legendary_hold"');
+  }
+  await prisma.sale.update({ where: { id: draft }, data: { status: 'PUBLISHED' } });
+  await expectFullHold(`${RUN}bf-draftsale`);
 });

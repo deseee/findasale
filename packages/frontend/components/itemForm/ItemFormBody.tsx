@@ -3318,7 +3318,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         Mark as Legendary
                       </label>
                       <p className="text-xs text-amber-800 dark:text-amber-200 mt-1">
-                        Legendary items are shown to Hunt Pass subscribers 12 hours before regular release.
+                        Legendary items are shown to Hunt Pass subscribers 12 hours before regular release. Higher shopper ranks see them a few hours early too. Turning this on does not hold back an auction or an item with bids that is already live.
                       </p>
                     </div>
                   </div>

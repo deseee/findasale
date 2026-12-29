@@ -4,6 +4,7 @@ import { AuthRequest } from '../middleware/auth';
 import { withSaleDateFields } from '../utils/saleTimeZone';
 import { viewerMaySeeItem, ITEM_VISIBILITY_SALE_SELECT } from './itemController';
 import { PURCHASABLE_ITEM_SELECT } from '../helpers/purchasableItem';
+import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
 
 export const toggleItemFavorite = async (req: AuthRequest, res: Response) => {
   try {
@@ -45,7 +46,10 @@ export const toggleItemFavorite = async (req: AuthRequest, res: Response) => {
           sale: { select: ITEM_VISIBILITY_SALE_SELECT },
         },
       });
-      if (!item || !(await viewerMaySeeItem(item as any, req.user))) {
+      // An item with no sale is public once PUBLISHED (same rule as GET /items/:id).
+      const publicWithoutSale = Boolean(item && !item.sale && item.draftStatus === 'PUBLISHED' && item.isActive === true
+        && item.listingType !== 'CONSIGNOR_TAG' && !isItemEmbargoedForViewer(item, req.user));
+      if (!item || !(publicWithoutSale || await viewerMaySeeItem(item as any, req.user))) {
         return res.status(404).json({ message: 'Item not found' });
       }
 
@@ -91,6 +95,7 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
             category: true,
             condition: true,
             photoUrls: true,
+            createdAt: true, rarity: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true, // early-access gate
             sale: {
               select: {
                 id: true,
@@ -100,7 +105,7 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
                 state: true,
                 sourceName: true,
                 status: true,
-                organizer: { select: { id: true, businessName: true, timezone: true } },
+                organizer: { select: { id: true, businessName: true, timezone: true, userId: true } },
               },
             },
           },
@@ -149,11 +154,21 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
       allFavs.map(f => f.item?.category).filter(Boolean) as string[]
     )].sort();
 
+    // A favorite on an item that is held right now (switch turned on later, or an older favorite) is left out until it
+    // opens for this shopper. The favorite itself is kept.
+    const visibleFavorites = itemFavorites.flatMap(({ item }) => {
+      if (!item) return [];
+      const { createdAt, rarity, earlyAccessUntil, isLegendary, legendaryVisibleAt, sale, ...rest } = item as any;
+      const { userId: ownerUserId, ...organizer } = sale?.organizer ?? {};
+      if (ownerUserId !== req.user.id && isItemEmbargoedForViewer(item, req.user)) return [];
+      return [{ ...rest, sale: sale && withSaleDateFields({ ...sale, organizer: sale.organizer && organizer }) }];
+    });
+
     res.json({
-      favorites: itemFavorites.flatMap(({ item }) => (item ? [{ ...item, sale: item.sale && withSaleDateFields(item.sale) }] : [])),
+      favorites: visibleFavorites,
       saleFavorites: saleFavorites.flatMap(({ sale }) => (sale ? [withSaleDateFields(sale)] : [])),
       categories,
-      total: itemFavorites.length,
+      total: visibleFavorites.length,
       saleTotal: saleFavorites.length,
     });
   } catch (error) {

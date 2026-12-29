@@ -1,5 +1,5 @@
 import express from 'express';
-import { authenticate } from '../middleware/auth';
+import { authenticate, optionalAuthenticate } from '../middleware/auth';
 import { shopperReservationsLimiter } from '../middleware/rateLimiter'; // rate-limit hardening Item 1
 import {
   placeHold,
@@ -28,7 +28,7 @@ const router = express.Router();
 // Deliberately anonymous: a logged-out shopper viewing a sale page must see the hold
 // countdown on a RESERVED item. The handler's select is narrowed to { itemId, status,
 // expiresAt } — no holder identity, no reservation id. Do not add routes here casually.
-router.get('/item/:itemId', getItemReservation);               // unauthenticated: hold expiry for HoldTimer
+router.get('/item/:itemId', optionalAuthenticate, getItemReservation); // public: hold expiry for HoldTimer; the viewer decides early access
 
 // All other reservation routes require auth
 router.use(authenticate);

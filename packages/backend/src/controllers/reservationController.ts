@@ -398,9 +398,10 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
     }
 
     // Feature #70: Emit live feed event (item.saleId! — reservation path only runs for sale items)
+    // The public sale feed follows the anonymous early-access rule.
     try {
       const io = getIO();
-      pushEvent(io, item.saleId!, {
+      if (!isItemEmbargoedForViewer(item, null)) pushEvent(io, item.saleId!, {
         type: 'HOLD_PLACED',
         itemTitle: item.title,
         saleId: item.saleId!,
@@ -623,7 +624,7 @@ export const cancelHold = async (req: AuthRequest, res: Response) => {
     // Fetch item details for live feed event
     const item = await prisma.item.findUnique({
       where: { id: reservation.itemId },
-      select: { id: true, title: true, saleId: true },
+      select: { id: true, title: true, saleId: true, rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true },
     });
 
     await prisma.$transaction(async (tx) => {
@@ -646,7 +647,7 @@ export const cancelHold = async (req: AuthRequest, res: Response) => {
       try {
         const io = getIO();
         // item.saleId! — guarded by if (item && item.saleId) above
-        pushEvent(io, item.saleId, {
+        if (!isItemEmbargoedForViewer(item, null)) pushEvent(io, item.saleId, {
           type: 'HOLD_RELEASED',
           itemTitle: item.title,
           saleId: item.saleId,
@@ -701,9 +702,11 @@ export const getItemReservation = async (req: AuthRequest, res: Response) => {
     // 2026-10-13 early-access embargo: a hidden item reveals nothing here, not even that it is on hold.
     const embargoItem = await prisma.item.findUnique({
       where: { id: itemId },
-      select: { rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true },
+      select: { rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true, sale: { select: { organizer: { select: { userId: true } } } } },
     });
-    if (embargoItem && isItemEmbargoedForViewer(embargoItem, req.user)) {
+    const isOwnerOrAdmin = Boolean(req.user) && (req.user.role === 'ADMIN' || req.user.roles?.includes('ADMIN')
+      || embargoItem?.sale?.organizer?.userId === req.user.id);
+    if (embargoItem && !isOwnerOrAdmin && isItemEmbargoedForViewer(embargoItem, req.user)) {
       return res.json(null);
     }
 

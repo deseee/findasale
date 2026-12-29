@@ -9439,3 +9439,10 @@ model QuarantineAction {
   @@index([userId, createdAt])
   @@index([source])
 }
+
+// Items that have had a real Legendary early-access hold. Written only by the database triggers of migration
+// z20261229000001_item_legendary_hold; no relation on purpose.
+model ItemLegendaryHold {
+  itemId String   @id
+  heldAt DateTime @default(now())
+}
