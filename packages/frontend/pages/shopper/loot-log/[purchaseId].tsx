@@ -7,6 +7,7 @@ import { useAuth } from '../../../components/AuthContext';
 import { useRedirectWhen } from '../../../hooks/useRedirect';
 import api from '../../../lib/api';
 import { isCloudinaryUrl } from '../../../lib/imageUtils';
+import { formatSaleDate } from '../../../lib/saleDates';
 
 export default function PurchaseDetailPage() {
   const router = useRouter();
@@ -113,11 +114,7 @@ export default function PurchaseDetailPage() {
                       />
                       <InfoRow
                         label="Sale Date"
-                        value={new Date(purchase?.sale?.startDate).toLocaleDateString('en-US', {
-                          year: 'numeric',
-                          month: 'long',
-                          day: 'numeric',
-                        })}
+                        value={formatSaleDate(purchase?.sale ?? {}, 'startDate', { year: 'numeric', month: 'long', day: 'numeric' })}
                       />
                     </div>
                   </div>

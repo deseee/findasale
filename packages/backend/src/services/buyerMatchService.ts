@@ -8,6 +8,7 @@ import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml } from '../lib/messageSaleLocation';
 import { publicItemWhere } from '../lib/publicSaleGate';
+import { formatSaleDate } from '../utils/saleTimeZone';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -227,8 +228,6 @@ const buildMatchNotificationHtml = (
   const location = messageSaleLocation(sale, sale.organizer?.timezone, true, now);
   const saleUrl = `${FRONTEND_URL}/sales/${sale.id}`;
   const noteHtml = addressNoteHtml(location, saleUrl, 'color:#92400e; text-decoration:underline;');
-  const formatDate = (d: Date) =>
-    new Date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 
   const categoryBadges = topCategories
     .slice(0, 3)
@@ -268,7 +267,7 @@ const buildMatchNotificationHtml = (
                 <div style="font-size:13px; color:#78350f; margin-bottom:${noteHtml ? '4px' : '12px'};">${location.line}</div>${noteHtml ? `
                 <div style="font-size:12px; margin-bottom:12px;">${noteHtml}</div>` : ''}
                 <div style="display:inline-block; padding:6px 12px; background:#fcd34d; color:#78350f; border-radius:6px; font-size:12px; font-weight:600; margin-bottom:14px;">
-                  ${formatDate(sale.startDate)}
+                  ${formatSaleDate(sale, 'startDate')}
                 </div>
                 <div style="margin-top:12px; padding-top:12px; border-top:1px solid #fde68a;">
                   <div style="font-size:12px; color:#92400e; font-weight:600; margin-bottom:6px;">YOUR INTERESTS:</div>

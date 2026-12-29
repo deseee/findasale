@@ -3,6 +3,7 @@ import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { isSaleLocked } from './rankService';
 import { normalizeCondition } from '../utils/conditionMapping'; // U4: one condition vocabulary
 import { coarseCoord, notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
+import { saleIsoDate } from '../utils/saleTimeZone';
 
 // ─── Input Types ─────────────────────────────────────────────────────────────
 
@@ -12,6 +13,7 @@ export interface SaleWithItems {
   description: string | null;
   startDate: Date;
   endDate: Date;
+  sourceName: string | null; // only to tell how to write the dates; never in the feed
   isOngoing: boolean;
   // No street address: the feed is anonymous and cached, and the street address is only shown to signed-in
   // shoppers from the day before the sale starts (2026-10-13). lat/lng are coarse (2 decimals, ~1 km).
@@ -32,6 +34,7 @@ export interface SaleWithItems {
 
 export interface OrganizerWithSales {
   id: string;
+  timezone?: string | null; // only to write the sale's dates; never in the feed
   businessName: string;
   // Organizer phone and organizer street address are deliberately absent from this type: the feed is
   // public, and the formatters below have no field to emit them from (security pass 2026-10-12).
@@ -279,9 +282,9 @@ export function formatSaleForSchemaOrg(sale: SaleWithItems): SchemaOrgEvent {
     '@context': 'https://schema.org',
     '@type': 'Event',
     name: sale.title,
-    startDate: sale.startDate.toISOString(),
+    startDate: saleIsoDate(sale, 'startDate'),
     // Permanent storefronts (isOngoing) advertise no end date.
-    ...(sale.isOngoing ? {} : { endDate: sale.endDate.toISOString() }),
+    ...(sale.isOngoing ? {} : { endDate: saleIsoDate(sale, 'endDate') }),
     eventStatus:
       sale.status === 'ENDED'
         ? 'https://schema.org/EventCancelled'
@@ -372,8 +375,8 @@ export function formatSaleForDataCommons(sale: SaleWithItems): DataCommonsEntry 
   const entry: DataCommonsEntry = {
     '@type': 'Event',
     name: sale.title,
-    startDate: sale.startDate.toISOString(),
-    ...(sale.isOngoing ? {} : { endDate: sale.endDate.toISOString() }),
+    startDate: saleIsoDate(sale, 'startDate'),
+    ...(sale.isOngoing ? {} : { endDate: saleIsoDate(sale, 'endDate') }),
     location: {
       '@type': 'Place',
       name: `${sale.city}, ${sale.state}`,
@@ -517,6 +520,7 @@ export async function generateSyndicationBundle(saleId: string, now: Date = new 
       description: true,
       startDate: true,
       endDate: true,
+      sourceName: true,
       isOngoing: true,
       city: true,
       state: true,
@@ -533,6 +537,7 @@ export async function generateSyndicationBundle(saleId: string, now: Date = new 
       organizer: {
         select: {
           id: true,
+          timezone: true,
           businessName: true,
           bio: true,
           tagline: true,
@@ -606,6 +611,7 @@ export async function generateSyndicationBundle(saleId: string, now: Date = new 
     description: sale.description,
     startDate: sale.startDate,
     endDate: sale.endDate,
+    sourceName: sale.sourceName,
     isOngoing: sale.isOngoing,
     city: sale.city,
     state: sale.state,
@@ -623,6 +629,7 @@ export async function generateSyndicationBundle(saleId: string, now: Date = new 
     notes: null,
     organizer: {
       id: sale.organizer.id,
+      timezone: sale.organizer.timezone,
       businessName: sale.organizer.businessName,
       // Organizer phone and organizer street address are deliberately not selected and have no slot here.
       bio: sale.organizer.bio,

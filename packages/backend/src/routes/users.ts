@@ -29,6 +29,7 @@ import { mergeNotificationPrefs, validateIncomingNotificationPrefs, validateMerg
 import { organizerHasTier } from '../utils/tierAccess';
 import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 import { hasQaBypass, isEmailRefusedForSignup, SIGNUP_EMAIL_REFUSED } from '../lib/signupEmailPolicy';
+import { withSaleDateFields } from '../utils/saleTimeZone';
 
 const router = Router();
 
@@ -160,9 +161,11 @@ router.get('/purchases/:purchaseId', authenticate, async (req: AuthRequest, res:
             // "winning bid" + "buyer premium". There is no premium at all when the organizer
             // covered it, so the page needs to know.
             coversFee: true,
+            sourceName: true,
             organizer: {
               select: {
                 businessName: true,
+                timezone: true,
               },
             },
           },
@@ -175,7 +178,7 @@ router.get('/purchases/:purchaseId', authenticate, async (req: AuthRequest, res:
     }
 
     // Return purchase with full details
-    res.json(purchase);
+    res.json({ ...purchase, sale: purchase.sale && withSaleDateFields(purchase.sale) });
   } catch (error) {
     console.error('Error fetching purchase:', error);
     res.status(500).json({ message: 'Server error while fetching purchase' });

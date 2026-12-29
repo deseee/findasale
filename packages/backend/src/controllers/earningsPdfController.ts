@@ -8,6 +8,7 @@ import {
   SubscriptionTier,
 } from '../utils/feeCalculator';
 import { canRemoveWatermark } from '../utils/watermarkPolicy';
+import { formatSaleDate } from '../utils/saleTimeZone';
 
 // GET /api/earnings/pdf?year=2025
 export const getEarningsPdf = async (req: AuthRequest, res: Response) => {
@@ -36,6 +37,7 @@ export const getEarningsPdf = async (req: AuthRequest, res: Response) => {
     const sales = await prisma.sale.findMany({
       where: { organizerId: organizer.id },
       include: {
+        organizer: { select: { timezone: true } },
         // isTestTransaction exclusion (2026-08-29): test-transaction rows must never count as a real sale here
         purchases: {
           where: {
@@ -122,7 +124,7 @@ export const getEarningsPdf = async (req: AuthRequest, res: Response) => {
         return `
 <tr style="border-bottom:1px solid #e5e7eb;">
   <td style="padding:10px 12px;color:#111827;">${s.title}</td>
-  <td style="padding:10px 12px;color:#6b7280;">${new Date(s.startDate).toLocaleDateString()}</td>
+  <td style="padding:10px 12px;color:#6b7280;">${formatSaleDate(s, 'startDate', {})}</td>
   <td style="padding:10px 12px;text-align:right;color:#111827;">${s.purchases.length}</td>
   <td style="padding:10px 12px;text-align:right;color:#111827;">$${revenue.toFixed(2)}</td>
   <td style="padding:10px 12px;text-align:right;color:#dc2626;">($${fees.toFixed(2)})</td>

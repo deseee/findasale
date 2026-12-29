@@ -8,6 +8,7 @@ import { useFlipReport } from '../../../hooks/useFlipReport';
 import Skeleton from '../../../components/Skeleton';
 import TierGate from '../../../components/TierGate';
 import ReturnToInventoryPanel from '../../../components/ReturnToInventoryPanel';
+import { formatSaleDate, NUMERIC_DATE } from '../../../lib/saleDates';
 
 /** Decode HTML entities from eBay category names and AI-generated strings.
  * Uses the browser textarea trick (handles all entities incl. numeric &#233;).
@@ -113,7 +114,7 @@ export default function FlipReportPage() {
   }
 
   const formatCurrency = (value: number) => `$${value.toFixed(2)}`;
-  const formatDate = (date: string | Date) => new Date(date).toLocaleDateString();
+  const saleDates = { ...flipReport, startDate: flipReport.saleStartDate, endDate: flipReport.saleEndDate };
 
   return (
     <>
@@ -130,7 +131,7 @@ export default function FlipReportPage() {
             <div>
               <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 mb-2">{flipReport.saleTitle}</h1>
               <p className="text-gray-600 dark:text-gray-400 text-sm">
-                {formatDate(flipReport.saleStartDate)}, {formatDate(flipReport.saleEndDate)}
+                {formatSaleDate(saleDates, 'startDate', NUMERIC_DATE)}, {formatSaleDate(saleDates, 'endDate', NUMERIC_DATE)}
               </p>
             </div>
             <button

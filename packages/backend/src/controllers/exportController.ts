@@ -13,6 +13,7 @@ import { filterBulkLotsForExport } from '../services/bulkLot/bulkLotExportFilter
 import { publicItemWhere } from '../lib/publicSaleGate'; // 2026-10-13: public feed lists only public, non-embargoed items
 import { applyKitIncludes } from '../services/itemKitListing'; // 2026-10-13: kits listed everywhere
 import { checkEligibility, buildListingEligibilityItem } from '../services/marketplaceEligibilityRules';
+import { formatSaleDate } from '../utils/saleTimeZone';
 
 // Items Facebook's rules forbid never go into a Facebook file or catalog feed.
 const facebookAllowedItems = <T>(items: T[]): T[] =>
@@ -21,6 +22,8 @@ const facebookAllowedItems = <T>(items: T[]): T[] =>
 /**
  * Category mapping from FindA.Sale to EstateSales.NET format
  */
+const MM_DD_YYYY = { month: '2-digit', day: '2-digit', year: 'numeric' } as const;
+
 const CATEGORY_MAP: Record<string, string> = {
   furniture: 'Furniture',
   decor: 'Home Décor',
@@ -63,18 +66,6 @@ function escapeCSV(value: string | null | undefined): string {
 function truncate(text: string | null | undefined, maxLength: number): string {
   if (!text) return '';
   return text.length > maxLength ? text.slice(0, maxLength) : text;
-}
-
-/**
- * Format date in MM/DD/YYYY format
- */
-function formatDate(date: Date | null | undefined): string {
-  if (!date) return '';
-  const d = new Date(date);
-  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  const year = d.getUTCFullYear();
-  return `${month}/${day}/${year}`;
 }
 
 /**
@@ -483,7 +474,7 @@ export const exportCraigslistText = async (
     lines.push('--- SALE DETAILS ---');
     lines.push(sale.title);
     lines.push(
-      `When: ${formatDate(sale.startDate)} to ${formatDate(sale.endDate)}`
+      `When: ${formatSaleDate(sale, 'startDate', MM_DD_YYYY)} to ${formatSaleDate(sale, 'endDate', MM_DD_YYYY)}`
     );
     lines.push(
       `Where: ${sale.address}, ${sale.city}, ${sale.state || ''} ${sale.zip || ''}`.trim()

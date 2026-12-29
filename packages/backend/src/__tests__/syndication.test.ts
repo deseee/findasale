@@ -122,6 +122,19 @@ describe('generateSyndicationBundle', () => {
     expect(JSON.stringify(bundle)).not.toContain('Oak Street');
   });
 
+  it('writes the dates in the zone of the sale, and a day with no time as a day', async () => {
+    mockSaleFindFirst.mockResolvedValue(baseSale({ sourceName: null, endDate: new Date('2026-10-05T00:00:00Z') }));
+    const timed = await generateSyndicationBundle('sale1');
+    expect(timed.event).toMatchObject({ startDate: '2026-10-03T08:00:00-06:00', endDate: '2026-10-04T18:00:00-06:00' });
+    expect(timed.dataCommons).toMatchObject({ startDate: '2026-10-03T08:00:00-06:00', endDate: '2026-10-04T18:00:00-06:00' });
+
+    const days = { startDate: new Date('2026-10-03T00:00:00Z'), endDate: new Date('2026-10-04T23:59:59Z') };
+    mockSaleFindFirst.mockResolvedValue(baseSale({ sourceName: 'GarageSaleFinder', ...days }));
+    const imported = await generateSyndicationBundle('sale1');
+    expect(imported.event).toMatchObject({ startDate: '2026-10-03', endDate: '2026-10-04' });
+    expect(JSON.stringify(imported)).not.toContain('GarageSaleFinder');
+  });
+
   it('omits the location for online-only sales', async () => {
     mockSaleFindFirst.mockResolvedValue(baseSale({ isOnlineOnly: true }));
     const bundle = await generateSyndicationBundle('sale1');

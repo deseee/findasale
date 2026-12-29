@@ -12,6 +12,7 @@ import { escapeHtml, sanitizeHeaderText } from '../utils/htmlEscape';
 import { maskEmail } from '../utils/logMask';
 import { saleBelongsToOrganizer } from '../lib/workspaceSales';
 import { claimBillingCharge, completeBillingCharge, failBillingCharge, noteUnansweredCharge, UNANSWERED_PREFIX } from '../services/organizerBillingLedger';
+import { saleDateFields } from '../utils/saleTimeZone';
 
 // Joining a workspace needs an address the person has shown is theirs.
 const VERIFY_EMAIL_FIRST = {
@@ -423,9 +424,10 @@ export const getPublicWorkspace = async (req: AuthRequest, res: Response) => {
         owner: {
           select: {
             user: { select: { id: true, name: true, email: true } },
+            timezone: true,
             sales: {
               where: { status: { in: ['PUBLISHED', 'ENDED', 'COMPLETED'] }, deletedAt: null },
-              select: { id: true, title: true, startDate: true, endDate: true, city: true, status: true },
+              select: { id: true, title: true, startDate: true, endDate: true, city: true, state: true, sourceName: true, status: true },
               orderBy: { startDate: 'desc' }
             }
           }
@@ -472,6 +474,11 @@ export const getPublicWorkspace = async (req: AuthRequest, res: Response) => {
     const upcomingSales = allSales.filter((s: any) => new Date(s.endDate) >= now && s.status === 'PUBLISHED');
     const pastSales = allSales.filter((s: any) => new Date(s.endDate) < now || ['ENDED', 'COMPLETED'].includes(s.status));
 
+    const publicSale = (s: any) => ({
+      id: s.id, title: s.title, startDate: s.startDate, endDate: s.endDate, city: s.city,
+      ...saleDateFields({ ...s, organizer: workspace.owner }),
+    });
+
     return res.json({
       id: workspace.id,
       name: workspace.name,
@@ -490,8 +497,8 @@ export const getPublicWorkspace = async (req: AuthRequest, res: Response) => {
         organizer: m.organizer ? { id: m.organizer.id, businessName: m.organizer.businessName, profilePhoto: m.organizer.profilePhoto, user: m.organizer.user } : null,
         user: m.user ? { id: m.user.id, name: m.user.name, email: m.user.email } : null,
       })),
-      upcomingSales: upcomingSales.map((s: any) => ({ id: s.id, title: s.title, startDate: s.startDate, endDate: s.endDate, city: s.city })),
-      pastSales: pastSales.map((s: any) => ({ id: s.id, title: s.title, startDate: s.startDate, endDate: s.endDate, city: s.city }))
+      upcomingSales: upcomingSales.map(publicSale),
+      pastSales: pastSales.map(publicSale)
     });
   } catch (error) {
     Sentry.captureException(error);

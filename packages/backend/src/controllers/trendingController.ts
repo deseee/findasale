@@ -4,6 +4,7 @@ import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidf
 import { redis } from '../lib/redis'; // graceful Redis cache (in-memory fallback)
 import { GATE_ORGANIZER_SELECT, gateSalesForViewer } from '../lib/publicSaleGate';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
+import { hideSourceName } from '../utils/saleTimeZone';
 
 export const getTrendingItems = async (req: Request, res: Response) => {
   try {
@@ -110,6 +111,7 @@ export const getTrendingSales = async (req: Request, res: Response) => {
         organizerId: true,
         publishedAt: true,
         createdAt: true,
+        sourceName: true, // for datesAreDayOnly; not sent
         organizer: { select: { user: { select: { name: true } }, ...GATE_ORGANIZER_SELECT } },
         _count: { select: { items: { where: { listingType: { not: 'CONSIGNOR_TAG' }, ...notEmbargoedForPublicWhere(now) } }, rsvps: true } },
         // follower count resolved below via a single grouped query
@@ -134,7 +136,7 @@ export const getTrendingSales = async (req: Request, res: Response) => {
 
     // Transform response to include follower count via relationship (shape unchanged)
     // Cached and anonymous: always gated as a signed-out viewer (no street address, coarse lat/lng).
-    const salesWithFollowers = gateSalesForViewer(sales, undefined, [], now).map((sale) => ({
+    const salesWithFollowers = gateSalesForViewer(sales, undefined, [], now).map(hideSourceName).map((sale) => ({
       ...sale,
       _count: {
         ...sale._count,

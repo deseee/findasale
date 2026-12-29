@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------------------------------------
 import { redactSalesForViewer, notEmbargoedForPublicWhere } from './saleLocationPrivacy';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
-import { saleTimeZone } from '../utils/saleTimeZone';
+import { saleDateFields } from '../utils/saleTimeZone';
 
 /** Organizer fields the gate needs (owner check + sale local time zone). */
 export const GATE_ORGANIZER_SELECT = { userId: true, timezone: true } as const;
@@ -15,22 +15,23 @@ export const GATE_ORGANIZER_SELECT = { userId: true, timezone: true } as const;
 type Viewer = { id?: string; role?: string } | null | undefined;
 
 /**
- * The sale with the time zone its dates are read in. The organizer's own zone is stripped from public answers, so the
- * page could not tell a Friday 7 PM start (Saturday in UTC) from a Saturday one. Rows without sale dates are left alone.
+ * The sale with what a page needs to show its dates: the time zone, and whether they are days with no time. The
+ * organizer's own zone is stripped from public answers, so the page could not tell a Friday 7 PM start (Saturday in UTC)
+ * from a Saturday one. The query has to select sourceName for the second one. Rows without sale dates are left alone.
  */
-export function withSaleTimeZone<T extends Record<string, any>>(sale: T): T {
+export function addSaleDateFields<T extends Record<string, any>>(sale: T): T {
   if (!sale || !('startDate' in sale) || !('endDate' in sale)) return sale;
-  return { ...sale, saleTimeZone: saleTimeZone(sale.state, sale.organizer?.timezone) };
+  return { ...sale, ...saleDateFields(sale as any) };
 }
 
-/** Gates every sale in a list for the viewer, adds saleTimeZone and removes gate-only organizer keys. */
+/** Gates every sale in a list for the viewer, adds saleTimeZone and datesAreDayOnly, and removes gate-only organizer keys. */
 export function gateSalesForViewer<T extends Record<string, any>>(
   sales: T[],
   viewer: Viewer,
   keepOrganizerKeys: string[] = [],
   now: Date = new Date()
 ): T[] {
-  return redactSalesForViewer(sales, viewer, now).map(withSaleTimeZone).map((s: any) => {
+  return redactSalesForViewer(sales, viewer, now).map(addSaleDateFields).map((s: any) => {
     if (!s || !s.organizer || typeof s.organizer !== 'object') return s;
     const organizer = { ...s.organizer };
     for (const k of ['userId', 'timezone']) if (!keepOrganizerKeys.includes(k)) delete organizer[k];

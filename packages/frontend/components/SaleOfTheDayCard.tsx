@@ -20,6 +20,7 @@ interface SaleOfTheDayResult {
   startDate: string;
   endDate?: string;
   saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   city: string;
   state: string;
   itemCount: number;

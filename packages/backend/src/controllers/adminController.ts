@@ -20,6 +20,7 @@ import { handOffCrewsBeforeUserDeletion } from '../services/crewService'; // cre
 import { releaseAccountQuarantine } from '../services/quarantineService';
 import { dropUserSockets } from '../lib/dropUserSockets';
 import { triggerSaleTakedownRevalidation, citySlugFromCityState } from '../services/revalidationService'; // 2026-10-23: purge a deleted sale's cached public pages
+import { saleDateFields } from '../utils/saleTimeZone';
 
 // BUG #2: role display helper — the scalar `user.role` (deprecated) can drift out of
 // sync with the canonical `user.roles[]` array. Compute the highest-precedence role
@@ -917,7 +918,9 @@ export const getSales = async (req: AuthRequest, res: Response) => {
           status: true,
           startDate: true,
           endDate: true,
-          organizer: { select: { businessName: true } },
+          state: true,
+          sourceName: true,
+          organizer: { select: { businessName: true, timezone: true } },
           _count: { select: { items: { where: { listingType: { not: 'CONSIGNOR_TAG' } } } } },
           purchases: { select: { amount: true } },
         },
@@ -934,6 +937,7 @@ export const getSales = async (req: AuthRequest, res: Response) => {
       status: sale.status,
       startDate: sale.startDate,
       endDate: sale.endDate,
+      ...saleDateFields(sale),
       organizerName: sale.organizer.businessName,
       itemCount: sale._count.items,
       revenue: sale.purchases.reduce((sum: number, p: any) => sum + p.amount, 0),

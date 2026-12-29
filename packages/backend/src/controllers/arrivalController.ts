@@ -12,6 +12,7 @@ import { sendPushNotification } from '../utils/webpush';
 import { saleAddressGateForViewer } from '../lib/saleLocationPrivacy';
 import { messageSaleLocation } from '../lib/messageSaleLocation';
 import { isOrganizerStaff } from '../utils/saleStaffAccess';
+import { saleDateFields } from '../utils/saleTimeZone';
 
 /**
  * GET /api/sales/:saleId/approach-notes
@@ -45,6 +46,7 @@ export const getApproachNotes = async (req: AuthRequest, res: Response) => {
         zip: true,
         startDate: true,
         endDate: true,
+        sourceName: true,
         organizerId: true,
         organizer: { select: { userId: true, timezone: true } },
       },
@@ -89,6 +91,7 @@ export const getApproachNotes = async (req: AuthRequest, res: Response) => {
       address: gate.visible && sale.address ? `${sale.address}, ${locality}` : locality,
       startDate: sale.startDate,
       endDate: sale.endDate,
+      ...saleDateFields(sale),
       ...(gate.visible ? {} : { addressHidden: true, addressRevealsOn: gate.revealsOn, addressHiddenReason: gate.reason }),
     });
   } catch (error) {

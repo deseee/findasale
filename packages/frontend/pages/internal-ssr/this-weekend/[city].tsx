@@ -26,7 +26,8 @@ import { GetServerSideProps } from 'next';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
-import { formatSaleDate, saleDayKey } from '@/lib/saleDates';
+import { formatSaleDate } from '@/lib/saleDates';
+import { getThisWeekendRange, isOnWeekend } from '@/lib/seo/cityStats';
 import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -40,6 +41,7 @@ interface SaleListing {
   startDate: string;
   endDate: string;
   saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   city: string;
   state: string;
   address: string;
@@ -58,29 +60,6 @@ interface ThisWeekendPageProps {
   weekendStart: string;  // ISO string. Friday 00:00
   weekendEnd: string;    // ISO string. Sunday 23:59
   activeCount: number;   // city-wide ACTIVE (any type) sale count -- drives the noindex gate below, mirrors the sitemap's own thisWeekendUrls >=3 threshold (server-sitemap.xml.tsx)
-}
-
-/**
- * Returns the next Friday–Sunday range (handles all day-of-week cases). Worked out once, on the
- * server, and passed down as props. UTC throughout, because the range is formatted in the browser
- * too: local getters there would print Thursday for a Friday 00:00 UTC start.
- */
-function getThisWeekendRange(): { start: Date; end: Date } {
-  const now = new Date();
-  const day = now.getUTCDay(); // 0=Sun, 1=Mon…6=Sat
-  // Fri/Sat/Sun: use the weekend currently in progress (offset back to this Friday).
-  // Mon-Thu: use the upcoming weekend (offset forward to the next Friday).
-  // Fixed 2026-08-28 (seo-geo-monitor S dispatch) — the old `|| 7` fallback always
-  // jumped to NEXT Friday even when today WAS Friday/Sat/Sun, so the page showed next
-  // weekend instead of the one that's happening right now on 3 of every 7 days.
-  const fridayOffset = day === 5 ? 0 : day === 6 ? -1 : day === 0 ? -2 : 5 - day;
-  const friday = new Date(now);
-  friday.setUTCDate(now.getUTCDate() + fridayOffset);
-  friday.setUTCHours(0, 0, 0, 0);
-  const sunday = new Date(friday);
-  sunday.setUTCDate(friday.getUTCDate() + 2);
-  sunday.setUTCHours(23, 59, 59, 999);
-  return { start: friday, end: sunday };
 }
 
 /** Format a date range as "May 23–25, 2026" or "May 30 – Jun 1, 2026" */
@@ -434,13 +413,7 @@ export const getServerSideProps: GetServerSideProps<ThisWeekendPageProps> = asyn
   // via /sales/by-city's activeCount. Used only for isGatedThin above.
   activeCount = Number(data.activeCount) || 0;
 
-  // Sales on at least one day from Friday to Sunday, counted by the day at the sale: a Thursday evening is already
-  // Friday in UTC.
-  const fridayKey = friday.toISOString().slice(0, 10);
-  const sundayKey = sunday.toISOString().slice(0, 10);
-  const weekendSales = allSales.filter(
-    (sale) => saleDayKey(sale, 'startDate') <= sundayKey && saleDayKey(sale, 'endDate') >= fridayKey
-  );
+  const weekendSales = allSales.filter((sale) => isOnWeekend(sale, friday, sunday));
 
   return {
     props: {

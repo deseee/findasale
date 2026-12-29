@@ -14,12 +14,15 @@ import Head from 'next/head';
 import Link from 'next/link';
 import TierGate from '../../../components/TierGate';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
+import { formatSaleDate, NUMERIC_DATE } from '../../../lib/saleDates';
 
 interface Sale {
   id: string;
   title: string;
   saleType?: string;
   startDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   status: string; // DRAFT, PUBLISHED, UPCOMING, ENDED, ARCHIVED
   city?: string;
   state?: string;
@@ -157,7 +160,6 @@ const SendUpdateLandingPage = () => {
           {!isLoading && !isError && availableSales.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {availableSales.map(sale => {
-                const startDate = new Date(sale.startDate);
                 const statusStyle = STATUS_BADGE_STYLES[sale.status] || STATUS_BADGE_STYLES.DRAFT;
 
                 return (
@@ -180,7 +182,7 @@ const SendUpdateLandingPage = () => {
                         <span className="font-medium">Sale Type:</span> {sale.saleType || 'ESTATE'}
                       </p>
                       <p>
-                        <span className="font-medium">Start Date:</span> {startDate.toLocaleDateString()}
+                        <span className="font-medium">Start Date:</span> {formatSaleDate(sale, 'startDate', NUMERIC_DATE)}
                       </p>
                       {sale.city && sale.state && (
                         <p>

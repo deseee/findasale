@@ -28,6 +28,7 @@ interface TrendingSale {
   startDate: string;
   endDate: string;
   saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   photoUrls: string[];
   organizer: { name: string };
   _count: { items: number; followers: number; rsvps: number };

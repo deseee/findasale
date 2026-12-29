@@ -20,8 +20,11 @@ jest.mock('../lib/publicSaleGate', () => ({ publicItemWhere: jest.fn(() => ({}))
 import { sendWeeklyEmails, weeklySendPacing, formatPickDate } from '../services/weeklyEmailService';
 
 const now = new Date('2026-12-28T18:00:00Z'); // Monday 1pm in Michigan
-const when = (start: string, end: string, saleIsOngoing = false) =>
-  formatPickDate({ saleStartDate: new Date(start), saleEndDate: new Date(end), saleIsOngoing, saleTimeZone: 'America/Detroit' }, now);
+const when = (start: string, end: string, saleIsOngoing = false, saleDatesAreDayOnly = false, at = now) =>
+  formatPickDate(
+    { saleStartDate: new Date(start), saleEndDate: new Date(end), saleIsOngoing, saleTimeZone: 'America/Detroit', saleDatesAreDayOnly },
+    at,
+  );
 
 describe('formatPickDate', () => {
   it('says a permanent storefront is open, however long ago it started', () => {
@@ -37,12 +40,16 @@ describe('formatPickDate', () => {
     expect(when('2027-01-02T14:00:00Z', '2027-01-03T21:00:00Z')).toBe('Sat, Jan 2 (In 5 days)');
   });
   it('keeps the calendar day of a date stored without a time', () => {
-    expect(when('2027-01-02T00:00:00Z', '2027-01-03T00:00:00Z')).toBe('Sat, Jan 2 (In 5 days)');
-    expect(when('2026-12-26T00:00:00Z', '2027-01-02T23:59:59Z')).toBe('On now through Sat, Jan 2');
+    expect(when('2027-01-02T00:00:00Z', '2027-01-03T00:00:00Z', false, true)).toBe('Sat, Jan 2 (In 5 days)');
+    expect(when('2026-12-26T00:00:00Z', '2027-01-02T23:59:59Z', false, true)).toBe('On now through Sat, Jan 2');
+    // Friday 9 PM in Michigan: Saturday's midnight UTC has passed, the sale has not started.
+    const fridayNight = new Date('2027-01-02T02:00:00Z');
+    expect(when('2027-01-02T00:00:00Z', '2027-01-02T23:59:59Z', false, true, fridayNight)).toBe('Sat, Jan 2 (Tomorrow)');
   });
   it('gives the evening a sale ends or starts at 7 PM in winter, which is midnight UTC', () => {
     expect(when('2026-12-26T14:00:00Z', '2027-01-03T00:00:00Z')).toBe('On now through Sat, Jan 2');
     expect(when('2027-01-02T00:00:00Z', '2027-01-02T02:00:00Z')).toBe('Fri, Jan 1 (In 4 days)');
+    expect(when('2027-01-02T00:00:00Z', '2027-01-03T00:00:00Z')).toBe('Fri, Jan 1 (In 4 days)'); // 7 PM to 7 PM
   });
 });
 

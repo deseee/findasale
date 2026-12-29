@@ -107,6 +107,7 @@ export interface ListingEventInput {
   startDate?: string | null;
   endDate?: string | null;
   saleTimeZone?: string | null;
+  datesAreDayOnly?: boolean | null;
   address?: string | null;
   city?: string | null;
   state?: string | null;
@@ -154,6 +155,7 @@ export interface SeriesSaleInput {
   startDate?: string | null;
   endDate?: string | null;
   saleTimeZone?: string | null;
+  datesAreDayOnly?: boolean | null;
   city?: string | null;
   state?: string | null;
   status?: string | null;

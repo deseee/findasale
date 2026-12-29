@@ -16,6 +16,7 @@ import {
   saleIsoDate,
   saleTimeZoneOf,
 } from '../saleDates';
+import { computeSaleStats, getThisWeekendRange } from '../seo/cityStats';
 import { buildListingEvent } from '../seo/eventJsonLd';
 
 const LONG = { weekday: 'long', month: 'long', day: 'numeric' } as const;
@@ -62,6 +63,57 @@ test('dates can be Date objects, and a missing or broken one is empty', () => {
     assert.equal(saleDayKey({ startDate }, 'startDate'), '');
     assert.equal(saleIsoDate({ startDate }, 'startDate'), '');
   }
+});
+
+// [what it is, startDate, endDate, where it came from, state, start as shown, end as shown]
+const AT_THE_SALE: [string, string, string, string | null, string, string, string][] = [
+  ['7 to 7 PM on the site, winter', '2027-01-02T00:00:00Z', '2027-01-03T00:00:00Z', null, 'MI', 'Fri, Jan 1 7:00 PM', 'Sat, Jan 2 7:00 PM'],
+  ['8 to 8 PM on the site, summer', '2027-07-03T00:00:00Z', '2027-07-04T00:00:00Z', null, 'MI', 'Fri, Jul 2 8:00 PM', 'Sat, Jul 3 8:00 PM'],
+  ['5 to 5 PM on the site, Pacific', '2027-07-03T00:00:00Z', '2027-07-04T00:00:00Z', null, 'CA', 'Fri, Jul 2 5:00 PM', 'Sat, Jul 3 5:00 PM'],
+  ['Facebook event, end made up 24 h later', '2027-01-02T00:00:00Z', '2027-01-03T00:00:00Z', 'Facebook Events', 'MI', 'Fri, Jan 1 7:00 PM', 'Sat, Jan 2 7:00 PM'],
+  ['EstateSales.NET times', '2027-01-02T14:00:00Z', '2027-01-03T00:00:00Z', 'EstateSalesNet', 'MI', 'Sat, Jan 2 9:00 AM', 'Sat, Jan 2 7:00 PM'],
+  ['imported days', '2027-01-02T00:00:00Z', '2027-01-03T00:00:00Z', 'GarageSaleFinder', 'MI', 'Sat, Jan 2', 'Sun, Jan 3'],
+  ['imported days, end at 23:59:59', '2027-01-02T00:00:00Z', '2027-01-03T23:59:59Z', 'GarageSaleFinder', 'MI', 'Sat, Jan 2', 'Sun, Jan 3'],
+  ['dates sent without a time', '2027-01-02T00:00:00Z', '2027-01-03T23:59:59Z', null, 'CA', 'Sat, Jan 2', 'Sun, Jan 3'],
+];
+
+test('the API decides what is only a day, and the website shows what the emails say', () => {
+  const backend = require('../../../backend/src/utils/saleTimeZone');
+  const WEEKDAY = { weekday: 'short', month: 'short', day: 'numeric' } as const;
+  for (const [name, startDate, endDate, sourceName, state, start, end] of AT_THE_SALE) {
+    const row = { startDate, endDate, sourceName, state };
+    const answer = backend.withSaleDateFields(row);
+    assert.equal('sourceName' in answer, false, name);
+    for (const [field, expected] of [['startDate', start], ['endDate', end]] as const) {
+      const shown = [formatSaleDate(answer, field, WEEKDAY), formatSaleTime(answer, field)].filter(Boolean).join(' ');
+      assert.equal(shown, expected, `${name}: ${field}`);
+      assert.equal([backend.formatSaleDate(row, field), backend.formatSaleTime(row, field)].filter(Boolean).join(' '), expected, name);
+      assert.equal(saleIsoDate(answer, field), backend.saleIsoDate(row, field), name);
+    }
+  }
+});
+
+test('without the answer of the API the clock decides', () => {
+  const days = { startDate: '2027-01-02T00:00:00Z', endDate: '2027-01-03T00:00:00Z', state: 'MI' };
+  for (const datesAreDayOnly of [undefined, null]) {
+    assert.equal(formatSaleDate({ ...days, datesAreDayOnly }, 'startDate'), 'Jan 2');
+    assert.equal(formatSaleTime({ ...days, datesAreDayOnly }, 'startDate'), '');
+  }
+  assert.equal(formatSaleDate({ ...days, datesAreDayOnly: false }, 'startDate'), 'Jan 1');
+  assert.equal(saleDayKey({ ...days, datesAreDayOnly: false }, 'startDate'), '2027-01-01');
+});
+
+test('city pages count the same weekend as /this-weekend', () => {
+  const at = new Date('2027-01-01T12:00:00Z'); // Friday
+  const count = (sale: object) => computeSaleStats([{ startDate: '', endDate: '', state: 'MI', ...sale }], at).thisWeekend;
+  // Thursday 5 to 9 PM in Michigan is Friday in UTC.
+  assert.equal(count({ startDate: '2026-12-31T22:00:00Z', endDate: '2027-01-01T02:00:00Z', datesAreDayOnly: false }), 0);
+  // Sunday 8 to 10 PM is Monday in UTC.
+  assert.equal(count({ startDate: '2027-01-04T01:00:00Z', endDate: '2027-01-04T03:00:00Z', datesAreDayOnly: false }), 1);
+  assert.equal(count({ startDate: '2027-01-04T00:00:00Z', endDate: '2027-01-04T23:59:59Z', datesAreDayOnly: true }), 0);
+  assert.equal(computeSaleStats([], at).weekendLabel, 'Jan 1 to Jan 3');
+  const sunday = getThisWeekendRange(new Date('2027-01-03T12:00:00Z'));
+  assert.deepEqual([sunday.start.toISOString(), sunday.end.toISOString()], ['2027-01-01T00:00:00.000Z', '2027-01-03T23:59:59.999Z']);
 });
 
 test('the zone is the one the API sends, then the state, then Michigan', () => {

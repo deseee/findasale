@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
+import { withSaleDateFields } from '../utils/saleTimeZone';
 
 /**
  * Get authenticated user's loot log (PAID purchases only)
@@ -169,7 +170,11 @@ export const getLootLogItem = async (req: Request, res: Response) => {
             id: true,
             title: true,
             startDate: true,
+            endDate: true,
+            state: true,
+            sourceName: true,
             address: true,
+            organizer: { select: { timezone: true } },
           },
         },
       },
@@ -186,6 +191,7 @@ export const getLootLogItem = async (req: Request, res: Response) => {
     // Transform photoUrls array to imageUrl string (first photo)
     const transformedPurchase = {
       ...purchase,
+      sale: purchase.sale && withSaleDateFields(purchase.sale),
       item: purchase.item ? {
         ...purchase.item,
         imageUrl: purchase.item.photoUrls?.[0] || null,

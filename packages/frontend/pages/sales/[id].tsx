@@ -146,6 +146,7 @@ interface Sale {
   saleDays?: { startsAt: string; endsAt: string }[];
   saleDaysSource?: 'explicit' | 'derived' | 'single';
   saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   address: string;
   // Server-side street address gate (GET /sales/:id): address is '' unless the viewer is signed in and
   // it is the day before the sale or later (sale local time). Organizer + admin always get it.
@@ -284,6 +285,7 @@ interface InitialSaleData {
   startDate: string;
   endDate: string;
   saleTimeZone?: string | null;
+  datesAreDayOnly?: boolean | null;
   saleType?: string;
   isOngoing?: boolean; // permanent storefront (RETAIL)
   status?: string | null; // Sale.status: drives JSON-LD eventStatus (CANCELLED -> EventCancelled)
@@ -2825,6 +2827,7 @@ export const getStaticProps: GetStaticProps<SaleDetailPageProps> = async ({ para
       startDate: sale.startDate || '',
       endDate: sale.endDate || '',
       saleTimeZone: sale.saleTimeZone || null,
+      datesAreDayOnly: sale.datesAreDayOnly ?? null,
       saleType: sale.saleType || undefined,
       isOngoing: sale.isOngoing ?? false,
       status: sale.status || null,

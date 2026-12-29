@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { Decimal } from '@prisma/client/runtime/library';
 import { canRemoveWatermark } from '../utils/watermarkPolicy';
+import { formatSaleDate, SaleDateField } from '../utils/saleTimeZone';
 
 // Helper: convert Decimal fields to number for JSON response
 const toNumber = (val: Decimal | null | undefined): number | null =>
@@ -410,14 +411,14 @@ export const getSettlementReceipt = async (req: AuthRequest, res: Response) => {
 
     const sale = await prisma.sale.findFirst({
       where: { id: saleId, organizer: { userId } },
-      select: { id: true, title: true, saleType: true, saleSubtype: true, isCharitySale: true, startDate: true, endDate: true, address: true, organizerId: true },
+      select: { id: true, title: true, saleType: true, saleSubtype: true, isCharitySale: true, startDate: true, endDate: true, state: true, sourceName: true, address: true, organizerId: true },
     });
     if (!sale) return res.status(404).json({ message: 'Sale not found or access denied.' });
 
-    // Fetch organizer for watermark policy
+    // Fetch organizer for watermark policy and the zone the sale's dates are in
     const organizer = await prisma.organizer.findUnique({
       where: { id: sale.organizerId },
-      select: { subscriptionTier: true, removeWatermarkEnabled: true },
+      select: { subscriptionTier: true, removeWatermarkEnabled: true, timezone: true },
     });
 
     const settlement = await prisma.saleSettlement.findUnique({
@@ -444,8 +445,9 @@ export const getSettlementReceipt = async (req: AuthRequest, res: Response) => {
     doc.fontSize(11).font('Helvetica-Bold').text('Sale Information');
     doc.fontSize(10).font('Helvetica');
     doc.text(`Sale Type: ${sale.saleType?.replace('_', ' ') || 'N/A'}`);
-    doc.text(`Start Date: ${sale.startDate.toLocaleDateString()}`);
-    doc.text(`End Date: ${sale.endDate.toLocaleDateString()}`);
+    const saleDate = (field: SaleDateField) => formatSaleDate({ ...sale, organizer }, field, {});
+    doc.text(`Start Date: ${saleDate('startDate')}`);
+    doc.text(`End Date: ${saleDate('endDate')}`);
     if (sale.address) {
       doc.text(`Address: ${sale.address}`);
     }

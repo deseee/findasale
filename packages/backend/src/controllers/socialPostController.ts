@@ -6,6 +6,7 @@ import { isAICostCeilingExceeded, trackAITokens, estimateTokensForRequest, recor
 import { isAnthropicCreditError, alertAnthropicCreditExhausted } from '../lib/anthropicError';
 import { getWatermarkedUrl } from '../utils/cloudinaryWatermark';
 import { canRemoveWatermark } from '../utils/watermarkPolicy';
+import { formatSaleDate } from '../utils/saleTimeZone';
 
 const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
 
@@ -107,6 +108,7 @@ export const generateSocialPost = async (req: AuthRequest, res: Response) => {
     const sale = await prisma.sale.findFirst({
       where: { id: saleId, organizerId: organizer.id },
       include: {
+        organizer: { select: { timezone: true } },
         items: {
           where: { status: 'AVAILABLE' },
           orderBy: { price: 'desc' },
@@ -129,8 +131,8 @@ export const generateSocialPost = async (req: AuthRequest, res: Response) => {
       threads: 'Threads: conversational and authentic, max 500 words, include 2-3 relevant hashtags. Encourage replies and community discussion about the sale and items.',
     };
 
-    const startDate = new Date(sale.startDate).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-    const endDate = new Date(sale.endDate).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    const startDate = formatSaleDate(sale, 'startDate', { weekday: 'long', month: 'long', day: 'numeric' });
+    const endDate = formatSaleDate(sale, 'endDate', { weekday: 'long', month: 'long', day: 'numeric' });
 
     const topItems = sale.items
       .map(i => `- ${i.title} ($${(i.price ?? 0).toFixed(2)})`)

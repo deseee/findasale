@@ -16,6 +16,11 @@ export interface SaleDates {
   endDate?: DateInput;
   /** IANA zone from the API: the organizer's setting, else the one for the sale's state. */
   saleTimeZone?: string | null;
+  /**
+   * From the API, which knows where the sale came from: true when its dates are days with no time. Missing only in an
+   * answer cached before the API sent it.
+   */
+  datesAreDayOnly?: boolean | null;
   /** Used when an answer has no saleTimeZone. */
   state?: string | null;
 }
@@ -72,11 +77,13 @@ const LAST_SECOND_OF_DAY = 86399;
 const secondsOfUtcDay = (d: Date): number => d.getUTCHours() * 3600 + d.getUTCMinutes() * 60 + d.getUTCSeconds();
 
 /**
- * True when this end of the sale is a day with no time. One midnight on its own proves nothing: 8 PM in Detroit in
- * summer, 7 PM in winter and 5 PM in Los Angeles are all midnight UTC. So a midnight counts only when both ends of the
- * sale look like days. 23:59:59 always counts, since the sale form has no seconds.
+ * True when this end of the sale is a day with no time. The API decides that (datesAreDayOnly in
+ * packages/backend/src/utils/saleTimeZone.ts). Without its answer the clock has to do, and one midnight on its own proves
+ * nothing: 8 PM in Detroit in summer, 7 PM in winter and 5 PM in Los Angeles are all midnight UTC. So a midnight counts
+ * only when both ends of the sale look like days. 23:59:59 always counts, since the sale form has no seconds.
  */
 export function isDayOnly(sale: SaleDates, field: SaleDateField): boolean {
+  if (typeof sale.datesAreDayOnly === 'boolean') return sale.datesAreDayOnly;
   const start = toDate(sale.startDate);
   const end = toDate(sale.endDate);
   if (field === 'endDate' && end && secondsOfUtcDay(end) === LAST_SECOND_OF_DAY) return true;
@@ -88,6 +95,8 @@ export function isDayOnly(sale: SaleDates, field: SaleDateField): boolean {
 const zoneFor = (sale: SaleDates, field: SaleDateField): string => (isDayOnly(sale, field) ? 'UTC' : saleTimeZoneOf(sale));
 
 const SHORT_DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+/** "12/18/2026" */
+export const NUMERIC_DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'numeric', day: 'numeric' };
 
 /** "Dec 18", or whatever `options` asks for. '' when there is no usable date. */
 export function formatSaleDate(sale: SaleDates, field: SaleDateField, options: Intl.DateTimeFormatOptions = SHORT_DAY): string {

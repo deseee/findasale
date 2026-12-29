@@ -60,6 +60,7 @@ export interface HubLinkedSale {
   startDate: string;
   endDate: string;
   saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   isOngoing: boolean;
 }
 

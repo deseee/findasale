@@ -49,7 +49,7 @@ import { resolveCityCentre } from '../services/cityCentreService';
 import { getSaleOgBuyerCount } from '../services/badgeService'; // Feature #404: OG Buyer count
 import { redactSalesForViewer, notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // public address gate + early-access embargo
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
-import { saleTimeZone } from '../utils/saleTimeZone';
+import { saleDateFields } from '../utils/saleTimeZone';
 import { canAccessOrganizerSales } from '../utils/saleStaffAccess';
 import { listSitemapSales } from '../utils/thinSale'; // 2026-11-19: thin sales stay out of the sitemap
 
@@ -413,7 +413,7 @@ router.get('/by-city/:citySlug', async (req, res) => {
       return {
         ...rest,
         ...(rest.organizer ? { organizer } : {}),
-        saleTimeZone: saleTimeZone(rest.state, _tz), // the zone the page shows startDate and endDate in
+        ...saleDateFields(s), // saleTimeZone and datesAreDayOnly: how the page shows startDate and endDate
         startDate: s.startDate instanceof Date ? s.startDate.toISOString() : s.startDate,
         endDate: s.endDate instanceof Date ? s.endDate.toISOString() : s.endDate,
         photoUrl: s.photoUrls?.[0] ?? null,
@@ -761,8 +761,9 @@ router.get('/organizer/:organizerId/recurring', async (req, res) => {
         city: true,
         state: true,
         saleType: true,
+        sourceName: true,
         organizer: {
-          select: { id: true, businessName: true },
+          select: { id: true, businessName: true, timezone: true },
         },
       },
     });
@@ -782,6 +783,7 @@ router.get('/organizer/:organizerId/recurring', async (req, res) => {
         endDate: s.endDate,
         city: s.city,
         state: s.state,
+        ...saleDateFields(s),
       })),
     });
   } catch (err) {

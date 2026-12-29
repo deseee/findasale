@@ -119,6 +119,18 @@ describe('sales', () => {
     expect(mockDb.sale.create).not.toHaveBeenCalled();
   });
 
+  it('a Facebook day with no time is stored as that day, a real time is kept', async () => {
+    findBy('dedupeKey', orgRow({ isClaimed: false }));
+    const dates = { startDate: '2027-01-09T12:00:00.000Z', endDate: '2027-01-10T12:00:00.000Z' };
+    await ingestScrapedListing(listing({ ...dates, scrapedMetadata: { dateOnly: true, endSource: 'derived' } }));
+    await ingestScrapedListing(listing({ ...dates, scrapedMetadata: { endSource: 'derived' } }));
+    const saved = mockDb.sale.create.mock.calls.map(([{ data }]: any[]) => [data.startDate.toISOString(), data.endDate.toISOString()]);
+    expect(saved).toEqual([
+      ['2027-01-09T00:00:00.000Z', '2027-01-09T23:59:59.000Z'],
+      ['2027-01-09T12:00:00.000Z', '2027-01-10T12:00:00.000Z'],
+    ]);
+  });
+
   it('RETAIL match on a directory sale is still refreshed', async () => {
     mockDb.sale.findFirst.mockResolvedValue({ id: 's1', scrapedMetadata: null, sourceName: 'Foursquare', organizer: { isClaimed: false } });
     const r = await ingestScrapedListing(listing({ saleType: 'RETAIL', description: 'fresh text' }));

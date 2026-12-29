@@ -22,6 +22,7 @@ import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import { useToast } from '../../../components/ToastContext';
 import Head from 'next/head';
 import Link from 'next/link';
+import { formatSaleDate } from '../../../lib/saleDates';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -31,6 +32,8 @@ interface Sale {
   title: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
 }
 
 // Server-built lines for a card label (services/cardLabelText.ts). Display only.
@@ -582,13 +585,10 @@ export default function LabelComposerPage() {
   // Date range formatter
   const saleDateRange = useMemo(() => {
     if (!sale) return '';
-    const s = new Date(sale.startDate);
-    const e = new Date(sale.endDate);
-    const sM = s.getMonth() + 1;
-    const sD = s.getDate();
-    const eD = e.getDate();
-    if (s.getMonth() === e.getMonth()) return `${sM}/${sD}–${eD}`;
-    return `${sM}/${sD}–${e.getMonth() + 1}/${eD}`;
+    const start = formatSaleDate(sale, 'startDate', { month: 'numeric', day: 'numeric' });
+    const end = formatSaleDate(sale, 'endDate', { month: 'numeric', day: 'numeric' });
+    const [endMonth, endDay] = end.split('/');
+    return `${start}–${start.startsWith(`${endMonth}/`) ? endDay : end}`;
   }, [sale]);
 
   // Auth redirect

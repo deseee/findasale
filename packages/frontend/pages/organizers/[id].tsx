@@ -39,6 +39,7 @@ interface Sale {
   startDate: string;
   endDate: string;
   saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   photoUrls: string[];
   status: string;
   isAuctionSale: boolean;

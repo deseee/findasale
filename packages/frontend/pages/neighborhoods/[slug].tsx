@@ -24,6 +24,7 @@ interface NeighborhoodSale {
   startDate: string;
   endDate: string;
   saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   address: string;
   city: string;
   state: string;

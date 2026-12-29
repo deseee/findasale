@@ -12,7 +12,7 @@
 
 import { prisma } from '../lib/prisma';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
-import { saleTimeZone } from '../utils/saleTimeZone';
+import { saleDateFields } from '../utils/saleTimeZone';
 
 export interface SaleOfTheDayResult {
   saleId: string;
@@ -21,6 +21,7 @@ export interface SaleOfTheDayResult {
   startDate: string;
   endDate: string;
   saleTimeZone: string; // the zone the card shows startDate in
+  datesAreDayOnly?: boolean;
   city: string;
   state: string;
   itemCount: number;
@@ -60,6 +61,7 @@ export async function selectSaleOfTheDay(): Promise<SaleOfTheDayResult | null> {
       saleSubtype: true,
       isCharitySale: true,
       photoUrls: true,
+      sourceName: true,
       organizer: {
         select: {
           businessName: true,
@@ -99,7 +101,7 @@ export async function selectSaleOfTheDay(): Promise<SaleOfTheDayResult | null> {
     organizerName: sale.organizer.businessName,
     startDate: sale.startDate.toISOString(),
     endDate: sale.endDate.toISOString(),
-    saleTimeZone: saleTimeZone(sale.state, sale.organizer.timezone),
+    ...saleDateFields(sale),
     city: sale.city,
     state: sale.state,
     itemCount,

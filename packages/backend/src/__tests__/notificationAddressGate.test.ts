@@ -158,7 +158,7 @@ describe('follower new-sale notification', () => {
     });
     await notifyFollowersOfNewSale({
       id: 's1', title: 'Fall Sale', address: STREET, city: 'Paw Paw', state: 'MI', zip: '49079',
-      startDate: new Date(Date.now() + 5 * DAY), organizerId: 'o1',
+      startDate: new Date('2099-01-03T00:00:00Z'), endDate: new Date('2099-01-04T00:00:00Z'), sourceName: null, organizerId: 'o1',
     });
     expect(mockEmailSend).toHaveBeenCalledTimes(1);
     const html: string = mockEmailSend.mock.calls[0][0].html;
@@ -166,6 +166,7 @@ describe('follower new-sale notification', () => {
     expect(html).toContain('Paw Paw, MI 49079');
     expect(html).toContain('Full address on the sale page the day before it starts');
     expect(html).not.toMatch(/undefined/);
+    expect(html).toContain('Fri, Jan 2, 7:00 PM'); // midnight UTC, on the calendar in Michigan
     // push never carried the street
     expect(JSON.stringify(mockSendPush.mock.calls)).not.toContain(STREET);
   });

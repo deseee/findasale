@@ -18,6 +18,7 @@ import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml, visibleItemsForRecipient } from '../lib/messageSaleLocation';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
+import { formatSaleDateTime } from '../utils/saleTimeZone';
 
 
 export interface WishlistAlertInput {
@@ -162,6 +163,8 @@ export const checkAlertsForNewSale = async (saleId: string): Promise<void> => {
         state: true,
         zip: true,
         startDate: true,
+        endDate: true,
+        sourceName: true,
         organizer: { select: { timezone: true } },
         items: {
           // 2026-10-13: only shopper-visible items; early-access windows are checked per recipient below
@@ -239,14 +242,7 @@ export const checkAlertsForNewSale = async (saleId: string): Promise<void> => {
       // Found a match — notify the user
       const saleUrl = `${process.env.FRONTEND_URL || 'https://finda.sale'}/sales/${sale.id}`;
       const locationNote = addressNoteHtml(location, saleUrl, 'color: #5b8a64;');
-      const formattedDate = new Date(sale.startDate).toLocaleString('en-US', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true,
-      });
+      const formattedDate = formatSaleDateTime(sale, 'startDate');
 
       // Email notification
       if (alert.user.email) {

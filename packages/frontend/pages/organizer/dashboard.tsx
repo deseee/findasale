@@ -64,6 +64,7 @@ import SmartSearchViewsCard from '../../components/SmartSearchViewsCard';
 import DemandSignalsCard from '../../components/DemandSignalsCard';
 import PlatformHighlightsWidget from '../../components/PlatformHighlightsWidget';
 import { describeInclusiveRates, formatInclusiveFeeRate, getInclusivePlatformFeeRate } from '../../lib/platformFees';
+import { formatSaleDate } from '../../lib/saleDates';
 
 // DEAD CODE, intentionally kept (not approved for removal): this constant was never rendered.
 // The Selling Tools quick-access grid is now built from lib/organizerNav.ts (entries flagged
@@ -91,6 +92,8 @@ interface Sale {
   saleType?: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   photoUrls: string[];
   city: string;
   state: string;
@@ -1302,25 +1305,16 @@ const OrganizerDashboard = () => {
                                     {' • '}
                                     {activeSale.status === 'PUBLISHED' ? (
                                       <>
-                                        📅 {new Date(activeSale.startDate).toLocaleDateString('en-US', {
-                                          month: 'short',
-                                          day: 'numeric',
-                                        })}
+                                        📅 {formatSaleDate(activeSale, 'startDate')}
                                         {activeSale.endDate && (
                                           <>
                                             {' – '}
-                                            {new Date(activeSale.endDate).toLocaleDateString('en-US', {
-                                              month: 'short',
-                                              day: 'numeric',
-                                            })}
+                                            {formatSaleDate(activeSale, 'endDate')}
                                           </>
                                         )}
                                       </>
                                     ) : (
-                                      new Date(activeSale.startDate).toLocaleDateString('en-US', {
-                                        month: 'short',
-                                        day: 'numeric',
-                                      })
+                                      formatSaleDate(activeSale, 'startDate')
                                     )}
                                   </>
                                 )}
@@ -1360,7 +1354,7 @@ const OrganizerDashboard = () => {
                               ) : null; })()}
                               {/* Weather Strip: own row on mobile, inline with badges on desktop */}
                               <div className="w-full sm:w-auto sm:flex-shrink-0">
-                                <WeatherStrip saleStartDate={activeSale.startDate} saleCity={activeSale.city} status={activeSale?.status === 'PUBLISHED' ? 'LIVE' : undefined} />
+                                <WeatherStrip saleStartDate={activeSale.startDate} dateLabel={formatSaleDate(activeSale, 'startDate', { weekday: 'short', month: 'short', day: 'numeric' })} saleCity={activeSale.city} status={activeSale?.status === 'PUBLISHED' ? 'LIVE' : undefined} />
                               </div>
                             </div>
                           </div>

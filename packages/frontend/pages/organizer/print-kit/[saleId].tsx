@@ -26,6 +26,7 @@ import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import Head from 'next/head';
 import Link from 'next/link';
+import { formatSaleDate, type SaleDateField } from '../../../lib/saleDates';
 
 interface Sale {
   id: string;
@@ -36,6 +37,8 @@ interface Sale {
   zip: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   saleType?: string;
   photoUrls?: string[];
 }
@@ -232,10 +235,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
   );
 
   // Format date for display
-  const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr);
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  };
+  const saleDate = (field: SaleDateField) => (sale ? formatSaleDate(sale, field, { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 
   // Format sale type for display
   const formatSaleType = (type?: string) => {
@@ -782,7 +782,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                 )}
 
                 <div className="yard-sign-dates">
-                  {formatDate(sale.startDate)} – {formatDate(sale.endDate)}
+                  {saleDate('startDate')} – {saleDate('endDate')}
                 </div>
 
                 <div className="yard-sign-address">

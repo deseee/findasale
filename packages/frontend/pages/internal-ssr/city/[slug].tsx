@@ -58,6 +58,7 @@ interface SaleListing {
   startDate: string;
   endDate: string;
   saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   city: string;
   state: string;
   address: string;
