@@ -37,16 +37,41 @@ const REGIONS: Record<string, string> = {
   NS: 'Nova Scotia', NT: 'Northwest Territories', NU: 'Nunavut', ON: 'Ontario', PE: 'Prince Edward Island', QC: 'Quebec',
   SK: 'Saskatchewan', YT: 'Yukon',
 };
-const CODE_OF = new Map(Object.entries(REGIONS).flatMap(([code, name]) => [[code.toLowerCase(), code], [name.toLowerCase(), code]]));
+/** Abbreviations other than the two letters, as they are written with dots. The dots may be left out, see namesState. */
+const ABBREVIATIONS: Record<string, string> = {
+  AL: 'Ala.', AZ: 'Ariz.', AR: 'Ark.', CA: 'Calif.|Cal.', CO: 'Colo.', CT: 'Conn.', DE: 'Del.', DC: 'D.C.', FL: 'Fla.', IL: 'Ill.',
+  IN: 'Ind.', KS: 'Kans.|Kan.', LA: 'La.', ME: 'Me.', MA: 'Mass.', MI: 'Mich.', MN: 'Minn.', MS: 'Miss.', MT: 'Mont.', NE: 'Nebr.|Neb.',
+  NV: 'Nev.', NH: 'N.H.', NJ: 'N.J.', NM: 'N.M.|N.Mex.', NY: 'N.Y.', NC: 'N.C.', ND: 'N.D.|N.Dak.', OK: 'Okla.',
+  OR: 'Oreg.|Ore.', PA: 'Penna.|Penn.|Pa.', PR: 'P.R.', RI: 'R.I.', SC: 'S.C.', SD: 'S.D.|S.Dak.', TN: 'Tenn.', TX: 'Tex.', WA: 'Wash.',
+  WV: 'W.Va.|W.V.', WI: 'Wisc.|Wis.', WY: 'Wyo.', AB: 'Alta.', BC: 'B.C.', MB: 'Man.', NB: 'N.B.', NL: 'Nfld.', NS: 'N.S.',
+  NT: 'N.W.T.', ON: 'Ont.', PE: 'P.E.I.', QC: 'Que.|P.Q.', SK: 'Sask.',
+};
+const ABBREVIATED = Object.keys(ABBREVIATIONS).flatMap((code) => ABBREVIATIONS[code].split('|').map((text) => ({ code, text })));
+const undotted = (s: string) => s.replace(/\.\s*/g, '').toLowerCase();
+const CODE_OF = new Map(
+  Object.entries(REGIONS).flatMap(([code, name]) => [[code.toLowerCase(), code], [name.toLowerCase(), code]])
+    .concat(ABBREVIATED.map(({ code, text }) => [undotted(text), code])) as Array<[string, string]>
+);
+/** "N.Y.", "N. Y." and "N.Y"; "Mich." and "Mich"; but "Pa." and "D.C." only with a dot: without one they are the two letters. */
+const ABBREVIATED_REGION = ABBREVIATED.map(({ text }) =>
+  text.replace(/\.(?=.)/g, '\\.\\s?').replace(/\.$/, /^[A-Za-z]{2}\.$/.test(text) ? '\\.' : '\\.?')
+).join('|');
+const REGION = `${ABBREVIATED_REGION}|${Object.keys(REGIONS).concat(Object.values(REGIONS)).join('|')}`;
 
 const COUNTRY = '(?:USA|U\\.S\\.A\\.?|US|U\\.S\\.?|United States(?: of America)?|Canada)\\.?';
 const ZIP = '\\d{5}(?:-\\d{4})?|[A-Za-z]\\d[A-Za-z] ?\\d[A-Za-z]\\d';
 /** "…, MI 49503 USA" at the end of a line: what is before it, the separator, the state, the ZIP. */
-const REGION_END = new RegExp(`^(.+?)(\\s*,\\s*|\\s+)(${Array.from(CODE_OF.keys()).join('|')})\\.?(?:[\\s,]*(${ZIP}))?(?:[\\s,]+${COUNTRY})?$`, 'i');
+const REGION_END = new RegExp(`^(.+?)(\\s*,\\s*|\\s+)(${REGION})\\.?(?:[\\s,]*(${ZIP}))?(?:[\\s,]+${COUNTRY})?$`, 'i');
 const DIRECTIONS = 'n|s|e|w|ne|nw|se|sw|north|south|east|west|northeast|northwest|southeast|southwest';
 const UNIT_WORDS = 'apt|apartment|unit|suite|ste|bldg|building|fl|floor|lot|room|rm|space|spc|stall|booth|hall|gate|level|rear|upper|lower|front|back|basement|garage|north|south|east|west';
 /** "Suite B", "East Entrance", "2nd floor", "NE": part of the street, never a city. "East Lansing" is a city. */
 const UNIT = new RegExp(`\\d|^#|^(?:${DIRECTIONS})\\.?$|^(?:${UNIT_WORDS})(?:\\s+(?:[a-z]|entrance|level|floor|unit|side|end|wing|door|lot|building|half|parking))?$`, 'i');
+/** Towns named like a part of the street, each in its own state only: "5 Oak St, West, TX", "5 Birch Ave, 100 Mile House, BC". */
+const TOWNS_LIKE_A_UNIT: Record<string, RegExp> = {
+  TX: /^(?:west|3 rivers)$/i, NY: /^hall$/i, SC: /^north$/i, OK: /^gate$/i, BC: /^\d+ mile (?:house|ranch)$/i,
+  CA: /^(?:29|1000) palms$/i, MI: /^3 (?:rivers|oaks)$/i, WI: /^2 rivers$/i, MN: /^2 harbors$/i,
+};
+const isUnit = (part: string, state: string) => UNIT.test(part) && !TOWNS_LIKE_A_UNIT[state]?.test(part);
 const STREET_WORDS = 'st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|boulevard|hwy|highway|pkwy|parkway|way|pl|place|ter|terrace|cir|circle|ct|court|trl|trail';
 const ENDS_LIKE_A_STREET = new RegExp(`(?:^|\\s)(?:${STREET_WORDS})\\.?$`, 'i');
 /** What may follow a street word and still be the same street: "Terrace Park Blvd NE", "County Road PA", "Highway Business 31". */
@@ -57,12 +82,31 @@ const SAME_STREET =
 const WORDS_AFTER_STREET = new RegExp(
   `^(?!\\S+\\s+(?:[nsew]\\.?|rue|boul\\.?|boulevard|blvd|avenue|ave|av\\.?)\\s+st\\.?\\s+\\S+(?:\\s+(?:${DIRECTIONS}|est|ouest|o))?$)` +
   `\\S+\\s+\\S+\\s(?:.*\\s)?(?:${STREET_WORDS})\\b\\.?,?\\s+(?:(?:${DIRECTIONS})\\b\\.?\\s+)?(?!${SAME_STREET})[a-z]`, 'i');
+/** The same after a numbered road or a PO box: "47000 M-40 Paw Paw", "PO Box 12 Lawton". Not "5 US Highway 31 N Business". */
+const ROUTE_WORDS = `${DIRECTIONS}|est|ouest|o|business|bus|bypass|byp|alternate|alt|connector|frontage|feeder|fwy|freeway|expy|expressway|tpke|turnpike|station|stn`;
+const WORDS_AFTER_ROUTE = new RegExp(
+  `(?:^|\\s)(?:(?:highway|hwy|route|rte|rt|road|rd|interstate|box|rr|fm|rm|sr|sh|cr|us|u\\.\\s?s\\.)[\\s.#-]*|[a-z]{2}-|[mik][\\s-]?)` +
+  `\\d+(?:\\.\\d+|-?[a-z]|[-/]\\d+)?(?:\\s+(?:${ROUTE_WORDS})\\b\\.?)*\\s+(?:\\d+ mile (?:house|ranch)\\b|(?!(?:${ROUTE_WORDS}|and|at|truck|service|access)\\b|(?:park|cent(?:er|re))$|${SAME_STREET})[a-z])`, 'i');
+const hasWordsAfterStreet = (address: string) => WORDS_AFTER_STREET.test(address) || WORDS_AFTER_ROUTE.test(address);
 /**
  * Short forms that are also a street ending, a direction or a word ("Monroe Ave NE", "Via La", "Big Store Co"). After a comma
  * or before a ZIP code of that state they are the state. The first list is doubtful in capitals too.
  */
 const OFTEN_STREET = ['NE', 'CT', 'LA', 'PR', 'AL'];
 const WORDS_UNLESS_CAPITALS = ['CO', 'IN', 'OR', 'ME', 'HI', 'OK', 'DE', 'PA', 'MA', 'ID', 'ON', 'MS', 'MT'];
+/** Cities that make such a short form the state in small letters too: "5 oak st, denver co", but not "5 oak st, big store co". */
+const KNOWN_CITIES: Record<string, string> = {
+  NE: 'omaha|lincoln|bellevue|grand island|kearney', CT: 'bridgeport|stamford|new haven|hartford|waterbury|norwalk|danbury',
+  LA: 'new orleans|baton rouge|shreveport|lafayette|lake charles|metairie', PR: 'san juan|bayamon|carolina|ponce|caguas',
+  AL: 'huntsville|birmingham|montgomery|mobile|tuscaloosa|auburn', CO: 'denver|colorado springs|aurora|fort collins|lakewood|thornton|arvada|boulder|pueblo|greeley|grand junction',
+  IN: 'indianapolis|fort wayne|evansville|south bend|carmel|bloomington|hammond|gary|lafayette|elkhart|mishawaka|muncie|terre haute|michigan city',
+  OR: 'portland|salem|eugene|gresham|hillsboro|bend|beaverton|medford|corvallis', ME: 'portland|lewiston|bangor|augusta|auburn',
+  HI: 'honolulu|hilo|kailua|lahaina', OK: 'oklahoma city|tulsa|norman|broken arrow|edmond|lawton', DE: 'wilmington|dover|newark',
+  PA: 'philadelphia|pittsburgh|allentown|reading|erie|scranton|bethlehem|lancaster|harrisburg|york',
+  MA: 'boston|worcester|springfield|cambridge|lowell|brockton|quincy|new bedford|salem', ID: 'boise|meridian|nampa|idaho falls|pocatello|coeur d\'alene',
+  ON: 'toronto|ottawa|mississauga|brampton|hamilton|london|markham|kitchener|windsor|sudbury|kingston|guelph|barrie',
+  MS: 'jackson|gulfport|southaven|biloxi|hattiesburg|tupelo', MT: 'billings|missoula|great falls|bozeman|butte|helena|kalispell',
+};
 /** What the ZIP codes of each state begin with: the NE in "1400 Monroe Ave NE 49505" isn't Nebraska. */
 const ZIP_STARTS: Record<string, string> = {
   0: 'CT MA ME NH NJ RI VT PR VI', 1: 'DE NY PA', 2: 'DC MD NC SC VA WV', 3: 'AL FL GA MS TN', 4: 'IN KY MI OH', 5: 'IA MN MT ND SD WI',
@@ -72,7 +116,7 @@ const ZIP_STARTS: Record<string, string> = {
 };
 
 const norm = (s: string | null | undefined) => (s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-const stateCode = (s: string) => CODE_OF.get(norm(s).replace(/\.$/, '')) ?? s.trim();
+const stateCode = (s: string) => CODE_OF.get(undotted(norm(s))) ?? s.trim();
 const zip5 = (s: string) => norm(s).split('-')[0].replace(' ', '');
 
 type CityStateZip = Omit<AddressParts, 'address'>;
@@ -89,9 +133,13 @@ function namesState(region: string, afterComma: boolean, parts: string[], zip: s
   const oftenStreet = region.length > 2 || OFTEN_STREET.includes(state);
   if (!oftenStreet && !WORDS_UNLESS_CAPITALS.includes(state)) return parts.length > 1 || afterComma;
   if (zip) return false;
-  const hasCity = parts.length > 1 && !UNIT.test(parts[parts.length - 1]);
+  const last = parts[parts.length - 1];
+  const hasCity = parts.length > 1 && !isUnit(last, state);
+  // "Mich" without its dot is only clear after a city and a comma: "5 Oak St, Car Wash" isn't in Washington.
+  if (/^[a-z]{3,}$/i.test(region) && norm(region) !== norm(REGIONS[state])) return hasCity && afterComma;
+  if (hasCity && (KNOWN_CITIES[state]?.split('|').includes(norm(last)) || (norm(last) === norm(onFile.city) && state === stateCode(onFile.state)))) return true;
   if (afterComma) return hasCity || region.length > 2 || state === stateCode(onFile.state);
-  if (!hasCity || (region.length === 2 && region !== state) || ENDS_LIKE_A_STREET.test(parts[parts.length - 1])) return false;
+  if (!hasCity || (region.length === 2 && region !== state) || ENDS_LIKE_A_STREET.test(last)) return false;
   return !oftenStreet || !onFile.state.trim() || state === stateCode(onFile.state) || /^\S*\d/.test(parts[0]);
 }
 
@@ -101,7 +149,7 @@ function readLine(typed: string, onFile: CityStateZip): Line {
   const city = norm(onFile.city);
   /** "5 Oak St Paw Paw" without the city on file, or null. */
   const beforeCity = (text: string) => {
-    const street = city && norm(text).endsWith(` ${city}`) ? text.slice(0, -city.length).trim() : '';
+    const street = city && norm(text).endsWith(` ${city}`) ? text.slice(0, -city.length).replace(/[\s,]+$/, '') : '';
     return /\S\s+\S/.test(street) ? street : null;
   };
   const end = REGION_END.exec(line);
@@ -112,7 +160,7 @@ function readLine(typed: string, onFile: CityStateZip): Line {
     const parts = head.split(',').map((p) => p.trim()).filter((p, i) => p && !(i > 1 && /\bcounty$/i.test(p)));
     const last = parts[parts.length - 1] ?? '';
     if (namesState(region, separator.includes(','), parts, zip, onFile)) {
-      if (parts.length > 1 && (!UNIT.test(last) || norm(last) === city)) return found(parts.slice(0, -1).join(', '), last);
+      if (parts.length > 1 && (!isUnit(last, state) || norm(last) === city)) return found(parts.slice(0, -1).join(', '), last);
       if (city && parts.length === 1 && norm(last) === city) return { is: 'maybe' }; // "Grand Rapids, MI": no street
       const street = beforeCity(parts.join(', '));
       if (street) return found(street, onFile.city.trim());
@@ -121,9 +169,10 @@ function readLine(typed: string, onFile: CityStateZip): Line {
       const inStreet = isStreetEnd ? ` ${region}` : '';
       return { is: 'cityless', address: parts.join(', ') + inStreet, state, zip };
     }
-    // "5 Oak St Paw Paw MI", without a comma or ZIP: the city on file shows where the street ends.
+    // "5 Oak St Paw Paw MI", without a comma or ZIP: the city on file shows where the street ends. Small letters could be a
+    // word or a direction, unless the city is what follows the street ("5 oak st paw paw mi").
     const street = state === stateCode(onFile.state) || !onFile.state.trim() ? beforeCity(parts.join(', ')) : null;
-    if (street && !zip && region === state) return found(street, onFile.city.trim());
+    if (street && !zip && (region === state || region.includes('.') || hasWordsAfterStreet(last))) return found(street, onFile.city.trim());
   }
   const lastZip = /[\s,]+(\d{5})(?:-\d{4})?$/.exec(line);
   if (lastZip && lastZip[1] === zip5(onFile.zip)) line = line.slice(0, lastZip.index);
@@ -131,15 +180,15 @@ function readLine(typed: string, onFile: CityStateZip): Line {
   if (!street) return { is: 'maybe' };
   if (city && rest.length > 0 && norm(rest[rest.length - 1]) === city) rest.pop();
   let address = [street, ...rest].join(', ');
-  const withoutCity = WORDS_AFTER_STREET.test(address) ? beforeCity(address) : null;
-  if (withoutCity && !WORDS_AFTER_STREET.test(withoutCity)) address = withoutCity;
-  const maybeCity = rest.some((p) => !UNIT.test(p)) || WORDS_AFTER_STREET.test(address) || /\s\d{5}(?:-\d{4})?$/.test(address);
+  const withoutCity = hasWordsAfterStreet(address) ? beforeCity(address) : null;
+  if (withoutCity && !hasWordsAfterStreet(withoutCity)) address = withoutCity;
+  const maybeCity = rest.some((p) => !isUnit(p, stateCode(onFile.state))) || hasWordsAfterStreet(address) || /\s\d{5}(?:-\d{4})?$/.test(address);
   return maybeCity ? { is: 'maybe' } : { is: 'street', address };
 }
 
 /** Whether a line that names a state or ZIP but no city is a street in the city that is on file or in the boxes. */
 const fits = (line: { address: string; state: string; zip: string }, { state, zip }: CityStateZip) =>
-  /\d/.test(line.address) && !WORDS_AFTER_STREET.test(line.address) &&
+  /\d/.test(line.address) && !hasWordsAfterStreet(line.address) &&
   (!state.trim() || stateCode(state) === line.state) && (!line.zip || !zip.trim() || zip5(zip) === zip5(line.zip));
 
 /**

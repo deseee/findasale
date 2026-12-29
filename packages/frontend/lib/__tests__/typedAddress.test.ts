@@ -109,6 +109,70 @@ test('a line that may name another city is never saved under the one on file', (
   assert.equal(splitTypedAddress('123 Main St', none), null);
 });
 
+test('a town after a numbered road or a PO box, without a comma, is asked about', () => {
+  for (const street of ['47000 M-40', '47000 m-40', '100 US-131 Business', '5 US Highway 31 N', '62000 County Road 681', '500 MI-43', 'PO Box 12', 'P.O. Box 12', '100 Route 9W', '55 Road 40', '100 U.S. 12']) {
+    for (const town of ['Lawton', 'South Haven', 'Three Rivers', 'Battle Creek', 'Park Rapids', 'Lawton MI', 'lawton mi']) {
+      assert.equal(splitTypedAddress(`${street} ${town}`, onFile), null, `${street} ${town}`);
+    }
+    for (const tail of ['', ' Paw Paw', ' Paw Paw 49079', ', Paw Paw', ' Paw Paw MI 49079']) {
+      assert.deepEqual(splitTypedAddress(street + tail, onFile), { address: street, ...onFile }, street + tail);
+    }
+    assert.deepEqual(splitTypedAddress(`${street}, Lawton, MI 49065`, onFile), parts(street, 'Lawton', 'MI', '49065'), street);
+    // With boxes for the city there is nothing to guess: the line stays as typed.
+    assert.deepEqual(settleAddress(parts(`${street} Lawton`, 'Paw Paw', 'MI')), parts(`${street} Lawton`, 'Paw Paw', 'MI'), street);
+  }
+  assert.equal(splitTypedAddress('5 Highway 97 100 Mile House', onFile), null);
+  for (const address of [
+    '34500 M-43 E', '100 US-131 BR', '100 US 131 Business N', '5 Highway 40 Suite B', '100 Highway 9 W Unit 3', '50 CR 652 Rear', '100 Highway 5 Garage',
+    '200 I-94 Business Loop E', '200 S Interstate 35 Frontage Rd', '200 S Interstate 35 North Fwy', '100 Hwy 17 Bypass N', '4000 FM 1960 Rd W',
+    '100 Route 66 Casino Blvd', '100 Highway 5 and Main', '100 M-40 & Main', '100 Highway 9 Truck Stop', '100 Highway 9 Business Park', '100 Route 132 Est',
+    'PO Box 12 Station A', 'RR 2 Box 15', '100 County Road 12 Lot A', '100 Road 40 NW', '100 Oak St B-12 Upstairs', '100 M-40 #4', '14 Mile Rd', '200 8 Mile Rd W',
+  ]) assert.deepEqual(splitTypedAddress(address, onFile), { address, ...onFile }, address);
+});
+
+test('a town named like a part of the street is a city in its own state', () => {
+  for (const [line, address, city, state, zip] of [
+    ['5 Oak St, West, TX 76691', '5 Oak St', 'West', 'TX', '76691'], ['5 Oak St, West TX', '5 Oak St', 'West', 'TX', ''],
+    ['5 Oak St, Suite 4, West, Texas 76691', '5 Oak St, Suite 4', 'West', 'TX', '76691'], ['5 Oak St, Hall, NY 14463', '5 Oak St', 'Hall', 'NY', '14463'],
+    ['5 Birch Ave, 100 Mile House, BC V0K 2E0', '5 Birch Ave', '100 Mile House', 'BC', 'V0K 2E0'],
+    ['5 Birch Ave, 100 Mile House, British Columbia', '5 Birch Ave', '100 Mile House', 'BC', ''], ['5 Oak St, North, SC 29112', '5 Oak St', 'North', 'SC', '29112'],
+    ['5 Oak St, 3 Rivers, MI 49093', '5 Oak St', '3 Rivers', 'MI', '49093'],
+  ]) {
+    assert.deepEqual(splitTypedAddress(line, onFile), parts(address, city, state, zip), line);
+    assert.deepEqual(settleAddress(parts(line)), parts(address, city, state, zip), line);
+  }
+  assert.deepEqual(splitTypedAddress('5 Oak St West TX 76691', { city: 'West', state: 'TX', zip: '' }), parts('5 Oak St', 'West', 'TX', '76691'));
+  assert.equal(splitTypedAddress('5 Birch Ave, 100 Mile House', { city: 'Vancouver', state: 'BC', zip: '' }), null);
+  for (const address of ['5 Oak St, West', '5 Oak St, Hall', '5 Oak St, Hall B', '5 Oak St, Suite 100']) {
+    assert.deepEqual(splitTypedAddress(address, onFile), { address, ...onFile }, address);
+    assert.deepEqual(splitTypedAddress(`${address}, MI 49079`, onFile), { address, ...onFile }, address);
+  }
+});
+
+test('states may be abbreviated with dots, or typed in small letters after a well-known city', () => {
+  for (const [end, city, state, zip] of [
+    ['Detroit, Mich.', 'Detroit', 'MI', ''], ['Detroit Mich. 48201', 'Detroit', 'MI', '48201'], ['Detroit, Mich', 'Detroit', 'MI', ''],
+    ['Washington, D.C. 20001', 'Washington', 'DC', '20001'], ['Washington D.C.', 'Washington', 'DC', ''], ['Washington, D. C.', 'Washington', 'DC', ''],
+    ['Albany, N.Y. 12207', 'Albany', 'NY', '12207'], ['Charleston, W. Va. 25301', 'Charleston', 'WV', '25301'], ['Hazleton Pa.', 'Hazleton', 'PA', ''],
+    ['Los Angeles, Calif., USA', 'Los Angeles', 'CA', ''], ['Toronto, Ont. M5V 2T6', 'Toronto', 'ON', 'M5V 2T6'], ['Omaha, Neb. 68102', 'Omaha', 'NE', '68102'],
+    ['denver co', 'denver', 'CO', ''], ['denver co 80202', 'denver', 'CO', '80202'], ['portland or', 'portland', 'OR', ''], ['omaha ne', 'omaha', 'NE', ''],
+  ]) {
+    for (const address of ['5 Oak St', '1400 Monroe Ave NE']) {
+      assert.deepEqual(splitTypedAddress(`${address}, ${end}`, onFile), parts(address, city, state, zip), end);
+      assert.deepEqual(settleAddress(parts(`${address}, ${end}`)), parts(address, city, state, zip), end);
+    }
+  }
+  const denver = { city: 'Denver', state: 'CO', zip: '80202' };
+  assert.deepEqual(settleAddress({ address: '5 oak st denver co', ...denver }), { address: '5 oak st', ...denver });
+  assert.deepEqual(settleAddress(parts('5 Oak St, Detroit, MI', 'Detroit', 'Mich.')), parts('5 Oak St', 'Detroit', 'Mich.'));
+  for (const line of ['5 oak st, big store co', '5 oak st, walk in', '5 Oak St, Car Wash', '5 oak st, mom & pa']) {
+    assert.deepEqual(settleAddress({ address: line, ...denver }), { address: line, ...denver }, line);
+  }
+  for (const address of ['1400 Monroe Ave N.E.', '1400 old lincoln ne', '40 Via La.', '12 Elm Ct.', '5 Calle Del', '100 Old Penn', '100 Miss Ellie Dr']) {
+    assert.deepEqual(splitTypedAddress(address, { city: 'Lincoln', state: 'NE', zip: '68508' }), { address, city: 'Lincoln', state: 'NE', zip: '68508' }, address);
+  }
+});
+
 test('boxes: a full line fills the empty ones, a contradiction and a missing city are reported', () => {
   const full = parts('5 Oak St', 'Grand Rapids', 'MI', '49503');
   assert.deepEqual(settleAddress(parts('5 Oak St, Grand Rapids, MI 49503')), full);
