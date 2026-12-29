@@ -20,7 +20,7 @@ None of this is a knock on either app. They're built to solve exactly one proble
 
 ## What posting doesn't solve
 
-A pin on a map answers "where." A few photos can hint at "what's there," but it doesn't necessarily answer "how much," "is it sold," or "how do I pay." Buyers often drive over without knowing whether the things they're going to see are worth the trip. That's the gap between a sale that gets *found* and a sale that gets *browsed*.
+A pin on a map answers "where." A few photos can hint at "what's there," but it doesn't necessarily answer "how much," "is it sold," or "how do I pay." Buyers often drive over without knowing whether the things they're going to see are worth the trip. That's the gap between a sale that gets found and a sale that gets browsed.
 
 It also doesn't solve checkout. A sale with fifty people wandering a driveway on a Saturday morning, making change out of a cash box, is still how plenty of these sales actually run at the register. That's fine for some organizers. It's a real bottleneck for others, especially anyone running a sale with real inventory value instead of a few dozen dollar-priced items spread across a driveway.
 
