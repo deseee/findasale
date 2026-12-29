@@ -228,3 +228,13 @@ test('an address whose position is known is not looked up, and keeps its own cit
   assert.deepEqual(await locateTypedAddress('9 Elm St', troy, [troy, other], noLookup), troy);
   assert.deepEqual(await locateTypedAddress('9 Elm St, Paw Paw MI 49079', troy, [troy, other], noLookup), other);
 });
+
+test('a street named after a state keeps its name when only the ZIP code follows', () => {
+  const pawPaw = { city: 'Paw Paw', state: 'MI', zip: '49079' };
+  for (const street of ['219 E Michigan', '219 E Mich', '219 Michigan', '12 N. Michigan']) {
+    assert.deepEqual(splitTypedAddress(`${street} 49079`, pawPaw), { address: street, ...pawPaw }, street);
+    assert.deepEqual(settleAddress({ address: `${street} 49079`, ...pawPaw }), { address: street, ...pawPaw }, street);
+  }
+  assert.deepEqual(splitTypedAddress('219 E Main Michigan 49079', pawPaw), { address: '219 E Main', ...pawPaw });
+  assert.deepEqual(splitTypedAddress('219 E Michigan Ave, Paw Paw, Michigan 49079', pawPaw), { address: '219 E Michigan Ave', city: 'Paw Paw', state: 'MI', zip: '49079' });
+});

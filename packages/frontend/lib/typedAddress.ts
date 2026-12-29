@@ -74,6 +74,8 @@ const TOWNS_LIKE_A_UNIT: Record<string, RegExp> = {
 const isUnit = (part: string, state: string) => UNIT.test(part) && !TOWNS_LIKE_A_UNIT[state]?.test(part);
 const STREET_WORDS = 'st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|boulevard|hwy|highway|pkwy|parkway|way|pl|place|ter|terrace|cir|circle|ct|court|trl|trail';
 const ENDS_LIKE_A_STREET = new RegExp(`(?:^|\\s)(?:${STREET_WORDS})\\.?$`, 'i');
+/** "219", "219 E": a house number without a street name. */
+const NO_STREET_NAME = new RegExp(`^\\S+(?:\\s+(?:${DIRECTIONS})\\.?)*$`, 'i');
 /** What may follow a street word and still be the same street: "Terrace Park Blvd NE", "County Road PA", "Highway Business 31". */
 const SAME_STREET =
   `(?:${DIRECTIONS}|${UNIT_WORDS}|double)\\b|[a-z]{1,2}\\.?(?:\\s+(?:${DIRECTIONS}|${UNIT_WORDS})\\b.*)?$|.*\\d|` +
@@ -165,7 +167,8 @@ function readLine(typed: string, onFile: CityStateZip): Line {
       const street = beforeCity(parts.join(', '));
       if (street) return found(street, onFile.city.trim());
       // "5 Oak St, MI 49503" is 5 Oak St, but "12 Elm Ct 06010", "Monroe Ave NE 68508" and "County Road PA 15001" keep the last word.
-      const isStreetEnd = !separator.includes(',') && (OFTEN_STREET.includes(state) || /(?:^|\s)(?:road|rd|highway|hwy|route|rte)\.?$/i.test(last));
+      // "219 E Michigan 49079" does too: without it there is no street name.
+      const isStreetEnd = !separator.includes(',') && (OFTEN_STREET.includes(state) || /(?:^|\s)(?:road|rd|highway|hwy|route|rte)\.?$/i.test(last) || NO_STREET_NAME.test(last));
       const inStreet = isStreetEnd ? ` ${region}` : '';
       return { is: 'cityless', address: parts.join(', ') + inStreet, state, zip };
     }
