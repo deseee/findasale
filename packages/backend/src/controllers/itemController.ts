@@ -393,6 +393,7 @@ export async function getConsignmentMinimumPriceCents(organizerId: string): Prom
 // Hunt Pass Feature: Helper to check if item is visible to user based on rarity + Hunt Pass status
 // Rare: 6 hours early access for Hunt Pass holders
 // Legendary: 12 hours early access for Hunt Pass holders
+const LEGENDARY_EARLY_ACCESS_HOURS = 12;
 const isItemVisibleToUser = (
   item: { rarity: string; createdAt: Date },
   hasHuntPass: boolean
@@ -402,8 +403,7 @@ const isItemVisibleToUser = (
   const hoursSinceCreation = (now.getTime() - createdAt.getTime()) / (1000 * 60 * 60);
 
   if (item.rarity === 'LEGENDARY') {
-    // 12 hours early access for Hunt Pass
-    return hasHuntPass || hoursSinceCreation >= 12;
+    return hasHuntPass || hoursSinceCreation >= LEGENDARY_EARLY_ACCESS_HOURS;
   } else if (item.rarity === 'RARE') {
     // 6 hours early access for Hunt Pass
     return hasHuntPass || hoursSinceCreation >= 6;
@@ -4970,7 +4970,7 @@ export async function publishItemForUser(
       updateData.userEditedFields = Array.from(new Set([...existingEdited, ...publishEditedFields]));
     }
 
-    // Hunt Pass Feature: Set 6-hour early access embargo for LEGENDARY items
+    // Hunt Pass Feature: Set the early access embargo for LEGENDARY items
     // Fetch full item to check rarity
     const fullItem = await db.item.findUnique({
       where: { id: itemId },
@@ -4994,8 +4994,7 @@ export async function publishItemForUser(
 
     if (fullItem && effectiveRarity === ItemRarity.LEGENDARY) {
       const now = new Date();
-      const sixHoursLater = new Date(now.getTime() + 6 * 60 * 60 * 1000); // 6 hours in ms
-      updateData.earlyAccessUntil = sixHoursLater;
+      updateData.earlyAccessUntil = new Date(now.getTime() + LEGENDARY_EARLY_ACCESS_HOURS * 60 * 60 * 1000);
     }
 
     // Update item with new state

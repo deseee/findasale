@@ -258,6 +258,18 @@ describe('publishItem: owner matrix (B1)', () => {
     expect(data.earlyAccessUntil).toBeInstanceOf(Date);
   });
 
+  it('a Legendary item is held back from non-Hunt-Pass shoppers for 12 hours from publish', async () => {
+    arrangePublish(saleItem({ price: 600 }), 'COMMON');
+    const res = makeRes();
+    const before = Date.now();
+    await publishItem({ user: asUser(OWNER_USER), params: { itemId: 'i1' }, body: {} }, res);
+    await flush();
+    const until: Date = mockPrisma.item.update.mock.calls[0][0].data.earlyAccessUntil;
+    const twelveHours = 12 * 60 * 60 * 1000;
+    expect(until.getTime()).toBeGreaterThanOrEqual(before + twelveHours);
+    expect(until.getTime()).toBeLessThanOrEqual(Date.now() + twelveHours);
+  });
+
   it('B5: a row that already holds an assigned rarity is left alone', async () => {
     arrangePublish(saleItem({ price: 120 }), 'UNCOMMON');
     const res = makeRes();

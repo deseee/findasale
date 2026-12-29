@@ -3318,7 +3318,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         Mark as Legendary
                       </label>
                       <p className="text-xs text-amber-800 dark:text-amber-200 mt-1">
-                        Legendary items are shown to Hunt Pass subscribers 6 hours before regular release.
+                        Legendary items are shown to Hunt Pass subscribers 12 hours before regular release.
                       </p>
                     </div>
                   </div>
