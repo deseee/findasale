@@ -3644,7 +3644,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   This item is not set up to list on eBay, Discogs, Reverb or Etsy. Connect a marketplace in{' '}
                   <Link href="/organizer/settings" className="text-amber-700 dark:text-amber-400 underline">
                     Settings
-                  </Link>
+                  </Link>{' '}
                   to list it there.
                 </p>
               )}
