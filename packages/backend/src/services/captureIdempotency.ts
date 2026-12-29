@@ -5,7 +5,7 @@
  * from it (with the organizer and the sale), so the database itself refuses a second item for the same photo: two
  * requests at once, a retry an hour later or one that reaches another server all end up at the same row.
  */
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { prisma } from '../lib/prisma';
 import { redis } from '../lib/redis';
 
@@ -18,6 +18,13 @@ export function capturedItemId(organizerId: string, saleId: string, captureId: s
   const hash = createHash('sha256').update(JSON.stringify([organizerId, saleId, captureId])).digest('hex');
   return 'c' + BigInt('0x' + hash).toString(36).padStart(50, '0').slice(-24);
 }
+
+/**
+ * The file name of a photo carries its item's ID, so it can still be told apart after others were added to the item or
+ * put before it. Every try gets a name of its own: deleting the file of one that came too late must not hit the first.
+ */
+export const capturedPhotoName = (itemId: string): string => `${itemId}_${randomBytes(6).toString('hex')}`;
+export const isCapturedPhoto = (url: string, itemId: string): boolean => url.includes(`/${itemId}_`);
 
 export interface CapturedItem {
   id: string;

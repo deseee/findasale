@@ -86,6 +86,7 @@ import { ensureCurrentTermsId } from '../services/consignorTermsService';
 import { normalizeTextField } from '../services/textHomoglyphs'; // 2026-10-27: mixed-script homoglyph fix on title/description writes
 import { recordItemPriceHistory, markdownRestorePrice, MANUAL_PRICE_MARKDOWN_CLEAR, EXCLUDE_MARKDOWN_RESET } from '../utils/itemPriceHistory'; // 2026-10-29: price audit trail + markdown state rules
 import { hideSourceName, saleDateFields } from '../utils/saleTimeZone';
+import { PHOTO_LIST_IS_NULL } from '../utils/photoList';
 
 /**
  * Bug #469: Live-listing edit propagation.
@@ -4669,7 +4670,7 @@ export const addItemPhoto = async (req: AuthRequest, res: Response) => {
     // still at work adds nothing, and two different photos at once don't overwrite each other.
     const updated = await prisma.item
       .update({
-        where: { id, NOT: { photoUrls: { has: url } } },
+        where: { id, OR: [{ NOT: { photoUrls: { has: url } } }, PHOTO_LIST_IS_NULL] },
         data: { photoUrls: { push: url }, ...organizerEditStampAlways(), ...importedPhotoEditMark(item, [...item.photoUrls, url]) },
       })
       .catch((err: any) => {
@@ -4678,7 +4679,9 @@ export const addItemPhoto = async (req: AuthRequest, res: Response) => {
       });
     if (!updated) {
       const now = await prisma.item.findUnique({ where: { id }, select: { photoUrls: true } });
-      return now ? res.json({ photoUrls: now.photoUrls }) : res.status(404).json({ message: 'Item not found or access denied' });
+      if (!now) return res.status(404).json({ message: 'Item not found or access denied' });
+      if (now.photoUrls.includes(url)) return res.json({ photoUrls: now.photoUrls });
+      return res.status(409).json({ message: 'The photo was not saved. Please try again.' });
     }
     // #319/#325/#328: Sync Photo table — fire-and-forget
     prisma.photo.create({

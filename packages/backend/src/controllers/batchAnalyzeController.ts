@@ -215,6 +215,8 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
     // Map<clusterIndex, itemId>: a failed create must NOT shift later clusters onto the wrong item
     // (the old push-only array was indexed by cluster position).
     const itemIdByClusterIdx = new Map<number, string>();
+    // What the item pages show. The Photo rows made below are not read there.
+    const urlsOf = (indices: number[]) => indices.map((i) => downloadedImages[i]?.url).filter(Boolean);
 
     for (let clusterIdx = 0; clusterIdx < clusterGroups.length; clusterIdx++) {
       const cluster = clusterGroups[clusterIdx];
@@ -229,6 +231,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
             saleId,
             organizerId: sale.organizerId,
             embedding: [],
+            photoUrls: urlsOf(cluster.photoIndices),
           },
         });
         itemIdByClusterIdx.set(clusterIdx, item.id);
@@ -247,7 +250,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
     }
 
     let ungroupedIdx = 0;
-    for (const [_, photoData] of ungroupedPhotoMap) {
+    for (const idx of ungroupedPhotoMap.keys()) {
       const clusterIdxForUngrouped = clusterGroups.length + ungroupedIdx++;
       try {
         const item = await prisma.item.create({
@@ -259,6 +262,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
             saleId,
             organizerId: sale.organizerId,
             embedding: [],
+            photoUrls: urlsOf([idx]),
           },
         });
         itemIdByClusterIdx.set(clusterIdxForUngrouped, item.id);

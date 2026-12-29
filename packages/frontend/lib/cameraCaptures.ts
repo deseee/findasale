@@ -35,6 +35,8 @@ export interface Shot {
   madeItem: boolean;
   /** No clear answer came back, so it may be saved: as an item of its own, or on the item it was sent to. */
   unsure: 'made' | 'added' | null;
+  /** The server that may have saved it would save it again. Only the organizer can say to send it once more. */
+  onlyOnce: boolean;
   askedBack: boolean;
   /** Why it failed, for the organizer. */
   failure: string;
@@ -67,10 +69,15 @@ export interface CapturesIo {
   prepare: (photo: Blob, cover: boolean) => Promise<{ blob: Blob; enhanced: boolean; tier: 1 | 2 | 3 }>;
   /** Can the organizer be asked about the lighting now? */
   canAsk: () => boolean;
+  /** Rejects with `onlyOnce` if the photo may be saved and another try could save it twice. */
   makeItem: (shot: Shot, item: ItemShots) => Promise<{ itemId: string; photoUrl?: string | null }>;
   upload: (shot: Shot) => Promise<string>;
-  addToItem: (itemId: string, url: string) => Promise<unknown>;
-  /** The item an unanswered makeItem made, if it did. Makes sure that it doesn't make one after this either. */
+  /** `maybeThere`: an earlier try got no answer, so it may be on the item already. */
+  addToItem: (itemId: string, url: string, maybeThere: boolean) => Promise<unknown>;
+  /**
+   * The item an unanswered makeItem made, if it did, with the photo's address if it is still on it. Makes sure that it
+   * doesn't make one after this either.
+   */
   findMade: (shot: Shot) => Promise<{ itemId: string; photoUrl?: string | null } | null>;
   takeBack: (itemId: string, url: string, mayDelete: () => boolean) => Promise<TakeBack>;
   /** Deletes an item that was made after the organizer had deleted its photo. Deals with its own errors. */
@@ -137,7 +144,7 @@ export class CameraCaptures {
     }
     const target = item;
     // The first photo has to go before this one can.
-    if (!target.itemId) this.again(target, target.shots.filter((s) => s.state === 'failed'));
+    if (!target.itemId) this.again(target, target.shots.filter((s) => s.state === 'failed' && !s.onlyOnce));
     const shots = photos.map(newShot);
     target.shots.push(...shots);
     shots.forEach((shot, n) => void this.prepare(target, shot, n === 0));
@@ -158,7 +165,8 @@ export class CameraCaptures {
   /* ---------- sending ---------- */
 
   private next(item: ItemShots, failed: Shot[]): Shot | undefined {
-    const open = item.shots.filter(isOpen);
+    // Once the page is gone nobody can decide about an onlyOnce photo, so the others don't wait for it.
+    const open = item.shots.filter((s) => isOpen(s) && !(this.left && s.state === 'failed' && s.onlyOnce));
     if (!item.itemId && open[0]?.state === 'failed') {
       const waiting = open.filter((s) => s.state === 'waiting');
       waiting.forEach((s) => this.fail(s, open[0].failure, false));
@@ -194,8 +202,16 @@ export class CameraCaptures {
     const homeless = () => itemId !== null && item.itemId === null;
     try {
       if (!itemId) {
+        const sentBefore = shot.unsure !== null;
         const made = await this.io.makeItem(shot, item);
         shot.unsure = null;
+        shot.onlyOnce = false;
+        if (item.deleted && sentBefore) {
+          // An earlier try may have made it, so other photos can be on it by now.
+          this.end(shot, 'gone');
+          this.forgetItem(item);
+          return void (await this.undo(async () => made, true));
+        }
         if (item.deleted || this.deletedIds.has(made.itemId)) {
           this.end(shot, 'gone');
           this.forgetItem(item);
@@ -212,7 +228,7 @@ export class CameraCaptures {
         const url = shot.url;
         const added = await inTurn(itemId, async () => {
           if (unwanted() || homeless()) return false;
-          await this.io.addToItem(itemId, url);
+          await this.io.addToItem(itemId, url, shot.unsure === 'added');
           return true;
         });
         if (added) shot.unsure = null;
@@ -225,8 +241,10 @@ export class CameraCaptures {
     } catch (err: any) {
       const status: number | undefined = err?.response?.status;
       if (status === undefined || status >= 500) {
-        if (!itemId) shot.unsure = 'made';
-        else if (shot.url) shot.unsure = 'added';
+        if (!itemId) {
+          shot.unsure = 'made';
+          shot.onlyOnce = !!err.onlyOnce;
+        } else if (shot.url) shot.unsure = 'added';
       }
       if (unwanted()) return void (await this.leaveOut(item, shot));
       if (status === 404 && item.goesWithRetake) item.itemId = null;
@@ -306,17 +324,45 @@ export class CameraCaptures {
     if (shots.length > 0) void this.send(item);
   }
 
+  /** Is it, or the photo it waits for, one that only the organizer can send again? */
+  private stopped(item: ItemShots, shot: Shot): boolean {
+    return shot.onlyOnce || (!item.itemId && !!item.shots.find(isOpen)?.onlyOnce);
+  }
+
   /** Sends everything that failed and can work now. Returns how many that are. */
   retry(): number {
     void this.cleanUp();
     let count = 0;
     this.items.forEach((item) => {
-      const shots = item.shots.filter((s) => s.state === 'failed' && !s.full);
+      const shots = item.shots.filter((s) => s.state === 'failed' && !s.full && !this.stopped(item, s));
       count += shots.length;
       this.again(item, shots);
     });
     this.tell.changed();
     return count;
+  }
+
+  /** The organizer has looked, and the photos that may have been saved were not. */
+  sendStopped(): void {
+    this.items.forEach((item) => {
+      const shots = item.shots.filter((s) => s.state === 'failed' && !s.full && this.stopped(item, s));
+      shots.filter((s) => s.onlyOnce).forEach((s) => Object.assign(s, { onlyOnce: false, unsure: null }));
+      this.again(item, shots);
+    });
+    this.tell.changed();
+  }
+
+  /** The organizer has found them, or gives up on them. Photos that waited for one can go now. */
+  removeStopped(): void {
+    this.all().forEach(([item, s]) => s.state === 'failed' && s.onlyOnce && void this.leaveOut(item, s, true));
+    this.retry();
+  }
+
+  /** "Try again" on the photo that this entry of the strip shows. */
+  sendAgain(id: string): void {
+    const found = this.all().find(([item, s]) => (s.id === id || item.id === id) && isOpen(s));
+    if (found && this.stopped(...found)) this.sendStopped();
+    else this.retry();
   }
 
   /** Has the photo that this "temp-" entry of the strip shows failed? `full`: and can't "Try again" help it? */
@@ -325,17 +371,23 @@ export class CameraCaptures {
     return shot?.state === 'failed' ? { full: shot.full } : null;
   }
 
-  /** Photos of this item that would go with it if it was deleted now, without ever having been saved. */
-  unsavedOn(id: string): number {
+  /** What to ask before deleting an entry of the strip: an item with its photos, or one photo that is not saved yet. */
+  deleteQuestion(id: string): string {
     const item = this.items.find((i) => i.id === id || i.itemId === id);
-    return item ? item.shots.filter(isOpen).length : 0;
+    const unsaved = id.startsWith('temp-');
+    if (!item && unsaved) return 'Delete this photo? This cannot be undone.';
+    // An unsaved item is shown as its first photo, so that one speaks for itself.
+    const others = (item?.shots.filter(isOpen).length ?? 0) - (unsaved ? 1 : 0);
+    const lost = others === 1 ? 'photo that is' : `${others} photos that are`;
+    return `Delete this item${others > 0 ? ` and its ${lost} not uploaded yet` : ''}? This cannot be undone.`;
   }
 
-  /** Photos that failed. `full` are the ones their item has no room for. */
-  unsent(): { waiting: number; full: number; fullReason: string } {
-    const failed = this.all().map(([, s]) => s).filter((s) => s.state === 'failed');
-    const full = failed.filter((s) => s.full);
-    return { waiting: failed.length - full.length, full: full.length, fullReason: full[0]?.failure ?? '' };
+  /** Photos that failed. `full` are the ones their item has no room for, `stopped` may be saved or wait for one that may be. */
+  unsent(): { waiting: number; stopped: number; full: number; fullReason: string } {
+    const failed = this.all().filter(([, s]) => s.state === 'failed');
+    const full = failed.map(([, s]) => s).filter((s) => s.full);
+    const stopped = failed.filter(([item, s]) => !s.full && this.stopped(item, s)).length;
+    return { waiting: failed.length - full.length - stopped, stopped, full: full.length, fullReason: full[0]?.failure ?? '' };
   }
 
   /** The organizer gives up on the photos there is no room for. */
@@ -376,7 +428,7 @@ export class CameraCaptures {
       const alone = () =>
         (item.goesWithRetake = shot.madeItem && !item.shots.some(isOpen) && !this.io.isAddingTo(item));
       const done = await this.io.takeBack(itemId!, url!, alone);
-      item.goesWithRetake = false;
+      if (done.do !== 'nothing') item.goesWithRetake = false; // nothing there: it may have gone with an earlier Retake
       this.end(shot, 'gone');
       if (done.do === 'deleteItem') {
         // A photo that was added meanwhile must not go with it.
@@ -399,19 +451,27 @@ export class CameraCaptures {
 
   /**
    * Drops a photo that is not known to be saved. If it may be, that is looked into now, and again later if there is no
-   * connection.
+   * connection. A server that doesn't know the photo by its id can't be asked, so the organizer has to look, unless they
+   * have.
    */
-  private async leaveOut(item: ItemShots, shot: Shot): Promise<void> {
-    const { unsure, url } = shot;
+  private async leaveOut(item: ItemShots, shot: Shot, looked = false): Promise<void> {
+    const { unsure, url, onlyOnce } = shot;
     const itemId = item.itemId;
     if (isOpen(shot)) this.end(shot, 'gone');
     if (!unsure) return;
     shot.unsure = null;
+    if (onlyOnce) return looked ? undefined : this.tell.leftBehind();
+    if (unsure === 'made') await this.undo(() => this.io.findMade(shot), true);
+    else await this.undo(async () => ({ itemId: itemId!, photoUrl: url }), false);
+  }
+
+  /** Takes a photo off the item it is on, if it is. `madeIt`: the photo made that item, which goes if it is all there is. */
+  private async undo(find: () => ReturnType<CapturesIo['findMade']>, madeIt: boolean): Promise<void> {
     this.cleanUps.push({
       tries: 0,
       run: async () => {
-        const at = unsure === 'made' ? await this.io.findMade(shot) : { itemId: itemId!, photoUrl: url };
-        if (at?.photoUrl) await this.io.takeBack(at.itemId, at.photoUrl, () => unsure === 'made');
+        const at = await find();
+        if (at?.photoUrl) await this.io.takeBack(at.itemId, at.photoUrl, () => madeIt);
       },
     });
     await this.cleanUp();
@@ -468,8 +528,12 @@ export class CameraCaptures {
   /** The page goes away. Uploads carry on, and everything that is still here gets one more try. */
   leave(): void {
     this.left = true;
-    this.useAllHeld();
+    const once = this.all().map(([, s]) => s).filter((s) => s.state === 'failed' && s.onlyOnce);
+    if (once.length > 0) this.tell.failed(once, once[0].failure, false);
+    once.forEach((s) => this.end(s, 'gone'));
+    // The failed ones first: a photo that was asked about may be waiting for one of them.
     this.items.forEach((item) => this.again(item, item.shots.filter((s) => s.state === 'failed')));
+    this.useAllHeld();
     void this.cleanUp();
   }
 
@@ -546,6 +610,7 @@ function newShot(photo: CameraPhoto): Shot {
     url: null,
     madeItem: false,
     unsure: null,
+    onlyOnce: false,
     askedBack: false,
     failure: '',
     full: false,

@@ -41,9 +41,10 @@ jest.mock('cloudinary', () => ({
   v2: {
     config: jest.fn(),
     uploader: {
-      upload_stream: (_options: unknown, done: (e: unknown, r: unknown) => void) => ({
+      upload_stream: (options: { public_id?: string }, done: (e: unknown, r: unknown) => void) => ({
         end: () => {
-          const id = `findasale/photo${++uploads}`;
+          uploads += 1;
+          const id = `findasale/${options.public_id ?? `photo${uploads}`}`;
           (mockUploading ?? Promise.resolve()).then(() =>
             done(null, { public_id: id, secure_url: `https://res.cloudinary.com/demo/image/upload/v1/${id}.jpg` })
           );
@@ -64,7 +65,10 @@ jest.mock('../services/cloudAIService', () => ({ analyzeItemImage: jest.fn(), is
 ['../services/imageMatchService', '../services/ebayImageSearchService', '../services/consignorTermsService'].forEach((p) =>
   jest.mock(p, () => ({}))
 );
-jest.mock('../middleware/aiUploadGate', () => ({ resolveTier: (t: string) => t, getAiGate: jest.fn(), MAX_RAPID_BATCH_FILES: 5 }));
+const mockGates = Object.fromEntries(
+  ['requireOrganizerRole', 'validateBatchImageUrls', 'multerArrayCapped', 'multerSingleFriendly', 'organizerAiGate'].map((name) => [name, () => () => undefined])
+);
+jest.mock('../middleware/aiUploadGate', () => ({ resolveTier: (t: string) => t, getAiGate: jest.fn(), MAX_RAPID_BATCH_FILES: 5, ...mockGates }));
 jest.mock('../utils/imageMetadata', () => ({ prepareImageForPublicUpload: (buffer: Buffer) => ({ buffer, uploadOptions: {} }) }));
 
 const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
@@ -110,6 +114,28 @@ describe('POST /upload/rapidfire with a captureId', () => {
     expect(again.body).toEqual({ itemId: first.body.itemId, status: 'DRAFT', photoUrl: first.body.photoUrl });
     expect(items.size).toBe(1);
     expect(uploads).toBe(1);
+  });
+
+  it('names the photo itself, wherever it is on the item by now, and never another one', async () => {
+    const id = newCapture();
+    const { itemId, photoUrl } = (await send(id)).body;
+    const good = 'https://res.cloudinary.com/demo/image/upload/v1/findasale/good.jpg';
+    for (const [photoUrls, own] of [
+      [[good, photoUrl], photoUrl],
+      [[photoUrl, good], photoUrl],
+      [[good], null],
+      [[], null],
+    ]) {
+      items.get(itemId).photoUrls = photoUrls;
+      expect((await send(id)).body).toEqual({ itemId, status: 'DRAFT', photoUrl: own });
+      expect((await takeBack(id)).body).toEqual({ itemId, status: 'DRAFT', photoUrl: own });
+    }
+  });
+
+  it('/capture is the same route, for an app that must know that the server has the captureId', () => {
+    const { default: router } = require('../routes/upload');
+    const paths = router.stack.filter((l: any) => l.route?.stack.some((h: any) => h.handle === uploadRapidfire)).map((l: any) => l.route.path);
+    expect(paths).toEqual([['/rapidfire', '/rapidfire/capture']]);
   });
 
   it('two at once make one item, and the image nobody uses is deleted', async () => {

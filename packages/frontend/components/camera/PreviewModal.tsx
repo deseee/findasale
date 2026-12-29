@@ -42,8 +42,8 @@ export interface PreviewModalProps {
   }) => Promise<void>;
   // May be async: the modal closes only if it resolves, and stays open if it rejects.
   onDelete: (itemId: string) => void | Promise<void>;
-  /** Photos of this item that are not uploaded yet. Deleting the item deletes them too, so it is said first. */
-  unsavedPhotos?: number;
+  /** Says what Delete deletes: the item, with photos of it that are not uploaded yet, or only a photo. */
+  deleteQuestion?: string;
   onRetake: (itemId: string) => void;
   // Re-run Smart tagging on this item's already-stored photos (no re-upload).
   // Optional so existing PreviewModal call sites (e.g. the quality
@@ -65,7 +65,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
   onClose,
   onSave,
   onDelete,
-  unsavedPhotos = 0,
+  deleteQuestion = 'Delete this item? This cannot be undone.',
   onRetake,
   onReanalyze,
   onRetryUpload,
@@ -140,8 +140,6 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
   // id and either 404 or silently no-op against a temp- id, so they're hidden for
   // this case in favor of the one action that's actually safe: Delete (footer).
   const isUnsavedTemp = item.id.startsWith('temp-');
-  // An unsaved item is shown as its first photo, so that one speaks for itself.
-  const alsoLost = isUnsavedTemp ? unsavedPhotos - 1 : unsavedPhotos;
 
   const handleSave = async () => {
     if (!edits.title.trim()) {
@@ -559,12 +557,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
           {/* Buttons */}
           {showDeleteConfirm ? (
             <div className="pt-4 border-t border-warm-200 dark:border-gray-700 space-y-3">
-              <p className="text-sm text-warm-700 dark:text-warm-300">
-                Delete this item
-                {alsoLost > 0 &&
-                  ` and its ${alsoLost === 1 ? 'photo that is' : `${alsoLost} photos that are`} not uploaded yet`}
-                ? This cannot be undone.
-              </p>
+              <p className="text-sm text-warm-700 dark:text-warm-300">{deleteQuestion}</p>
               <div className="flex gap-3">
                 <button
                   onClick={() => setShowDeleteConfirm(false)}

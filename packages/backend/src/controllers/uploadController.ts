@@ -14,7 +14,7 @@ import { getAiGate, resolveTier, MAX_RAPID_BATCH_FILES } from '../middleware/aiU
 import { checkAiTagQuota } from '../lib/aiTagsQuotaTracker';
 import { prepareImageForPublicUpload } from '../utils/imageMetadata';
 import { ensureCurrentTermsId } from '../services/consignorTermsService';
-import { capturedItemId, findCapturedItem, isCaptureId, isTakenBack, markTakenBack, wasDeleted, CapturedItem } from '../services/captureIdempotency';
+import { capturedItemId, capturedPhotoName, findCapturedItem, isCapturedPhoto, isCaptureId, isTakenBack, markTakenBack, wasDeleted, CapturedItem } from '../services/captureIdempotency';
 import { createOrFindExisting } from '../utils/uniqueViolation';
 import { platformPublicIdFromUrl } from '../utils/cloudinaryOwnership';
 
@@ -99,10 +99,11 @@ export interface CloudinaryUrls {
 // Retry wrapper for Cloudinary 420 rate limit errors (rapid-fire mode fires in bursts)
 // Exported 2026-08-28 (Curio ADR) so curioController.ts can reuse this instead of duplicating
 // Cloudinary upload logic -- behavior is completely unchanged for every existing caller in this file.
-export const uploadToCloudinaryWithRetry = async (buffer: Buffer, folder = 'findasale', maxRetries = 3): Promise<CloudinaryUrls> => {
+// `name`: what to call the file in that folder. Without one Cloudinary makes one up.
+export const uploadToCloudinaryWithRetry = async (buffer: Buffer, folder = 'findasale', maxRetries = 3, name?: string): Promise<CloudinaryUrls> => {
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
-      return await uploadToCloudinary(buffer, folder);
+      return await uploadToCloudinary(buffer, folder, name);
     } catch (err: any) {
       const is420 = err?.http_code === 420 || err?.status === 420;
       if (is420 && attempt < maxRetries) {
@@ -119,7 +120,7 @@ export const uploadToCloudinaryWithRetry = async (buffer: Buffer, folder = 'find
 
 // Also tracks bandwidth usage (#105)
 // P1 SECURITY FIX: Validates magic bytes before upload, resource_type restricted to 'image'
-const uploadToCloudinary = (buffer: Buffer, folder = 'findasale'): Promise<CloudinaryUrls> =>
+const uploadToCloudinary = (buffer: Buffer, folder = 'findasale', name?: string): Promise<CloudinaryUrls> =>
   new Promise((resolve, reject) => {
     // P1 SECURITY FIX: Server-side file signature validation (magic bytes check)
     if (!validateImageMagicBytes(buffer)) {
@@ -134,6 +135,7 @@ const uploadToCloudinary = (buffer: Buffer, folder = 'findasale'): Promise<Cloud
       {
         resource_type: 'image', // P1 SECURITY FIX: Restrict to 'image' instead of 'auto' to prevent non-image uploads
         folder,
+        ...(name ? { public_id: name } : {}),
         ...publicImage.uploadOptions,
         // Note: aws_rek_tagging removed — requires paid Cloudinary add-on, caused 420 on all uploads
         // Note: not using eager transforms — transformation URLs are generated on-the-fly
@@ -514,7 +516,12 @@ export const analyzePhotoWithAI = async (req: Request, res: Response): Promise<v
   }
 };
 
-const itemOfCapture = (item: CapturedItem) => ({ itemId: item.id, status: 'DRAFT', photoUrl: item.photoUrls[0] });
+/** `photoUrl` is the captured photo itself, wherever it is on the item now, and null once it is not on it any more. */
+const itemOfCapture = (item: CapturedItem) => ({
+  itemId: item.id,
+  status: 'DRAFT',
+  photoUrl: item.photoUrls.find((url) => isCapturedPhoto(url, item.id)) ?? null,
+});
 
 /** An upload nothing refers to. Best effort, like every other image clean-up. */
 const destroyUnusedUpload = async (photoUrl: string): Promise<void> => {
@@ -527,7 +534,8 @@ const destroyUnusedUpload = async (photoUrl: string): Promise<void> => {
 
 // POST /api/upload/rapidfire/take-back { saleId, captureId }
 // For a photo that was sent to /rapidfire without an answer coming back: is there an item from it? Also stops an upload
-// of it that is still running. Returns { itemId, photoUrl } or { itemId: null }.
+// of it that is still running. Returns { itemId, photoUrl } or { itemId: null }. photoUrl is null if the item is there
+// without the photo.
 export const takeBackRapidfire = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { saleId, captureId } = req.body ?? {};
@@ -557,6 +565,8 @@ export const takeBackRapidfire = async (req: AuthRequest, res: Response): Promis
 // Accepts { saleId: string, imageBase64: string } OR multipart form
 // Creates DRAFT Item immediately, queues background AI processing
 // With a captureId (made on the device, one per photo) a repeat returns the first item instead of making another one.
+// POST /api/upload/rapidfire/capture is the same route. Servers from before the captureId don't have it, so a photo sent
+// there again and again never makes a second item.
 // Returns { itemId, status: 'DRAFT' }
 export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -660,7 +670,7 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
     // Upload image to Cloudinary (with retry for 420 rate limits from rapid-fire bursts)
     let photoUrl: string;
     try {
-      const urls = await uploadToCloudinaryWithRetry(file.buffer);
+      const urls = await uploadToCloudinaryWithRetry(file.buffer, undefined, undefined, captured ? capturedPhotoName(captured) : undefined);
       photoUrl = urls.original;
     } catch (uploadErr) {
       console.error('[rapidfire] Cloudinary upload failed:', uploadErr);

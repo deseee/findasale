@@ -6,6 +6,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { runEnrichmentBatch } from '../services/scraper/saleDetailEnrichment';
+import { NO_PHOTOS } from '../utils/photoList';
 
 /**
  * POST /api/internal/enrich-sale-details
@@ -27,7 +28,7 @@ export async function triggerSaleDetailEnrichment(req: Request, res: Response): 
         sourceUrl: { not: null },
         OR: [
           { description: null },
-          { photoUrls: { equals: [] } },
+          ...NO_PHOTOS,
         ],
       },
     });
@@ -85,7 +86,7 @@ export async function getSaleDetailEnrichmentStatus(req: Request, res: Response)
         sourceUrl: { not: null },
         OR: [
           { description: null },
-          { photoUrls: { equals: [] } },
+          ...NO_PHOTOS,
         ],
       },
     });
@@ -146,7 +147,7 @@ export async function getBatchOfUnenrichedSales(req: Request, res: Response): Pr
         organizer: { isClaimed: false }, // the bulk endpoint would skip the others
         OR: [
           { description: null },
-          { photoUrls: { equals: [] } },
+          ...NO_PHOTOS,
         ],
       },
       select: {
@@ -169,7 +170,7 @@ export async function getBatchOfUnenrichedSales(req: Request, res: Response): Pr
         organizer: { isClaimed: false },
         OR: [
           { description: null },
-          { photoUrls: { equals: [] } },
+          ...NO_PHOTOS,
         ],
       },
     });

@@ -2,7 +2,9 @@ import axios from 'axios';
 
 /** Why an upload failed, in words for the organizer. */
 export function uploadErrorMessage(err: any): string {
-  if (err.response?.status === 429) {
+  if (err.onlyOnce) {
+    return 'No answer came back, so this photo may be saved already. Look for it in your items before you send it again.';
+  } else if (err.response?.status === 429) {
     const retryAfter = err.response.headers['retry-after'];
     const retryAfterSecs = retryAfter ? parseInt(retryAfter, 10) : 60;
     return `Rate limited. Please wait ${retryAfterSecs}s before trying`;

@@ -6,6 +6,7 @@ import { useEffect, useReducer, useRef } from 'react';
 import * as Sentry from '@sentry/nextjs';
 import api, { postWithRetry } from '../lib/api';
 import { CameraCaptures, CapturesIo, ItemShots, Shot } from '../lib/cameraCaptures';
+import { makeCapturedItem } from '../lib/makeCapturedItem';
 import { takeBackPhoto } from '../lib/personCheck/takeBack';
 import { uploadErrorMessage } from '../lib/uploadErrorMessage';
 import { useToast } from '../components/ToastContext';
@@ -53,7 +54,11 @@ export function useCameraCaptures(options: CameraCapturesOptions) {
         fd.append('captureId', shot.id);
         fd.append('autoEnhanced', shot.enhanced ? 'true' : 'false');
         if (item.consignorId) fd.append('consignorId', item.consignorId);
-        return (await postWithRetry('/upload/rapidfire', fd, FORM)).data;
+        return makeCapturedItem(
+          (path, form) => api.post(path, form, FORM),
+          (path, form) => postWithRetry(path, form, FORM),
+          fd
+        );
       },
       upload: async (shot) => {
         const fd = new FormData();
@@ -63,10 +68,21 @@ export function useCameraCaptures(options: CameraCapturesOptions) {
         if (!url) throw new Error('Upload failed');
         return url;
       },
-      addToItem: (itemId, url) => postWithRetry(`/items/${itemId}/photos`, { url }),
+      addToItem: async (itemId, url, maybeThere) => {
+        const isThere = async () => ((await api.get(`/items/${itemId}/edit`)).data?.photoUrls ?? []).includes(url);
+        if (maybeThere && (await isThere())) return;
+        await postWithRetry(`/items/${itemId}/photos`, { url }, undefined, undefined, undefined, isThere);
+      },
       findMade: async (shot) => {
-        const { data } = await api.post('/upload/rapidfire/take-back', { saleId: latest.current.saleId, captureId: shot.id });
-        return data?.itemId ? data : null;
+        try {
+          const sent = { saleId: latest.current.saleId, captureId: shot.id };
+          const { data } = await api.post('/upload/rapidfire/take-back', sent);
+          return data?.itemId ? data : null;
+        } catch (err: any) {
+          // An older server. It has no item with a captureId either.
+          if (err?.response?.status === 404) return null;
+          throw err;
+        }
       },
       takeBack: (itemId, url, mayDelete) => takeBackPhoto(api, itemId, url, mayDelete),
       deleteItem: async (itemId, photoUrl) => {

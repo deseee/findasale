@@ -123,9 +123,7 @@ export async function computeReputationScore(organizerId: string): Promise<Reput
     prisma.item.count({
       where: {
         sale: { organizerId, status: 'ENDED' }, listingType: { not: 'CONSIGNOR_TAG' },
-        photoUrls: {
-          hasSome: [''], // non-empty array (Prisma array filtering)
-        },
+        photoUrls: { isEmpty: false },
       },
     }),
   ]);

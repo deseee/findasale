@@ -90,7 +90,7 @@ router.post(
 // and returns a clean 400 instead of bubbling to Sentry as an unhandled exception.
 // All current frontend call sites send field name 'image' — this guards against stale cached bundles.
 router.post(
-  '/rapidfire',
+  ['/rapidfire', '/rapidfire/capture'], // the second one is not on servers that don't know the captureId
   requireOrganizerRole, // before multer: a shopper account never streams image buffers into memory
   rapidfireBurstLimiter,
   rapidfireHourlyLimiter,

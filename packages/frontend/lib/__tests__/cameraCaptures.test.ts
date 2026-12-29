@@ -1,12 +1,14 @@
 /**
  * cameraCaptures: what happens to the photos of the in-page camera when uploads fail, answers get lost, photos are taken
  * back and items are deleted. `server` keeps the backend's rules (uploadController uploadRapidfire and
- * takeBackRapidfire, itemController addItemPhoto).
+ * takeBackRapidfire, itemController addItemPhoto). With `old` it is the one from before the captureId: a new item for
+ * every photo that comes in.
  * Run: npm test   (node:test through tsx)
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CameraCaptures, CapturesIo, StripEntry } from '../cameraCaptures';
+import { makeCapturedItem } from '../makeCapturedItem';
 import { planTakeBack } from '../personCheck/takeBack';
 
 type Item = { photoUrls: string[]; draftStatus: string; lastEditedAt: string | null };
@@ -28,6 +30,8 @@ function setup(limit = 10) {
   let gate: Promise<void> | null = null;
   let asking = false;
   let addingTo: string | null = null;
+  let old = false;
+  let made = 0;
 
   /** Runs one step on the "server": offline never gets there, lost gets there but the answer doesn't come back. */
   const step = async <T>(name: string, work: () => T): Promise<T> => {
@@ -50,13 +54,18 @@ function setup(limit = 10) {
     prepare: async (blob) => ({ blob, enhanced: false, tier: names.get(blob)!.includes('dim') ? 2 : 1 }),
     canAsk: () => asking,
     isAddingTo: (i) => addingTo !== null && addingTo === (i.itemId ?? i.id),
-    makeItem: (shot) =>
-      step('make', () => {
-        const id = `item-${shot.id}`;
-        if (deleted.has(id) || takenBack.has(id)) throw answer(410);
-        if (!items.has(id)) items.set(id, { photoUrls: [names.get(shot.blob!)!], draftStatus: 'DRAFT', lastEditedAt: null });
-        return { itemId: id, photoUrl: items.get(id)!.photoUrls[0] };
-      }),
+    makeItem: (shot) => {
+      const own = names.get(shot.blob!)!;
+      const post = (path: string) =>
+        step(path === '/upload/rapidfire' ? 'plain make' : 'make', () => {
+          if (old && path === '/upload/rapidfire/capture') throw answer(404);
+          const id = old ? `old-${++made}` : `item-${shot.id}`;
+          if (deleted.has(id) || takenBack.has(id)) throw answer(410);
+          if (!items.has(id)) items.set(id, { photoUrls: [own], draftStatus: 'DRAFT', lastEditedAt: null });
+          return { data: { itemId: id, photoUrl: items.get(id)!.photoUrls.find((u) => u === own) ?? null } };
+        });
+      return makeCapturedItem(post, post, new FormData());
+    },
     upload: (shot) => step('upload', () => `${names.get(shot.blob!)}#${++uploads}`),
     addToItem: (id, url) =>
       step(`add`, () => {
@@ -70,7 +79,8 @@ function setup(limit = 10) {
       step('find', () => {
         const id = `item-${shot.id}`;
         takenBack.add(id);
-        return items.has(id) ? { itemId: id, photoUrl: items.get(id)!.photoUrls[0] } : null;
+        const own = items.get(id)?.photoUrls.find((u) => u === shot.key);
+        return items.has(id) ? { itemId: id, photoUrl: own ?? null } : null;
       }),
     takeBack: (id, url, mayDelete) =>
       step('takeBack', () => {
@@ -82,7 +92,7 @@ function setup(limit = 10) {
         return plan;
       }),
     deleteItem: async (id) => void items.delete(id),
-    explain: (err) => (err?.response ? `error ${err.response.status}` : 'no signal'),
+    explain: (err) => (err?.onlyOnce ? 'may be saved' : err?.response ? `error ${err.response.status}` : 'no signal'),
   };
   const told: string[] = [];
   const captures = new CameraCaptures(io, {
@@ -102,6 +112,7 @@ function setup(limit = 10) {
     items,
     fault: (stepName: string, fault: Fault, times = 1) => (faults = [{ step: stepName, fault, times }]),
     fine: () => (faults = []),
+    old: (yes: boolean) => (old = yes),
     ask: (yes: boolean) => (asking = yes),
     addingTo: (id: string | null) => (addingTo = id),
     hold: () => {
@@ -338,13 +349,25 @@ test('a photo added while Retake is deleting the item makes a new one', async ()
   }
 });
 
+test('nor when Retake is pressed twice and the answer about the deletion got lost', async () => {
+  const t = setup();
+  const item = t.shoot('a');
+  await settle();
+  t.fault('takeBack', 'lost');
+  await assert.rejects(t.captures.retake('a'));
+  t.shoot('b', item.itemId);
+  await t.captures.retake('a');
+  await settle();
+  assert.deepEqual(t.saved(), ['b']);
+});
+
 test('a full item: Try again leaves its photos alone until there is room, and they can be removed', async () => {
   const t = setup(2);
   t.has('x', '1', '2');
   t.captures.photosOnItem('x', 2);
   t.shoot('a', 'x');
   await settle();
-  assert.deepEqual(t.captures.unsent(), { waiting: 0, full: 1, fullReason: 'error 403' });
+  assert.deepEqual(t.captures.unsent(), { waiting: 0, stopped: 0, full: 1, fullReason: 'error 403' });
   assert.equal(t.captures.retry(), 0);
   t.captures.photosOnItem('x', 2);
   assert.equal(t.captures.retry(), 0);
@@ -361,6 +384,149 @@ test('a full item: Try again leaves its photos alone until there is room, and th
   t.captures.removeFull();
   assert.equal(t.captures.busy(), false);
   assert.deepEqual(t.saved(), ['1 a']);
+});
+
+test('undoing a photo whose answer was lost leaves the photos that joined it alone', async () => {
+  for (const [photos, want] of [
+    [['good', 'a'], ['good']],
+    [['good'], ['good']],
+    [[], ['']],
+  ]) {
+    const t = setup();
+    t.fault('make', 'lost');
+    const item = t.shoot('a');
+    await settle();
+    const saved = Array.from(t.items.values())[0];
+    saved.photoUrls = photos;
+    saved.lastEditedAt = 'now';
+    t.fine();
+    if (photos.length === 1) await t.captures.retake('a');
+    else {
+      // Deleted while "Try again" is on its way and finds the item the first try made.
+      const open = t.hold();
+      t.captures.retry();
+      await settle();
+      t.captures.deleteEntry(item.id);
+      open();
+    }
+    await settle();
+    assert.deepEqual(t.saved(), want);
+  }
+});
+
+test('Delete says whether it is about the item or one photo', async () => {
+  const t = setup();
+  t.fault('upload', 'refused', 2);
+  t.shoot('a b c');
+  await settle();
+  const [saved] = Array.from(t.items.keys());
+  const [b] = t.captures.strip([]);
+  assert.equal(t.captures.deleteQuestion(b.id), 'Delete this photo? This cannot be undone.');
+  assert.equal(
+    t.captures.deleteQuestion(saved),
+    'Delete this item and its 2 photos that are not uploaded yet? This cannot be undone.'
+  );
+  t.captures.deleteEntry(b.id);
+  await settle();
+  assert.deepEqual(t.saved(), ['a'], 'and that is what goes');
+  t.captures.retry();
+  await settle();
+  assert.deepEqual(t.saved(), ['a c']);
+
+  t.fault('make', 'offline', 9);
+  const item = t.shoot('d');
+  await settle();
+  assert.equal(t.captures.deleteQuestion(item.id), 'Delete this item? This cannot be undone.');
+  t.shoot('e', item.id);
+  await settle();
+  assert.match(t.captures.deleteQuestion(item.id), /^Delete this item and its photo that is not uploaded yet\?/);
+});
+
+/* ---------- a server that is older than the site ---------- */
+
+test('an older server gets a photo once and no more, whatever happens to its answer', async () => {
+  for (const later of ['add', 'retry', 'leave', 'updated, retry', 'updated, leave'] as const) {
+    const t = setup();
+    t.old(true);
+    t.shoot('a b');
+    await settle();
+    assert.deepEqual(t.saved(), ['a b'], 'it works as before');
+
+    t.fault('plain make', 'lost');
+    const item = t.shoot('c d');
+    await settle();
+    if (later.startsWith('updated')) t.old(false);
+    if (later === 'add') t.shoot('e', item.id);
+    else if (later.endsWith('leave')) t.captures.leave();
+    else t.captures.retry();
+    await settle();
+    assert.equal(t.saved().join(' ').match(/c/g)?.length, 1, later);
+    if (later.endsWith('leave')) {
+      assert.deepEqual(t.saved(), ['a b', 'c', 'd'], 'the ones that waited for it still go up');
+      assert.ok(t.told.includes('1 failed: may be saved, not kept'));
+    } else {
+      const left = later === 'add' ? 3 : 2;
+      assert.deepEqual(t.captures.unsent(), { waiting: 0, stopped: left, full: 0, fullReason: '' });
+      assert.equal(t.captures.busy(), true);
+    }
+  }
+});
+
+test('an item that is deleted while an older server makes it goes again', async () => {
+  const t = setup();
+  t.old(true);
+  t.fault('make', 'offline');
+  const item = t.shoot('a');
+  await settle();
+  const open = t.hold();
+  t.captures.retry();
+  await settle();
+  t.captures.deleteEntry(item.id);
+  open();
+  await settle();
+  assert.deepEqual(t.saved(), []);
+});
+
+test('the organizer looks and decides about such a photo', async () => {
+  for (const [there, want] of [
+    [true, ['a', 'b']],
+    [false, ['a b']],
+  ] as const) {
+    const t = setup();
+    t.old(true);
+    t.fault('plain make', there ? 'lost' : 'refused');
+    t.shoot('a b');
+    await settle();
+    t.old(false);
+    if (there) t.captures.removeStopped();
+    else t.captures.sendStopped();
+    await settle();
+    assert.deepEqual(t.saved(), want);
+    assert.equal(t.captures.busy(), false);
+    assert.ok(!t.told.includes('left behind'), 'nothing is left to look for');
+  }
+});
+
+test('Retake on such a photo says to look for it', async () => {
+  const t = setup();
+  t.old(true);
+  t.fault('plain make', 'lost');
+  t.shoot('a');
+  await settle();
+  await t.captures.retake('a');
+  assert.equal(t.told.at(-1), 'left behind');
+});
+
+test('no signal is no reason to stop: an older server never got those', async () => {
+  const t = setup();
+  t.old(true);
+  t.fault('make', 'offline');
+  t.shoot('a b');
+  await settle();
+  assert.equal(t.captures.unsent().waiting, 2);
+  t.captures.retry();
+  await settle();
+  assert.deepEqual(t.saved(), ['a b']);
 });
 
 /* ---------- the lighting question ---------- */
@@ -416,6 +582,17 @@ test('no answer means use it: the camera closed, or the page is gone', async () 
   late.shoot('dim'); // the unsaved tray comes in after the page has gone
   await settle();
   assert.deepEqual(late.saved(), ['dim']);
+});
+
+test('leaving saves a photo that was asked about after an earlier one had failed', async () => {
+  const t = setup();
+  t.ask(true);
+  t.fault('make', 'refused');
+  t.shoot('a dim');
+  await settle();
+  t.captures.leave();
+  await settle();
+  assert.deepEqual(t.saved(), ['a dim']);
 });
 
 /* ---------- the strip ---------- */

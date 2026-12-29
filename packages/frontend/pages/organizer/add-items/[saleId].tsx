@@ -4142,14 +4142,14 @@ const AddItemsDetailPage = () => {
             }
           }}
           onDelete={handleDeleteDraft}
-          unsavedPhotos={captures.unsavedOn(previewItemId)}
+          deleteQuestion={captures.deleteQuestion(previewItemId)}
           onRetake={() => setPreviewItemId(null)}
           onReanalyze={handleReanalyzeFromPreview}
           onRetryUpload={
             captures.failed(previewItemId)?.full === false
               ? () => {
                   setPreviewItemId(null);
-                  captures.retry();
+                  captures.sendAgain(previewItemId);
                 }
               : undefined
           }
