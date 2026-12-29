@@ -382,44 +382,54 @@ it('backfill: more rows than one batch are all stamped in the one pass', async (
   expect(await prisma.item.count({ where: { id: { in: ids }, legendaryVisibleAt: null } })).toBe(0);
 });
 
-describe('apply-prod-migrations: recovering a failed backfill', () => {
-  const { recover, BACKFILL, MARKER, DETECT_SQL } = require('../../../database/scripts/resolve-failed-backfill');
-  const fake = (check: { status: number; output: string }) => {
+describe('apply-prod-migrations: recovering a failed legendary-hold migration', () => {
+  const { recover, RECOVERABLE, MARKER, detectSql } = require('../../../database/scripts/resolve-failed-backfill');
+  const [HOLD, BACKFILL] = RECOVERABLE as string[];
+  const fake = (check: (sql: string) => { status: number; output: string }) => {
     const calls: string[][] = [];
-    const run = (args: string[]) => { calls.push(args); return args[0] === 'db' ? check : { status: 0, output: '' }; };
-    return { calls, run, log: () => undefined };
+    const run = (args: string[], sql?: string) => { calls.push(args); return args[0] === 'db' ? check(sql!) : { status: 0, output: '' }; };
+    return { calls, run, log: () => undefined, resolves: () => calls.filter((c) => c[0] === 'migrate').map((c) => c[3]) };
   };
+  const allFailed = () => ({ status: 1, output: `ERROR: ${MARKER}` });
 
-  it('resolves only the backfill, only when it is expected and recorded as failed', () => {
-    const failed = fake({ status: 1, output: `ERROR: ${MARKER}` });
-    expect(recover({ expected: `a_migration, ${BACKFILL}`, ...failed })).toBe('resolved');
-    expect(failed.calls[1].slice(0, 4)).toEqual(['migrate', 'resolve', '--rolled-back', BACKFILL]);
-
-    const other = fake({ status: 1, output: MARKER });
-    expect(recover({ expected: 'z20261229000001_item_legendary_hold', ...other })).toBe('not-expected');
-    expect(other.calls).toEqual([]);
-
-    const fine = fake({ status: 0, output: '' });
-    expect(recover({ expected: BACKFILL, ...fine })).toBe('nothing-to-do');
-    expect(fine.calls).toHaveLength(1);
-
-    const broken = fake({ status: 1, output: 'cannot reach database server' });
-    expect(() => recover({ expected: BACKFILL, ...broken })).toThrow('Could not check');
-    expect(broken.calls).toHaveLength(1);
+  it('knows exactly the two legendary-hold migrations', () => {
+    expect(RECOVERABLE).toEqual(['z20261229000001_item_legendary_hold', 'z20261229000002_item_legendary_hold_backfill']);
   });
 
-  it('the check fires on an unfinished record and not on a finished or rolled-back one', async () => {
-    const id = `${RUN}mig`;
-    const insert = (name: string) => prisma.$executeRawUnsafe(
-      `INSERT INTO "_prisma_migrations" ("id", "checksum", "migration_name") VALUES ('${id}', 'x', '${name}')`);
+  it.each([0, 1])('resolves failed migration %i alone when only it is expected', (n) => {
+    const f = fake(allFailed);
+    expect(recover({ expected: `a_migration, ${RECOVERABLE[n]}`, ...f })).toEqual([RECOVERABLE[n]]);
+    expect(f.resolves()).toEqual([RECOVERABLE[n]]);
+    expect(f.calls[1].slice(0, 4)).toEqual(['migrate', 'resolve', '--rolled-back', RECOVERABLE[n]]);
+  });
+
+  it('resolves only the one recorded as failed when both are expected', () => {
+    const f = fake((sql) => (sql.includes(`'${HOLD}'`) ? allFailed() : { status: 0, output: '' }));
+    expect(recover({ expected: `${HOLD},${BACKFILL}`, ...f })).toEqual([HOLD]);
+    expect(f.resolves()).toEqual([HOLD]);
+  });
+
+  it('does nothing for other names, and throws rather than resolving when it cannot check', () => {
+    const other = fake(allFailed);
+    expect(recover({ expected: 'some_other_migration', ...other })).toEqual([]);
+    expect(other.calls).toEqual([]);
+    const broken = fake(() => ({ status: 1, output: 'cannot reach database server' }));
+    expect(() => recover({ expected: HOLD, ...broken })).toThrow('Could not check');
+    expect(broken.resolves()).toEqual([]);
+  });
+
+  it.each([0, 1])('the check for migration %i fires only on its own unfinished record', async (n) => {
+    const id = `${RUN}mig${n}`;
+    const sql = detectSql(RECOVERABLE[n]);
     try {
-      await prisma.$executeRawUnsafe(DETECT_SQL);
-      await insert('some_other_migration');
-      await prisma.$executeRawUnsafe(DETECT_SQL);
-      await prisma.$executeRawUnsafe(`UPDATE "_prisma_migrations" SET "migration_name" = '${BACKFILL}' WHERE "id" = '${id}'`);
-      await expect(prisma.$executeRawUnsafe(DETECT_SQL)).rejects.toThrow(MARKER);
+      await prisma.$executeRawUnsafe(sql);
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO "_prisma_migrations" ("id", "checksum", "migration_name") VALUES ('${id}', 'x', 'some_other_migration')`);
+      await prisma.$executeRawUnsafe(sql);
+      await prisma.$executeRawUnsafe(`UPDATE "_prisma_migrations" SET "migration_name" = '${RECOVERABLE[n]}' WHERE "id" = '${id}'`);
+      await expect(prisma.$executeRawUnsafe(sql)).rejects.toThrow(MARKER);
       await prisma.$executeRawUnsafe(`UPDATE "_prisma_migrations" SET "rolled_back_at" = now() WHERE "id" = '${id}'`);
-      await prisma.$executeRawUnsafe(DETECT_SQL);
+      await prisma.$executeRawUnsafe(sql);
     } finally {
       await prisma.$executeRawUnsafe(`DELETE FROM "_prisma_migrations" WHERE "id" = '${id}'`);
     }

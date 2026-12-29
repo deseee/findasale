@@ -54,9 +54,10 @@ jobs:
             esac
           done
 
-      # A cancelled or failed legendary-hold backfill would block every later deploy (P3009). Only that one
-      # re-runnable migration is ever marked rolled back, and only when it is in the expected list.
-      - name: Recover a failed legendary-hold backfill
+      # A cancelled or failed legendary-hold migration would block every later deploy (P3009). Only those two
+      # re-runnable migrations (z20261229000001 and z20261229000002) are ever marked rolled back, and each only when it
+      # is in the expected list.
+      - name: Recover a failed legendary-hold migration
         working-directory: packages/database
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
