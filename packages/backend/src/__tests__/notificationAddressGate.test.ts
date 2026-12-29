@@ -145,7 +145,7 @@ describe('messageSaleLocation', () => {
     const items = [baseItem(), ...embargoedItems()];
     expect(visibleItemsForRecipient(items, null).map((i) => i.id)).toEqual(['i-plain']);
     const hp = { huntPassActive: true, huntPassExpiry: new Date(Date.now() + 30 * DAY), explorerRank: 'INITIATE' };
-    expect(visibleItemsForRecipient(items, hp).map((i) => i.id).sort()).toEqual(['i-early', 'i-legend', 'i-plain', 'i-rare']);
+    expect(visibleItemsForRecipient(items, hp).map((i) => i.id).sort()).toEqual(['i-early', 'i-legend', 'i-plain', 'i-rare', 'i-sage']);
   });
 });
 

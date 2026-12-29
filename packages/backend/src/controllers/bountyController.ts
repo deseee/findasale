@@ -43,6 +43,7 @@ import { withdrawDiscogsListingIfExists } from '../services/marketplace/discogsL
 import { withdrawReverbListingIfExists } from '../services/marketplace/reverbConnector'; // 2026-09-23: withdraw Reverb listing on SOLD, beside Discogs
 import { endEbayListingIfExists } from './ebayController';
 import { isHttpUrl } from '../utils/safeLinkUrl';
+import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
 import { notifyFacebookExportedItemSold } from '../services/facebookNudgeService';
 import { createOrFindExisting } from '../utils/uniqueViolation';
 
@@ -885,6 +886,10 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
     }
     if (!['PENDING_REVIEW', 'APPROVED'].includes(submission.status)) {
       return res.status(400).json({ message: 'Submission cannot be purchased.' });
+    }
+    // An item this shopper cannot see yet (early-access window) cannot be bought.
+    if (isItemEmbargoedForViewer(submission.item, req.user)) {
+      return res.status(409).json({ message: 'This item is not available for purchase yet.' });
     }
     // ADR-136 Addendum B (#659): a submission made before an item became a lot must not be bought as one unit. Checked
     // before any charge or XP movement.

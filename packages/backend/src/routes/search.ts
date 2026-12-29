@@ -420,9 +420,9 @@ router.get('/random', async (req: Request, res: Response) => {
         AND i."deletedAt" IS NULL
         AND s."deletedAt" IS NULL
         AND (i."earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= NOW())
-        AND NOT (i.rarity = 'LEGENDARY' AND i."createdAt" > NOW() - INTERVAL '12 hours')
+        AND NOT (i.rarity = 'LEGENDARY' AND i."legendaryVisibleAt" IS NULL AND i."createdAt" > NOW() - INTERVAL '12 hours')
         AND NOT (i.rarity = 'RARE' AND i."createdAt" > NOW() - INTERVAL '6 hours')
-        AND NOT (i."isLegendary" = true AND i."legendaryVisibleAt" IS NOT NULL AND i."legendaryVisibleAt" > NOW())`;
+        AND NOT ((i."isLegendary" = true OR i.rarity = 'LEGENDARY') AND i."legendaryVisibleAt" IS NOT NULL AND i."legendaryVisibleAt" > NOW())`;
 
     // #105: SQL Injection hardening - already using Prisma.sql template with Prisma.raw conditions
     const rows = await prisma.$queryRaw<RawItem[]>(Prisma.sql`

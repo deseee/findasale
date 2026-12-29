@@ -2,6 +2,8 @@ import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
 import { withSaleDateFields } from '../utils/saleTimeZone';
+import { viewerMaySeeItem, ITEM_VISIBILITY_SALE_SELECT } from './itemController';
+import { PURCHASABLE_ITEM_SELECT } from '../helpers/purchasableItem';
 
 export const toggleItemFavorite = async (req: AuthRequest, res: Response) => {
   try {
@@ -31,7 +33,22 @@ export const toggleItemFavorite = async (req: AuthRequest, res: Response) => {
       });
       res.json({ message: 'Item removed from favorites', isFavorited: false });
     } else {
-      // Add to favorites
+      // Add to favorites. An item this shopper cannot see (early access, unpublished) is a 404: the favorites list
+      // returns its title and photo.
+      const item = await prisma.item.findUnique({
+        where: { id: itemId },
+        select: {
+          ...PURCHASABLE_ITEM_SELECT,
+          status: true,
+          listingType: true,
+          organizerId: true,
+          sale: { select: ITEM_VISIBILITY_SALE_SELECT },
+        },
+      });
+      if (!item || !(await viewerMaySeeItem(item as any, req.user))) {
+        return res.status(404).json({ message: 'Item not found' });
+      }
+
       const favorite = await prisma.favorite.create({
         data: {
           userId: req.user.id,

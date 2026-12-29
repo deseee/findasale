@@ -138,6 +138,8 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
       },
     });
     if (!item) return res.status(404).json({ message: 'Item not found' });
+    // An item this shopper cannot see yet (early-access window) cannot be held: same 404 as a missing one.
+    if (isItemEmbargoedForViewer(item, req.user)) return res.status(404).json({ message: 'Item not found' });
     if (item.sale?.sourceName != null && item.sale?.organizer?.isUnmanagedListing) {
       return res.status(403).json({
         message: 'This listing is not yet claimed by an organizer. Try one of our verified organizer sales.',
