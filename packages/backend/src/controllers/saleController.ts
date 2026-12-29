@@ -25,6 +25,7 @@ import { datesAreDayOnly, saleDateFields, withSaleDateFields, hideSourceName } f
 import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
+import { citySpellings } from '../utils/citySlug';
 import { isTrustedServerRequest } from '../middleware/rateLimitShared'; // 2026-10-23: getSale tells our ISR renderer a 404 is 'not public yet'
 import { saleGoneBodyForRow, prunedSaleGoneBody } from '../utils/saleGone'; // 2026-11-19: 410 SALE_GONE for removed sales (trusted renderer only)
 import { notifyNearbyFavorites } from '../services/rippleService'; // Phase 5: #51 Sale Ripples
@@ -2008,7 +2009,10 @@ export const getSalesByCity = async (req: Request, res: Response) => {
     const skip = (pageNum - 1) * limitNum;
 
     // Decode city slug and convert hyphens to spaces for matching
-    const citySlug = decodeURIComponent(city as string).replace(/-/g, ' ');
+    // Every spelling of the city: "st-louis" also finds "St. Louis" and "Saint Louis".
+    const cityName = decodeURIComponent(city as string).replace(/-/g, ' ');
+    const cityNames = [cityName, ...citySpellings(cityName).slice(1)];
+    const cityMatch = { OR: cityNames.map((name) => ({ city: { contains: name, mode: 'insensitive' as const } })) };
 
     const now = new Date();
     const sales = await prisma.sale.findMany({
@@ -2016,7 +2020,7 @@ export const getSalesByCity = async (req: Request, res: Response) => {
         status: 'PUBLISHED',
         deletedAt: null,
         OR: [{ isOngoing: true }, { endDate: { gte: now } }],
-        city: { contains: citySlug, mode: 'insensitive' },
+        AND: [cityMatch],
       },
       skip,
       take: limitNum,
@@ -2037,7 +2041,7 @@ export const getSalesByCity = async (req: Request, res: Response) => {
         status: 'PUBLISHED',
         deletedAt: null,
         OR: [{ isOngoing: true }, { endDate: { gte: now } }],
-        city: { contains: citySlug, mode: 'insensitive' },
+        AND: [cityMatch],
       }
     });
 

@@ -18,16 +18,9 @@ import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { buildMonthlyTrendReportEmail } from '../templates/monthlyTrendReport';
 import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { suppressionService } from '../services/suppressionService';
+import { canonicalCitySlug } from '../utils/citySlug';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
-
-/** Slugify a city name to match /city/[slug] URL format */
-function toCitySlug(city: string, state: string): string {
-  return `${city}-${state}`
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-}
 
 export interface OrganizerTrendData {
   organizerId: string;
@@ -204,7 +197,7 @@ export async function runMonthlyTrendReport(): Promise<void> {
 
     // Unique cities from all (non-deleted) active sales this period
     const saleCities: string[] = [...new Set<string>(
-      currentSales.map(s => toCitySlug(s.city, s.state))
+      currentSales.flatMap(s => canonicalCitySlug(s.city, s.state) ?? [])
     )];
 
     const currentVisitAgg = currentVisitsByOrg.get(org.id) ?? { total: 0, breakdown: {} };

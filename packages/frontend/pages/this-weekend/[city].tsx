@@ -13,6 +13,7 @@ import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
 import { formatSaleDate } from '@/lib/saleDates';
 import { getThisWeekendRange, isOnWeekend } from '@/lib/seo/cityStats';
 import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useClientNow } from '@/hooks/useClientNow';
@@ -321,7 +322,9 @@ export const getStaticPaths: GetStaticPaths = async () => {
 };
 
 export const getStaticProps: GetStaticProps<ThisWeekendPageProps> = async ({ params }) => {
-  const citySlug = params?.city as string;
+  // One spelling per city: middleware already redirects the others, this keeps the canonical tag right without it.
+  const requestedSlug = params?.city as string;
+  const citySlug = normalizeCitySlug(requestedSlug) ?? requestedSlug;
 
   // Reject malformed/garbage slugs (e.g. a literal, unsubstituted route
   // placeholder like "[city-slug]" reaching this handler via a redirect,

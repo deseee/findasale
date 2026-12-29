@@ -2,7 +2,7 @@
  * Pure guards for pages/sales/[id].tsx getStaticProps (2026-11-19, GSC 404 cleanup).
  * Kept free of Next/React imports so lib/__tests__/salePage.test.ts can run them under node:test.
  */
-import { CITY_SLUG_PATTERN } from './citySlug';
+import { CITY_SLUG_PATTERN, normalizeCitySlug } from './citySlug';
 
 /**
  * Sale.id is Prisma `@default(cuid())` (schema.prisma `model Sale`): 25 lowercase alphanumerics
@@ -29,7 +29,7 @@ export function goneSaleRedirectPath(body: unknown): string | null {
   const { code, citySlug } = body as { code?: unknown; citySlug?: unknown };
   if (code !== 'SALE_GONE') return null;
   if (typeof citySlug !== 'string' || !CITY_SLUG_PATTERN.test(citySlug)) return null;
-  return `/city/${citySlug}`;
+  return `/city/${normalizeCitySlug(citySlug) ?? citySlug}`; // straight to the city's one page, not through a second redirect
 }
 
 /**

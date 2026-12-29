@@ -95,7 +95,7 @@ const CURATED_CITY_SLUGS = new Set([
 
 const CURATED_COMPANY_SLUGS = new Set([
   'atlanta-ga', 'san-antonio-tx', 'chicago-il', 'dallas-tx', 'houston-tx',
-  'fort-worth-tx', 'saint-louis-mo', 'nashville-tn', 'denver-co', 'wichita-ks',
+  'fort-worth-tx', 'st-louis-mo', 'nashville-tn', 'denver-co', 'wichita-ks',
   'seattle-wa', 'austin-tx', 'san-diego-ca', 'minneapolis-mn', 'baton-rouge-la',
   'miami-fl', 'rochester-ny', 'new-york-ny', 'knoxville-tn', 'kansas-city-mo',
 ]);
@@ -169,6 +169,9 @@ function resolveOptionBRewrite(pathname: string, requestUrl: string): URL | null
 // across chains this short. No loop is possible because normalizeCitySlug() is
 // idempotent and we only redirect when the value actually changes — the target
 // slug is already canonical, so the second pass returns early at isCitySlugSafe.
+//
+// 2026-12-29: a second spelling of the same city goes the same way
+// (/city/saint-louis-mo, /companies/ft-worth-tx), see oneSpelling() in lib/seo/citySlug.ts.
 const CITY_SLUG_ROUTE_PREFIXES = new Set(['city', 'this-weekend', 'companies']);
 
 function resolveCitySlugRedirect(request: NextRequest): URL | null {

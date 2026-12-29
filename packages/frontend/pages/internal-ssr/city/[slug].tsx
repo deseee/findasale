@@ -29,6 +29,7 @@ import ListingPhoto from '@/components/ListingPhoto';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import { buildFaqJsonLd, getCityMeta, getNearbyLinks, hasCuratedCityMeta } from '@/lib/seo/cityData';
 import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import CityLiveStats from '@/components/CityLiveStats';
 // ADR-074 city cluster, static parts only. CityTopFinds and CityDirectorySection (shown on the
 // curated ISR page) need their own backend fetches, which this SSR page deliberately does not add.
@@ -390,7 +391,9 @@ export default function CityPage({
 }
 
 export const getServerSideProps: GetServerSideProps<CityPageProps> = async ({ params, res }) => {
-  const citySlug = params?.slug as string;
+  // One spelling per city: middleware already redirects the others, this keeps the canonical tag right without it.
+  const requestedSlug = params?.slug as string;
+  const citySlug = normalizeCitySlug(requestedSlug) ?? requestedSlug;
 
   // Set unconditionally (before the validation gate and the fetch) so even a
   // notFound response is CDN-cacheable, avoiding repeat backend hits for a

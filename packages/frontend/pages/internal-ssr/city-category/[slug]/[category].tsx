@@ -45,6 +45,7 @@ import { mergeFaqs } from '@/lib/seo/cityFaqs';
 import { CityNearbyLinks } from '@/components/CityNearbyLinks';
 import type { CityNearbyLink } from '@/components/CityNearbyLinks';
 import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import CityLiveStats from '@/components/CityLiveStats';
 
 // Category slug → display label + saleType enum
@@ -453,7 +454,9 @@ export default function CityCategoryPage({
 }
 
 export const getServerSideProps: GetServerSideProps<CityCategoryPageProps> = async ({ params, res }) => {
-  const citySlug = params?.slug as string;
+  // One spelling per city: middleware already redirects the others, this keeps the canonical tag right without it.
+  const requestedSlug = params?.slug as string;
+  const citySlug = normalizeCitySlug(requestedSlug) ?? requestedSlug;
   const categorySlug = params?.category as string;
 
   // Set unconditionally (before either validation gate and the fetch) so even

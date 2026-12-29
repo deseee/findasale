@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
-import { CITY_SLUG_PATTERN } from '../utils/citySlug';
+import { CITY_SLUG_PATTERN, normalizeCitySlug } from '../utils/citySlug';
 import { parseCitySlug, rankCityFinds, directoryAddressWhere } from '../utils/cityFinds';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { stripOrganizerPrivateFields } from '../lib/publicSaleGate';
@@ -8,13 +8,19 @@ import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 import { isSaleLocked } from '../services/rankService';
 import { foreignOnlyOrganizerWhere } from '../lib/foreignListings';
 
+/** The slug asked for, in the city's one spelling ("saint-louis-mo" reads as "st-louis-mo"). Left as is when it is no slug. */
+function citySlugParam(req: Request): string {
+  const slug = String(req.params.slug || '').toLowerCase();
+  return CITY_SLUG_PATTERN.test(slug) ? normalizeCitySlug(slug) ?? slug : slug;
+}
+
 /**
  * GET /api/cities/:slug/top-finds
  * ADR-074: Returns top 12 eBay sold items synced to MetroTopFinds table
  */
 export async function getTopFinds(req: Request, res: Response) {
   try {
-    const { slug } = req.params;
+    const slug = citySlugParam(req);
 
     // Validate slug format (lowercase-with-hyphens-state)
     if (!CITY_SLUG_PATTERN.test(slug.toLowerCase())) {
@@ -64,7 +70,7 @@ export async function getTopFinds(req: Request, res: Response) {
  */
 export async function getCityFinds(req: Request, res: Response) {
   try {
-    const slug = String(req.params.slug || '').toLowerCase();
+    const slug = citySlugParam(req);
     const parsed = CITY_SLUG_PATTERN.test(slug) ? parseCitySlug(slug) : null;
     if (!parsed) {
       return res.status(400).json({ error: 'Invalid city slug format' });
@@ -141,7 +147,7 @@ export async function getCityFinds(req: Request, res: Response) {
  */
 export async function getCityPageData(req: Request, res: Response) {
   try {
-    const { slug } = req.params;
+    const slug = citySlugParam(req);
 
     // Validate slug format (lowercase-with-hyphens-state)
     if (!CITY_SLUG_PATTERN.test(slug.toLowerCase())) {
@@ -228,7 +234,7 @@ export async function syncCityData(req: Request, res: Response) {
  */
 export async function getCityDirectory(req: Request, res: Response) {
   try {
-    const { slug } = req.params;
+    const slug = citySlugParam(req);
     const requestedLimit = parseInt(String(req.query.limit ?? '8'), 10);
     const limit = Math.min(Math.max(Number.isFinite(requestedLimit) ? requestedLimit : 8, 1), 24);
 

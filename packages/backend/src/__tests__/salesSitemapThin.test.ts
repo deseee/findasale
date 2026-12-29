@@ -13,6 +13,9 @@ jest.mock('@sentry/node', () => new Proxy({ __esModule: true }, { get: (t: any, 
 import { listSitemapSales } from '../utils/thinSale';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 
+/** Public items a visitor may see now: an early-access item doesn't make a page worth listing. */
+const publicItem = { AND: [PUBLIC_ITEM_FILTER, { AND: expect.arrayContaining([expect.anything()]) }] };
+
 beforeEach(() => mockPrisma.sale.findMany.mockReset());
 
 it('drops description-only sales whose description is too short, keeps the rest in order', async () => {
@@ -30,14 +33,14 @@ it('drops description-only sales whose description is too short, keeps the rest 
   expect(first.where).toMatchObject({ status: 'PUBLISHED', deletedAt: null, isInventoryContainer: false });
   expect(first.where.OR).toEqual([
     { photoUrls: { isEmpty: false } },
-    { items: { some: PUBLIC_ITEM_FILTER } },
+    { items: { some: publicItem } },
     { AND: [{ description: { not: null } }, { description: { not: '' } }] },
   ]);
   const second = mockPrisma.sale.findMany.mock.calls[1][0];
   expect(second.where).toEqual({
     id: { in: ['a', 'b', 'c'] },
     OR: [{ photoUrls: { isEmpty: true } }, { photoUrls: { equals: null } }],
-    items: { none: PUBLIC_ITEM_FILTER },
+    items: { none: publicItem },
   });
 });
 
