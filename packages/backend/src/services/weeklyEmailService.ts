@@ -16,6 +16,8 @@ const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 // Gmail's per-user per-minute quota (Sentry FINDASALE-NODEJS-9S, 86 events since 2026-10-25) dropped ~40
 // recipients a week. 600 ms keeps the run well under the per-minute cost limit (1,000 recipients ~ 10 min).
 export const WEEKLY_PICKS_SEND_INTERVAL_MS = 600;
+// Items per Sunday email. Kept short: in Yahoo inbox tests the longer picture-heavy version was filed as spam more often.
+export const WEEKLY_PICKS_ITEM_COUNT = 3;
 export const weeklySendPacing = { sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
 
 
@@ -166,7 +168,7 @@ export const buildEmailHtml = (name: string, picks: WeeklyPickItem[], unsubToken
   const priceRange = picks.some(p => p.price) ? ` Prices from $${priceMin.toFixed(0)} to $${priceMax.toFixed(0)}.` : '';
 
   return buildEmail({
-    preheader: `${picks.length} sale finds this week matched what you've been looking for.`,
+    preheader: `${picks.length} sale find${picks.length !== 1 ? 's' : ''} this week picked for you.`,
     headline: `Your picks this week, ${name}.`,
     body: `
 <p style="margin:0 0 16px; color:rgba(26,24,20,0.62);">
@@ -190,7 +192,7 @@ const sendWeeklyPicksEmail = async (email: string, userId: string, name: string,
   try {
     await subscriberEmailService.emails.send({
       to: email,
-      subject: `${picks.length} New Sale Finds This Week (New Arrivals)`,
+      subject: `${picks.length} New Sale Find${picks.length !== 1 ? 's' : ''} This Week`,
       html,
       jobName: 'weeklyEmailService',
       // Reuse the token already generated above for the in-body link -- the
@@ -309,7 +311,7 @@ export const sendWeeklyEmails = async (): Promise<void> => {
         const userCategories = await extractCategoryPreferences(user.id);
 
         // Build personalized picks
-        const picks = await buildPersonalizedPicks(upcomingSales, userCategories, 8);
+        const picks = await buildPersonalizedPicks(upcomingSales, userCategories, WEEKLY_PICKS_ITEM_COUNT);
 
         // Skip users with no relevant items
         if (picks.length === 0) {
