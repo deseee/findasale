@@ -16,7 +16,7 @@ As of December 29, 2026, the Los Angeles map says on its own site that posting a
 
 Here's what that free posting actually includes, on both apps: a pin on a map, a date, a sale type, and whatever photos you upload directly into that single post. That's it. We found no separate item-by-item catalog on either one, so a buyer can only browse what your photos happen to show before they drive over. No payment processing: one calls itself a directory that doesn't take payments, and the other says it isn't involved in transactions between users. A sale posted on these apps still runs on cash, Venmo requests typed out by hand, or whatever an organizer sets up on their own. One of them even lets anyone drop an unverified "sighting" pin without an account, which tells buyers where something might be happening, not what's actually there.
 
-None of this is a knock on either app. They're built to solve exactly one problem (where is a sale happening near me), and they solve it well, for free, which is genuinely useful to buyers. The problem shows up for organizers who assume that posting to one of these is the same as running a sale, instead of one piece of it.
+None of this is a knock on either app. They're built to solve exactly one problem ("where is a sale happening near me"), and they solve it well, for free, which is genuinely useful to buyers. The problem shows up for organizers who assume that posting to one of these is the same as running a sale, instead of one piece of it.
 
 ## What posting doesn't solve
 

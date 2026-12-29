@@ -22,7 +22,7 @@ None of this is really about money. A buyer who sees a fair price and a buyer wh
 
 ## The same problem, wearing a sale-day costume
 
-This is a structural issue, not a people issue. Most organizers running a pile of unpriced items aren't trying to be unfair: pricing a few hundred items individually takes real time, and telling yourself we'll figure it out at the table feels like a reasonable shortcut when the sale is tomorrow. Early-access perks for a regular dealer can start as a small, sensible favor to a loyal customer and quietly turn into a two-tier system nobody ever decided on purpose.
+This is a structural issue, not a people issue. Most organizers running a pile of unpriced items aren't trying to be unfair: pricing a few hundred items individually takes real time, and telling yourself "we'll figure it out at the table" feels like a reasonable shortcut when the sale is tomorrow. Early-access perks for a regular dealer can start as a small, sensible favor to a loyal customer and quietly turn into a two-tier system nobody ever decided on purpose.
 
 The common thread is that none of it was written down anywhere a buyer could check in advance. If the price, the access rules, and the discount schedule only exist in the organizer's head, or get decided table-by-table during the sale itself, then every buyer is filling in the blanks with their own assumptions. Some of those assumptions will be wrong, and the gap between what a buyer expected and what they got is exactly where a one-star review and a spot on somebody's mental blacklist come from.
 

@@ -26,7 +26,7 @@ One commenter on the thread put the consequence plainly: "I have a number of est
 
 ## Why this is so hard to fix with a sign-up sheet
 
-None of this is really the organizer's fault in the way it might first look. A clipboard at the door is a reasonable solution when more people want in than can fit in the house at once. Right up until the sale gets popular enough that people start showing up at 5 a.m., or a regular dealer asks for a favor, or the weather blows the bag-and-rock markers into the street. A paper list has no way to enforce itself. Whoever is standing at the door that day ends up making judgment calls, and judgment calls are exactly where favoritism, however well-intentioned, creeps in.
+None of this is really the organizer's fault in the way it might first look. A clipboard at the door is a reasonable solution to "more people want in than can fit in the house at once." Right up until the sale gets popular enough that people start showing up at 5 a.m., or a regular dealer asks for a favor, or the weather blows the bag-and-rock markers into the street. A paper list has no way to enforce itself. Whoever is standing at the door that day ends up making judgment calls, and judgment calls are exactly where favoritism, however well-intentioned, creeps in.
 
 The organizers getting blamed in threads like these usually aren't running a scam. They're running a system that was never designed to hold up under its own popularity, and every exception they make to keep things moving looks, from the outside, like proof the list was never real.
 
@@ -54,7 +54,7 @@ One more thing to know when browsing: Legendary items (marked by the organizer, 
 
 ## Beyond estate sales
 
-Sign-up sheets and overnight lines aren't unique to estate liquidations. Popular yard sales, flea market booth drops, and timed auctions all have their own version of who gets first pick, and the same quiet favoritism can creep into any of them when the rules live in one person's head instead of in writing. Whatever the sale type, the fix is the same one buyers have been asking for all along: make access as visible and as fixed as the price tag.
+Sign-up sheets and overnight lines aren't unique to estate liquidations. Popular yard sales, flea market booth drops, and timed auctions all have their own version of "who gets first pick," and the same quiet favoritism can creep into any of them when the rules live in one person's head instead of in writing. Whatever the sale type, the fix is the same one buyers have been asking for all along: make access as visible and as fixed as the price tag.
 
 The organizers who keep a following aren't the ones who run the strictest door. They're the ones who've taken the guesswork out of the door.
 

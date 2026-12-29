@@ -14,7 +14,7 @@ export const postAN: BlogPost = {
 
 A buyer won a carved horse sculpture at a seller-hosted online auction recently, picked it up, and watched the deal go sideways in about five minutes. In every photo, the horse sat on a wooden stand. The listing's title called the piece a "stool." When the buyer went to collect it, the seller handed over the horse alone and kept the stand, saying she'd only used it to take the photos and it was too nice to give away.
 
-What followed on Reddit was a genuinely split comment section. Half the replies sided with the buyer: it was in every photo, nothing in the description added the words stand not included, so of course it should come with it. The other half sided with the seller: the listing used the word "stool," a stand is not a stool, and a buyer should read the words, not just the pictures. Both sides had a real argument. That's the actual problem.
+What followed on Reddit was a genuinely split comment section. Half the replies sided with the buyer: it was in every photo, nothing in the description added the words "stand not included," so of course it should come with it. The other half sided with the seller: the listing used the word "stool," a stand is not a stool, and a buyer should read the words, not just the pictures. Both sides had a real argument. That's the actual problem.
 
 ## The dispute wasn't about honesty. It was about structure.
 
