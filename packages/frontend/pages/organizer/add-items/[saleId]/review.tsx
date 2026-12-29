@@ -37,6 +37,10 @@ import PricingSignalBanners from '../../../../components/PricingSignalBanners';
 import ConfirmDialog from '../../../../components/ConfirmDialog';
 import { CURATED_TAGS } from '../../../../../shared/src'; // Sprint 1: Listing Factory tag vocabulary
 import RapidCapture, { RapidItem } from '../../../../components/RapidCapture';
+import PersonNotice from '../../../../components/PersonNotice';
+import { usePersonCheck } from '../../../../hooks/usePersonCheck';
+import { useCameraRetake } from '../../../../hooks/useCameraRetake';
+import { inTurn } from '../../../../lib/personCheck/takeBack';
 import EbayCategoryPicker from '../../../../components/EbayCategoryPicker';
 import ConsignorSearchSelect from '../../../../components/ConsignorSearchSelect'; // TEAMS-only per-item consignor picker
 import { CATEGORIES, CONDITIONS, CONDITION_LABELS, CONDITION_MAP, formatCondition } from '../../../../lib/itemConstants';
@@ -444,6 +448,13 @@ const ReviewPage = () => {
   const [inlineCaptureItemId, setInlineCaptureItemId] = useState<string | null>(null);
   const [inlineCaptureItem, setInlineCaptureItem] = useState<Item | null>(null);
   const [inlineRapidItems, setInlineRapidItems] = useState<RapidItem[]>([]);
+  const personCheck = usePersonCheck();
+  const cameraRetake = useCameraRetake(personCheck, (itemId, url) => {
+    setInlineRapidItems((prev) =>
+      prev.map((i) => (i.id === itemId ? { ...i, photoUrls: (i.photoUrls || []).filter((u) => u !== url) } : i))
+    );
+    queryClient.invalidateQueries({ queryKey: ['items', saleId, 'review'] });
+  });
   const [ebayPushItems, setEbayPushItems] = useState<ItemEbayPushState>({});
   // Within-session tag suppression: track how many times a suggested tag has been removed
   const [removedTagCounts, setRemovedTagCounts] = useState<Map<string, number>>(new Map());
@@ -834,6 +845,7 @@ const ReviewPage = () => {
   const handleInlineCameraCapture = async (photo: { blob: Blob; previewUrl: string }) => {
     if (!inlineCaptureItemId || !saleId) return;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    cameraRetake.start(photo.previewUrl, inlineCaptureItemId);
     // Add temp thumbnail immediately so the strip updates
     setInlineRapidItems(prev => [...prev, { id: tempId, thumbnailUrl: photo.previewUrl, draftStatus: 'DRAFT' }]);
     try {
@@ -843,7 +855,8 @@ const ReviewPage = () => {
       const res = await api.post('/upload/sale-photos', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       const urls: string[] = res.data?.urls || [];
       if (urls[0]) {
-        await api.post(`/items/${inlineCaptureItemId}/photos`, { url: urls[0] });
+        await inTurn(inlineCaptureItemId, () => api.post(`/items/${inlineCaptureItemId}/photos`, { url: urls[0] }));
+        cameraRetake.uploaded(photo.previewUrl, inlineCaptureItemId, urls[0]);
         // Remove temp entry, update target item's photoUrls
         setInlineRapidItems(prev =>
           prev.filter(i => i.id !== tempId).map(i =>
@@ -855,6 +868,8 @@ const ReviewPage = () => {
     } catch (err: any) {
       setInlineRapidItems(prev => prev.filter(i => i.id !== tempId));
       showToast('Photo upload failed', 'error');
+    } finally {
+      cameraRetake.over(photo.previewUrl);
     }
   };
 
@@ -3009,6 +3024,16 @@ const ReviewPage = () => {
             </div>
           )}
 
+          {/* A notice about people in a photo that came up as the camera closed */}
+          {!inlineCameraOpen && (
+            <PersonNotice
+              check={personCheck}
+              onRetake={(key) => { personCheck.retake(key); cameraRetake.retake(key); }}
+              retakeLabel="Remove photo"
+              className="fixed bottom-24 inset-x-2 mx-auto max-w-sm z-40"
+            />
+          )}
+
           {/* ── Inline camera overlay ── */}
           {inlineCameraOpen && (
             <RapidCapture
@@ -3027,6 +3052,8 @@ const ReviewPage = () => {
                 setInlineCameraOpen(false);
               }}
               onCancel={() => setInlineCameraOpen(false)}
+              personCheck={personCheck}
+              onRetakeCaptured={cameraRetake.retake}
             />
           )}
 

@@ -34,6 +34,10 @@ import LocationSelector from '../LocationSelector';
 import Link from 'next/link';
 import Skeleton from '../Skeleton';
 import RapidCapture, { RapidItem } from '../RapidCapture';
+import PersonNotice from '../PersonNotice';
+import { usePersonCheck } from '../../hooks/usePersonCheck';
+import { useCameraRetake } from '../../hooks/useCameraRetake';
+import { inTurn } from '../../lib/personCheck/takeBack';
 import EbayCategoryPicker from '../EbayCategoryPicker';
 import EncyclopediaInlineTip from '../EncyclopediaInlineTip';
 import EbayCompTiles from '../EbayCompTiles';
@@ -237,6 +241,13 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
   const [inlineCameraOpen, setInlineCameraOpen] = useState(false);
   const [inlineCaptureMode, setInlineCaptureMode] = useState<'rapidfire' | 'regular'>('regular');
   const [inlineRapidItems, setInlineRapidItems] = useState<RapidItem[]>([]);
+  const personCheck = usePersonCheck();
+  const cameraRetake = useCameraRetake(personCheck, (itemId, url) => {
+    setInlineRapidItems((prev) =>
+      prev.map((i) => (i.id === itemId ? { ...i, photoUrls: (i.photoUrls || []).filter((u) => u !== url) } : i))
+    );
+    queryClient.invalidateQueries({ queryKey: ['item', id] });
+  });
 
   // D-XP-003: Organizer discount modal
   const [discountModalOpen, setDiscountModalOpen] = useState(false);
@@ -763,6 +774,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
   const handleInlineCameraCapture = async (photo: { blob: Blob; previewUrl: string }) => {
     if (!id || !item) return;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    cameraRetake.start(photo.previewUrl, String(id));
     setInlineRapidItems(prev => [...prev, { id: tempId, thumbnailUrl: photo.previewUrl, draftStatus: 'DRAFT' }]);
     try {
       const fd = new FormData();
@@ -771,7 +783,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
       const res = await api.post('/upload/sale-photos', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       const urls: string[] = res.data?.urls || [];
       if (urls[0]) {
-        await api.post(`/items/${id}/photos`, { url: urls[0] });
+        await inTurn(String(id), () => api.post(`/items/${id}/photos`, { url: urls[0] }));
+        cameraRetake.uploaded(photo.previewUrl, String(id), urls[0]);
         setInlineRapidItems(prev =>
           prev.filter(i => i.id !== tempId).map(i =>
             i.id === String(id) ? { ...i, photoUrls: [...(i.photoUrls || []), urls[0]] } : i
@@ -782,6 +795,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
     } catch (err: any) {
       setInlineRapidItems(prev => prev.filter(i => i.id !== tempId));
       showToast('Photo upload failed', 'error');
+    } finally {
+      cameraRetake.over(photo.previewUrl);
     }
   };
 
@@ -1815,6 +1830,15 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     hidden
                     onChange={(e) => handlePhotoUpload(e.target.files, 'upload')}
                   />
+                  {/* A notice that came up as the camera closed. */}
+                  {!inlineCameraOpen && (
+                    <PersonNotice
+                      check={personCheck}
+                      onRetake={(key) => { personCheck.retake(key); cameraRetake.retake(key); }}
+                      retakeLabel="Remove photo"
+                      className="mb-3 max-w-md"
+                    />
+                  )}
                   <ItemPhotoManager
                     itemId={String(id)}
                     initialPhotos={item.photoUrls || []}
@@ -3849,6 +3873,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
               onNavigateToReview={() => setInlineCameraOpen(false)}
               readyCount={0}
               isAnalyzing={false}
+              personCheck={personCheck}
+              onRetakeCaptured={cameraRetake.retake}
             />
           ) : null}
 

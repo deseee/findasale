@@ -3,7 +3,10 @@ import BrightnessIndicator from './camera/BrightnessIndicator';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import api from '../lib/api';
 import { computeCropRect } from '../lib/cropGeometry';
+import { cameraTray } from '../lib/cameraTray';
 import { useToast } from './ToastContext';
+import PersonNotice from './PersonNotice';
+import type { PersonCheck } from '../hooks/usePersonCheck';
 
 /**
  * RapidCapture: Phase 14b camera overlay (refactored)
@@ -162,6 +165,15 @@ interface RapidCaptureProps {
     onRetake: () => void;
     onSkip: () => void;
   } | null;
+  /** Looks for people in new photos and holds the notice about them (hooks/usePersonCheck). Omit to go without. */
+  personCheck?: PersonCheck;
+  /** True when the caller crops photos to 4:3 before uploading (the camera on the Add Items page does). */
+  cropsPhotos?: boolean;
+  /**
+   * "Retake" on a photo that has already left the camera. `previewUrl` is the one it was captured with; the
+   * caller takes that photo off its item. Photos still waiting in the regular-mode tray never get here.
+   */
+  onRetakeCaptured?: (previewUrl: string) => void;
   /** Called when user clicks "Analyze" in regular mode */
   onAnalyze?: (photos: { blob: Blob; previewUrl: string }[]) => void | Promise<void>;
   /** Whether Analyze button is in loading state */
@@ -208,6 +220,9 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
   onDeletePhoto,
   onEnhanceAll,
   qualityOverlay,
+  personCheck,
+  cropsPhotos = false,
+  onRetakeCaptured,
   onAnalyze,
   isAnalyzing = false,
   isObscured = false,
@@ -232,7 +247,6 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
-  const [photosThisItem, setPhotosThisItem] = useState(0);
   const [coachingBannerDismissed, setCoachingBannerDismissed] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [zoomSupported, setZoomSupported] = useState(false);
@@ -333,15 +347,10 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
   const addingItem = inAddMode ? rapidItems.find((i) => i.id === addingToItemId) : null;
   const MAX_REGULAR = 5;
 
-  // Seed photosThisItem from existing photo count when entering regular mode on an existing item
-  useEffect(() => {
-    if (!isRapidfire && addingToItemId) {
-      const existingCount = rapidItems.find((i) => i.id === addingToItemId)?.photoUrls?.length ?? 0;
-      setPhotosThisItem(existingCount);
-    } else if (!isRapidfire) {
-      setPhotosThisItem(0);
-    }
-  }, [isRapidfire, addingToItemId, rapidItems]);
+  // Regular mode: always worked out from the photos in the tray, so an update to another item can't change it.
+  const tray = cameraTray(photos.length, addingItem?.photoUrls?.length ?? 0, MAX_REGULAR);
+  const photosThisItem = tray.total;
+  const canSaveTray = !isRapidfire && tray.canSave;
 
   // Start camera on mount and when facingMode changes
   // Auto-scroll carousel to show newest thumbnail (rightmost) on each capture
@@ -490,14 +499,15 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
   // Phase 3: Pre-capture quality check (sample video brightness every 2 seconds)
   // Brightness sampling handled by BrightnessIndicator component
 
+  const checkForPerson = personCheck?.check;
+
   // Capture a photo from the video stream
   const capturePhoto = useCallback(() => {
     if (!videoRef.current || !canvasRef.current) return;
 
     const isRegularMode = !isRapidfire;
-    const maxAllowed = isRegularMode ? MAX_REGULAR : maxPhotos;
 
-    if (isRegularMode && photosThisItem >= maxAllowed) return;
+    if (isRegularMode && tray.full) return;
     if (isRapidfire && photos.length >= maxPhotos) return;
 
     const video = videoRef.current;
@@ -560,6 +570,9 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
           timestamp: Date.now(),
         };
 
+        // Runs in the background and never holds up the upload below. In regular mode only the first photo is cropped.
+        checkForPerson?.(photo.previewUrl, blob, { cropped: cropsPhotos && (isRapidfire || photos.length === 0) });
+
         // Only call onPhotoCapture in rapidfire mode: regular mode defers to Analyze button
         if (isRapidfire) {
           onPhotoCapture?.(photo);
@@ -570,27 +583,39 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
           }
         }
 
-        if (isRegularMode) {
-          setPhotos((prev) => [...prev, photo]);
-          setPhotosThisItem((prev) => prev + 1);
-        } else {
-          // Rapidfire mode
-          setPhotos((prev) => [...prev, photo]);
-        }
+        setPhotos((prev) => [...prev, photo]);
       },
       'image/jpeg',
       0.85
     );
-  }, [isRapidfire, photos.length, maxPhotos, photosThisItem, onPhotoCapture, viewfinderSize.width, viewfinderSize.height]);
+  }, [isRapidfire, photos.length, maxPhotos, tray.full, onPhotoCapture, viewfinderSize.width, viewfinderSize.height, checkForPerson, cropsPhotos]);
 
   // Delete a captured photo
-  const deletePhoto = useCallback((index: number) => {
-    setPhotos((prev) => {
-      URL.revokeObjectURL(prev[index].previewUrl);
-      return prev.filter((_, i) => i !== index);
-    });
+  const deletePhoto = (index: number) => {
+    const removed = photos[index];
+    if (!removed) return;
+    URL.revokeObjectURL(removed.previewUrl);
+    setPhotos((prev) => prev.filter((p) => p !== removed));
+    personCheck?.forget(removed.previewUrl);
     setSelectedIndex(null);
-  }, []);
+  };
+
+  // Photos still in the regular-mode tray are thrown away with it, so there is nothing left to ask about them.
+  const forgetTray = () => {
+    if (!isRapidfire) photos.forEach((p) => personCheck?.forget(p.previewUrl));
+  };
+
+  const handlePersonRetake = (previewUrl: string) => {
+    personCheck?.retake(previewUrl);
+    const inTray = isRapidfire ? -1 : photos.findIndex((p) => p.previewUrl === previewUrl);
+    if (inTray !== -1) deletePhoto(inTray);
+    else onRetakeCaptured?.(previewUrl);
+  };
+
+  const startPersonCheck = personCheck?.startSession;
+  useEffect(() => {
+    startPersonCheck?.();
+  }, [startPersonCheck]);
 
   // Feature #331: Handle voice input for a specific item.
   // Routes through POST /items/:id/description/append (Item Description Authoring Contract, 2026-05-12)
@@ -763,24 +788,31 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
   // because both onComplete and onCancel were wired to identical cleanup paths in practice.
 
   // Cancel: stop camera, clean up
-  const handleCancel = useCallback(() => {
+  const handleCancel = () => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
     }
     photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+    forgetTray();
     onCancel();
-  }, [photos, onCancel]);
+  };
 
   // Handle mode change: reset all captured photos and counters when switching
-  const handleModeChange = useCallback((newMode: 'rapidfire' | 'regular') => {
+  const handleModeChange = (newMode: 'rapidfire' | 'regular') => {
     if (newMode !== mode) {
       // Revoke blob URLs for any photos captured in the outgoing mode
       photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      forgetTray();
       setPhotos([]);
-      setPhotosThisItem(0);
       onModeChange(newMode);
     }
-  }, [mode, photos, onModeChange]);
+  };
+
+  // Regular mode "Save": hands the tray over as one item and empties it for the next.
+  const saveTray = () => {
+    setPhotos([]);
+    onAnalyze?.(photos.map(({ blob, previewUrl }) => ({ blob, previewUrl })));
+  };
 
   // Get last item thumbnail for gallery thumbnail on left of shutter
   const lastItemThumbnail = isRapidfire
@@ -1449,6 +1481,15 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
                 </div>
               )}
 
+              {/* Person check: a small bar, only its own area takes taps. The lighting question goes first. */}
+              {personCheck && !qualityOverlay && (
+                <PersonNotice
+                  check={personCheck}
+                  onRetake={handlePersonRetake}
+                  className="absolute bottom-20 inset-x-2 mx-auto max-w-sm z-30"
+                />
+              )}
+
               {/* Flash overlay */}
               {flashEffect && (
                 <div className="absolute inset-0 bg-white/30 pointer-events-none animate-fadeIn" />
@@ -1488,19 +1529,14 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
 
           {/* Stats line (compact, text-xs): hidden in landscape (column is too narrow) */}
           {/* Stats line: single unified row for both modes */}
-          {!isLandscape && (rapidItems.length > 0 || (!isRapidfire && photosThisItem > 0)) && (
+          {!isLandscape && (rapidItems.length > 0 || canSaveTray) && (
             <div className="text-center text-xs text-white/60 px-4 py-1 flex items-center justify-center gap-2 h-6">
               {/* Pending photos + Analyze (regular mode only) */}
-              {!isRapidfire && photosThisItem > 0 && (
+              {canSaveTray && (
                 <>
-                  <span>{photosThisItem} {photosThisItem === 1 ? 'photo' : 'photos'}</span>
+                  <span>{photos.length} {photos.length === 1 ? 'photo' : 'photos'}</span>
                   <button
-                    onClick={() => {
-                      const photosToAnalyze = photos.map(({ blob, previewUrl }) => ({ blob, previewUrl }));
-                      setPhotos([]);
-                      setPhotosThisItem(0);
-                      onAnalyze?.(photosToAnalyze);
-                    }}
+                    onClick={saveTray}
                     className="text-xs bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 px-2 py-0.5 rounded font-semibold transition-colors"
                   >
                     💾 Save
@@ -1593,7 +1629,7 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
             {isLandscape && (
               <button
                 onClick={capturePhoto}
-                disabled={!cameraReady || (isRapidfire ? photos.length >= maxPhotos : photosThisItem >= MAX_REGULAR)}
+                disabled={!cameraReady || (isRapidfire ? photos.length >= maxPhotos : tray.full)}
                 className={`my-3 flex-shrink-0 w-14 h-14 rounded-full flex items-center justify-center transition-transform active:scale-90 z-10 ${
                   isRapidfire
                     ? inAddMode
@@ -1602,7 +1638,7 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
                     : 'border-4 border-white bg-white/20'
                 }`}
                 style={{
-                  opacity: cameraReady && (isRapidfire ? photos.length < maxPhotos : photosThisItem < MAX_REGULAR) ? 1 : 0.5,
+                  opacity: cameraReady && (isRapidfire ? photos.length < maxPhotos : !tray.full) ? 1 : 0.5,
                 }}
                 aria-label="Capture photo"
               >
@@ -1611,6 +1647,16 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
                 ) : (
                   <div className="w-10 h-10 rounded-full bg-white" />
                 )}
+              </button>
+            )}
+
+            {/* The stats line that holds Save is hidden in landscape, so Save goes under the shutter there. */}
+            {isLandscape && canSaveTray && (
+              <button
+                onClick={saveTray}
+                className="mb-2 flex-shrink-0 min-h-[44px] px-2 text-xs bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 rounded font-semibold transition-colors"
+              >
+                💾 Save ({photos.length})
               </button>
             )}
 
@@ -1761,7 +1807,7 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
                 In landscape mode this is hidden. The landscape shutter is rendered above. */}
             {!isLandscape && <button
               onClick={capturePhoto}
-              disabled={!cameraReady || (isRapidfire ? photos.length >= maxPhotos : photosThisItem >= MAX_REGULAR)}
+              disabled={!cameraReady || (isRapidfire ? photos.length >= maxPhotos : tray.full)}
               className={`absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 z-10 w-16 h-16 rounded-full flex items-center justify-center transition-transform active:scale-90 ${
                 isRapidfire
                   ? inAddMode
@@ -1770,7 +1816,7 @@ const RapidCapture: React.FC<RapidCaptureProps> = ({
                   : 'border-4 border-white bg-white/20'
               }`}
               style={{
-                opacity: cameraReady && (isRapidfire ? photos.length < maxPhotos : photosThisItem < MAX_REGULAR) ? 1 : 0.5,
+                opacity: cameraReady && (isRapidfire ? photos.length < maxPhotos : !tray.full) ? 1 : 0.5,
               }}
               aria-label="Capture photo"
             >
