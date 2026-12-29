@@ -4,7 +4,7 @@ export const postAO: BlogPost = {
   slug: 'why-buyers-blacklist-sales-pricing-transparency',
   title: 'Why Buyers Blacklist Sales Before They Ever Walk In',
   metaDescription:
-    'A Reddit thread with 72 comments when we read it in December 2026 shows why buyers blacklist sale companies: unpriced piles, pre-selling and early access, not high prices.',
+    'A Reddit thread with 72 comments when we read it in December 2026 shows why buyers blacklist sale companies: unpriced piles, pre-selling, and paid early access, not high prices.',
   publishDate: '2027-01-28',
   category: 'tips',
   readingTimeMinutes: 4,
