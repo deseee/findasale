@@ -45,6 +45,7 @@ import { addDaysUtc, renewalPeriodKey } from '../utils/billingPeriod';
 import { TIER_LIMITS } from '../constants/tierLimits'; // ADR-teams-extra-seat-billing-square-fix-2026-10-10: TEAMS renewal charge must include purchased extra seats
 import { reserveRenewalCredit, voidRenewalCredit } from '../services/subscriptionCreditService'; // roadmap #661: referral credit applied to renewals
 import { dropUserSockets } from '../lib/dropUserSockets';
+import { hasRankHuntPass } from '../lib/huntPass';
 
 // 2026-09-30: periods advance by exact UTC milliseconds (utils/billingPeriod.ts), the same arithmetic the
 // subscribe path uses. The old local-time setDate here landed 23 or 25 hours off across a DST change and
@@ -513,10 +514,11 @@ type DueHuntPassUser = {
   huntPassDunningFailCount: number;
   huntPassGraceEndsAt: Date | null;
   huntPassCancelAtPeriodEnd: boolean;
+  explorerRank?: string | null; // only changes the wording of notifications, never what is charged
 };
 
 async function sendHuntPassNotification(
-  u: Pick<DueHuntPassUser, 'id'>,
+  u: Pick<DueHuntPassUser, 'id' | 'explorerRank'>,
   stage: 'first_failure' | 'retry_failure' | 'dunning_exhausted',
   reason: string
 ): Promise<void> {
@@ -536,6 +538,16 @@ async function sendHuntPassNotification(
       title = 'Your Hunt Pass has been deactivated';
       body = `We were unable to charge your card on file after several attempts, so your Hunt Pass has been deactivated. Resubscribe any time to restore it.`;
       break;
+  }
+  // A Grandmaster's perks do not depend on this subscription, so never say they are about to lose them.
+  if (hasRankHuntPass(u)) {
+    const kept = 'Your Grandmaster rank includes Hunt Pass at no cost, so you keep every perk either way.';
+    if (stage === 'dunning_exhausted') {
+      title = 'Your paid Hunt Pass subscription has ended';
+      body = `We were unable to charge your card on file after several attempts, so your paid subscription has ended and you will not be charged again. ${kept}`;
+    } else {
+      body = `We tried to charge your card on file for your paid Hunt Pass renewal and it was declined (${reason}). ${kept} You can cancel the paid subscription on the Hunt Pass page.`;
+    }
   }
   await createNotification({
     userId: u.id,
@@ -624,6 +636,7 @@ export async function processHuntPassBilling(): Promise<void> {
       huntPassDunningFailCount: true,
       huntPassGraceEndsAt: true,
       huntPassCancelAtPeriodEnd: true,
+      explorerRank: true,
     },
   });
 

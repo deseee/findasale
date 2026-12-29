@@ -1,6 +1,7 @@
 /**
  * Who may see a Legendary item, and when (lib/saleLocationPrivacy.isItemEmbargoedForViewer): publish + 12h for
- * anonymous shoppers, earlier by the rank head start, immediately with Hunt Pass.
+ * anonymous shoppers, earlier by the rank head start, immediately with Hunt Pass
+ * (which Grandmaster rank includes).
  */
 import { canViewerBuyItemOnline } from '../helpers/purchasableItem';
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
@@ -26,10 +27,13 @@ describe.each([
     ['Scout', viewer('SCOUT'), 11],
     ['Ranger', viewer('RANGER'), 10],
     ['Sage', viewer('SAGE'), 8],
-    ['Grandmaster', viewer('GRANDMASTER'), 6],
   ])('%s sees it %s hours after publish, not a minute sooner', (_name, who, opensAt) => {
     expect(isItemEmbargoedForViewer(item, who, new Date(after(opensAt as number).getTime() - 60000))).toBe(true);
     expect(isItemEmbargoedForViewer(item, who, after(opensAt as number))).toBe(false);
+  });
+
+  it('a Grandmaster has Hunt Pass included and sees it at once', () => {
+    expect(isItemEmbargoedForViewer(item, viewer('GRANDMASTER'), PUBLISHED_AT)).toBe(false);
   });
 
   it('Hunt Pass holders see it at once; an expired pass does not count', () => {
@@ -46,7 +50,7 @@ it('rank head starts match the rank pages', () => {
 
 it('rank gives no head start on RARE items', () => {
   const rare = { createdAt: PUBLISHED_AT, rarity: 'RARE', isLegendary: false };
-  expect(isItemEmbargoedForViewer(rare, viewer('GRANDMASTER'), after(5))).toBe(true);
+  expect(isItemEmbargoedForViewer(rare, viewer('SAGE'), after(5))).toBe(true);
   expect(isItemEmbargoedForViewer(rare, null, after(6))).toBe(false);
 });
 
@@ -62,5 +66,6 @@ it('a stamp in the past (already public) is not held again by a fresh creation d
 it('online checkout follows the same rule', () => {
   const item = { ...switched, isActive: true, status: 'AVAILABLE', draftStatus: 'PUBLISHED', sale: { deletedAt: null } };
   expect(canViewerBuyItemOnline(item, viewer('SCOUT'), after(9))).toBe(false);
+  expect(canViewerBuyItemOnline(item, viewer('SAGE'), after(9))).toBe(true);
   expect(canViewerBuyItemOnline(item, viewer('GRANDMASTER'), after(9))).toBe(true);
 });

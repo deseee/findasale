@@ -284,7 +284,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What happens to my rank each year?',
     answer: (
       <>
-        On January 1st, everyone drops one tier. Grandmaster becomes Sage, Sage becomes Ranger, Ranger becomes Scout, Scout becomes Initiate. Your XP resets to the floor of your new rank. Reaching <strong>Grandmaster</strong> unlocks free Hunt Pass while you hold that rank. If you drop below Grandmaster the pass lapses, and it restores automatically the next time you re-qualify.
+        Ranks are permanent. Each January 1 (UTC) a new season starts and the season leaderboard begins fresh, while you keep your rank and your XP. Reaching <strong>Grandmaster</strong> includes Hunt Pass free, and it does not expire. If you already pay for Hunt Pass, that paid subscription keeps renewing until you cancel it on the Hunt Pass page.
       </>
     ),
   },
@@ -300,7 +300,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What is Hunt Pass?',
     answer: (
       <>
-        Hunt Pass is the competitive layer on top of the Explorer's Guild. For $4.99/month you get a 1.5× XP multiplier on all actions, 12-hour early access to Legendary items, seasonal challenge access with exclusive cosmetics, and the ability to create your own Treasure Trails. Learn more on the <Link href="/shopper/hunt-pass" className="text-amber-600 hover:underline">Hunt Pass page</Link>.
+        Hunt Pass is the competitive layer on top of the Explorer's Guild. For $4.99/month (included free with Grandmaster rank) you get a 1.5× XP multiplier on all actions, 12-hour early access to Legendary items, seasonal challenge access with exclusive cosmetics, and the ability to create your own Treasure Trails. Learn more on the <Link href="/shopper/hunt-pass" className="text-amber-600 hover:underline">Hunt Pass page</Link>.
       </>
     ),
   },

@@ -2,6 +2,7 @@ import { ExplorerRank, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { createNotification } from './notificationService';
 import { publicMemberLabel } from '../utils/publicDisplayName';
+import { hasHuntPass, hasPaidHuntPass, huntPassFields } from '../lib/huntPass';
 import { isUniqueViolation } from '../utils/uniqueViolation'; // 2026-11-05: PointsTransaction.idempotencyKey
 
 /**
@@ -190,6 +191,13 @@ export function getRankForXp(xp: number): ExplorerRank {
   return 'INITIATE';
 }
 
+const RANK_ORDER: ExplorerRank[] = ['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'];
+
+/** The higher of two ranks; a missing rank counts as INITIATE. */
+export function higherRank(a: ExplorerRank | null | undefined, b: ExplorerRank): ExplorerRank {
+  return a && RANK_ORDER.indexOf(a) > RANK_ORDER.indexOf(b) ? a : b;
+}
+
 /**
  * Get minimum XP required for a rank
  */
@@ -345,14 +353,11 @@ export async function awardXp(
       return null;
     }
 
-    // Calculate old rank before XP increment
-    const oldRank = getRankForXp(user?.guildXp || 0);
-
     // Hunt Pass 1.5x XP multiplier — applied automatically unless the caller
     // already applied it (preMultipliedHuntPassXp: true), e.g. cap-clamped
     // awards or a custom formula like the Treasure Hunt scan helper.
     let finalAmount = amount;
-    if (!context?.preMultipliedHuntPassXp && user?.huntPassActive && user?.huntPassExpiry && user.huntPassExpiry > new Date()) {
+    if (!context?.preMultipliedHuntPassXp && hasHuntPass(user)) {
       finalAmount = Math.round(amount * 1.5);
     }
 
@@ -402,23 +407,29 @@ export async function awardXp(
       },
     });
 
-    // Recalculate rank based on new XP
-    const newRank = getRankForXp(updatedUser.guildXp);
-    const rankIncreased = newRank !== oldRank;
+    // Ranks are permanent milestones: guildXp is a spendable balance, so it may only ever RAISE the stored rank.
+    // The conditional updateMany makes the raise atomic, so two concurrent awards notify once.
+    const balanceRank = getRankForXp(updatedUser.guildXp);
+    const storedRank: ExplorerRank = updatedUser.explorerRank ?? 'INITIATE';
+    const newRank = higherRank(storedRank, balanceRank);
+    let rankIncreased = false;
 
-    if (rankIncreased) {
-      await prisma.user.update({
-        where: { id: userId },
+    if (newRank !== storedRank) {
+      const raised = await prisma.user.updateMany({
+        where: { id: userId, explorerRank: { in: RANK_ORDER.slice(0, RANK_ORDER.indexOf(newRank)) } },
         data: { explorerRank: newRank },
       });
+      rankIncreased = raised.count === 1;
+    }
 
+    if (rankIncreased) {
       // Send rank-up notification
       await createNotification(
         userId,
         'RANK_UP',
         `You've reached ${newRank}!`,
-        `Congratulations! You've advanced to ${newRank} rank. Keep hunting!`,
-        `/shopper/profile`, // deep link to profile page
+        rankUpMessage(newRank, updatedUser),
+        newRank === 'GRANDMASTER' ? `/shopper/hunt-pass` : `/shopper/profile`, // deep link
         'OPERATIONAL'
       );
     }
@@ -432,6 +443,67 @@ export async function awardXp(
   } catch (error) {
     console.error(`[xpService] Failed to award ${amount} XP to user ${userId}:`, error);
     return null;
+  }
+}
+
+/**
+ * Rank-up notification text. Reaching Grandmaster includes the Hunt Pass at no cost. A shopper who is paying for it
+ * is told their subscription still renews: nothing is canceled or changed for them automatically.
+ */
+function rankUpMessage(
+  rank: ExplorerRank,
+  user: {
+    huntPassActive?: boolean | null;
+    huntPassExpiry?: Date | null;
+    huntPassBillingProcessor?: string | null;
+    huntPassCancelAtPeriodEnd?: boolean | null;
+  }
+): string {
+  const base = `Congratulations! You've advanced to ${rank} rank. Keep hunting!`;
+  if (rank !== 'GRANDMASTER') return base;
+  let message = `${base} Hunt Pass is now included with your rank at no cost, and it does not expire.`;
+  if (hasPaidHuntPass(user) && user.huntPassBillingProcessor === 'square' && !user.huntPassCancelAtPeriodEnd) {
+    const next = user.huntPassExpiry!.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    message += ` Your paid Hunt Pass subscription still renews at $4.99 on ${next} until you cancel it on the Hunt Pass page.`;
+  }
+  return message;
+}
+
+const RATCHET_SELECT = {
+  guildXp: true,
+  lifetimeXpEarned: true,
+  explorerRank: true,
+  huntPassActive: true,
+  huntPassExpiry: true,
+  huntPassBillingProcessor: true,
+  huntPassCancelAtPeriodEnd: true,
+} as const;
+
+/**
+ * Raise a stored rank from lifetime XP (spend and claw-back paths). The conditional write means only one caller
+ * performs the raise, so reaching Grandmaster this way sends the included-pass notice exactly once. Inside a
+ * caller's transaction the notice is written with that transaction, so a rollback takes it back too.
+ */
+async function raiseRankFromLifetime(
+  userId: string,
+  newRank: ExplorerRank,
+  user: Parameters<typeof rankUpMessage>[1],
+  tx?: SpendXpTx
+): Promise<void> {
+  const client: Prisma.TransactionClient = (tx ?? prisma) as Prisma.TransactionClient;
+  const raised = await client.user.updateMany({
+    where: { id: userId, explorerRank: { in: RANK_ORDER.slice(0, RANK_ORDER.indexOf(newRank)) } },
+    data: { explorerRank: newRank },
+  });
+  if (raised.count !== 1 || newRank !== 'GRANDMASTER') return;
+  const title = `You've reached ${newRank}!`;
+  const body = rankUpMessage(newRank, user);
+  if (tx) {
+    await client.notification.create({
+      data: { userId, type: 'RANK_UP', title, body, link: '/shopper/hunt-pass', channel: 'OPERATIONAL' },
+    });
+  } else {
+    await createNotification(userId, 'RANK_UP', title, body, '/shopper/hunt-pass', 'OPERATIONAL');
   }
 }
 
@@ -521,7 +593,7 @@ export async function spendXp(
     // Fetch updated user for rank recalculation — use lifetimeXpEarned (permanent milestone)
     const updatedUser = await client.user.findUnique({
       where: { id: userId },
-      select: { guildXp: true, lifetimeXpEarned: true, explorerRank: true },
+      select: RATCHET_SELECT,
     });
     if (!updatedUser) return false;
 
@@ -541,17 +613,13 @@ export async function spendXp(
     // Use lifetimeXpEarned for the threshold check, but also apply a ratchet against
     // the current stored rank. This guards against users whose lifetimeXpEarned was
     // not backfilled (e.g. XP seeded directly into guildXp before the field existed).
-    const RANK_ORDER: ExplorerRank[] = ['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'];
     const lifetimeRank = getRankForXp(updatedUser.lifetimeXpEarned);
     const lifetimeRankIdx = RANK_ORDER.indexOf(lifetimeRank);
     const currentRankIdx = RANK_ORDER.indexOf(updatedUser.explorerRank);
     // Never decrease rank below what the user currently holds
     const newRank = lifetimeRankIdx >= currentRankIdx ? lifetimeRank : updatedUser.explorerRank;
     if (newRank !== updatedUser.explorerRank) {
-      await client.user.update({
-        where: { id: userId },
-        data: { explorerRank: newRank },
-      });
+      await raiseRankFromLifetime(userId, newRank, updatedUser, tx);
     }
 
     return true;
@@ -662,21 +730,22 @@ export async function getUserXpProfile(userId: string) {
     const progress = getRankProgress(user.guildXp);
     const spendable = await getSpendableXp(userId);
 
-    // Recalculate rank from guildXp on every profile fetch to guard against
-    // stale DB values (e.g. user spent XP below a rank threshold before the
-    // rank-ratchet logic existed, or direct DB seeding).
-    const freshRank = getRankForXp(user.guildXp);
+    // The higher of the stored rank and the rank the balance reaches: spending XP never lowers a rank, and a
+    // stored value that lags the balance (direct DB seeding) still reads correctly.
+    const rank = higherRank(user.explorerRank, progress.currentRank);
+    const nextRank = RANK_ORDER[RANK_ORDER.indexOf(rank) + 1] ?? null;
 
     return {
       guildXp: user.guildXp,
       spendableXp: spendable,
-      explorerRank: freshRank,
+      explorerRank: rank,
       huntPassActive: user.huntPassActive,
       huntPassExpiry: user.huntPassExpiry,
+      ...huntPassFields({ ...user, explorerRank: rank }),
       rankProgress: {
         currentXp: progress.currentXp,
-        nextRankXp: progress.nextRankXp,
-        nextRank: progress.nextRank,
+        nextRankXp: nextRank ? RANK_THRESHOLDS[nextRank] : null,
+        nextRank,
       },
     };
   } catch (error) {
@@ -697,13 +766,14 @@ export async function applyHuntPassMultiplier(userId: string, baseXp: number): P
       select: {
         huntPassActive: true,
         huntPassExpiry: true,
+        explorerRank: true,
       },
     });
 
     if (!user) return baseXp;
 
-    // Check if Hunt Pass is active and not expired
-    if (user.huntPassActive && user.huntPassExpiry && user.huntPassExpiry > new Date()) {
+    // Paid, trial or included with Grandmaster
+    if (hasHuntPass(user)) {
       return Math.round(baseXp * 1.5);
     }
 
@@ -748,10 +818,10 @@ export async function computeTreasureHuntScanXp(userId: string, rank: ExplorerRa
   try {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { huntPassActive: true, huntPassExpiry: true },
+      select: { huntPassActive: true, huntPassExpiry: true, explorerRank: true },
     });
 
-    if (user?.huntPassActive && user?.huntPassExpiry && user.huntPassExpiry > new Date()) {
+    if (hasHuntPass(user)) {
       multiplied = Math.round(multiplied * 1.1);
     }
   } catch (error) {
@@ -952,19 +1022,15 @@ export async function clawBackChargebackXp(
     // chargeback clawback removes spendable XP but does not demote rank.
     const updatedUser = await prisma.user.findUnique({
       where: { id: userId },
-      select: { guildXp: true, lifetimeXpEarned: true, explorerRank: true },
+      select: RATCHET_SELECT,
     });
     if (updatedUser) {
-      const RANK_ORDER: ExplorerRank[] = ['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'];
       const lifetimeRank = getRankForXp(updatedUser.lifetimeXpEarned);
       const lifetimeRankIdx = RANK_ORDER.indexOf(lifetimeRank);
       const currentRankIdx = RANK_ORDER.indexOf(updatedUser.explorerRank);
       const newRank = lifetimeRankIdx >= currentRankIdx ? lifetimeRank : updatedUser.explorerRank;
       if (newRank !== updatedUser.explorerRank) {
-        await prisma.user.update({
-          where: { id: userId },
-          data: { explorerRank: newRank },
-        });
+        await raiseRankFromLifetime(userId, newRank, updatedUser);
       }
     }
 

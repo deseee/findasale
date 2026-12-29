@@ -67,7 +67,7 @@ const RANK_THRESHOLDS: RankInfo[] = [
     emoji: '👑',
     label: 'Grandmaster',
     milestone: 'Mastery achieved',
-    perks: ['Hold items for 90 minutes', 'All holds auto-confirm', '6-hour early access', 'Unlimited wishlist', 'All cosmetics unlocked', 'Hunt Pass included while active Grandmaster'],
+    perks: ['Hold items for 90 minutes', 'All holds auto-confirm', '6-hour early access', 'Unlimited wishlist', 'All cosmetics unlocked', 'Hunt Pass included free: see Rare and Legendary items right away'],
   },
 ];
 
@@ -911,7 +911,7 @@ const GuildPrimerPage = () => {
                 },
                 {
                   q: 'Can I lose my rank?',
-                  a: 'At the annual reset (January 1st), everyone drops one tier. Grandmaster becomes Sage, Sage becomes Ranger, Ranger becomes Scout, Scout becomes Initiate. Your XP resets to the floor of your new rank. The soft floor means you can never drop more than one tier. One exception: if you reached Grandmaster, your free Hunt Pass stays with you for life.',
+                  a: 'Ranks are permanent. Spending XP never lowers your rank. Each January 1 (UTC) a new season starts and the season leaderboard begins fresh, while you keep your rank and your XP.',
                 },
                 {
                   q: "What's the fastest path to Scout?",
@@ -923,7 +923,7 @@ const GuildPrimerPage = () => {
                 },
                 {
                   q: 'What happens when I reach Grandmaster?',
-                  a: 'Hunt Pass is included free while you hold Grandmaster status. It renews each year you re-qualify after the January reset. If you drop below Grandmaster, the pass lapses. Re-qualify and it restores automatically.',
+                  a: 'Hunt Pass is included free with your Grandmaster rank. Ranks are permanent, so it does not expire. If you already pay for Hunt Pass, that paid subscription keeps renewing until you cancel it on the Hunt Pass page.',
                 },
               ].map((faq, idx) => (
                 <details key={idx} className="bg-white dark:bg-gray-800 rounded-lg p-6 border border-warm-200 dark:border-gray-700">

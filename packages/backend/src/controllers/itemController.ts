@@ -86,6 +86,7 @@ import { ensureCurrentTermsId } from '../services/consignorTermsService';
 import { normalizeTextField } from '../services/textHomoglyphs'; // 2026-10-27: mixed-script homoglyph fix on title/description writes
 import { recordItemPriceHistory, markdownRestorePrice, MANUAL_PRICE_MARKDOWN_CLEAR, EXCLUDE_MARKDOWN_RESET } from '../utils/itemPriceHistory'; // 2026-10-29: price audit trail + markdown state rules
 import { hideSourceName, saleDateFields } from '../utils/saleTimeZone';
+import { hasHuntPass } from '../lib/huntPass';
 
 /**
  * Bug #469: Live-listing edit propagation.
@@ -5904,8 +5905,7 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
     }
 
     // Hunt Pass required
-    const hasHuntPass = req.user.huntPassActive && req.user.huntPassExpiry && req.user.huntPassExpiry > new Date();
-    if (!hasHuntPass) {
+    if (!hasHuntPass(req.user)) {
       return res.status(403).json({ message: 'Hunt Pass subscription required' });
     }
 

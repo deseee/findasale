@@ -113,6 +113,7 @@ const RANK_PERKS: Record<ExplorerRank, string[]> = {
     'Hold items for 90 minutes',
     'Hold 3 items at the same time',
     '6-hour early access to Legendary items',
+    'Hunt Pass included free: see Rare and Legendary items right away',
     'Unlimited wishlist',
     'All holds auto-confirm automatically',
     'Permanent Hall of Fame eligibility',

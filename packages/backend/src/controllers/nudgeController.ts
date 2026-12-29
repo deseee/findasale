@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { generateNudges, shouldDispatchNudges, Nudge, UserState } from '../services/nudgeService';
+import { hasRankHuntPass } from '../lib/huntPass';
 
 /**
  * GET /api/nudges
@@ -30,6 +31,7 @@ export const getNudges = async (req: AuthRequest, res: Response): Promise<void> 
         id: true,
         visitStreak: true,
         huntPassActive: true,
+        explorerRank: true,
       },
     });
 
@@ -48,7 +50,8 @@ export const getNudges = async (req: AuthRequest, res: Response): Promise<void> 
       userId: user.id,
       favoritesCount,
       visitStreak: user.visitStreak,
-      huntPassActive: user.huntPassActive,
+      // never pitch the pass to someone who already has it, including through their rank
+      huntPassActive: user.huntPassActive || hasRankHuntPass(user),
     };
 
     // Generate nudges

@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from './AuthContext';
+import { userHasHuntPass } from '../lib/huntPass';
 import { useOrganizerTier } from '../hooks/useOrganizerTier';
 import { useMyWorkspaceMemberships } from '../hooks/useWorkspace';
 import api from '../lib/api';
@@ -212,9 +213,9 @@ const AvatarDropdown: React.FC<AvatarDropdownProps> = ({ onBecomeOrganizer }) =>
           identifier={user.name || user.email}
           name={user.name}
           email={user.email}
-          huntPassActive={user.huntPassActive}
+          huntPassActive={userHasHuntPass(user)}
           size={32}
-          title={user.huntPassActive ? 'Hunt Pass subscriber' : undefined}
+          title={userHasHuntPass(user) ? 'Hunt Pass member' : undefined}
         />
 
         {/* User name label (hidden on very small screens) */}
@@ -257,9 +258,9 @@ const AvatarDropdown: React.FC<AvatarDropdownProps> = ({ onBecomeOrganizer }) =>
                 identifier={user.name || user.email}
                 name={user.name}
                 email={user.email}
-                huntPassActive={user.huntPassActive}
+                huntPassActive={userHasHuntPass(user)}
                 size={40}
-                title={user.huntPassActive ? 'Hunt Pass subscriber' : undefined}
+                title={userHasHuntPass(user) ? 'Hunt Pass member' : undefined}
               />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-warm-900 dark:text-warm-100 truncate">
@@ -268,7 +269,7 @@ const AvatarDropdown: React.FC<AvatarDropdownProps> = ({ onBecomeOrganizer }) =>
                 <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
                   {user.email}
                 </p>
-                {user.huntPassActive && (
+                {userHasHuntPass(user) && (
                   <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-0.5 flex items-center gap-1">
                     <Trophy size={12} className="inline" />
                     Hunt Pass Active

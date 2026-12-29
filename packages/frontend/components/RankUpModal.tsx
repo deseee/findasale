@@ -29,7 +29,7 @@ const RANK_BENEFITS: Record<ExplorerRank, string[]> = {
   SCOUT: ['45 min holds', 'Scout Reveal (5 XP)', 'Haul Unboxing (2 XP)'],
   RANGER: ['60 min holds', '2 concurrent holds', 'Legendary early access (2h)'],
   SAGE: ['75 min holds', '3 concurrent holds', 'Legendary early access (4h)'],
-  GRANDMASTER: ['90 min holds', 'Auto-confirm all holds', 'Legendary early access (6h)'],
+  GRANDMASTER: ['90 min holds', 'Auto-confirm all holds', 'Legendary early access (6h)', 'Hunt Pass included free: see Rare and Legendary items right away'],
 };
 
 export const RankUpModal: React.FC<RankUpModalProps> = ({ rank, onDismiss }) => {

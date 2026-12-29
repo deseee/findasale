@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import * as Sentry from '@sentry/node';
 import { AuthRequest } from './auth';
+import { hasRankHuntPass } from '../lib/huntPass';
 
 /**
  * Feature #21: User Impact Scoring in Sentry
@@ -36,14 +37,14 @@ export const sentryUserContext = (req: AuthRequest, res: Response, next: NextFun
     let impactLevel: 'HIGH' | 'MEDIUM' | 'LOW' = 'LOW';
     if (tier === 'PRO' || tier === 'TEAMS') {
       impactLevel = 'HIGH';
-    } else if (user.points >= 100 || user.huntPassActive) {
+    } else if (user.points >= 100 || (user.huntPassActive || hasRankHuntPass(user))) {
       impactLevel = 'MEDIUM';
     }
 
     // Set individual tags for filtering in Sentry dashboard
     Sentry.setTag('user.tier', tier);
     Sentry.setTag('user.points', user.points || 0);
-    Sentry.setTag('user.huntPass', user.huntPassActive ? 'active' : 'inactive');
+    Sentry.setTag('user.huntPass', (user.huntPassActive || hasRankHuntPass(user)) ? 'active' : 'inactive');
     Sentry.setTag('impact_level', impactLevel);
 
     // Set detailed context object for error inspection

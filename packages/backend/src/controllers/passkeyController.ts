@@ -19,6 +19,7 @@ import {
   getAndValidateChallenge,
   clearChallenge,
 } from '../lib/webauthnChallenges';
+import { huntPassFields } from '../lib/huntPass';
 
 const WEBAUTHN_RP_ID = process.env.WEBAUTHN_RP_ID || 'localhost';
 const WEBAUTHN_ORIGIN = process.env.WEBAUTHN_ORIGIN || 'http://localhost:3000';
@@ -479,6 +480,7 @@ export const authenticateComplete = async (req: Request, res: Response) => {
           createdAt: user.createdAt.toISOString(),
           huntPassActive: user.huntPassActive,
           huntPassExpiry: user.huntPassExpiry,
+          ...huntPassFields(user),
           guildXp: user.guildXp || 0, // Phase 2a: Explorer's Guild XP
         },
         jwtSecret,

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { GetStaticProps } from 'next';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../components/AuthContext';
+import { userHasHuntPass } from '../lib/huntPass';
 import { serverFetch } from '@/lib/serverFetch';
 import api from '../lib/api';
 
@@ -14,6 +15,7 @@ interface ShopperRank {
   score: number;
   explorerRank: string;
   huntPassActive?: boolean;
+  hasHuntPass?: boolean;
   badges?: Array<{
     id: string;
     name: string;
@@ -159,8 +161,8 @@ const Leaderboard = ({
                         <div>
                           <p className="text-warm-900 dark:text-warm-100 font-semibold text-lg">
                             {shopper.name}
-                            {shopper.huntPassActive && (
-                              <span className="ml-1.5" title="Hunt Pass subscriber">🏆</span>
+                            {userHasHuntPass(shopper) && (
+                              <span className="ml-1.5" title="Hunt Pass member">🏆</span>
                             )}
                           </p>
                           <p className="text-sm text-warm-600 dark:text-warm-400">{shopper.explorerRank}</p>

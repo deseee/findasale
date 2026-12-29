@@ -3,6 +3,7 @@ import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { publicMemberLabel } from '../utils/publicDisplayName';
 import { opaqueUserId } from '../utils/opaqueUserId';
+import { hasHuntPass } from '../lib/huntPass';
 
 /**
  * Get top shoppers by guildXp
@@ -21,6 +22,7 @@ export const getShopperLeaderboard = async (req: Request, res: Response) => {
         guildXp: true,
         explorerRank: true,
         huntPassActive: true,
+        huntPassExpiry: true,
         userBadges: {
           select: {
             id: true,
@@ -53,6 +55,7 @@ export const getShopperLeaderboard = async (req: Request, res: Response) => {
       score: user.guildXp ?? 0,
       explorerRank: user.explorerRank,
       huntPassActive: user.huntPassActive ?? false,
+      hasHuntPass: hasHuntPass(user),
       badges: user.userBadges.map((ub) => ({
         id: ub.badge.id,
         name: ub.badge.name,

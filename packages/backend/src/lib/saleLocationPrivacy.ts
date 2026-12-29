@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------------------------
 import { datesAreDayOnly, knownSaleTimeZone } from '../utils/saleTimeZone';
 import { getRankBenefits } from '../utils/rankUtils';
+import { hasHuntPass } from './huntPass';
 
 /** How long after publish a shopper with no early access (anonymous / Initiate, no Hunt Pass) waits. */
 export const RARE_EARLY_ACCESS_HOURS = 6;
@@ -96,15 +97,14 @@ export function legendaryHoldEndsAt(item: any): Date | null {
 
 /**
  * True when the viewer is NOT entitled to see this item yet (embargo / early-access windows).
- *  - Hunt Pass holders: nothing is held.
+ *  - Hunt Pass holders (paid, trial or included with Grandmaster, lib/huntPass): nothing is held.
  *  - Legendary items: held until legendaryHoldEndsAt, minus the viewer's rank head start
  *    (utils/rankUtils legendaryEarlyAccessHours: Initiate and anonymous 0, Scout 1, Ranger 2, Sage 4, Grandmaster 6).
  *  - RARE items: 6h from creation. Other items: earlyAccessUntil. Rank gives no head start on these.
  * Owner, staff and admin exemptions are the caller's job.
  */
 export function isItemEmbargoedForViewer(item: any, viewer: any, now: Date = new Date()): boolean {
-  const hasHuntPass = Boolean(viewer?.huntPassActive && viewer?.huntPassExpiry && new Date(viewer.huntPassExpiry) > now);
-  if (hasHuntPass) return false;
+  if (hasHuntPass(viewer, now)) return false;
   const ageHours = item.createdAt ? (now.getTime() - new Date(item.createdAt).getTime()) / 3600000 : Infinity;
   if (item.rarity === 'RARE' && ageHours < RARE_EARLY_ACCESS_HOURS) return true;
   if (isLegendaryItem(item)) {

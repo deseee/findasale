@@ -10,7 +10,7 @@ const entry: GuideEntry = {
   videoUrl: undefined,
   body: `# Rare Finds and Early Access: why subscribers see items first
 
-Some items on FindA.Sale are flagged as Rare or Legendary. Hunt Pass subscribers see them 30 minutes before they go live to everyone else. This guide explains what those tags mean and why the timing gap matters.
+Some items on FindA.Sale are flagged as Rare or Legendary. Hunt Pass subscribers (including every Grandmaster, who has it free) see them before everyone else: 6 hours early for Rare items and 12 hours early for Legendary items. This guide explains what those tags mean and why the timing gap matters.
 
 ---
 
@@ -28,26 +28,26 @@ Both appear with a badge on the item card. You can filter by Rarity in the searc
 
 ## How Early Access works
 
-When an organizer publishes a Rare or Legendary item, it becomes visible to Hunt Pass subscribers immediately. Free shoppers won't see it for 30 minutes.
+When an organizer publishes a Rare or Legendary item, it becomes visible to Hunt Pass subscribers immediately. Free shoppers won't see a Rare item for 6 hours, or a Legendary item for 12 hours. Higher shopper ranks see Legendary items a few hours early too.
 
-During those 30 minutes you can:
+During that window you can:
 
 - View the full listing and photos
 - Place a hold if the organizer allows holds
 - Message the organizer with questions
 - Decide whether you want it before anyone else knows it exists
 
-When the 30-minute window closes, the item goes fully public. Any shopper can hold or buy it from that point forward.
+When the early access window closes, the item goes fully public. Any shopper can hold or buy it from that point forward.
 
 ---
 
-## Why 30 minutes matters
+## Why the head start matters
 
 At estate sales, consignment shops, auctions, and flea markets, one-of-a-kind items don't sit. They get claimed fast, sometimes within the first few minutes of going live.
 
 If you're a free shopper and you see a Rare item for the first time, it may already have a hold on it. The window was already open and someone else moved first.
 
-Thirty minutes is enough time to look it over, check comparable prices on your own, and make a decision without racing. That's the actual value: you're evaluating, not just reacting.
+Several hours is enough time to look it over, check comparable prices on your own, and make a decision without racing. That's the actual value: you're evaluating, not just reacting.
 
 ---
 
@@ -64,7 +64,7 @@ Hunt Pass members also get push notifications when a Rare or Legendary item matc
 
 ## What happens after Early Access ends
 
-The item goes fully public. Every shopper on the platform can see it, hold it, or buy it. The badge stays on the listing so shoppers know what tier it is, but the timing advantage is gone. Once the 30-minute window closes, it's the same listing for every shopper: whoever holds or buys it first gets it, subscriber or not.`,
+The item goes fully public. Every shopper on the platform can see it, hold it, or buy it. The badge stays on the listing so shoppers know what tier it is, but the timing advantage is gone. Once the window closes, it's the same listing for every shopper: whoever holds or buys it first gets it, subscriber or not.`,
 };
 
 export default entry;

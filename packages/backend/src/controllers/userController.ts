@@ -8,6 +8,7 @@ import { stripSensitiveUserFields } from '../utils/authSecurity';
 import { firstNameLastInitial, publicMemberLabel } from '../utils/publicDisplayName';
 import { handOffCrewsBeforeUserDeletion } from '../services/crewService'; // crew founder/memberCount handoff before user.delete
 import { withSaleDateFields } from '../utils/saleTimeZone';
+import { HUNT_PASS_INCLUDED_CODE, hasRankHuntPass, huntPassFields } from '../lib/huntPass';
 
 // Helper function to convert Decimal values to numbers recursively
 const convertDecimalsToNumbers = (obj: any) => {
@@ -159,6 +160,7 @@ export const getUserProfile = async (req: AuthRequest, res: Response) => {
     const safeUser = stripSensitiveUserFields(user);
     res.json({
       ...safeUser,
+      ...huntPassFields(user),
       organizer: user.organizer ? withoutConnectedAccountKeys(user.organizer) : null,
     });
   } catch (error) {
@@ -591,11 +593,18 @@ export const activateHuntPassTrial = async (req: AuthRequest, res: Response) => 
     // Check if user has ever had Hunt Pass (huntPassExpiry is null if never had it)
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { huntPassActive: true, huntPassExpiry: true },
+      select: { huntPassActive: true, huntPassExpiry: true, explorerRank: true },
     });
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (hasRankHuntPass(user)) {
+      return res.status(409).json({
+        code: HUNT_PASS_INCLUDED_CODE,
+        message: 'Hunt Pass is already included free with your Grandmaster rank. No trial is needed.',
+      });
     }
 
     // If huntPassExpiry is set (not null), user has already used trial or had active pass
@@ -625,6 +634,7 @@ export const activateHuntPassTrial = async (req: AuthRequest, res: Response) => 
       message: 'Hunt Pass trial activated! Enjoy 7 days of 1.5x XP and early access.',
       huntPassActive: updatedUser.huntPassActive,
       huntPassExpiry: updatedUser.huntPassExpiry,
+      ...huntPassFields(updatedUser),
     });
   } catch (error) {
     console.error('Error activating Hunt Pass trial:', error);

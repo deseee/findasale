@@ -30,6 +30,7 @@ import { organizerHasTier } from '../utils/tierAccess';
 import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 import { hasQaBypass, isEmailRefusedForSignup, SIGNUP_EMAIL_REFUSED } from '../lib/signupEmailPolicy';
 import { withSaleDateFields } from '../utils/saleTimeZone';
+import { huntPassFields, hasRankHuntPass } from '../lib/huntPass';
 
 const router = Router();
 
@@ -377,6 +378,9 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
           organizerTokenVersion: updated?.tokenVersion ?? 0,
           onboardingComplete: updated?.onboardingComplete ?? false,
           guildXp: updatedUser.guildXp || 0,
+          huntPassActive: updatedUser.huntPassActive,
+          huntPassExpiry: updatedUser.huntPassExpiry,
+          ...huntPassFields(updatedUser),
           ...supportSessionClaims(req.user),
         },
         process.env.JWT_SECRET!,
@@ -451,6 +455,9 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
         organizerTokenVersion: organizer?.tokenVersion ?? 0,
         onboardingComplete: organizer?.onboardingComplete ?? false,
         guildXp: updatedUser.guildXp || 0, // Phase 2a: Explorer's Guild XP
+        huntPassActive: updatedUser.huntPassActive,
+        huntPassExpiry: updatedUser.huntPassExpiry,
+        ...huntPassFields(updatedUser),
         ...supportSessionClaims(req.user),
       },
       process.env.JWT_SECRET!,
@@ -968,6 +975,9 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
     }
     if (benefits.legendaryEarlyAccessHours > 0) {
       perksUnlocked.push(`${benefits.legendaryEarlyAccessHours}-hour legendary early access`);
+    }
+    if (hasRankHuntPass(user)) {
+      perksUnlocked.push('Hunt Pass included free: see Rare and Legendary items right away');
     }
     if (benefits.microSinksAvailable.scoutReveal) {
       perksUnlocked.push('Micro-sinks (scout reveal, haul unboxing, bump post)');

@@ -21,6 +21,7 @@ import { releaseAccountQuarantine } from '../services/quarantineService';
 import { dropUserSockets } from '../lib/dropUserSockets';
 import { triggerSaleTakedownRevalidation, citySlugFromCityState } from '../services/revalidationService'; // 2026-10-23: purge a deleted sale's cached public pages
 import { saleDateFields } from '../utils/saleTimeZone';
+import { huntPassFields } from '../lib/huntPass';
 
 // BUG #2: role display helper — the scalar `user.role` (deprecated) can drift out of
 // sync with the canonical `user.roles[]` array. Compute the highest-precedence role
@@ -2783,6 +2784,7 @@ export const impersonateUser = async (req: AuthRequest, res: Response) => {
         createdAt: targetUser.createdAt.toISOString(),
         huntPassActive: targetUser.huntPassActive,
         huntPassExpiry: targetUser.huntPassExpiry,
+        ...huntPassFields(targetUser),
         guildXp: targetUser.guildXp || 0,
         impersonatedBy: adminUserId, // trace claim — any action taken during this session is attributable
         // 2026-09-25 (exit-impersonation-adr): req.user here IS the admin (this whole router

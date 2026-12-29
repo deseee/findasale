@@ -32,7 +32,7 @@ Shoppers use FindA.Sale to:
 - **Buy online**: Checkout directly online for pre-sale purchases or auction wins
 - **Save favorites**: Follow organizers and save sales for easy reference
 - **Engage via Explorer's Guild**: Earn XP from activities (visits, purchases, hauls, reviews), progress through five ranks (Initiate → Grandmaster), unlock perks like longer hold times and early access to Rare items
-- **Unlock Hunt Pass**: Optional $4.99/month tier for 1.5× XP multiplier, 6/12-hour early access to Rare/Legendary items, seasonal challenges, Treasure Trail creation
+- **Unlock Hunt Pass**: Optional $4.99/month tier (included free with Grandmaster rank) for 1.5× XP multiplier, 6/12-hour early access to Rare/Legendary items, seasonal challenges, Treasure Trail creation
 
 **Key Shopper Features:**
 - **Condition Ratings:** Every item rated S (Like New) through D (Poor) so shoppers know what to expect

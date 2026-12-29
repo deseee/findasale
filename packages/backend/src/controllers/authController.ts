@@ -26,6 +26,7 @@ import { issueRefreshToken } from '../services/refreshTokenService';
 import { finishApprovedClaim } from '../services/claimRequestService';
 import { enforceOAuthAssertion } from '../utils/oauthAssertion';
 import { createNotification } from '../lib/notificationService';
+import { huntPassFields } from '../lib/huntPass';
 
 // SECURITY FIX P0: OAuth redirect URI allowlist to prevent open redirect attacks
 const ALLOWED_REDIRECT_URIS = () => {
@@ -759,6 +760,7 @@ export const oauthLogin = async (req: Request, res: Response) => {
         createdAt: user.createdAt.toISOString(),
         huntPassActive: user.huntPassActive,
         huntPassExpiry: user.huntPassExpiry,
+        ...huntPassFields(user),
         guildXp: user.guildXp || 0, // Phase 2a: Explorer's Guild XP
         // explorerRank removed: fetch fresh from /api/xp/profile instead of caching stale rank in JWT
       },
@@ -912,6 +914,7 @@ async function mintSessionTokens(
       createdAt: user.createdAt.toISOString(),
       huntPassActive: user.huntPassActive,
       huntPassExpiry: user.huntPassExpiry,
+      ...huntPassFields(user),
       guildXp: user.guildXp || 0, // Phase 2a: Explorer's Guild XP
       // explorerRank removed: fetch fresh from /api/xp/profile instead of caching stale rank in JWT
     },
@@ -1267,6 +1270,7 @@ export const redeemInvite = async (req: Request, res: Response) => {
         createdAt: updatedUser.createdAt.toISOString(),
         huntPassActive: updatedUser.huntPassActive,
         huntPassExpiry: updatedUser.huntPassExpiry,
+        ...huntPassFields(updatedUser),
         guildXp: updatedUser.guildXp || 0, // Phase 2a: Explorer's Guild XP
         // explorerRank removed: fetch fresh from /api/xp/profile instead of caching stale rank in JWT
       },

@@ -5,6 +5,7 @@ import { AuthRequest } from '../middleware/auth';
 import { createNotification } from '../services/notificationService';
 import { ExplorerRank } from '@prisma/client';
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
+import { hasHuntPass as holdsHuntPass } from '../lib/huntPass';
 
 const flashDealCreateSchema = z.object({
   itemId: z.string().min(1),
@@ -169,7 +170,7 @@ export const getActiveFlashDeals = async (req: Request | AuthRequest, res: Respo
         viewerAccess = user;
         userRank = user.explorerRank;
         // Check if Hunt Pass is active and not expired
-        hasHuntPass = !!(user.huntPassActive && user.huntPassExpiry && user.huntPassExpiry > now);
+        hasHuntPass = holdsHuntPass(user, now);
       }
     }
 

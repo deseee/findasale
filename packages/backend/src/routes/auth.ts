@@ -19,6 +19,7 @@ import { normalizeEmailInput, passwordProblem, stripSensitiveUserFields, hashOpa
 import { requireSameSiteOrigin } from '../middleware/requireSameSiteOrigin'; // 2026-09-30: Origin/Referer allowlist for the CSRF-exempt cookie POSTs /logout and /refresh
 import { signSocketToken, SOCKET_TOKEN_TTL_SECONDS } from '../lib/socketToken';
 import { rotateRefreshToken, revokeAllRefreshTokensForUser, revokeFamilyOfToken, setRefreshCookie } from '../services/refreshTokenService';
+import { huntPassFields } from '../lib/huntPass';
 
 // Auth validation schemas
 const changePasswordSchema = z.object({
@@ -745,6 +746,8 @@ router.get('/me', authenticate, async (req: AuthRequest, res: Response) => {
   res.json({
     user: {
       ...safeUser,
+      // Derived entitlement (paid, trial or included with Grandmaster)
+      ...huntPassFields(req.user),
       organizerTier,
       // S-TIER-RECONCILE: emit the JWT-shaped field name too, so any consumer
       // reading either `organizerTier` or `subscriptionTier` gets the same

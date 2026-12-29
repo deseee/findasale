@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { Ticket, Sparkles, Lock } from 'lucide-react';
 import api from '../lib/api';
 import { useAuth } from '../components/AuthContext';
+import { userHasHuntPass } from '../lib/huntPass';
 import { useRedirectWhen } from '../hooks/useRedirect';
 import { useToast } from '../components/ToastContext';
 import { RarityBoostModal } from '../components/RarityBoostModal';
@@ -185,7 +186,7 @@ const CouponsPage = () => {
   const monthlyUsageByTier = couponsData?.monthlyUsageByTier ?? {};
   const spendableXp = xpProfile?.spendableXp ?? 0;
   // Use API-sourced huntPassActive from xpProfile (freshly computed from huntPassExpiry) to prevent stale JWT data
-  const huntPassActive = xpProfile?.huntPassActive ?? false;
+  const huntPassActive = userHasHuntPass(xpProfile);
 
   const organizerCanGenerate = spendableXp >= 50 && !organizerGenerateMutation.isPending;
 

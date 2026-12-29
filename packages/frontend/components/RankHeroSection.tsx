@@ -38,7 +38,7 @@ const RANK_PERKS: Record<ExplorerRank, string[]> = {
   GRANDMASTER: [
     'Hold items for 90 minutes',
     'All holds auto-confirm',
-    '6-hour early access',
+    '6-hour early access (with your included Hunt Pass you see them right away)',
     'Unlimited wishlist',
     'All cosmetics unlocked',
   ],
@@ -120,7 +120,7 @@ const NEXT_RANK_PERKS: Record<ExplorerRank, string> = {
   RANGER:
     '75-min holds, 3 concurrent holds, and 4-hour early access',
   SAGE:
-    'auto-confirm holds, 6-hour early access, all cosmetics free',
+    'auto-confirm holds, 6-hour early access, free Hunt Pass so you see Legendary items right away, all cosmetics free',
   GRANDMASTER: 'Peak rank achieved. All perks unlocked 👑',
 };
 

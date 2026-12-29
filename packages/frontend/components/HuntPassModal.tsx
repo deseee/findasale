@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
+import { useAuth } from './AuthContext';
+import { huntPassIncludedWithRank } from '../lib/huntPass';
 import AccessibleModal from './AccessibleModal';
 import SquareBillingCardForm from './SquareBillingCardForm';
 
@@ -24,7 +26,11 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showCardForm, setShowCardForm] = useState(false);
+  const [serverSaysIncluded, setServerSaysIncluded] = useState(false);
   const { showToast } = useToast();
+  const { user } = useAuth();
+  // Grandmasters are never sold a Hunt Pass: it is included with the rank.
+  const included = serverSaysIncluded || huntPassIncludedWithRank(user);
   const price = 4.99;
 
   const handleTokenized = async (sourceId: string) => {
@@ -36,6 +42,10 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
       onSuccess();
       onClose();
     } catch (err: any) {
+      if (err.response?.data?.code === 'HUNT_PASS_INCLUDED') {
+        setServerSaysIncluded(true);
+        return;
+      }
       setErrorMessage(
         err.response?.data?.message ?? 'Could not activate Hunt Pass. Please try again.'
       );
@@ -61,7 +71,7 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
     >
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
         <div className="flex justify-between items-center mb-5">
-          <h2 id="hunt-pass-modal-title" className="text-xl font-bold text-warm-900 dark:text-gray-100">Upgrade to Hunt Pass</h2>
+          <h2 id="hunt-pass-modal-title" className="text-xl font-bold text-warm-900 dark:text-gray-100">{included ? 'Hunt Pass Included' : 'Upgrade to Hunt Pass'}</h2>
           <button
             onClick={onClose}
             className="text-warm-400 hover:text-warm-600 text-2xl leading-none"
@@ -90,7 +100,21 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
           </ul>
         </div>
 
-        {ENABLE_HUNT_PASS_SUBSCRIPTION ? (
+        {included ? (
+          <>
+            <p className="mb-5 text-sm text-warm-700 dark:text-warm-200">
+              Hunt Pass is included free with your Grandmaster rank and does not expire. There is nothing to buy, and
+              your card has not been charged.
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full py-2 px-4 border border-warm-300 rounded text-warm-700 dark:text-warm-200 hover:bg-warm-50 dark:hover:bg-gray-700"
+            >
+              Close
+            </button>
+          </>
+        ) : ENABLE_HUNT_PASS_SUBSCRIPTION ? (
           <>
             {/* Price summary */}
             <div className="mb-5 space-y-1 text-sm">

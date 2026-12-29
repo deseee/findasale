@@ -34,6 +34,7 @@ import {
   CURIO_FULL_SCAN_COST_ESTIMATE_USD,
   CURIO_DEGRADED_SCAN_COST_PER_IMAGE_USD,
 } from '../lib/curioCostTracker';
+import { huntPassFields } from '../lib/huntPass';
 
 const VALID_SOURCE_SURFACES = ['PWA_CAMERA', 'EXTENSION_RIGHTCLICK', 'EXTENSION_UPLOAD'];
 const VALID_DEAL_CHECK_DOMAINS = ['facebook.com', 'craigslist.org', 'offerup.com'];
@@ -578,6 +579,7 @@ export const convertScanToListing = async (req: AuthRequest, res: Response): Pro
           createdAt: updatedUser.createdAt.toISOString(),
           huntPassActive: updatedUser.huntPassActive,
           huntPassExpiry: updatedUser.huntPassExpiry,
+          ...huntPassFields(updatedUser),
           guildXp: updatedUser.guildXp || 0,
         },
         process.env.JWT_SECRET!,

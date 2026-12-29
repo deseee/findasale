@@ -20,6 +20,7 @@ import Link from 'next/link';
 import api from '../../lib/api';
 import { getItemImageUrl } from '../../lib/imageUtils';
 import { useAuth } from '../../components/AuthContext';
+import { userHasHuntPass } from '../../lib/huntPass';
 import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import Head from 'next/head';
@@ -495,7 +496,7 @@ const ShopperDashboard = () => {
           </div>
 
           {/* 4. Hunt Pass CTA strip (keep it slim) */}
-          {user && xpProfile && !user.huntPassActive && xpProfile.explorerRank !== 'GRANDMASTER' && (
+          {user && xpProfile && !userHasHuntPass(user) && xpProfile.explorerRank !== 'GRANDMASTER' && (
             <div className="flex items-center justify-between bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 rounded-lg px-4 py-3 mb-6">
               <span className="text-sm text-purple-800 dark:text-purple-200">
                 ⭐ <strong>Hunt Pass</strong>. Earn 1.5x XP on every purchase
@@ -641,7 +642,7 @@ const ShopperDashboard = () => {
               )}
 
               {/* Hunt Pass Active Badge */}
-              {user && user.huntPassActive && (
+              {user && userHasHuntPass(user) && (
                 <div className="bg-gradient-to-r from-purple-50 to-pink-50 dark:from-purple-900/20 dark:to-pink-900/20 border border-purple-200 dark:border-purple-700 rounded-lg p-4">
                   <div className="flex items-start gap-3">
                     <span className="text-xl">✅</span>
@@ -658,7 +659,7 @@ const ShopperDashboard = () => {
               {userDataLoading ? (
                 <Skeleton className="h-6 w-40" />
               ) : (
-                userData && userData.huntPassActive && <RareFindsFeed />
+                userData && userHasHuntPass(userData) && <RareFindsFeed />
               )}
 
               <ActivitySummary />

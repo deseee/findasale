@@ -311,6 +311,36 @@ describe('cancel at period end', () => {
   });
 });
 
+describe('a Grandmaster who still pays', () => {
+  it('is charged exactly as anyone else: same amount, period key and idempotency parts', async () => {
+    const expiry = new Date(Date.now() - DAY);
+    mockUserFindMany.mockResolvedValueOnce([dueUser(expiry, { explorerRank: 'GRANDMASTER' })]);
+    await processHuntPassBilling();
+    expect(mockChargeStoredCard).toHaveBeenCalledTimes(1);
+    expect(mockChargeStoredCard.mock.calls[0][0]).toMatchObject({
+      amountCents: 499,
+      idempotencyParts: ['huntpass-billing', 'user_1', expiry.toISOString(), 'card_1', 'try0'],
+    });
+    expect(new Date(mockUserUpdateMany.mock.calls[0][0].data.huntPassExpiry).getTime()).toBe(plus30(expiry));
+  });
+
+  it('once they cancel, the period ends without a charge', async () => {
+    mockUserFindMany.mockResolvedValueOnce([dueUser(new Date(Date.now() - DAY), { explorerRank: 'GRANDMASTER', huntPassCancelAtPeriodEnd: true })]);
+    await processHuntPassBilling();
+    expect(mockChargeStoredCard).not.toHaveBeenCalled();
+    expect(mockUserUpdateMany.mock.calls[0][0].data.huntPassActive).toBe(false);
+  });
+
+  it('a decline notice does not claim they will lose the perks', async () => {
+    mockUserFindMany.mockResolvedValueOnce([dueUser(new Date(Date.now() - DAY), { explorerRank: 'GRANDMASTER' })]);
+    mockChargeStoredCard.mockResolvedValue({ ok: false, message: 'Card declined' });
+    await processHuntPassBilling();
+    const { body } = mockNotify.mock.calls[0][0];
+    expect(body).toMatch(/keep every perk/);
+    expect(body).not.toMatch(/to avoid losing it/);
+  });
+});
+
 describe('no answer from Square', () => {
   it('is no decline: the pass, the attempt number and the ledger row stay as they are', async () => {
     mockUserFindMany.mockResolvedValueOnce([dueUser(new Date(Date.now() - DAY))]);

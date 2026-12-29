@@ -18,6 +18,7 @@ import {
   useMarkPassportSeen,
 } from '../hooks/useLoyaltyPassport';
 import { useAuth } from './AuthContext';
+import { userHasHuntPass } from '../lib/huntPass';
 import MilestoneUnlockedToast, { UnlockToastItem, claimUnlockToasts } from './MilestoneUnlockedToast';
 
 const MILESTONE_STYLE: Record<string, { bg: string; ring: string; glyph: string }> = {
@@ -335,7 +336,7 @@ export function LoyaltyPassport() {
         </p>
 
         {/* Hunt Pass note: perks are XP, never Passport access */}
-        {!user?.huntPassActive && (
+        {!userHasHuntPass(user) && (
           <p className="mt-2 text-xs text-warm-500 dark:text-warm-400">
             Every stamp and badge is free. Hunt Pass holders also earn 1.5x XP on every action.{' '}
             <Link href="/shopper/hunt-pass" className="font-semibold text-sage-700 dark:text-sage-300 hover:underline">

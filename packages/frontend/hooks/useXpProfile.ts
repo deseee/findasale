@@ -8,6 +8,9 @@ export interface XpProfileData {
   explorerRank: ExplorerRank;
   huntPassActive: boolean;
   huntPassExpiry: string | null;
+  /** true for a paid or trial pass, and for Grandmasters (included free) */
+  hasHuntPass?: boolean;
+  huntPassSource?: 'rank' | 'paid' | null;
   rankProgress: {
     currentXp: number;
     nextRankXp: number;

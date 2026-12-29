@@ -11,6 +11,7 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { useAuth } from '@/components/AuthContext';
+import { userHasHuntPass } from '../../lib/huntPass';
 import { useRedirectWhen } from '@/hooks/useRedirect';
 import { useToast } from '@/components/ToastContext';
 import { RankBadge, ExplorerRank } from '@/components/RankBadge';
@@ -23,6 +24,7 @@ interface LeaderboardUser {
   explorerRank: string;
   guildXp: number;
   huntPassActive: boolean;
+  hasHuntPass?: boolean;
   isCurrentUser: boolean;
 }
 
@@ -84,7 +86,8 @@ function LeaguePage() {
     );
   }
 
-  const hasHuntPass = user?.huntPassActive && user?.huntPassExpiry && new Date(user.huntPassExpiry) > new Date();
+  const hasHuntPass =
+    user?.hasHuntPass ?? (user?.huntPassActive && user?.huntPassExpiry && new Date(user.huntPassExpiry) > new Date());
 
   return (
     <>
@@ -169,7 +172,7 @@ function LeaguePage() {
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-gray-900 dark:text-white">{entry.name}</span>
-                          {entry.huntPassActive && (
+                          {userHasHuntPass(entry) && (
                             <span className="inline-flex px-2 py-1 bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-xs font-bold rounded items-center gap-1">
                               🏆 Hunt Pass
                             </span>

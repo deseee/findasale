@@ -13,6 +13,7 @@ import api from '../../lib/api';
 import { getItemImageUrl } from '../../lib/imageUtils';
 import { shopperConditionText } from '../../lib/shopperCondition';
 import { useAuth } from '../../components/AuthContext';
+import { userHasHuntPass } from '../../lib/huntPass';
 import { useRedirectWhen } from '../../hooks/useRedirect';
 import Skeleton from '../../components/Skeleton';
 
@@ -70,7 +71,7 @@ const RareFindsPage = () => {
   if (needsLogin) return null;
 
   // Check Hunt Pass
-  const hasHuntPass = user?.huntPassActive;
+  const hasHuntPass = userHasHuntPass(user);
 
   if (!authLoading && !hasHuntPass) {
     return (

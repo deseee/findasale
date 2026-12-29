@@ -6,12 +6,16 @@
  * billing period already paid for), confirms the result, and can be undone until that date.
  * No retention offers or guilt copy on purpose.
  *
- * Renders nothing for shoppers without an active Hunt Pass. Used on /shopper/hunt-pass
+ * A Grandmaster who still pays is told the pass is already included and that the paid subscription renews
+ * until canceled; there is nothing to resume once canceled.
+ *
+ * Renders nothing for shoppers without a paid or trial Hunt Pass. Used on /shopper/hunt-pass
  * (variant "page") and the Hunt Pass card on /profile (variant "card").
  */
 
 import React, { useState } from 'react';
 import { useAuth } from './AuthContext';
+import { huntPassIncludedWithRank } from '../lib/huntPass';
 import { useToast } from './ToastContext';
 import AccessibleModal from './AccessibleModal';
 import {
@@ -73,6 +77,7 @@ const HuntPassManage: React.FC<Props> = ({ variant = 'card' }) => {
   const endDate = formatLongDate(status.huntPassExpiry);
   const canManage = status.huntPassBillingProcessor === 'square' || !!status.huntPassSubscriptionId;
   const scheduled = !!status.huntPassCancelAtPeriodEnd;
+  const includedWithRank = huntPassIncludedWithRank(status) || huntPassIncludedWithRank(user);
 
   const handleConfirmCancel = () => {
     setErrorMessage(null);
@@ -109,7 +114,8 @@ const HuntPassManage: React.FC<Props> = ({ variant = 'card' }) => {
       <div className={box}>
         <p className="text-sm text-warm-600 dark:text-warm-300">
           This Hunt Pass has no recurring billing, so there is nothing to cancel.
-          {endDate ? ` It ends on ${endDate}.` : ''}
+          {endDate && !includedWithRank ? ` It ends on ${endDate}.` : ''}
+          {includedWithRank ? ' Hunt Pass stays included free with your Grandmaster rank.' : ''}
         </p>
       </div>
     );
@@ -117,7 +123,14 @@ const HuntPassManage: React.FC<Props> = ({ variant = 'card' }) => {
 
   return (
     <div className={box}>
-      {scheduled ? (
+      {scheduled && includedWithRank ? (
+        <div className="rounded-lg border border-green-300 dark:border-green-700 bg-green-50 dark:bg-green-900/20 p-3">
+          <p className="text-sm font-semibold text-green-900 dark:text-green-200">Your paid subscription is canceled.</p>
+          <p className="text-sm text-green-800 dark:text-green-300 mt-1">
+            You will not be charged again. You keep every Hunt Pass perk at no cost with your Grandmaster rank.
+          </p>
+        </div>
+      ) : scheduled ? (
         <div>
           <div className="rounded-lg border border-amber-300 dark:border-amber-600 bg-amber-50 dark:bg-amber-900/20 p-3">
             <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">Your Hunt Pass is canceled.</p>
@@ -143,6 +156,12 @@ const HuntPassManage: React.FC<Props> = ({ variant = 'card' }) => {
         </div>
       ) : (
         <div>
+          {includedWithRank && (
+            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300 mb-2">
+              Hunt Pass is already included free with your Grandmaster rank, but your paid subscription still renews
+              until you cancel it.
+            </p>
+          )}
           <p className="text-sm text-warm-700 dark:text-warm-200">
             {endDate ? `Renews on ${endDate} for $4.99.` : 'Renews monthly for $4.99.'} Cancel any time, right here.
           </p>
@@ -171,13 +190,17 @@ const HuntPassManage: React.FC<Props> = ({ variant = 'card' }) => {
             Cancel your Hunt Pass?
           </h2>
           <p className="text-sm text-warm-700 dark:text-warm-200">
-            {endDate
+            {includedWithRank
+              ? 'Your paid subscription will not renew and you will not be charged again. You keep every Hunt Pass perk at no cost with your Grandmaster rank.'
+              : endDate
               ? `You keep every Hunt Pass perk until ${endDate}, the end of the period you already paid for. After that it stops and you will not be charged again.`
               : 'Your Hunt Pass will stop at the end of the period you already paid for, and you will not be charged again.'}
           </p>
-          <p className="text-sm text-warm-600 dark:text-warm-300 mt-2">
-            You can undo this any time before then from this page.
-          </p>
+          {!includedWithRank && (
+            <p className="text-sm text-warm-600 dark:text-warm-300 mt-2">
+              You can undo this any time before then from this page.
+            </p>
+          )}
 
           {errorMessage && (
             <div className="mt-4 rounded border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3 text-sm text-red-700 dark:text-red-300" role="alert">

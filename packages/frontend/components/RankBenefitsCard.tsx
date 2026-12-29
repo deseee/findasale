@@ -43,6 +43,7 @@ const RANK_BENEFITS: Record<ExplorerRank, string[]> = {
     '90 min holds',
     'Auto-confirm all holds',
     'Legendary early access (6h)',
+    'Hunt Pass included free: see Rare and Legendary items right away',
     'Unlimited wishlist saves',
     'All cosmetics free',
     'Permanent Hall of Fame entry',

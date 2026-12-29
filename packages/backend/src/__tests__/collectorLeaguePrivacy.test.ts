@@ -25,7 +25,7 @@ describe('getCollectorLeague', () => {
     process.env.JWT_SECRET = 'test-secret';
     mockUserFindMany.mockReset();
     mockUserFindMany.mockResolvedValue([
-      { id: 'u-alice-real-id', name: 'Alice Anderson', explorerRank: 'SAGE', guildXp: 6000, huntPassActive: true, notificationPrefs: { showNameInGoingList: true } },
+      { id: 'u-alice-real-id', name: 'Alice Anderson', explorerRank: 'SAGE', guildXp: 6000, huntPassActive: true, huntPassExpiry: new Date(Date.now() + 86400000), notificationPrefs: { showNameInGoingList: true } },
       { id: 'u-bob-real-id', name: 'Bob Brown', explorerRank: 'SCOUT', guildXp: 700, huntPassActive: true }, // did not opt in to a public name
       { id: 'u-eve-real-id', name: 'eve@example.com', explorerRank: 'SCOUT', guildXp: 600, huntPassActive: true, notificationPrefs: { showNameInGoingList: true } }, // account name is an email address
     ]);
@@ -47,6 +47,7 @@ describe('getCollectorLeague', () => {
       explorerRank: 'SAGE',
       guildXp: 6000,
       huntPassActive: true,
+      hasHuntPass: true,
       isCurrentUser: false,
     });
     expect(rows[1].isCurrentUser).toBe(true);

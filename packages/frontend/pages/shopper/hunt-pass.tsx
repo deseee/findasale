@@ -12,6 +12,7 @@ import { useRouter } from 'next/router';
 import Link from 'next/link';
 import Head from 'next/head';
 import { useAuth } from '../../components/AuthContext';
+import { userHasHuntPass, huntPassIncludedWithRank } from '../../lib/huntPass';
 import HuntPassModal from '../../components/HuntPassModal';
 import HuntPassManage from '../../components/HuntPassManage'; // Self-serve cancel / undo (FTC click-to-cancel)
 
@@ -23,7 +24,9 @@ const HuntPassPage = () => {
   const huntPassPrice = 4.99;
 
   // Check if user has active Hunt Pass
-  const hasActiveHuntPass = user?.huntPassActive === true;
+  const includedWithRank = huntPassIncludedWithRank(user);
+  const hasActiveHuntPass = userHasHuntPass(user);
+  const isPaying = user?.huntPassActive === true;
 
   const handleSubscribeClick = () => {
     if (!user) {
@@ -52,7 +55,34 @@ const HuntPassPage = () => {
           </div>
 
           {/* Price Card */}
-          {hasActiveHuntPass ? (
+          {includedWithRank ? (
+            <div className="bg-gradient-to-r from-amber-50 to-yellow-50 dark:from-amber-900/20 dark:to-yellow-900/20 rounded-lg shadow-md p-8 mb-12 border-2 border-amber-200 dark:border-amber-700">
+              <div className="text-center mb-8">
+                <div className="text-5xl mb-4">✓</div>
+                <h2 className="text-3xl font-bold text-amber-800 dark:text-amber-300 mb-2">Included with Grandmaster</h2>
+                <p className="text-amber-700 dark:text-amber-400">
+                  Hunt Pass is included free with your Grandmaster rank. Ranks are permanent, so it does not expire.
+                </p>
+                {isPaying && (
+                  <p className="mt-3 text-sm font-semibold text-amber-900 dark:text-amber-200">
+                    You also have a paid Hunt Pass. Check the details below so you are not charged for something you
+                    already have.
+                  </p>
+                )}
+              </div>
+              {isPaying && (
+                <div className="mb-6">
+                  <HuntPassManage variant="page" />
+                </div>
+              )}
+              <Link
+                href="/shopper/dashboard"
+                className="w-full block text-center py-3 px-4 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg transition-colors"
+              >
+                Back to Dashboard
+              </Link>
+            </div>
+          ) : hasActiveHuntPass ? (
             <div className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 rounded-lg shadow-md p-8 mb-12 border-2 border-green-200 dark:border-green-700">
               <div className="text-center mb-8">
                 <div className="text-5xl mb-4">✓</div>

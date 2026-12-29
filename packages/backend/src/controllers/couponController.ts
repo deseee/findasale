@@ -10,6 +10,7 @@ import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { XP_SINKS } from '../services/xpService';
 import { issueOrganizerXpCoupon, issueShopperXpCoupon, XpCouponError } from '../services/xpCouponService';
+import { hasHuntPass } from '../lib/huntPass';
 
 // ---------------------------------------------------------------------------
 // GET /api/coupons — list authenticated user's active, non-expired coupons
@@ -210,10 +211,10 @@ export const generateShopperCoupon = async (req: AuthRequest, res: Response) => 
     // D-XP-001: Check if user has active Hunt Pass
     const user = await prisma.user.findUnique({
       where: { id: shopperId },
-      select: { huntPassActive: true, huntPassExpiry: true },
+      select: { huntPassActive: true, huntPassExpiry: true, explorerRank: true },
     });
 
-    const hasActiveHuntPass = user?.huntPassActive && user.huntPassExpiry && user.huntPassExpiry > new Date();
+    const hasActiveHuntPass = hasHuntPass(user);
     const monthlyLimit = hasActiveHuntPass ? config.monthlyLimitHuntPass : config.monthlyLimitStandard;
 
     // Count, XP spend and coupon are one locked transaction: services/xpCouponService.ts

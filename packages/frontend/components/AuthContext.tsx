@@ -57,6 +57,8 @@ interface User {
   streakPoints?: number;
   huntPassActive?: boolean;
   huntPassExpiry?: string;
+  hasHuntPass?: boolean; // paid, trial, or included with Grandmaster rank
+  huntPassSource?: 'rank' | 'paid' | null;
   organizerTier?: string;
   subscriptionStatus?: string | null;
   subscriptionLapsed?: boolean; // Feature #75: Whether subscription is currently lapsed (past_due)
@@ -112,6 +114,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         referralCode: user.referralCode || '',
         huntPassActive: user.huntPassActive,
         huntPassExpiry: user.huntPassExpiry,
+        hasHuntPass: user.hasHuntPass,
+        huntPassSource: user.huntPassSource,
         organizerTier: resolveOrganizerTier(user, 'auth/me'),
         subscriptionStatus: user.subscriptionStatus ?? null,
         subscriptionLapsed: user.subscriptionLapsed ?? false,
@@ -208,6 +212,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         referralCode: payload.referralCode || '',
         huntPassActive: payload.huntPassActive,
         huntPassExpiry: payload.huntPassExpiry,
+        hasHuntPass: payload.hasHuntPass,
+        huntPassSource: payload.huntPassSource,
         organizerTier: resolveOrganizerTier(payload, 'jwt'),
         subscriptionStatus: payload.subscriptionStatus ?? null,
         subscriptionLapsed: payload.subscriptionLapsed ?? false,

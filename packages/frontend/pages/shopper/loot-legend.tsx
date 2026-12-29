@@ -11,6 +11,7 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { useAuth } from '@/components/AuthContext';
+import { userHasHuntPass } from '../../lib/huntPass';
 import { useRedirectWhen } from '@/hooks/useRedirect';
 import { useToast } from '@/components/ToastContext';
 import api from '@/lib/api';
@@ -98,7 +99,8 @@ function LootLegendPage() {
   }
 
   // Check Hunt Pass status
-  const hasHuntPass = user?.huntPassActive && user?.huntPassExpiry && new Date(user.huntPassExpiry) > new Date();
+  const hasHuntPass =
+    user?.hasHuntPass ?? (user?.huntPassActive && user?.huntPassExpiry && new Date(user.huntPassExpiry) > new Date());
 
   return (
     <>
@@ -113,7 +115,7 @@ function LootLegendPage() {
           <p className="text-gray-600 dark:text-gray-400">Your collection of legendary and epic finds</p>
         </div>
 
-        {!bannerDismissed && user && !user.huntPassActive && (
+        {!bannerDismissed && user && !userHasHuntPass(user) && (
           <div className="mx-4 mb-6 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl p-4 flex items-start gap-3">
             <span className="text-2xl">🎟️</span>
             <div className="flex-1">
