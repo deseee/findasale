@@ -57,6 +57,7 @@ import { removeItemFromShopify, updateShopifyProductFields, markShopifyItemSold 
 import { withdrawDiscogsListingIfExists } from '../services/marketplace/discogsListingConnector'; // P0 (S-discogs-sold-parity 2026-09-15): withdraw Discogs listing on SOLD, mirrors endEbayListingIfExists/markShopifyItemSold
 import { evaluateLotItemEdit, lotDeleteBlocker, LOT_INVARIANT_MESSAGES } from '../services/bulkLot/bulkLotInvariants'; // ADR-136 Addendum B (#659): a lot stays a lot through the generic item form
 import { findBulkLotItemIds } from '../services/bulkLot/bulkLotService';
+import { loadPublicItemContents } from '../services/publicItemContents'; // lot piece count and kit contents for shoppers
 import { isBulkLotsEnabled } from '../services/bulkLot/bulkLotConfig';
 import { prepareItemForDeletion, recordItemDeletion } from '../services/itemDeletionService'; // eBay sync hardening (2026-10-01): shared withdraw+snapshot+audit for every hard delete
 import { reopenEbayCancelledSale as reopenEbayCancelledSaleService } from '../services/ebaySaleReopenService'; // eBay sync hardening (2026-10-01): reopen an item whose eBay sale was cancelled/refunded
@@ -1178,7 +1179,12 @@ export const getItemById = async (req: Request, res: Response) => {
       viewerUserId: authReq.user?.id,
     });
 
-    res.json({ ...itemWithCounts, sale: publicSale, ...holdFields });
+    // Pieces in this lot / what is in this kit. Only titles and counts; see services/publicItemContents.ts.
+    const contents = await loadPublicItemContents(item, authReq.user, isOwner || isAdmin || isStaff, () =>
+      isOrganizerStaff(authReq.user!.id, item.sale?.organizerId ?? (item as any).organizerId),
+    );
+
+    res.json({ ...itemWithCounts, sale: publicSale, ...holdFields, ...contents });
   } catch (error) {
     console.error('Error fetching item:', error);
     res.status(500).json({ message: 'Server error while fetching item' });
@@ -2455,6 +2461,8 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
       if (fieldValueChanged(item.brand, brand || null)) fieldsBeingEdited.push('brand');
     }
     if (size !== undefined && fieldValueChanged(item.size, size || null)) fieldsBeingEdited.push('size');
+    // An organizer-changed lot count is what lets shoppers see it on a photo-grouped item (services/publicItemContents.ts).
+    if (quantity !== undefined && fieldValueChanged(item.quantity ?? 1, quantity === null ? 1 : parseInt(quantity, 10))) fieldsBeingEdited.push('quantity');
     if (color !== undefined && fieldValueChanged(item.color, color || null)) fieldsBeingEdited.push('color');
     if (material !== undefined && fieldValueChanged(item.material, material || null)) fieldsBeingEdited.push('material');
 

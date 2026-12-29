@@ -222,7 +222,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
         const item = await prisma.item.create({
           data: {
             title: 'Item', // Placeholder; will be updated by Haiku analysis
-            quantity: cluster.photoIndices.length,
+            quantity: 1, // pieces in the lot, never the photo count (several photos are usually one piece)
             isSet: cluster.photoIndices.length > 1,
             clusterConfidence: cluster.confidence,
             isAiTagged: true,
@@ -371,7 +371,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
                   itemId,
                   photoIndices,
                   isSet: photoIndices.length > 1,
-                  quantity: photoIndices.length,
+                  quantity: 1,
                   suggestedTitle: gateItem.title || 'Item',
                   suggestedDescription: undefined,
                   suggestedCategory: gateItem.category ?? undefined,
@@ -484,7 +484,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
             itemId,
             photoIndices,
             isSet: photoIndices.length > 1,
-            quantity: photoIndices.length,
+            quantity: 1,
             suggestedTitle: analysis?.title || 'Item',
             suggestedDescription: analysis?.description || 'No description available',
             suggestedCategory: analysis?.category || 'Other',

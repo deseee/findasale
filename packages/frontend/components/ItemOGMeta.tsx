@@ -40,6 +40,8 @@ interface ItemOGMetaProps {
    * Defaults to item.description or auto-generated summary.
    */
   description?: string;
+  /** "Kit of 3 pieces" or "Lot of 8 pieces", added to the generated description. */
+  contentsText?: string | null;
   /**
    * Optional organizer object for watermark policy.
    */
@@ -55,6 +57,7 @@ export default function ItemOGMeta({
   saleId,
   canonicalUrl,
   description,
+  contentsText,
   organizer,
 }: ItemOGMetaProps) {
   // Get Cloudinary cloud name from environment
@@ -121,7 +124,7 @@ export default function ItemOGMeta({
   // Build rich description: "$X · Category · Available at Sale Name"
   const priceStr = displayPrice ? `$${displayPrice.toFixed(2)}` : null;
   const categoryStr = item.category ? item.category.replace(/_/g, ' ') : null;
-  const richDescription = [priceStr, categoryStr, `Available at ${saleName}`]
+  const richDescription = [priceStr, categoryStr, contentsText, `Available at ${saleName}`]
     .filter(Boolean)
     .join(' · ');
 
