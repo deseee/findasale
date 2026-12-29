@@ -9,11 +9,11 @@
 
 import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
-import { useRouter } from 'next/router';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { useLowBandwidth } from '@/contexts/LowBandwidthContext';
 import { useAuth } from '@/components/AuthContext';
+import { useRedirectWhen } from '@/hooks/useRedirect';
 import FeedbackMenu from '@/components/FeedbackMenu';
 import LinkGoogleAccount from '@/components/LinkGoogleAccount';
 
@@ -23,7 +23,6 @@ const SALE_CATEGORIES = [
 ];
 
 function SettingsPage() {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { isLowBandwidth, setIsManualOverride, isManualOverride } = useLowBandwidth();
   const [mounted, setMounted] = useState(false);
@@ -230,10 +229,9 @@ function SettingsPage() {
   });
 
   // Redirect if not authenticated
-  if (mounted && !authLoading && !user) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = mounted && !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   if (authLoading || !mounted) {
     return (

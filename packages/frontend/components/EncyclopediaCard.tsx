@@ -38,7 +38,7 @@ const EncyclopediaCard: React.FC<EncyclopediaCardProps> = ({ entry, compact = fa
       'Furniture': { bg: 'bg-blue-100 dark:bg-blue-900/30', text: 'text-blue-700 dark:text-blue-300' },
       'Collectibles': { bg: 'bg-indigo-100 dark:bg-indigo-900/30', text: 'text-indigo-700 dark:text-indigo-300' },
     };
-    return colorMap[category] || { bg: 'bg-sage-green/10 dark:bg-sage-green/20', text: 'text-sage-green dark:text-sage-green' };
+    return colorMap[category] || { bg: 'bg-sage-600/10 dark:bg-sage-600/20', text: 'text-sage-700 dark:text-sage-300' };
   };
 
   const categoryStyle = getCategoryColor(entry.category);
@@ -46,7 +46,7 @@ const EncyclopediaCard: React.FC<EncyclopediaCardProps> = ({ entry, compact = fa
   if (compact) {
     return (
       <Link href={`/encyclopedia/${entry.slug}`}>
-        <div className="p-4 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg transition-colors cursor-pointer border border-transparent hover:border-sage-green/30 dark:hover:border-sage-green/50">
+        <div className="p-4 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg transition-colors cursor-pointer border border-transparent hover:border-sage-600/30 dark:hover:border-sage-300/50">
           <div className="flex items-start justify-between gap-4">
             <div className="flex-1">
               <div className="flex items-center gap-2 mb-2">
@@ -54,7 +54,7 @@ const EncyclopediaCard: React.FC<EncyclopediaCardProps> = ({ entry, compact = fa
                   {entry.category}
                 </span>
               </div>
-              <h3 className="font-semibold text-gray-900 dark:text-white hover:text-sage-green dark:hover:text-sage-green transition-colors">
+              <h3 className="font-semibold text-gray-900 dark:text-white hover:text-sage-600 dark:hover:text-sage-300 transition-colors">
                 {entry.title}
               </h3>
               {entry.subtitle && (
@@ -72,7 +72,7 @@ const EncyclopediaCard: React.FC<EncyclopediaCardProps> = ({ entry, compact = fa
 
   return (
     <Link href={`/encyclopedia/${entry.slug}`}>
-      <div className="h-full bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden hover:shadow-lg dark:hover:shadow-lg/20 transition-all cursor-pointer hover:border-sage-green/50 dark:hover:border-sage-green/50">
+      <div className="h-full bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden hover:shadow-lg transition-all cursor-pointer hover:border-sage-600/50 dark:hover:border-sage-300/50">
         {/* Header with category */}
         <div className={`p-4 ${categoryStyle.bg}`}>
           <span className={`inline-block text-xs font-bold uppercase tracking-wide ${categoryStyle.text}`}>
@@ -82,7 +82,7 @@ const EncyclopediaCard: React.FC<EncyclopediaCardProps> = ({ entry, compact = fa
 
         {/* Content */}
         <div className="p-6">
-          <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2 line-clamp-2 hover:text-sage-green dark:hover:text-sage-green transition-colors">
+          <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2 line-clamp-2 hover:text-sage-600 dark:hover:text-sage-300 transition-colors">
             {entry.title}
           </h3>
 
@@ -120,7 +120,7 @@ const EncyclopediaCard: React.FC<EncyclopediaCardProps> = ({ entry, compact = fa
             <div className="text-xs text-gray-600 dark:text-gray-400">
               {entry.helpfulCount ?? 0} found helpful
             </div>
-            <div className="flex items-center gap-2 text-sage-green hover:text-sage-green/80 transition-colors">
+            <div className="flex items-center gap-2 text-sage-600 dark:text-sage-300 hover:text-sage-700 dark:hover:text-sage-200 transition-colors">
               <span className="text-sm font-medium">Read more</span>
               <ArrowRight className="w-4 h-4" />
             </div>

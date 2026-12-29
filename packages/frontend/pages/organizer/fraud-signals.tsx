@@ -12,9 +12,9 @@
 import React, { useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import { useToast } from '../../components/ToastContext';
 import { useSaleFraudSignals, useReviewSignal, confidenceToRiskLevel, type FraudSignal, type RiskLevel } from '../../hooks/useBidBot';
@@ -47,7 +47,6 @@ const riskLevelColors: Record<RiskLevel, { bg: string; text: string; badge: stri
 };
 
 const FraudSignalsPage = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { canAccess } = useOrganizerTier();
   const { showToast } = useToast();
@@ -76,6 +75,9 @@ const FraudSignalsPage = () => {
   const reviewMutation = useReviewSignal();
 
   // Show loading spinner during auth check
+  const needsLogin = !user || !user.roles?.includes('ORGANIZER');
+  useRedirectWhen(!authLoading && needsLogin, '/login');
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900">
@@ -88,10 +90,7 @@ const FraudSignalsPage = () => {
   }
 
   // Redirect if not authenticated or not organizer
-  if (!user || !user.roles?.includes('ORGANIZER')) {
-    router.push('/login');
-    return null;
-  }
+  if (needsLogin) return null;
 
   const handleReviewSignal = async (signalId: string, outcome: 'DISMISSED' | 'CONFIRMED') => {
     try {

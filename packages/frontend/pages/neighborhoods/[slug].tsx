@@ -11,6 +11,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { GetServerSideProps } from 'next';
 import { GRAND_RAPIDS_NEIGHBORHOODS } from './index';
+import { useClientNow } from '@/hooks/useClientNow';
 import { getSaleImageUrl } from '../../lib/imageUtils';
 import { serverFetch } from '@/lib/serverFetch';
 import { toPublicSaleList, formatPublicLocation } from '@/lib/seo/publicSaleLocation';
@@ -40,14 +41,14 @@ interface Props {
 }
 
 const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-const isActive = (start: string, end: string) => {
-  const now = Date.now();
-  return new Date(start).getTime() <= now && new Date(end).getTime() >= now;
-};
+// `now` is null until the page has mounted (see hooks/useClientNow.ts): this page is CDN cached.
+const isActive = (start: string, end: string, now: Date | null) =>
+  now !== null && new Date(start) <= now && new Date(end) >= now;
 
 const NeighborhoodPage = ({ slug, name, description, sales, total }: Props) => {
+  const clientNow = useClientNow();
   const canonicalUrl = `https://finda.sale/neighborhoods/${slug}`;
   const pageTitle = `Sales in ${name} | FindA.Sale`;
   const metaDesc = `Browse ${total > 0 ? total : 'upcoming'} sale${total !== 1 ? 's' : ''} in ${name}. Estate sales, yard sales, garage sales, and more. Find furniture, antiques, collectibles and more near you.`;
@@ -62,7 +63,7 @@ const NeighborhoodPage = ({ slug, name, description, sales, total }: Props) => {
         <meta property="og:title" content={pageTitle} />
         <meta property="og:description" content={metaDesc} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         {/* Structured data — ItemList for Google */}
         <script
           type="application/ld+json"
@@ -133,7 +134,7 @@ const NeighborhoodPage = ({ slug, name, description, sales, total }: Props) => {
           {sales.length > 0 && (
             <div className="space-y-4">
               {sales.map(sale => {
-                const active = isActive(sale.startDate, sale.endDate);
+                const active = isActive(sale.startDate, sale.endDate, clientNow);
                 return (
                   <Link
                     key={sale.id}

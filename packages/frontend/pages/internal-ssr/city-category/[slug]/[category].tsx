@@ -26,6 +26,7 @@ import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
 import Head from 'next/head';
 import Link from 'next/link';
+import { useClientNow } from '@/hooks/useClientNow';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import {
   buildFaqJsonLd,
@@ -109,6 +110,10 @@ export default function CityCategoryPage({
   curatedFaqs,
   nearbyCities,
 }: CityCategoryPageProps) {
+  // Null on the server and on the first client render (this page is cached for a day), so the
+  // Live and Ended badges only appear after mount. See hooks/useClientNow.ts.
+  const clientNow = useClientNow();
+
   // S1071 crawl-budget policy: this exact page is only emitted in the sitemap when
   // activeByType[currentTypeKey] >= 3 (see server-sitemap.xml.tsx). Thin/gated
   // city+category combos below that threshold must not tell crawlers to index them --
@@ -195,7 +200,7 @@ export default function CityCategoryPage({
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
@@ -311,12 +316,11 @@ export default function CityCategoryPage({
               {sales.map((sale) => {
                 const start = new Date(sale.startDate);
                 const end = new Date(sale.endDate);
-                const now = new Date();
                 // Bug fix (566-row TODAY/Live badge bug, S1130 diagnostic): permanent
                 // storefronts (isOngoing) are always-live directory listings — never
                 // gate their Live/Ended badge off the frozen scrape-time date window.
-                const isActive = sale.isOngoing || (start <= now && now <= end);
-                const isEnded = !sale.isOngoing && now > end;
+                const isActive = sale.isOngoing || (clientNow !== null && start <= clientNow && clientNow <= end);
+                const isEnded = !sale.isOngoing && clientNow !== null && clientNow > end;
 
                 return (
                   <Link

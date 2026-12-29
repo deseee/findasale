@@ -76,7 +76,7 @@ const EncyclopediaIndexPage = () => {
 
       <div className="min-h-screen bg-white dark:bg-gray-900">
         {/* Hero Section */}
-        <div className="bg-gradient-to-r from-sage-green/20 to-sage-green/5 dark:from-gray-800 dark:to-gray-900 py-16 px-4">
+        <div className="bg-gradient-to-r from-sage-600/20 to-sage-600/5 dark:from-gray-800 dark:to-gray-900 py-16 px-4">
           <div className="max-w-6xl mx-auto">
             <h1 className="text-4xl md:text-5xl font-bold text-gray-900 dark:text-white mb-4">
               📚 Resale Encyclopedia
@@ -100,7 +100,7 @@ const EncyclopediaIndexPage = () => {
                   placeholder="Search encyclopedia..."
                   value={searchTerm}
                   aria-label="Search encyclopedia..." onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:ring-2 focus:ring-sage-green focus:border-transparent outline-none"
+                  className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:ring-2 focus:ring-sage-600 dark:focus:ring-sage-300 focus:border-transparent outline-none"
                 />
               </div>
             </div>
@@ -113,7 +113,7 @@ const EncyclopediaIndexPage = () => {
                   onClick={() => handleCategoryChange(cat)}
                   className={`px-4 py-2 rounded-full font-medium transition-colors ${
                     selectedCategory === cat
-                      ? 'bg-sage-green text-white'
+                      ? 'bg-sage-600 text-white'
                       : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
                   }`}
                 >
@@ -132,7 +132,7 @@ const EncyclopediaIndexPage = () => {
                     onClick={() => handleSortChange(sort)}
                     className={`px-3 py-1 text-sm rounded transition-colors ${
                       sortBy === sort
-                        ? 'bg-sage-green/20 dark:bg-sage-green/30 text-sage-green dark:text-sage-green font-medium'
+                        ? 'bg-sage-600/20 dark:bg-sage-600/30 text-sage-700 dark:text-sage-300 font-medium'
                         : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
                     }`}
                   >
@@ -181,7 +181,7 @@ const EncyclopediaIndexPage = () => {
                           onClick={() => setPage(pageNum)}
                           className={`px-3 py-2 rounded ${
                             page === pageNum
-                              ? 'bg-sage-green text-white'
+                              ? 'bg-sage-600 text-white'
                               : 'border border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800'
                           }`}
                         >
@@ -235,7 +235,7 @@ const EncyclopediaIndexPage = () => {
         </div>
 
         {/* CTA Section */}
-        <div className="bg-sage-green/10 dark:bg-sage-green/20 border-t border-gray-200 dark:border-gray-800 py-12 px-4">
+        <div className="bg-sage-600/10 dark:bg-sage-600/20 border-t border-gray-200 dark:border-gray-800 py-12 px-4">
           <div className="max-w-4xl mx-auto text-center">
             <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
               Have knowledge to share?
@@ -246,7 +246,7 @@ const EncyclopediaIndexPage = () => {
             </p>
             <Link
               href="/encyclopedia/contribute"
-              className="inline-block px-6 py-3 bg-sage-green hover:bg-sage-green/90 text-white font-semibold rounded-lg transition-colors"
+              className="inline-block px-6 py-3 bg-sage-600 hover:bg-sage-700 text-white font-semibold rounded-lg transition-colors"
             >
               Contribute an Article
             </Link>

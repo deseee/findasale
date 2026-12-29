@@ -10,12 +10,12 @@
  */
 
 import React, { useState } from 'react';
-import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import Head from 'next/head';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import EmptyState from '../../components/EmptyState';
 
@@ -50,7 +50,6 @@ interface PaginationData {
 }
 
 const AdminDisputesPage = () => {
-  const router = useRouter();
   const { user, isLoading } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -90,15 +89,10 @@ const AdminDisputesPage = () => {
     },
   });
 
-  if (!isLoading && !user) {
-    router.push('/login');
-    return null;
-  }
-
-  if (!isLoading && !user?.roles?.includes('ADMIN')) {
-    router.push('/access-denied');
-    return null;
-  }
+  const needsLogin = !isLoading && !user;
+  const noAccess = !isLoading && !!user && !user.roles?.includes('ADMIN');
+  useRedirectWhen(needsLogin || noAccess, needsLogin ? '/login' : '/access-denied');
+  if (needsLogin || noAccess) return null;
 
   const disputes: Dispute[] = data?.disputes || [];
   const pagination: PaginationData = data?.pagination || { page: 1, limit: 50, total: 0, pages: 0 };

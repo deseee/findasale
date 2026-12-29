@@ -11,10 +11,10 @@
  */
 
 import React, { useState } from 'react';
-import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import MarketplaceSyncHealthCard from '../../components/MarketplaceSyncHealthCard';
 import FacebookRelistHoldsCard from '../../components/FacebookRelistHoldsCard';
@@ -23,7 +23,6 @@ import AutoQueueCard, { HeldBackNotice } from '../../components/AutoQueueCard';
 import FacebookPacingCard from '../../components/FacebookPacingCard';
 
 const MarketplaceExtensionPage = () => {
-  const router = useRouter();
   const { user, isLoading } = useAuth();
   const { tier, tierLoading } = useOrganizerTier();
 
@@ -43,10 +42,9 @@ const MarketplaceExtensionPage = () => {
   };
 
   // Redirect if not authenticated or not an organizer
-  if (!isLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !isLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   // Loading state while auth / tier resolve
   if (isLoading || tierLoading) {

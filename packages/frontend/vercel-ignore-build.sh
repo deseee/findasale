@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 # Vercel "Ignored Build Step" — referenced by vercel.json "ignoreCommand".
 # Contract (Vercel): exit 1 => BUILD, exit 0 => SKIP the build.
+#
+# PREVIEWS (2026-12-29): branch previews are SKIPPED unless someone asks for one.
+# 48 of 70 finished builds in two days were previews nobody opened, and builds are
+# the cost driver. CI checks every pull request without them. To get a
+# preview, put "[preview]" in the commit message (an empty commit works) or push to
+# a branch whose name starts with "preview/": both always BUILD. This applies only
+# when VERCEL_ENV is exactly "preview"; production, and any run where VERCEL_ENV is
+# missing, follow the policy below unchanged.
+# CI does not run "next build", so a PR touching next.config.js, package.json or the page structure should carry [preview] in its last commit.
+#
 # Policy: SKIP when a commit changed NOTHING outside documentation
 # (claude_docs/** and any *.md anywhere) OR outside paths with zero relation
 # to the frontend build (packages/backend/src, packages/backend's production
@@ -20,6 +30,15 @@
 # are deliberately EXCLUDED from this skip list -- they always BUILD (see
 # ADR 2026-07-19). Any other non-doc change, or any uncertainty, BUILDS.
 set -uo pipefail
+
+if [ "${VERCEL_ENV:-}" = "preview" ]; then
+  if [[ "${VERCEL_GIT_COMMIT_MESSAGE:-}" == *"[preview]"* || "${VERCEL_GIT_COMMIT_REF:-}" == preview/* ]]; then
+    echo "vercel-ignore: preview requested -> BUILD"
+    exit 1
+  fi
+  echo "vercel-ignore: preview build not requested (add [preview] to the commit message) -> SKIP build"
+  exit 0
+fi
 
 # Anchor to the repo root so pathspecs are evaluated repo-wide, not from the
 # Vercel root dir (packages/frontend). Without this, backend/schema changes

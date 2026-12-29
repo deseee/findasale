@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import api from '../../../lib/api';
 import { isCloudinaryUrl } from '../../../lib/imageUtils';
 
@@ -22,10 +23,9 @@ export default function PurchaseDetailPage() {
   });
 
   // Redirect to login if not authenticated
-  if (!authLoading && !user) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   if (authLoading || isLoading) {
     return <div className="flex items-center justify-center min-h-screen">Loading...</div>;

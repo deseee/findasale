@@ -1,6 +1,7 @@
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 import api from '../lib/api';
+import { undeliverableEmailMessage } from '../lib/undeliverableEmail';
 import { useAuth } from '../components/AuthContext';
 
 export default function VerifyEmail() {
@@ -12,6 +13,7 @@ export default function VerifyEmail() {
   // and still unverified, let them get a fresh link right here.
   const { user } = useAuth();
   const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
   const canResend = !!user?.email && user?.emailVerified === false;
   const handleResend = async () => {
     if (!user?.email || resendState === 'sending' || resendState === 'sent') return;
@@ -19,7 +21,8 @@ export default function VerifyEmail() {
     try {
       await api.post('/auth/resend-verification', { email: user.email });
       setResendState('sent');
-    } catch {
+    } catch (err: any) {
+      setResendMessage(undeliverableEmailMessage(err));
       setResendState('error');
     }
   };
@@ -85,7 +88,7 @@ export default function VerifyEmail() {
                   <p className="text-slate-600 dark:text-warm-300 text-sm mt-3">We sent a new link to <strong>{user?.email}</strong>. Check your inbox and spam folder.</p>
                 )}
                 {resendState === 'error' && (
-                  <p className="text-red-600 dark:text-red-400 text-sm mt-3">Could not send a new link. Please try again in a few minutes.</p>
+                  <p className="text-red-600 dark:text-red-400 text-sm mt-3">{resendMessage ?? 'Could not send a new link. Please try again in a few minutes.'}</p>
                 )}
               </div>
             )}

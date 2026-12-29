@@ -325,7 +325,7 @@ export default function BlogPostPage({ post, relatedPosts }: BlogPostPageProps) 
         <meta property="og:title" content={post.title} />
         <meta property="og:description" content={post.metaDescription} />
         <meta property="og:url" content={canonical} />
-        <meta property="og:type" content="article" />
+        <meta property="og:type" content="article" key="og:type" />
         <meta property="og:image" content="https://finda.sale/og-default.png" />
         <meta property="article:published_time" content={post.publishDate} />
         <link rel="canonical" href={canonical} key="canonical" />

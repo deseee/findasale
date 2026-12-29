@@ -86,9 +86,6 @@ const MapPage = ({ initialSales }: MapPageProps) => {
     days: 7,
   });
 
-  const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY || 'your area';
-  const defaultState = process.env.NEXT_PUBLIC_DEFAULT_STATE || '';
-
   // Default to GR center when user location is unavailable
   const DEFAULT_LAT = parseFloat(process.env.NEXT_PUBLIC_DEFAULT_LAT || '42.9619');
   const DEFAULT_LNG = parseFloat(process.env.NEXT_PUBLIC_DEFAULT_LNG || '-85.6789');
@@ -287,6 +284,10 @@ const MapPage = ({ initialSales }: MapPageProps) => {
   };
 
   const saleCount = filteredSales.length;
+
+  // The list under the map: sales around the visitor once we know where they are, otherwise what is trending nationwide.
+  const showNearby = userLocation !== null && filteredSales.length > 0;
+  const listedSales: Sale[] = showNearby ? filteredSales : initialSales;
 
   return (
     <div className="min-h-screen bg-warm-50 dark:bg-gray-900 flex flex-col">
@@ -525,14 +526,14 @@ const MapPage = ({ initialSales }: MapPageProps) => {
       {/* SSR fallback content: server-rendered sale list so crawlers (and no-JS visitors)
           see real content on first paint. Fixes GSC Soft 404 first detected 2026-07-25:
           page previously shipped zero server-rendered sale data, only nav/footer chrome. */}
-      {initialSales.length > 0 && (
+      {listedSales.length > 0 && (
         <section className="bg-warm-50 dark:bg-gray-900 border-t border-warm-200 dark:border-gray-700 px-4 py-6">
           <div className="container mx-auto">
             <h2 className="text-xl font-bold text-warm-900 dark:text-warm-100 mb-4">
-              Trending Sales Near {defaultCity}
+              {showNearby ? 'Sales Around You' : 'Trending Sales'}
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-              {initialSales.slice(0, 12).map((sale) => (
+              {listedSales.slice(0, 12).map((sale) => (
                 <a
                   key={sale.id}
                   href={`/sales/${sale.id}`}
@@ -558,16 +559,12 @@ const MapPage = ({ initialSales }: MapPageProps) => {
 };
 
 export async function getStaticProps() {
-  const DEFAULT_LAT = parseFloat(process.env.NEXT_PUBLIC_DEFAULT_LAT || '42.9619');
-  const DEFAULT_LNG = parseFloat(process.env.NEXT_PUBLIC_DEFAULT_LNG || '-85.6789');
-
   let initialSales: Sale[] = [];
   try {
     const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000/api';
-    const res = await serverFetch(
-      `${apiBaseUrl}/sales?limit=24&lat=${DEFAULT_LAT}&lng=${DEFAULT_LNG}&radius=100`,
-      { headers: { 'Content-Type': 'application/json' } }
-    );
+    // One cached page serves the whole country, so this list has no location: a visitor who shares theirs sees the
+    // sales around them instead (listedSales above).
+    const res = await serverFetch(`${apiBaseUrl}/trending/sales`, { headers: { 'Content-Type': 'application/json' } });
     if (res.ok) {
       const data = await res.json();
       const salesData = data.sales ?? data;

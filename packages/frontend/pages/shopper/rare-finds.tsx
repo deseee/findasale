@@ -6,13 +6,13 @@
  */
 
 import React, { useState } from 'react';
-import { useRouter } from 'next/router';
 import { useQuery } from '@tanstack/react-query';
 import Head from 'next/head';
 import Link from 'next/link';
 import api from '../../lib/api';
 import { shopperConditionText } from '../../lib/shopperCondition';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import Skeleton from '../../components/Skeleton';
 
 interface RareItem {
@@ -38,7 +38,6 @@ interface RareItem {
 }
 
 const RareFindsPage = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const [page, setPage] = useState(0);
   const [rarity, setRarity] = useState<string>('ALL'); // ALL, RARE, LEGENDARY
@@ -65,10 +64,9 @@ const RareFindsPage = () => {
   });
 
   // Redirect if not authenticated
-  if (!authLoading && !user) {
-    router.push('/login?redirect=/shopper/rare-finds');
-    return null;
-  }
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login?redirect=/shopper/rare-finds');
+  if (needsLogin) return null;
 
   // Check Hunt Pass
   const hasHuntPass = user?.huntPassActive;

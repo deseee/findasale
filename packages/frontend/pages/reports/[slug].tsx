@@ -130,7 +130,7 @@ export default function MonthlyReportPage({ report, slug, error }: PageProps) {
     headline: title,
     description,
     url: canonicalUrl,
-    datePublished: new Date(report.year, report.month, 1).toISOString(),
+    datePublished: new Date(Date.UTC(report.year, report.month, 1)).toISOString(),
     publisher: {
       '@type': 'Organization',
       name: 'FindA.Sale',
@@ -149,11 +149,11 @@ export default function MonthlyReportPage({ report, slug, error }: PageProps) {
         <meta name="description" content={description} />
         <link rel="canonical" href={canonicalUrl} key="canonical" />
         {/* Open Graph */}
-        <meta property="og:type" content="article" />
+        <meta property="og:type" content="article" key="og:type" />
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:site_name" content="FindA.Sale" />
+        <meta property="og:site_name" content="FindA.Sale" key="og:site_name" />
         {/* Twitter */}
         <meta name="twitter:card" content="summary" />
         <meta name="twitter:title" content={title} />

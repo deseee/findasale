@@ -21,6 +21,7 @@ import api from '../../../lib/api';
 import { describeShopperCondition } from '../../../lib/shopperCondition';
 import type { CanonicalCondition } from '../../../lib/conditionModel';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import Head from 'next/head';
@@ -146,10 +147,9 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
   });
 
   // Redirect if not authenticated or not an organizer
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const canRemoveWatermark =
     organizerProfile?.subscriptionTier === 'TEAMS' &&

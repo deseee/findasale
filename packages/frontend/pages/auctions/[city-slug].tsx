@@ -22,6 +22,7 @@ import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
 import Head from 'next/head';
 import Link from 'next/link';
+import { useClientNow } from '@/hooks/useClientNow';
 import {
   CityMeta,
   FaqItem,
@@ -109,6 +110,10 @@ export default function AuctionsCityPage({
   activeByType,
   stats,
 }: AuctionsCityPageProps) {
+  // Null on the server and on the first client render (this page is cached for a day), so the
+  // Live and Ended badges only appear after mount. See hooks/useClientNow.ts.
+  const clientNow = useClientNow();
+
   const title = buildSeoTitle(cityName, cityState, totalCount, 'Auctions');
   const description = buildSeoDescription(cityName, cityState, totalCount, 'auctions');
   const canonicalUrl = `https://finda.sale/auctions/${citySlug}`;
@@ -175,7 +180,7 @@ export default function AuctionsCityPage({
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
@@ -315,9 +320,8 @@ export default function AuctionsCityPage({
               {sales.map((sale) => {
                 const start = new Date(sale.startDate);
                 const end = new Date(sale.endDate);
-                const now = new Date();
-                const isActive = start <= now && now <= end;
-                const isEnded = now > end;
+                const isActive = clientNow !== null && start <= clientNow && clientNow <= end;
+                const isEnded = clientNow !== null && clientNow > end;
 
                 return (
                   <Link

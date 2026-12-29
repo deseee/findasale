@@ -22,7 +22,7 @@ const CreatorTermsPage = () => (
         name="description"
         content="Terms for the FindA.Sale Creator Program: how affiliate links work, how commission is calculated, the hold period, reversals, and payouts."
       />
-      <link rel="canonical" href="https://finda.sale/creator/terms" />
+      <link rel="canonical" href="https://finda.sale/creator/terms" key="canonical" />
     </Head>
     <div className="min-h-screen bg-white dark:bg-gray-800">
       <div className="max-w-3xl mx-auto px-4 py-12">

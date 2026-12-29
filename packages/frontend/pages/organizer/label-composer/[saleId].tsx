@@ -17,6 +17,7 @@ import { useRouter } from 'next/router';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import { useToast } from '../../../components/ToastContext';
 import Head from 'next/head';
@@ -591,10 +592,9 @@ export default function LabelComposerPage() {
   }, [sale]);
 
   // Auth redirect
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   // Handlers
   const handlePrint = async () => {

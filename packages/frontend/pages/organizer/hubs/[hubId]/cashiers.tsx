@@ -20,6 +20,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import api from '../../../../lib/api';
 import { useAuth } from '../../../../components/AuthContext';
+import { useRedirectWhen } from '../../../../hooks/useRedirect';
 import { useToast } from '../../../../components/ToastContext';
 import TierGate from '../../../../components/TierGate';
 import HubManagementNav from '../../../../components/HubManagementNav';
@@ -71,10 +72,9 @@ const CashiersPage: React.FC = () => {
     if (user && hubId) fetchGrants();
   }, [user, hubId, fetchGrants]);
 
-  if (!authLoading && !user) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const toggleBooth = async (booth: BoothRow) => {
     if (!hubId || typeof hubId !== 'string') return;

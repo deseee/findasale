@@ -15,10 +15,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import { ArrowLeft, Plus, RotateCcw, Trash2, AlertTriangle } from 'lucide-react';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import TierGate from '../../components/TierGate';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -109,7 +109,6 @@ function relink(rows: EditRow[]): EditRow[] {
 }
 
 const CommissionTiersPage: React.FC = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const { canAccess } = useOrganizerTier();
@@ -159,10 +158,9 @@ const CommissionTiersPage: React.FC = () => {
     }
   }, [user, canAccess, fetchTiers]);
 
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const handleMaxChange = (index: number, value: string) => {
     setServerError(null);

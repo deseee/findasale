@@ -12,10 +12,10 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import { useMyWorkspace } from '../../hooks/useWorkspace';
@@ -95,7 +95,6 @@ const TEMPLATES = [
 const WORKSPACE_ROLES = ['ADMIN', 'MANAGER', 'MEMBER', 'VIEWER'];
 
 export default function WorkspaceSettingsPage() {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const { isTeams } = useOrganizerTier();
@@ -171,6 +170,9 @@ export default function WorkspaceSettingsPage() {
   }, [permissions, activeRoleTab]);
 
   // Auth check
+  const needsLogin = !user;
+  useRedirectWhen(!authLoading && needsLogin, '/login?redirect=/organizer/workspace');
+
   if (authLoading) {
     return (
       <div className="flex justify-center items-center min-h-screen">
@@ -179,10 +181,7 @@ export default function WorkspaceSettingsPage() {
     );
   }
 
-  if (!user) {
-    router.push('/login?redirect=/organizer/workspace');
-    return null;
-  }
+  if (needsLogin) return null;
 
   if (workspaceLoading) {
     return null;

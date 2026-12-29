@@ -154,7 +154,7 @@ const OrganizerReputationPage = () => {
       ) : (
       <div className="min-h-screen bg-white dark:bg-gray-900">
         {/* Header */}
-        <div className="bg-gradient-to-r from-sage-green/10 to-sage-green/5 dark:from-gray-800 dark:to-gray-900 py-12 px-4">
+        <div className="bg-gradient-to-r from-sage-600/10 to-sage-600/5 dark:from-gray-800 dark:to-gray-900 py-12 px-4">
           <div className="max-w-4xl mx-auto">
             <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
               ⭐ Your Reputation Score
@@ -172,7 +172,7 @@ const OrganizerReputationPage = () => {
               onClick={() => setTab('reputation')}
               className={`px-6 py-3 text-sm font-semibold transition-colors ${
                 activeTab === 'reputation'
-                  ? 'text-[#8FB897] border-b-2 border-[#8FB897]'
+                  ? 'text-sage-600 dark:text-sage-300 border-b-2 border-sage-600 dark:border-sage-300'
                   : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
               }`}
             >
@@ -182,7 +182,7 @@ const OrganizerReputationPage = () => {
               onClick={() => setTab('reviews')}
               className={`px-6 py-3 text-sm font-semibold transition-colors ${
                 activeTab === 'reviews'
-                  ? 'text-[#8FB897] border-b-2 border-[#8FB897]'
+                  ? 'text-sage-600 dark:text-sage-300 border-b-2 border-sage-600 dark:border-sage-300'
                   : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
               }`}
             >
@@ -249,7 +249,7 @@ const OrganizerReputationPage = () => {
             <div className="bg-gray-50 dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-semibold text-gray-900 dark:text-white">Total Sales</h3>
-                <div className="text-2xl font-bold text-sage-green">
+                <div className="text-2xl font-bold text-sage-600 dark:text-sage-300">
                   {reputation?.saleCount || 0}
                 </div>
               </div>
@@ -302,15 +302,15 @@ const OrganizerReputationPage = () => {
           {/* Tips to Improve */}
           <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-6">
             <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-6 flex items-center gap-2">
-              <ArrowUp className="w-5 h-5 text-sage-green" />
+              <ArrowUp className="w-5 h-5 text-sage-600 dark:text-sage-300" />
               How to Improve Your Score
             </h2>
 
             <div className="space-y-4">
               <div className="flex gap-4 pb-4 border-b border-gray-200 dark:border-gray-700">
                 <div className="flex-shrink-0">
-                  <div className="flex items-center justify-center h-8 w-8 rounded-full bg-sage-green/20 dark:bg-sage-green/30">
-                    <Check className="w-5 h-5 text-sage-green" />
+                  <div className="flex items-center justify-center h-8 w-8 rounded-full bg-sage-600/20 dark:bg-sage-600/30">
+                    <Check className="w-5 h-5 text-sage-600 dark:text-sage-300" />
                   </div>
                 </div>
                 <div>
@@ -326,8 +326,8 @@ const OrganizerReputationPage = () => {
 
               <div className="flex gap-4 pb-4 border-b border-gray-200 dark:border-gray-700">
                 <div className="flex-shrink-0">
-                  <div className="flex items-center justify-center h-8 w-8 rounded-full bg-sage-green/20 dark:bg-sage-green/30">
-                    <Check className="w-5 h-5 text-sage-green" />
+                  <div className="flex items-center justify-center h-8 w-8 rounded-full bg-sage-600/20 dark:bg-sage-600/30">
+                    <Check className="w-5 h-5 text-sage-600 dark:text-sage-300" />
                   </div>
                 </div>
                 <div>
@@ -342,8 +342,8 @@ const OrganizerReputationPage = () => {
 
               <div className="flex gap-4 pb-4 border-b border-gray-200 dark:border-gray-700">
                 <div className="flex-shrink-0">
-                  <div className="flex items-center justify-center h-8 w-8 rounded-full bg-sage-green/20 dark:bg-sage-green/30">
-                    <Check className="w-5 h-5 text-sage-green" />
+                  <div className="flex items-center justify-center h-8 w-8 rounded-full bg-sage-600/20 dark:bg-sage-600/30">
+                    <Check className="w-5 h-5 text-sage-600 dark:text-sage-300" />
                   </div>
                 </div>
                 <div>
@@ -358,8 +358,8 @@ const OrganizerReputationPage = () => {
 
               <div className="flex gap-4">
                 <div className="flex-shrink-0">
-                  <div className="flex items-center justify-center h-8 w-8 rounded-full bg-sage-green/20 dark:bg-sage-green/30">
-                    <Check className="w-5 h-5 text-sage-green" />
+                  <div className="flex items-center justify-center h-8 w-8 rounded-full bg-sage-600/20 dark:bg-sage-600/30">
+                    <Check className="w-5 h-5 text-sage-600 dark:text-sage-300" />
                   </div>
                 </div>
                 <div>
@@ -375,7 +375,7 @@ const OrganizerReputationPage = () => {
           </div>
 
           {/* Call-to-Action */}
-          <div className="mt-8 bg-sage-green/10 dark:bg-sage-green/20 rounded-lg border border-sage-green/30 dark:border-sage-green/50 p-6 text-center">
+          <div className="mt-8 bg-sage-600/10 dark:bg-sage-600/20 rounded-lg border border-sage-600/30 dark:border-sage-300/50 p-6 text-center">
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
               Ready to boost your sales?
             </h3>
@@ -384,7 +384,7 @@ const OrganizerReputationPage = () => {
             </p>
             <button
               onClick={() => router.push('/organizer/create-sale')}
-              className="inline-block px-6 py-3 bg-sage-green hover:bg-sage-green/90 text-white font-semibold rounded-lg transition-colors"
+              className="inline-block px-6 py-3 bg-sage-600 hover:bg-sage-700 text-white font-semibold rounded-lg transition-colors"
             >
               Create Your Next Sale
             </button>

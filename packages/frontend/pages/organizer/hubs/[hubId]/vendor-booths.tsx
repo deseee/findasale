@@ -13,6 +13,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import api from '../../../../lib/api';
 import { useAuth } from '../../../../components/AuthContext';
+import { useRedirectWhen } from '../../../../hooks/useRedirect';
 import { useToast } from '../../../../components/ToastContext';
 import TierGate from '../../../../components/TierGate';
 import ConfirmDialog from '../../../../components/ConfirmDialog';
@@ -513,10 +514,9 @@ const VendorBoothsPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, hubId]);
 
-  if (!authLoading && !user) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const handleOpenCreateModal = () => {
     setFormData({ boothNumber: '', vendorName: '', vendorEmail: '', vendorPhone: '', boothFee: '', revenueSharePercent: '', notes: '' });

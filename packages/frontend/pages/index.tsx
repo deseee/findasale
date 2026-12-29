@@ -96,8 +96,6 @@ interface HomePageProps {
 }
 
 const HomePage = ({ initialSalesData }: HomePageProps) => {
-  const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY || 'your area';
-  const defaultState = process.env.NEXT_PUBLIC_DEFAULT_STATE || '';
 
   const router = useRouter();
   const { showToast } = useToast();
@@ -291,7 +289,7 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
         <meta property="og:title" content="FindA.Sale: Find Sales Near You" />
         <meta property="og:description" content="Browse sales near you - yard sales, garage sales, auctions, flea markets, and more. Bid, buy, and discover unique items from local sales." />
         <meta property="og:url" content="https://finda.sale" />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta property="og:image" content="https://finda.sale/og-default.png" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="FindA.Sale: Find Sales Near You" />
@@ -309,8 +307,9 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
               description: 'Secondary sales marketplace to browse, buy, and sell items from yard sales, garage sales, flea markets, auctions, and more',
               address: {
                 '@type': 'PostalAddress',
-                addressLocality: defaultCity,
-                addressRegion: defaultState,
+                // Only a real configured place: the site is nationwide and these are normally unset.
+                ...(process.env.NEXT_PUBLIC_DEFAULT_CITY ? { addressLocality: process.env.NEXT_PUBLIC_DEFAULT_CITY } : {}),
+                ...(process.env.NEXT_PUBLIC_DEFAULT_STATE ? { addressRegion: process.env.NEXT_PUBLIC_DEFAULT_STATE } : {}),
                 addressCountry: 'US',
               },
             }),

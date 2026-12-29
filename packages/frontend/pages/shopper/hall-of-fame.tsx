@@ -69,7 +69,7 @@ const PageShell = ({ children }: { children: React.ReactNode }) => (
         name="description"
         content="The most accomplished treasure hunters in the Explorer's Guild: all-time Grandmasters and this season's leaders."
       />
-      <link rel="canonical" href="https://finda.sale/shopper/hall-of-fame" />
+      <link rel="canonical" href="https://finda.sale/shopper/hall-of-fame" key="canonical" />
     </Head>
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">{children}</div>
   </div>

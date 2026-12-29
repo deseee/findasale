@@ -10,7 +10,7 @@ import React from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useAuth } from '../../components/AuthContext';
-import { useRouter } from 'next/router';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 
 const PRE_SALE_CHECKLIST = [
   'Photograph all key items (aim for 3+ photos each)',
@@ -54,12 +54,10 @@ const POST_SALE = [
 
 export default function StarterKitPage() {
   const { user, isLoading: authLoading } = useAuth();
-  const router = useRouter();
 
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const handlePrint = () => {
     window.print();

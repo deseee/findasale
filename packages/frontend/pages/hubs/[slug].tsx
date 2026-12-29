@@ -85,7 +85,7 @@ export default function HubLandingPage() {
         <meta name="description" content={pageDescription} />
         {hub && <meta property="og:title" content={pageTitle} />}
         {hub && <meta property="og:description" content={pageDescription} />}
-        {hub && <meta property="og:type" content="event" />}
+        {hub && <meta property="og:type" content="event" key="og:type" />}
       </Head>
 
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900">

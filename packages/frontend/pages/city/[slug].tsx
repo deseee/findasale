@@ -14,7 +14,7 @@ import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
 import Head from 'next/head';
 import Link from 'next/link';
 import WeekendEmailSignup from '../../components/WeekendEmailSignup';
-import { useState, useEffect } from 'react';
+import { useClientNow } from '@/hooks/useClientNow';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import { buildFaqJsonLd } from '@/lib/seo/cityData';
 import { CITY_SLUG_PATTERN } from '@/lib/seo/citySlug';
@@ -99,10 +99,7 @@ export default function CityPage({
   // Client-only "now" for live/ended badges — avoids hydration mismatch on this
   // ISR page (revalidate: 86400). Server always renders with clientNow === null
   // (no badge); the real value is computed after mount, once hydration is safe.
-  const [clientNow, setClientNow] = useState<Date | null>(null);
-  useEffect(() => {
-    setClientNow(new Date());
-  }, []);
+  const clientNow = useClientNow();
 
   const title = `Yard Sales, Auctions & More in ${cityName}, ${cityState} | FindA.Sale`;
   const description = `Browse ${totalCount} sales in ${cityName}, ${cityState}. Find yard sales, auctions, flea markets and more on FindA.Sale.`;
@@ -169,7 +166,7 @@ export default function CityPage({
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />

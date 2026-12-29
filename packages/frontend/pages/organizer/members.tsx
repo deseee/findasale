@@ -21,11 +21,11 @@
 import React, { useState, useMemo } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import { ChevronDown, ChevronUp, Phone, Mail, Trash2, AlertTriangle, CheckCircle2, XCircle, Clock } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -137,7 +137,6 @@ const ROLE_COLORS: Record<string, string> = {
 };
 
 const OrganizerMembersPage = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const { tier } = useOrganizerTier();
@@ -189,11 +188,11 @@ const OrganizerMembersPage = () => {
   } = useRegisterAccess(workspaceId);
   const setRegisterAccessMutation = useSetRegisterAccess(workspaceId);
 
+  const needsLogin = !user || (!user.roles?.includes('ORGANIZER') && !workspace);
+  useRedirectWhen(!authLoading && !workspaceLoading && needsLogin, '/login');
+
   if (authLoading || workspaceLoading) return null;
-  if (!user || (!user.roles?.includes('ORGANIZER') && !workspace)) {
-    router.push('/login');
-    return null;
-  }
+  if (needsLogin) return null;
 
   // Non-TEAMS: show tier upgrade wall (skip if the user belongs to any workspace —
   // workspace membership means a TEAMS-tier owner invited them; gating on the

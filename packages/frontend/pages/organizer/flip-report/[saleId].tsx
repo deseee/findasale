@@ -135,8 +135,7 @@ export default function FlipReportPage() {
             </div>
             <button
               onClick={() => window.print()}
-              className="bg-sage-green hover:bg-sage-green-dark text-white font-semibold py-2 px-4 rounded-lg print:hidden"
-              style={{ backgroundColor: '#8FB897' }}
+              className="bg-sage-600 hover:bg-sage-700 text-white font-semibold py-2 px-4 rounded-lg print:hidden"
             >
               📄 Print Report
             </button>
@@ -224,7 +223,7 @@ export default function FlipReportPage() {
                       <td className="px-4 py-3 text-center text-gray-700 dark:text-gray-300">{cat.total}</td>
                       <td className="px-4 py-3 text-center text-gray-700 dark:text-gray-300">{cat.sold}</td>
                       <td className="px-4 py-3 text-center text-gray-700 dark:text-gray-300">
-                        <span style={{ color: '#8FB897' }} className="font-semibold">
+                        <span className="font-semibold text-sage-600 dark:text-sage-300">
                           {cat.total > 0 ? ((cat.sold / cat.total) * 100).toFixed(1) : 0}%
                         </span>
                       </td>
@@ -260,7 +259,7 @@ export default function FlipReportPage() {
                           <p className="font-semibold text-gray-900 dark:text-gray-100">{item.title}</p>
                           <p className="text-xs text-gray-500 dark:text-gray-400">{decodeHtml(item.category) || 'Uncategorized'}</p>
                         </td>
-                        <td className="px-4 py-3 text-right font-bold" style={{ color: '#8FB897' }}>
+                        <td className="px-4 py-3 text-right font-bold text-sage-600 dark:text-sage-300">
                           {formatCurrency(item.finalPrice)}
                         </td>
                         <td className="px-4 py-3 text-right text-gray-500 dark:text-gray-400">
@@ -312,7 +311,7 @@ export default function FlipReportPage() {
             <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-4">Recommendations</h2>
             <ul className="space-y-3">
               {flipReport.recommendations.map((rec, idx) => {
-                let iconBgColor = '#8FB897'; // default positive (sage green)
+                let iconBgColor = '#3E6E53'; // default positive (sage-600)
                 let icon = '✓';
 
                 if (rec.type === 'warning') {

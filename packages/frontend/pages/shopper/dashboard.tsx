@@ -19,6 +19,7 @@ import { formatDistanceToNow, parseISO } from 'date-fns';
 import Link from 'next/link';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import Head from 'next/head';
 import ActivitySummary from '../../components/ActivitySummary';
@@ -292,10 +293,9 @@ const ShopperDashboard = () => {
   const { data: xpProfile, isLoading: xpLoading, isError: xpError } = useXpProfile(!!user?.id);
 
   // Redirect unauthenticated users: must come AFTER all hook calls
-  if (!isLoading && !user) {
-    router.push('/login?redirect=/shopper/dashboard');
-    return null;
-  }
+  const needsLogin = !isLoading && !user;
+  useRedirectWhen(needsLogin, '/login?redirect=/shopper/dashboard');
+  if (needsLogin) return null;
 
   // Check if any critical fetch has failed
   const hasError = purchasesError || userDataError || followsError || invoicesError || holdsError || xpError;

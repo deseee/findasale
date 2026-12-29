@@ -283,7 +283,7 @@ export default function WorkspacePage() {
   // Redirect to login if not authenticated
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push(`/login?next=${encodeURIComponent(router.asPath)}`);
+      router.push(`/login?redirect=${encodeURIComponent(router.asPath)}`);
     }
   }, [user, authLoading, router]);
 

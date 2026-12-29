@@ -580,14 +580,17 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }: AppProps) {
     <SessionProvider session={session} basePath="/api/auth">
       <Head>
         <link rel="canonical" href={canonicalUrl} key="canonical" />
-        {/* OG/Twitter structural defaults: emitted in next/head (NOT _document) so that
-            page-level <Head> tags with the same property/name AUTO-OVERRIDE them via
-            next/head dedup, leaving exactly one tag. Do NOT add key props to these meta
-            tags: next/head auto-dedupes meta by property/name only when no key is present;
-            a key would re-enable duplicates. Moved from _document.tsx (S. FB debugger saw
-            twitter:card twice because _document <Head> can't be deduped against next/head). */}
-        <meta property="og:type" content="website" />
-        <meta property="og:site_name" content="FindA.Sale" />
+        {/* Defaults a page may replace. They live here and not in _document because next/head never removes a
+            _document tag. How next/head removes a double: metas with a `name` (description, twitter:*) match on that
+            name, but metas with a `property` (og:*) match ONLY on `key`. So the og: defaults below are keyed, and
+            every page that sets its own og:type or og:site_name must use the same key or both tags are sent.
+            Leave `name` metas unkeyed everywhere: a keyed one no longer matches by name. */}
+        <meta
+          name="description"
+          content="FindA.Sale. Discover yard sales, garage sales, auctions, flea markets, and more near you. Browse items, favorite sales, and buy online."
+        />
+        <meta property="og:type" content="website" key="og:type" />
+        <meta property="og:site_name" content="FindA.Sale" key="og:site_name" />
         <meta name="twitter:card" content="summary_large_image" />
       </Head>
       <ToastProvider>

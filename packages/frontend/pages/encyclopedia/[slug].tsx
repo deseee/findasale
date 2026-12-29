@@ -107,7 +107,7 @@ const MarkdownContent: React.FC<{ content: string }> = ({ content }) => {
                   href={linkHref}
                   target="_blank"
                   rel={UNTRUSTED_LINK_REL}
-                  className="text-sage-green hover:text-sage-green/80 underline"
+                  className="text-sage-600 dark:text-sage-300 hover:text-sage-700 dark:hover:text-sage-200 underline"
                 >
                   {match[3]}
                 </a>
@@ -213,7 +213,7 @@ const EncyclopediaEntryPage = () => {
         <meta name="description" content={entry.subtitle || entry.title} />
         <meta property="og:title" content={entry.title} />
         <meta property="og:description" content={entry.subtitle || entry.title} />
-        <meta property="og:type" content="article" />
+        <meta property="og:type" content="article" key="og:type" />
       </Head>
 
       <div className="min-h-screen bg-white dark:bg-gray-900">
@@ -222,7 +222,7 @@ const EncyclopediaEntryPage = () => {
           <div className="max-w-4xl mx-auto px-4 py-4">
             <Link
               href="/encyclopedia"
-              className="flex items-center gap-2 text-sage-green hover:text-sage-green/80 transition-colors"
+              className="flex items-center gap-2 text-sage-600 dark:text-sage-300 hover:text-sage-700 dark:hover:text-sage-200 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               Back to Encyclopedia
@@ -231,7 +231,7 @@ const EncyclopediaEntryPage = () => {
         </div>
 
         {/* Header Section */}
-        <div className="bg-gradient-to-br from-sage-green/5 to-transparent dark:from-sage-green/10 dark:to-transparent py-12 px-4 border-b border-gray-200 dark:border-gray-800">
+        <div className="bg-gradient-to-br from-sage-600/5 to-transparent dark:from-sage-600/10 dark:to-transparent py-12 px-4 border-b border-gray-200 dark:border-gray-800">
           <div className="max-w-4xl mx-auto">
             <div className="mb-4">
               <span
@@ -243,7 +243,7 @@ const EncyclopediaEntryPage = () => {
                       ? 'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300'
                       : entry.category === 'Tools'
                         ? 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
-                        : 'bg-sage-green/20 dark:bg-sage-green/30 text-sage-green dark:text-sage-green'
+                        : 'bg-sage-600/20 dark:bg-sage-600/30 text-sage-700 dark:text-sage-300'
                 }`}
               >
                 {entry.category}
@@ -262,7 +262,7 @@ const EncyclopediaEntryPage = () => {
             <div className="flex flex-wrap items-center gap-6 text-sm text-gray-600 dark:text-gray-400">
               {entry.authorName && (
                 <div className="flex items-center gap-2">
-                  <div className="w-6 h-6 rounded-full bg-sage-green/20 dark:bg-sage-green/30" />
+                  <div className="w-6 h-6 rounded-full bg-sage-600/20 dark:bg-sage-600/30" />
                   <span>By {entry.authorName}</span>
                 </div>
               )}
@@ -293,7 +293,7 @@ const EncyclopediaEntryPage = () => {
                     <Link
                       key={i}
                       href={`/encyclopedia?search=${encodeURIComponent(tag)}`}
-                      className="px-3 py-1 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-full text-sm hover:bg-sage-green/20 dark:hover:bg-sage-green/30 transition-colors"
+                      className="px-3 py-1 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-full text-sm hover:bg-sage-600/20 dark:hover:bg-sage-600/30 transition-colors"
                     >
                       #{tag}
                     </Link>
@@ -363,7 +363,7 @@ const EncyclopediaEntryPage = () => {
 
                 <Link
                   href={`/encyclopedia?category=${entry.category}`}
-                  className="mt-6 block text-center px-4 py-2 text-sage-green font-medium hover:text-sage-green/80 transition-colors"
+                  className="mt-6 block text-center px-4 py-2 text-sage-600 dark:text-sage-300 font-medium hover:text-sage-700 dark:hover:text-sage-200 transition-colors"
                 >
                   More in {entry.category} →
                 </Link>
@@ -373,14 +373,14 @@ const EncyclopediaEntryPage = () => {
         </div>
 
         {/* CTA Section */}
-        <div className="bg-sage-green/10 dark:bg-sage-green/20 border-t border-gray-200 dark:border-gray-800 py-8 px-4">
+        <div className="bg-sage-600/10 dark:bg-sage-600/20 border-t border-gray-200 dark:border-gray-800 py-8 px-4">
           <div className="max-w-4xl mx-auto text-center">
             <p className="text-gray-700 dark:text-gray-300 mb-4">
               Help us improve this article with your feedback or contribute a new article.
             </p>
             <Link
               href="/encyclopedia"
-              className="inline-block px-6 py-2 text-sage-green font-medium hover:text-sage-green/80 transition-colors"
+              className="inline-block px-6 py-2 text-sage-600 dark:text-sage-300 font-medium hover:text-sage-700 dark:hover:text-sage-200 transition-colors"
             >
               View All Articles
             </Link>

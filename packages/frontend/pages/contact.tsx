@@ -4,8 +4,6 @@ import { useToast } from '../components/ToastContext';
 import Head from 'next/head';
 
 const ContactPage = () => {
-  const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY || 'your area';
-  const defaultState = process.env.NEXT_PUBLIC_DEFAULT_STATE || '';
   const { showToast } = useToast();
 
   const [name, setName] = useState('');

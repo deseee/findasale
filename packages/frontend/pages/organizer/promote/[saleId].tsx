@@ -15,6 +15,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import api from '../../../lib/api';
@@ -183,10 +184,9 @@ export default function PromotePage(): JSX.Element {
   }, [saleId, sale, selectedTheme, selectedFormat]);
 
   // Redirect if not authenticated or not an organizer
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return <></>;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return <></>;
 
   // Loading state
   if (authLoading || saleLoading) {

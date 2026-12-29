@@ -19,14 +19,11 @@ const CANONICAL_URL = 'https://finda.sale/sale-index';
 function formatGeneratedAt(iso: string | null): string {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleString('en-US', {
-      month: 'long',
-      day: 'numeric',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-      timeZoneName: 'short',
-    });
+    // UTC on both sides, and the time assembled by hand: the server and the browser must print the
+    // same string, and engines disagree on the joiner and spacing toLocaleString puts around a time.
+    const at = new Date(iso);
+    const day = at.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    return `${day}, ${at.toISOString().slice(11, 16)} UTC`;
   } catch {
     return iso;
   }
@@ -90,7 +87,7 @@ export default function SaleIndexPage({
         <meta property="og:title" content="The Weekend Sale Index" />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={CANONICAL_URL} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta property="og:image" content={ogImageUrl} />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="The Weekend Sale Index" />

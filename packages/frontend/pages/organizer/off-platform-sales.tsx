@@ -10,10 +10,10 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import Skeleton from '../../components/Skeleton';
 import { useOffPlatformSalesLog, useUndoOffPlatformSale, OffPlatformSaleLogEntry } from '../../hooks/useOffPlatformSales';
@@ -34,7 +34,6 @@ function formatDate(dateStr: string): string {
 }
 
 const OffPlatformSalesPage = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const [isClient, setIsClient] = useState(false);
 
@@ -66,10 +65,9 @@ const OffPlatformSalesPage = () => {
   };
 
   // Auth guard -- after all hooks
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const loading = !isClient || authLoading || logLoading;
 

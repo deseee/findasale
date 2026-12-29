@@ -70,7 +70,7 @@ const Leaderboard = ({
   const scouts: ScoutRank[] = viewerScouts?.length ? viewerScouts : initialScouts;
   const scoutSeason = initialScoutSeason;
 
-  const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY || 'your area';
+  const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY;
 
   const getMedalEmoji = (rank: number) => {
     if (rank === 1) return '🥇';
@@ -90,7 +90,7 @@ const Leaderboard = ({
     <>
       <Head>
         <title>City Leaderboards - FindA.Sale</title>
-        <meta name="description" content={`Top shoppers and organizers in ${defaultCity}`} />
+        <meta name="description" content={`Top shoppers and organizers ${defaultCity ? `in ${defaultCity}` : 'near you'}`} />
       </Head>
 
       <main id="main-content" className="min-h-screen bg-gradient-to-b from-warm-50 to-white dark:from-gray-900 dark:to-gray-800 py-8">

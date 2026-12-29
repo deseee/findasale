@@ -14,6 +14,7 @@ import { CITY_SLUG_PATTERN } from '@/lib/seo/citySlug';
 import { hasKnownCityRegion } from '@/lib/seo/cityRegion';
 import Head from 'next/head';
 import Link from 'next/link';
+import { useClientNow } from '@/hooks/useClientNow';
 import WeekendEmailSignup from '../../components/WeekendEmailSignup';
 
 interface SaleListing {
@@ -41,10 +42,14 @@ interface ThisWeekendPageProps {
   activeCount: number;   // city-wide ACTIVE (any type) sale count -- drives the noindex gate below, mirrors the sitemap's own thisWeekendUrls >=3 threshold (server-sitemap.xml.tsx)
 }
 
-/** Returns the next Friday–Sunday range (handles all day-of-week cases). */
+/**
+ * Returns the next Friday–Sunday range (handles all day-of-week cases). Worked out once, on the
+ * server, and passed down as props. UTC throughout, because the range is formatted in the browser
+ * too: local getters there would print Thursday for a Friday 00:00 UTC start.
+ */
 function getThisWeekendRange(): { start: Date; end: Date } {
   const now = new Date();
-  const day = now.getDay(); // 0=Sun, 1=Mon…6=Sat
+  const day = now.getUTCDay(); // 0=Sun, 1=Mon…6=Sat
   // Fri/Sat/Sun: use the weekend currently in progress (offset back to this Friday).
   // Mon-Thu: use the upcoming weekend (offset forward to the next Friday).
   // Fixed 2026-08-28 (seo-geo-monitor S dispatch) — the old `|| 7` fallback always
@@ -52,23 +57,23 @@ function getThisWeekendRange(): { start: Date; end: Date } {
   // weekend instead of the one that's happening right now on 3 of every 7 days.
   const fridayOffset = day === 5 ? 0 : day === 6 ? -1 : day === 0 ? -2 : 5 - day;
   const friday = new Date(now);
-  friday.setDate(now.getDate() + fridayOffset);
-  friday.setHours(0, 0, 0, 0);
+  friday.setUTCDate(now.getUTCDate() + fridayOffset);
+  friday.setUTCHours(0, 0, 0, 0);
   const sunday = new Date(friday);
-  sunday.setDate(friday.getDate() + 2);
-  sunday.setHours(23, 59, 59, 999);
+  sunday.setUTCDate(friday.getUTCDate() + 2);
+  sunday.setUTCHours(23, 59, 59, 999);
   return { start: friday, end: sunday };
 }
 
 /** Format a date range as "May 23–25, 2026" or "May 30 – Jun 1, 2026" */
 function formatWeekendRange(start: Date, end: Date): string {
-  const startMonth = start.toLocaleDateString('en-US', { month: 'long' });
-  const endMonth = end.toLocaleDateString('en-US', { month: 'long' });
-  const year = end.getFullYear();
+  const startMonth = start.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+  const endMonth = end.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+  const year = end.getUTCFullYear();
   if (startMonth === endMonth) {
-    return `${startMonth} ${start.getDate()}–${end.getDate()}, ${year}`;
+    return `${startMonth} ${start.getUTCDate()}–${end.getUTCDate()}, ${year}`;
   }
-  return `${startMonth} ${start.getDate()} – ${endMonth} ${end.getDate()}, ${year}`;
+  return `${startMonth} ${start.getUTCDate()} – ${endMonth} ${end.getUTCDate()}, ${year}`;
 }
 
 export default function ThisWeekendPage({
@@ -81,6 +86,10 @@ export default function ThisWeekendPage({
   weekendEnd,
   activeCount,
 }: ThisWeekendPageProps) {
+  // Null on the server and on the first client render (this page is cached for a day), so the
+  // Live and Ended badges only appear after mount. See hooks/useClientNow.ts.
+  const clientNow = useClientNow();
+
   const title = `Sales This Weekend in ${cityName}, ${cityState} | FindA.Sale`;
   const description = `Browse ${totalCount > 0 ? totalCount : ''} sales happening this weekend in ${cityName}, ${cityState}. Estate sales, yard sales, auctions, flea markets, and consignment events.`.trim();
   const canonicalUrl = `https://finda.sale/this-weekend/${citySlug}`;
@@ -140,7 +149,7 @@ export default function ThisWeekendPage({
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
@@ -209,9 +218,8 @@ export default function ThisWeekendPage({
               {sales.map((sale) => {
                 const start = new Date(sale.startDate);
                 const end = new Date(sale.endDate);
-                const now = new Date();
-                const isActive = start <= now && now <= end;
-                const isEnded = now > end;
+                const isActive = clientNow !== null && start <= clientNow && clientNow <= end;
+                const isEnded = clientNow !== null && clientNow > end;
 
                 return (
                   <Link
@@ -260,9 +268,9 @@ export default function ThisWeekendPage({
                       )}
 
                       <p className="text-xs text-warm-600 dark:text-warm-400">
-                        {start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                        {start.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
                         {' – '}
-                        {end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                        {end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}
                       </p>
 
                       {sale.address && (

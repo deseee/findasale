@@ -12,6 +12,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import TierGate from '../../components/TierGate';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -289,10 +290,9 @@ const ConsignorsPage: React.FC = () => {
   }, [user, canAccess]);
 
   // Redirect if not authenticated or not an organizer
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const handleOpenCreateModal = () => {
     setFormData({

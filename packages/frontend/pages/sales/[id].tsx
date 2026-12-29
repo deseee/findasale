@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildEventPlace, buildEventOrganizer, buildSeriesSubEvent, saleEventStatus, JsonLdNode } from '@/lib/seo/eventJsonLd';
+import { buildSaleProductsJsonLd } from '@/lib/seo/productJsonLd';
 import { logIsrWrite } from '@/lib/isrWriteLogger'; // ADR-2026-09-16: ISR regeneration logging
 import { isValidSaleId, goneSaleRedirectPath, isThinSale } from '@/lib/seo/salePage'; // 2026-11-19: GSC 404 cleanup
 import { canonicalCitySlug } from '../../lib/seo/citySlug';
@@ -1113,42 +1114,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
         {initialData && initialData.isClaimed && initialData.items.length > 0 && (
           <Head>
             <script type="application/ld+json" dangerouslySetInnerHTML={{
-              __html: jsonLdSafe(
-                initialData.items.map((item) => {
-                  const conditionMap: Record<string, string> = {
-                    NEW: 'https://schema.org/NewCondition',
-                    LIKE_NEW: 'https://schema.org/RefurbishedCondition',
-                    EXCELLENT: 'https://schema.org/RefurbishedCondition',
-                    GOOD: 'https://schema.org/UsedCondition',
-                    FAIR: 'https://schema.org/UsedCondition',
-                    POOR: 'https://schema.org/UsedCondition',
-                    USED: 'https://schema.org/UsedCondition',
-                    REFURBISHED: 'https://schema.org/RefurbishedCondition',
-                  };
-                  const schemaCondition = item.condition
-                    ? (conditionMap[item.condition.toUpperCase()] || 'https://schema.org/UsedCondition')
-                    : undefined;
-                  return {
-                    '@context': 'https://schema.org',
-                    '@type': 'Product',
-                    'name': item.title,
-                    ...(item.description ? { 'description': item.description } : {}),
-                    ...(item.photoUrls?.[0] ? { 'image': item.photoUrls[0] } : {}),
-                    ...(item.category ? { 'category': item.category } : {}),
-                    ...(schemaCondition ? { 'itemCondition': schemaCondition } : {}),
-                    'offers': {
-                      '@type': 'Offer',
-                      'priceCurrency': 'USD',
-                      ...(item.price != null ? { 'price': item.price.toFixed(2) } : {}),
-                      'availability': 'https://schema.org/InStock',
-                      'seller': {
-                        '@type': 'Organization',
-                        'name': initialData.organizer.businessName || initialData.title,
-                      },
-                    },
-                  };
-                })
-              )
+              __html: jsonLdSafe(buildSaleProductsJsonLd(initialData.items, initialData.organizer.businessName || initialData.title)),
             }} />
           </Head>
         )}
@@ -1238,7 +1204,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
             <meta property="og:image:width" content="1200" />
             <meta property="og:image:height" content="630" />
             <meta property="og:url" content={`${process.env.NEXT_PUBLIC_SITE_URL || 'https://finda.sale'}/sales/${sale.id}`} />
-            <meta property="og:type" content="website" />
+            <meta property="og:type" content="website" key="og:type" />
             <meta name="twitter:card" content="summary_large_image" />
             <meta name="twitter:title" content={`${sale.title}. FindA.Sale`} />
             <meta name="twitter:description" content={sale.description} />
@@ -1274,42 +1240,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
       {initialData && initialData.isClaimed && initialData.items.length > 0 && (
         <Head>
           <script type="application/ld+json" dangerouslySetInnerHTML={{
-            __html: jsonLdSafe(
-              initialData.items.map((item) => {
-                const conditionMap: Record<string, string> = {
-                  NEW: 'https://schema.org/NewCondition',
-                  LIKE_NEW: 'https://schema.org/RefurbishedCondition',
-                  EXCELLENT: 'https://schema.org/RefurbishedCondition',
-                  GOOD: 'https://schema.org/UsedCondition',
-                  FAIR: 'https://schema.org/UsedCondition',
-                  POOR: 'https://schema.org/UsedCondition',
-                  USED: 'https://schema.org/UsedCondition',
-                  REFURBISHED: 'https://schema.org/RefurbishedCondition',
-                };
-                const schemaCondition = item.condition
-                  ? (conditionMap[item.condition.toUpperCase()] || 'https://schema.org/UsedCondition')
-                  : undefined;
-                return {
-                  '@context': 'https://schema.org',
-                  '@type': 'Product',
-                  'name': item.title,
-                  ...(item.description ? { 'description': item.description } : {}),
-                  ...(item.photoUrls?.[0] ? { 'image': item.photoUrls[0] } : {}),
-                  ...(item.category ? { 'category': item.category } : {}),
-                  ...(schemaCondition ? { 'itemCondition': schemaCondition } : {}),
-                  'offers': {
-                    '@type': 'Offer',
-                    'priceCurrency': 'USD',
-                    ...(item.price != null ? { 'price': item.price.toFixed(2) } : {}),
-                    'availability': 'https://schema.org/InStock',
-                    'seller': {
-                      '@type': 'Organization',
-                      'name': initialData.organizer.businessName || initialData.title,
-                    },
-                  },
-                };
-              })
-            )
+            __html: jsonLdSafe(buildSaleProductsJsonLd(initialData.items, initialData.organizer.businessName || initialData.title)),
           }} />
         </Head>
       )}

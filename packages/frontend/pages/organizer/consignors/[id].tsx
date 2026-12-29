@@ -14,6 +14,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import ConfirmDialog from '../../../components/ConfirmDialog';
 import ConsignorPayoutModal from '../../../components/ConsignorPayoutModal';
@@ -103,10 +104,9 @@ const ConsignorDetailPage: React.FC = () => {
   }, [id, canAccess]);
 
   // Redirect if not authenticated
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const handlePayoutSuccess = () => {
     setShowPayoutModal(false);

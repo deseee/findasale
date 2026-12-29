@@ -71,7 +71,7 @@ export default function TagPage({ tag, itemCount, items, ogImageUrl }: TagPagePr
         />
 
         {/* OG / Social Sharing */}
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta property="og:title" content={`${formattedTag} for Sale | FindA.Sale`} />
         <meta
           property="og:description"

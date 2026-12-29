@@ -7,7 +7,7 @@
  * - Items Remaining
  * - Revenue Today
  *
- * Uses sage-green accent (#8FB897) for numbers.
+ * Uses the sage accent for numbers.
  * Props: { saleId: string }
  */
 
@@ -57,8 +57,6 @@ export const SaleStatusWidget: React.FC<SaleStatusWidgetProps> = ({ saleId }) =>
     return null;
   }
 
-  const sageGreen = '#8FB897';
-
   const StatBox: React.FC<{
     label: string;
     value: string | number;
@@ -67,12 +65,7 @@ export const SaleStatusWidget: React.FC<SaleStatusWidgetProps> = ({ saleId }) =>
     <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-2 text-center">
       <p className="text-xs text-gray-600 dark:text-gray-400 font-medium mb-1">{label}</p>
       <div className="flex items-baseline justify-center gap-1">
-        <p
-          className="text-2xl font-bold"
-          style={{ color: sageGreen }}
-        >
-          {value}
-        </p>
+        <p className="text-2xl font-bold text-sage-600 dark:text-sage-300">{value}</p>
         {unit && <span className="text-xs text-gray-500 dark:text-gray-400">{unit}</span>}
       </div>
     </div>

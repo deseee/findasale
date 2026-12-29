@@ -9,10 +9,10 @@
 
 import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
-import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { useMyPassport, useUpdatePassport, useMyMatches, ExplorerPassport } from '@/hooks/useCollectorPassport';
 import { useAuth } from '@/components/AuthContext';
+import { useRedirectWhen } from '@/hooks/useRedirect';
 import { RankBadge } from '@/components/RankBadge';
 import { useMyAchievements } from '@/hooks/useAchievements';
 import { AchievementBadgesSection } from '@/components/AchievementBadgesSection';
@@ -31,7 +31,6 @@ const CATEGORIES = [
 ];
 
 function ExplorerProfilePage() {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { passport, isLoading: passportLoading, refetch: refetchPassport } = useMyPassport();
   const { updatePassport, isUpdating } = useUpdatePassport();
@@ -61,10 +60,9 @@ function ExplorerProfilePage() {
   }, [passport]);
 
   // Redirect if not authenticated
-  if (!authLoading && !user) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   if (authLoading || passportLoading) {
     return (

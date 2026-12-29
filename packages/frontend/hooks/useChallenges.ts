@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../components/AuthContext';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/api';
+import api from '../lib/api';
 
 /**
  * Fetch all challenges (past, current, upcoming)
@@ -9,11 +8,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001/
 export const useAllChallenges = () => {
   return useQuery({
     queryKey: ['challenges', 'all'],
-    queryFn: async () => {
-      const res = await fetch(`${API_BASE}/challenges`);
-      if (!res.ok) throw new Error('Failed to fetch challenges');
-      return res.json();
-    },
+    queryFn: async () => (await api.get('/challenges')).data,
     staleTime: 1000 * 60 * 60, // 1 hour
   });
 };
@@ -24,11 +19,7 @@ export const useAllChallenges = () => {
 export const useActiveChallenges = () => {
   return useQuery({
     queryKey: ['challenges', 'active'],
-    queryFn: async () => {
-      const res = await fetch(`${API_BASE}/challenges/active`);
-      if (!res.ok) throw new Error('Failed to fetch active challenges');
-      return res.json();
-    },
+    queryFn: async () => (await api.get('/challenges/active')).data,
     staleTime: 1000 * 60 * 15, // 15 minutes
   });
 };
@@ -41,15 +32,7 @@ export const useMyChallengeProgress = () => {
 
   return useQuery({
     queryKey: ['challenges', 'my-progress', user?.id],
-    queryFn: async () => {
-      const res = await fetch(`${API_BASE}/challenges/my-progress`, {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('authToken') || ''}`,
-        },
-      });
-      if (!res.ok) throw new Error('Failed to fetch progress');
-      return res.json();
-    },
+    queryFn: async () => (await api.get('/challenges/my-progress')).data,
     enabled: !!user,
     staleTime: 1000 * 60 * 5, // 5 minutes
   });
@@ -61,11 +44,7 @@ export const useMyChallengeProgress = () => {
 export const useLeaderboard = (challengeId: string) => {
   return useQuery({
     queryKey: ['challenges', 'leaderboard', challengeId],
-    queryFn: async () => {
-      const res = await fetch(`${API_BASE}/challenges/${challengeId}/leaderboard`);
-      if (!res.ok) throw new Error('Failed to fetch leaderboard');
-      return res.json();
-    },
+    queryFn: async () => (await api.get(`/challenges/${encodeURIComponent(challengeId)}/leaderboard`)).data,
     enabled: !!challengeId,
     staleTime: 1000 * 60 * 30, // 30 minutes
   });

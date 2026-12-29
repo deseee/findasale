@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api, { setSessionMarker, clearSessionMarker, hasSessionMarker, refreshSession } from '../lib/api';
+import { setSigningOut } from '../lib/loginArrival';
 import { REGISTER_PATH, clearSignedInStorage, isOfflineFailure, readRegisterSession } from '../lib/signedInStorage';
 import { TransientRefreshError, classifyRefreshError } from '../lib/authRefresh';
 
@@ -223,6 +224,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(async () => {
+    setSigningOut(true); // the login page may open before this request finishes: see lib/loginArrival.ts
     // P0 Security Fix: Call logout endpoint to clear httpOnly cookies
     try {
       await api.post('/auth/logout');
@@ -235,6 +237,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     clearSessionMarker(); // EPN review fix: no session on this browser anymore
     void clearSignedInStorage();
     setUser(null);
+    setSigningOut(false);
   }, []);
 
   const updateUser = useCallback((updates: Partial<User>) => {

@@ -12,6 +12,7 @@ import { useRouter } from 'next/router';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { ItemCardSkeleton } from '../../components/SkeletonCards';
 import EmptyState from '../../components/EmptyState';
 import { useFollows } from '../../hooks/useFollows';
@@ -173,10 +174,9 @@ const WishlistPage = () => {
     enabled: !!user,
   });
 
-  if (!authLoading && !user) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const savedItems = favoritesData?.favorites ?? [];
   const savedSales = favoritesData?.saleFavorites ?? [];

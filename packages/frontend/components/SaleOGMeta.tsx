@@ -166,8 +166,8 @@ export default function SaleOGMeta({
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
       <meta property="og:url" content={url} />
-      <meta property="og:type" content="website" />
-      <meta property="og:site_name" content="FindA.Sale" />
+      <meta property="og:type" content="website" key="og:type" />
+      <meta property="og:site_name" content="FindA.Sale" key="og:site_name" />
 
       {/* Twitter Card */}
       <meta name="twitter:card" content="summary_large_image" />

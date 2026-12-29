@@ -39,8 +39,8 @@ interface LeaderboardEntry {
  */
 export default function ChallengesPage() {
   const { user } = useAuth();
-  const { data: activeChallenges, isLoading: activesLoading } = useActiveChallenges();
-  const { data: myProgress, isLoading: progressLoading } = useMyChallengeProgress();
+  const { data: activeChallenges, isLoading: activesLoading, isError: activesError, isFetching: activesFetching, refetch: refetchActives } = useActiveChallenges();
+  const { data: myProgress, isLoading: progressLoading, isError: progressError, isFetching: progressFetching, refetch: refetchProgress } = useMyChallengeProgress();
   const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null);
   const { data: leaderboard } = useLeaderboard(selectedChallengeId || '');
 
@@ -56,7 +56,7 @@ export default function ChallengesPage() {
       </Head>
       <div className="min-h-screen bg-white dark:bg-gray-900">
         {/* Header */}
-        <div className="bg-gradient-to-r from-sage-green/10 to-sage-green/5 dark:from-gray-800 dark:to-gray-900 py-12 px-4">
+        <div className="bg-gradient-to-r from-sage-600/10 to-sage-600/5 dark:from-gray-800 dark:to-gray-900 py-12 px-4">
           <div className="max-w-6xl mx-auto">
             <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
               🎯 Seasonal Discovery Challenges
@@ -71,11 +71,43 @@ export default function ChallengesPage() {
         <div className="max-w-6xl mx-auto px-4 py-12">
           {activesLoading || progressLoading ? (
             <div className="text-center py-12">
-              <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-sage-green" />
+              <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-sage-600" />
               <p className="mt-4 text-gray-600 dark:text-gray-400">Loading challenges...</p>
+            </div>
+          ) : activesError && !activeChallenges ? (
+            <div role="alert" className="text-center py-16">
+              <p className="text-gray-700 dark:text-gray-300 text-lg mb-4">
+                We couldn't load the challenges. Please try again.
+              </p>
+              <button
+                type="button"
+                onClick={() => refetchActives()}
+                disabled={activesFetching}
+                className="min-h-[44px] px-6 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold transition-colors disabled:opacity-50"
+              >
+                {activesFetching ? 'Trying again...' : 'Try again'}
+              </button>
             </div>
           ) : (
             <>
+              {/* Challenges loaded but the visitor's own progress did not */}
+              {progressError && !myProgress && (
+                <div
+                  role="alert"
+                  className="mb-8 flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20"
+                >
+                  <p className="text-sm text-amber-900 dark:text-amber-200">We couldn't load your progress.</p>
+                  <button
+                    type="button"
+                    onClick={() => refetchProgress()}
+                    disabled={progressFetching}
+                    className="min-h-[44px] px-4 py-2 rounded-lg border border-amber-600 dark:border-amber-400 text-amber-700 dark:text-amber-300 font-semibold text-sm disabled:opacity-50"
+                  >
+                    {progressFetching ? 'Trying again...' : 'Try again'}
+                  </button>
+                </div>
+              )}
+
               {/* Active Challenges Section */}
               {activeChallenges && activeChallenges.length > 0 && (
                 <section className="mb-16">
@@ -96,8 +128,8 @@ export default function ChallengesPage() {
                           onClick={() => setSelectedChallengeId(challenge.id)}
                           className={`p-6 rounded-lg border-2 cursor-pointer transition-all ${
                             selectedChallengeId === challenge.id
-                              ? 'border-sage-green bg-sage-green/5 dark:bg-gray-800'
-                              : 'border-gray-200 dark:border-gray-700 hover:border-sage-green/50'
+                              ? 'border-sage-600 bg-sage-600/5 dark:bg-gray-800'
+                              : 'border-gray-200 dark:border-gray-700 hover:border-sage-600/50'
                           }`}
                         >
                           <div className="flex items-start justify-between mb-4">
@@ -113,7 +145,7 @@ export default function ChallengesPage() {
                               </div>
                             </div>
                             {allObjectivesComplete && (
-                              <span className="inline-block px-3 py-1 bg-sage-green text-white text-xs font-bold rounded-full">
+                              <span className="inline-block px-3 py-1 bg-sage-600 text-white text-xs font-bold rounded-full">
                                 COMPLETED
                               </span>
                             )}
@@ -138,7 +170,7 @@ export default function ChallengesPage() {
                                   <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
                                     <div
                                       className={`h-2 rounded-full transition-all ${
-                                        obj.completed ? 'bg-sage-green' : 'bg-sage-green/60'
+                                        obj.completed ? 'bg-sage-600' : 'bg-sage-600/60'
                                       }`}
                                       style={{ width: `${Math.min((obj.progress / obj.target) * 100, 100)}%` }}
                                     />
@@ -183,7 +215,7 @@ export default function ChallengesPage() {
                             className="hover:bg-gray-50 dark:hover:bg-gray-700/50"
                           >
                             <td className="px-6 py-4">
-                              <span className="text-2xl font-bold text-sage-green">
+                              <span className="text-2xl font-bold text-sage-600 dark:text-sage-300">
                                 {entry.rank === 1 ? '🥇' : entry.rank === 2 ? '🥈' : entry.rank === 3 ? '🥉' : `#${entry.rank}`}
                               </span>
                             </td>
@@ -191,7 +223,7 @@ export default function ChallengesPage() {
                               {entry.name}
                             </td>
                             <td className="px-6 py-4 text-right">
-                              <span className="inline-block px-3 py-1 bg-sage-green/10 text-sage-green dark:bg-sage-green/20 font-semibold rounded">
+                              <span className="inline-block px-3 py-1 bg-sage-600/10 text-sage-600 dark:text-sage-300 dark:bg-sage-600/30 font-semibold rounded">
                                 {entry.objectivesCompleted}
                               </span>
                             </td>
