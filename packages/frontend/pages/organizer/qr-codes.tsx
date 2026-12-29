@@ -148,6 +148,11 @@ const QRCodesPage = () => {
                 Need more labels? <ArrowRight className="w-4 h-4" />
               </button>
             </Link>
+            {activeSaleId && (
+              <Link href={`/organizer/print-kit/${activeSaleId}`} className="block mt-3 text-sm text-blue-600 dark:text-blue-400 underline">
+                Line Queue: print the check-in QR code for your entrance
+              </Link>
+            )}
           </div>
         </div>
 

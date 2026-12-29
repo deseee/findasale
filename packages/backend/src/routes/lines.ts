@@ -8,6 +8,8 @@ import {
   joinLine,
   getMyPosition,
   leaveLine,
+  skipEntry,
+  removeEntry,
 } from '../controllers/lineController';
 import { authenticate } from '../middleware/auth';
 import { requireTierOrSaleUpgrade } from '../middleware/requireTier';
@@ -40,6 +42,8 @@ router.get('/:saleId/status', authenticate, proOrUpgradedSale, getLineStatus);
 router.post('/:saleId/notify', authenticate, proOrUpgradedSale, lineSmsBurstLimiter, lineSmsHourlyLimiter, broadcastPositionUpdates);
 router.post('/:saleId/broadcast', authenticate, proOrUpgradedSale, lineSmsBurstLimiter, lineSmsHourlyLimiter, broadcastPositionUpdates); // compat alias
 router.post('/entry/:lineEntryId/entered', authenticate, proOrUpgradedSaleOfEntry, markAsEntered);
+router.post('/entry/:lineEntryId/skip', authenticate, proOrUpgradedSaleOfEntry, skipEntry);
+router.post('/entry/:lineEntryId/remove', authenticate, proOrUpgradedSaleOfEntry, removeEntry);
 
 // ── Shopper routes ────────────────────────────────────────────────────────────
 router.post('/:saleId/join', authenticate, joinLine);

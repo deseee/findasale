@@ -18,6 +18,7 @@ import { shopperConditionText } from '../../lib/shopperCondition';
 import { AUCTION_BUYER_PREMIUM_LABEL, buyerTotalWithPremium } from '../../lib/platformFees'; // one source of truth for the premium a shopper is shown
 import { useAuth } from '../../components/AuthContext';
 import CheckoutModal from '../../components/CheckoutModal';
+import JoinLineCard from '../../components/JoinLineCard';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../components/ToastContext';
 import { parseISO } from 'date-fns';
@@ -1486,6 +1487,11 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
 
           {/* ── MAIN COLUMN ── */}
           <div className="flex flex-col gap-6 min-w-0">
+
+            {/* Virtual line: join and see your place (renders nothing when the sale has no line) */}
+            {user && !isOrganizer && !saleHasEnded && sale.status === 'PUBLISHED' && (
+              <JoinLineCard saleId={sale.id} userId={user.id} />
+            )}
 
             {/* Flash Deal Banner */}
             <FlashDealBanner saleId={sale.id} itemIds={sale.items.map((item) => item.id)} />

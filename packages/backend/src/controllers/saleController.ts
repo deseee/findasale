@@ -44,6 +44,7 @@ import { geocodeAddress } from '../services/geocodingService'; // Map pin fix: g
 import { redis } from '../lib/redis'; // Perf: short-TTL cache for getCities GROUP BY
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // anti-spoof guard for check-in (2026-09-29)
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
+import { ensureInLine, lineDay, withLineLock, LineSale } from '../lib/lineQueue';
 import { publicShopperLabel } from '../utils/publicDisplayName';
 import { getSalePublishReadiness } from '../services/salePublishReadinessService';
 import { canPublish, emailNotVerifiedBody } from '../lib/publishGate'; // 2026-10-23: verification is required to publish, not to set up // 2026-10-23: publish a sale together with its ready items // Privacy: public activity names are opt-in, first name + last initial
@@ -2750,6 +2751,22 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
   }
 };
 
+/** The shopper's number after a check-in, or null once they have gone in. Best effort: never fails the check-in. */
+const joinLineOnCheckin = async (
+  saleId: string,
+  userId: string,
+  sale: LineSale & { organizer?: { timezone?: string | null } | null }
+): Promise<number | null> => {
+  try {
+    const day = lineDay(sale, sale.organizer?.timezone);
+    const { entry } = await withLineLock(saleId, (tx) => ensureInLine(tx, saleId, userId, day));
+    return entry.status === 'ENTERED' ? null : entry.position;
+  } catch (err) {
+    console.error('Check-in line join failed:', err);
+    return null;
+  }
+};
+
 /**
  * POST /api/sales/:saleId/checkin
  * Award XP when a shopper checks in via QR code
@@ -2769,6 +2786,7 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
       where: { id: saleId },
       select: {
         id: true, title: true, status: true, lat: true, lng: true, startDate: true, endDate: true,
+        state: true, sourceName: true,
         organizer: { select: { timezone: true } },
       },
     });
@@ -2823,10 +2841,13 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
     });
 
     if (todayCheckin) {
+      // A repeat scan still puts a shopper who has no place into the line (2026-12-29).
+      const repeatPosition = await joinLineOnCheckin(saleId, userId, sale);
       return res.json({
         success: true,
         xpEarned: 0,
         alreadyCheckedIn: true,
+        queuePosition: repeatPosition,
         saleTitle: sale.title,
         message: 'Already checked in today',
       });
@@ -2854,35 +2875,7 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
       return res.status(500).json({ message: 'Failed to award XP' });
     }
 
-    // Attempt to join the virtual queue if one exists for this sale
-    let queuePosition: number | null = null;
-    try {
-      const existingEntry = await prisma.lineEntry.findUnique({
-        where: { saleId_userId: { saleId, userId } },
-      });
-      if (!existingEntry || existingEntry.status === 'CANCELLED') {
-        const lastEntry = await prisma.lineEntry.findFirst({
-          where: { saleId },
-          orderBy: { position: 'desc' },
-        });
-        const position = (lastEntry?.position ?? 0) + 1;
-        if (existingEntry) {
-          await prisma.lineEntry.update({
-            where: { id: existingEntry.id },
-            data: { position, status: 'WAITING' },
-          });
-        } else {
-          await prisma.lineEntry.create({
-            data: { saleId, userId, position, status: 'WAITING' },
-          });
-        }
-        queuePosition = position;
-      } else {
-        queuePosition = existingEntry.position;
-      }
-    } catch {
-      // Queue join is best-effort — don't fail the check-in if no line exists
-    }
+    const queuePosition = await joinLineOnCheckin(saleId, userId, sale);
 
     // Feature #399: Local Legend badge — check after recording check-in
     // SaleCheckin is the source of truth for unique visits per sale per user

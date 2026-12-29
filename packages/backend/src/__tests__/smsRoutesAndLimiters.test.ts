@@ -59,6 +59,8 @@ describe('lines routes', () => {
       ['post', '/:saleId/notify'],
       ['post', '/:saleId/broadcast'],
       ['post', '/entry/:lineEntryId/entered'],
+      ['post', '/entry/:lineEntryId/skip'],
+      ['post', '/entry/:lineEntryId/remove'],
     ]) {
       expect(tierOf(find(m, p).handlers)).toBe('PRO');
     }

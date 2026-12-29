@@ -47,6 +47,8 @@ const attachLineTable = () => {
       if (v && typeof v === 'object' && 'in' in v) return v.in.includes(r[k]);
       return r[k] === v;
     });
+  mockFake.prisma.$executeRaw = async () => 0;
+  mockFake.prisma.saleCheckin = { findMany: async () => [] };
   mockFake.prisma.lineEntry = {
     deleteMany: async ({ where }: any) => {
       lineRows = lineRows.filter((r) => !match(r, where));

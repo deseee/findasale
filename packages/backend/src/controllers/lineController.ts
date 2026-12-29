@@ -14,6 +14,9 @@ import {
 import type { SmsBatchOptions, SmsBatchResult } from '../services/compliantSms';
 import { describeAllowedWindow } from '../services/smsComplianceService';
 import { maskPhoneDisplay } from '../utils/logMask';
+import { ensureInLine, lineDay, lineJoinBlock, nextPosition, saleIsOver, withLineLock } from '../lib/lineQueue';
+import { isSaleLocked } from '../services/rankService';
+import { sendPushNotification } from '../utils/webpush';
 
 // Initialize Twilio client only if credentials are available
 let twilioClient: ReturnType<typeof twilio> | null = null;
@@ -91,6 +94,22 @@ const summarizeSms = (r: SmsBatchResult) => ({
   remainingToday: r.remainingToday,
 });
 
+/** Browser notification for a shopper who turned notifications on. Best effort: never fails the organizer's action. */
+const pushToShopper = async (userId: string, saleId: string, title: string, body: string): Promise<void> => {
+  try {
+    const subscriptions = await prisma.pushSubscription.findMany({ where: { userId } });
+    await Promise.all(
+      subscriptions.map((sub) =>
+        sendPushNotification(sub, { title, body, url: `/sales/${saleId}` }, { userId, type: 'LINE_QUEUE' }).catch((err) =>
+          console.warn('[line] push failed:', (err as Error)?.message)
+        )
+      )
+    );
+  } catch (err) {
+    console.warn('[line] push lookup failed:', (err as Error)?.message);
+  }
+};
+
 // Helper: verify the authenticated user is an organizer of the given sale
 const getOrganizerForSale = async (userId: string, saleId: string) => {
   const organizer = await prisma.organizer.findUnique({ where: { userId } });
@@ -99,6 +118,9 @@ const getOrganizerForSale = async (userId: string, saleId: string) => {
   if (!sale || sale.organizerId !== organizer.id) return null;
   return { organizer, sale };
 };
+
+// SmsSendLog.message for the Start Line text; also how a repeat start knows it already went out today.
+const LINE_OPENED_LOG = '[line] line opened';
 
 // ─── ORGANIZER: Start the line for a sale ────────────────────
 export const startLine = async (req: AuthRequest, res: Response) => {
@@ -111,36 +133,69 @@ export const startLine = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
 
-    // Clear any existing line entries for this sale
-    await prisma.lineEntry.deleteMany({ where: { saleId } });
-
-    // Get subscribers with phone numbers (opted in to SMS)
+    // Opening the line never drops anyone who is in it today or checked in today. Running it again keeps every
+    // current entry's position and status and only appends the people who are missing.
+    const day = lineDay(ctx.sale, ctx.organizer.timezone);
     const subscribers = await prisma.saleSubscriber.findMany({
       where: { saleId, phone: { not: null }, userId: { not: null } },
       take: 1000,
     });
 
-    // Create line entries
-    const lineEntries: Awaited<ReturnType<typeof prisma.lineEntry.create>>[] = [];
-    for (let i = 0; i < subscribers.length; i++) {
-      const entry = await prisma.lineEntry.create({
-        data: {
-          saleId,
-          userId: subscribers[i].userId!, // userId filtered to non-null above
-          position: i + 1,
-          status: 'WAITING',
-        },
+    const { lineEntries, addedUserIds } = await withLineLock(saleId, async (tx) => {
+      const recentCheckins = await tx.saleCheckin.findMany({
+        where: { saleId, checkinAt: { gte: new Date(Date.now() - 48 * 60 * 60 * 1000) } },
+        orderBy: { checkinAt: 'asc' },
       });
-      lineEntries.push(entry);
-    }
+      const checkedInToday = recentCheckins.filter((c) => day.isToday(c.checkinAt)).map((c) => c.userId);
+
+      // Entries from an earlier day are not part of today's line. They are reused (not deleted) if that shopper
+      // is added again.
+      const existing = await tx.lineEntry.findMany({ where: { saleId } });
+      const kept = day.current(existing);
+      const oldByUser = new Map(existing.map((e) => [e.userId, e]));
+
+      // Append the missing: shoppers already at the sale first, then subscribers. An entry that exists for
+      // today (waiting, called, entered or left) is not touched.
+      const have = new Set(kept.map((e) => e.userId));
+      const added: string[] = [];
+      for (const userId of [...checkedInToday, ...subscribers.map((sub) => sub.userId as string)]) {
+        if (have.has(userId)) continue;
+        have.add(userId);
+        added.push(userId);
+      }
+      let position = kept.reduce((max, e) => Math.max(max, e.position), 0);
+      for (const userId of added) {
+        position += 1;
+        const old = oldByUser.get(userId);
+        if (old) {
+          await tx.lineEntry.update({ where: { id: old.id }, data: { position, status: 'WAITING' } });
+        } else {
+          await tx.lineEntry.create({ data: { saleId, userId, position, status: 'WAITING' } });
+        }
+      }
+
+      const all = await tx.lineEntry.findMany({ where: { saleId }, orderBy: { position: 'asc' } });
+      return { lineEntries: day.current(all).filter((e) => e.status !== 'CANCELLED'), addedUserIds: new Set(added) };
+    });
 
     // Notify subscribers of their position (compliant path: consent, STOP list, quiet hours, prefix +
     // STOP footer, daily cap with partial send, SmsSendLog). Only subscribers with confirmed consent are texted.
-    const positionByUser = new Map(lineEntries.map((e) => [e.userId, e.position]));
+    // Once the "line is open" text has gone out today, running Start Line again texts only the newly added.
+    const earlierSends = await prisma.smsSendLog.findMany({
+      where: { organizerId: ctx.organizer.id, saleId, message: LINE_OPENED_LOG, sentCount: { gt: 0 } },
+      select: { createdAt: true },
+    });
+    const announcedToday = earlierSends.some((row) => day.isToday(row.createdAt));
+    const positionByUser = new Map(
+      lineEntries.filter((e) => e.status === 'WAITING').map((e) => [e.userId, e.position])
+    );
     const lineTitle = cleanSmsText(ctx.sale.title, 40);
     const smsResult = await sendCompliantSmsBatch(
       subscribers
-        .filter((subscriber) => !!subscriber.phone)
+        .filter((subscriber) => {
+          const userId = subscriber.userId as string;
+          return !!subscriber.phone && positionByUser.has(userId) && (!announcedToday || addedUserIds.has(userId));
+        })
         .map((subscriber) => {
           const position = positionByUser.get(subscriber.userId as string);
           return {
@@ -150,12 +205,13 @@ export const startLine = async (req: AuthRequest, res: Response) => {
             altMessage: `The line is open! You are #${position} in line. We'll text you when it's your turn.`,
           };
         }),
-      lineSmsContext(ctx.organizer, ctx.sale, { exclusive: true, logMessage: '[line] line opened' })
+      lineSmsContext(ctx.organizer, ctx.sale, { exclusive: true, logMessage: LINE_OPENED_LOG })
     );
 
     res.json({
       message: 'Line started successfully',
       lineCount: lineEntries.length,
+      addedCount: addedUserIds.size,
       entries: lineEntries,
       sms: summarizeSms(smsResult),
       ...(smsResult.blocked === 'quiet_hours'
@@ -179,11 +235,11 @@ export const callNext = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
 
-    // Get next waiting entry
-    const nextEntry = await prisma.lineEntry.findFirst({
-      where: { saleId, status: 'WAITING' },
-      orderBy: { position: 'asc' },
-    });
+    // Get next waiting entry in today's line
+    const day = lineDay(ctx.sale, ctx.organizer.timezone);
+    const nextEntry = day.current(
+      await prisma.lineEntry.findMany({ where: { saleId, status: 'WAITING' }, orderBy: { position: 'asc' } })
+    )[0];
 
     if (!nextEntry) {
       return res.status(404).json({ message: 'No one is waiting in line' });
@@ -215,6 +271,7 @@ export const callNext = async (req: AuthRequest, res: Response) => {
       );
       smsOutcome = sent.outcome;
     }
+    await pushToShopper(nextEntry.userId, saleId, "You're up", `Head to the entrance now: ${ctx.sale.title}`);
 
     res.json({ message: 'Next person notified', entry: updatedEntry, smsOutcome });
   } catch (error) {
@@ -240,13 +297,15 @@ export const getLineStatus = async (req: AuthRequest, res: Response) => {
         user: { select: { name: true, phone: true } },
       },
       orderBy: { position: 'asc' },
-      take: 500,
     });
+    const day = lineDay(ctx.sale, ctx.organizer.timezone);
 
     // Never send shoppers' phone numbers to the organizer's browser (2026-09-29): masked form only.
     res.json(
-      entries.map((entry) => ({
+      day.current(entries).slice(0, 500).map((entry) => ({
         ...entry,
+        // When they got their place today: first join, or the later rejoin of a row from an earlier day.
+        waitingSince: day.isToday(entry.createdAt) ? entry.createdAt : entry.updatedAt,
         user: entry.user ? { ...entry.user, phone: maskPhoneDisplay(entry.user.phone) } : entry.user,
       }))
     );
@@ -265,7 +324,7 @@ export const markAsEntered = async (req: AuthRequest, res: Response) => {
     const entry = await prisma.lineEntry.findUnique({
       where: { id: lineEntryId },
       include: {
-        sale: { select: { organizerId: true, title: true, id: true } },
+        sale: true,
         user: { select: { id: true } },
       },
     });
@@ -289,9 +348,9 @@ export const markAsEntered = async (req: AuthRequest, res: Response) => {
       await handleExplorerBadge(entry.user.id);
     }
 
-    const waitingCount = await prisma.lineEntry.count({
-      where: { saleId: entry.sale.id, status: 'WAITING' },
-    });
+    const waitingCount = lineDay(entry.sale, organizer.timezone).current(
+      await prisma.lineEntry.findMany({ where: { saleId: entry.sale.id, status: 'WAITING' } })
+    ).length;
 
     res.json({
       message: 'Person marked as entered',
@@ -315,11 +374,9 @@ export const broadcastPositionUpdates = async (req: AuthRequest, res: Response) 
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
 
-    const waitingEntries = await prisma.lineEntry.findMany({
-      where: { saleId, status: 'WAITING' },
-      orderBy: { position: 'asc' },
-      take: 500,
-    });
+    const waitingEntries = lineDay(ctx.sale, ctx.organizer.timezone)
+      .current(await prisma.lineEntry.findMany({ where: { saleId, status: 'WAITING' }, orderBy: { position: 'asc' } }))
+      .slice(0, 500);
 
     // One query for every waiting shopper's subscription instead of one per entry.
     const subscribers = await prisma.saleSubscriber.findMany({
@@ -385,65 +442,47 @@ export const joinLine = async (req: AuthRequest, res: Response) => {
 
     const sale = await prisma.sale.findUnique({ where: { id: saleId } });
     if (!sale) return res.status(404).json({ message: 'Sale not found' });
-    if (sale.status !== 'PUBLISHED') {
-      return res.status(400).json({ message: 'Line is not open for this sale' });
+    const saleOrganizer = await prisma.organizer.findUnique({
+      where: { id: sale.organizerId },
+      select: { id: true, businessName: true, timezone: true, subscriptionTier: true },
+    });
+    const blocked = lineJoinBlock(sale, saleOrganizer);
+    if (blocked) return res.status(blocked.status).json({ message: blocked.message });
+    // The sale page is closed to this rank during early access, so its line is too.
+    if (sale.publishedAt && isSaleLocked(sale.publishedAt, req.user.explorerRank || 'INITIATE')) {
+      return res.status(403).json({ message: 'This sale is not open to you yet' });
     }
 
-    // Check if user is already in line
-    const existing = await prisma.lineEntry.findUnique({
-      where: { saleId_userId: { saleId, userId: req.user.id } },
-    });
-    if (existing && existing.status !== 'CANCELLED') {
+    const day = lineDay(sale, saleOrganizer?.timezone);
+    const userId = req.user.id;
+    const { entry, added, leftToday } = await withLineLock(saleId, (tx) => ensureInLine(tx, saleId, userId, day));
+    if (!added) {
       return res.status(409).json({
         message: 'You are already in line',
-        position: existing.position,
-        status: existing.status,
+        position: entry.position,
+        status: entry.status,
       });
     }
-
-    // Get current max position
-    const lastEntry = await prisma.lineEntry.findFirst({
-      where: { saleId },
-      orderBy: { position: 'desc' },
-    });
-    const position = (lastEntry?.position ?? 0) + 1;
-
-    // Upsert so that a previously-cancelled entry can rejoin
-    let entry;
-    if (existing) {
-      entry = await prisma.lineEntry.update({
-        where: { id: existing.id },
-        data: { position, status: 'WAITING' },
-      });
-    } else {
-      entry = await prisma.lineEntry.create({
-        data: { saleId, userId: req.user.id, position, status: 'WAITING' },
-      });
-    }
+    const position = entry.position;
 
     // Send SMS confirmation if subscriber has phone
     const subscriber = await prisma.saleSubscriber.findUnique({
       where: { saleId_userId: { userId: req.user.id, saleId } },
     });
-    if (subscriber?.phone) {
+    if (subscriber?.phone && saleOrganizer && !leftToday) {
+      // No text for leaving and rejoining the same day, so that loop cannot use up the organizer's daily cap.
       // The shopper just tapped Join, so this confirmation is real time (no quiet hours), but it still
       // needs confirmed consent, the STOP list, the organizer's PRO tier and the daily cap.
-      const organizer = await prisma.organizer.findUnique({
-        where: { id: sale.organizerId },
-        select: { id: true, businessName: true, timezone: true, subscriptionTier: true },
-      });
-      if (organizer) {
-        const joinTitle = cleanSmsText(sale.title, 40);
-        await sendCompliantSms(
-          {
-            to: subscriber.phone,
-            consentAt: subscriber.smsConsentAt,
-            message: `You've joined the virtual line for "${joinTitle}"! You are #${position} in line. We'll text you when it's your turn.`,
-            altMessage: `You joined the line! You are #${position}. We'll text you when it's your turn.`,
-          },
-          lineSmsContext(organizer, sale, { enforceQuietHours: false, logMessage: '[line] joined' })
-        );
-      }
+      const joinTitle = cleanSmsText(sale.title, 40);
+      await sendCompliantSms(
+        {
+          to: subscriber.phone,
+          consentAt: subscriber.smsConsentAt,
+          message: `You've joined the virtual line for "${joinTitle}"! You are #${position} in line. We'll text you when it's your turn.`,
+          altMessage: `You joined the line! You are #${position}. We'll text you when it's your turn.`,
+        },
+        lineSmsContext(saleOrganizer, sale, { enforceQuietHours: false, logMessage: '[line] joined' })
+      );
     }
 
     res.status(201).json({
@@ -463,27 +502,119 @@ export const getMyPosition = async (req: AuthRequest, res: Response) => {
     const { saleId } = req.params;
     if (!req.user) return res.status(401).json({ message: 'Unauthorized' });
 
+    const sale = await prisma.sale.findUnique({ where: { id: saleId } });
+    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    const organizer = await prisma.organizer.findUnique({
+      where: { id: sale.organizerId },
+      select: { id: true, timezone: true, subscriptionTier: true },
+    });
+    const day = lineDay(sale, organizer?.timezone);
+    const canJoin =
+      !lineJoinBlock(sale, organizer) &&
+      !(sale.publishedAt && isSaleLocked(sale.publishedAt, req.user.explorerRank || 'INITIATE'));
+    // A sale that is over, or not public, shows no line even if a row remains.
+    const open = sale.status === 'PUBLISHED' && !sale.deletedAt && !saleIsOver(sale, organizer?.timezone);
+
     const entry = await prisma.lineEntry.findUnique({
       where: { saleId_userId: { saleId, userId: req.user.id } },
     });
 
-    if (!entry) {
-      return res.status(404).json({ message: 'You are not in this line' });
+    if (!entry || day.isFromEarlierDay(entry.updatedAt)) {
+      return res.status(404).json({ message: 'You are not in this line', canJoin });
     }
 
     // Count how many people are ahead in WAITING status
-    const ahead = await prisma.lineEntry.count({
-      where: { saleId, status: 'WAITING', position: { lt: entry.position } },
-    });
+    const ahead = day
+      .current(await prisma.lineEntry.findMany({ where: { saleId, status: 'WAITING', position: { lt: entry.position } } }))
+      .length;
 
     res.json({
       position: entry.position,
       aheadOfYou: ahead,
       status: entry.status,
+      canJoin,
+      open,
     });
   } catch (error) {
     console.error('Error fetching position:', error);
     res.status(500).json({ message: 'Failed to fetch position' });
+  }
+};
+
+// ─── ORGANIZER: Skip (to the end of the line) or remove one person ──────
+/** The entry plus its sale and organizer, when the caller runs that sale. Sends the error response otherwise. */
+const loadOwnedActiveEntry = async (req: AuthRequest, res: Response) => {
+  const { lineEntryId } = req.params;
+  if (!req.user) {
+    res.status(401).json({ message: 'Unauthorized' });
+    return null;
+  }
+  const entry = await prisma.lineEntry.findUnique({ where: { id: lineEntryId }, include: { sale: true } });
+  if (!entry) {
+    res.status(404).json({ message: 'Line entry not found' });
+    return null;
+  }
+  const organizer = await prisma.organizer.findUnique({ where: { userId: req.user.id } });
+  if (!organizer || entry.sale.organizerId !== organizer.id) {
+    res.status(403).json({ message: 'Not authorized to manage this sale' });
+    return null;
+  }
+  const day = lineDay(entry.sale, organizer.timezone);
+  if ((entry.status !== 'WAITING' && entry.status !== 'NOTIFIED') || day.isFromEarlierDay(entry.updatedAt)) {
+    res.status(409).json({ message: 'That person is no longer waiting in line' });
+    return null;
+  }
+  return { entry, organizer, day };
+};
+
+export const skipEntry = async (req: AuthRequest, res: Response) => {
+  try {
+    const ctx = await loadOwnedActiveEntry(req, res);
+    if (!ctx) return;
+    const { entry, organizer, day } = ctx;
+    const { sale, saleId, userId } = entry;
+
+    const updatedEntry = await withLineLock(saleId, async (tx) => {
+      const position = await nextPosition(tx, saleId, day);
+      return tx.lineEntry.update({
+        where: { id: entry.id },
+        data: { position, status: 'WAITING', notifiedAt: null },
+      });
+    });
+
+    const title = cleanSmsText(sale.title, 40);
+    const subscriber = await prisma.saleSubscriber.findUnique({ where: { saleId_userId: { userId, saleId } } });
+    let smsOutcome = 'skipped_no_phone';
+    if (subscriber?.phone) {
+      const sent = await sendCompliantSms(
+        {
+          to: subscriber.phone,
+          consentAt: subscriber.smsConsentAt,
+          message: `You've been moved back in the line for "${title}". You are now #${updatedEntry.position}.`,
+          altMessage: `You've been moved back in line. You are now #${updatedEntry.position}.`,
+        },
+        lineSmsContext(organizer, sale, { enforceQuietHours: false, logMessage: '[line] moved back' })
+      );
+      smsOutcome = sent.outcome;
+    }
+    await pushToShopper(userId, saleId, "You've been moved back", `You are now #${updatedEntry.position} in line: ${sale.title}`);
+
+    res.json({ message: 'Moved to the end of the line', entry: updatedEntry, smsOutcome });
+  } catch (error) {
+    console.error('Error skipping line entry:', error);
+    res.status(500).json({ message: 'Failed to skip' });
+  }
+};
+
+export const removeEntry = async (req: AuthRequest, res: Response) => {
+  try {
+    const ctx = await loadOwnedActiveEntry(req, res);
+    if (!ctx) return;
+    const updatedEntry = await prisma.lineEntry.update({ where: { id: ctx.entry.id }, data: { status: 'CANCELLED' } });
+    res.json({ message: 'Removed from the line', entry: updatedEntry });
+  } catch (error) {
+    console.error('Error removing line entry:', error);
+    res.status(500).json({ message: 'Failed to remove' });
   }
 };
 

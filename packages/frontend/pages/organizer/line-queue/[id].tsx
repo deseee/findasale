@@ -7,7 +7,8 @@
  *  - Waiting / Notified / Entered breakdown
  *  - "Call Next" — SMS the next person in line
  *  - "Notify All" — position update SMS blast to all waiting shoppers
- *  - "Mark as Entered" per person
+ *  - "Mark as Entered", "Skip" (to the end) and "Remove" per person, with how long each has waited
+ *  - "Start Line" adds checked-in shoppers and text subscribers who are not in today's line yet
  *  - Auto-polls every 10 seconds
  */
 
@@ -20,6 +21,7 @@ import { useAuth } from '../../../components/AuthContext';
 import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import TierGate from '../../../components/TierGate';
+import ConfirmDialog from '../../../components/ConfirmDialog';
 
 interface LineEntry {
   id: string;
@@ -27,8 +29,38 @@ interface LineEntry {
   status: 'WAITING' | 'NOTIFIED' | 'ENTERED' | 'CANCELLED';
   notifiedAt: string | null;
   enteredAt: string | null;
+  waitingSince?: string;
   user: { name: string; phone: string | null };
 }
+
+interface StartResult {
+  lineCount: number;
+  addedCount: number;
+  sms?: { sent: number; failed: number; blocked: string | null; skippedByCap?: number };
+  smsNote?: string;
+}
+
+const START_LINE_MESSAGE = [
+  "This adds anyone who checked in today and is not in the line yet, then your sale's text subscribers who are not in it yet. Nobody already in line is moved or removed.",
+  'Added people who confirmed text updates get a "line is open" text with their number (8:00 AM to 9:00 PM only). If it has not gone out today, everyone waiting who confirmed gets it.',
+  'On a multi-day sale, run it each morning: every day has its own line.',
+].join('\n\n');
+
+const describeStart = (r: StartResult): string => {
+  const added = r.addedCount === 0 ? 'No one new to add' : `Added ${r.addedCount} ${r.addedCount === 1 ? 'person' : 'people'}`;
+  const texts = r.smsNote
+    ? r.smsNote
+    : r.sms?.blocked
+    ? 'Texts were not sent.'
+    : `${r.sms?.sent ?? 0} text${r.sms?.sent === 1 ? '' : 's'} sent${r.sms?.failed ? `, ${r.sms.failed} failed` : ''}.`;
+  return `${added}. ${r.lineCount} in today's line. ${texts}`;
+};
+
+const waitedFor = (since: string | undefined, now: Date): string => {
+  if (!since) return '';
+  const minutes = Math.max(0, Math.floor((now.getTime() - new Date(since).getTime()) / 60000));
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+};
 
 const STATUS_LABEL: Record<LineEntry['status'], string> = {
   WAITING: 'Waiting',
@@ -60,6 +92,9 @@ const LineQueuePage = () => {
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [now, setNow] = useState<Date>(new Date());
   const hasLoadedOnce = useRef(false);
+  const [confirmStart, setConfirmStart] = useState(false);
+  const [startResult, setStartResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<LineEntry | null>(null);
 
   const loadStatus = useCallback(async () => {
     if (!saleId || tierLoading) return;
@@ -131,6 +166,21 @@ const LineQueuePage = () => {
     }
   };
 
+  const startLine = async () => {
+    setConfirmStart(false);
+    setStartResult(null);
+    setActionLoading('start');
+    try {
+      const res = await api.post(`/lines/${saleId}/start`);
+      setStartResult({ ok: true, text: describeStart(res.data) });
+      await loadStatus();
+    } catch (err: any) {
+      setStartResult({ ok: false, text: err?.response?.data?.message ?? 'Could not start the line. Try again.' });
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
   const waiting = entries.filter(e => e.status === 'WAITING');
   const notified = entries.filter(e => e.status === 'NOTIFIED');
   const entered = entries.filter(e => e.status === 'ENTERED');
@@ -190,6 +240,63 @@ const LineQueuePage = () => {
             </div>
           </div>
 
+          {/* Start Line */}
+          <div className="mb-4">
+            <button
+              disabled={actionLoading !== null || !saleId}
+              onClick={() => setConfirmStart(true)}
+              className="w-full bg-green-600 hover:bg-green-700 text-white py-3 rounded-xl font-semibold disabled:opacity-40 transition-colors"
+            >
+              {actionLoading === 'start' ? 'Starting…' : 'Start Line'}
+            </button>
+            {startResult && (
+              <p
+                role={startResult.ok ? 'status' : 'alert'}
+                className={`mt-2 text-sm rounded-lg p-3 ${
+                  startResult.ok
+                    ? 'bg-green-50 text-green-800 dark:bg-green-900/30 dark:text-green-300'
+                    : 'bg-red-50 text-red-800 dark:bg-red-900/30 dark:text-red-300'
+                }`}
+              >
+                {startResult.text}
+              </p>
+            )}
+            <p className="mt-2 text-xs text-warm-500 dark:text-gray-400">
+              Safe to run again. On a multi-day sale, start it each morning.{' '}
+              <Link href={`/organizer/print-kit/${saleId}`} className="underline">
+                Print the entrance QR code
+              </Link>
+            </p>
+          </div>
+
+          <ConfirmDialog
+            isOpen={confirmStart}
+            title="Start the line?"
+            message={START_LINE_MESSAGE}
+            confirmLabel="Start Line"
+            onConfirm={startLine}
+            onCancel={() => setConfirmStart(false)}
+          />
+          <ConfirmDialog
+            isOpen={!!removeTarget}
+            title="Remove from line?"
+            message={`${removeTarget?.user.name ?? 'This shopper'} will lose their place. Use this only if they have left. They can join again at the end.`}
+            confirmLabel="Remove"
+            variant="danger"
+            onConfirm={() => {
+              const target = removeTarget;
+              setRemoveTarget(null);
+              if (target) {
+                handleAction(
+                  `remove-${target.id}`,
+                  () => api.post(`/lines/entry/${target.id}/remove`),
+                  `${target.user.name} removed from the line`
+                );
+              }
+            }}
+            onCancel={() => setRemoveTarget(null)}
+          />
+
           {/* Action buttons */}
           <div className="flex gap-3 mb-6">
             <button
@@ -241,14 +348,14 @@ const LineQueuePage = () => {
             <div className="text-center py-12">
               <p className="text-4xl mb-3">🏁</p>
               <p className="text-warm-600 dark:text-gray-400 font-medium">No one in line yet.</p>
-              <p className="text-warm-500 dark:text-gray-500 text-sm mt-1">Shoppers can join via the sale page.</p>
+              <p className="text-warm-500 dark:text-gray-500 text-sm mt-1">Shoppers can join from the sale page or the entrance QR code, or tap Start Line.</p>
             </div>
           )}
 
           {!isLoading && active.length > 0 && (
             <div className="space-y-3">
               {active.map(entry => (
-                <div key={entry.id} className="card p-4 flex items-center gap-3 bg-white dark:bg-gray-800">
+                <div key={entry.id} className="card p-4 flex flex-wrap items-center gap-3 bg-white dark:bg-gray-800">
                   <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-900 flex items-center justify-center flex-shrink-0">
                     <span className="font-bold text-amber-800 dark:text-amber-200 text-sm">#{entry.position}</span>
                   </div>
@@ -257,6 +364,11 @@ const LineQueuePage = () => {
                     <p className="text-xs text-warm-500 dark:text-gray-400">
                       {entry.user.phone ?? 'No phone. Cannot SMS'}
                     </p>
+                    {entry.status === 'WAITING' && entry.waitingSince && (
+                      <p className="text-xs text-warm-500 dark:text-gray-400">
+                        Waiting {waitedFor(entry.waitingSince, now)}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <span className={`text-xs px-2 py-1 rounded-full font-medium ${STATUS_COLOR[entry.status]}`}>
@@ -277,6 +389,30 @@ const LineQueuePage = () => {
                       </button>
                     )}
                   </div>
+                  {(entry.status === 'WAITING' || entry.status === 'NOTIFIED') && (
+                    <div className="w-full flex justify-end gap-2">
+                      <button
+                        disabled={actionLoading !== null}
+                        onClick={() => handleAction(
+                          `skip-${entry.id}`,
+                          () => api.post(`/lines/entry/${entry.id}/skip`),
+                          `${entry.user.name} moved to the end of the line`
+                        )}
+                        aria-label={`Skip ${entry.user.name}: move to the end of the line`}
+                        className="text-xs border border-warm-300 dark:border-gray-600 text-warm-800 dark:text-gray-300 px-3 py-2 rounded-lg hover:bg-warm-100 dark:hover:bg-gray-700 disabled:opacity-40"
+                      >
+                        {actionLoading === `skip-${entry.id}` ? '…' : 'Skip'}
+                      </button>
+                      <button
+                        disabled={actionLoading !== null}
+                        onClick={() => setRemoveTarget(entry)}
+                        aria-label={`Remove ${entry.user.name} from the line`}
+                        className="text-xs border border-red-300 dark:border-red-700 text-red-700 dark:text-red-300 px-3 py-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 disabled:opacity-40"
+                      >
+                        {actionLoading === `remove-${entry.id}` ? '…' : 'Remove'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
