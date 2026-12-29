@@ -124,10 +124,14 @@ describe('sales', () => {
     const dates = { startDate: '2027-01-09T12:00:00.000Z', endDate: '2027-01-10T12:00:00.000Z' };
     await ingestScrapedListing(listing({ ...dates, scrapedMetadata: { dateOnly: true, endSource: 'derived' } }));
     await ingestScrapedListing(listing({ ...dates, scrapedMetadata: { endSource: 'derived' } }));
+    await ingestScrapedListing(listing({ ...dates, scrapedMetadata: { dateOnly: true, endSource: 'event' } }));
+    await ingestScrapedListing(listing({ startDate: dates.startDate, endDate: dates.startDate, scrapedMetadata: { dateOnly: true, endSource: 'event' } }));
     const saved = mockDb.sale.create.mock.calls.map(([{ data }]: any[]) => [data.startDate.toISOString(), data.endDate.toISOString()]);
     expect(saved).toEqual([
       ['2027-01-09T00:00:00.000Z', '2027-01-09T23:59:59.000Z'],
       ['2027-01-09T12:00:00.000Z', '2027-01-10T12:00:00.000Z'],
+      ['2027-01-09T00:00:00.000Z', '2027-01-10T23:59:59.000Z'],
+      ['2027-01-09T00:00:00.000Z', '2027-01-09T23:59:59.000Z'],
     ]);
   });
 

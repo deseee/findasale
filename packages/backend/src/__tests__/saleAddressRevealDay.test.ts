@@ -30,6 +30,12 @@ it.each<[string, GatedSaleDates, string | null, string]>([
   ['9 AM Saturday in California, no organizer zone', timed('2027-01-02T17:00:00Z', '2027-01-02T23:00:00Z', 'CA'), null, '2027-01-01T08'],
   ['9 AM Saturday in Hawaii, no organizer zone', timed('2027-01-02T19:00:00Z', '2027-01-03T02:00:00Z', 'HI'), null, '2027-01-01T10'],
   ['organizer zone over the state', timed('2027-01-02T17:00:00Z', '2027-01-02T23:00:00Z', 'MI'), 'America/Los_Angeles', '2027-01-01T08'],
+  // The organizer's zone and the state's differ: the later start day, and midnight must have passed in both.
+  ['Detroit organizer, 9 AM Saturday in California', timed('2027-01-02T17:00:00Z', '2027-01-02T23:00:00Z', 'CA'), 'America/Detroit', '2027-01-01T08'],
+  ['Detroit organizer, 9 AM Saturday in Hawaii', timed('2027-01-02T19:00:00Z', '2027-01-03T02:00:00Z', 'HI'), 'America/Detroit', '2027-01-01T10'],
+  ['Detroit organizer, a Saturday with no time in Hawaii', { ...saturdayOnly, state: 'HI' }, 'America/Detroit', '2027-01-01T10'],
+  ['Los Angeles organizer, 12:30 AM Saturday in Michigan', timed('2027-01-02T05:30:00Z', '2027-01-02T20:00:00Z', 'MI'), 'America/Los_Angeles', '2027-01-01T08'],
+  ['Detroit organizer, 9 PM Friday in California', timed('2027-01-02T05:00:00Z', '2027-01-02T08:00:00Z', 'CA'), 'America/Detroit', '2027-01-01T08'],
   ['a bad organizer zone falls back to the state', timed('2027-01-02T17:00:00Z', '2027-01-02T23:00:00Z', 'CA'), 'Not/AZone', '2027-01-01T08'],
   ['a Saturday with no time in Michigan', { ...saturdayOnly, state: 'MI' }, null, '2027-01-01T05'],
   ['a Saturday with no time in California', { ...saturdayOnly, state: 'CA' }, null, '2027-01-01T08'],
@@ -44,6 +50,17 @@ it.each<[string, GatedSaleDates]>([
   ['sourceName', { ...sevenPmDetroit, sourceName: undefined }],
 ])('without %s a midnight start counts as a day, which opens later', (_name, sale) => {
   expect(opensAt(sale)).toBe('2027-01-01T05');
+});
+
+it('an organizer zone never opens it earlier than the state alone', () => {
+  for (const state of ['MI', 'CA', 'HI', 'GU']) {
+    for (const startDate of ['2027-01-02T00:00:00Z', '2027-01-02T05:30:00Z', '2027-01-02T17:00:00Z', '2027-03-15T03:00:00Z']) {
+      const sale = timed(startDate, new Date(Date.parse(startDate) + 5 * HOUR).toISOString(), state);
+      for (const zone of ['America/Detroit', 'America/Los_Angeles', 'Pacific/Honolulu', 'Pacific/Guam']) {
+        expect(opensAt(sale, zone) >= opensAt(sale)).toBe(true);
+      }
+    }
+  }
 });
 
 it('without a state or organizer zone it opens no earlier than with them', () => {

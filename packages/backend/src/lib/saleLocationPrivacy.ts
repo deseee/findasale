@@ -42,8 +42,9 @@ export type SaleAddressGate =
  * Calendar day of the sale start: days with no time are stored as 00:00:00Z (the UTC date IS the intended
  * day); timed starts are real instants, so their day is read in the sale's local time zone.
  * Visible when viewer is signed in AND today (sale local time) >= start day - 1.
- * Local time is the organizer's zone, else the state's. With neither, the start day is read in UTC and today in the
- * last US zone, so the address never opens early.
+ * Local time is the organizer's zone and the state's: when they differ, the later start day counts and today must have
+ * reached the day before it in both, so an organizer in Detroit doesn't open a sale in Hawaii hours early. With neither,
+ * the start day is read in UTC and today in the last US zone, so the address never opens early.
  */
 export function getSaleAddressGate(
   sale: GatedSaleDates,
@@ -51,14 +52,16 @@ export function getSaleAddressGate(
   signedIn: boolean,
   now: Date = new Date()
 ): SaleAddressGate {
-  const tz = knownSaleTimeZone(sale.state, organizerTimeZone);
+  const known = [knownSaleTimeZone(null, organizerTimeZone), knownSaleTimeZone(sale.state)].filter((tz): tz is string => tz !== null);
+  const zones = [...new Set(known)];
   const start = sale.startDate ? new Date(sale.startDate) : null;
   let revealsOn = '';
   let reached = true;
   if (start && !Number.isNaN(start.getTime())) {
-    const [y, m, d] = saleStartDay(sale, start, tz ?? 'UTC').split('-').map(Number);
+    const startDays = (zones.length ? zones : ['UTC']).map((tz) => saleStartDay(sale, start, tz)).sort();
+    const [y, m, d] = startDays[startDays.length - 1].split('-').map(Number);
     revealsOn = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
-    reached = localDateKey(now, tz ?? LATEST_ZONE) >= revealsOn;
+    reached = (zones.length ? zones : [LATEST_ZONE]).every((tz) => localDateKey(now, tz) >= revealsOn);
   }
   if (!reached) return { visible: false, reason: 'NOT_YET', revealsOn };
   if (!signedIn) return { visible: false, reason: 'SIGN_IN', revealsOn };

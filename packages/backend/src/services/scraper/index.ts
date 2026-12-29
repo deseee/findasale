@@ -2028,9 +2028,11 @@ export async function ingestScrapedListing(
     }
     // Facebook gave a day but no time, and the importer filled in a placeholder hour. Store the day the way a date
     // without a time is stored everywhere, so no page shows that hour (utils/saleTimeZone.ts, datesAreDayOnly).
-    if (listing.scrapedMetadata?.dateOnly === true && listing.scrapedMetadata.endSource !== 'event') {
+    // An end from Facebook itself is then a day as well (facebook-events-page-fetch.ts).
+    if (listing.scrapedMetadata?.dateOnly === true) {
+      if (listing.scrapedMetadata.endSource !== 'event') endDate.setTime(startDate.getTime());
       startDate.setUTCHours(0, 0, 0, 0);
-      endDate.setTime(startDate.getTime() + 86_399_000);
+      endDate.setUTCHours(23, 59, 59, 0);
     }
     // Write the normalised Dates back so downstream reads of listing.startDate /
     // listing.endDate (dedupe, Prisma create/update payloads) are type-correct too.

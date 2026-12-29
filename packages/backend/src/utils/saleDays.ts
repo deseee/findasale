@@ -17,7 +17,7 @@
  * degrades to "no explicit days" instead of failing the request.
  */
 import { prisma } from '../lib/prisma';
-import { saleTimeZone } from './saleTimeZone';
+import { datesAreDayOnly, saleTimeZone } from './saleTimeZone';
 
 export { DEFAULT_SALE_DAYS_TIMEZONE, STATE_TIME_ZONES, saleTimeZone } from './saleTimeZone';
 
@@ -93,7 +93,10 @@ export function deriveDailyWindows(start: Date, end: Date, timeZone: string): Sa
   if (!(start instanceof Date) || !(end instanceof Date)) return null;
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
   if (end.getTime() <= start.getTime()) return null;
-  if (isMidnightUtc(start) && isMidnightUtc(end)) return null; // date-only sale: no hours to repeat
+  // Days with no time have no hours to repeat, whether the last one is stored as 00:00:00 or 23:59:59. The second kind
+  // looked like "7:00 PM to 7:59 PM" when the clocks went forward during the sale.
+  if (isMidnightUtc(start) && isMidnightUtc(end)) return null;
+  if (datesAreDayOnly({ startDate: start, endDate: end, sourceName: null })) return null;
 
   const s = localParts(start, timeZone);
   const e = localParts(end, timeZone);
