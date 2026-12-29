@@ -30,6 +30,8 @@ import { organizerHasTier } from '../utils/tierAccess';
 import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 import { hasQaBypass, isEmailRefusedForSignup, SIGNUP_EMAIL_REFUSED } from '../lib/signupEmailPolicy';
 import { withSaleDateFields } from '../utils/saleTimeZone';
+import { organizerPinToSave } from '../lib/addressPin';
+import { lookUpOrganizerPin } from '../services/pinLookupService';
 
 const router = Router();
 
@@ -331,8 +333,11 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
           businessName: businessName || existing.businessName,
           phone: phone || existing.phone,
           address: address || existing.address,
+          ...(address ? organizerPinToSave(existing, { address }) : {}),
         }
       });
+
+      if (address) void lookUpOrganizerPin(updated);
 
       // Bugfix (2026-09-25, S-HEIDI-ORGANIZER-NO-TOKEN): this branch used to return
       // without a fresh JWT. useOrganizerSetup.ts on the frontend treats any response
@@ -458,6 +463,7 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
     );
 
     res.status(201).json({ organizer: stripOrganizerCredentials(organizer), created: true, token });
+    void lookUpOrganizerPin(organizer);
   } catch (error) {
     console.error('Error setting up organizer profile:', error);
     res.status(500).json({ message: 'Server error' });

@@ -4,7 +4,9 @@
  */
 
 import { Request, Response } from 'express';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { isAtCityPin } from '../lib/addressPin';
 import { runEnrichmentBatch } from '../services/scraper/saleDetailEnrichment';
 import { NO_PHOTOS } from '../utils/photoList';
 
@@ -248,7 +250,10 @@ export async function bulkUpsertEnrichedSales(req: Request, res: Response): Prom
             city: true,
             state: true,
             zip: true,
+            lat: true,
+            lng: true,
             sourceName: true,
+            scrapedMetadata: true,
             organizer: { select: { isClaimed: true } },
           },
         });
@@ -274,6 +279,19 @@ export async function bulkUpsertEnrichedSales(req: Request, res: Response): Prom
           if (value && !existing[field]?.trim()) {
             updateData[field] = value;
             didFillAddress = true;
+          }
+        }
+
+        // Without a position of its own from the source, the sale's was looked up for the address as it was, often just the
+        // middle of the city. The backlog job looks up the full one. In the same city the sale stays where it is until then,
+        // and for good when the street isn't found; one whose city wasn't known has no position worth keeping.
+        const metadata = existing.scrapedMetadata as Prisma.JsonObject | null;
+        if (didFillAddress && typeof metadata?.lat !== 'number') {
+          if (existing.lat === null || existing.lng === null || updateData.city || updateData.state) {
+            updateData.lat = null;
+            updateData.lng = null;
+          } else if (!isAtCityPin(existing)) {
+            updateData.scrapedMetadata = { ...metadata, cityPin: { lat: existing.lat, lng: existing.lng } };
           }
         }
 

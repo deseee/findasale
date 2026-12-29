@@ -3,6 +3,9 @@
  *
  * Address input with autocomplete suggestions from Nominatim (OpenStreetMap).
  * When user selects a suggestion, auto-fills city, state, zip, and lat/lng.
+ *
+ * OpenStreetMap's usage policy doesn't allow autocomplete on its public server, so until there is a provider for it this
+ * asks as little as it can: after a real pause in the typing, for a text long enough to mean something, and once per text.
  */
 
 import { useState, useRef, useEffect } from 'react';
@@ -17,6 +20,12 @@ interface AddressSuggestion {
   state: string;
   zip: string;
 }
+
+const MIN_LENGTH = 6; // the same as SUGGESTION_MIN_LENGTH in geocodeController.ts
+const TYPING_PAUSE_MS = 1000;
+/** What was already answered since the page was loaded, by text. */
+const answered = new Map<string, AddressSuggestion[]>();
+const normalized = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 
 interface AddressAutocompleteProps {
   value: string;
@@ -42,6 +51,7 @@ const AddressAutocomplete = ({
   const [suggestions, setSuggestions] = useState<AddressSuggestion[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isBusy, setIsBusy] = useState(false); // the lookup couldn't be made, which is not "no such address"
   // Fix (2026-09-25, vendor-booth-hub-autofill-adr follow-up): tracks whether the organizer
   // is actually focused in this field. A programmatic value change -- the Create Sale
   // wizard's hub auto-fill, or re-selecting a suggestion -- used to pop the suggestions
@@ -57,6 +67,7 @@ const AddressAutocomplete = ({
   // the list closes on blur, Escape and select; suggestion buttons keep focus on mousedown.
   const focusedRef = useRef(false);
   const requestSeq = useRef(0);
+  const typedRef = useRef(false); // whether the text was typed, not picked or filled in: only then is there anything to suggest
 
   // Close suggestions when clicking outside
   useEffect(() => {
@@ -74,10 +85,20 @@ const AddressAutocomplete = ({
   useEffect(() => {
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
 
-    if (!value || value.length < 3 || !isFocused) {
-      requestSeq.current += 1; // any response still in flight is now stale
+    requestSeq.current += 1; // any response still in flight is now stale
+    setIsBusy(false);
+    const text = normalized(value || '');
+    if (text.length < MIN_LENGTH || !isFocused || !typedRef.current) {
       setSuggestions([]);
       setIsOpen(false);
+      setIsLoading(false);
+      return;
+    }
+
+    const known = answered.get(text);
+    if (known) {
+      setSuggestions(known);
+      setIsOpen(true);
       setIsLoading(false);
       return;
     }
@@ -88,7 +109,7 @@ const AddressAutocomplete = ({
       const seq = ++requestSeq.current;
       try {
         const response = await api.get('/geocode/autocomplete', {
-          params: { q: value, countrycodes: 'us' },
+          params: { q: text, countrycodes: 'us' },
         });
 
         const suggestions = response.data.map((item: any) => ({
@@ -99,19 +120,23 @@ const AddressAutocomplete = ({
           city: item.city || item.town || item.village || '',
           state: item.state || '',
           zip: item.postcode || '',
-        }));
+        })).slice(0, 5); // Limit to 5 suggestions
 
+        answered.set(text, suggestions);
         if (seq !== requestSeq.current || !focusedRef.current) return; // left the field or typed again
-        setSuggestions(suggestions.slice(0, 5)); // Limit to 5 suggestions
+        setSuggestions(suggestions);
         setIsOpen(true);
       } catch (error) {
         if (seq !== requestSeq.current) return;
         console.error('Autocomplete error:', error);
         setSuggestions([]);
+        if (!focusedRef.current) return;
+        setIsBusy(true);
+        setIsOpen(true);
       } finally {
         if (seq === requestSeq.current) setIsLoading(false);
       }
-    }, 300);
+    }, TYPING_PAUSE_MS);
 
     return () => {
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
@@ -119,7 +144,8 @@ const AddressAutocomplete = ({
   }, [value, isFocused]);
 
   const handleSelectSuggestion = (suggestion: AddressSuggestion) => {
-    requestSeq.current += 1; // the value change from the parent's fill must not re-open the list
+    requestSeq.current += 1;
+    typedRef.current = false; // the value change from the parent's fill must not re-open the list
     onSuggestionSelected?.(suggestion);
     setSuggestions([]);
     setIsOpen(false);
@@ -132,7 +158,7 @@ const AddressAutocomplete = ({
         name={name}
         type="text"
         value={value}
-        onChange={onChange}
+        onChange={(e) => { typedRef.current = true; onChange(e); }}
         onFocus={() => { focusedRef.current = true; setIsFocused(true); }}
         onBlur={() => { focusedRef.current = false; setIsFocused(false); setIsOpen(false); }}
         onKeyDown={(e) => { if (e.key === 'Escape') setIsOpen(false); }}
@@ -171,9 +197,13 @@ const AddressAutocomplete = ({
         </div>
       )}
 
-      {isOpen && isFocused && value.length >= 3 && !isLoading && suggestions.length === 0 && (
+      {isOpen && isFocused && !isLoading && suggestions.length === 0 && (
         <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-gray-800 border border-warm-300 dark:border-gray-700 rounded-lg shadow-lg z-40">
-          <div className="px-4 py-3 text-sm text-warm-600 dark:text-warm-400">No addresses found. Try a different search.</div>
+          <div role="status" className="px-4 py-3 text-sm text-warm-600 dark:text-warm-400">
+            {isBusy
+              ? 'Address suggestions are busy right now. You can type the address yourself.'
+              : 'No addresses found. Try a different search.'}
+          </div>
         </div>
       )}
     </div>
