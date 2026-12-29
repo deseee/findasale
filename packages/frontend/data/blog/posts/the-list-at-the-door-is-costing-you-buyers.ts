@@ -9,12 +9,12 @@ export const postAP: BlogPost = {
   category: 'tips',
   readingTimeMinutes: 4,
   excerpt:
-    "A Reddit thread about paying for a spot on a sign-up list turned into a long discussion of how sale lines really work. Here's the pattern, and what helps.",
-  body: `## Paying for a place on the list
+    "A Reddit thread about paying for a spot on a sign-up list had more than 30 comments when we read it in December 2026, about overnight camping, rock-and-bag line markers, and owners who override the list at the door. Here's the pattern, and what helps.",
+  body: `## "They charge MONEY for a place on the LIST?"
 
-A post in r/estatesales started small: a buyer showed up to an in-person sale and found a sign-up sheet at the door, with a $5 charge just to put their name on it. They weren't even sure their own child would be let in without a separate spot. Readers were not impressed by the idea of paying for a place in line.
+A post in r/estatesales started small: a buyer showed up to an in-person sale and found a sign-up sheet at the door, with a $5 charge just to put their name on it. They weren't even sure their own child would be let in without a separate spot. The top reply, which had 14 upvotes when we read it in December 2026, summed up the reaction: "Wait. They charge MONEY for a place on the LIST? Girl, BYE."
 
-The replies described how inconsistent in-person queues are from one company to the next. Some sales run on overnight camping with a sheet taped to the door. Some use bags, boxes, or rocks to mark a spot, which blow away and start arguments. Some hand out numbered tickets. Some have no system at all. And one reply described a company where the owner ignores the sign-up list and waves in regulars who spend money ahead of everyone else.
+What followed, more than 30 comments when we read it in December 2026, described how inconsistent in-person queues are from one company to the next. Some sales run on overnight camping with a sheet taped to the door. Some use bags, boxes, or rocks to mark a spot, which blow away and start arguments. Some hand out numbered tickets. Some have no system at all. And one reply described a company where the owner ignores the sign-up list and waves in "the regulars who actually spend money" ahead of everyone else.
 
 ## It's not really about the list. It's about who controls it.
 
@@ -22,7 +22,7 @@ Buyers aren't primarily upset that a line exists. Most people shopping estate sa
 
 It's the same problem as an unpriced pile or a dealer let in early, just at the front step: something that looks like a rule but turns out not to bind anyone, including the person running it.
 
-The consequence is quiet. Buyers who feel the rules got rewritten in real time often don't complain. They hide the company's listings and stop looking.
+One commenter on the thread put the consequence plainly: "I have a number of estate sale companies that have less-than-honorable practices that I just click 'hide sale' on their listings." Buyers who feel the rules got rewritten in real time often don't complain. They stop looking.
 
 ## Why this is so hard to fix with a sign-up sheet
 

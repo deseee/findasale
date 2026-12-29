@@ -2,17 +2,17 @@ import { BlogPost } from '../index';
 
 export const postAN: BlogPost = {
   slug: 'whats-included-shouldnt-be-a-guessing-game',
-  title: "The Listing Said Stool. The Photos Showed a Stand Too.",
+  title: "The Listing Said 'Stool.' The Photos Said Something Else.",
   metaDescription:
     "A Reddit dispute over whether a stand came with an auction win shows why listings need an explicit answer for what's included, not a guess.",
   publishDate: "2027-01-21",
   category: 'tips',
   readingTimeMinutes: 5,
   excerpt:
-    "A buyer and seller disagreed over whether a pictured stand was part of the win. Here's why that keeps happening, and how to head it off.",
+    "A buyer and seller argued for five minutes over whether a pictured stand was part of the win. Here's why that keeps happening, and how to head it off.",
   body: `## A stand, a stool, and a five-minute argument nobody needed to have
 
-A buyer won a carved horse sculpture at a seller-hosted online auction, picked it up, and watched the deal go sideways. In every photo, the horse sat on a wooden stand. The listing's title called the piece a stool. When the buyer went to collect it, the seller handed over the horse alone and kept the stand, saying she'd only used it to take the photos and it was too nice to give away.
+A buyer won a carved horse sculpture at a seller-hosted online auction, picked it up, and watched the deal go sideways in about five minutes. In every photo, the horse sat on a wooden stand. The listing's title called the piece a "stool." When the buyer went to collect it, the seller handed over the horse alone and kept the stand, saying she'd only used it to take the photos and it was "too nice to give away."
 
 What followed on Reddit was a genuinely split comment section. Half the replies sided with the buyer: it was in every photo, nothing in the description said "stand not included," so of course it should come with it. The other half sided with the seller: the listing used the word "stool," a stand is not a stool, and a buyer should read the words, not just the pictures. Both sides had a real argument. That's the actual problem.
 

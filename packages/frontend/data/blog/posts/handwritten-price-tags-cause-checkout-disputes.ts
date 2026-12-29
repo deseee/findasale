@@ -14,7 +14,7 @@ export const postAM: BlogPost = {
 
 An estate sale organizer shared a small story on Reddit that a lot of people running sales will recognize instantly. They'd priced an old sewing machine at $40 the night before a sale, writing the number by hand directly on the price dot. At checkout, a buyer picked it up and read the price as $5. The organizer was certain: they'd priced it themselves, the night before, for $40. Both of them looked at the same handwritten digit. One saw a 4. The other saw a 5.
 
-Nobody did anything wrong here. That's the detail worth sitting with. This wasn't a shopper trying to get one over on the organizer, and it wasn't an organizer trying to overcharge. It was two people looking at the same piece of handwriting and genuinely seeing two different numbers. The organizer's own takeaway was that this is why they prefer printing price tags.
+Nobody did anything wrong here. That's the detail worth sitting with. This wasn't a shopper trying to get one over on the organizer, and it wasn't an organizer trying to overcharge. It was two people looking at the same piece of handwriting and genuinely seeing two different numbers. The organizer's own conclusion, in their words: "this is why I prefer printing out price tags."
 
 ## Handwriting doesn't scale the way a sale does
 

@@ -4,19 +4,19 @@ export const postAO: BlogPost = {
   slug: 'why-buyers-blacklist-sales-pricing-transparency',
   title: 'Why Buyers Blacklist Sales Before They Ever Walk In',
   metaDescription:
-    "Buyers describe why they stop going to some sale companies: unpriced piles, early selling, and rules nobody posted. Here is what helps.",
+    "A Reddit thread with 72 comments when we read it in December 2026 shows why buyers blacklist sale companies: unpriced piles, early selling, and unposted rules.",
   publishDate: "2027-01-28",
   category: 'tips',
   readingTimeMinutes: 4,
   excerpt:
-    "Buyers on Reddit described why they stop going to some sale companies, and high prices weren't the main complaint. Here's the pattern, and what helps.",
-  body: `## A long wait, a roped-off house, and a blacklist with your name on it
+    "A Reddit thread about why buyers blacklist certain sale companies had 72 comments when we read it in December 2026, and high prices weren't the main complaint. Here's the pattern, and what helps.",
+  body: `## A 45-minute wait, a roped-off house, and a blacklist with your name on it
 
-A thread in r/estatesales started with a simple complaint: a buyer waited a long time to get into a sale that looked great in the photos, only to find most of the house roped off and things that had been staged indoors sitting outside in the rain. The buyer's question to the rest of the group was blunt: what else makes you blacklist a company? The replies formed a pattern, and much of it had little to do with high prices.
+A thread in r/estatesales started with a simple complaint: a buyer waited 45 minutes to get into a sale that looked great in the photos, only to find 95% of the house roped off and things that had been staged indoors sitting outside in the rain. The buyer's question to the rest of the group was blunt: what else makes you blacklist a company? The thread had 72 comments when we read it in December 2026. The replies formed a pattern, and much of it had little to do with high prices.
 
 ## It's less the prices than the surprises
 
-A few complaints showed up in the replies. Buyers described sales where some items were carefully priced and others sat in an unpriced pile, negotiated on the spot, so nobody knew what anything cost until they asked. They described companies that sell to dealers before the public sale opens, and dealer alerts or paid memberships that put a favored group ahead of people who had been waiting in line. And they described rules nobody told them about until they'd already broken one.
+A few complaints showed up in the replies. Buyers described sales where some items were carefully priced and others sat in an unpriced "pile," negotiated on the spot, so nobody knew what anything cost until they asked. They described companies that sell to dealers before the public sale opens. One commenter wrote: "If an estate sale company sells things ahead of time they immediately go on my blacklist" (12 upvotes when we read it in December 2026). They also described dealer alerts or paid memberships that put a favored group ahead of people who had been waiting in line. And they described rules nobody told them about until they'd already broken one.
 
 The common complaint is surprise. A buyer can accept a high price, or even that some people get in early, when the terms are posted where everyone can read them before deciding whether to come. What sours people is finding out after the fact that the rules were different for someone else, or that there were no fixed rules at all.
 
