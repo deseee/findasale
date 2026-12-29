@@ -498,13 +498,43 @@ test('the organizer looks and decides about such a photo', async () => {
     t.shoot('a b');
     await settle();
     t.old(false);
-    if (there) t.captures.removeStopped();
-    else t.captures.sendStopped();
+    const [photo, ...more] = t.captures.maybeSaved();
+    assert.deepEqual([photo.others, more], [1, []], 'b waits for the answer about a');
+    t.captures.answerMaybeSaved(photo.id, there);
     await settle();
     assert.deepEqual(t.saved(), want);
     assert.equal(t.captures.busy(), false);
     assert.ok(!t.told.includes('left behind'), 'nothing is left to look for');
   }
+});
+
+test('an answer, and Try again, leave the other photos that may be saved alone', async () => {
+  const t = setup();
+  t.old(true);
+  for (const name of ['a', 'b', 'c']) {
+    t.fault('plain make', 'lost');
+    t.shoot(name);
+    await settle();
+  }
+  t.fault('make', 'offline');
+  const offline = t.shoot('d');
+  await settle();
+  assert.deepEqual(t.captures.failed(offline.id), { full: false, stopped: false });
+  t.captures.retry();
+  await settle();
+  assert.deepEqual(t.saved(), ['a', 'b', 'c', 'd'], 'Try again is for d alone');
+
+  const [a, b, c] = t.captures.maybeSaved();
+  assert.deepEqual(t.captures.failed(b.id), { full: false, stopped: true });
+  t.captures.answerMaybeSaved(b.id, true);
+  t.captures.answerMaybeSaved(b.id, false); // answered already
+  await settle();
+  assert.deepEqual(t.captures.maybeSaved(), [a, c]);
+  assert.deepEqual(t.saved(), ['a', 'b', 'c', 'd']);
+  t.captures.answerMaybeSaved(c.id, false);
+  await settle();
+  assert.deepEqual(t.captures.maybeSaved(), [a]);
+  assert.deepEqual(t.saved(), ['a', 'b', 'c', 'd', 'c'], 'only the one that was asked for');
 });
 
 test('Retake on such a photo says to look for it', async () => {
@@ -609,7 +639,7 @@ test('the strip shows an unsaved item as its first photo and the others beside i
   await t.captures.retake('a');
   assert.deepEqual(strip(), [[true, 'no signal']]);
   assert.equal(t.captures.strip([]).length, 1, 'a photo is never without a place in the strip');
-  assert.deepEqual(t.captures.failed(item.id), { full: false });
+  assert.deepEqual(t.captures.failed(item.id), { full: false, stopped: false });
   await t.captures.retake('b');
   assert.deepEqual(strip(), []);
 });

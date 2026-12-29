@@ -18,6 +18,7 @@ jest.mock('../services/consignorInviteService', () => ({
   sendWelcomeInviteNonBlocking: jest.fn(async () => ({ sent: false })),
 }));
 
+import axios from 'axios';
 import { prisma } from '../lib/prisma';
 import { addItemPhoto } from '../controllers/itemController';
 import { rapidfireAIDebounce } from '../controllers/uploadController';
@@ -25,6 +26,7 @@ import { batchAnalyzeImages } from '../controllers/batchAnalyzeController';
 import { createConsignor } from '../controllers/consignorController';
 import { createSale } from '../controllers/saleController';
 import { getBatchOfUnenrichedSales } from '../controllers/internalSaleDetailEnrichmentController';
+import { clusterPhotos } from '../services/cloudAIService';
 import { getCommandCenterSummary } from '../services/commandCenterService';
 import { computeReputationScore } from '../services/reputationService';
 import { runEnrichmentBatch } from '../services/scraper/saleDetailEnrichment';
@@ -99,6 +101,73 @@ it('batch analyze puts the photos on the items it makes', async () => {
   expect(lists).toEqual([urls.slice(0, 2), urls.slice(2)]);
 });
 
+describe('batch analyze, when the AI groups photos oddly or for more than the plan allows', () => {
+  const run = async (tier: string, names: string[], answer: unknown) => {
+    (clusterPhotos as jest.Mock).mockResolvedValueOnce(answer);
+    const settle = jest.fn(async () => undefined);
+    const gate = { organizerId: ORG, tier, saleId: SALE, reserved: names.length, settle };
+    const res = await call(batchAnalyzeImages, { body: { imageUrls: names.map(photo), saleId: SALE } }, { aiGate: gate });
+    const items = await Promise.all(
+      res.body.clusters.map(async ({ itemId }: { itemId: string }) => {
+        const { photoUrls, photos, quantity } = await prisma.item.findUniqueOrThrow({
+          where: { id: itemId },
+          select: { photoUrls: true, quantity: true, photos: { select: { url: true, photoRole: true } } },
+        });
+        expect(photos.map((p) => p.url).sort()).toEqual([...photoUrls].sort());
+        return { photoUrls, quantity, roles: Object.fromEntries(photos.map((p) => [p.url, p.photoRole])) };
+      })
+    );
+    return { body: res.body, items };
+  };
+  const urls = (...names: string[]) => names.map(photo);
+
+  it('every photo is stored once, on one item', async () => {
+    const { body, items } = await run('TEAMS', ['k0', 'k1', 'k2', 'k3', 'k1', 'k4'], {
+      clusters: [
+        { photoIndices: [0, 0, 1, 9], confidence: 0.9, photos: [{ index: 0, photoRole: 'FRONT' }, { index: 0, photoRole: 'FRONT' }, { index: 1, photoRole: 'BACK_STAMP' }] },
+        { photoIndices: [1, 2], confidence: 0.8 },
+        { photoIndices: [0, 2], confidence: 0.8 },
+      ],
+      ungrouped: [2, { index: 3, photoRole: 'LABEL_BRAND' }, { index: 3, photoRole: 'LABEL_BRAND' }, -1],
+    });
+    expect(items.map((i) => i.photoUrls)).toEqual([urls('k0', 'k1'), urls('k2'), urls('k3'), urls('k4')]);
+    expect(items.map((i) => i.quantity)).toEqual([2, 1, 1, 1]);
+    expect(items[0].roles).toEqual({ [photo('k0')]: 'FRONT', [photo('k1')]: 'BACK_STAMP' });
+    expect(items[2].roles).toEqual({ [photo('k3')]: 'LABEL_BRAND' });
+    // By their place in the list that was sent: k4 is the sixth there.
+    expect(body.clusters.map((c: any) => c.photoIndices)).toEqual([[0, 1], [2], [3], [5]]);
+    expect(body.leftOut).toEqual([]);
+  });
+
+  it('an item gets the photos the plan allows, and the answer names the others', async () => {
+    const names = ['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6'];
+    const answer = () => ({ clusters: [{ photoIndices: [6, 0, 1, 2, 3, 4, 5], confidence: 0.9 }], ungrouped: [] });
+    const kept = urls('m6', 'm0', 'm1', 'm2', 'm3');
+
+    const simple = await run('SIMPLE', names, answer());
+    expect(simple.items.map((i) => [i.photoUrls, i.quantity])).toEqual([[kept, 7]]);
+    expect(simple.body.leftOut).toEqual([
+      { photoUrls: urls('m4', 'm5'), reason: expect.stringContaining('5 photos your plan allows'), upgradeRequired: true },
+    ]);
+
+    const pro = await run('PRO', names, answer());
+    expect([pro.items[0].photoUrls.length, pro.body.leftOut]).toEqual([7, []]);
+
+    // The $9.99 upgrade of this sale has PRO's limit.
+    await prisma.sale.update({ where: { id: SALE }, data: { purchaseModel: 'ALA_CARTE', alaCarteFeePaid: true } });
+    const upgraded = await run('SIMPLE', names, answer());
+    await prisma.sale.update({ where: { id: SALE }, data: { purchaseModel: 'SUBSCRIPTION', alaCarteFeePaid: false } });
+    expect([upgraded.items[0].photoUrls.length, upgraded.body.leftOut]).toEqual([7, []]);
+  });
+
+  it('a photo that could not be read is named too', async () => {
+    (axios.get as jest.Mock).mockRejectedValueOnce(new Error('timeout'));
+    const { body, items } = await run('SIMPLE', ['n0', 'n1'], { clusters: [], ungrouped: [0] });
+    expect(items.map((i) => i.photoUrls)).toEqual([urls('n1')]);
+    expect(body.leftOut).toEqual([{ photoUrls: urls('n0'), reason: 'We could not read these.' }]);
+  });
+});
+
 it('what a consignor brings in and a new sale start with an empty list', async () => {
   const made = await call(createConsignor, {
     body: { name: 'Pat', commissionRate: 40, permissionToEmail: true, item: { saleId: SALE, title: `${RUN} clock`, price: 5 } },
@@ -150,7 +219,8 @@ it('"no photos" finds rows with NULL as well as with an empty list', async () =>
 });
 
 it('the photo part of an organizer\'s score counts the items with a photo', async () => {
-  await sale('ended', { status: 'ENDED' });
+  // There is no score before the third ended sale.
+  for (const id of ['ended', 'ended-2', 'ended-3']) await sale(id, { status: 'ENDED' });
   const of = (id: string, over = {}) => item(id, { saleId: `${RUN}-ended`, ...over });
   await of('scored-null');
   for (const n of [1, 2, 3]) await of(`scored-${n}`, { photoUrls: [photo(`s${n}`)] });

@@ -51,6 +51,8 @@ export interface PreviewModalProps {
   onReanalyze?: (itemId: string) => void;
   // Sends a photo that failed to upload again. Given only while the parent still holds that photo.
   onRetryUpload?: () => void;
+  /** The photo that failed may be saved already, so it is not for trying again: the page asks about it. */
+  maybeSaved?: boolean;
   // Parent (owns rapidItems state) tracks in-flight re-analyze per item and
   // passes the current item's loading state down.
   reanalyzing?: boolean;
@@ -69,6 +71,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
   onRetake,
   onReanalyze,
   onRetryUpload,
+  maybeSaved = false,
   reanalyzing = false,
   reanalyzeError = null,
 }) => {
@@ -241,7 +244,11 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
         {aiErrored && (
           <div className="bg-red-50 dark:bg-red-950/30 border-b border-red-200 dark:border-red-900 p-4 text-sm text-red-700 dark:text-red-400">
             {item.aiError || 'Analysis failed. Please review and fill in details manually.'}
-            {isUnsavedTemp && onRetryUpload ? (
+            {isUnsavedTemp && maybeSaved ? (
+              <p className="mt-2 text-xs text-red-800 dark:text-red-300">
+                The photo is kept on this page. Close the camera to see your items and say whether it is there.
+              </p>
+            ) : isUnsavedTemp && onRetryUpload ? (
               <div className="mt-2">
                 <p className="text-xs text-red-800 dark:text-red-300">
                   The photo is kept on this page. Try again when you have a signal.

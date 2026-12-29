@@ -1073,6 +1073,20 @@ const AddItemsDetailPage = () => {
     queryClient.invalidateQueries({ queryKey: ['organizer-sales'] });
   };
 
+  // For the organizer to look for a photo that may be saved already: the list as it is on the server now, with nothing
+  // filtered out and the newest first. Gives the ids in it, or null if it could not be loaded.
+  const loadItemsToLookIn = async (): Promise<string[] | null> => {
+    setItemSearch('');
+    setCrosslistFilter(null);
+    setStatusFilter('active');
+    setSortBy('date');
+    setSortOrder('desc');
+    let list = await refetchItems();
+    // Another refresh took over. It started later, so its answer will do.
+    while (list.isFetching) list = await refetchItems({ cancelRefetch: false });
+    return list.isError ? null : ((list.data ?? []) as any[]).map((i) => i.id);
+  };
+
   // Client-side filtered view of the saved-items list (search by name/category/tag,
   // composed with the All/Active/Sold status filter). When the query is empty and the
   // status filter is 'all', this is the identical array reference behavior as `items`.
@@ -2941,7 +2955,7 @@ const AddItemsDetailPage = () => {
             </div>
           )}
 
-          {!cameraOpen && <UnsentPhotos captures={captures} className="mb-8" />}
+          {!cameraOpen && <UnsentPhotos captures={captures} loadItems={loadItemsToLookIn} className="mb-8" />}
 
           {/* Quality overlays are now rendered inside RapidCapture via qualityOverlay prop */}
 
@@ -4117,7 +4131,9 @@ const AddItemsDetailPage = () => {
               // create-item call had already failed (aiError set) -- it will NEVER finish
               // uploading in that case, so tell the organizer the real state instead.
               showToast(
-                previewItem?.aiError
+                previewItem && captures.failed(previewItem.id)?.stopped
+                  ? 'This photo may be saved already. Close the camera and look for it in your items first.'
+                  : previewItem?.aiError
                   ? "This photo isn't uploaded yet. Use Try again first."
                   : 'Item is still uploading. Please wait...',
                 previewItem?.aiError ? 'error' : 'warning'
@@ -4149,10 +4165,11 @@ const AddItemsDetailPage = () => {
             captures.failed(previewItemId)?.full === false
               ? () => {
                   setPreviewItemId(null);
-                  captures.sendAgain(previewItemId);
+                  captures.retry();
                 }
               : undefined
           }
+          maybeSaved={captures.failed(previewItemId)?.stopped}
           reanalyzing={previewItemId ? reanalyzingIds.has(previewItemId) : false}
           reanalyzeError={previewItemId ? reanalyzeErrors.get(previewItemId) ?? null : null}
         />

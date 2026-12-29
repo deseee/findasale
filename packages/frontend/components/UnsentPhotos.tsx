@@ -1,16 +1,26 @@
 /** Photos that did not reach their item, with what can be done about them. In the camera they are in the strip with a ⚠. */
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { CameraCaptures } from '../lib/cameraCaptures';
 
-const Row: React.FC<{ text: string; action: string; onAction: () => void; other?: string; onOther?: () => void }> = ({
-  text,
-  action,
-  onAction,
-  other,
-  onOther,
-}) => (
+/** Loads the list of items on the page again. Gives the ids in it, or null if it could not be loaded. */
+type LoadItems = () => Promise<string[] | null>;
+
+const Row: React.FC<{
+  text: string;
+  action?: string;
+  onAction?: () => void;
+  other?: string;
+  onOther?: () => void;
+  photo?: string;
+}> = ({ text, action, onAction, other, onOther, photo }) => (
   <div className="flex flex-wrap items-center justify-between gap-3">
-    <span>{text}</span>
+    <div className="flex items-center gap-3 min-w-0">
+      {photo && (
+        // eslint-disable-next-line @next/next/no-img-element -- a blob URL, which next/image can't load
+        <img src={photo} alt="The photo this is about" className="w-16 h-16 shrink-0 rounded object-cover" />
+      )}
+      <span>{text}</span>
+    </div>
     <div className="flex flex-wrap gap-3">
       {other && (
         <button
@@ -21,18 +31,93 @@ const Row: React.FC<{ text: string; action: string; onAction: () => void; other?
           {other}
         </button>
       )}
-      <button
-        type="button"
-        onClick={onAction}
-        className="min-h-[44px] px-4 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-medium transition-colors"
-      >
-        {action}
-      </button>
+      {action && (
+        <button
+          type="button"
+          onClick={onAction}
+          className="min-h-[44px] px-4 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-medium transition-colors"
+        >
+          {action}
+        </button>
+      )}
     </div>
   </div>
 );
 
-const UnsentPhotos: React.FC<{ captures: CameraCaptures; className?: string }> = ({ captures, className = '' }) => {
+/**
+ * Photos whose answer got lost, so they may be saved already. Only the organizer can tell, by looking in the list. It is
+ * loaded again before they are asked, and once more before a photo goes: the server may have saved it in between.
+ */
+const MaybeSaved: React.FC<{ captures: CameraCaptures; loadItems: LoadItems }> = ({ captures, loadItems }) => {
+  const photos = captures.maybeSaved();
+  /** The items the organizer sees. undefined: being loaded. null: could not be loaded. */
+  const [listed, setListed] = useState<string[] | null>();
+  const [newItems, setNewItems] = useState(false);
+  const latest = useRef(loadItems);
+  latest.current = loadItems;
+
+  const load = useCallback(async () => {
+    setListed(undefined);
+    const ids = await latest.current().catch(() => null);
+    setListed(ids);
+    return ids;
+  }, []);
+  const asked = photos.map((p) => p.id).join();
+  useEffect(() => {
+    setNewItems(false);
+    void load();
+  }, [asked, load]);
+
+  const send = async (id: string) => {
+    const before = new Set(listed);
+    const now = await load();
+    if (!now) return;
+    if (now.some((i) => !before.has(i))) setNewItems(true);
+    else captures.answerMaybeSaved(id, false);
+  };
+
+  const many = photos.length > 1;
+  if (listed === undefined) {
+    return <Row text={`${many ? `${photos.length} photos` : '1 photo'} may be saved already. Loading your items to look for ${many ? 'them' : 'it'}.`} />;
+  }
+  if (listed === null) {
+    return (
+      <Row
+        text={`${many ? `${photos.length} photos` : '1 photo'} may be saved already, but your items could not be loaded. Check your connection.`}
+        action="Load my items"
+        onAction={() => void load()}
+      />
+    );
+  }
+  return (
+    <>
+      {photos.map(({ id, previewUrl, others }) => (
+        <Row
+          key={id}
+          photo={previewUrl}
+          text={`${
+            newItems
+              ? 'Items were added since you looked. Is this photo in your items now?'
+              : 'No answer came back for this photo, so it may be saved already. Look for it in your items first.'
+          }${others > 0 ? ` ${others === 1 ? '1 more photo of its item waits' : `${others} more photos of its item wait`} for this.` : ''}`}
+          action="Not there, send it"
+          onAction={() => void send(id)}
+          other="Saved already"
+          onOther={() => captures.answerMaybeSaved(id, true)}
+        />
+      ))}
+    </>
+  );
+};
+
+interface UnsentPhotosProps {
+  captures: CameraCaptures;
+  /** Needed where photos make new items. Only those can be saved without an answer coming back. */
+  loadItems?: LoadItems;
+  className?: string;
+}
+
+const UnsentPhotos: React.FC<UnsentPhotosProps> = ({ captures, loadItems = async () => [], className = '' }) => {
   const { waiting, stopped, full, fullReason } = captures.unsent();
   if (waiting + stopped + full === 0) return null;
   return (
@@ -49,17 +134,7 @@ const UnsentPhotos: React.FC<{ captures: CameraCaptures; className?: string }> =
           onAction={() => captures.retry()}
         />
       )}
-      {stopped > 0 && (
-        <Row
-          text={`${stopped === 1 ? '1 photo' : `${stopped} photos`} stopped because an answer got lost. ${
-            stopped === 1 ? 'It' : 'Some of them'
-          } may be saved already. Look in your items first.`}
-          action={stopped === 1 ? 'Not there, send it' : 'Not there, send them'}
-          onAction={() => captures.sendStopped()}
-          other="Saved already"
-          onOther={() => captures.removeStopped()}
-        />
-      )}
+      {stopped > 0 && <MaybeSaved captures={captures} loadItems={loadItems} />}
       {full > 0 && (
         <Row
           text={`${full === 1 ? '1 photo was' : `${full} photos were`} not added. ${fullReason} Take another photo off the item to make room, or remove ${

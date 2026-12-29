@@ -102,10 +102,12 @@ export function useCameraCaptures(options: CameraCapturesOptions) {
       failed: (shots, reason, kept) => {
         const end = /[.!?]$/.test(reason) ? '' : '.';
         const one = shots.length === 1;
+        // One that may be saved already is not for trying again: the page asks about it (components/UnsentPhotos).
+        const how = made.current?.failed(shots[0].id)?.stopped ? ' until then.' : ': tap ⚠ or Try again.';
         latest.current.showToast(
           shots.every((s) => s.full)
             ? `${reason}${end} ${one ? 'The photo was' : `${shots.length} photos were`} not added.`
-            : `Photo failed: ${reason}${kept ? `${end} ${one ? 'It is' : 'They are'} kept: tap ⚠ or Try again.` : ''}`,
+            : `Photo failed: ${reason}${kept ? `${end} ${one ? 'It is' : 'They are'} kept${how}` : ''}`,
           'error'
         );
       },

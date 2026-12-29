@@ -342,33 +342,35 @@ export class CameraCaptures {
     return count;
   }
 
-  /** The organizer has looked, and the photos that may have been saved were not. */
-  sendStopped(): void {
-    this.items.forEach((item) => {
-      const shots = item.shots.filter((s) => s.state === 'failed' && !s.full && this.stopped(item, s));
-      shots.filter((s) => s.onlyOnce).forEach((s) => Object.assign(s, { onlyOnce: false, unsure: null }));
-      this.again(item, shots);
-    });
+  /** The photos that may be saved already, for the organizer to look for. `others` of the same item wait for the answer. */
+  maybeSaved(): { id: string; previewUrl: string; others: number }[] {
+    return this.all()
+      .filter(([, s]) => s.state === 'failed' && s.onlyOnce)
+      .map(([item, s]) => ({
+        id: s.id,
+        previewUrl: this.preview(s),
+        others: item.shots.filter((o) => o !== s && o.state === 'failed' && this.stopped(item, o)).length,
+      }));
+  }
+
+  /**
+   * The organizer has looked for this one photo. Not saved: it goes again. Saved, or given up on: it is done with. The
+   * photos that waited for it go too. Others that may be saved are questions of their own.
+   */
+  answerMaybeSaved(id: string, saved: boolean): void {
+    const found = this.all().find(([, s]) => s.id === id && s.state === 'failed' && s.onlyOnce);
+    if (!found) return;
+    const [item, shot] = found;
+    if (saved) void this.leaveOut(item, shot, true);
+    else Object.assign(shot, { onlyOnce: false, unsure: null });
+    this.again(item, item.shots.filter((s) => s.state === 'failed' && !s.full && !this.stopped(item, s)));
     this.tell.changed();
   }
 
-  /** The organizer has found them, or gives up on them. Photos that waited for one can go now. */
-  removeStopped(): void {
-    this.all().forEach(([item, s]) => s.state === 'failed' && s.onlyOnce && void this.leaveOut(item, s, true));
-    this.retry();
-  }
-
-  /** "Try again" on the photo that this entry of the strip shows. */
-  sendAgain(id: string): void {
+  /** Has the photo that this "temp-" entry of the strip shows failed, and can "Try again" help it? */
+  failed(id: string): { full: boolean; stopped: boolean } | null {
     const found = this.all().find(([item, s]) => (s.id === id || item.id === id) && isOpen(s));
-    if (found && this.stopped(...found)) this.sendStopped();
-    else this.retry();
-  }
-
-  /** Has the photo that this "temp-" entry of the strip shows failed? `full`: and can't "Try again" help it? */
-  failed(id: string): { full: boolean } | null {
-    const shot = this.all().find(([item, s]) => (s.id === id || item.id === id) && isOpen(s))?.[1];
-    return shot?.state === 'failed' ? { full: shot.full } : null;
+    return found?.[1].state === 'failed' ? { full: found[1].full, stopped: this.stopped(...found) } : null;
   }
 
   /** What to ask before deleting an entry of the strip: an item with its photos, or one photo that is not saved yet. */

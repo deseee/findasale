@@ -37,6 +37,7 @@ const PersonNotice: React.FC<PersonNoticeProps> = ({ check, onRetake, retakeLabe
       }
     >
       {notice && (
+        // eslint-disable-next-line @next/next/no-img-element -- a blob URL, which next/image can't load
         <img src={notice.previewUrl} alt="" className="w-14 h-14 flex-shrink-0 rounded object-cover" />
       )}
       <div className="flex-1 min-w-0">

@@ -36,6 +36,8 @@ import { runGroundedIdentityAsync } from '../services/groundedIdentityService';
 import { classifyEbayShipping } from '../utils/ebayShippingClassifier';
 import { applyAiCardResult, withPreservedCardSuggestion, AiCardDb } from '../services/cardAiSuggestion'; // card-aware tagging (same Haiku call, no extra API call)
 import { withIntakeReview } from '../services/intakeReview'; // 2026-11-05 intake review notes (catalogSuggestions.intakeReview)
+import { effectiveTierForSale, SALE_ENTITLEMENT_SELECT } from '../lib/saleProFeatures';
+import { getTierLimit } from '../constants/tierLimits';
 
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://host.docker.internal:11434';
 const OLLAMA_VISION_MODEL = process.env.OLLAMA_VISION_MODEL || 'qwen3-vl:4b';
@@ -54,10 +56,60 @@ interface ClusterSummary {
   aiConfidence?: number;
 }
 
+/** Photos that are not on any item, and why, in words for the organizer. */
+interface LeftOutPhotos {
+  photoUrls: string[];
+  reason: string;
+  /** The plan's photo limit is why. */
+  upgradeRequired?: boolean;
+}
+
 interface BatchAnalysisResponse {
   clusters: ClusterSummary[];
   totalProcessed: number;
   successCount: number;
+  leftOut: LeftOutPhotos[];
+}
+
+interface PhotoGroup {
+  /** The photos that go on the item. */
+  photoIndices: number[];
+  /** What the AI said about each of them, in the same order. */
+  photos: any[];
+  /** More photos of the item than the plan allows. */
+  overLimit: number[];
+  confidence?: number;
+}
+
+/**
+ * The items to make out of what the AI answered: every photo once, on one item, and no more on an item than the plan
+ * allows. The AI may name a photo twice, one that isn't there, or none at all. A photo it doesn't place is its own item.
+ */
+export function planPhotoGroups(
+  clusters: { photoIndices: number[]; confidence?: number; photos?: any[] }[],
+  ungrouped: any[],
+  photoCount: number,
+  limit: number
+): PhotoGroup[] {
+  const free = new Set(Array.from({ length: photoCount }, (_, i) => i));
+  const roleOf = (photos: unknown, index: number) =>
+    Array.isArray(photos) ? photos.find((p) => p?.index === index) : undefined;
+  const grouped = clusters.flatMap((cluster): PhotoGroup[] => {
+    const named = Array.isArray(cluster?.photoIndices) ? cluster.photoIndices : [];
+    const own = named.filter((i) => free.delete(i));
+    if (own.length === 0) return [];
+    const photoIndices = own.slice(0, limit);
+    return [
+      {
+        photoIndices,
+        photos: photoIndices.map((i) => roleOf(cluster.photos, i)),
+        overLimit: own.slice(limit),
+        confidence: cluster.confidence,
+      },
+    ];
+  });
+  const alone = [...free].map((i): PhotoGroup => ({ photoIndices: [i], photos: [roleOf(ungrouped, i)], overLimit: [] }));
+  return [...grouped, ...alone];
 }
 
 /**
@@ -70,7 +122,7 @@ interface BatchAnalysisResponse {
  * 2. Call clusterPhotos() to group them
  * 3. For each cluster: create 1 Item record
  * 4. Analyze each cluster in parallel
- * 5. Return cluster summaries
+ * 5. Return cluster summaries, and which photos are on no item and why (leftOut)
  *
  * If clustering fails, fall back to one-item-per-photo (old behavior).
  */
@@ -140,7 +192,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
     // Fetch sale to get organizerId (needed to denormalize onto created Items)
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { organizerId: true },
+      select: SALE_ENTITLEMENT_SELECT,
     });
     if (!sale) {
       res.status(404).json({ message: 'Sale not found' });
@@ -153,8 +205,9 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
 
     // Step 1: Download all images from Cloudinary
     const downloadedImages: { buffer: Buffer; mimeType: string; url: string }[] = [];
+    const leftOut: LeftOutPhotos[] = [];
 
-    for (const photoUrl of imageUrls) {
+    for (const photoUrl of new Set<string>(imageUrls)) {
       // SSRF guard: imageUrls come from the request body, so only https Cloudinary (or
       // SAFE_FETCH_ALLOWED_HOSTS) URLs are fetched, and redirects are never followed.
       if (!isSafeFetchUrl(photoUrl)) {
@@ -184,6 +237,8 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
       res.status(400).json({ message: 'Failed to download any images' });
       return;
     }
+    const unread = [...new Set<string>(imageUrls)].filter((url) => !downloadedImages.some((img) => img.url === url));
+    if (unread.length > 0) leftOut.push({ photoUrls: unread, reason: 'We could not read these.' });
 
     // Step 2: Cluster the photos (ADR-069 Phase 1 + Phase 2)
     let clusterGroups: Array<{ photoIndices: number[]; detectedType: string; confidence: number; photos?: any[] }> = [];
@@ -218,56 +273,32 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
     // What the item pages show. The Photo rows made below are not read there.
     const urlsOf = (indices: number[]) => indices.map((i) => downloadedImages[i]?.url).filter(Boolean);
 
-    for (let clusterIdx = 0; clusterIdx < clusterGroups.length; clusterIdx++) {
-      const cluster = clusterGroups[clusterIdx];
+    // The same limit as for adding a photo to an item (itemController addItemPhoto).
+    const tier = effectiveTierForSale(sale, { id: gate.organizerId, subscriptionTier: gate.tier });
+    const photoLimit = getTierLimit(tier, 'photosPerItem');
+    const groups = planPhotoGroups(clusterGroups, ungroupedPhotos, downloadedImages.length, photoLimit);
+
+    for (let clusterIdx = 0; clusterIdx < groups.length; clusterIdx++) {
+      const { photoIndices, overLimit, confidence } = groups[clusterIdx];
+      const quantity = photoIndices.length + overLimit.length; // photos the plan has no room for show copies too
       try {
         const item = await prisma.item.create({
           data: {
             title: 'Item', // Placeholder; will be updated by Haiku analysis
-            quantity: cluster.photoIndices.length,
-            isSet: cluster.photoIndices.length > 1,
-            clusterConfidence: cluster.confidence,
+            quantity,
+            isSet: quantity > 1,
+            clusterConfidence: confidence,
             isAiTagged: true,
             saleId,
             organizerId: sale.organizerId,
             embedding: [],
-            photoUrls: urlsOf(cluster.photoIndices),
+            photoUrls: urlsOf(photoIndices),
           },
         });
         itemIdByClusterIdx.set(clusterIdx, item.id);
       } catch (err) {
         console.error('Failed to create Item for cluster:', err);
-      }
-    }
-
-    // For ungrouped photos, each becomes a solo item
-    const ungroupedPhotoMap: Map<number, any> = new Map();
-    for (const photoData of ungroupedPhotos) {
-      const idx = typeof photoData === 'number' ? photoData : photoData.index;
-      if (!ungroupedPhotoMap.has(idx)) {
-        ungroupedPhotoMap.set(idx, photoData);
-      }
-    }
-
-    let ungroupedIdx = 0;
-    for (const idx of ungroupedPhotoMap.keys()) {
-      const clusterIdxForUngrouped = clusterGroups.length + ungroupedIdx++;
-      try {
-        const item = await prisma.item.create({
-          data: {
-            title: 'Item',
-            quantity: 1,
-            isSet: false,
-            isAiTagged: true,
-            saleId,
-            organizerId: sale.organizerId,
-            embedding: [],
-            photoUrls: urlsOf([idx]),
-          },
-        });
-        itemIdByClusterIdx.set(clusterIdxForUngrouped, item.id);
-      } catch (err) {
-        console.error('Failed to create Item for ungrouped photo:', err);
+        leftOut.push({ photoUrls: urlsOf([...photoIndices, ...overLimit]), reason: 'We could not save an item for these.' });
       }
     }
 
@@ -276,17 +307,7 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
     const results: ClusterSummary[] = [];
 
     const CONCURRENCY_LIMIT = 5;
-    const allClustersMaybe = [
-      ...clusterGroups.map((c, idx) => ({ ...c, itemId: itemIdByClusterIdx.get(idx), type: 'cluster' as const })),
-      ...Array.from(ungroupedPhotoMap.entries()).map(([origIdx, photoData], cidx) => ({
-        photoIndices: [origIdx],
-        detectedType: 'Single Item',
-        confidence: 0.5,
-        photos: [photoData],
-        itemId: itemIdByClusterIdx.get(clusterGroups.length + cidx),
-        type: 'ungrouped' as const
-      })),
-    ];
+    const allClustersMaybe = groups.map((g, idx) => ({ ...g, itemId: itemIdByClusterIdx.get(idx) }));
     // A cluster whose Item could not be created is skipped (no paid analysis for a row we cannot save).
     const allClusters: Array<(typeof allClustersMaybe)[number] & { itemId: string }> = [];
     for (const c of allClustersMaybe) {
@@ -302,7 +323,8 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
 
       const batchResults = await Promise.allSettled(
         batch.map(async (clusterSpec) => {
-          const { photoIndices, itemId, photos: photoRoleData } = clusterSpec;
+          const { photoIndices, itemId, photos: photoRoleData, overLimit } = clusterSpec;
+          const quantity = photoIndices.length + overLimit.length;
 
           // Get images for this cluster
           const clusterImages = photoIndices.map(idx => downloadedImages[idx]);
@@ -374,8 +396,8 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
                 return {
                   itemId,
                   photoIndices,
-                  isSet: photoIndices.length > 1,
-                  quantity: photoIndices.length,
+                  isSet: quantity > 1,
+                  quantity,
                   suggestedTitle: gateItem.title || 'Item',
                   suggestedDescription: undefined,
                   suggestedCategory: gateItem.category ?? undefined,
@@ -487,8 +509,8 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
           const summary: ClusterSummary = {
             itemId,
             photoIndices,
-            isSet: photoIndices.length > 1,
-            quantity: photoIndices.length,
+            isSet: quantity > 1,
+            quantity,
             suggestedTitle: analysis?.title || 'Item',
             suggestedDescription: analysis?.description || 'No description available',
             suggestedCategory: analysis?.category || 'Other',
@@ -766,10 +788,22 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
       });
     }
 
+    for (const { itemId, photoIndices, overLimit } of allClusters) {
+      if (overLimit.length === 0) continue;
+      const title = results.find((r) => r.itemId === itemId)?.suggestedTitle;
+      leftOut.push({
+        photoUrls: urlsOf(overLimit),
+        reason: `${title && title !== 'Item' ? `"${title}"` : 'Their item'} has the ${photoIndices.length} photos your plan allows per item.`,
+        upgradeRequired: true,
+      });
+    }
+
     const response: BatchAnalysisResponse = {
-      clusters: results,
+      // The caller knows the photos by their place in its own list.
+      clusters: results.map((r) => ({ ...r, photoIndices: r.photoIndices.map((i) => imageUrls.indexOf(downloadedImages[i].url)) })),
       totalProcessed: results.length,
       successCount: results.filter(r => r.suggestedTitle !== 'Error').length,
+      leftOut,
     };
 
     await gate.settle(spentTags);
