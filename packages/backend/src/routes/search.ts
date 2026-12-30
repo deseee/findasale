@@ -212,7 +212,8 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
             ? [{ isOngoing: 'asc' as const }, { endDate: 'asc' as const }, { id: 'asc' as const }]
             : [{ createdAt: 'desc' as const }, { id: 'asc' as const }],
         });
-    const exactName = { equals: q, mode: 'insensitive' as const };
+    // Prisma matches this as a pattern, so \, % and _ in the search are escaped to mean themselves
+    const exactName = { equals: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
     const [salesResult, exactSales] = await Promise.all([
       type !== 'items' ? findSales([], limit + 1, type === 'sales' ? skip : 0) : [], // one more than a page, to know if there is another
       // A sale or seller with exactly this name comes first, however old it is

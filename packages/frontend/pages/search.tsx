@@ -214,7 +214,7 @@ const SearchPage = () => {
     shownBeforePress.current = null;
     if (hasNextPage || document.activeElement !== document.body) return;
     const firstNew = salesGridRef.current?.children[shown]?.querySelector('a');
-    (firstNew ?? salesStatusRef.current)?.focus();
+    (firstNew ?? salesStatusRef.current)?.focus({ preventScroll: true });
   }, [isFetchingNextPage, hasNextPage]);
 
   // Update URL when filters change

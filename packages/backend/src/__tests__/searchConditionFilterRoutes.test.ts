@@ -167,6 +167,11 @@ describe('GET /api/search sales', () => {
     expect(saleArgs().select.isOngoing).toBe(true);
   });
 
+  it('asks for no street address or map position', async () => {
+    await run();
+    for (const field of ['address', 'zip', 'lat', 'lng']) expect(saleArgs().select[field]).toBeUndefined();
+  });
+
   describe('a sale or seller with exactly the searched name', () => {
     it('comes first on page 1, is not shown twice, and takes no place from the page', async () => {
       salesAre(manySales(4), [sale('old', day(-1), day(1)), sale('s2', day(-1), day(1))]);
@@ -188,6 +193,16 @@ describe('GET /api/search sales', () => {
         take: 5,
         skip: 0,
       });
+    });
+
+    it('takes pattern characters in the search as themselves', async () => {
+      const nameFor = async (q: string) => {
+        mockPrisma.sale.findMany.mockClear();
+        await run({ q });
+        return argsOf(true)[0].where.AND[3].OR[0].title.equals;
+      };
+      expect(await nameFor('estate sale\\')).toBe('estate sale\\\\');
+      expect(await nameFor('100%_off')).toBe('100\\%\\_off');
     });
 
     it('is asked for with type=all too, and not for ending soon, a later page or an items search', async () => {
