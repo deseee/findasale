@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
+import { csrfFetch } from '../../lib/csrfHeader';
 
 export type QRScannerState = 'idle' | 'requesting' | 'scanning' | 'denied' | 'no-camera' | 'decoded' | 'error';
 
@@ -34,15 +35,9 @@ export const useQRScanner = ({ onDecode, onCompleted, saleId }: UseQRScannerProp
         if (saleId) {
           payload.saleId = saleId;
         }
-        // Include CSRF token (double-submit cookie pattern) so the request passes the
-        // backend CSRF middleware — without this, every analytics event silently 403s.
-        const csrfToken = document.cookie
-          .split('; ')
-          .find(row => row.startsWith('csrf-token='))
-          ?.split('=')[1] ?? '';
-        await fetch('/api/qr-scanner/event', {
+        await csrfFetch('/api/qr-scanner/event', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
       } catch {

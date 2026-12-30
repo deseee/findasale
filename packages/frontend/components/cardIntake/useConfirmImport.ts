@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
+import { csrfFetch } from '../../lib/csrfHeader';
 import type { ConfirmDeps } from '../../lib/cardIntakeStream';
 import { INITIAL_IMPORT_STATE, defaultApiBase, isStalled, readCsrfToken, reduceImport, runConfirm } from '../../lib/cardIntakeStream';
 
@@ -78,7 +79,7 @@ export function useConfirmImport(saleId: string) {
       abortRef.current = controller;
       dispatch({ type: 'start', now: Date.now() });
       const deps: ConfirmDeps = {
-        fetchImpl: (url, init) => window.fetch(url, init as RequestInit),
+        fetchImpl: (url, init) => csrfFetch(url, init as RequestInit),
         getCsrfToken: () => readCsrfToken(document.cookie),
         apiBase: defaultApiBase(),
         refreshSession,
