@@ -301,7 +301,7 @@ export function decodeMailtoCandidate(raw: string): string {
  * a single continuous run of text is harmless for email matching.
  */
 export function padHtmlForTextExtraction(html: string): string {
-  return html.replace(/<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g, ' <$1$2$3> ');
+  return html.replace(/<(\/?)([a-zA-Z][\w-]*)([^<>]*)>/g, ' <$1$2$3> ');
 }
 
 /**
@@ -387,15 +387,17 @@ export function createEmailCandidateRegex(): RegExp {
  * 3. Strip bracketed link labels  [label]  that have no parens following them
  */
 export function preprocessTextForExtraction(text: string): string {
+  // Every part is bounded, and a label holds no "[" (2026-12-30): text with many "[" and no "]" was read to its end from
+  // each of them, 48 s for 200 KB, with the whole server standing still.
   // Step 1: markdown mailto links -> bare address
   let processed = text.replace(
-    /\[[^\]]*\]\(mailto:([^)\s?]+)(?:\?[^)]*)?\)/gi,
+    /\[[^[\]]{0,300}\]\(mailto:([^)\s?]{1,320})(?:\?[^)]{0,1000})?\)/gi,
     ' $1 '
   );
   // Step 2: remaining markdown links — keep the label text but drop the URL
-  processed = processed.replace(/\[[^\]]*\]\([^)]+\)/g, ' ');
+  processed = processed.replace(/\[[^[\]]{0,300}\]\([^)]{1,1000}\)/g, ' ');
   // Step 3: lone bracketed tokens (e.g. [email] orphan labels -> remove)
-  processed = processed.replace(/\[[^\]@]+\]/g, ' ');
+  processed = processed.replace(/\[[^[\]@]{1,300}\]/g, ' ');
   return processed;
 }
 

@@ -204,12 +204,14 @@ export async function getBreakerDecision(
  * ok=true  -> reset to OK, consecutiveFailures=0.
  * ok=false -> increment failures; COOLDOWN with exponential backoff, escalating to TERMINAL
  *             once TERMINAL_THRESHOLD consecutive failures is reached. TERMINAL is sticky.
+ *             opts.cooldownMs replaces the backoff, for a site that said no rather than broke.
  * Returns the resulting status so callers can permanently mark the owning row on TERMINAL.
  * FAILS SAFE (logs + returns UNKNOWN) on any DB write error.
  */
 export async function recordOutcome(
   input: string | null | undefined,
-  ok: boolean
+  ok: boolean,
+  opts: { cooldownMs?: number } = {}
 ): Promise<OutcomeResult> {
   const key = domainKey(input);
   if (!key) return { status: 'UNKNOWN', consecutiveFailures: 0 };
@@ -260,7 +262,7 @@ export async function recordOutcome(
       nextEligibleAt = null;
     } else {
       status = 'COOLDOWN';
-      const backoff = Math.min(
+      const backoff = opts.cooldownMs ?? Math.min(
         COOLDOWN_BASE_MS * Math.pow(2, failures - 1),
         COOLDOWN_MAX_MS
       );
@@ -293,6 +295,38 @@ export async function recordOutcome(
       err instanceof Error ? err.message : String(err)
     );
     return { status: 'UNKNOWN', consecutiveFailures: 0 };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Email lookups that found nothing (services/emailDiscoveryService.ts)
+// ---------------------------------------------------------------------------
+
+/** Whether an email was looked for on this domain after `since`, without finding one. False on a read error. */
+export async function emailLookedForSince(input: string | null | undefined, since: Date): Promise<boolean> {
+  const key = domainKey(input);
+  if (!key) return false;
+  try {
+    const state = await prisma.domainFetchState.findUnique({ where: { registrableDomain: key } });
+    return !!state?.emailLookupAt && state.emailLookupAt > since;
+  } catch {
+    return false;
+  }
+}
+
+/** Remember that this domain had no email address for us. Leaves the breaker as it is; never throws. */
+export async function recordEmailLookup(input: string | null | undefined): Promise<void> {
+  const key = domainKey(input);
+  if (!key) return;
+  const emailLookupAt = new Date();
+  try {
+    await prisma.domainFetchState.upsert({
+      where: { registrableDomain: key },
+      create: { registrableDomain: key, emailLookupAt },
+      update: { emailLookupAt },
+    });
+  } catch (err) {
+    console.warn(`[domainFetchState] recordEmailLookup failed for ${key}:`, err instanceof Error ? err.message : String(err));
   }
 }
 

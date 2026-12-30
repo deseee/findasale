@@ -8450,6 +8450,7 @@ model DomainFetchState {
   lastOutcome         String?
   lastAttemptAt       DateTime?
   nextEligibleAt      DateTime?
+  emailLookupAt       DateTime? // last time the site was searched for an email address and had none (emailDiscoveryService)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
