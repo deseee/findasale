@@ -104,6 +104,6 @@ describe('which items a saved search announces, and when', () => {
   });
 
   it('reads the saved prices as cents, like the search page', async () => {
-    expect((await announced(NEWCOMER, { priceMin: 500, priceMax: '7550' })).where.price).toEqual({ gte: 5, lte: 75.5 });
+    expect((await announced(NEWCOMER, { priceMin: 500, priceMax: '7550', pricesIn: 'cents' })).where.price).toEqual({ gte: 5, lte: 75.5 });
   });
 });

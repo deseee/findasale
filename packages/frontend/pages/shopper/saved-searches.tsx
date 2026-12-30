@@ -19,7 +19,7 @@ import Skeleton from '../../components/Skeleton';
 import EmptyState from '../../components/EmptyState';
 import { Search, Trash2, ArrowRight, Bookmark } from 'lucide-react';
 import api from '../../lib/api';
-import { describeSavedSearch, savedSearchHref, type SavedSearchFilters } from '../../lib/searchAddress';
+import { buildSearchHref, describeFilters, type SavedSearchFilters } from '../../lib/searchFilters';
 
 // Local type — never import from @findasale/shared (breaks Vercel build).
 // Mirrors the SavedSearch model in packages/database/prisma/schema.prisma.
@@ -171,8 +171,8 @@ const SavedSearchesPage = () => {
           ) : (
             <ul className="space-y-4">
               {searches.map((search) => {
-                const href = savedSearchHref(search.filters || {});
-                const summary = describeSavedSearch(search.filters || {});
+                const href = buildSearchHref(search.filters || {});
+                const summary = describeFilters(search.filters || {});
                 const isDeleting = deletingId === search.id;
                 return (
                   <li

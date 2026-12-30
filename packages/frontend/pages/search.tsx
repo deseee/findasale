@@ -19,9 +19,7 @@ import { SkeletonGrid } from '../components/SkeletonCards';
 // Sprint 4b: FTS item search
 import ItemSearch from '../components/ItemSearch';
 import FilterSidebar from '../components/FilterSidebar';
-import { normalizeConditionFilterValue } from '../lib/shopperCondition';
-import { parseRarityFilterValue } from '../lib/rarityFilter';
-import { dollarsToCents, filtersToSave } from '../lib/searchAddress';
+import { firstValue, panelFiltersFromQuery, saleTypeLabel, savedFiltersFor } from '../lib/searchFilters';
 import ItemSearchResults from '../components/ItemSearchResults';
 import ItemCard from '../components/ItemCard'; // Feature 67: Use main ItemCard with social proof
 import { getItemImageUrl } from '../lib/imageUtils';
@@ -33,7 +31,7 @@ import {
 } from '../hooks/useItemSearch';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/ToastContext';
-import { Bookmark } from 'lucide-react';
+import { Bookmark, X } from 'lucide-react';
 
 type SearchTab = 'all' | 'sales' | 'items';
 
@@ -88,7 +86,7 @@ const SearchPage = () => {
     saleSubtype: '',
   });
 
-  const q = ((router.query.q as string) || '').trim();
+  const q = firstValue(router.query.q).trim();
 
   // #455: Notify Me handler
   // Logged-in shoppers save to their account waitlist (POST /shopper/waitlist, manageable at
@@ -148,18 +146,7 @@ const SearchPage = () => {
   useEffect(() => {
     if (!router.isReady) return;
 
-    const priceMin = router.query.priceMin ? parseInt(router.query.priceMin as string) : null;
-    const priceMax = router.query.priceMax ? parseInt(router.query.priceMax as string) : null;
-    // Old bookmarked values (excellent, Very Good, poor ...) read as the condition they mean today.
-    const condition = normalizeConditionFilterValue(router.query.condition);
-    const rarity = parseRarityFilterValue(router.query.rarity);
-    const category = (router.query.category as string) || '';
-    const saleStatus = (router.query.saleStatus as string || 'all') as any;
-    const sortBy = (router.query.sortBy as string || 'recent') as any;
-    const saleType = (router.query.saleType as string) || '';
-    const saleSubtype = (router.query.saleSubtype as string) || '';
-
-    setFilters({ priceMin, priceMax, condition, rarity, category, saleStatus, sortBy, saleType, saleSubtype });
+    setFilters(panelFiltersFromQuery(router.query));
 
     // Detect mobile
     setIsMobile(window.innerWidth < 768);
@@ -237,6 +224,9 @@ const SearchPage = () => {
     if (newFilters.sortBy !== 'recent') queryParams.set('sortBy', newFilters.sortBy);
     if (newFilters.saleType) queryParams.set('saleType', newFilters.saleType);
     if (newFilters.saleSubtype) queryParams.set('saleSubtype', newFilters.saleSubtype);
+    // The Items tab's order stays in the address for when the shopper goes back to it
+    const itemSort = firstValue(router.query.sort);
+    if (itemSort) queryParams.set('sort', itemSort);
 
     router.push(`/search?${queryParams.toString()}`, undefined, { shallow: true });
   };
@@ -257,6 +247,8 @@ const SearchPage = () => {
     if (filters.sortBy !== 'recent') queryParams.set('sortBy', filters.sortBy);
     if (filters.saleType) queryParams.set('saleType', filters.saleType);
     if (filters.saleSubtype) queryParams.set('saleSubtype', filters.saleSubtype);
+    const itemSort = firstValue(router.query.sort);
+    if (itemSort) queryParams.set('sort', itemSort);
 
     router.push(`/search?${queryParams.toString()}`);
   };
@@ -265,7 +257,7 @@ const SearchPage = () => {
     setVisualResults(data);
   };
 
-  // Save the current query + active filters as a Saved Search. The Items tab has filters of its own.
+  // Save the current query + active filters as a Saved Search.
   // POSTs { name, filters } to match the backend contract (savedSearchController.ts).
   const handleSaveSearch = async () => {
     if (!user) {
@@ -273,27 +265,14 @@ const SearchPage = () => {
       router.push('/login');
       return;
     }
-    const onItemsTab = tab === 'items';
-    const query = (onItemsTab && itemFilters.q.trim()) || q;
-    if (query.length < 2) {
+    if (q.length < 2) {
       showToast('Enter a search first, then save it.', 'info');
       return;
     }
 
-    const { category, condition, rarity } = onItemsTab ? itemFilters : filters;
-    const savedFilters = filtersToSave({
-      q: query,
-      category,
-      condition,
-      rarity,
-      saleStatus: onItemsTab ? '' : filters.saleStatus,
-      priceMin: onItemsTab ? dollarsToCents(itemFilters.priceMin) : filters.priceMin,
-      priceMax: onItemsTab ? dollarsToCents(itemFilters.priceMax) : filters.priceMax,
-    });
-
     setIsSavingSearch(true);
     try {
-      await api.post('/saved-searches', { name: query, filters: savedFilters });
+      await api.post('/saved-searches', { name: q, filters: savedFiltersFor(q, filters) });
       showToast('Search saved! View it under Saved Searches.', 'success');
     } catch (error) {
       console.error('Error saving search:', error);
@@ -316,6 +295,15 @@ const SearchPage = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router.isReady]);
 
+  // The other tabs change the address, so the Items tab starts from it. A price still being typed goes into the address
+  // now, and useFilterSync hands it over from there.
+  const applyTypedPriceRef = useRef<() => void>(null);
+  const openTab = (next: SearchTab) => {
+    applyTypedPriceRef.current?.();
+    if (next === 'items' && tab !== 'items') setItemFilters(filtersFromQuery(router.query));
+    setTab(next);
+  };
+
   const updateItemFilters = (next: Partial<ItemSearchFilters>) =>
     setItemFilters((prev) => ({ ...prev, ...next }));
 
@@ -326,13 +314,18 @@ const SearchPage = () => {
     data: itemData,
     isLoading: itemLoading,
     isError: itemError,
+    isPlaceholderData: itemsAreForOldSearch,
     refetch: itemRefetch,
-  } = useItemSearch(itemFilters);
+  } = useItemSearch(itemFilters, {
+    saleType: firstValue(router.query.saleType),
+    saleSubtype: firstValue(router.query.saleSubtype),
+  });
 
-  useFilterSync(itemFilters, tab === 'items');
+  useFilterSync(itemFilters, tab === 'items', setItemFilters);
 
   const itemHasActiveFilters = !!(itemFilters.category || itemFilters.condition || itemFilters.rarity || itemFilters.priceMin || itemFilters.priceMax);
 
+  const saleTypeName = saleTypeLabel(filters.saleType, filters.saleSubtype);
   const isShowingVisualResults = visualResults && visualResults.results.length > 0;
   // A sale listed between two loads moves the pages along, so the next one can repeat a sale already shown.
   const loadedSales = data?.pages.flatMap((page) => page.sales ?? []) ?? [];
@@ -340,7 +333,12 @@ const SearchPage = () => {
   const items = data?.pages[0]?.items;
   const salesCount = sales.length;
   const salesCountLabel = `${salesCount}${hasNextPage ? '+' : ''}`;
-  const itemsCount = items?.length ?? 0;
+  // The Items tab has its own search, so there its own total counts
+  const itemsCount = (tab === 'items' ? itemData?.total : items?.length) ?? 0;
+  const nothingFound =
+    tab === 'items'
+      ? itemData?.total === 0 && !itemError && !itemsAreForOldSearch
+      : salesCount === 0 && itemsCount === 0;
   // The "Show more sales" button reports its own failure, beside the sales that are still on the page.
   const searchFailed = isError && !isFetchNextPageError && !isRefetching;
 
@@ -418,6 +416,7 @@ const SearchPage = () => {
             categories={CATEGORIES}
             resultCount={items?.length}
             isMobile={true}
+            applyTypedPriceRef={applyTypedPriceRef}
           />
         )}
 
@@ -480,6 +479,7 @@ const SearchPage = () => {
               categories={CATEGORIES}
               resultCount={items?.length}
               isMobile={false}
+              applyTypedPriceRef={applyTypedPriceRef}
             />
           ) : null}
 
@@ -514,7 +514,7 @@ const SearchPage = () => {
                   {(['all', 'sales', 'items'] as SearchTab[]).map((t) => (
                     <button
                       key={t}
-                      onClick={() => setTab(t)}
+                      onClick={() => openTab(t)}
                       className={`pb-2 font-medium capitalize transition-colors ${
                         tab === t
                           ? 'border-b-2 border-amber-600 text-amber-600'
@@ -522,13 +522,14 @@ const SearchPage = () => {
                       }`}
                     >
                       {t}
-                      {!isLoading && t === 'sales' && ` (${salesCountLabel})`}
-                      {!isLoading && t === 'items' && ` (${itemsCount})`}
+                      {/* A tab only knows the counts it has searched for */}
+                      {!isLoading && t === 'sales' && tab !== 'items' && ` (${salesCountLabel})`}
+                      {!(tab === 'items' ? itemLoading : isLoading) && t === 'items' && tab !== 'sales' && ` (${itemsCount})`}
                     </button>
                   ))}
                 </div>
 
-                {isLoading ? (
+                {isLoading && tab !== 'items' ? (
                   <SkeletonGrid count={6} variant="sale" columns="grid-cols-2 md:grid-cols-3" />
                 ) : (
                   <>
@@ -638,15 +639,30 @@ const SearchPage = () => {
                           />
                         </div>
 
-                        {/* Mobile filter drawer */}
-                        <FilterSidebar
-                          filters={itemFilters}
-                          facets={itemData?.facets ?? null}
-                          onChange={updateItemFilters}
-                          onClear={clearItemFilters}
-                          mobileOpen={mobileFiltersOpen}
-                          onMobileClose={() => setMobileFiltersOpen(false)}
-                        />
+                        {/* The sale type is chosen on the other tabs and narrows these items too, so say so and let it go */}
+                        {saleTypeName && (
+                          <button
+                            type="button"
+                            onClick={() => handleFiltersChange({ ...filters, saleType: '', saleSubtype: '' })}
+                            aria-label={`Remove the filter ${saleTypeName}`}
+                            className="mb-4 inline-flex items-center gap-2 min-h-[44px] px-4 rounded-full border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-warm-900 dark:text-warm-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                          >
+                            {saleTypeName}
+                            <X className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        )}
+
+                        {/* Mobile filter drawer: on a wide screen the sidebar on the left has these filters */}
+                        {isMobile && (
+                          <FilterSidebar
+                            filters={itemFilters}
+                            facets={itemData?.facets ?? null}
+                            onChange={updateItemFilters}
+                            onClear={clearItemFilters}
+                            mobileOpen={mobileFiltersOpen}
+                            onMobileClose={() => setMobileFiltersOpen(false)}
+                          />
+                        )}
 
                         {/* FTS results */}
                         <ItemSearchResults
@@ -664,7 +680,7 @@ const SearchPage = () => {
                     )}
 
                     {/* All empty */}
-                    {salesCount === 0 && itemsCount === 0 && (
+                    {nothingFound && (
                       <div>
                         <EmptyState
                           icon="🔍"
