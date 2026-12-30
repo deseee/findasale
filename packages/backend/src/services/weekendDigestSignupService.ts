@@ -25,9 +25,9 @@
  *     so they cannot be replayed against Notify Me or any other flow.
  */
 
-import axios from 'axios';
 import { prisma } from '../lib/prisma';
 import { emailLinkKey, readEmailLink, signEmailLink } from '../lib/emailLinkKey';
+import { searchNominatim } from './nominatimClient';
 import { suppressionService, isEmailDomainBlocked } from './suppressionService';
 
 /** Reserved SearchNotification.searchQuery marking a weekend-digest guest signup. */
@@ -418,6 +418,7 @@ const zipCache = new Map<string, { lat: number; lng: number } | null>();
 /**
  * Center of a ZIP code. First the average position of geocoded sales in that ZIP (no network call),
  * then OpenStreetMap Nominatim's postal-code search. Cached per process. Null when unknown.
+ * Only the weekly send asks (sendGuestWeeklyDigest), so the search waits its turn as a 'job': up to a few minutes.
  */
 export async function geocodeZip(zip: string): Promise<{ lat: number; lng: number } | null> {
   if (zipCache.has(zip)) return zipCache.get(zip) ?? null;
@@ -435,16 +436,10 @@ export async function geocodeZip(zip: string): Promise<{ lat: number; lng: numbe
   }
   if (!out) {
     try {
-      const resp = await axios.get('https://nominatim.openstreetmap.org/search', {
-        params: { postalcode: zip, country: 'us', format: 'json', limit: 1 },
-        headers: { 'User-Agent': 'FindA.Sale/1.0 (https://finda.sale; support@finda.sale)' },
-        timeout: 8000,
-      });
-      const hit = Array.isArray(resp.data) ? resp.data[0] : null;
+      const [hit] = await searchNominatim({ postalcode: zip, country: 'us', limit: 1 }, 'job');
       const lat = hit ? parseFloat(hit.lat) : NaN;
       const lng = hit ? parseFloat(hit.lon) : NaN;
       if (Number.isFinite(lat) && Number.isFinite(lng)) out = { lat, lng };
-      await new Promise((r) => setTimeout(r, 1100)); // Nominatim: at most 1 request per second
     } catch (err) {
       console.warn('[weekendDigest] ZIP geocode failed:', err instanceof Error ? err.message : err);
       return null; // do not cache a network failure

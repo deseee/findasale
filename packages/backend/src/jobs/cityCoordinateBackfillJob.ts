@@ -26,12 +26,12 @@
  *   nothing. MAX_SLUGS_PER_RUN bounds wall-clock time; the next run picks up the rest.
  * - Prioritized: cities with the most ACTIVE inventory are geocoded first, so the
  *   runs that matter most land first.
- * - Rate-limited: geocodeCityState() self-serializes on the shared Nominatim limiter,
- *   and this job adds the extra 1,100ms inter-call delay that geocodingService.ts's
- *   header comment requires of high-volume batch callers (same convention as
- *   geocodeBacklogJob.ts). Nominatim is free; no billed geocoder is used here.
+ * - Rate-limited: lookups wait in nominatimClient.ts's queue, behind pages and forms, and all
+ *   jobs together get 4 a minute.
+ *   Nominatim is free; no billed geocoder is used here.
  * - Negative cache: slugs that cannot be resolved are recorded in CityGeocodeFailure
  *   so they stop consuming rate-limited requests a resolvable city could have used.
+ *   A lookup that failed or was refused is not recorded: that says nothing about the city.
  *
  * Slug derivation is deliberately the SAME canonicalCitySlug() generator that
  * /sales/city-slugs uses to build the sitemap and every city getStaticPaths, so this
@@ -44,16 +44,16 @@ import cron from 'node-cron';
 import { prisma } from '../lib/prisma';
 import { cronGuard } from '../utils/cronGuard';
 import { canonicalCitySlug } from '../utils/citySlug';
-import { geocodeCityState } from '../services/geocodingService';
+import { geocodeCityStateWithStatus } from '../services/geocodingService';
 
-/** Bounded so one cron run cannot occupy the process for hours. */
+/** One to three lookups each, 15 s apart: 40 to 110 minutes, up to twice that while other jobs ask too. The next run is 6 hours later. */
 const MAX_SLUGS_PER_RUN = 150;
 
-/** geocodingService.ts header: batch callers must add 1,100ms between calls. */
-const MIN_REQUEST_INTERVAL_MS = 1100;
-
-/** Attempts before a slug is marked permanent and stops being retried. */
+/** Attempts before a slug is marked permanent, which means it is retried once in PERMANENT_RETRY_DAYS only. */
 const MAX_ATTEMPTS_BEFORE_PERMANENT = 3;
+
+/** Until 2026-12-29 an outage counted as an attempt too, so some "permanent" rows are for real cities. */
+const PERMANENT_RETRY_DAYS = 30;
 
 /**
  * Sale-coordinate fallback thresholds. A city with real inventory already has real
@@ -67,8 +67,6 @@ const MIN_SALE_POINTS_FOR_CENTROID = 2;
 const MAX_SALE_SPREAD_MILES = 35;
 
 const EARTH_RADIUS_MILES = 3959;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function haversineMiles(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -172,9 +170,10 @@ async function buildTargets(): Promise<SlugTarget[]> {
  * until someone runs `prisma migrate deploy`.
  */
 async function loadPermanentFailureSlugs(): Promise<Set<string>> {
+  const retryBefore = new Date(Date.now() - PERMANENT_RETRY_DAYS * 24 * 60 * 60 * 1000);
   try {
     const rows = await prisma.$queryRaw<Array<{ slug: string }>>`
-      SELECT slug FROM "CityGeocodeFailure" WHERE permanent = true
+      SELECT slug FROM "CityGeocodeFailure" WHERE permanent = true AND "lastAttemptAt" > ${retryBefore}
     `;
     return new Set(rows.map((r) => r.slug));
   } catch (_err) {
@@ -275,6 +274,7 @@ export async function runCityCoordinateBackfill(
   let geocoded = 0;
   let saleDerived = 0;
   let failed = 0;
+  let unavailable = 0;
 
   for (const target of batch) {
     try {
@@ -287,7 +287,7 @@ export async function runCityCoordinateBackfill(
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
         .join(' ');
 
-      const geo = await geocodeCityState(cityName, stateCode);
+      const { result: geo, status } = await geocodeCityStateWithStatus(cityName, stateCode, 'job');
 
       let lat: number;
       let lng: number;
@@ -299,6 +299,10 @@ export async function runCityCoordinateBackfill(
         source = geo.source;
       } else {
         const fromSales = await saleDerivedCentroid(target.city, target.state);
+        if (!fromSales && status === 'error') {
+          unavailable++;
+          continue;
+        }
         if (!fromSales) {
           failed++;
           console.warn(
@@ -306,7 +310,6 @@ export async function runCityCoordinateBackfill(
               `no Nominatim match and no usable sale coordinates (${target.activeCount} active sales).`
           );
           await recordFailure(target, 'no-nominatim-match-no-sale-coordinates');
-          await sleep(MIN_REQUEST_INTERVAL_MS);
           continue;
         }
         lat = fromSales.lat;
@@ -334,10 +337,6 @@ export async function runCityCoordinateBackfill(
         err instanceof Error ? err.message : String(err)
       );
     }
-
-    // Politeness delay on top of geocodeCityState's own shared limiter, per the
-    // batch-caller requirement in geocodingService.ts's header comment.
-    await sleep(MIN_REQUEST_INTERVAL_MS);
   }
 
   const result: BackfillResult = {
@@ -349,15 +348,15 @@ export async function runCityCoordinateBackfill(
   };
   console.log(
     `[cityCoordinateBackfill] Run complete — geocoded: ${geocoded}, sale-derived: ${saleDerived}, ` +
-      `failed: ${failed}, attempted: ${batch.length}, still outstanding: ${targets.length - batch.length}`
+      `failed: ${failed}, lookup unavailable: ${unavailable}, attempted: ${batch.length}, still outstanding: ${targets.length - batch.length}`
   );
   return result;
 }
 
 /**
  * Schedule the city-coordinate backfill cron — every 6 hours at :30.
- * Offset from geocodeBacklogJob (which runs on the hour, every 2 hours) so the two
- * Nominatim consumers do not contend for the same rate-limit window.
+ * Offset from geocodeBacklogJob (which runs on the hour, every 2 hours). While both run, they
+ * take turns in the Nominatim queue.
  */
 export function scheduleCityCoordinateBackfillCron(): void {
   cron.schedule(

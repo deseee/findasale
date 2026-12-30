@@ -6799,6 +6799,7 @@ export const importInventoryFromEbay = async (req: AuthRequest, res: Response) =
           description: 'Auto-generated container for eBay inventory items',
           status: 'DRAFT',
           isInventoryContainer: true,
+          photoUrls: [],
           organizerId: organizer.id,
           // Required fields with placeholder values for container sale
           address: '',

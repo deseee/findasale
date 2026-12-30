@@ -48,6 +48,8 @@ import { prisma } from '../lib/prisma';
 import { resolveCityCentre } from '../services/cityCentreService';
 import { getSaleOgBuyerCount } from '../services/badgeService'; // Feature #404: OG Buyer count
 import { redactSalesForViewer, notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // public address gate + early-access embargo
+import { addressChanged } from '../lib/addressPin';
+import { dropFarEntrance } from '../services/pinLookupService';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { saleDateFields } from '../utils/saleTimeZone';
 import { canAccessOrganizerSales } from '../utils/saleStaffAccess';
@@ -608,7 +610,13 @@ router.patch('/:id/coordinates', authenticate, requireOrganizer, async (req: Aut
     if (!organizerProfile) return res.status(403).json({ message: 'Organizer profile not found' });
     const sale = await prisma.sale.findFirst({ where: { id, organizerId: organizerProfile.id } });
     if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    // Found for another address than the one saved now (it was corrected during the lookup): not this sale's position.
+    const { address, city, state, zip } = req.body;
+    if (addressChanged(sale, { address, city, state, zip })) {
+      return res.status(409).json({ message: 'The address was changed meanwhile. Please try again.' });
+    }
     const updated = await prisma.sale.update({ where: { id }, data: { lat, lng } });
+    await dropFarEntrance(id, { lat, lng });
     return res.json({ lat: updated.lat, lng: updated.lng });
   } catch (err: any) {
     console.error('Coordinates update error:', err);

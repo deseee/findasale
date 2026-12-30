@@ -23,6 +23,8 @@ import AddressAutocomplete from '../../components/AddressAutocomplete';
 import SaleNameHint from '../../components/SaleNameHint';
 import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialog';
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
+import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
+import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -141,8 +143,9 @@ interface WizardFormData {
   city: string;
   state: string;
   zip: string;
-  lat: number | null;
-  lng: number | null;
+  // The address whose map position is known (a picked suggestion or the booth's hub). It is only the sale's position while
+  // the address, city, state and ZIP are still exactly these (pinFor); any other address is looked up by the server.
+  placed: PlacedAddress | null;
   isOnlineOnly: boolean; // Maps to Sale.isOnlineOnly schema field
   entranceNote: string;
   entranceLat: number | null;
@@ -260,8 +263,7 @@ const DEFAULT_FORM: WizardFormData = {
   city: '',
   state: '',
   zip: '',
-  lat: null,
-  lng: null,
+  placed: null,
   isOnlineOnly: false,
   entranceNote: '',
   entranceLat: null,
@@ -1344,8 +1346,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                     city: suggestion.city,
                     state: suggestion.state,
                     zip: suggestion.zip,
-                    lat: suggestion.lat,
-                    lng: suggestion.lng,
+                    placed: suggestion,
                   }));
                 }}
                 placeholder="123 Main St"
@@ -1391,7 +1392,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                 formatted address line (no separate city/state/zip on older hubs saved
                 before 2026-09-25) -- when that's the case, show the raw line so the
                 organizer can copy city/state/zip by eye instead of guessing/re-typing the
-                whole address from memory. Never auto-splits it into the fields below. */}
+                whole address from memory. Next fills them in from a line that is complete. */}
             {form.saleType === 'BOOTH' && !form.city && (() => {
               const hub = vendorBooths?.find(b => b.id === form.vendorBoothId)?.hub;
               return hub?.address ? (
@@ -1402,7 +1403,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
             })()}
 
             {/* Map pin preview placeholder */}
-            {form.lat && form.lng && (
+            {pinFor(form, form.placed) && (
               <div style={{
                 height: 120, borderRadius: 10, overflow: 'hidden',
                 border: `1px solid ${c.border}`, marginBottom: 14,
@@ -2708,15 +2709,14 @@ const CreateSalePage: React.FC = () => {
     // until organizers actually fill in Business Hours.
     const resolvedHours = resolveStructuredHours(hub.organizer?.hours) ?? (hub.hoursText ? parseHoursTextToRange(hub.hoursText) : null);
 
+    const hubAddress = hub.address
+      ? { address: hub.address, city: hub.city ?? '', state: hub.state ?? '', zip: hub.zip ?? '' }
+      : null;
     setForm(f => ({
       ...f,
       hubAutoFillAppliedForBoothId: form.vendorBoothId,
-      ...(hub.address ? { address: hub.address } : {}),
-      ...(hub.city ? { city: hub.city } : {}),
-      ...(hub.state ? { state: hub.state } : {}),
-      ...(hub.zip ? { zip: hub.zip } : {}),
-      ...(hub.lat != null ? { lat: hub.lat } : {}),
-      ...(hub.lng != null ? { lng: hub.lng } : {}),
+      // All of the hub's address or nothing: its position must not end up with a city left over from another draft.
+      ...(hubAddress ? { ...hubAddress, placed: { ...hubAddress, lat: hub.lat, lng: hub.lng } } : {}),
       // Best-effort hours auto-fill (S-hours-never-autofill fix, 2026-09-25; precedence
       // updated same day, structured-hours-preference follow-up): only applied when
       // resolvedHours above found an unambiguous pair, structured or parsed. Otherwise
@@ -2813,6 +2813,25 @@ const CreateSalePage: React.FC = () => {
     return () => clearInterval(id);
   }, [saveDraft]);
 
+  // An address needs its city and state, or nobody ever finds it on the map. A full address typed in the address line is
+  // spread over the empty boxes. False (with a message) when the organizer has to complete or correct it.
+  const checkAddress = (f: WizardFormData): boolean => {
+    if (f.isOnlineOnly) return true;
+    if (!f.address.trim()) {
+      if (f.saleType === 'RETAIL') return true;
+      showToast('Please enter a sale address.', 'error');
+      return false;
+    }
+    const settled = settleAddress(f);
+    if ('problem' in settled) {
+      showToast(settled.problem, 'error');
+      return false;
+    }
+    const { address, city, state, zip } = settled;
+    setForm(prev => ({ ...prev, address, city, state, zip }));
+    return true;
+  };
+
   const validateStep = (step: number): boolean => {
     if (step === 1) {
       if (!form.saleType) {
@@ -2863,11 +2882,8 @@ const CreateSalePage: React.FC = () => {
           showToast('Please fix date errors.', 'error');
           return false;
         }
-        if (!form.address.trim()) {
-          showToast('Please enter a sale address.', 'error');
-          return false;
-        }
       }
+      if (!checkAddress(form)) return false;
     }
     return true;
   };
@@ -2908,7 +2924,11 @@ const CreateSalePage: React.FC = () => {
   const buildPayload = (overrideForm?: WizardFormData) => {
     const f = overrideForm ?? form;
     const isRetail = f.saleType === 'RETAIL';
-    const { lat, lng, entranceLat, entranceLng } = f;
+    const { entranceLat, entranceLng } = f;
+    const settled = settleAddress(f);
+    const { address, city, state, zip } = 'problem' in settled ? f : settled;
+    // null is sent too: it tells the server to drop the position of an address saved before and look this one up.
+    const pin = pinFor(f, f.placed);
 
     return {
       title: f.title,
@@ -2924,12 +2944,10 @@ const CreateSalePage: React.FC = () => {
         : f.endDate
           ? new Date(`${f.endDate}T${f.endTime}`).toISOString()
           : undefined,
-      address: f.address || undefined,
-      city: f.city || undefined,
-      state: f.state || undefined,
-      zip: f.zip || undefined,
-      ...(lat !== null ? { lat } : {}),
-      ...(lng !== null ? { lng } : {}),
+      // Always all four, also when empty: a part left out would keep what the saved draft had.
+      address, city, state, zip,
+      lat: pin?.lat ?? null,
+      lng: pin?.lng ?? null,
       photoUrls,
       tags: f.tags,
       notes: f.notes || undefined,
@@ -2964,8 +2982,9 @@ const CreateSalePage: React.FC = () => {
         // status is never accepted by the sale schema; leave it out of the update.
         const { status: _ignored, ...updateBody } = payload;
         void _ignored;
-        const res = await api.put(`/sales/${existing.id}`, updateBody);
-        return { id: existing.id, status: res.data?.status, record: existing };
+        const { data, oldPinKept } = await saveSale(api, existing.id, updateBody);
+        if (oldPinKept) showToast(OLD_PIN_KEPT, 'warning');
+        return { id: existing.id, status: data?.status, record: existing };
       } catch (error: unknown) {
         const status = (error as { response?: { status?: number } })?.response?.status;
         // The remembered sale is gone or no longer ours: forget it and create a new one below.
@@ -2973,7 +2992,8 @@ const CreateSalePage: React.FC = () => {
         rememberServerSale(null);
       }
     }
-    const response = await api.post('/sales', payload);
+    const { lat, lng, ...withoutPin } = payload; // a new sale has no old position to drop
+    const response = await api.post('/sales', lat === null || lng === null ? withoutPin : payload);
     const record: WizardServerSale = {
       id: response.data.id,
       isFirstSaleFreePro: !!response.data.isFirstSaleFreePro,
@@ -3124,6 +3144,11 @@ const CreateSalePage: React.FC = () => {
 
   const handlePublish = async () => {
     if (!validateStep(currentStep)) return;
+    if (!checkAddress(form)) {
+      setCurrentStep(2);
+      window.scrollTo(0, 0);
+      return;
+    }
     setShowPublishDialog(true);
   };
 
@@ -3194,6 +3219,10 @@ const CreateSalePage: React.FC = () => {
       endTime: form.endTime || '15:00',
     };
     setForm(updatedForm);
+    if (!checkAddress(updatedForm)) {
+      setCurrentStep(2);
+      return;
+    }
     showToast(
       form.startDate
         ? 'Switched to Yard Sale. Publishing now…'

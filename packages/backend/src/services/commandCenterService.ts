@@ -9,6 +9,7 @@ import type {
   TechnicalAlert,
 } from '../types/commandCenter';
 import { saleDateFields } from '../utils/saleTimeZone';
+import { NO_PHOTOS } from '../utils/photoList';
 
 /**
  * Get Command Center summary for an organizer
@@ -217,7 +218,7 @@ export async function getCommandCenterSummary(
     where: {
       saleId: { in: saleIds },
       draftStatus: { not: 'DRAFT' }, listingType: { not: 'CONSIGNOR_TAG' },
-      photoUrls: { equals: [] },
+      OR: NO_PHOTOS,
     },
     _count: { id: true },
   });

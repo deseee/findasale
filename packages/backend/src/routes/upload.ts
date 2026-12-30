@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
-import { upload, uploadSalePhotos, uploadItemPhoto, analyzePhotoWithAI, rapidBatchUpload, uploadRapidfire } from '../controllers/uploadController';
+import { upload, uploadSalePhotos, uploadItemPhoto, analyzePhotoWithAI, rapidBatchUpload, uploadRapidfire, takeBackRapidfire } from '../controllers/uploadController';
 import { batchAnalyzeImages } from '../controllers/batchAnalyzeController';
 import { authenticate } from '../middleware/auth';
 import { requireAdmin } from '../middleware/adminAuth';
@@ -90,7 +90,7 @@ router.post(
 // and returns a clean 400 instead of bubbling to Sentry as an unhandled exception.
 // All current frontend call sites send field name 'image' — this guards against stale cached bundles.
 router.post(
-  '/rapidfire',
+  ['/rapidfire', '/rapidfire/capture'], // the second one is not on servers that don't know the captureId
   requireOrganizerRole, // before multer: a shopper account never streams image buffers into memory
   rapidfireBurstLimiter,
   rapidfireHourlyLimiter,
@@ -105,6 +105,9 @@ router.post(
   },
   uploadRapidfire
 );
+
+// POST /api/upload/rapidfire/take-back — a photo sent above without an answer coming back was retaken or deleted
+router.post('/rapidfire/take-back', requireOrganizerRole, rapidfireHourlyLimiter, takeBackRapidfire);
 
 // POST /api/upload/batch-analyze — CD2 Phase 2: AI analysis for pre-uploaded Cloudinary URLs (5-20 images)
 // Organizer role + saleId ownership (the controller creates Items on that sale) + quota check + SSRF guard

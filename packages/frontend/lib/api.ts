@@ -291,16 +291,20 @@ api.interceptors.response.use(
  * response received) hit a rapidfire photo upload on a mobile connection drop. Default: up to
  * 2 retries with a short backoff (1.5s, then 3s) before giving up and throwing the original
  * error to the caller's catch block, unchanged.
+ *
+ * `isDone` is asked before each repeat, for a call that must not happen twice: had the last one worked after all?
  */
 export const postWithRetry = async (
   url: string,
   data: any,
   config?: Record<string, any>,
   retries = 2,
-  backoffMs: number[] = [1500, 3000]
+  backoffMs: number[] = [1500, 3000],
+  isDone?: () => Promise<boolean>
 ): Promise<any> => {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
+      if (attempt > 0 && isDone && (await isDone())) return undefined;
       return await api.post(url, data, config);
     } catch (err: any) {
       const isTrueNetworkError = !err?.response; // no HTTP response received at all
