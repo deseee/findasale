@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { refreshItemPages } from './itemPageRefreshService'; // the sale an item left, or joined, shows it no longer, or now
 import { createNotification } from './notificationService'; // S1195 sweep continuation (2026-08-08): hold-released notification-gap fix
 
 export interface InventoryFilters {
@@ -141,6 +142,7 @@ export const pullFromInventory = async (
   });
   if (moved.count !== 1) throw new InventoryError(NOT_FREE_MESSAGE, 409);
   const movedItem = await prisma.item.findUnique({ where: { id: inventoryItemId } });
+  void refreshItemPages([item], movedItem ? [movedItem] : []);
 
   if (movedItem?.price) {
     await prisma.itemPriceHistory.create({
@@ -189,6 +191,7 @@ export const returnItemsToInventory = async (
   const items = await prisma.item.findMany({ where: query, take: 10000 });
 
   let returned = 0;
+  const returnedItems: typeof items = [];
   const skipped: Array<{ id: string; title: string; reason: string }> = [];
 
   for (const item of items) {
@@ -261,8 +264,10 @@ export const returnItemsToInventory = async (
     });
 
     returned++;
+    returnedItems.push(item);
   }
 
+  void refreshItemPages(returnedItems, returnedItems.map((item) => ({ ...item, saleId: null })));
   return { returned, skipped };
 };
 

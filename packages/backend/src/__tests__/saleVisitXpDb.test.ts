@@ -1,6 +1,6 @@
 /**
- * The shared sale visit XP budget (services/saleVisitXpService.ts) on a REAL Postgres: requests at the same moment stay
- * within 2 sales a day and 100 XP a month, because each one runs under pg_advisory_xact_lock. A mock cannot show that.
+ * The limits on sale visit XP (services/saleVisitXpService.ts) on a REAL Postgres: requests at the same moment stay
+ * within 2 sales a day per group and 100 XP a month, because each one runs under pg_advisory_xact_lock. A mock cannot show that.
  * saleVisitXp.test.ts covers the rules themselves.
  *
  * REQUIRES A REAL DATABASE, and fails loudly without one (see holdInvoiceClaim.test.ts). Never point it at production:
@@ -82,12 +82,14 @@ afterAll(async () => {
 });
 
 describe('sale visit XP on a real database', () => {
-  it('twelve requests at once at six sales, from every source, pay for two sales only', async () => {
+  it('24 requests at once at six sales, every source at each, pay at two sales for turning up and two for looking', async () => {
     const userId = await newMember();
-    const results = await Promise.all([...Array(12).keys()].map((i) => visit(userId, SALES[i % 6], i)));
+    const results = await Promise.all([...Array(24).keys()].map((i) => visit(userId, SALES[i % 6], Math.floor(i / 6))));
     expect(results.some((r) => r.reason === 'UNAVAILABLE')).toBe(false);
-    const paid = await prisma.pointsTransaction.findMany({ where: { userId, points: { gt: 0 } }, select: { saleId: true } });
-    expect(new Set(paid.map((row) => row.saleId)).size).toBe(2);
+    const paid = await prisma.pointsTransaction.findMany({ where: { userId, points: { gt: 0 } }, select: { saleId: true, type: true } });
+    for (const group of [['SALE_CHECKIN', 'PHOTO_STATION_SCAN'], ['VISIT', 'SHARE']]) {
+      expect(new Set(paid.filter((row) => group.includes(row.type)).map((row) => row.saleId)).size).toBe(2);
+    }
     expect(await xpOf(userId)).toBe(paid.length * 5);
   });
 

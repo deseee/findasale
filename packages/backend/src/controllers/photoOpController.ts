@@ -11,7 +11,7 @@ import { AuthRequest, optionalAuthenticate } from '../middleware/auth';
 import { saleAddressGateForViewer, coarseCoord } from '../lib/saleLocationPrivacy';
 import { prisma } from '../lib/prisma';
 import { XP_AWARDS } from '../services/xpService';
-import { awardSaleVisitXp } from '../services/saleVisitXpService';
+import { awardSaleVisitXp, noXpNote } from '../services/saleVisitXpService';
 import { haversineDistance } from '../lib/placesService';
 
 // Validation schemas
@@ -394,7 +394,7 @@ export const photoStationScan = async (req: AuthRequest, res: Response) => {
     }
     // Sale has no coordinates set — allow scan without coords (graceful fallback)
 
-    // One award per member and sale, inside the shared visit budget
+    // One award per member and sale, inside the limits on visit XP
     const award = await awardSaleVisitXp({
       userId: req.user.id,
       sale,
@@ -414,12 +414,13 @@ export const photoStationScan = async (req: AuthRequest, res: Response) => {
     }
 
     // Return XP awarded + shareXp for social share award
+    const { noXpReason, noXpMessage } = noXpNote(award);
     res.status(200).json({
       alreadyScanned: false,
       xpAwarded: award.xpAwarded,
       shareXp: XP_AWARDS.SHARE,
-      ...(award.reason ? { noXpReason: award.reason } : {}),
-      message: award.message ?? `You earned ${award.xpAwarded} XP! Share to earn ${XP_AWARDS.SHARE} more.`,
+      ...(noXpReason ? { noXpReason } : {}),
+      message: award.reason ? noXpMessage ?? 'Your scan is recorded. It added no XP.' : `You earned ${award.xpAwarded} XP! Share to earn ${XP_AWARDS.SHARE} more.`,
     });
   } catch (error) {
     console.error('[photoOp] photoStationScan error:', error);
@@ -451,7 +452,7 @@ export const awardShareXp = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
-    // One award per member and sale, inside the shared visit budget
+    // One award per member and sale, inside the limits on visit XP
     const award = await awardSaleVisitXp({
       userId: req.user.id,
       sale,
@@ -469,11 +470,12 @@ export const awardShareXp = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    const { noXpReason, noXpMessage } = noXpNote(award);
     res.status(200).json({
       xpAwarded: award.xpAwarded,
       alreadyShared: false,
-      ...(award.reason ? { noXpReason: award.reason } : {}),
-      message: award.message ?? `You earned ${award.xpAwarded} XP for sharing!`,
+      ...(noXpReason ? { noXpReason } : {}),
+      message: award.reason ? noXpMessage ?? 'Your share is recorded. It added no XP.' : `You earned ${award.xpAwarded} XP for sharing!`,
     });
   } catch (error) {
     console.error('[photoOp] awardShareXp error:', error);

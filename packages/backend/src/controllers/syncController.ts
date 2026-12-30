@@ -10,6 +10,7 @@ import { processCashSaleCore, CashSaleError } from './cashPaymentController'; //
 import { isConsignorTagError } from '../services/consignorTagService'; // 2026-10-06: a refused consignor tag is final, never retried
 import { classifyEbayShipping } from '../utils/ebayShippingClassifier'; // P0 fix: ebayShippingClassification was never written anywhere
 import { importedOnlyEditNeedsDirtyMark } from '../utils/ebayImportedEditMarker'; // imported-only eBay items: an offline-replayed category/tags/photos edit must survive the next import
+import { refreshItemPages } from '../services/itemPageRefreshService'; // saved public pages of a deleted item
 import { organizerEditStampAlways } from '../utils/organizerEdit'; // 2026-10-04: Item.lastEditedAt, organizer-driven offline replay only
 import { isBulkLotsEnabled } from '../services/bulkLot/bulkLotConfig'; // ADR-136 Addendum B (#659): bulk lots through the offline queue
 import { findBulkLotItemIds, isBulkLotError } from '../services/bulkLot/bulkLotService';
@@ -440,6 +441,7 @@ async function handleDeleteItem(operation: SyncOperation) {
       where: { id: itemId },
       data: { isActive: false, ...organizerEditStampAlways() }, // replay of the organizer's offline delete
     });
+    void refreshItemPages([item], [deleted]);
 
     return {
       data: {

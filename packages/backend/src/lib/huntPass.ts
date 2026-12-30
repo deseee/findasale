@@ -26,6 +26,9 @@ export const HUNT_PASS_INCLUDED_CODE = 'HUNT_PASS_INCLUDED';
 /** Notification type of the one-time "you pay for a pass your rank includes" notice (jobs/squareBillingChargeJob.ts). */
 export const HUNT_PASS_INCLUDED_NOTICE = 'HUNT_PASS_INCLUDED_NOTICE';
 
+/** Notification types about a sign-up charge Square never answered (services/huntPassSignupSettlement.ts), each told once. */
+export const HUNT_PASS_SIGNUP_NOTICE_PREFIX = 'huntpass_signup_';
+
 /** Also in the rank-up notice of someone who pays (services/xpService.ts), so nobody is told twice. */
 export const PAID_PASS_STILL_RENEWS = 'Your paid Hunt Pass subscription still renews at $4.99';
 

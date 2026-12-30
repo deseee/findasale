@@ -207,7 +207,7 @@ describe('publishItem: owner matrix (B1)', () => {
   function arrangePublish(item: any, storedRarity = 'COMMON') {
     mockPrisma.item.findUnique.mockImplementation(async (args: any) => {
       const sel = args && args.select;
-      if (sel && 'rarity' in sel && 'createdAt' in sel) return { rarity: storedRarity, createdAt: new Date() };
+      if (sel && 'rarity' in sel && !('sale' in sel)) return { rarity: storedRarity, createdAt: new Date() };
       if (sel && 'userEditedFields' in sel) return { userEditedFields: [] };
       if (sel && 'sale' in sel) return { ...item, draftStatus: 'PENDING_REVIEW' };
       return { ...item, draftStatus: 'PENDING_REVIEW' };
@@ -726,7 +726,7 @@ describe('publishItemForUser: shared publish path', () => {
   const arrange = (item: any, status: string = 'PENDING_REVIEW') => {
     mockPrisma.item.findUnique.mockImplementation(async (args: any) => {
       const sel = args && args.select;
-      if (sel && 'rarity' in sel && 'createdAt' in sel) return { rarity: 'COMMON', createdAt: new Date() };
+      if (sel && 'rarity' in sel && !('sale' in sel)) return { rarity: 'COMMON', createdAt: new Date() };
       if (sel && 'userEditedFields' in sel) return { userEditedFields: [] };
       return { ...item, draftStatus: status };
     });
@@ -911,7 +911,7 @@ describe('publishItemForUser: republishing never restarts an early-access hold',
   ])('a Legendary item that %s gets no new earlyAccessUntil', async (_label, stamps) => {
     mockPrisma.item.findUnique.mockImplementation(async (args: any) => {
       const sel = args && args.select;
-      if (sel && 'rarity' in sel && 'createdAt' in sel) return { rarity: 'LEGENDARY', createdAt: new Date(), ...stamps };
+      if (sel && 'rarity' in sel && !('sale' in sel)) return { rarity: 'LEGENDARY', createdAt: new Date(), ...stamps };
       if (sel && 'userEditedFields' in sel) return { userEditedFields: [] };
       return { ...saleItem({ price: 600 }), draftStatus: 'PENDING_REVIEW' };
     });

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Compass } from 'lucide-react';
 import RankBadge, { ExplorerRank } from './RankBadge';
 import RankProgressBar from './RankProgressBar';
+import { grandmasterEarlyAccessPerk } from '../lib/huntPass';
 
 interface RankHeroSectionProps {
   rank: ExplorerRank;
@@ -10,6 +11,7 @@ interface RankHeroSectionProps {
   xpToNext: number;
   userName?: string;
   xpToNextRank?: number; // Amount of XP needed to reach next rank
+  huntPassIncluded?: boolean; // the server says this member's rank includes the pass (huntPassSource 'rank')
 }
 
 // Rank-specific perks (top 4-5 for display)
@@ -38,7 +40,7 @@ const RANK_PERKS: Record<ExplorerRank, string[]> = {
   GRANDMASTER: [
     'Hold items for 90 minutes',
     'All holds auto-confirm',
-    '6-hour early access (with your included Hunt Pass you see them right away)',
+    grandmasterEarlyAccessPerk(false),
     'Unlimited wishlist',
     'All cosmetics unlocked',
   ],
@@ -130,8 +132,11 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
   xpToNext,
   userName = 'Explorer',
   xpToNextRank = 0,
+  huntPassIncluded = false,
 }) => {
-  const perks = RANK_PERKS[rank];
+  const perks = RANK_PERKS[rank].map((perk) =>
+    perk === grandmasterEarlyAccessPerk(false) ? grandmasterEarlyAccessPerk(huntPassIncluded) : perk
+  );
   const displayPerks = perks.slice(0, 4);
   const textColors = getRankTextColors(rank);
   const NEXT_RANK_MAP: Record<ExplorerRank, ExplorerRank | null> = {

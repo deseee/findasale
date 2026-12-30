@@ -221,7 +221,7 @@ const GuildPrimerPage = () => {
                   Visits + purchases
                 </p>
                 <p className="text-xs text-warm-600 dark:text-warm-400">
-                  Visit 20 sales a month and you earn 100 XP from visits alone, the monthly limit. Purchases come on top.
+                  Visit 20 sales a month and you earn 100 XP from visits alone, the most visits can earn in a month. Purchases come on top.
                 </p>
               </div>
 
@@ -257,34 +257,43 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
-                      <th className="px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Sale visit</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">A page visit or a check-in, once per sale per day. Visits, check-ins, Photo Station scans and shares together earn XP at 2 sales a day, up to 100 XP a month. A sale you run yourself does not count</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Check in at a sale</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">8</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per sale per day. Turning up (check-ins and Photo Station scans) earns XP at 2 sales a day</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Comeback bonus</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">30</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">One-time. Returning after 2+ weeks away</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Look at a sale&apos;s page</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">8</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per sale per day. Looking and sharing earn XP at 2 sales a day, counted apart from turning up</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">RSVP to a sale</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">2</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">3</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Max 10 RSVPs/month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Comeback bonus</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">30</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">One-time. Returning after 2+ weeks away</td>
+                    </tr>
+                    <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">RSVP to a sale</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">2</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">3</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Max 20 XP/month: 10 RSVPs, or 7 with Hunt Pass</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
+              <p className="mt-3 text-sm text-warm-600 dark:text-warm-400">
+                Check-ins, page visits, Photo Station scans and shares together earn up to 100 XP a month. A sale you run yourself does not count.
+              </p>
             </div>
 
             {/* Buying & Bidding */}
@@ -294,42 +303,42 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
-                      <th className="px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">First purchase ever</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">75</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">One-time milestone. First purchase on platform</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">First purchase ever</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">75</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">One-time milestone. First purchase on platform</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Purchase</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">15</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Flat rate per completed transaction</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Purchase</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Flat rate per completed transaction</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Auction win</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">30</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Flat bonus for competitive wins</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Auction win</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">30</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Flat bonus for competitive wins</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Item review</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per review left on a purchased item</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Item review</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">8</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per review left on a purchased item</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Fulfill a bounty</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">25</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">38</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When you deliver on an organizer's find request</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Fulfill a bounty</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">25</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">38</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When you deliver on an organizer's find request</td>
                     </tr>
                   </tbody>
                 </table>
@@ -343,42 +352,42 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
-                      <th className="px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Haul post</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">23</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">In-app haul documentation. Max 4/month earn XP</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Haul post</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">23</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">In-app haul documentation. Max 4/month earn XP</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Haul post gets 2 likes from other people</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per haul post. Max 4 posts/month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Haul post gets 2 likes from other people</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">8</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per haul post. Max 4 posts/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Social share</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Share a sale externally, once per sale. Counts toward the daily and monthly limits for sale visits</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Social share</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">8</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Share a sale externally, once per sale. Counts with page visits: 2 sales a day, and part of the 100 XP a month for sales</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Community valuation</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Price opinion on an item. Max 20/month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Community valuation</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">8</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Price opinion on an item. Max 20/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Appraisal selected</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">30</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Seller chooses your valuation. Max 5/day</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Appraisal selected</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">30</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Seller chooses your valuation. Max 5/day</td>
                     </tr>
                   </tbody>
                 </table>
@@ -392,66 +401,66 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
-                      <th className="px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">7-day streak bonus</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">150</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Active week completion. Once/month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">7-day streak bonus</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">150</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Active week completion. Once/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">30-day anniversary</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">250</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">375</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Active month milestone. Once/month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">30-day anniversary</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">250</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">375</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Active month milestone. Once/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Explorer Profile complete</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">75</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">One-time. Specialties, categories, and keywords filled</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Explorer Profile complete</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">75</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">One-time. Specialties, categories, and keywords filled</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Friend signs up</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">30</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Awarded when referred user creates an account. Max 100 XP/month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Friend signs up</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">30</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Awarded when referred user creates an account. Max 100 XP/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Friend's first purchase</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">500</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">750</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">The big payout. When they actually buy</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Friend's first purchase</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">500</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">750</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">The big payout. When they actually buy</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Organizer's first sale</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">75</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When your referred organizer goes live with a sale</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Organizer's first sale</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">75</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When your referred organizer goes live with a sale</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Discover a new organizer</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">15</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Manual submission. Max 1000 XP/month per shopper</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Discover a new organizer</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Manual submission. Max 1000 XP/month per shopper</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Organizer you introduced claims their storefront</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">200</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">300</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Verified claim. Max 1000 XP/month per shopper</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Organizer you introduced claims their storefront</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">200</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">300</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Verified claim. Max 1000 XP/month per shopper</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Organizer you introduced upgrades to PRO</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">300</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">450</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Within 60 days of introduction. One-time per organizer</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Organizer you introduced upgrades to PRO</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">300</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">450</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Within 60 days of introduction. One-time per organizer</td>
                     </tr>
                   </tbody>
                 </table>
@@ -465,30 +474,30 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
-                      <th className="px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Photo Station scan</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per sale. Counts toward the daily and monthly limits for sale visits</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Photo Station scan</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">8</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per sale. Counts with check-ins: 2 sales a day, and part of the 100 XP a month for sales</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Treasure Hunt clue scan</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">3</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">+10%</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per QR clue found. Each clue once. Hunt Pass adds +10% on top of your rank multiplier (not a flat bonus)</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Treasure Hunt clue scan</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">3</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">+10%</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per QR clue found. Each clue once. Hunt Pass adds +10% on top of your rank multiplier (not a flat bonus)</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Treasure Hunt completion</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">23</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Bonus for finding all clues</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Treasure Hunt completion</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">23</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Bonus for finding all clues</td>
                     </tr>
                   </tbody>
                 </table>
@@ -504,36 +513,36 @@ const GuildPrimerPage = () => {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="bg-warm-100 dark:bg-gray-700">
-                        <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Stops Completed</th>
-                        <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
-                        <th className="px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
+                        <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Stops Completed</th>
+                        <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">Base XP</th>
+                        <th className="px-2 sm:px-4 py-3 text-right font-semibold text-purple-600 dark:text-purple-300">⭐ Hunt Pass</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                       <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                        <td className="px-4 py-3 text-warm-900 dark:text-warm-100">3 stops</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">40</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">60</td>
+                        <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">3 stops</td>
+                        <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">40</td>
+                        <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">60</td>
                       </tr>
                       <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                        <td className="px-4 py-3 text-warm-900 dark:text-warm-100">4 stops</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">75</td>
+                        <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">4 stops</td>
+                        <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50</td>
+                        <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">75</td>
                       </tr>
                       <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                        <td className="px-4 py-3 text-warm-900 dark:text-warm-100">5 stops</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">60</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">90</td>
+                        <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">5 stops</td>
+                        <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">60</td>
+                        <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">90</td>
                       </tr>
                       <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                        <td className="px-4 py-3 text-warm-900 dark:text-warm-100">6 stops</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">70</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">105</td>
+                        <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">6 stops</td>
+                        <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">70</td>
+                        <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">105</td>
                       </tr>
                       <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                        <td className="px-4 py-3 text-warm-900 dark:text-warm-100">7+ stops</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">80</td>
-                        <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">120</td>
+                        <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">7+ stops</td>
+                        <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">80</td>
+                        <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">120</td>
                       </tr>
                     </tbody>
                   </table>
@@ -549,46 +558,46 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Action</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">First sale created</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">25</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">One-time milestone bonus</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">First sale created</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">25</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">One-time milestone bonus</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Sale published</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Each time a sale goes live</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Sale published</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Each time a sale goes live</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Shopper signs up to your sale</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per new shopper signup or RSVP</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Shopper signs up to your sale</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per new shopper signup or RSVP</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Haul post published from your sale</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">3</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When a shopper hauls from your event</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Haul post published from your sale</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">3</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When a shopper hauls from your event</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Shopper completes your Treasure Trail</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per unique shopper who finishes your trail. Max 100 XP/month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Shopper completes your Treasure Trail</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per unique shopper who finishes your trail. Max 100 XP/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Receive 5-star review</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per verified 5-star rating from a shopper. Max 100 XP/month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Receive 5-star review</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per verified 5-star rating from a shopper. Max 100 XP/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Shopper condition rating received</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per rating submitted on your items. Max 50/month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Shopper condition rating received</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per rating submitted on your items. Max 50/month</td>
                     </tr>
                   </tbody>
                 </table>
@@ -612,31 +621,31 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Custom Username Color</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">1,000</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Ranger+ / Permanent</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Custom Username Color</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">1,000</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Ranger+ / Permanent</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Custom Frame Badge</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">2,500</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Sage+ / Permanent / One choice</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Custom Frame Badge</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">2,500</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Sage+ / Permanent / One choice</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Custom Map Pin</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">1,000 or $10</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer GOLD / Permanent</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Custom Map Pin</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">1,000 or $10</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer GOLD / Permanent</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Profile Showcase Slot</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">250–500</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / Permanent (Bronze 250, Silver 350, Gold 500)</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Profile Showcase Slot</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">250–500</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / Permanent (Bronze 250, Silver 350, Gold 500)</td>
                     </tr>
                   </tbody>
                 </table>
@@ -650,31 +659,31 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Rarity Boost (1 Sale)</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50 or $0.50</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / Until sale ends / Stackable</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Rarity Boost (1 Sale)</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50 or $0.50</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / Until sale ends / Stackable</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Haul Visibility Boost</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">80 or $0.80</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / 7 days</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Haul Visibility Boost</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">80 or $0.80</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / 7 days</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Bounty Visibility Boost</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50 or $0.50</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer BRONZE / 7 days</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Bounty Visibility Boost</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50 or $0.50</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer BRONZE / 7 days</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Wishlist Notification Boost</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100 or $1.00</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / 30 days</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Wishlist Notification Boost</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100 or $1.00</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / 30 days</td>
                     </tr>
                   </tbody>
                 </table>
@@ -688,21 +697,21 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Seasonal Challenge Access</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">250 or $2.50</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ (non-Hunt Pass) / 1 season</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Seasonal Challenge Access</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">250 or $2.50</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ (non-Hunt Pass) / 1 season</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Guide Publication</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100 or $1.00</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Ranger+ / Permanent</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Guide Publication</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100 or $1.00</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Ranger+ / Permanent</td>
                     </tr>
                   </tbody>
                 </table>
@@ -716,36 +725,36 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Shopper Coupon Tier 1</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / $0.75 off $10+ / XP-only</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Shopper Coupon Tier 1</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / $0.75 off $10+ / XP-only</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Shopper Coupon Tier 2</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">200</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / $2.00 off $25+ / XP-only</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Shopper Coupon Tier 2</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">200</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / $2.00 off $25+ / XP-only</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Shopper Coupon Tier 3</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">500</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / $5.00 off $50+ / XP-only</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Shopper Coupon Tier 3</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">500</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / $5.00 off $50+ / XP-only</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Hunt Pass Discount</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / $1 off one month / One-time</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Hunt Pass Discount</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Scout+ / $1 off one month / One-time</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Early Access Cache</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Account age 30+ days / Weekly gacha spin</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Early Access Cache</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Account age 30+ days / Weekly gacha spin</td>
                     </tr>
                   </tbody>
                 </table>
@@ -759,16 +768,16 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Guild/Crew Creation</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">500</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Guild/Crew Creation</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">500</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">
                         One-time spend / Public crew, free to join / Max 50 members / Up to 3 crews per shopper /
                         Members get a crew leaderboard, a photo feed and a 1.25x check-in bonus.{' '}
                         <Link href="/shopper/crews" className="text-purple-600 dark:text-purple-300 underline">Browse or create a crew</Link>
@@ -786,41 +795,41 @@ const GuildPrimerPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-warm-100 dark:bg-gray-700">
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
-                      <th className="px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
-                      <th className="px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Item</th>
+                      <th className="px-2 sm:px-4 py-3 text-right font-semibold text-warm-900 dark:text-warm-100">XP</th>
+                      <th className="px-2 sm:px-4 py-3 text-left font-semibold text-warm-900 dark:text-warm-100">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-warm-200 dark:divide-gray-700">
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Sale Bump</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100 or $1.00</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer BRONZE / 1 hour</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Sale Bump</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">100 or $1.00</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer BRONZE / 1 hour</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Early Access Boost</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">200 or $2.00</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer GOLD / 1 week</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Early Access Boost</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">200 or $2.00</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer GOLD / 1 week</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Listings Extension (10 listings)</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">250 or $2.50</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer SILVER+ / 1 month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Listings Extension (10 listings)</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">250 or $2.50</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer SILVER+ / 1 month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Event Sponsorship (7-day)</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">1,000 or $10</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer GOLD / 7 days</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Event Sponsorship (7-day)</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">1,000 or $10</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer GOLD / 7 days</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Event Sponsorship (14-day)</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">1,800 or $18</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer GOLD / 14 days</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Event Sponsorship (14-day)</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">1,800 or $18</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer GOLD / 14 days</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Treasure Trail Sponsor</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">150 or $1.50</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer BRONZE / Per trail</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Treasure Trail Sponsor</td>
+                      <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">150 or $1.50</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Organizer BRONZE / Per trail</td>
                     </tr>
                   </tbody>
                 </table>

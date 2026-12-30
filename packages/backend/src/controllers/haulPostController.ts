@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { toPublicUgcPhoto, UGC_AUTHOR_SELECT } from '../utils/publicUgcPhoto';
-import { awardXp, XP_AWARDS, checkMonthlyXpCap, withUserXpLock } from '../services/xpService';
+import { awardXp, awardCappedXp, XP_AWARDS, withUserXpLock } from '../services/xpService';
 
 // D-XP-008: HAUL_POST XP is capped at 4 posts/month. MONTHLY_XP_CAPS.HAUL_POST (60)
 // is an XP-total constant (4 posts x 15 XP), not a post-count ceiling — comparing a
@@ -105,19 +105,15 @@ export const createHaulPost = async (req: AuthRequest, res: Response) => {
     monthStart.setUTCDate(1);
     monthStart.setUTCHours(0, 0, 0, 0);
 
-    const monthlyCount = await prisma.pointsTransaction.count({
-      where: {
-        userId: (req as any).user.id,
-        type: 'HAUL_POST',
-        createdAt: { gte: monthStart },
-      },
-    });
-
-    if (monthlyCount < MAX_HAUL_POSTS_PER_MONTH) {
-      await awardXp((req as any).user.id, 'HAUL_POST', XP_AWARDS.HAUL_POST, {
-        description: `Haul post created (id: ${haul.id})`,
-      }).catch(err => console.error('[HaulPost] XP award failed:', err));
-    }
+    // Counted and paid under the member's XP lock, so posts sent at the same moment cannot pay a fifth time.
+    const authorId: string = (req as any).user.id;
+    await withUserXpLock(authorId, async (tx) => {
+      const monthlyCount = await tx.pointsTransaction.count({
+        where: { userId: authorId, type: 'HAUL_POST', createdAt: { gte: monthStart } },
+      });
+      if (monthlyCount >= MAX_HAUL_POSTS_PER_MONTH) return;
+      await awardXp(authorId, 'HAUL_POST', XP_AWARDS.HAUL_POST, { description: `Haul post created (id: ${haul.id})` }, tx);
+    }).catch((err) => console.error('[HaulPost] XP award failed:', err));
 
     // Award XP to organizer if haul is linked to their sale
     if (saleId) {
@@ -126,14 +122,11 @@ export const createHaulPost = async (req: AuthRequest, res: Response) => {
         select: { organizer: { select: { userId: true } } },
       });
       if (sale?.organizer?.userId) {
-        // MONTHLY_XP_CAPS.ORG_HAUL_FROM_SALE existed as a constant but was never enforced here — add the gate
-        const orgRemaining = await checkMonthlyXpCap(sale.organizer.userId, 'ORG_HAUL_FROM_SALE');
-        if (orgRemaining > 0) {
-          awardXp(sale.organizer.userId, 'ORG_HAUL_FROM_SALE', XP_AWARDS.ORG_HAUL_FROM_SALE, {
-            saleId,
-            description: 'Haul published from your sale'
-          }).catch(err => console.error('[HaulPost] Organizer XP award failed:', err));
-        }
+        // Up to MONTHLY_XP_CAPS.ORG_HAUL_FROM_SALE a month. Never throws.
+        await awardCappedXp(sale.organizer.userId, 'ORG_HAUL_FROM_SALE', XP_AWARDS.ORG_HAUL_FROM_SALE, {
+          saleId,
+          description: 'Haul published from your sale',
+        });
       }
     }
 

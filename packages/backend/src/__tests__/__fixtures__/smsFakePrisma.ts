@@ -201,6 +201,17 @@ class LineEntryTable extends Table {
   }
 }
 
+/** WorkspaceMember rows carry the workspace's owner as workspaceOwnerId, which is what `workspace: { ownerId }` asks for. */
+class WorkspaceMemberTable extends Table {
+  constructor() {
+    super('member');
+  }
+  async findMany(args: Row = {}) {
+    const { workspace, ...where } = args.where ?? {};
+    return super.findMany({ ...args, where: { ...where, ...(workspace ? { workspaceOwnerId: workspace.ownerId } : {}) } });
+  }
+}
+
 export function makeFakePrisma() {
   const saleSubscriber = new SubscriberTable();
   const smsOptOut = new KeyedTable('optout', 'phone');
@@ -211,6 +222,7 @@ export function makeFakePrisma() {
   const lineEntry = new LineEntryTable({ sale, user });
   const saleCheckin = new Table('checkin');
   const saleDay = new Table('saleDay');
+  const workspaceMember = new WorkspaceMemberTable();
   const state = { advisoryLockGranted: true, transactionShouldThrow: false, queryRawCalls: 0 };
   const prisma: Row = {
     saleSubscriber,
@@ -222,6 +234,7 @@ export function makeFakePrisma() {
     lineEntry,
     saleCheckin,
     saleDay,
+    workspaceMember,
     $executeRaw: async () => 0,
     $queryRaw: async () => {
       state.queryRawCalls++;
@@ -233,7 +246,7 @@ export function makeFakePrisma() {
     },
   };
   const reset = () => {
-    for (const t of [saleSubscriber, smsOptOut, smsSendLog, sale, organizer, user, lineEntry, saleCheckin, saleDay]) t.reset();
+    for (const t of [saleSubscriber, smsOptOut, smsSendLog, sale, organizer, user, lineEntry, saleCheckin, saleDay, workspaceMember]) t.reset();
     state.advisoryLockGranted = true;
     state.transactionShouldThrow = false;
     state.queryRawCalls = 0;

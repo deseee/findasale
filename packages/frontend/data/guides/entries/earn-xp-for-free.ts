@@ -70,7 +70,7 @@ XP amounts can change. The [Guild Primer](/shopper/guild-primer) always has the 
 Most earn XP every time (saves, shares, reviews, RSVPs). Some are one-time (completing your profile, first achievement). The Guild Primer notes which are repeatable.
 
 **Is there a daily XP cap?**
-Check the Guild Primer: this can vary and is subject to change.
+For sales, yes. Turning up (check-ins and Photo Station scans) earns XP at 2 sales a day. Looking at sale pages and sharing sales earns XP at 2 sales a day too, counted separately, so browsing never uses up the XP for being there. All of it together earns up to 100 XP a month. The Guild Primer lists the limits on other actions.
 
 **Does Hunt Pass affect free XP?**
 Yes. Hunt Pass members earn a multiplier on XP from actions they already take. The free actions above still earn XP without Hunt Pass. You just earn more of it with one.

@@ -45,6 +45,7 @@ jest.mock('../middleware/rateLimiter', () => ({
 
 import searchRouter from '../routes/search';
 import { searchItems, getItemCategories } from '../services/itemSearchService';
+import { searchItemsHandler } from '../controllers/searchController';
 import { matchesWhere } from './helpers/prismaWhereMatcher';
 
 void searchRouter;
@@ -59,6 +60,7 @@ const makeRes = () => {
     res.body = body;
     return res;
   });
+  res.set = jest.fn(() => res);
   return res;
 };
 
@@ -190,5 +192,89 @@ describe('itemSearchService (GET /api/items/search)', () => {
     ];
     expect(wheres.length).toBe(4);
     for (const w of wheres) expect(visibleIds(w)).toEqual(['oldRare', 'visible']);
+  });
+});
+
+describe('signed-in shoppers: their own early access, and nobody else gets their answer', () => {
+  const PASS = { id: 'p', explorerRank: 'INITIATE', huntPassActive: true, huntPassExpiry: new Date(NOW + 86400000) };
+  const SAGE = { id: 's', explorerRank: 'SAGE' }; // 4 hours ahead on Legendary items, none on Rare ones
+  const NEWCOMER = { id: 'n', explorerRank: 'INITIATE' };
+  const ALL = sampleRows.map((r) => r.id).sort();
+  const PUBLIC = ['oldRare', 'visible'];
+  const PRIVATE = ['Cache-Control', 'private, no-store'];
+
+  it.each([
+    ['a Hunt Pass', PASS, ALL],
+    ['Sage rank', SAGE, ['legendaryNotYet', 'oldRare', 'visible']],
+    ['no early access', NEWCOMER, PUBLIC],
+  ])('GET /api/search with %s', async (_label, user, ids) => {
+    const res = makeRes();
+    await handler('get', '/')({ query: { q: 'chair' }, user }, res);
+    expect(visibleIds(mockPrisma.item.findMany.mock.calls[0][0].where)).toEqual(ids);
+    expect(res.set).toHaveBeenCalledWith(...PRIVATE);
+    expect(mockPrisma.item.findMany.mock.calls[0][0].select.rarity).toBe(true); // the badge on the card
+  });
+
+  it('GET /api/items/search passes the shopper to the list, the count and the facets', async () => {
+    const seen = async (user?: unknown) => {
+      jest.clearAllMocks();
+      mockPrisma.$queryRawUnsafe.mockImplementation((sql: string) => Promise.resolve(sql.includes('COUNT(*)') ? [{ count: 0 }] : []));
+      const res = makeRes();
+      await searchItemsHandler({ query: { q: 'lamp' }, user } as any, res);
+      expect(res.statusCode).toBe(200);
+      return {
+        cache: res.set.mock.calls,
+        sqls: mockPrisma.$queryRawUnsafe.mock.calls.map((c: any[]) => c[0] as string) as string[],
+        facets: mockPrisma.item.groupBy.mock.calls.map((c: any[]) => visibleIds(c[0].where)),
+      };
+    };
+    const pass = await seen(PASS);
+    expect(pass.cache).toEqual([PRIVATE]);
+    expect(pass.sqls).toHaveLength(2);
+    for (const sql of pass.sqls) expect(sql).not.toMatch(/earlyAccessUntil|INTERVAL/);
+    expect(pass.facets).toEqual([ALL, ALL]);
+
+    const sage = await seen(SAGE);
+    expect(sage.cache).toEqual([PRIVATE]);
+    for (const sql of sage.sqls) {
+      expect(sql).toContain(`"legendaryVisibleAt" > NOW() + INTERVAL '4 hours'`);
+      expect(sql).toContain(`INTERVAL '8 hours'`);
+      expect(sql).toContain(`i.rarity = 'RARE' AND i."createdAt" > NOW() - INTERVAL '6 hours'`);
+    }
+
+    const visitor = await seen();
+    expect(visitor.cache).toEqual([]); // the public answer keeps whatever caching the page asks for
+    for (const sql of visitor.sqls) expect(sql).toContain('"legendaryVisibleAt" > NOW())');
+    expect(visitor.facets).toEqual([PUBLIC, PUBLIC]);
+  });
+
+  it('both searches read who is asking', () => {
+    const route = mockRoutes.find((r) => r.method === 'get' && r.path === '/');
+    expect(route!.handlers).toHaveLength(3); // limiter, optional sign-in, search
+  });
+});
+
+describe('the rarity filter', () => {
+  const rows = [row('common'), row('rare', { rarity: 'RARE' }), row('legendary', { rarity: 'LEGENDARY' }), row('marked', { isLegendary: true })];
+  const cases: Array<[string, string[], string | null]> = [
+    ['RARE', ['rare'], `AND i.rarity = 'RARE'`],
+    ['LEGENDARY', ['legendary', 'marked'], `AND (i."isLegendary" = true OR i.rarity = 'LEGENDARY')`],
+    ['rare_or_legendary', ['legendary', 'marked', 'rare'], `AND (i."isLegendary" = true OR i.rarity IN ('RARE', 'LEGENDARY'))`],
+    ['something else', ['common', 'legendary', 'marked', 'rare'], null],
+  ];
+
+  it.each(cases)('%s', async (rarity, ids, sqlPart) => {
+    await handler('get', '/')({ query: { q: 'chair', rarity } }, makeRes());
+    const { where } = mockPrisma.item.findMany.mock.calls[0][0];
+    expect(rows.filter((r) => matchesWhere(r, { AND: where.AND })).map((r) => r.id).sort()).toEqual(ids);
+
+    mockPrisma.$queryRawUnsafe.mockClear();
+    await searchItemsHandler({ query: { rarity } } as any, makeRes());
+    const sqls: string[] = mockPrisma.$queryRawUnsafe.mock.calls.map((c: any[]) => c[0]);
+    expect(sqls.length).toBeGreaterThan(0);
+    for (const sql of sqls) {
+      if (sqlPart) expect(sql).toContain(sqlPart);
+      else expect(sql).not.toContain('something');
+    }
   });
 });

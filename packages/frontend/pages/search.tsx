@@ -20,6 +20,7 @@ import { SkeletonGrid } from '../components/SkeletonCards';
 import ItemSearch from '../components/ItemSearch';
 import FilterSidebar from '../components/FilterSidebar';
 import { normalizeConditionFilterValue } from '../lib/shopperCondition';
+import { parseRarityFilterValue } from '../lib/rarityFilter';
 import ItemSearchResults from '../components/ItemSearchResults';
 import ItemCard from '../components/ItemCard'; // Feature 67: Use main ItemCard with social proof
 import { getItemImageUrl } from '../lib/imageUtils';
@@ -78,6 +79,7 @@ const SearchPage = () => {
     priceMin: null,
     priceMax: null,
     condition: '',
+    rarity: '',
     category: '',
     saleStatus: 'all',
     sortBy: 'recent',
@@ -149,13 +151,14 @@ const SearchPage = () => {
     const priceMax = router.query.priceMax ? parseInt(router.query.priceMax as string) : null;
     // Old bookmarked values (excellent, Very Good, poor ...) read as the condition they mean today.
     const condition = normalizeConditionFilterValue(router.query.condition);
+    const rarity = parseRarityFilterValue(router.query.rarity);
     const category = (router.query.category as string) || '';
     const saleStatus = (router.query.saleStatus as string || 'all') as any;
     const sortBy = (router.query.sortBy as string || 'recent') as any;
     const saleType = (router.query.saleType as string) || '';
     const saleSubtype = (router.query.saleSubtype as string) || '';
 
-    setFilters({ priceMin, priceMax, condition, category, saleStatus, sortBy, saleType, saleSubtype });
+    setFilters({ priceMin, priceMax, condition, rarity, category, saleStatus, sortBy, saleType, saleSubtype });
 
     // Detect mobile
     setIsMobile(window.innerWidth < 768);
@@ -178,12 +181,14 @@ const SearchPage = () => {
     isFetchingNextPage,
     isFetchNextPageError,
   } = useInfiniteQuery({
-    queryKey: ['search-pages', q, tab, filters],
+    // Per person: a pass or a rank opens items early, so one member's results are never shown to the next.
+    queryKey: ['search-pages', user?.id ?? null, q, tab, filters],
     queryFn: async ({ pageParam }) => {
       const params: any = pageParam.page > 1 ? { q, type: 'sales', ...pageParam } : { q, type: tab };
       if (filters.priceMin !== null) params.priceMin = filters.priceMin;
       if (filters.priceMax !== null) params.priceMax = filters.priceMax;
       if (filters.condition) params.condition = filters.condition;
+      if (filters.rarity) params.rarity = filters.rarity;
       if (filters.category) params.category = filters.category;
       if (filters.saleStatus !== 'all') params.saleStatus = filters.saleStatus;
       if (filters.sortBy !== 'recent') params.sortBy = filters.sortBy;
@@ -225,6 +230,7 @@ const SearchPage = () => {
     if (newFilters.priceMin !== null) queryParams.set('priceMin', newFilters.priceMin.toString());
     if (newFilters.priceMax !== null) queryParams.set('priceMax', newFilters.priceMax.toString());
     if (newFilters.condition) queryParams.set('condition', newFilters.condition);
+    if (newFilters.rarity) queryParams.set('rarity', newFilters.rarity);
     if (newFilters.category) queryParams.set('category', newFilters.category);
     if (newFilters.saleStatus !== 'all') queryParams.set('saleStatus', newFilters.saleStatus);
     if (newFilters.sortBy !== 'recent') queryParams.set('sortBy', newFilters.sortBy);
@@ -244,6 +250,7 @@ const SearchPage = () => {
     if (filters.priceMin !== null) queryParams.set('priceMin', filters.priceMin.toString());
     if (filters.priceMax !== null) queryParams.set('priceMax', filters.priceMax.toString());
     if (filters.condition) queryParams.set('condition', filters.condition);
+    if (filters.rarity) queryParams.set('rarity', filters.rarity);
     if (filters.category) queryParams.set('category', filters.category);
     if (filters.saleStatus !== 'all') queryParams.set('saleStatus', filters.saleStatus);
     if (filters.sortBy !== 'recent') queryParams.set('sortBy', filters.sortBy);
@@ -306,7 +313,7 @@ const SearchPage = () => {
     setItemFilters((prev) => ({ ...prev, ...next }));
 
   const clearItemFilters = () =>
-    setItemFilters((prev) => ({ ...prev, category: '', condition: '', priceMin: '', priceMax: '', offset: 0 }));
+    setItemFilters((prev) => ({ ...prev, category: '', condition: '', rarity: '', priceMin: '', priceMax: '', offset: 0 }));
 
   const {
     data: itemData,
@@ -317,7 +324,7 @@ const SearchPage = () => {
 
   useFilterSync(itemFilters, tab === 'items');
 
-  const itemHasActiveFilters = !!(itemFilters.category || itemFilters.condition || itemFilters.priceMin || itemFilters.priceMax);
+  const itemHasActiveFilters = !!(itemFilters.category || itemFilters.condition || itemFilters.rarity || itemFilters.priceMin || itemFilters.priceMax);
 
   const isShowingVisualResults = visualResults && visualResults.results.length > 0;
   // A sale listed between two loads moves the pages along, so the next one can repeat a sale already shown.

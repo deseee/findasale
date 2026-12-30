@@ -10,8 +10,9 @@ import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/components/AuthContext';
-import { userHasHuntPass } from '../../lib/huntPass';
+import { startHuntPassTrial, userHasHuntPass } from '../../lib/huntPass';
 import { useRedirectWhen } from '@/hooks/useRedirect';
 import { useToast } from '@/components/ToastContext';
 import api from '@/lib/api';
@@ -35,8 +36,11 @@ interface LootItem {
 
 function LootLegendPage() {
   const router = useRouter();
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, updateUser } = useAuth();
+  const userId = user?.id; // the collection is loaded per person, not again when their pass changes
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const [startingTrial, setStartingTrial] = useState(false);
   const [items, setItems] = useState<LootItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +52,7 @@ function LootLegendPage() {
   }, []);
 
   useEffect(() => {
-    if (!mounted || authLoading || !user) return;
+    if (!mounted || authLoading || !userId) return;
 
     const fetchLootLegend = async () => {
       try {
@@ -67,20 +71,20 @@ function LootLegendPage() {
     };
 
     fetchLootLegend();
-  }, [mounted, authLoading, user, router, showToast]);
+  }, [mounted, authLoading, userId, router, showToast]);
 
   const handleTrialActivate = async () => {
-    try {
-      await api.post('/hunt-pass/trial');
-      setBannerDismissed(true);
-      showToast('Hunt Pass trial activated! Enjoy 7 days of premium access. 🎟️', 'success');
-    } catch (err: any) {
-      if (err?.response?.status === 409) {
-        setBannerDismissed(true); // already used, silently hide
-      } else {
-        showToast('Error activating trial. Please try again.', 'error');
-      }
+    if (startingTrial) return;
+    setStartingTrial(true);
+    const result = await startHuntPassTrial((url) => api.post(url));
+    if (result.user) {
+      updateUser(result.user);
+      queryClient.invalidateQueries({ queryKey: ['xpProfile'] });
+      queryClient.invalidateQueries({ queryKey: ['streak-profile'] });
     }
+    if (result.hideOffer) setBannerDismissed(true);
+    showToast(result.message, result.tone);
+    setStartingTrial(false);
   };
 
   // Redirect if not authenticated
@@ -127,9 +131,10 @@ function LootLegendPage() {
               </p>
               <button
                 onClick={handleTrialActivate}
-                className="mt-2 text-xs font-semibold text-amber-900 dark:text-amber-100 underline hover:no-underline"
+                disabled={startingTrial}
+                className="mt-2 text-xs font-semibold text-amber-900 dark:text-amber-100 underline hover:no-underline disabled:opacity-70"
               >
-                Activate free trial →
+                {startingTrial ? 'Starting your trial…' : 'Activate free trial →'}
               </button>
             </div>
             <button

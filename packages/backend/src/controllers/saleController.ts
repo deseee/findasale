@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
-import { getSaleAddressGate, isItemEmbargoedForViewer, SaleAddressGate, redactSalesForViewer, notEmbargoedForPublicWhere, hasNoLocationToProtect, publicScrapedMetadata } from '../lib/saleLocationPrivacy';
+import { getSaleAddressGate, isItemEmbargoedForViewer, nextPublicReleaseAt, SaleAddressGate, redactSalesForViewer, notEmbargoedForPublicWhere, hasNoLocationToProtect, publicScrapedMetadata } from '../lib/saleLocationPrivacy';
 import { addSaleDateFields, stripInternalSaleFields } from '../lib/publicSaleGate'; // 2026-12-27: one list of owner/admin-only Sale fields
-import { canAccessOrganizerSales, isOrganizerStaff } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff see the street address
+import { canAccessOrganizerSales, isOrganizerStaff, runsOrganizerSales } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff see the street address
 import { z } from 'zod';
 import QRCode from 'qrcode';
 import { handleFavoriteBadge } from './userController';
@@ -33,7 +33,7 @@ import { checkAlertsForNewSale } from '../services/wishlistAlertService'; // Fea
 import { checkFollowsForNewSale } from '../services/smartFollowService'; // Feature #32: Smart Follow
 import { checkPassportMatchForNewSale } from '../services/collectorPassportService'; // Feature #45: Collector Passport
 import { awardXp, XP_AWARDS, RANK_EARLY_ACCESS_HOURS } from '../services/xpService'; // Explorer's Guild XP awards
-import { awardSaleVisitXp, isOwnSaleForXp, noSaleVisitXpMessage } from '../services/saleVisitXpService'; // one budget for all sale visit XP
+import { awardSaleVisitXp, noXpNote, repeatCheckinMessage } from '../services/saleVisitXpService'; // the limits on all sale visit XP
 import { checkAndAwardLocalLegend } from '../services/badgeService'; // Feature #399: Local Legend badge
 import { awardStampDetailed } from '../services/loyaltyService'; // Feature #29: Sale Passport (check-in stamps)
 import { referralTrancheService } from '../services/referralTrancheService'; // Feature: Referral tranche system
@@ -799,6 +799,11 @@ export const getSale = async (req: Request, res: Response) => {
         stripeOnboarded: organizer.stripeOnboarded,
       },
     };
+
+    // Only our own page renderer (x-ssr-secret) learns when the next held item opens, so that the item list it saves is
+    // made again then. It never sends this on to the visitor.
+    const nextItemOpensAt = isTrustedServerRequest(req) ? nextPublicReleaseAt(sale.items, now) : null;
+    if (nextItemOpensAt) responseSale.nextItemOpensAt = nextItemOpensAt;
 
     const convertedSale = convertDecimalsToNumbers(isPrivilegedViewer ? responseSale : stripInternalSaleFields(responseSale));
 
@@ -2589,7 +2594,7 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
 };
 
 /**
- * Phase 2a: Record a visit to a sale and award visit XP (once per sale per day, inside the shared visit budget)
+ * Phase 2a: Record a visit to a sale and award visit XP (once per sale per day, inside the limits on visit XP)
  * POST /api/sales/:id/visit
  */
 export const recordVisit = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -2622,10 +2627,12 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
     });
 
     if (award.reason) {
+      const { noXpReason, noXpMessage } = noXpNote(award);
       res.status(200).json({
-        message: award.reason === 'ALREADY_EARNED' ? 'Sale already visited today.' : `Visit recorded. ${award.message}`,
+        message:
+          award.reason === 'ALREADY_EARNED' ? 'Sale already visited today.' : ['Visit recorded.', noXpMessage].filter(Boolean).join(' '),
         xpAwarded: 0,
-        noXpReason: award.reason,
+        ...(noXpReason ? { noXpReason } : {}),
         guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
       });
       return;
@@ -2663,8 +2670,8 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
 
 /**
  * The shopper's number after a check-in: only on a sale whose organizer opened its line. Someone already in it sees
- * their number even once it takes no new people. Null otherwise, or once they have gone in. Best effort: never fails
- * the check-in.
+ * their number even once it takes no new people. Null otherwise, or once they have gone in. The organizer and their
+ * team never take a place in their own line. Best effort: never fails the check-in.
  */
 const joinLineOnCheckin = async (
   saleId: string,
@@ -2677,7 +2684,8 @@ const joinLineOnCheckin = async (
     // Who may take a new place: the same rules as Join Line, including early access.
     const mayJoin =
       !lineJoinBlock(sale, sale.organizer) &&
-      !(sale.publishedAt && isSaleLocked(sale.publishedAt, explorerRank || 'INITIATE'));
+      !(sale.publishedAt && isSaleLocked(sale.publishedAt, explorerRank || 'INITIATE')) &&
+      !(await runsOrganizerSales(userId, sale.organizerId));
     const joined = await joinOpenLine(sale, sale.organizer?.timezone, userId, mayJoin);
     return !joined || joined.entry.status === 'ENTERED' ? null : joined.entry.position;
   } catch (err) {
@@ -2689,7 +2697,7 @@ const joinLineOnCheckin = async (
 /**
  * POST /api/sales/:saleId/checkin
  * Award XP when a shopper checks in via QR code
- * Prevents duplicate check-ins on the same day. The XP comes out of the shared visit budget (saleVisitXpService);
+ * Prevents duplicate check-ins on the same day. The XP has the limits of saleVisitXpService;
  * a check-in that earns none still counts and still joins the line.
  */
 export const checkInToSale = async (req: AuthRequest, res: Response) => {
@@ -2764,6 +2772,8 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
     if (todayCheckin) {
       // A repeat scan still puts a shopper who has no place into the line (2026-12-29).
       const repeatPosition = await joinLineOnCheckin(saleId, userId, sale, (req as any).user?.explorerRank);
+      // Only promise XP tomorrow when tomorrow can pay: not at a sale they run, nor once the month's XP is used up.
+      const repeatMessage = await repeatCheckinMessage(userId, sale);
       return res.json({
         success: true,
         xpEarned: 0,
@@ -2771,8 +2781,7 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
         queuePosition: repeatPosition,
         saleTitle: sale.title,
         message: 'Already checked in today',
-        // Do not promise XP tomorrow at a sale they run themself.
-        ...((await isOwnSaleForXp(userId, { id: saleId })) ? { noXpMessage: noSaleVisitXpMessage('OWN_SALE') } : {}),
+        ...(repeatMessage ? { noXpMessage: repeatMessage } : {}),
       });
     }
 
@@ -2788,6 +2797,11 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
     });
 
     const queuePosition = await joinLineOnCheckin(saleId, userId, sale, (req as any).user?.explorerRank);
+
+    // UNAVAILABLE (a flagged account, or the XP could not be recorded) leaves no "checked in today" row, so this whole
+    // path runs again on every scan. The attendance row below is one per sale; badges and stamps wait for a check-in
+    // that was recorded.
+    const recorded = award.reason !== 'UNAVAILABLE';
 
     // Feature #399: Local Legend badge — check after recording check-in
     // SaleCheckin is the source of truth for unique visits per sale per user
@@ -2808,7 +2822,7 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
           checkinAt: new Date(),
         },
       });
-      localLegendAwarded = await checkAndAwardLocalLegend(userId, saleId);
+      if (recorded) localLegendAwarded = await checkAndAwardLocalLegend(userId, saleId);
     } catch (err) {
       console.error('[Local Legend] Error during badge check:', err);
     }
@@ -2818,8 +2832,8 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
     // from SaleCheckin. Never throws, so it can never fail the check-in itself.
     let passportUnlocks: { stamps: { key: string; name: string; icon: string }[]; milestones: { milestone: number; badgeType: string; name: string }[] } | null = null;
     try {
-      const passportResult = await awardStampDetailed(userId, 'ATTEND_SALE', saleId, saleId);
-      if (passportResult.newStamps.length > 0 || passportResult.newMilestones.length > 0) {
+      const passportResult = recorded ? await awardStampDetailed(userId, 'ATTEND_SALE', saleId, saleId) : null;
+      if (passportResult && (passportResult.newStamps.length > 0 || passportResult.newMilestones.length > 0)) {
         passportUnlocks = {
           stamps: passportResult.newStamps.map((st) => ({ key: st.key, name: st.name, icon: st.icon })),
           milestones: passportResult.newMilestones.map((m) => ({ milestone: m.milestone, badgeType: m.badgeType, name: m.name })),
@@ -2832,7 +2846,7 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
     res.json({
       success: true,
       xpEarned: award.xpAwarded,
-      ...(award.reason ? { noXpReason: award.reason, noXpMessage: award.message } : {}),
+      ...noXpNote(award),
       alreadyCheckedIn: award.reason === 'ALREADY_EARNED',
       saleTitle: sale.title,
       guildXp: award.newXp,

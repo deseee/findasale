@@ -6,6 +6,7 @@
 import React from 'react';
 import { SearchFacets, ItemSearchFilters } from '../hooks/useItemSearch';
 import { SHOPPER_CONDITION_FILTER_OPTIONS, normalizeConditionFilterValue } from '../lib/shopperCondition';
+import { RARITY_FILTER_OPTIONS } from '../lib/rarityFilter';
 
 const CATEGORIES = [
   'furniture', 'decor', 'vintage', 'textiles', 'collectibles',
@@ -68,14 +69,14 @@ const CheckRow = ({
       {label}
     </span>
     {count !== null && (
-      <span className="text-xs text-warm-400 dark:text-gray-500">{count}</span>
+      <span className="text-xs text-warm-600 dark:text-gray-400">{count}</span>
     )}
   </label>
 );
 
 const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSidebarProps, 'mobileOpen' | 'onMobileClose'>) => {
   const hasActiveFilters =
-    filters.category || filters.condition || filters.priceMin || filters.priceMax;
+    filters.category || filters.condition || filters.rarity || filters.priceMin || filters.priceMax;
 
   return (
     <div className="space-y-5">
@@ -96,7 +97,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
         </select>
       </div>
 
-      <hr className="border-warm-100" />
+      <hr className="border-warm-100 dark:border-gray-700" />
 
       {/* Category */}
       <div>
@@ -113,7 +114,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
         ))}
       </div>
 
-      <hr className="border-warm-100" />
+      <hr className="border-warm-100 dark:border-gray-700" />
 
       {/* Condition */}
       <div>
@@ -134,7 +135,24 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
         })}
       </div>
 
-      <hr className="border-warm-100" />
+      <hr className="border-warm-100 dark:border-gray-700" />
+
+      {/* Rarity */}
+      <div>
+        <p className="text-sm font-semibold text-warm-900 dark:text-gray-200 mb-2">Rarity</p>
+        {RARITY_FILTER_OPTIONS.map((opt) => (
+          <CheckRow
+            key={opt.value}
+            label={opt.label}
+            value={opt.value}
+            selected={filters.rarity === opt.value}
+            count={null}
+            onToggle={() => onChange({ rarity: filters.rarity === opt.value ? '' : opt.value, offset: 0 })}
+          />
+        ))}
+      </div>
+
+      <hr className="border-warm-100 dark:border-gray-700" />
 
       {/* Price range */}
       <div>
@@ -149,7 +167,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
 
             className="w-full text-sm border border-warm-300 dark:border-gray-600 rounded-lg px-2 py-2 bg-white dark:bg-gray-800 text-warm-800 dark:text-gray-200 placeholder-warm-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
-          <span className="text-warm-400 dark:text-gray-500 text-sm">–</span>
+          <span className="text-warm-600 dark:text-gray-400 text-sm">–</span>
           <input
             type="number"
             min={0}
@@ -166,7 +184,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
       {hasActiveFilters && (
         <button
           onClick={onClear}
-          className="w-full text-sm text-amber-700 hover:text-amber-900 underline text-left transition-colors"
+          className="w-full text-sm text-amber-700 hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-200 underline text-left transition-colors"
         >
           Clear all filters
         </button>

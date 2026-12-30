@@ -9,6 +9,7 @@ import {
   HUNT_PASS_INCLUDED_CODE,
   HUNT_PASS_SELECT,
   RANK_PASS_SELECT,
+  goodStandingWhere,
   hasHuntPass,
   hasRankHuntPass,
   huntPassFields,
@@ -260,7 +261,8 @@ router.get('/leaderboard', async (_req, res: Response) => {
       where: {
         currentStreak: { gt: 0 },
         lastVisitWeek: { in: [thisWeek, lastWeek] },
-        user: { fraudSuspect: false },
+        // hasHuntPass below is false for a flagged or suspended Grandmaster, so listing them would give that away.
+        user: goodStandingWhere(),
       },
       orderBy: [{ currentStreak: 'desc' }, { longestStreak: 'desc' }],
       take: 50,

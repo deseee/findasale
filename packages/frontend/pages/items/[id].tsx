@@ -48,6 +48,7 @@ import BulkPackCheckoutModal from '../../components/BulkPackCheckoutModal'; // A
 import { BulkLot, readBulkStatus } from '../../lib/bulkLot';
 import { KitContents, contentsPreviewText, contentsSchemaText, kitContentsView, lotPieceText } from '../../lib/itemContents';
 import { serverFetch } from '@/lib/serverFetch';
+import { cacheSecondsUntil } from '@/lib/seo/pageCacheTime';
 
 interface Item {
   id: string;
@@ -1578,7 +1579,11 @@ export async function getStaticProps(context: GetStaticPropsContext) {
       // left unchanged (86400 for both) to keep this dispatch scoped to adding
       // observability, not re-litigating items/[id]'s cost tuning separately.
       await logIsrWrite('items/[id]', res.status === 404 ? 'backend_404' : 'backend_non_2xx');
-      return { props: { ogData: null, initialData: null }, revalidate: 86400 };
+      // An item still on hold looks exactly like a missing one to a visitor. Only the time this empty copy is kept
+      // differs, so that it does not outlive the hold.
+      const answer = res.status === 404 ? await res.json().catch(() => null) : null;
+      const opensAt = answer?.code === 'ITEM_HELD' ? answer.opensAt : null;
+      return { props: { ogData: null, initialData: null }, revalidate: cacheSecondsUntil(opensAt, 86400, 60) };
     }
     const item = await res.json();
 

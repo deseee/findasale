@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
-import { awardXp, applyHuntPassMultiplier, checkMonthlyXpCap, XP_AWARDS } from '../services/xpService';
+import { awardCappedXp, XP_AWARDS } from '../services/xpService';
 import { createNotification } from '../services/notificationService';
 import { checkAndAward } from '../services/achievementService'; // Feature #58: Achievement tracking
 import { resolveAudienceAccess } from '../utils/audienceAccess';
@@ -52,23 +52,8 @@ export const toggleSaleRSVP = async (req: AuthRequest, res: Response) => {
         console.warn('[achievement] Failed to check SALE_ATTENDED:', err)
       );
 
-      // Award XP for RSVP (capped 10 XP/month, Hunt Pass 1.5x applied pre-cap)
-      try {
-        const remaining = await checkMonthlyXpCap(req.user.id, 'RSVP');
-        if (remaining > 0) {
-          const baseXp = XP_AWARDS.RSVP;
-          const multipliedXp = await applyHuntPassMultiplier(req.user.id, baseXp);
-          const xpToAward = Math.min(multipliedXp, remaining);
-          await awardXp(req.user.id, 'RSVP', xpToAward, {
-            saleId,
-            description: `RSVP to sale: ${sale.title}`,
-            preMultipliedHuntPassXp: true,
-          });
-        }
-      } catch (error) {
-        console.error('[rsvpController] Failed to award RSVP XP:', error);
-        // Non-blocking: continue if XP award fails
-      }
+      // XP for the RSVP, up to MONTHLY_XP_CAPS.RSVP. Never throws, so it cannot fail the RSVP.
+      await awardCappedXp(req.user.id, 'RSVP', XP_AWARDS.RSVP, { saleId, description: `RSVP to sale: ${sale.title}` });
 
       // Send DISCOVERY notification (Feature #154)
       try {

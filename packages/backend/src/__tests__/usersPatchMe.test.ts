@@ -283,3 +283,32 @@ describe('POST /users/setup-organizer address policy (2026-12-27)', () => {
     expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('GET /users/:id/rank-info', () => {
+  const INCLUDED = 'Hunt Pass included free: see Rare and Legendary items right away';
+  const perksOf = async (member: any, viewerId: string): Promise<string[]> => {
+    const utils = jest.requireMock('../utils/rankUtils') as { getRankProgressInfo: jest.Mock; getRankBenefits: jest.Mock };
+    const real = jest.requireActual('../utils/rankUtils') as Record<string, (...a: any[]) => any>;
+    utils.getRankProgressInfo.mockImplementation((...a: any[]) => real.getRankProgressInfo(...a));
+    utils.getRankBenefits.mockImplementation((...a: any[]) => real.getRankBenefits(...a));
+    mockPrisma.user.findUnique.mockResolvedValue({ id: 'm1', guildXp: 0, rankUpHistory: [], fraudSuspect: false, suspendedAt: null, deletedAt: null, ...member });
+    const route = mockRoutes.find((x) => x.method === 'get' && x.path === '/:id/rank-info');
+    const res = makeRes();
+    await route.handlers[route.handlers.length - 1]({ user: { id: viewerId }, params: { id: 'm1' } }, res);
+    return res.json.mock.calls[0][0].perksUnlocked;
+  };
+
+  it('other viewers see the same perks for every Grandmaster, so a flag never shows', async () => {
+    const plain = await perksOf({ explorerRank: 'GRANDMASTER' }, 'someone');
+    expect(plain).toContain(INCLUDED);
+    for (const flag of [{ fraudSuspect: true }, { suspendedAt: new Date() }]) {
+      expect(await perksOf({ explorerRank: 'GRANDMASTER', ...flag }, 'someone')).toEqual(plain);
+    }
+    expect(await perksOf({ explorerRank: 'SAGE' }, 'someone')).not.toContain(INCLUDED);
+  });
+
+  it("the member's own list follows the pass they really have", async () => {
+    expect(await perksOf({ explorerRank: 'GRANDMASTER' }, 'm1')).toContain(INCLUDED);
+    expect(await perksOf({ explorerRank: 'GRANDMASTER', fraudSuspect: true }, 'm1')).not.toContain(INCLUDED);
+  });
+});

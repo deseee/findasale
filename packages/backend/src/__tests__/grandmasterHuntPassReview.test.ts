@@ -40,13 +40,14 @@ jest.mock('../lib/dropUserSockets', () => ({ dropUserSockets: jest.fn() }));
 
 import { effectiveRank, higherRank, rankAtLeastWhere, rankForXp, withHeldRank } from '../lib/explorerRank';
 import { hasHuntPass, hasPaidHuntPass, hasRankHuntPass, huntPassHolderWhere, HUNT_PASS_INCLUDED_NOTICE, PAID_PASS_STILL_RENEWS } from '../lib/huntPass';
-import { awardXp, refundSpentXp, spendXp } from '../services/xpService';
+import { awardXp, getLeaderboard, refundSpentXp, spendXp } from '../services/xpService';
 import { refundBoost } from '../services/boostService';
 import { settleIncludedMembersSignups, settleUnansweredSignup, SIGNUP_PAID_TEXT, SIGNUP_UNKNOWN_TEXT } from '../services/huntPassSignupSettlement';
 import { findStoredCardPayment } from '../services/squareBillingService';
 import { notifyPayingGrandmasters, runHuntPassFollowUps } from '../jobs/squareBillingChargeJob';
 import { deleteNotification, getNotifications } from '../controllers/notificationInboxController';
 import { getCollectorLeague } from '../controllers/loyaltyController';
+import { getShopperLeaderboard } from '../controllers/leaderboardController';
 
 const streaks: any = require('../routes/streaks').default;
 
@@ -217,6 +218,25 @@ describe('accounts that are not in good standing', () => {
   });
 });
 
+describe('public boards', () => {
+  it('shopper, XP and streak boards leave flagged, suspended and deleted accounts off', async () => {
+    const standing = [member('ok', GM), member('flagged', { ...GM, fraudSuspect: true }), member('suspended', { ...GM, suspendedAt: ago(DAY) }), member('deleted', { ...GM, deletedAt: ago(DAY) })];
+    const listed = (where: Row) => standing.filter((u) => fits(u, where)).map((u) => u.id);
+
+    await getShopperLeaderboard({ query: {} } as any, makeRes());
+    const { role, ...shoppers } = mockDb.user.findMany.mock.calls[0][0].where;
+    expect(role).toBe('USER');
+    expect(listed(shoppers)).toEqual(['ok']);
+
+    await getLeaderboard();
+    expect(listed(mockDb.user.findMany.mock.calls[1][0].where)).toEqual(['ok']);
+
+    mockDb.visitStreak = { findMany: jest.fn().mockResolvedValue([]) };
+    await streaks.stack.find((l: any) => l.route?.path === '/leaderboard').route.stack.slice(-1)[0].handle({ query: {} }, makeRes());
+    expect(listed(mockDb.visitStreak.findMany.mock.calls[0][0].where.user)).toEqual(['ok']);
+  });
+});
+
 describe('refunded boosts', () => {
   it('give back the spendable balance only: no lifetime XP, no rank, no 1.5x', async () => {
     users.push(member('u', { ...PAYING, explorerRank: 'SAGE', guildXp: 11990, lifetimeXpEarned: 13000 }));
@@ -293,6 +313,14 @@ describe('telling a paying Grandmaster once', () => {
     );
     await notifyPayingGrandmasters();
     expect(told()).toEqual(['subscribedLater']);
+  });
+
+  it('a deleted notice about a sign-up charge stays as a hidden row, so it is not sent again', async () => {
+    notices.push({ id: 'n', userId: 'u', type: 'huntpass_signup_unknown', body: 'We do not know yet', channel: 'OPERATIONAL' });
+    const res = makeRes();
+    await deleteNotification({ user: { id: 'u' }, params: { id: 'n' } } as any, res);
+    expect(res.body).toEqual({ message: 'Notification deleted' });
+    expect(notices).toEqual([expect.objectContaining({ id: 'n', channel: 'DISMISSED' })]);
   });
 
   it('other notifications are really deleted', async () => {

@@ -983,7 +983,9 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
     if (benefits.legendaryEarlyAccessHours > 0) {
       perksUnlocked.push(`${benefits.legendaryEarlyAccessHours}-hour legendary early access`);
     }
-    if (hasRankHuntPass(user)) {
+    // The member's own answer follows their pass. For anyone else it is what the rank includes: a missing line on another
+    // account would show that it is flagged or suspended.
+    if (req.user?.id === id ? hasRankHuntPass(user) : rank === 'GRANDMASTER') {
       perksUnlocked.push('Hunt Pass included free: see Rare and Legendary items right away');
     }
     if (benefits.microSinksAvailable.scoutReveal) {

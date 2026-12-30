@@ -5,6 +5,7 @@ import { buildSaleProductsJsonLd } from '@/lib/seo/productJsonLd';
 import { logIsrWrite } from '@/lib/isrWriteLogger'; // ADR-2026-09-16: ISR regeneration logging
 import { isValidSaleId, goneSaleRedirectPath, isThinSale } from '@/lib/seo/salePage'; // 2026-11-19: GSC 404 cleanup
 import { canonicalCitySlug } from '../../lib/seo/citySlug';
+import { cacheSecondsUntil } from '../../lib/seo/pageCacheTime';
 import { dayKeyIn, formatSaleDate, formatSaleTime, saleDayKey, saleIsoDate, saleTimeZoneOf, type SaleDateField } from '../../lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -2911,7 +2912,12 @@ export const getStaticProps: GetStaticProps<SaleDetailPageProps> = async ({ para
     await logIsrWrite('sales/[id]', isEnded ? 'success_ended' : 'success_active');
     return {
       props: { ogData, initialData, eventSeriesData, noindex, unavailableAfter },
-      revalidate: isEnded ? 2592000 : 604800,
+      // Made again when the next held item opens (or a sale in its early hours does), so it joins the saved item list.
+      revalidate: cacheSecondsUntil(
+        sale.locked ? sale.unlocksAt : sale.nextItemOpensAt,
+        isEnded ? 2592000 : 604800,
+        300
+      ),
     };
   } catch (err) {
     // Network/timeout/parse failure: render the shell, let the client fetch and ISR retry

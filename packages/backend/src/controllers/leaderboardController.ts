@@ -3,7 +3,7 @@ import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { publicMemberLabel } from '../utils/publicDisplayName';
 import { opaqueUserId } from '../utils/opaqueUserId';
-import { HUNT_PASS_SELECT, hasHuntPass } from '../lib/huntPass';
+import { HUNT_PASS_SELECT, goodStandingWhere, hasHuntPass } from '../lib/huntPass';
 import { effectiveRank } from '../lib/explorerRank';
 
 /**
@@ -15,6 +15,8 @@ export const getShopperLeaderboard = async (req: Request, res: Response) => {
     const users = await prisma.user.findMany({
       where: {
         role: 'USER',
+        // hasHuntPass below is false for a flagged or suspended Grandmaster, so listing them would give that away.
+        ...goodStandingWhere(),
       },
       select: {
         id: true,

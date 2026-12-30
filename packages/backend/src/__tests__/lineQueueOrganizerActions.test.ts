@@ -202,6 +202,47 @@ describe('only an opened line can be joined', () => {
   });
 });
 
+describe('the organizer and their team take no place in their own line', () => {
+  const member = (over: any) =>
+    mockFake.prisma.workspaceMember.insert({ workspaceOwnerId: 'org1', userId: null, organizer: null, acceptedAt: DAY1, graceRemovedAt: null, ...over });
+  const lookups = () => {
+    // runsOrganizerSales asks for the account's own organizer first, then for a membership by either id
+    mockFake.prisma.workspaceMember.findFirst = async ({ where }: any) =>
+      mockFake.prisma.workspaceMember.rows.find(
+        (m: any) =>
+          m.workspaceOwnerId === where.workspace.ownerId && m.acceptedAt && !m.graceRemovedAt &&
+          where.OR.some((who: any) => (who.userId ? m.userId === who.userId : m.organizerId === who.organizerId))
+      ) ?? null;
+  };
+  beforeEach(() => {
+    member({ userId: 'helper' });
+    member({ organizerId: 'org2', organizer: { userId: 'other' } }); // a member by their own organizer account
+    member({ userId: 'invited', acceptedAt: null });
+    member({ userId: 'removed', graceRemovedAt: DAY1 });
+    lookups();
+  });
+
+  it('Start Line leaves them out, checked in or subscribed, and keeps everyone else', async () => {
+    for (const userId of ['ou', 'a', 'helper', 'other', 'invited']) mockFake.prisma.saleCheckin.insert({ saleId: 's1', userId, checkinAt: DAY1 });
+    ['ou', 'helper', 'removed'].forEach((userId, i) => mockFake.prisma.saleSubscriber.insert({ saleId: 's1', userId, phone: `+1269555010${i}` }));
+    expect((await call(startLine, 'ou')).statusCode).toBe(200);
+    expect(rows().map((r) => r.userId).sort()).toEqual(['a', 'invited', 'removed']);
+  });
+
+  it.each([['ou'], ['helper'], ['other']])('%s cannot join and is not offered the button', async (userId) => {
+    const res = await call(joinLine, userId);
+    expect(res.statusCode).toBe(403);
+    expect(res.body.message).toBe('You run this sale, so you do not need a place in line');
+    expect(rows()).toHaveLength(0);
+    expect((await call(getMyPosition, userId)).body.canJoin).toBe(false);
+  });
+
+  it.each([['invited'], ['removed'], ['a']])('%s is not on the team and joins as usual', async (userId) => {
+    expect((await call(getMyPosition, userId)).body.canJoin).toBe(true);
+    expect((await call(joinLine, userId)).statusCode).toBe(201);
+  });
+});
+
 describe('skip cannot be used to run up texts or numbers', () => {
   const consent = () =>
     mockFake.prisma.saleSubscriber.insert({ saleId: 's1', userId: 'a', phone: '+12695550101', smsConsentAt: DAY1 });

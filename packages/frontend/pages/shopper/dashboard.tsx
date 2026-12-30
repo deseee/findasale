@@ -20,7 +20,7 @@ import Link from 'next/link';
 import api from '../../lib/api';
 import { getItemImageUrl } from '../../lib/imageUtils';
 import { useAuth } from '../../components/AuthContext';
-import { userHasHuntPass } from '../../lib/huntPass';
+import { huntPassIncludedWithRank, userHasHuntPass } from '../../lib/huntPass';
 import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import Head from 'next/head';
@@ -436,6 +436,7 @@ const ShopperDashboard = () => {
                 guildXp={xpProfile.guildXp}
                 xpToNext={NEXT_RANK_THRESHOLDS[xpProfile.explorerRank]}
                 userName={user?.firstName || user?.name || 'Explorer'}
+                huntPassIncluded={huntPassIncludedWithRank(xpProfile)}
               />
             ) : (
               <div className="h-64 rounded-lg border border-warm-200 dark:border-gray-700 flex items-center justify-center bg-white dark:bg-gray-800">
@@ -496,7 +497,7 @@ const ShopperDashboard = () => {
           </div>
 
           {/* 4. Hunt Pass CTA strip (keep it slim) */}
-          {user && xpProfile && !userHasHuntPass(user) && xpProfile.explorerRank !== 'GRANDMASTER' && (
+          {user && xpProfile && !userHasHuntPass(user) && !userHasHuntPass(xpProfile) && (
             <div className="flex items-center justify-between bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 rounded-lg px-4 py-3 mb-6">
               <span className="text-sm text-purple-800 dark:text-purple-200">
                 ⭐ <strong>Hunt Pass</strong>. Earn 1.5x XP on every purchase
@@ -638,7 +639,7 @@ const ShopperDashboard = () => {
 
               {/* Rank Benefits: what the shopper's current rank unlocks */}
               {xpProfile && !xpLoading && (
-                <RankBenefitsCard rank={xpProfile.explorerRank} />
+                <RankBenefitsCard rank={xpProfile.explorerRank} huntPassIncluded={huntPassIncludedWithRank(xpProfile)} />
               )}
 
               {/* Hunt Pass Active Badge */}

@@ -1,12 +1,15 @@
 /**
- * Sale visit XP (services/saleVisitXpService.ts): check-ins, page views, photo station scans, photo shares and clicks on
- * share links spend ONE budget of 2 sales a day and 100 XP a month, never at a sale the member runs, and requests at the
- * same moment cannot overspend it. Also the monthly caps on the awards other people trigger, and the haul like bonus.
+ * Sale visit XP (services/saleVisitXpService.ts): turning up (check-ins, photo station scans) and looking (page views,
+ * photo shares, clicks on share links) each pay at 2 sales a day, and together 100 XP a month, never at a sale the member
+ * runs, and requests at the same moment cannot overspend it. Also the monthly caps on RSVPs, haul posts and the
+ * awards other people trigger, and the haul like bonus.
  * The real services and controllers run against a small in-memory ledger. saleVisitXpDb.test.ts repeats the parallel
  * case on a real Postgres.
  */
 const mockDb: any = {};
 jest.mock('../lib/prisma', () => ({ prisma: mockDb }));
+jest.mock('../index', () => ({ prisma: mockDb }));
+jest.mock('../services/achievementService', () => ({ checkAndAward: jest.fn(async () => undefined) }));
 jest.mock('../services/notificationService', () => ({ createNotification: jest.fn().mockResolvedValue({}) }));
 jest.mock('@sentry/node', () => new Proxy({ __esModule: true }, { get: (t: any, k: string) => (k in t ? t[k] : jest.fn()) }));
 jest.mock('../services/revalidationService', () => ({
@@ -26,15 +29,23 @@ jest.mock('../services/loyaltyService', () => ({
   awardStampDetailed: jest.fn(async () => ({ newStamps: [], newMilestones: [] })),
   awardStamp: jest.fn(async () => undefined),
 }));
+const mockJoinOpenLine = jest.fn();
+jest.mock('../lib/lineQueue', () => ({
+  ...jest.requireActual('../lib/lineQueue'),
+  joinOpenLine: (...args: unknown[]) => mockJoinOpenLine(...args),
+}));
 jest.mock('../services/referralTrancheService', () => ({ referralTrancheService: { recordSaleVisit: jest.fn(async () => undefined) } }));
 
 import { awardSaleVisitXp, isOwnSaleForXp, type SaleVisitXpParams } from '../services/saleVisitXpService';
-import { awardCappedXp } from '../services/xpService';
+import { awardCappedXp, MONTHLY_XP_CAPS } from '../services/xpService';
 import { checkCrewVisitBonus } from '../services/crewService';
+import { checkAndAwardLocalLegend } from '../services/badgeService';
+import { awardStampDetailed } from '../services/loyaltyService';
 import { checkInToSale, recordVisit } from '../controllers/saleController';
 import { photoStationScan, awardShareXp } from '../controllers/photoOpController';
 import { recordShareClick } from '../controllers/shareLinksController';
-import { addReaction } from '../controllers/haulPostController';
+import { addReaction, createHaulPost } from '../controllers/haulPostController';
+import { toggleSaleRSVP } from '../controllers/rsvpController';
 import { markClueFound } from '../controllers/treasureHuntQRController';
 
 const db = mockDb;
@@ -184,9 +195,9 @@ beforeEach(() => {
   owners = new Map([[RUNNER, 'org_own']]);
   team = [{ userId: HELPER, organizerId: 'org_own' }];
   sales = new Map(
-    ['a', 'b', 'c', 'd'].map((id): [string, Row] => [id, { id, title: `Sale ${id}`, organizerId: `org_${id}`, status: 'PUBLISHED', deletedAt: null, lat: null, lng: null, startDate: NOW, endDate: NOW, organizer: { timezone: null } }])
+    ['a', 'b', 'c', 'd'].map((id): [string, Row] => [id, { id, title: `Sale ${id}`, organizerId: `org_${id}`, status: 'PUBLISHED', deletedAt: null, lat: null, lng: null, startDate: NOW, endDate: NOW, organizer: { id: `org_${id}`, timezone: null, subscriptionTier: 'PRO' } }])
   );
-  sales.set('own', { ...sales.get('a')!, id: 'own', title: 'Own sale', organizerId: 'org_own' });
+  sales.set('own', { ...sales.get('a')!, id: 'own', title: 'Own sale', organizerId: 'org_own', organizer: { id: 'org_own', timezone: null, subscriptionTier: 'PRO' } });
   Object.keys(db).forEach((k) => delete db[k]);
   Object.assign(db, client(), {
     $transaction: jest.fn(transaction),
@@ -215,22 +226,40 @@ afterEach(() => {
   quiet.forEach((spy) => spy.mockRestore());
 });
 
-describe('one budget for every kind of visit', () => {
-  it('pays at two sales a day, whatever the source, and the third sale pays nothing', async () => {
-    expect(await visit('a', { type: 'SALE_CHECKIN' })).toMatchObject({ xpAwarded: 5, reason: null, newXp: 5 });
-    expect(await visit('b', { type: 'PHOTO_STATION_SCAN' })).toMatchObject({ xpAwarded: 5, reason: null });
-    for (const type of VISIT_TYPES) {
-      expect(await visit('c', { type })).toMatchObject({ xpAwarded: 0, reason: 'DAILY_LIMIT' });
+const TURNING_UP = ['SALE_CHECKIN', 'PHOTO_STATION_SCAN'] as const;
+const LOOKING = ['VISIT', 'SHARE'] as const;
+
+describe('the limits on every kind of visit', () => {
+  it.each([
+    ['turning up', TURNING_UP, LOOKING, /turning up at 2 sales today/],
+    ['looking and sharing', LOOKING, TURNING_UP, /looking at or sharing 2 sales today/],
+  ])('%s pays at two sales a day, the third pays nothing, and the other group is not touched', async (_n, group, other, text) => {
+    expect(await visit('a', { type: group[0] })).toMatchObject({ xpAwarded: 5, reason: null, newXp: 5 });
+    expect(await visit('b', { type: group[1] })).toMatchObject({ xpAwarded: 5, reason: null });
+    for (const type of group) {
+      const out = await visit('c', { type });
+      expect(out).toMatchObject({ xpAwarded: 0, reason: 'DAILY_LIMIT' });
+      expect(out.message).toMatch(text);
     }
     expect(total()).toBe(10);
     expect(users.get(SHOPPER)).toMatchObject({ guildXp: 10, lifetimeXpEarned: 10 });
+    for (const type of other) expect((await visit('c', { type })).xpAwarded).toBe(5);
+  });
+
+  it('two sale pages read in the morning and a click on a share link leave a check-in at a third sale paid', async () => {
+    await visit('a');
+    await visit('b');
+    earned('SHARE', 2, 'd');
+    expect((await visit('c', { type: 'SALE_CHECKIN' })).xpAwarded).toBe(5);
   });
 
   it('the two sales already visited today keep paying for other things done there', async () => {
     await visit('a');
     await visit('b');
     expect((await visit('a', { type: 'SHARE' })).xpAwarded).toBe(5);
-    expect((await visit('b', { type: 'SALE_CHECKIN' })).xpAwarded).toBe(5);
+    await visit('a', { type: 'SALE_CHECKIN' });
+    await visit('b', { type: 'SALE_CHECKIN' });
+    expect((await visit('b', { type: 'PHOTO_STATION_SCAN' })).xpAwarded).toBe(5);
   });
 
   it('yesterday does not count towards today, last month does not count towards this month', async () => {
@@ -271,24 +300,26 @@ describe('one budget for every kind of visit', () => {
   });
 
   it('a check-in that earns nothing still leaves a zero row; nothing else does', async () => {
-    earned('VISIT', 5, 'b');
-    earned('VISIT', 5, 'c');
+    for (const type of ['VISIT', 'SALE_CHECKIN']) {
+      earned(type, 5, 'b');
+      earned(type, 5, 'c');
+    }
     await visit('a', { type: 'SHARE' });
-    expect(mine()).toHaveLength(2);
+    expect(mine()).toHaveLength(4);
     await visit('a', { type: 'SALE_CHECKIN' });
-    expect(mine()[2]).toMatchObject({ type: 'SALE_CHECKIN', points: 0, saleId: 'a' });
+    expect(mine()[4]).toMatchObject({ type: 'SALE_CHECKIN', points: 0, saleId: 'a' });
     // and that zero row does not use up one of the two sales
     jest.setSystemTime(new Date('2026-11-18T15:00:00Z'));
     earned('SALE_CHECKIN', 0, 'd', new Date());
-    expect((await visit('b')).xpAwarded).toBe(5);
-    expect((await visit('c')).xpAwarded).toBe(5);
+    expect((await visit('b', { type: 'SALE_CHECKIN' })).xpAwarded).toBe(5);
+    expect((await visit('c', { type: 'SALE_CHECKIN' })).xpAwarded).toBe(5);
   });
 });
 
 describe('requests at the same moment', () => {
-  it('ten sales at once pay for two', async () => {
+  it.each([['turning up', TURNING_UP], ['looking', LOOKING]])('ten sales at once pay for two (%s)', async (_n, group) => {
     for (let i = 0; i < 10; i++) sales.set(`p${i}`, { ...sales.get('a')!, id: `p${i}` });
-    const results = await Promise.all([...Array(10).keys()].map((i) => visit(`p${i}`, { type: VISIT_TYPES[i % 4] })));
+    const results = await Promise.all([...Array(10).keys()].map((i) => visit(`p${i}`, { type: group[i % 2] })));
     expect(results.filter((r) => r.xpAwarded > 0)).toHaveLength(2);
     expect(total()).toBe(10);
     expect(new Set(lockKeys)).toEqual(new Set([`user-xp:${SHOPPER}`]));
@@ -362,12 +393,12 @@ const send = async (handler: any, userId: string, params: Row, body: Row = {}) =
 
 describe('check-in', () => {
   beforeEach(() => {
-    db.lineEntry = {
-      findUnique: jest.fn(async () => null),
-      findFirst: jest.fn(async () => ({ position: 3 })),
-      create: jest.fn(async () => ({})),
-      update: jest.fn(async () => ({})),
-    };
+    // The line itself is tested in lineQueue*.test.ts: here it is open and gives number 4 to anyone who may join.
+    mockJoinOpenLine.mockReset().mockImplementation(async (_sale: any, _zone: any, _userId: string, mayJoin: boolean) =>
+      mayJoin ? { entry: { position: 4, status: 'WAITING' }, added: true, leftToday: false } : null
+    );
+    (checkAndAwardLocalLegend as unknown as jest.Mock).mockClear();
+    (awardStampDetailed as unknown as jest.Mock).mockClear();
     db.saleCheckin = { upsert: jest.fn(async () => ({})) };
   });
 
@@ -379,22 +410,58 @@ describe('check-in', () => {
     expect(res.body.noXpMessage).toBeUndefined();
   });
 
-  it.each([
-    ['the daily limit', SHOPPER, 'a', 'DAILY_LIMIT', /limit/],
-    ['your own sale', RUNNER, 'own', 'OWN_SALE', /You run this sale/],
-  ])('with %s it still checks in, joins the line and says why there is no XP', async (_n, userId, saleId, reason, text) => {
-    earned('VISIT', 5, 'c');
-    earned('SHARE', 5, 'd');
+  it('over the daily limit it still checks in, joins the line and says why there is no XP', async () => {
+    earned('SALE_CHECKIN', 5, 'c');
+    earned('PHOTO_STATION_SCAN', 5, 'd');
+    const [userId, saleId] = [SHOPPER, 'a'];
     const res = await send(checkInToSale, userId, { saleId });
     expect(res.code).toBe(200);
-    expect(res.body).toMatchObject({ success: true, xpEarned: 0, alreadyCheckedIn: false, noXpReason: reason, queuePosition: 4 });
-    expect(res.body.noXpMessage).toMatch(text);
-    expect(db.lineEntry.create).toHaveBeenCalledTimes(1);
+    expect(res.body).toMatchObject({ success: true, xpEarned: 0, alreadyCheckedIn: false, noXpReason: 'DAILY_LIMIT', queuePosition: 4 });
+    expect(res.body.noXpMessage).toMatch(/daily limit/);
+    expect(mockJoinOpenLine).toHaveBeenCalledTimes(1);
+    expect(mockJoinOpenLine).toHaveBeenCalledWith(expect.objectContaining({ id: saleId, organizerId: 'org_a' }), null, userId, true);
     expect(db.saleCheckin.upsert).toHaveBeenCalledTimes(1);
 
     const again = await send(checkInToSale, userId, { saleId });
-    expect(again.body).toMatchObject({ success: true, xpEarned: 0, alreadyCheckedIn: true });
-    expect(db.lineEntry.create).toHaveBeenCalledTimes(1);
+    expect(again.body).toMatchObject({ success: true, xpEarned: 0, alreadyCheckedIn: true, queuePosition: 4 });
+    expect(again.body.noXpMessage).toBeUndefined(); // tomorrow does pay
+    expect(db.saleCheckin.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['the organizer', RUNNER], ['their team', HELPER]])('%s check in at their own sale without a place in line', async (_n, userId) => {
+    const res = await send(checkInToSale, userId, { saleId: 'own' });
+    expect(res.body).toMatchObject({ success: true, xpEarned: 0, alreadyCheckedIn: false, noXpReason: 'OWN_SALE', queuePosition: null });
+    expect(res.body.noXpMessage).toMatch(/You run this sale/);
+    expect(mockJoinOpenLine).toHaveBeenCalledWith(expect.objectContaining({ id: 'own', organizerId: 'org_own' }), null, userId, false);
+    expect(db.saleCheckin.upsert).toHaveBeenCalledTimes(1);
+    const again = await send(checkInToSale, userId, { saleId: 'own' });
+    expect(again.body).toMatchObject({ alreadyCheckedIn: true, queuePosition: null });
+    expect(again.body.noXpMessage).toMatch(/You run this sale/);
+  });
+
+  it('a repeat scan at the monthly limit names the month, not tomorrow', async () => {
+    earned('VISIT', 95, 'c', '2026-11-02T10:00:00Z');
+    expect((await send(checkInToSale, SHOPPER, { saleId: 'a' })).body.xpEarned).toBe(5);
+    const again = await send(checkInToSale, SHOPPER, { saleId: 'a' });
+    expect(again.body).toMatchObject({ alreadyCheckedIn: true });
+    expect(again.body.noXpMessage).toMatch(/this month's limit of 100 XP/);
+  });
+
+  it('a flagged account gets a plain answer, no badge and no stamp, on every scan', async () => {
+    addUser(SHOPPER, { fraudSuspect: true });
+    for (let scan = 0; scan < 2; scan++) {
+      const res = await send(checkInToSale, SHOPPER, { saleId: 'a' });
+      expect(res.code).toBe(200);
+      expect(res.body).toMatchObject({ success: true, xpEarned: 0, alreadyCheckedIn: false, queuePosition: 4 });
+      expect(res.body.noXpReason).toBeUndefined();
+      expect(res.body.noXpMessage).toBeUndefined();
+    }
+    expect(checkAndAwardLocalLegend).not.toHaveBeenCalled();
+    expect(awardStampDetailed).not.toHaveBeenCalled();
+    addUser(SHOPPER);
+    await send(checkInToSale, SHOPPER, { saleId: 'a' });
+    expect(checkAndAwardLocalLegend).toHaveBeenCalledTimes(1);
+    expect(awardStampDetailed).toHaveBeenCalledTimes(1);
   });
 
   it('checking in at sale after sale stops paying after the second', async () => {
@@ -404,17 +471,19 @@ describe('check-in', () => {
   });
 });
 
-it('POST /sales/:id/visit uses the same budget and says so', async () => {
-  earned('SALE_CHECKIN', 5, 'c');
+it('POST /sales/:id/visit has the same limits as the page view and says so', async () => {
+  earned('SHARE', 5, 'c');
   const first = await send(recordVisit, SHOPPER, { id: 'a' });
   expect(first.body).toMatchObject({ guildXp: 5 });
   expect((await send(recordVisit, SHOPPER, { id: 'a' })).body.message).toMatch(/already visited today/);
   const third = await send(recordVisit, SHOPPER, { id: 'b' });
   expect(third.code).toBe(200);
   expect(third.body).toMatchObject({ xpAwarded: 0, noXpReason: 'DAILY_LIMIT' });
+  addUser('flagged', { fraudSuspect: true });
+  expect((await send(recordVisit, 'flagged', { id: 'a' })).body).toEqual({ message: 'Visit recorded.', xpAwarded: 0, guildXp: 0 });
 });
 
-it('photo station scan and photo share use the same budget', async () => {
+it('photo station scan counts with check-ins, photo share with page views', async () => {
   earned('SALE_CHECKIN', 5, 'c');
   expect((await send(photoStationScan, SHOPPER, { saleId: 'a' })).body).toMatchObject({ xpAwarded: 5, alreadyScanned: false });
   expect((await send(photoStationScan, SHOPPER, { saleId: 'a' })).body).toMatchObject({ xpAwarded: 0, alreadyScanned: true });
@@ -425,7 +494,15 @@ it('photo station scan and photo share use the same budget', async () => {
   expect(blocked.code).toBe(200);
   expect(blocked.body).toMatchObject({ xpAwarded: 0, alreadyScanned: false, noXpReason: 'DAILY_LIMIT' });
   expect(blocked.body.message).toMatch(/daily limit/);
+  expect((await send(awardShareXp, SHOPPER, { saleId: 'b' })).body).toMatchObject({ xpAwarded: 5 });
   expect((await send(photoStationScan, RUNNER, { saleId: 'own' })).body.message).toMatch(/You run this sale/);
+  addUser('flagged', { fraudSuspect: true });
+  for (const handler of [photoStationScan, awardShareXp]) {
+    const { body } = await send(handler, 'flagged', { saleId: 'a' });
+    expect(body).toMatchObject({ xpAwarded: 0 });
+    expect(body.noXpReason).toBeUndefined();
+    expect(body.message).toMatch(/is recorded/);
+  }
 });
 
 describe('share link clicks', () => {
@@ -531,6 +608,48 @@ describe('monthly caps', () => {
     broken.add('ledger.aggregate');
     expect(await awardCappedXp(SHOPPER, 'ORG_FIVE_STAR_REVIEW', 10)).toBeNull();
     expect(ledger).toHaveLength(4);
+  });
+});
+
+describe('RSVPs and haul posts sent at the same moment stay inside their monthly caps', () => {
+  const rowsOf = (type: string, userId = SHOPPER) => ledger.filter((r) => r.type === type && r.userId === userId);
+  const points = (type: string, userId = SHOPPER) => rowsOf(type, userId).reduce((sum, r) => sum + r.points, 0);
+
+  beforeEach(() => {
+    const going = new Set<string>();
+    db.saleRSVP = {
+      findUnique: jest.fn(async ({ where }: any) => (going.has(where.saleId_userId.saleId) ? { id: 'r' } : null)),
+      create: jest.fn(async ({ data }: any) => { going.add(data.saleId); return data; }),
+    };
+    db.uGCPhoto = { create: jest.fn(async ({ data }: any) => ({ id: 1, ...data })) };
+    for (let i = 0; i < 14; i++) sales.set(`r${i}`, { ...sales.get('a')!, id: `r${i}`, organizer: { userId: RUNNER } });
+  });
+
+  it.each([
+    ['without a Hunt Pass', {}, 10],
+    ['with one', PASS, 7],
+  ])('RSVP: 20 XP a month %s', async (_n, pass, paid) => {
+    addUser(SHOPPER, pass as Row);
+    const answers = await Promise.all([...Array(14).keys()].map((i) => send(toggleSaleRSVP, SHOPPER, { id: `r${i}` })));
+    expect(answers.every((res) => res.body.isGoing === true)).toBe(true); // the RSVP itself always goes through
+    expect(rowsOf('RSVP')).toHaveLength(paid as number);
+    expect(points('RSVP')).toBe(20);
+    expect(users.get(SHOPPER)!.guildXp).toBe(20);
+  });
+
+  it('haul posts: the author is paid for 4 a month, the organizer up to their cap', async () => {
+    earned('ORG_HAUL_FROM_SALE', MONTHLY_XP_CAPS.ORG_HAUL_FROM_SALE - 7, 'r0', NOW, RUNNER);
+    const answers = await Promise.all([...Array(14).keys()].map((i) => send(createHaulPost, SHOPPER, {}, { photoUrl: 'x', saleId: `r${i}` })));
+    expect(answers.every((res) => res.code === 201)).toBe(true);
+    expect(rowsOf('HAUL_POST')).toHaveLength(4);
+    expect(points('ORG_HAUL_FROM_SALE', RUNNER)).toBe(MONTHLY_XP_CAPS.ORG_HAUL_FROM_SALE);
+  });
+
+  it('a post or an RSVP still goes through when the XP cannot be added', async () => {
+    broken.add('$transaction');
+    expect((await send(createHaulPost, SHOPPER, {}, { photoUrl: 'x', saleId: 'r1' })).code).toBe(201);
+    expect((await send(toggleSaleRSVP, SHOPPER, { id: 'r1' })).body.isGoing).toBe(true);
+    expect(ledger).toHaveLength(0);
   });
 });
 

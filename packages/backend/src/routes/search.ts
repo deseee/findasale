@@ -6,6 +6,7 @@ import { getVisionLabels } from '../services/cloudAIService';
 import { upload } from '../controllers/uploadController';
 import { notifyOnSearch } from '../controllers/searchNotificationController'; // #455
 import { searchItemSaleIds } from '../services/itemSearchService';
+import { parseRarityFilter, rarityWhere } from '../utils/rarityFilter';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { searchLimiter } from '../middleware/rateLimiter';
 import { optionalAuthenticate, AuthRequest } from '../middleware/auth';
@@ -14,7 +15,7 @@ import { takeVisitorAiCall, recordVisitorVisionCall } from '../lib/visitorAiBudg
 import { captureUnmetDemand } from '../services/unmetDemandService';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { saleDateFields, withSaleDateFields } from '../utils/saleTimeZone';
-import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // 2026-10-13: public lists never show items still in an early-access window
+import { notEmbargoedForPublicWhere, notEmbargoedForViewerWhere } from '../lib/saleLocationPrivacy'; // 2026-10-13: public lists never show items still in an early-access window
 
 const router = Router();
 
@@ -27,6 +28,7 @@ const searchQuerySchema = z.object({
   priceMin: z.coerce.number().int().optional(),
   priceMax: z.coerce.number().int().optional(),
   condition: z.string().optional(),
+  rarity: z.string().optional().transform(parseRarityFilter), // RARE, LEGENDARY or RARE_OR_LEGENDARY; items only
   category: z.string().optional(),
   saleStatus: z.string().optional().default('all'),
   sortBy: z.string().optional().default('recent'),
@@ -57,11 +59,14 @@ const randomQuerySchema = z.object({
  * hasMoreSales says whether type=sales has another page after this one (type=all always holds the first sales page).
  * asOf is the time the sale dates were held against. Send it back with the next page, so a sale that ends in between
  * doesn't move the pages along and hide another.
+ * A signed-in shopper also finds the held items their pass or rank opens early, so their answer is never cached for others.
  */
-router.get('/', searchLimiter, async (req: Request, res: Response) => {
+router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, res: Response) => {
   try {
+    const viewer = req.user ?? undefined;
+    if (viewer) res.set('Cache-Control', 'private, no-store');
     const validatedQuery = searchQuerySchema.parse(req.query);
-    const { q, type, page, limit, priceMin, priceMax, condition, category, saleStatus, sortBy, saleType, saleSubtype, asOf } = validatedQuery;
+    const { q, type, page, limit, priceMin, priceMax, condition, rarity, category, saleStatus, sortBy, saleType, saleSubtype, asOf } = validatedQuery;
     const skip = (page - 1) * limit;
 
     // Strip ", ST" state suffix so "san diego, CA" → "san diego" for city matching
@@ -93,7 +98,12 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
       ],
       sale: { status: 'PUBLISHED', ...(itemSaleGates.length > 0 ? { AND: itemSaleGates } : {}) },
       // AND-ed, not spread: PUBLIC_ITEM_FILTER's own `status` key used to overwrite status: 'AVAILABLE' (2026-10-13)
-      AND: [PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }, notEmbargoedForPublicWhere(now)],
+      AND: [
+        PUBLIC_ITEM_FILTER,
+        { status: 'AVAILABLE' },
+        viewer ? notEmbargoedForViewerWhere(viewer, now) : notEmbargoedForPublicWhere(now),
+        ...(rarity ? [rarityWhere(rarity)] : []),
+      ],
     };
 
     // Apply price filters
@@ -137,6 +147,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
               photoUrls: true,
               category: true,
               condition: true,
+              rarity: true, // the badge on the item card
               status: true,
               priceBeforeMarkdown: true,
               markdownApplied: true,
@@ -165,6 +176,8 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
             q,
             category,
             condition,
+            rarity,
+            viewer,
             priceMin: priceMin !== undefined ? priceMin / 100 : undefined,
             priceMax: priceMax !== undefined ? priceMax / 100 : undefined,
           })

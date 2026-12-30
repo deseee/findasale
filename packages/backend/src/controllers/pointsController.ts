@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { XP_AWARDS } from '../services/xpService';
-import { awardSaleVisitXp } from '../services/saleVisitXpService';
+import { awardSaleVisitXp, noXpNote } from '../services/saleVisitXpService';
 import { prisma } from '../lib/prisma';
 import { referralTrancheService } from '../services/referralTrancheService';
 
@@ -37,7 +37,7 @@ export const trackSaleVisit = async (req: AuthRequest, res: Response) => {
       return res.status(200).json({ message: 'Sale visit not counted', xpAwarded: 0, authenticated: true });
     }
 
-    // One page view award per member and sale, ever, inside the shared visit budget. The key makes that hold for two
+    // One page view award per member and sale, ever, inside the limits on visit XP. The key makes that hold for two
     // requests at the same moment too.
     const result = await awardSaleVisitXp({
       userId: req.user.id,
@@ -67,12 +67,12 @@ export const trackSaleVisit = async (req: AuthRequest, res: Response) => {
     }
 
     if (result.reason) {
-      // Limit reached, own sale, fraud suspect or other issue — return success to avoid exposing fraud status
+      // Limit reached, own sale, fraud suspect or other issue. Always a success, and noXpNote leaves the reason out when
+      // the account is flagged, so the answer never gives that away.
       return res.status(200).json({
         message: 'Sale visit tracked',
         xpAwarded: 0,
-        noXpReason: result.reason,
-        noXpMessage: result.message,
+        ...noXpNote(result),
         authenticated: true,
       });
     }

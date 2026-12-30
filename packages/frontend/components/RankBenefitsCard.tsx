@@ -1,10 +1,12 @@
 import React from 'react';
 import { ExplorerRank } from './RankBadge';
 import { Check } from 'lucide-react';
+import { INCLUDED_PASS_PERK, ownRankPerks } from '../lib/huntPass';
 
 interface RankBenefitsCardProps {
   rank: ExplorerRank;
   compact?: boolean;
+  huntPassIncluded?: boolean; // the server says this member's rank includes the pass (huntPassSource 'rank')
 }
 
 const RANK_BENEFITS: Record<ExplorerRank, string[]> = {
@@ -43,7 +45,7 @@ const RANK_BENEFITS: Record<ExplorerRank, string[]> = {
     '90 min holds',
     'Auto-confirm all holds',
     'Legendary early access (6h)',
-    'Hunt Pass included free: see Rare and Legendary items right away',
+    INCLUDED_PASS_PERK,
     'Unlimited wishlist saves',
     'All cosmetics free',
     'Permanent Hall of Fame entry',
@@ -64,8 +66,9 @@ const RANK_LABELS: Record<ExplorerRank, string> = {
 export const RankBenefitsCard: React.FC<RankBenefitsCardProps> = ({
   rank,
   compact = false,
+  huntPassIncluded = false,
 }) => {
-  const benefits = RANK_BENEFITS[rank];
+  const benefits = ownRankPerks(RANK_BENEFITS[rank], huntPassIncluded);
   const currentRankIndex = RANK_ORDER.indexOf(rank);
   const nextRank = currentRankIndex < RANK_ORDER.length - 1 ? RANK_ORDER[currentRankIndex + 1] : null;
   const nextRankBenefits = nextRank ? RANK_BENEFITS[nextRank].slice(0, 3) : [];

@@ -1736,7 +1736,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     emptyText={mp.statusLoaded ? 'Not listed on any marketplace yet' : 'Not listed on eBay or Discogs'}
                   />
                   {lastEditedLabel ? (
-                    <span className="text-[11px] text-warm-500 dark:text-warm-400" title={lastEditedTitle}>{lastEditedLabel}</span>
+                    <span className="text-[11px] text-warm-600 dark:text-warm-400" title={lastEditedTitle}>{lastEditedLabel}</span>
                   ) : null}
                 </div>
               </div>
@@ -1998,7 +1998,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   placeholder="e.g. Danner, Sony, Pyrex. Leave blank if unbranded"
                   className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg focus:ring-2 focus:ring-amber-500"
                 />
-                <div className="text-xs text-gray-400 mt-0.5">
+                <div className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
                   Required by eBay for many categories. Your value is always used exactly as entered.
                 </div>
               </div>
@@ -2100,7 +2100,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
-                      MPN <span className="text-warm-400 font-normal">(optional)</span>
+                      MPN <span className="text-warm-600 dark:text-warm-300 font-normal">(optional)</span>
                     </label>
                     <input
                       type="text"
@@ -2112,7 +2112,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
-                      UPC <span className="text-warm-400 font-normal">(optional)</span>
+                      UPC <span className="text-warm-600 dark:text-warm-300 font-normal">(optional)</span>
                     </label>
                     <input
                       type="text"
@@ -2124,7 +2124,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
-                      ISBN <span className="text-warm-400 font-normal">(books/comics only)</span>
+                      ISBN <span className="text-warm-600 dark:text-warm-300 font-normal">(books/comics only)</span>
                     </label>
                     <input
                       id="item-isbn"
@@ -2141,7 +2141,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   {/* FCC ID: always available inside Product IDs (see note above) */}
                   <div>
                     <label htmlFor="item-fcc-id" className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
-                      FCC ID <span className="text-warm-400 font-normal">(optional)</span>
+                      FCC ID <span className="text-warm-600 dark:text-warm-300 font-normal">(optional)</span>
                     </label>
                     <input
                       id="item-fcc-id"
@@ -2152,7 +2152,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                       placeholder="A3LSMG991U"
                       className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg focus:ring-2 focus:ring-amber-500"
                     />
-                    <p className="text-xs text-warm-500 dark:text-warm-400 mt-0.5">
+                    <p className="text-xs text-warm-600 dark:text-warm-400 mt-0.5">
                       Found on the device label or battery compartment (e.g. A3LSMG991U)
                     </p>
                   </div>
@@ -2163,7 +2163,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
-                      Size <span className="text-warm-400 font-normal">(optional)</span>
+                      Size <span className="text-warm-600 dark:text-warm-300 font-normal">(optional)</span>
                     </label>
                     <input
                       type="text"
@@ -2175,7 +2175,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
-                      Color <span className="text-warm-400 font-normal">(optional)</span>
+                      Color <span className="text-warm-600 dark:text-warm-300 font-normal">(optional)</span>
                     </label>
                     <input
                       type="text"
@@ -2187,7 +2187,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
-                      Material <span className="text-warm-400 font-normal">(optional)</span>
+                      Material <span className="text-warm-600 dark:text-warm-300 font-normal">(optional)</span>
                     </label>
                     <input
                       type="text"
@@ -2198,7 +2198,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     />
                   </div>
                 </div>
-                <div className="text-xs text-gray-400 -mt-1">
+                <div className="text-xs text-gray-600 dark:text-gray-300 -mt-1">
                   Used by clothing/apparel-style marketplace listings (Poshmark, Mercari, Vinted, Grailed) and eBay item specifics. Leave blank if not applicable.
                 </div>
               </ItemFormSection>
@@ -2256,7 +2256,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
               {/* Feature #407: Flip Tracker ROI: Cost Basis */}
               <div>
                 <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
-                  Cost Basis <span className="text-warm-400 dark:text-warm-500 font-normal">(optional)</span>
+                  Cost Basis <span className="text-warm-600 dark:text-warm-300 font-normal">(optional)</span>
                 </label>
                 <input
                   type="number"
@@ -2267,7 +2267,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   onChange={(e) => setFormData({ ...formData, costBasis: e.target.value })}
                   className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg focus:ring-2 focus:ring-amber-500"
                 />
-                <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">What did you pay for this? Used to calculate ROI in Flip Report.</p>
+                <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">What did you pay for this? Used to calculate ROI in Flip Report.</p>
               </div>
 
               {/* Reverse auction: both amounts in dollars */}
@@ -2305,7 +2305,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                       />
                     </div>
                   </div>
-                  <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">
+                  <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">
                     {item?.reverseAuction
                       ? 'The price drops by this amount each day until it reaches the lowest price.'
                       : 'The price is not dropping yet. Enter both amounts and save to start the daily drop.'}
@@ -2325,7 +2325,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     onChange={(e) => setFormData({ ...formData, auctionEndTime: e.target.value })}
                     className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg focus:ring-2 focus:ring-amber-500"
                   />
-                  <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">
+                  <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">
                     Default: night before sale starts at 8:00 PM
                   </p>
                 </div>
@@ -2475,9 +2475,9 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                                 }}
                                 className="w-24 px-3 py-1.5 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
                               />
-                              <span className="text-sm text-gray-500">%</span>
+                              <span className="text-sm text-gray-600 dark:text-gray-300">%</span>
                               {acceptDollar && (
-                                <span className="text-xs text-gray-500 dark:text-gray-400">
+                                <span className="text-xs text-gray-600 dark:text-gray-400">
                                   → offers above <span className="font-semibold text-green-600 dark:text-green-400">${acceptDollar}</span> will be auto-accepted
                                 </span>
                               )}
@@ -2501,9 +2501,9 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                                 }}
                                 className="w-24 px-3 py-1.5 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
                               />
-                              <span className="text-sm text-gray-500">%</span>
+                              <span className="text-sm text-gray-600 dark:text-gray-300">%</span>
                               {declineDollar && (
-                                <span className="text-xs text-gray-500 dark:text-gray-400">
+                                <span className="text-xs text-gray-600 dark:text-gray-400">
                                   → offers below <span className="font-semibold text-red-600 dark:text-red-400">${declineDollar}</span> will be auto-declined
                                 </span>
                               )}
@@ -2538,7 +2538,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                       Keep out of automatic markdowns
                     </label>
                   </div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 ml-6">
+                  <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 ml-6">
                     This item's price will never be automatically reduced, even if the sale or a markdown cycle would otherwise mark it down. If it is marked down now, saving puts it back at its price before the markdown, unless you also change the price.
                   </p>
                 </div>
@@ -2563,7 +2563,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     )}
                   </div>
 
-                  <p className="text-xs text-warm-500 dark:text-warm-400 -mt-1 mb-3">
+                  <p className="text-xs text-warm-600 dark:text-warm-400 -mt-1 mb-3">
                     Applies right away, no need to save.
                   </p>
 
@@ -2586,7 +2586,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                       <p className="text-sm text-warm-600 dark:text-warm-300">
                         Spend XP to create a shopper-facing discount on this item. No stacking with shopper coupons.
                       </p>
-                      <p className="text-xs text-warm-500 dark:text-warm-400">
+                      <p className="text-xs text-warm-600 dark:text-warm-400">
                         Your XP Balance: <span className="font-semibold">{user?.guildXp || 0} XP</span>
                       </p>
                       {!item.saleId && (
@@ -2655,7 +2655,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         Local pickup only (no shipping)
                       </label>
                     </div>
-                    <p className="text-xs text-gray-500 mt-1 ml-6">
+                    <p className="text-xs text-gray-600 dark:text-gray-300 mt-1 ml-6">
                       When checked, this item uses a local pickup policy on eBay and is hidden from Google Shopping, instead of calculated/flat-rate shipping. Poshmark, Mercari, Vinted, Grailed and Etsy only sell with shipping, so it is not listed there and any listing already up is taken down.
                     </p>
                     {showLocalPickupNudge && formData.ebayShippingOverride !== 'LOCAL_PICKUP_ONLY' && !(item?.listingType === 'KIT' && formData.ebayShippingOverride === 'DONT_LIST') && (
@@ -2734,7 +2734,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         field is empty, never auto-filled. Fails silently (hint just doesn't
                         appear) if the suggestion call errors -- must never block Save. */}
                     {!formData.shippingPrice && shippingSuggestionLoading && (
-                      <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">Getting a suggested price…</p>
+                      <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">Getting a suggested price…</p>
                     )}
                     {!formData.shippingPrice && !shippingSuggestionLoading && shippingSuggestion && (
                       <div className="mt-1 flex items-center gap-2 flex-wrap">
@@ -2753,7 +2753,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         </button>
                       </div>
                     )}
-                    <p className="text-xs text-gray-500 mt-1">
+                    <p className="text-xs text-gray-600 dark:text-gray-300 mt-1">
                       Charged to the buyer at checkout. Estimated prices already include our platform fee so you don&apos;t come up short. This is an estimate, not a live carrier quote. Actual cost depends on where the buyer lives.
                     </p>
                     {/* ADR-115 Phase 3, Part B: one genuine live Shippo quote to sanity-check the
@@ -2816,7 +2816,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     Offer free shipping when cross-listed to other marketplaces (Mercari, etc.)
                   </label>
                 </div>
-                <p className="text-xs text-gray-500 mt-1">
+                <p className="text-xs text-gray-600 dark:text-gray-300 mt-1">
                   Unchecked means the buyer pays shipping on Mercari and similar marketplaces. Checking this means you absorb the shipping cost there instead.
                 </p>
               </div>
@@ -2845,7 +2845,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                             </option>
                           ))}
                         </select>
-                        <p className="text-xs text-gray-500 mt-1">
+                        <p className="text-xs text-gray-600 dark:text-gray-300 mt-1">
                           Auto uses your eBay Settings default. Pick a specific policy to set shipping for just this item.
                         </p>
                         {/* 2026-09-01 (Patrick-directed): policies like the Golf Club / Guitar ones carry
@@ -2892,7 +2892,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         <option value="FURNITURE">Furniture</option>
                         <option value="ONE_WAY_PALLET">Pallet (one-way)</option>
                       </select>
-                      <p className="text-xs text-gray-500 mt-1">
+                      <p className="text-xs text-gray-600 dark:text-gray-300 mt-1">
                         Soft-sided or padded packaging (Parcel/Padded Envelope, Padded Bag,
                         Roll/Tube, Tough Bag), items over 50 lb, or boxes longer than 48in can
                         add a carrier handling surcharge to the shipping cost.
@@ -3095,7 +3095,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     }}
                     className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg focus:ring-2 focus:ring-amber-500"
                   />
-                  <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">Describes what is inside one lot (for example a "set of 8" sold together). It does not change your In stock number.</p>
+                  <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">Describes what is inside one lot (for example a "set of 8" sold together). It does not change your In stock number.</p>
                   {lotToConfirm !== null && (
                     <div className="mt-2" data-testid="lot-count-confirm">
                       <p className="text-xs text-amber-700 dark:text-amber-300">Shoppers do not see this number yet. Confirm it only if one lot really has {lotToConfirm} pieces.</p>
@@ -3129,7 +3129,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     onBlur={() => setInStockText(String(parseInStockText(inStockText)))}
                     className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg focus:ring-2 focus:ring-amber-500"
                   />
-                  <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">Saving updates this number on FindA.Sale and on every connected marketplace that can take a count. Sales on any channel lower it automatically.</p>
+                  <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">Saving updates this number on FindA.Sale and on every connected marketplace that can take a count. Sales on any channel lower it automatically.</p>
                 {stockCountNote && (
                   <p className="text-xs text-amber-700 dark:text-amber-400 mt-1" data-testid="stock-count-note">{stockCountNote}</p>
                 )}
@@ -3236,7 +3236,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         placeholder="e.g., #EF4444 or red"
                         className="w-full border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                        aria-label="e.g., #EF4444 or red" />
-                      <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">
+                      <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">
                         Used for color-coded discount rules
                       </p>
                     </div>
@@ -3254,7 +3254,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                 <div>
                   <div className="flex items-center gap-2 mb-2">
                     <label className="block text-sm font-medium text-warm-700 dark:text-warm-300">
-                      Room / Area Tag <span className="text-warm-400 dark:text-warm-500 font-normal">(optional)</span>
+                      Room / Area Tag <span className="text-warm-600 dark:text-warm-300 font-normal">(optional)</span>
                     </label>
                   </div>
                   <input
@@ -3264,7 +3264,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     onChange={(e) => setFormData({ ...formData, roomTag: e.target.value })}
                     className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 dark:bg-gray-800 dark:text-warm-100 rounded-lg focus:ring-2 focus:ring-amber-500"
                   />
-                  <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">Helps shoppers find items by location at Dorm Dash or multi-room sales.</p>
+                  <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">Helps shoppers find items by location at Dorm Dash or multi-room sales.</p>
                 </div>
 
                 {/* Feature #136: QR Code Auto-Embedding toggle */}
@@ -3279,7 +3279,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   <label htmlFor="qrEmbedEnabled" className="text-sm font-medium text-warm-700 dark:text-warm-300 cursor-pointer">
                     Embed QR code in exported photos
                   </label>
-                  <p className="text-xs text-warm-500 dark:text-warm-400">
+                  <p className="text-xs text-warm-600 dark:text-warm-400">
                     QR codes link to this item&apos;s page on FindA.Sale
                   </p>
                 </div>
@@ -3400,7 +3400,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         className={`w-full font-bold py-2 px-4 rounded-lg transition-colors ${
                           ebayConnected
                             ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                            : 'bg-gray-400 text-gray-600 cursor-not-allowed'
+                            : 'bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200 cursor-not-allowed'
                         } disabled:opacity-50`}
                       >
                         {ebayPushPending ? 'Publishing...' : 'Publish to eBay now'}
@@ -3419,7 +3419,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         className={`w-full font-bold py-2 px-4 rounded-lg transition-colors ${
                           ebayConnected
                             ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                            : 'bg-gray-400 text-gray-600 cursor-not-allowed'
+                            : 'bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200 cursor-not-allowed'
                         } disabled:opacity-50`}
                       >
                         {ebayPushPending ? 'Pushing...' : 'Push to eBay'}
@@ -3501,7 +3501,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         )}
                       </div>
                       {discogsMatch && discogsMatch.status !== 'not_in_discogs' && (discogsMatch.listing.releaseMismatch || !discogsMatch.canPush) && (
-                        <p className="text-xs text-warm-500 dark:text-gray-400">
+                        <p className="text-xs text-warm-600 dark:text-gray-400">
                           {discogsMatch.listing.releaseMismatch
                             ? 'Fix the release on your listing before updating it.'
                             : 'Choose the matching Discogs release above before updating the listing.'}
@@ -3538,7 +3538,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         </button>
                       </div>
                       {!discogsMatch.canPush ? (
-                        <p className="text-xs text-warm-500 dark:text-gray-400">
+                        <p className="text-xs text-warm-600 dark:text-gray-400">
                           Choose the matching Discogs release above to turn on pushing. Discogs listings are tied to one
                           exact pressing, so we won&apos;t guess.
                         </p>
@@ -3689,7 +3689,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                       ? 'text-amber-700 dark:text-amber-400'
                       : savedAt
                         ? 'text-green-700 dark:text-green-400'
-                        : 'text-warm-500 dark:text-warm-400'
+                        : 'text-warm-600 dark:text-warm-400'
                 }`}
                 data-testid="edit-item-save-result"
               >
@@ -3807,7 +3807,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                 <p className="text-sm text-warm-600 dark:text-warm-300 mb-4">
                   Spend <span className="font-semibold">{pendingXpToSpend} XP</span> to apply a ${(pendingXpToSpend / 200) * 2} discount to this item?
                 </p>
-                <p className="text-xs text-warm-500 dark:text-warm-400 mb-6">
+                <p className="text-xs text-warm-600 dark:text-warm-400 mb-6">
                   XP is permanently burned. Shoppers will see "Organizer Special" at checkout. This discount cannot stack with shopper coupons.
                 </p>
                 <div className="flex gap-2">
@@ -3817,7 +3817,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                       setDiscountModalOpen(false);
                       setPendingXpToSpend(null);
                     }}
-                    className="flex-1 bg-gray-300 hover:bg-gray-400 text-warm-900 dark:text-warm-100 font-bold py-2 px-4 rounded-lg transition-colors"
+                    className="flex-1 bg-gray-300 hover:bg-gray-400 dark:bg-gray-700 dark:hover:bg-gray-600 text-warm-900 dark:text-warm-100 font-bold py-2 px-4 rounded-lg transition-colors"
                   >
                     Cancel
                   </button>
