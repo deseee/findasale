@@ -4,6 +4,7 @@ const W = require('../wizard.cjs');
 const { db, context, open, settle, shoot, check, step, main, text, signIn } = L;
 const sid = (id) => `cqa${id}`.padEnd(25, '0');
 const status = (page) => page.locator('h1', { hasText: 'Edit Sale' }).innerText();
+const badge = (p, word) => p.getByText(word, { exact: true }).first().isVisible();
 main(async () => {
   for (const r of ['simple', 'teams', 'oldshop', 'proshop']) await step('C0', `sign in ${r}`, async () => { const { ctx } = await signIn(r); check('C0', `sign in ${r}`, true); await ctx.close(); });
   const looks = [['desk', 'light'], ['phone', 'dark'], ['phone', 'light'], ['desk', 'dark']];
@@ -55,11 +56,11 @@ main(async () => {
     const ORDINARY = 'Close this sale early? You can reopen it later from your dashboard.';
     let kept = null;
     const goOn = async (e) => { const seen = []; for (let k = 0; k < 2; k++) { const go = L.popup(e).getByRole('button', { name: /Reopen sale|Publish, then add items|Confirm/ }).first(); if (await go.isVisible().catch(() => false)) { seen.push((await L.popup(e).innerText()).replace(/\n+/g, ' | ')); await go.click(); await e.waitForTimeout(2000); } } return seen; };
-    const shutPage = async (where) => { const v = await W.visit(anon, id, async (p) => /ended|closed/i.test(await text(p))); check('C4', `visitors see that it is closed (${plan}, ${where})`, v.ok, `HTTP ${v.status} after ${v.seconds}s ; ${await W.when(v.page)}`); await L.pix(v.page, `C4-closed-page-${where}-${tag}`); await v.page.close(); };
+    const shutPage = async (where) => { const v = await W.visit(anon, id, async (p) => badge(p, 'Ended')); check('C4', `visitors see that it is closed (${plan}, ${where})`, v.ok, `HTTP ${v.status} after ${v.seconds}s ; ${await W.when(v.page)}`); await L.pix(v.page, `C4-closed-page-${where}-${tag}`); await v.page.close(); };
     const openAgain = async (where) => {
       const s = await W.stored(id);
       check('C4', `it is live again, still a storefront with the same dates and photos (${plan}, ${where})`, W.same(s, { ...kept, status: 'PUBLISHED' }) && s.type === 'RETAIL' && s.ongoing === true, `${JSON.stringify(s)} ; before ${JSON.stringify(kept)}`);
-      const v = await W.visit(anon, id, async (p) => /Permanent Storefront/i.test(await W.when(p)) && !/sale has ended|this sale is closed/i.test(await text(p)));
+      const v = await W.visit(anon, id, async (p) => /Permanent Storefront/i.test(await W.when(p)) && badge(p, 'Live now'));
       check('C4', `visitors get the open shop again (${plan}, ${where})`, v.ok && v.status === 200, `HTTP ${v.status} after ${v.seconds}s ; ${await W.when(v.page)}`); await shoot(v.page, `C4-open-again-page-${where}-${tag}`, { full: false }); await v.page.close();
       const q = await anon.newPage(); let n = 0; for (let k = 0; k < 6 && !n; k++) { await open(anon, `/search?q=${encodeURIComponent('Corner Shop')}`, { page: q }); await q.waitForTimeout(2500); n = await q.locator(`a[href*="/sales/${id}"]`).count(); }
       check('C4', `search has the open shop again (${plan}, ${where})`, n > 0, `${n} links`); await q.close();
@@ -75,7 +76,7 @@ main(async () => {
       await shutPage('edit-sale');
       await W.edit(ctx, id, e); await e.getByRole('button', { name: 'Reopen', exact: true }).click(); await e.waitForTimeout(1500); await L.pix(e, `C4-reopen-question-${tag}`);
       const seen = await goOn(e); const notice = (await e.locator('[role="alert"]').allInnerTexts()).join(' / '), saidThen = await W.said(e);
-      check('C4', `reopening asks the ordinary question and no plan is mentioned (${plan})`, seen.length > 0 && !/TEAMS|upgrad/i.test(seen.join(' ') + notice + saidThen), `asked: ${seen.join(' // ') || 'nothing'} ; notice: ${notice || 'none'}`);
+      check('C4', `reopening asks the ordinary question and no plan is mentioned (${plan})`, seen.length > 0 && !/TEAMS|upgrad/i.test(seen.join(' ')) && !/Storefront requires|TEAMS plan|TEAMS-tier/i.test(notice + saidThen) && (key === 'oldshop' ? /Publish without items/ : /Reopen this sale\?/).test(seen[0]), `asked: ${seen.join(' // ') || 'nothing'} ; notice: ${notice || 'none'} ; said: ${(await W.said(e)).split(' || ').filter((x) => /reopen|live|TEAMS plan/i.test(x)).slice(0, 4).join(' / ')}`);
       await e.waitForTimeout(1500); await shoot(e, `C4-reopened-${tag}`, { full: false }); check('C4', `edit-sale says live again (${plan})`, /Live/.test(await status(e)), await status(e));
       await openAgain('edit-sale'); await e.close();
     });

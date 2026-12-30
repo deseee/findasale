@@ -76,7 +76,7 @@ main(async () => {
   await step('F5', 'one sale in two tabs', async () => {
     const role = 'draft5', ctx = await context('desk', 'light', role), before = (await W.mine(role)).length, t = 'Clover Twice Sale';
     const a = await create(ctx); await toPhotos(a, t, 24); const own = await W.addPhotos(a, [W.photo(1), W.photo(2)], 0);
-    const b = await create(ctx); check('F5', 'a second tab opens the same draft', (await W.nameBox(b).inputValue()) === t && W.same(await photosBack(b), own), await W.nameBox(b).inputValue());
+    const b = await create(ctx); check('F5', 'a second tab opens the same draft', (await W.nameBox(b).inputValue()) === t && W.same(await photosBack(b), own), JSON.stringify(await kept(b)));
     await finishIt(a); await b.reload(); await settle(b, 1000); const c = await create(ctx);
     console.log('SECOND TAB AFTER PUBLISHING IN THE FIRST', await W.nameBox(b).inputValue(), JSON.stringify(await kept(b)));
     check('F5', 'published in one tab, the other reloaded: a new tab starts empty', await EMPTY(c), `"${await W.nameBox(c).inputValue()}" ${JSON.stringify(await kept(c))}`);

@@ -75,6 +75,8 @@ const at = (n, clock) => new Date(`${day(n)}T${clock}-05:00`);
     await file.clone().toFile(`qa/out/photo-${i}.jpg`);
   }
   await db.item.create({ data: { id: 'qa-lamp', title: 'Brass Desk Lamp', description: 'Good condition.', saleId: 'cqateamssale1'.padEnd(25, '0'), organizerId: teams.id, price: 45, category: 'Furniture', condition: 'GOOD', photoUrls: [photo('seed4')], draftStatus: 'PUBLISHED', embedding: [], createdAt: t(-24) } });
+  // One of the two shops has something to sell, the other is empty.
+  await db.item.create({ data: { id: 'qa-clock', title: 'Oak Wall Clock', description: 'Runs well.', saleId: 'cqaproshop'.padEnd(25, '0'), organizerId: 'qa-org-proshop', price: 60, category: 'Furniture', condition: 'GOOD', photoUrls: [photo('seed5')], draftStatus: 'PUBLISHED', embedding: [], createdAt: t(-24) } });
   console.log('seeded', await db.user.count(), 'users', await db.sale.count(), 'sales');
   await db.$disconnect();
 })().catch((e) => { console.error(e); process.exit(1); });
