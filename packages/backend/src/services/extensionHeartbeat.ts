@@ -297,12 +297,11 @@ export async function loadExtensionHeartbeat(organizerId: string): Promise<Heart
   }
 }
 
-/** Heartbeats for many organizers (alert job). Map organizerId -> { rowId, record }. */
-export async function loadExtensionHeartbeats(organizerIds: string[]): Promise<Map<string, { id: string; context: unknown; record: HeartbeatRecord }>> {
+/** The heartbeat of every organizer whose extension ever checked in (alert job). Map organizerId -> { rowId, record }. */
+export async function loadExtensionHeartbeats(): Promise<Map<string, { id: string; context: unknown; record: HeartbeatRecord }>> {
   const out = new Map<string, { id: string; context: unknown; record: HeartbeatRecord }>();
-  if (!organizerIds.length) return out;
   const rows = await prisma.extensionRuntimeLog.findMany({
-    where: { organizerId: { in: organizerIds }, source: HEARTBEAT_SOURCE },
+    where: { source: HEARTBEAT_SOURCE },
     orderBy: { createdAt: 'desc' },
     select: { id: true, organizerId: true, createdAt: true, context: true },
   });
