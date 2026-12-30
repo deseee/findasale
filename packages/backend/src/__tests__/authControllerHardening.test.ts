@@ -35,6 +35,7 @@ jest.mock('../lib/fraudDetectionService', () => ({ recordRegistration: jest.fn()
 jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService: { emails: { send: jest.fn() } } }));
 
 import { register, login, oauthLogin, linkOAuthProvider, oauthVerifyAge } from '../controllers/authController';
+import { referralTrancheService } from '../services/referralTrancheService';
 import { signOAuthAssertion, __resetOAuthAssertionWarning } from '../utils/oauthAssertion';
 
 function fakeRes() {
@@ -146,6 +147,8 @@ describe('oauthLogin input handling', () => {
     const res = fakeRes();
     await oauthLogin(req(signedOAuth({ provider: 'google', providerId: '7', returnTo: 'https://finda.sale/browse' })), res);
     expect(res.body.returnTo).toBe('https://finda.sale/browse');
+    // An invited friend's login day counts with Google too, not only with a password.
+    expect(referralTrancheService.recordLogin).toHaveBeenCalledWith('u3');
   });
 });
 
