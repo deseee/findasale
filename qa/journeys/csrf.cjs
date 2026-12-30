@@ -83,6 +83,8 @@ async function longAnswers(page, tag) {
     };
   });
   check('A10', `bold, numbered steps, lists, line breaks and links are drawn, no marks left, HTML stays text ${tag}`, !drawn.stars && drawn.bold.length >= 2 && drawn.bold.every((b) => /\/(600|700|bolder)$/.test(b)) && drawn.ol.join() === '6 from 1 decimal' && drawn.ul.some((u) => /^2 disc/.test(u)) && drawn.number === 'list-item' && drawn.lines >= 3 && drawn.html === 0 && drawn.raw && drawn.wide <= 0 && drawn.out <= 0, JSON.stringify(drawn));
+  const gaps = await page.evaluate(() => { const c = [...[...document.querySelectorAll('[class*="chatMessage"][class*="assistant"]')].pop().children]; return c.slice(1).map((e, i) => `${c[i].tagName}>${e.tagName} ${Math.round(e.getBoundingClientRect().top - c[i].getBoundingClientRect().bottom)}`); });
+  check('A10', `an empty line in the answer leaves a gap on the page (px between the parts) ${tag}`, gaps.every((g) => Number(g.split(' ')[1]) >= 5), gaps.join(', '));
   check('A10', `links: another site in a new tab, this site, an email address, and no script link ${tag}`, drawn.links.some((l) => /example\.com\/help _blank noopener/.test(l)) && drawn.links.some((l) => /-> \/organizer\/orders$/.test(l)) && drawn.links.some((l) => /-> mailto:support@finda\.sale$/.test(l)) && !drawn.links.some((l) => /javascript/i.test(l)), drawn.links.join(' ; '));
   await L.readable(page, 'A3', `chat texts can be read, long answers ${tag}`, '[class*="chatWidget"]', [/^Guide number 4/, /Settings/, /questions left today/, /^✕$/]);
   const first = page.locator('[class*="chatMessage"][class*="user"]').first();

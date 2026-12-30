@@ -61,6 +61,7 @@ jobs:
         name: Put the site of main in place
         run: |
           git fetch --depth 1 origin "$MAIN_SHA"
+          rm -rf packages
           git checkout "$MAIN_SHA" -- packages
       - id: cache
         uses: actions/cache@v4
@@ -109,6 +110,7 @@ jobs:
         name: Put the site of main in place
         run: |
           git fetch --depth 1 origin "$MAIN_SHA"
+          rm -rf packages
           git checkout "$MAIN_SHA" -- packages
       - uses: actions/cache/restore@v4
         with:
