@@ -12,7 +12,10 @@ export default class HeldRow extends React.Component<{ className: string; childr
   private hold = () => {
     if (!this.row.current) return;
     const { top, height } = this.row.current.getBoundingClientRect();
-    this.row.current.style.minHeight = `${Math.max(0, Math.min(height, window.innerHeight - top))}px`;
+    // Results that stick have moved down in the row, and need the room down to their own end
+    const results = this.row.current.lastElementChild?.getBoundingClientRect();
+    const end = results && results.top > top + 1 ? Math.max(window.innerHeight, results.bottom) : window.innerHeight;
+    this.row.current.style.minHeight = `${Math.max(0, Math.min(height, end - top))}px`;
   };
 
   private letGo = () => {

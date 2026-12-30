@@ -11,10 +11,10 @@ import { createRoot } from 'react-dom/client';
 import HeldRow from '../../components/HeldRow';
 
 const act = (React as any).act as (run: () => unknown) => Promise<void>;
-const [ABOVE, FOOTER, SCREEN] = [300, 500, 900];
+const [ABOVE, FOOTER, SCREEN, HEADER] = [300, 500, 900, 80];
 
 /** A page with the row, its results this high, and a footer. It scrolls as a browser does: never past the end. */
-const openPage = async (height: number) => {
+const openPage = async (height: number, sticky = true) => {
   const listeners: Record<string, () => void> = {};
   Object.assign(window, {
     innerHeight: SCREEN,
@@ -30,9 +30,11 @@ const openPage = async (height: number) => {
   const row = container.childNodes[0];
   const rowHeight = () => Math.max(results, parseFloat((row.style as any).minHeight) || 0);
   const settle = (to: number) => { scroll = Math.max(0, Math.min(to, ABOVE + rowHeight() + FOOTER - SCREEN)); };
-  const box = (size: number) => ({ top: ABOVE - scroll, height: size, bottom: ABOVE - scroll + size });
+  const box = (size: number, down = 0) => ({ top: ABOVE - scroll + down, height: size, bottom: ABOVE - scroll + down + size });
+  // On a wide screen the results stick below the header, as far as the row has room for them
+  const moved = () => (sticky ? Math.max(0, Math.min(HEADER - (ABOVE - scroll), rowHeight() - results)) : 0);
   row.getBoundingClientRect = () => box(rowHeight());
-  row.lastElementChild = { getBoundingClientRect: () => box(results) };
+  row.lastElementChild = { getBoundingClientRect: () => box(results, moved()) };
   return {
     listeners,
     scrollTo: (to: number) => { settle(to); listeners.scroll(); settle(scroll); },
@@ -41,6 +43,7 @@ const openPage = async (height: number) => {
     /** The scroll position, and where the row ends on the screen. Near the end of the page that is what holds the panel. */
     at: () => [scroll, Math.min(SCREEN, box(rowHeight()).bottom)],
     rowHeight,
+    resultsTop: () => box(results, moved()).top,
     close: () => act(() => root.unmount()),
   };
 };
@@ -68,6 +71,22 @@ test('the row keeps no more room than the screen needs, and lets it go when the 
   page.scrollTo(400);
   assert.equal(page.rowHeight(), 400 + SCREEN - ABOVE);
   assert.equal(page.at()[0], 400);
+});
+
+test('scrolling up never throws the results about, whatever their height', async () => {
+  for (const height of [200, 700, 1400, 2400]) {
+    const page = await openPage(2500);
+    page.scrollTo(99999);
+    await page.show(height);
+    for (let to = page.at()[0]; to > 0; to -= 20) {
+      const before = page.resultsTop();
+      page.scrollTo(to - 20);
+      const step = page.resultsTop() - before;
+      assert.ok(step >= 0 && step <= 20, `${height} px of results moved ${step} px at ${to}`);
+      await page.show(height); // the page is drawn again with nothing new
+      assert.equal(page.resultsTop(), before + step);
+    }
+  }
 });
 
 test('more results take the room they need', async () => {

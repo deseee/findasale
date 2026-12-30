@@ -717,7 +717,10 @@ const SearchPage = () => {
                           isOld={itemsAreForOldSearch}
                           isError={itemError}
                           query={itemFilters.q}
-                          onPageChange={(newOffset) => updateItemFilters({ offset: newOffset })}
+                          onPageChange={(newOffset) => {
+                            updateItemFilters({ offset: newOffset });
+                            itemsTabRef.current?.scrollIntoView(); // a new page of items is read from its top
+                          }}
                           onRetry={() => itemRefetch()}
                         />
                       </section>

@@ -69,7 +69,7 @@ test('beside Ending Soon the Items tab leaves out the sales that are over too, i
   assert.deepEqual(asks({ sortBy: 'ending_soon' }), { notOver: 'true', sort: 'ending_soon' });
   assert.deepEqual(asks({ sortBy: 'ending_soon', sort: 'newest' }), { notOver: 'true', sort: 'newest' });
   assert.deepEqual(asks({ sortBy: 'ending_soon', sort: 'relevance' }), { notOver: 'true', sort: undefined });
-  for (const query of [{}, { sortBy: 'price_asc' }, { sort: 'ending_soon' }]) assert.deepEqual(asks(query), { notOver: undefined, sort: undefined });
+  for (const query of [{}, { sortBy: 'price_asc' }, { sort: 'ending_soon' }] as Record<string, string>[]) assert.deepEqual(asks(query), { notOver: undefined, sort: undefined });
 });
 
 test('the address holds an Items order only when it is not the one it has by itself', () => {

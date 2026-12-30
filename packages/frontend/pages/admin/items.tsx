@@ -89,6 +89,7 @@ const AdminItems = () => {
   const handleStatusChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = e.target.value;
     setStatus(value);
+    if (searchTimeout) clearTimeout(searchTimeout); // it would ask with the old status
     fetchItems(1, search, value);
   };
 

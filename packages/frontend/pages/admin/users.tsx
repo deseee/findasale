@@ -69,6 +69,7 @@ const AdminUsers = () => {
       setUsers(res.data.users);
       setPagination(res.data.pagination);
       setPage(p);
+      setError('');
     } catch (err) {
       if (!isNewest()) return;
       console.error('Error fetching users:', err);
