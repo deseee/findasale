@@ -57,7 +57,7 @@ const HuntPassPage = () => {
               Hunt Pass
             </h1>
             <p className="text-lg text-warm-600 dark:text-warm-400">
-              Get more scans, early access to rare finds, and faster rewards
+              Early access to rare finds, faster rewards, and more coupon slots
             </p>
           </div>
 
@@ -143,7 +143,7 @@ const HuntPassPage = () => {
                       1.5x XP on Everything
                     </h3>
                     <p className="text-warm-600 dark:text-warm-400">
-                      Earn 1.5x XP on every action. Visits, purchases, treasure hunts, and more. Build your ranks faster.
+                      Earn 1.5x XP on every action, from visits and purchases to hauls and referrals. QR scans have their own bonus, below. Build your ranks faster.
                     </p>
                   </div>
                 </div>
@@ -173,10 +173,10 @@ const HuntPassPage = () => {
                       Treasure Hunt Pro
                     </h3>
                     <p className="text-warm-600 dark:text-warm-400">
-                      Increase your daily item scan limit from 100 to 150 scans per day. More scans, more finds.
+                      Finish a treasure hunt and your completion bonus is 1.5x. From Ranger rank up, every QR scan also earns 1 XP more than your rank pays.
                     </p>
                     <p className="text-warm-600 dark:text-warm-400 mt-2">
-                      +10% XP bonus on every QR scan, stacked on top of your rank multiplier.
+                      The daily and monthly XP limits are the same for everyone. Hunt Pass gets you there in fewer finds.
                     </p>
                   </div>
                 </div>
