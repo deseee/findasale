@@ -163,28 +163,41 @@ function listingsOf(listings: any[], listing: any): any[] {
   return listings.filter((l) => l === listing || (sameProduct(listing, l) && (!epid || String(l.epid) === epid)));
 }
 
+/** What sellers add to a title about their own copy: its grade, its state, the shipping. */
+const SELLER_WORDS = new Set((
+  'psa cgc cbcs bgs wata vga graded sealed unopened nib bnib nisb misb nwt nwot bnwt nos htf rare fast free ship ships shipping tested working used'
+).split(' '));
+
 /**
- * A title without what its seller put before or after the product's name ("PSA graded 9.8 ...", "... brand new sealed"):
- * words at either end that most listings of the product don't use. An end that already is a shared word is left exactly
- * as written, and a number after the name stays, because sellers write it in different ways (Season 2, Second Season).
- * With fewer than three listings to go by, or fewer than two words left, the title stays as it is.
+ * A title without what its seller put before or after the product's name ("PSA graded 9.8 A+ ...", "...-NIB-C250").
+ * Only a seller word at an end, that most listings of the product don't use, is cut, with what stands outside it.
+ * Everything else stays exactly as written, because other sellers may write the same name in another way.
  */
 function withoutSellerWords(title: string, listings: any[]): string {
   const wordsIn = (t: unknown) => Array.from(String(t ?? '').matchAll(/[\p{L}\p{M}\p{N}]+/gu));
   const all = listings.map((l) => new Set(wordsIn(l.title).map((m) => m[0].toLowerCase())));
   const words = wordsIn(title);
-  const isShared = words.map((m) => all.filter((w) => w.has(m[0].toLowerCase())).length > all.length / 2);
+  const text = words.map((m) => m[0].toLowerCase());
+  const isShared = text.map((w) => all.filter((other) => other.has(w)).length > all.length / 2);
   if (all.length < 3 || isShared.filter(Boolean).length < 2) return title;
   const first = isShared.indexOf(true);
-  let last = isShared.lastIndexOf(true);
-  if (last + 1 < words.length && /^(\d.*|[ivx]+)$/i.test(words[last + 1][0])) last++;
+  const last = isShared.lastIndexOf(true);
+  const sellers = (n: number): boolean => SELLER_WORDS.has(text[n]) || (text[n] === 'brand' && text[n + 1] === 'new');
 
-  const startOf = (n: number): number => words[n].index ?? 0;
-  const from = first === 0 ? 0 : startOf(first) - (/[([]/.test(title[startOf(first) - 1]) ? 1 : 0);
-  const upTo = startOf(last) + words[last][0].length;
-  let kept = last === words.length - 1 ? title.slice(from) : title.slice(from, upTo) + (title.slice(upTo).match(/^[)\]"'!?+]+/)?.[0] ?? '');
-  // A bracket that lost its other half goes, with what is in it
-  for (const [open, close] of ['()', '[]']) if (kept.lastIndexOf(open) > kept.lastIndexOf(close)) kept = kept.slice(0, kept.lastIndexOf(open)).replace(/[\s,:|-]+$/, '');
+  // Before the name: up to the last seller word, and the grade or "new" that belongs to it
+  let from = 0;
+  for (let n = 0; n < first; n++) if (sellers(n)) from = n + 1;
+  while (from > 0 && from < first && /^(\d+|.|new)$/u.test(text[from])) from++;
+  // After the name: from the first seller word on, with a "new" in front of it
+  let end = words.length;
+  for (let n = words.length - 1; n > last; n--) if (sellers(n) || (text[n] === 'new' && (n === words.length - 1 || end === n + 1))) end = n;
+
+  let kept = title;
+  if (end < words.length) kept = kept.slice(0, words[end].index ?? 0).replace(/[\s,:;|/([*~!-]+$/, '');
+  if (from > 0) {
+    const start = words[from].index ?? 0;
+    kept = kept.slice(/["\u201c([#$]/.test(title[start - 1]) ? start - 1 : start);
+  }
   return kept.replace(/\s+/g, ' ').trim();
 }
 
