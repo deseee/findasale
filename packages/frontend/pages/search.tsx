@@ -74,7 +74,7 @@ const SearchPage = () => {
   const [isSavingSearch, setIsSavingSearch] = useState(false);
   const [tab, setTab] = useState<SearchTab>(() => tabFromQuery(router.isReady ? router.query : {}));
   const openedTab = useRef(tab); // the tab asked for last, ahead of the address
-  const { results: visualResults, show: handleVisualSearchResults } = usePhotoResults<VisualSearchData>(user?.id ?? null, sessionLoading);
+  const { results: visualResults, show: showPhotoResults, clear: clearPhotoResults } = usePhotoResults<VisualSearchData>(user?.id ?? null, sessionLoading);
   const [isMobile, setIsMobile] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   // #455: Notify Me state
@@ -368,7 +368,7 @@ const SearchPage = () => {
     // Not only an order: it leaves out the items of sales that are over
     { label: endingSoon ? 'Ending Soon' : '', without: { sortBy: 'recent' as const } },
   ].filter((chip) => chip.label);
-  const isShowingVisualResults = visualResults && visualResults.results.length > 0;
+  const isShowingVisualResults = !!visualResults;
   // A sale listed between two loads moves the pages along, so the next one can repeat a sale already shown.
   const loadedSales = data?.pages.flatMap((page) => page.sales ?? []) ?? [];
   const sales = loadedSales.filter((sale, i) => loadedSales.findIndex((s) => s.id === sale.id) === i);
@@ -398,25 +398,30 @@ const SearchPage = () => {
       <main className="container mx-auto px-4 py-8">
         {/* Search bar */}
         <form onSubmit={handleSearch} className="mb-8 relative max-w-2xl mx-auto">
-          <div className="flex gap-2">
+          <VisualSearchButton
+            onResults={showPhotoResults}
+            onClear={clearPhotoResults}
+            submit={
+              <button
+                type="submit"
+                className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 sm:px-6 py-3 rounded-xl transition-colors"
+              >
+                Search
+              </button>
+            }
+          >
             <input
               name="q"
               defaultValue={q}
               key={q}
               placeholder="Search sales, items, keywords…"
               aria-label="Search sales and items"
-              className="flex-1 px-4 py-3 border border-warm-300 dark:border-gray-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white dark:bg-gray-800 text-warm-900 dark:text-warm-100"
+              className="w-full pl-4 pr-14 py-3 border border-warm-300 dark:border-gray-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white dark:bg-gray-800 text-warm-900 dark:text-warm-100"
               autoFocus={!q}
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
             />
-            <button
-              type="submit"
-              className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-6 py-3 rounded-xl transition-colors"
-            >
-              Search
-            </button>
-          </div>
+          </VisualSearchButton>
           <SearchSuggestions query={q} isOpen={searchFocused && !q} onSelectSuggestion={(suggestion) => {
             router.push(`/search?q=${encodeURIComponent(suggestion)}`);
           }} />
@@ -482,9 +487,11 @@ const SearchPage = () => {
                   ))}
                 </div>
               )}
-              <p className="text-sm text-warm-600 dark:text-warm-400 mb-4">
-                Found {visualResults!.results.length} item{visualResults!.results.length !== 1 ? 's' : ''} matching your photo
-              </p>
+              {visualResults!.results.length > 0 && (
+                <p className="text-sm text-warm-600 dark:text-warm-400 mb-4">
+                  Found {visualResults!.results.length} item{visualResults!.results.length !== 1 ? 's' : ''} matching your photo
+                </p>
+              )}
             </div>
 
             {visualResults!.results.length > 0 ? (
@@ -500,7 +507,7 @@ const SearchPage = () => {
             )}
 
             {q && (
-              <div className="border-t pt-8">
+              <div className="border-t border-warm-200 dark:border-gray-700 pt-8">
                 <p className="text-sm text-warm-600 dark:text-warm-400 mb-4">Or continue with your text search:</p>
               </div>
             )}
@@ -534,7 +541,7 @@ const SearchPage = () => {
               the row (see HeldRow) stay on the screen. */}
           <div className="flex-1 min-w-0 md:self-start md:sticky md:top-24 lg:top-20">
             {/* Empty / short query state: inside flex so sidebar stays top-aligned */}
-            {!q && !isShowingVisualResults && (
+            {!q && !visualResults?.results.length && (
               <div className="text-center py-16">
                 <p className="text-warm-600 dark:text-warm-400 text-lg mb-6">What are you looking for?</p>
                 <div className="flex flex-wrap justify-center gap-2">

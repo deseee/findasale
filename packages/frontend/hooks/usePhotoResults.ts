@@ -29,5 +29,7 @@ export function usePhotoResults<T>(personId: string | null, sessionLoading: bool
     if (turn === turnNow.current) setResults(found);
   }, [turn]);
 
-  return { results, show };
+  const clear = useCallback(() => setResults(null), []);
+
+  return { results, show, clear };
 }
