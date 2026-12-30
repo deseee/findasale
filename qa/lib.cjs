@@ -54,7 +54,7 @@ async function context(view, theme, role, opts = {}) {
     const url = new URL(route.request().url());
     const local = url.hostname === 'localhost';
     // Every browser is a different person at a different address, as on the real site.
-    if (local && !url.pathname.startsWith('/_next/image')) return route.continue(url.port === '3000' ? { headers: { ...route.request().headers(), 'x-forwarded-for': address } } : undefined);
+    if (local && !url.pathname.startsWith('/_next/image')) return route.continue(url.port === '3000' ? { headers: { ...route.request().headers(), 'x-forwarded-for': address, ...(process.env.QA_RATE_LIMIT_BYPASS_SECRET ? { 'x-qa-bypass': process.env.QA_RATE_LIMIT_BYPASS_SECRET } : {}) } } : undefined);
     // The faked photo host: the very file that went through the real upload route, or a seeded one.
     const asked = url.pathname.startsWith('/_next/image') ? url.searchParams.get('url') || '' : route.request().url();
     const stored = asked.startsWith('https://res.cloudinary.com/qa/') && path.join(OUT, 'uploads', path.basename(new URL(asked).pathname));

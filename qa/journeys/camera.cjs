@@ -49,7 +49,7 @@ main(async () => {
     say({ labels: ['Lamp', 'Oak'] }); await open(ctx, '/search?q=vase', { page }); await choose(page, PHOTO); await done(page); const both = await text(page);
     check('13.1', `with a text search open, the photo results come first and the text search goes on below (${tag})`, /Found 2 items matching your photo/.test(both) && /Or continue with your text search/.test(both), flat((both.match(/Found[^\n]*/g) || []).join(' ; '))); await shoot(page, `camera-with-text-${tag}`, { full: false });
     // a new text search from here
-    const q = page.locator('main form input[name="q"]'); await q.fill('willow plates'); await q.press('Enter'); await settle(page, 900); check('13.1', `typing a search afterwards still works (${tag})`, /q=willow/.test(page.url()) && /Blue Willow Dinner Plates/.test(await text(page)) && !/Found 2 items matching/.test(await text(page)), page.url().replace(L.BASE, '')); await pix(page, `camera-then-text-${tag}`);
+    const q = page.locator('main form input[name="q"]'); await q.fill('willow plates'); await q.press('Enter'); await settle(page, 900); const after = await text(page); check('13.1', `typing a search afterwards finds the items by words (${tag})`, /q=willow/.test(page.url()) && /Blue Willow Dinner Plates/.test(after), page.url().replace(L.BASE, '')); check('13.1', `a new search by words takes the photo and its results away (${tag})`, !/matching your photo|Results for your photo/.test(after), flat((after.match(/Results for your photo[\s\S]{0,160}/) || [''])[0])); await pix(page, `camera-then-text-${tag}`);
     await ctx.close(); console.log('role', who);
   });
 
