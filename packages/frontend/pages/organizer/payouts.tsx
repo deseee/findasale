@@ -11,6 +11,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useRedirectWhen } from '../../hooks/useRedirect';
+import { ORGANIZER_RETURNS_KEY } from '../../hooks/useOrganizerReturns';
 import { useToast } from '../../components/ToastContext';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -162,6 +163,7 @@ const OrganizerPayoutsPage = () => {
       // 2-minute staleTime lapses or the page is manually refreshed: the UI would silently
       // fail to reflect the refund it just issued.
       queryClient.invalidateQueries({ queryKey: ['refund-history'] });
+      queryClient.invalidateQueries({ queryKey: ORGANIZER_RETURNS_KEY }); // a return request for it is settled now
       // Cash + card split sale: the card part was refunded automatically, the cash part is handed
       // back by the organizer. The server sends the exact amounts in cashRefundMessage.
       const cashRefundMessage: string | undefined = res?.data?.cashRefundMessage;
@@ -387,7 +389,8 @@ const OrganizerPayoutsPage = () => {
                       {earnings.items.map((item) => (
                         <React.Fragment key={item.purchaseId}>
                           <tr className="group border-b border-gray-50 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-                            <td className="py-2 pr-3 text-gray-800 dark:text-gray-200 max-w-[140px] truncate">{item.itemTitle}</td>
+                            {/* Takes the room the figures leave, so the table never slides under the Action column */}
+                            <td className="py-2 pr-3 text-gray-800 dark:text-gray-200 w-full min-w-[80px] max-w-0 truncate" title={item.itemTitle}>{item.itemTitle}</td>
                             <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 hidden sm:table-cell max-w-[120px] truncate">{item.saleTitle}</td>
                             <td className="py-2 pr-3 text-gray-400 dark:text-gray-500 text-xs hidden md:table-cell whitespace-nowrap">
                               {new Date(item.purchaseDate).toLocaleDateString()}

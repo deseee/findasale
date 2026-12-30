@@ -36,12 +36,13 @@ const ReturnPolicyPage = () => {
               get the answer by email and in your notifications.
             </p>
             <p className="text-warm-700 dark:text-warm-300 leading-relaxed mb-4">
-              You can send a return request until 48 hours after the sale ends. If you bought the item after the sale ended
-              (an auction win, for example), or from a storefront that is always open, you have 48 hours from your purchase.
-              If a sale has a window of its own, its page says so. Your receipt shows the exact deadline.
+              You can send a return request until 48 hours after the sale ends. If you paid after the sale ended (an auction
+              win, for example), you have 48 hours from your payment. If you bought from a storefront that is always open, or
+              at a register shared by several booths, you have 30 days from your payment. If a sale has a window of its own, its
+              page says so. Your receipt shows the exact deadline. You can ask up to 3 times for the same purchase.
             </p>
             <p className="text-warm-700 dark:text-warm-300 leading-relaxed mb-4">
-              If you bought without an account, or the 48 hours have passed, contact the seller directly. Each
+              If you bought without an account, or the deadline has passed, contact the seller directly. Each
               seller's contact information is listed on their sale page.
             </p>
             <p className="text-warm-700 dark:text-warm-300 leading-relaxed mb-4">

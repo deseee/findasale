@@ -80,7 +80,7 @@ const FAQ_DATA = [
     category: 'Sales Management',
     question: 'How do return requests work?',
     answer:
-      'A shopper can choose Request Return on their receipt until 48 hours after your sale ends. If they bought after the sale ended, or from a storefront that is always open, they have 48 hours from the purchase. You get an email and a notification, and the request shows under Return requests on your Orders page. Approve or decline it there, once. The shopper is told your answer. Approving does not send any money back: make the refund yourself with the Refund button on your Payouts page.',
+      'A shopper can choose Request Return on their receipt until 48 hours after your sale ends. If they paid after the sale ended, like an auction winner, they have 48 hours from the payment. From a storefront that is always open they have 30 days from the payment. They can ask up to 3 times for the same purchase. You get an email and a notification, and the request shows under Return requests on your Orders page. Approve or decline it there, once. The shopper is told your answer. Approving does not send any money back: make the refund yourself with the Refund button on your Payouts page.',
   },
 
   // Item Management FAQs
@@ -345,7 +345,7 @@ const Support: React.FC = () => {
       top: list.scrollTop + newest.getBoundingClientRect().top - list.getBoundingClientRect().top - 12,
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
     });
-  }, [chatMessages, showChat]);
+  }, [chatMessages, showChat, chatError]); // a message below the list makes it shorter
 
   // Fetch user on mount
   React.useEffect(() => {

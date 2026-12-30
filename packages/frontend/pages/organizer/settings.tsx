@@ -1982,7 +1982,7 @@ const OrganizerSettingsPage = () => {
 
                 <div className="rounded-lg border border-warm-200 dark:border-gray-700 bg-amber-50 dark:bg-amber-900/10 px-4 py-3">
                   <p className="text-xs font-medium text-warm-700 dark:text-gray-300 mb-0.5">Return Window</p>
-                  <p className="text-xs text-warm-500 dark:text-gray-400">Shoppers can send a return request until 48 hours after your sale ends, or 48 hours after they buy from an always-open storefront. Requests show on your <Link href="/organizer/orders" className="underline">Orders page</Link>, and you decide each one.</p>
+                  <p className="text-xs text-warm-600 dark:text-gray-300">Shoppers can send a return request until 48 hours after your sale ends (or after they pay, if that is later), or 30 days after they buy from an always-open storefront. Requests show on your <Link href="/organizer/orders" className="underline">Orders page</Link>, and you decide each one.</p>
                 </div>
 
                 <p className="text-xs text-warm-500 dark:text-gray-400">
