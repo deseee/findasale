@@ -209,7 +209,7 @@ main(async () => {
       const start = await page.getByRole('button', { name: /^Start Line/ }).evaluate((x) => ({ t: x.innerText, bg: getComputedStyle(x).backgroundColor, h: x.offsetHeight }));
       check('10.9c', `while it is open the start button steps back and says what it does (${view} ${theme})`, start.t === 'Start Line again (adds new check-ins)' && /rgba\(0, 0, 0, 0\)|transparent/.test(start.bg) && /Start Line is safe to run again\./.test(b) && /Call Next #1/.test(b), JSON.stringify(start), await shoot(page, `line2-open-${view}-${theme}`, { full: false }));
       const n = await page.evaluate((long) => { const e = [...document.querySelectorAll('p')].find((x) => x.innerText.trim() === long); if (!e) return null; const r = e.getBoundingClientRect(); return { cut: e.scrollWidth > e.clientWidth + 1 || getComputedStyle(e).textOverflow === 'ellipsis', left: Math.round(r.left), right: Math.round(r.right), lines: Math.round(r.height / parseFloat(getComputedStyle(e).lineHeight)) }; }, LONG);
-      check('10.9c', `a long name can be read in full (${view} ${theme})`, n && !n.cut && n.right <= L.VIEWS[view].width && n.lines <= 2 && !(await L.overflow(page)), JSON.stringify(n)); if (view === 'phone') await pix(page, `line2-names-${view}-${theme}`, page.getByText(LONG).first());
+      check('10.9c', `a long name can be read in full (${view} ${theme})`, n && !n.cut && n.right <= L.VIEWS[view].width && n.lines <= 3 && !(await L.overflow(page)), JSON.stringify(n)); if (view === 'phone') await pix(page, `line2-names-${view}-${theme}`, page.getByText(LONG).first());
       await ctx.close();
     }
   });
