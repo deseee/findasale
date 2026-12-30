@@ -20,16 +20,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const MAX_RETURN_REQUESTS = 3;
 export const MAX_RETURN_REASON = 1000;
 
-/** What the rules below need of a purchase. The receipts and the request itself read the same columns. */
-export const RETURN_RULE_SELECT = {
-  id: true,
-  status: true,
-  processor: true,
+/** What tells when a purchase was paid (paidAt). */
+export const PAID_AT_SELECT = {
   createdAt: true,
   updatedAt: true,
   squareOrderId: true,
   squarePaymentLinkId: true,
   digitalReceipt: { select: { createdAt: true } },
+} satisfies Prisma.PurchaseSelect;
+
+/** What the rules below need of a purchase. The receipts and the request itself read the same columns. */
+export const RETURN_RULE_SELECT = {
+  id: true,
+  status: true,
+  processor: true,
+  ...PAID_AT_SELECT,
   boothCartTransactionId: true,
   boothCartTransaction: { select: { hub: { select: { organizer: { select: { id: true, userId: true, businessName: true, isClaimed: true, isUnmanagedListing: true, timezone: true } } } } } },
   sale: {
@@ -54,7 +59,8 @@ const soldBy = (organizerId: string): Prisma.PurchaseWhereInput => ({
   ],
 });
 
-type DeadlineFacts = Pick<ReturnPurchase, 'createdAt' | 'updatedAt' | 'squareOrderId' | 'squarePaymentLinkId' | 'digitalReceipt'> & {
+type PaidAtFacts = Prisma.PurchaseGetPayload<{ select: typeof PAID_AT_SELECT }>;
+type DeadlineFacts = PaidAtFacts & {
   sale: Pick<NonNullable<ReturnPurchase['sale']>, 'endDate' | 'isOngoing' | 'returnWindowHours'> | null;
 };
 
@@ -63,7 +69,7 @@ type DeadlineFacts = Pick<ReturnPurchase, 'createdAt' | 'updatedAt' | 'squareOrd
  * with a Square link the winner pays through later. Its digital receipt is written at the payment. One paid before that was so has
  * only the last change of the row. Both can be later than the payment but never earlier, so no window is cut short.
  */
-function paidAt(p: DeadlineFacts): number {
+export function paidAt(p: PaidAtFacts): number {
   if (!p.squareOrderId && !p.squarePaymentLinkId) return p.createdAt.getTime();
   return Math.min(p.updatedAt.getTime(), p.digitalReceipt?.createdAt.getTime() ?? Infinity);
 }

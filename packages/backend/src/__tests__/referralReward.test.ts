@@ -121,12 +121,50 @@ describe('claiming a reward', () => {
 
   it.each([
     ['by the purchase', { purchaseId: 'p1', description: 'First purchase referral bonus' }],
+    ['before payments named a purchase, for the only friend there was', { purchaseId: null, saleId: 's1', description: 'First purchase referral bonus' }],
+    ['by an admin, which named nothing', { purchaseId: null, description: 'First purchase referral bonus (approved by admin)' }],
     ['by the old daily job, which named no purchase', { purchaseId: null, description: 'First purchase referral bonus (deferred from 2026-10-01T00:00:00.000Z)' }],
   ])('a bonus paid before, %s, is not paid again', async (_name, row) => {
     buy('p1');
     table('pointsTransaction').push({ userId: 'referrer', type: 'REFERRAL_FIRST_PURCHASE', points: 500, createdAt: new Date('2026-10-20'), ...row });
     expect((await claim()).code).toBe(400);
     expect(xp()).toBe(0);
+  });
+});
+
+describe('an old payment that names no purchase', () => {
+  const oldPayment = (over: Row = {}) =>
+    table('pointsTransaction').push({ userId: 'referrer', type: 'REFERRAL_FIRST_PURCHASE', points: 500, purchaseId: null, saleId: 's1', description: 'First purchase referral bonus', createdAt: new Date('2026-10-21'), ...over });
+  beforeEach(() => {
+    addUser('other', new Date('2026-10-01'));
+    addReward('r2', 'other');
+  });
+
+  it('belongs to the friend who had bought at that sale, and the other friend\'s bonus is still paid', async () => {
+    buy('p1', { saleId: 's1' });
+    buy('p2', { userId: 'other', saleId: 's2' });
+    oldPayment();
+    expect((await payReferralPurchaseReward('r1')).state).toBe('ALREADY_PAID');
+    expect(await payReferralPurchaseReward('r2')).toEqual({ state: 'PAID', xpAwarded: 500 });
+    expect(xp()).toBe(500);
+  });
+
+  it.each([
+    ['both had bought there', { saleId: 's1' }, {}],
+    ['neither had', { saleId: 's2' }, { saleId: 's9' }],
+    ['it names no sale', { saleId: 's1' }, { saleId: null }],
+  ])('counts for both when nobody can tell: %s', async (_name, purchase, payment) => {
+    buy('p1', purchase);
+    buy('p2', { userId: 'other', ...purchase });
+    oldPayment(payment);
+    for (const id of ['r1', 'r2']) expect((await payReferralPurchaseReward(id)).state).toBe('ALREADY_PAID');
+    expect(xp()).toBe(0);
+  });
+
+  it('says nothing about a friend who came later', async () => {
+    buy('p1', { saleId: 's2' });
+    oldPayment({ createdAt: new Date('2026-09-01') });
+    expect((await payReferralPurchaseReward('r1')).state).toBe('PAID');
   });
 });
 
@@ -250,6 +288,22 @@ describe('the review and the account age', () => {
     expect(xp()).toBe(500);
     expect(table('referralFraudSignal').map((s) => s.reviewOutcome)).toEqual(['APPROVED', 'PENDING']);
     expect(awardReferralStampForReferee).toHaveBeenCalledWith('friend');
+  });
+
+  it('one of those that was claimed while it was held, which paid nothing, is paid now, once', async () => {
+    buy('p1');
+    const held = { fraudReviewStatus: 'PENDING_REVIEW', deviceFraudScore: 0, ipFraudScore: 50, redeemedAt: new Date('2026-10-25') };
+    Object.assign(reward(), held);
+    addUser('paid', new Date('2026-10-01'));
+    addReward('r2', 'paid', held);
+    buy('p2', { userId: 'paid' });
+    table('pointsTransaction').push({ userId: 'referrer', type: 'REFERRAL_FIRST_PURCHASE', points: 500, purchaseId: 'p2', createdAt: new Date('2026-10-25') });
+    addReward('r3', 'nobody', held); // has bought nothing yet, so it is not redeemed either
+    addUser('nobody', new Date('2026-10-01'));
+    await processDeferredReferralRewards();
+    await processDeferredReferralRewards();
+    expect(xp()).toBe(500);
+    expect(table('referralReward').map((r) => !!r.redeemedAt)).toEqual([true, true, false]);
   });
 
   it('a purchase that puts the referral up for review pays nothing until an admin approves, then once', async () => {
