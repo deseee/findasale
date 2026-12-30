@@ -7,6 +7,7 @@
 const calls: string[] = [];
 const mockTx = {
   user: { delete: jest.fn(async (args: any) => { calls.push(`tx.user.delete:${args.where.id}`); return {}; }) },
+  deferredEmail: { deleteMany: jest.fn(async () => ({ count: 1 })) },
 };
 const mockPrisma: any = {
   $transaction: jest.fn(async (fn: (tx: any) => Promise<unknown>) => fn(mockTx)),
@@ -81,6 +82,8 @@ describe('userController.deleteAccount', () => {
     expect(mockHandOff).toHaveBeenCalledWith('u1', mockTx);
     expect(calls).toEqual(['handoff:u1', 'tx.user.delete:u1']);
     expect(mockPrisma.user.delete).not.toHaveBeenCalled(); // no bare delete outside the transaction
+    // Mail saved for a later run goes with the account.
+    expect(mockTx.deferredEmail.deleteMany).toHaveBeenCalledWith({ where: { toEmail: { equals: 'u1@example.com', mode: 'insensitive' } } });
     expect(res.status).toHaveBeenCalledWith(200);
   });
 

@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { register, login, oauthLogin, redeemInvite, verifyEmail, oauthVerifyAge, linkOAuthProvider, getRegistrationChallenge, exitImpersonation, startSession } from '../controllers/authController';
-import { authenticate, AuthRequest } from '../middleware/auth';
+import { authenticate, optionalAuthenticate, AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -194,7 +194,7 @@ router.post('/login', loginLimiter, loginAccountLimiter, login);
 router.post('/oauth', loginLimiter, oauthLogin); // OAuth is authentication not registration; loginLimiter (skipSuccessfulRequests) is correct here
 router.post('/redeem-invite', authenticate, redeemInvite);
 router.post('/verify-email', verifyEmailLimiter, verifyEmail);
-router.post('/resend-verification', resendVerificationLimiter, async (req: Request, res: Response) => {
+router.post('/resend-verification', resendVerificationLimiter, optionalAuthenticate, async (req: AuthRequest, res: Response) => {
   // P0 Security Fix Item 5: Email verification resend endpoint with enumeration prevention
   try {
     const { email: rawEmail } = req.body;
@@ -205,10 +205,10 @@ router.post('/resend-verification', resendVerificationLimiter, async (req: Reque
     }
 
     // 2026-12-29: the email rail refuses these addresses (hard bounce, complaint, or a domain with no real inbox), but this
-    // route still answered "a link has been sent". Checked before the account lookup and answered the same whether or not
-    // an account exists, so it says nothing about anyone's account. A failed check falls through to the usual answer.
+    // route still answered "a link has been sent". A failed check falls through to the usual answer.
+    // 2026-12-30: only the account's own signed-in session is told; anyone else gets the usual answer.
     const undeliverable = typeof email === 'string' && await suppressionService.isHardSuppressed(email).catch(() => false);
-    if (undeliverable) {
+    if (undeliverable && req.user?.email?.trim().toLowerCase() === email) {
       return res.status(422).json({
         code: 'EMAIL_UNDELIVERABLE',
         message: "We can't deliver email to this address. Use a different email or contact support@finda.sale.",
@@ -223,7 +223,7 @@ router.post('/resend-verification', resendVerificationLimiter, async (req: Reque
       return res.json(genericResponse);
     }
 
-    if (user.emailVerified) {
+    if (user.emailVerified || undeliverable) {
       return res.json(genericResponse);
     }
 

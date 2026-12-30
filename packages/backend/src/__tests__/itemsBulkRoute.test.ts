@@ -36,8 +36,11 @@ jest.mock('multer', () => {
 });
 
 const mockPrisma: any = {
+  $transaction: jest.fn(async (fn: any) => fn(mockPrisma)),
+  $queryRaw: jest.fn(async () => []),
   item: {
     findMany: jest.fn(),
+    findUnique: jest.fn(async () => null),
     updateMany: jest.fn(),
     update: jest.fn(),
     deleteMany: jest.fn(),
@@ -679,6 +682,22 @@ describe('POST /bulk/photos', () => {
     const updates = updateCalls();
     expect(updates).toHaveLength(1);
     expect(updates[0].data).toEqual({ photoUrls: [P_P1, P_P2], lastEditedAt: expect.any(Date) });
+  });
+
+  it('counts the photos the item has when they are added, not when the request came in', async () => {
+    mockPrisma.item.findMany.mockResolvedValue([{ ...saleItem('a'), photoUrls: [P_P1] }]);
+    const now = ['n1', 'n2', 'n3', 'n4'];
+    mockPrisma.item.findUnique.mockResolvedValueOnce({ photoUrls: now });
+    const ok = makeRes();
+    await bulkPhotos(makeReq({ itemIds: ['a'], operation: 'add', photoUrls: [P_P2] }), ok);
+    expect(updateCalls().map((u: any) => u.data.photoUrls)).toEqual([[...now, P_P2]]);
+
+    mockPrisma.item.findUnique.mockResolvedValueOnce({ photoUrls: [...now, 'n5'] });
+    const full = makeRes();
+    await bulkPhotos(makeReq({ itemIds: ['a'], operation: 'add', photoUrls: [P_P2] }), full);
+    expect(full.statusCode).toBe(207);
+    expect(full.body.skipped).toEqual([{ itemId: 'a', reason: 'would_exceed_photo_limit' }]);
+    expect(updateCalls()).toHaveLength(1);
   });
 
   it('stamps lastEditedAt when photos are removed', async () => {

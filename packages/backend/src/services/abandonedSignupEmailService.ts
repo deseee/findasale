@@ -40,6 +40,7 @@ import {
 } from './emailTemplateService';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService } from './suppressionService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 // 2026-10-25: aligned Resend rail (finda.sale) instead of the Gmail outreach mailbox.
 const FROM_EMAIL = process.env.ACTIVATION_NUDGE_FROM_EMAIL || 'The FindA.Sale Team <support@finda.sale>';
@@ -80,7 +81,8 @@ function buildSignup1hHtml(opts: {
   newSaleUrl: string;
   unsubUrl: string;
 }): string {
-  const { firstName, newSaleUrl, unsubUrl } = opts;
+  const { newSaleUrl, unsubUrl } = opts;
+  const firstName = escapeHtml(opts.firstName);
 
   const content = `
     ${buildHero({

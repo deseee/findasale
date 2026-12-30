@@ -34,7 +34,14 @@ import { TermsChangedError, acceptOfferedTerms, askConsignorToAcceptTerms, type 
 import { classifyEbayShipping } from '../utils/ebayShippingClassifier';
 import { canPublish } from '../lib/publishGate'; // 2026-10-23: verify to publish
 import { findLinkableUserId, normalizeConsignorEmail, sendWelcomeInviteNonBlocking, sendWelcomeInviteForConsignor } from '../services/consignorInviteService';
-import { EARLIER_ADDRESS_MS, consignorHasSquareData, consignorSquareDisconnectData, consignorSquareStatus } from '../utils/consignorSquareStatus';
+import {
+  EARLIER_ADDRESS_MS,
+  WAITING_PAYOUT_ACCOUNT_SELECT,
+  consignorHasSquareData,
+  consignorSquareDisconnectData,
+  consignorSquareStatus,
+  type WaitingPayoutAccount,
+} from '../utils/consignorSquareStatus';
 
 // Consignor intake follow-up (2026-09-24): tiny, deliberately-duplicated mirror of
 // itemController.ts's local (non-exported) assignRarity() -- same 4-line price-tier
@@ -847,11 +854,14 @@ export const deleteConsignor = async (req: AuthRequest, res: Response) => {
       await revokeConsignorSquareConnection(consignor);
     }
 
+    const waiting = await prisma.consignorPayoutAccountChange.findUnique({ where: { pendingKey: id }, select: WAITING_PAYOUT_ACCOUNT_SELECT });
+
     // Delete the consignor. Their items stay, without a consignor and without that consignor's terms.
     await prisma.$transaction([
       prisma.item.updateMany({ where: { consignorId: id }, data: { consignorTermsId: null } }),
       prisma.consignor.delete({ where: { id } }),
     ]);
+    await revokeWaitingPayoutAccount(waiting);
 
     return res.status(204).send();
   } catch (error) {
@@ -859,6 +869,13 @@ export const deleteConsignor = async (req: AuthRequest, res: Response) => {
     return res.status(500).json({ error: 'Failed to delete consignor' });
   }
 };
+
+/** A payout account that was still waiting goes with the consignor: revoke it at Square once its row is gone. Never throws. */
+async function revokeWaitingPayoutAccount(waiting: WaitingPayoutAccount | null): Promise<void> {
+  if (!waiting) return;
+  const { revokeForgottenPayoutAccount } = await import('../services/consignorSquareDisconnectService'); // lazy: loads the Square SDK
+  await revokeForgottenPayoutAccount(waiting);
+}
 
 /**
  * POST /api/consignors/:id/archive  and  POST /api/consignors/:id/unarchive
@@ -913,6 +930,9 @@ async function setConsignorArchived(req: AuthRequest, res: Response, archive: bo
       await revokeConsignorSquareConnection(consignor);
     }
     // A new payout account that still waits for confirmation goes with the connection.
+    const waiting = archive
+      ? await prisma.consignorPayoutAccountChange.findUnique({ where: { pendingKey: consignor.id }, select: WAITING_PAYOUT_ACCOUNT_SELECT })
+      : null;
     if (archive) await prisma.consignorPayoutAccountChange.deleteMany({ where: { pendingKey: consignor.id } });
     const updated = await prisma.consignor.update({
       where: { id: consignor.id },
@@ -923,6 +943,7 @@ async function setConsignorArchived(req: AuthRequest, res: Response, archive: bo
       },
       select: { id: true, archivedAt: true },
     });
+    await revokeWaitingPayoutAccount(waiting);
     return res.status(200).json(hasSquare ? { ...updated, squareConnectionRemoved: true } : updated);
   } catch (error) {
     console.error(`[${archive ? 'archiveConsignor' : 'unarchiveConsignor'}] Error:`, error);

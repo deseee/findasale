@@ -29,6 +29,7 @@ import {
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { getSaleSocialProof } from './socialProofService';
 import { suppressionService } from './suppressionService';
+import { escapeHtml } from '../utils/htmlEscape';
 import { generateReferralCode } from './referralService';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
@@ -44,7 +45,7 @@ interface RecapMetrics {
 /** Build the referral invite module from a user's existing referral code (Automation #3). */
 function buildReferralModule(referralCode: string | null): string {
   if (!referralCode) return '';
-  const referralUrl = `${FRONTEND_URL}/signup?ref=${referralCode}`;
+  const referralUrl = `${FRONTEND_URL}/signup?ref=${encodeURIComponent(referralCode)}`;
   return `
 <tr><td style="padding:4px 28px 12px;">
   <table width="100%" cellpadding="0" cellspacing="0" role="presentation"
@@ -69,7 +70,9 @@ function buildRecapHtml(opts: {
   referralCode: string | null;
   unsubUrl: string;
 }): string {
-  const { businessName, saleTitle, metrics, newSaleUrl, testimonialUrl, referralCode, unsubUrl } = opts;
+  const { metrics, newSaleUrl, testimonialUrl, referralCode, unsubUrl } = opts;
+  const businessName = escapeHtml(opts.businessName);
+  const saleTitle = escapeHtml(opts.saleTitle);
 
   const hadActivity = metrics.itemsSold > 0 || metrics.totalFavorites > 0 || metrics.totalViews > 0;
 

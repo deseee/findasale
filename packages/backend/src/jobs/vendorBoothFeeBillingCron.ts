@@ -87,7 +87,7 @@ import { isPayoutFlaggedForReview } from '../services/connectAccountGuard'; // S
 // (never the platform's, never the vendor's) to charge on their own connected account.
 import { resolveOrganizerSquareAccessToken, SquareOnboardingIncompleteError } from '../services/squarePaymentService';
 import { chargeVendorBoothFeeOnHubOwnerAccount } from '../services/squareVendorBoothCartService';
-import { latestUtcDay, prorateRentCents } from '../services/boothRentPeriod';
+import { latestUtcDay, prorateRentCents, utcMonth } from '../services/boothRentPeriod';
 import { sendUnpaidRentNotices, unpaidRentRow } from '../services/boothRentOwed';
 import { MIN_CARD_SALE_CENTS } from '../utils/feeCalculator';
 
@@ -398,11 +398,9 @@ export function scheduleVendorBoothFeeBillingCron(): void {
   cron.schedule(
     '0 6 1 * *',
     cronGuard({ jobName: 'vendorBoothFeeBillingCron' }, async () => {
-      const now = new Date();
-      const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0));
-      const periodStart = new Date(Date.UTC(periodEnd.getUTCFullYear(), periodEnd.getUTCMonth() - 1, 1, 0, 0, 0));
-      console.log(`[vendor-booth-fee-billing] Starting monthly run for period ${periodStart.toISOString()} - ${periodEnd.toISOString()}`);
-      const summary = await runBoothFeeBilling(periodStart, periodEnd);
+      const { start, end } = utcMonth(new Date(), -1);
+      console.log(`[vendor-booth-fee-billing] Starting monthly run for period ${start.toISOString()} - ${end.toISOString()}`);
+      const summary = await runBoothFeeBilling(start, end);
       console.log('[vendor-booth-fee-billing] Run complete:', summary);
     })
   );

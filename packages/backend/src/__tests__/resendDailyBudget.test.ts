@@ -43,6 +43,7 @@ import {
   bulkBudgetAllows,
   getResendDailyLimits,
   getResendDailyCount,
+  getNoticeEmailLimits,
   getVisitorEmailLimits,
   resendQuotaDay,
   visitorBudgetAllows,
@@ -204,5 +205,53 @@ describe('mail caused by signed-out visitors', () => {
     mockResendSend.mockRejectedValue(new Error('network'));
     await expect(transactionalEmailService.emails.send(msg({ category: 'visitor' }) as any)).rejects.toThrow('network');
     expect(mockRedisData.get(visitorKey())).toBe('0');
+  });
+});
+
+describe('mail about holds and sold items', () => {
+  const NAMES = ['RESEND_API_KEY', 'RESEND_DAILY_CAP', 'RESEND_DAILY_NOTICE_BUDGET', 'RESEND_DAILY_ACCOUNT_RESERVE'] as const;
+  const OLD = NAMES.map((name) => process.env[name]);
+  const send = (extra: Record<string, unknown> = {}) => transactionalEmailService.emails.send(msg(extra) as any);
+  beforeEach(() => {
+    for (const name of NAMES) delete process.env[name];
+    process.env.RESEND_API_KEY = 're_test_key';
+    mockRedisData.clear();
+    mockResendSend.mockReset();
+    mockResendSend.mockResolvedValue({ data: { id: 'e1' }, error: null });
+    mockUsageFindUnique.mockReset();
+    mockUsageFindUnique.mockResolvedValue(null);
+  });
+  afterAll(() => {
+    NAMES.forEach((name, i) => {
+      const v = OLD[i];
+      if (v === undefined) delete process.env[name];
+      else process.env[name] = v;
+    });
+  });
+
+  it('stops at its own budget and leaves account mail alone', async () => {
+    expect(getNoticeEmailLimits()).toEqual({ budget: 40, reserve: 10 });
+    for (let i = 0; i < 40; i++) expect(await send({ category: 'notice' })).toEqual({ sent: true });
+    expect(await send({ category: 'notice' })).toEqual({ sent: false, reason: 'daily_notice_budget' });
+    expect(await getResendDailyCount()).toBe(40);
+    expect(await send({ jobName: 'passwordReset' })).toEqual({ sent: true });
+    expect(await send({ category: 'visitor' })).toEqual({ sent: true }); // a budget of its own
+  });
+
+  it('never uses the part of the day that is kept for account mail', async () => {
+    mockRedisData.set(todayKey(), '90');
+    expect(await send({ category: 'notice' })).toEqual({ sent: false, reason: 'daily_notice_budget' });
+    expect(await send()).toEqual({ sent: true });
+  });
+
+  it('gives the budget back when the send fails', async () => {
+    mockResendSend.mockRejectedValue(new Error('network'));
+    await expect(send({ category: 'notice' })).rejects.toThrow('network');
+    expect(mockRedisData.get(`resend:notice-count:${resendQuotaDay()}`)).toBe('0');
+  });
+
+  it('sends a subject as one line', async () => {
+    await send({ subject: 'New hold on Lamp\r\nBcc: x@example.com\n & <Shade>' });
+    expect(mockResendSend.mock.calls[0][0].subject).toBe('New hold on Lamp Bcc: x@example.com & <Shade>');
   });
 });

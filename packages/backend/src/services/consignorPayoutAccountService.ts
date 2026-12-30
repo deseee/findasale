@@ -12,10 +12,10 @@
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { EARLIER_ADDRESS_MS } from '../utils/consignorSquareStatus';
+import { EARLIER_ADDRESS_MS, WAITING_PAYOUT_ACCOUNT_SELECT } from '../utils/consignorSquareStatus';
 import { decryptToken } from '../utils/tokenCrypto';
 import { fetchAndCheckSquareBankFingerprints } from './squareConnectService';
-import { revokeConsignorSquareConnection } from './consignorSquareDisconnectService';
+import { revokeConsignorSquareConnection, revokeForgottenPayoutAccount } from './consignorSquareDisconnectService';
 import {
   sendConsignorPayoutAccountConfirmation,
   sendConsignorPayoutAccountEarlierAddressNotice,
@@ -55,6 +55,16 @@ export class PayoutAccountError extends Error {
 const hashCode = (code: string) => createHash('sha256').update(code).digest('hex');
 
 /**
+ * Drop the account that waits, if any. Its authorization at Square goes with it, unless that merchant is still in use.
+ */
+async function dropWaitingAccount(consignorId: string): Promise<boolean> {
+  const waiting = await prisma.consignorPayoutAccountChange.findUnique({ where: { pendingKey: consignorId }, select: WAITING_PAYOUT_ACCOUNT_SELECT });
+  const dropped = await prisma.consignorPayoutAccountChange.deleteMany({ where: { pendingKey: consignorId } });
+  if (dropped.count > 0) await revokeForgottenPayoutAccount(waiting);
+  return dropped.count > 0;
+}
+
+/**
  * Save a Square account for a consignor, or keep it waiting when it differs from the confirmed one. The check and the
  * write are one conditional update, so two connections at once cannot both count as the first.
  */
@@ -77,16 +87,19 @@ export async function saveConsignorSquareAccount(
   });
   if (saved.count > 0) {
     // Back on the confirmed account: a change that was still waiting is dropped.
-    await prisma.consignorPayoutAccountChange.deleteMany({ where: { pendingKey: consignorId } });
+    await dropWaitingAccount(consignorId);
     return 'SAVED';
   }
   const pending = { ...data, source, codeHash: null, codeSentAt: null, codeExpiresAt: null, requestedAt: new Date() };
+  const replaced = await prisma.consignorPayoutAccountChange.findUnique({ where: { pendingKey: consignorId }, select: WAITING_PAYOUT_ACCOUNT_SELECT });
   await prisma.consignorPayoutAccountChange.upsert({
     where: { pendingKey: consignorId },
     create: { ...pending, consignorId, pendingKey: consignorId },
     // A new id: confirming names the change that was looked at, so it must not reach the account that replaced it.
     update: { ...pending, id: randomUUID() },
   });
+  // Nobody can confirm the replaced one any more. The same account again is skipped: the row above holds its merchant.
+  await revokeForgottenPayoutAccount(replaced);
   return 'PENDING';
 }
 
@@ -223,8 +236,7 @@ export async function resendPayoutAccountConfirmation(consignorId: string): Prom
 
 /** Drop a waiting change. The confirmed account stays as it is. */
 export async function discardPendingPayoutAccount(consignorId: string): Promise<boolean> {
-  const dropped = await prisma.consignorPayoutAccountChange.deleteMany({ where: { pendingKey: consignorId } });
-  return dropped.count > 0;
+  return dropWaitingAccount(consignorId);
 }
 
 // ── Confirming ─────────────────────────────────────────────────────────────────────────────

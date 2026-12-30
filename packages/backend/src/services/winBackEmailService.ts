@@ -30,6 +30,7 @@ import {
 } from './emailTemplateService';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -85,12 +86,13 @@ function buildWinBackHtml(opts: {
   newSaleUrl: string;
   unsubUrl: string;
 }): string {
-  const { businessName, metro, newSaleUrl, unsubUrl } = opts;
+  const { metro, newSaleUrl, unsubUrl } = opts;
+  const businessName = escapeHtml(opts.businessName);
 
   // Metro module — only rendered when there's real nearby activity to report.
   const metroModule = metro
     ? buildTextBlockModule({
-        headline: `Shoppers are still browsing in ${metro.city}`,
+        headline: `Shoppers are still browsing in ${escapeHtml(metro.city)}`,
         body: `Right now there ${metro.activeNearby === 1 ? 'is' : 'are'} <strong>${metro.activeNearby.toLocaleString()}</strong> active sale${metro.activeNearby === 1 ? '' : 's'} near you on FindA.Sale, and the people who saved ${businessName} are still looking. Posting your next sale puts you back in front of them.`,
       })
     : buildTextBlockModule({

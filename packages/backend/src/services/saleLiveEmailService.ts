@@ -17,6 +17,7 @@ import {
 } from './emailTemplateService';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -62,7 +63,7 @@ export async function sendSaleLiveEmail(
   const content = `
     ${buildHero({
       eyebrow: 'Sale published',
-      title:   `${sale.title} is live on FindA.Sale.`,
+      title:   `${escapeHtml(sale.title)} is live on FindA.Sale.`,
       sub:     `Share it now: sales shared in the first hour average 2&times; more views than ones shared later.`,
     })}
 

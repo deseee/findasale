@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { isOrganizerDigestEnabled } from '../utils/digestPrefs';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -184,7 +185,7 @@ function buildOrganizerDigestHtml(stats: OrganizerWeeklyStats, unsubToken: strin
       (s) => `
       <tr>
         <td style="padding: 12px 0; border-bottom: 1px solid #e2e8f0;">
-          <div style="font-weight: 600; color: #1e293b;">${s.title}</div>
+          <div style="font-weight: 600; color: #1e293b;">${escapeHtml(s.title)}</div>
         </td>
         <td style="padding: 12px 0; border-bottom: 1px solid #e2e8f0; text-align: right; color: #64748b;">
           ${s.itemsSold} item${s.itemsSold !== 1 ? 's' : ''} sold
@@ -203,7 +204,7 @@ function buildOrganizerDigestHtml(stats: OrganizerWeeklyStats, unsubToken: strin
           .map(
             (cat) => `
           <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px;">
-            <span style="color: #475569;">${cat.category}</span>
+            <span style="color: #475569;">${escapeHtml(cat.category)}</span>
             <span style="color: #0284c7; font-weight: 600;">${cat.count}</span>
           </div>`
           )
@@ -235,7 +236,7 @@ function buildOrganizerDigestHtml(stats: OrganizerWeeklyStats, unsubToken: strin
           <!-- Body -->
           <tr>
             <td style="padding: 32px 32px;">
-              <p style="font-size: 15px; color: #1e293b; margin: 0 0 8px;">Hi ${stats.organizerName},</p>
+              <p style="font-size: 15px; color: #1e293b; margin: 0 0 8px;">Hi ${escapeHtml(stats.organizerName)},</p>
               <p style="font-size: 15px; color: #475569; margin: 0 0 24px;">
                 Here's how your sales performed from ${weekRange}:
               </p>

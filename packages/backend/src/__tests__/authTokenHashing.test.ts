@@ -29,7 +29,11 @@ jest.mock('../lib/transactionalEmailService', () => {
   return { transactionalEmailService: { emails: { send: (...a: unknown[]) => mockSend(...a) } } };
 });
 jest.mock('../lib/notificationService', () => ({ createNotification: jest.fn().mockResolvedValue(undefined) }));
-jest.mock('../middleware/auth', () => ({ authenticate: (_req: any, _res: any, next: any) => next() }));
+var mockSignedIn: { email: string } | null = null;
+jest.mock('../middleware/auth', () => ({
+  authenticate: (_req: any, _res: any, next: any) => next(),
+  optionalAuthenticate: (req: any, _res: any, next: any) => { if (mockSignedIn) req.user = mockSignedIn; next(); },
+}));
 jest.mock('../controllers/authController', () => {
   const noop = (_req: any, res: any) => res.json({});
   return {
@@ -243,23 +247,37 @@ describe('POST /auth/resend-verification stores only a hash', () => {
 describe('POST /auth/resend-verification for an address we cannot deliver to (2026-12-29)', () => {
   const account = { id: 'u1', email: 'gone@shop.co', emailVerified: false, emailVerificationToken: null };
 
-  it('says so instead of claiming a link was sent, with the same answer whether or not an account exists', async () => {
+  afterEach(() => { mockSignedIn = null; });
+
+  it('tells the signed-in owner of the address instead of claiming a link was sent', async () => {
     mockSuppressionFind.mockResolvedValue({ bounceHard: true });
-    const answers: unknown[] = [];
-    for (const user of [account, { ...account, emailVerified: true }, null]) {
-      mockPrisma.user.findUnique.mockResolvedValue(user);
-      answers.push(await post('/auth/resend-verification', { email: ' Gone@Shop.co ' }));
-    }
-    expect(answers[0]).toEqual({
+    mockSignedIn = { email: 'Gone@shop.co' };
+    expect(await post('/auth/resend-verification', { email: ' Gone@Shop.co ' })).toEqual({
       status: 422,
       json: {
         code: 'EMAIL_UNDELIVERABLE',
         message: "We can't deliver email to this address. Use a different email or contact support@finda.sale.",
       },
     });
-    expect(answers[1]).toEqual(answers[0]);
-    expect(answers[2]).toEqual(answers[0]);
-    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('gives everyone else the answer that any other address gets', async () => {
+    mockSuppressionFind.mockResolvedValue(null);
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+    const usual = await post('/auth/resend-verification', { email: 'nobody@shop.co' });
+    expect(usual.status).toBe(200);
+
+    mockSuppressionFind.mockResolvedValue({ bounceHard: true });
+    for (const visitor of [null, { email: 'other@shop.co' }]) {
+      mockSignedIn = visitor;
+      for (const user of [account, { ...account, emailVerified: true }, null]) {
+        mockPrisma.user.findUnique.mockResolvedValue(user);
+        expect(await post('/auth/resend-verification', { email: account.email })).toEqual(usual);
+      }
+    }
+    await new Promise((r) => setImmediate(r));
     expect(mockPrisma.user.update).not.toHaveBeenCalled();
     expect(mockSend).not.toHaveBeenCalled();
   });
