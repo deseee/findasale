@@ -135,9 +135,11 @@
 }
 
 /* Chat Section */
+/* min-width: 0 lets the column stay narrower than a long word in it */
 .chatSection {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   gap: 1.5rem;
 }
 
@@ -187,7 +189,7 @@
   border: none;
   font-size: 1.25rem;
   cursor: pointer;
-  color: #999;
+  color: #4b5563;
   transition: color 0.2s;
 }
 
@@ -205,7 +207,7 @@
 }
 
 .chatWelcome {
-  color: #999;
+  color: #4b5563;
   text-align: center;
   padding: 2rem 1rem;
   font-style: italic;
@@ -215,7 +217,7 @@
   max-width: 85%;
   padding: 0.75rem 1rem;
   border-radius: 8px;
-  word-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .chatMessage.user {
@@ -230,15 +232,48 @@
   color: #1a1a1a;
 }
 
-.chatMessage p {
-  margin: 0;
+.chatMessage {
   font-size: 0.95rem;
   line-height: 1.4;
 }
 
+/* A line break in a question or an answer stays one. */
+.chatMessage p {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.chatMessage > :not(:first-child) {
+  margin-top: 0.6rem;
+}
+
+.chatMessage ul,
+.chatMessage ol {
+  padding-left: 1.35rem;
+}
+
+.chatMessage ul {
+  list-style: disc;
+}
+
+.chatMessage ol {
+  list-style: decimal;
+}
+
+.chatMessage li + li,
+.chatMessage li > ul {
+  margin-top: 0.3rem;
+}
+
+.chatMessage pre {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+  white-space: pre-wrap;
+}
+
 .chatSpinner {
   padding: 0.75rem 1rem;
-  color: #999;
+  color: #4b5563;
   font-style: italic;
   font-size: 0.9rem;
 }
@@ -260,7 +295,7 @@
 
 .requestsLeft {
   font-size: 0.75rem;
-  color: #999;
+  color: #4b5563;
   margin-bottom: 0.75rem;
 }
 
@@ -271,6 +306,7 @@
 
 .chatInput {
   flex: 1;
+  min-width: 0;
   padding: 0.5rem 0.75rem;
   border: 1px solid #d1d5db;
   border-radius: 4px;
@@ -384,163 +420,161 @@
   color: #065f46;
 }
 
-/* Dark Mode Styles */
-@media (prefers-color-scheme: dark) {
-  .header h1 {
-    color: #f3f4f6;
-  }
+/* Dark mode: the site's own switch, not only the device's, so the text and the page behind it always go together. */
+:global(.dark) .header h1 {
+  color: #f3f4f6;
+}
 
-  .header p {
-    color: #d1d5db;
-  }
+:global(.dark) .header p {
+  color: #d1d5db;
+}
 
-  .searchInput {
-    background: #374151;
-    color: #f3f4f6;
-    border-color: #4b5563;
-  }
+:global(.dark) .searchInput {
+  background: #374151;
+  color: #f3f4f6;
+  border-color: #4b5563;
+}
 
-  .searchInput:focus {
-    border-color: #818cf8;
-  }
+:global(.dark) .searchInput:focus {
+  border-color: #818cf8;
+}
 
-  .categoryButton {
-    background: #1f2937;
-    color: #e5e7eb;
-    border-color: #4b5563;
-  }
+:global(.dark) .categoryButton {
+  background: #1f2937;
+  color: #e5e7eb;
+  border-color: #4b5563;
+}
 
-  .categoryButton:hover {
-    border-color: #818cf8;
-    color: #818cf8;
-  }
+:global(.dark) .categoryButton:hover {
+  border-color: #818cf8;
+  color: #818cf8;
+}
 
-  .categoryButton.active {
-    background: #4f46e5;
-    border-color: #4f46e5;
-    color: white;
-  }
+:global(.dark) .categoryButton.active {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: white;
+}
 
-  .faqItem {
-    background: #1f2937;
-    border-left-color: #818cf8;
-  }
+:global(.dark) .faqItem {
+  background: #1f2937;
+  border-left-color: #818cf8;
+}
 
-  .faqItem:hover {
-    background: #2d3748;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-  }
+:global(.dark) .faqItem:hover {
+  background: #2d3748;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
 
-  .faqItem h3 {
-    color: #f3f4f6;
-  }
+:global(.dark) .faqItem h3 {
+  color: #f3f4f6;
+}
 
-  .faqItem p {
-    color: #d1d5db;
-  }
+:global(.dark) .faqItem p {
+  color: #d1d5db;
+}
 
-  .categoryBadge {
-    background: #374151;
-    color: #e5e7eb;
-  }
+:global(.dark) .categoryBadge {
+  background: #374151;
+  color: #e5e7eb;
+}
 
-  .noResults {
-    color: #9ca3af;
-  }
+:global(.dark) .noResults {
+  color: #9ca3af;
+}
 
-  .chatWidget {
-    background: #1f2937;
-    border-color: #4b5563;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-  }
+:global(.dark) .chatWidget {
+  background: #1f2937;
+  border-color: #4b5563;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
 
-  .chatHeader {
-    background: #111827;
-    border-bottom-color: #4b5563;
-    color: #f3f4f6;
-  }
+:global(.dark) .chatHeader {
+  background: #111827;
+  border-bottom-color: #4b5563;
+  color: #f3f4f6;
+}
 
-  .chatHeader h3 {
-    color: #f3f4f6;
-  }
+:global(.dark) .chatHeader h3 {
+  color: #f3f4f6;
+}
 
-  .closeChat {
-    color: #6b7280;
-  }
+:global(.dark) .closeChat {
+  color: #d1d5db;
+}
 
-  .closeChat:hover {
-    color: #f3f4f6;
-  }
+:global(.dark) .closeChat:hover {
+  color: #f3f4f6;
+}
 
-  .chatWelcome {
-    color: #9ca3af;
-  }
+:global(.dark) .chatWelcome {
+  color: #9ca3af;
+}
 
-  .chatMessage.assistant {
-    background: #374151;
-    color: #f3f4f6;
-  }
+:global(.dark) .chatMessage.assistant {
+  background: #374151;
+  color: #f3f4f6;
+}
 
-  .chatMessage p {
-    color: inherit;
-  }
+:global(.dark) .chatMessage p {
+  color: inherit;
+}
 
-  .chatSpinner {
-    color: #9ca3af;
-  }
+:global(.dark) .chatSpinner {
+  color: #9ca3af;
+}
 
-  .chatError {
-    background: #7f1d1d;
-    color: #fecaca;
-  }
+:global(.dark) .chatError {
+  background: #7f1d1d;
+  color: #fecaca;
+}
 
-  .chatFooter {
-    background: #111827;
-    border-top-color: #4b5563;
-  }
+:global(.dark) .chatFooter {
+  background: #111827;
+  border-top-color: #4b5563;
+}
 
-  .requestsLeft {
-    color: #9ca3af;
-  }
+:global(.dark) .requestsLeft {
+  color: #9ca3af;
+}
 
-  .chatInput {
-    background: #374151;
-    color: #f3f4f6;
-    border-color: #4b5563;
-  }
+:global(.dark) .chatInput {
+  background: #374151;
+  color: #f3f4f6;
+  border-color: #4b5563;
+}
 
-  .chatInput:focus {
-    border-color: #818cf8;
-  }
+:global(.dark) .chatInput:focus {
+  border-color: #818cf8;
+}
 
-  .chatInput:disabled {
-    background: #2d3748;
-    color: #6b7280;
-  }
+:global(.dark) .chatInput:disabled {
+  background: #2d3748;
+  color: #6b7280;
+}
 
-  .chatSubmit:disabled {
-    background: #4b5563;
-    color: #9ca3af;
-  }
+:global(.dark) .chatSubmit:disabled {
+  background: #4b5563;
+  color: #9ca3af;
+}
 
-  .communityLink {
-    background: #064e3b;
-    border-color: #10b981;
-  }
+:global(.dark) .communityLink {
+  background: #064e3b;
+  border-color: #10b981;
+}
 
-  .communityLink h4 {
-    color: #a7f3d0;
-  }
+:global(.dark) .communityLink h4 {
+  color: #a7f3d0;
+}
 
-  .communityLink p {
-    color: #6ee7b7;
-  }
+:global(.dark) .communityLink p {
+  color: #6ee7b7;
+}
 
-  .forumLink {
-    color: #6ee7b7;
-  }
+:global(.dark) .forumLink {
+  color: #6ee7b7;
+}
 
-  .forumLink:hover {
-    color: #a7f3d0;
-  }
+:global(.dark) .forumLink:hover {
+  color: #a7f3d0;
 }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
-import axios from 'axios';
 import api from '../lib/api';
 import {
   isPortalSquareState,
@@ -183,12 +182,12 @@ export default function SquareOAuthCallbackPage() {
     }
   };
 
-  // Portal variant: public endpoint, plain axios (no organizer cookie or auth refresh involved).
+  // Portal variant: public endpoint, no FindA.Sale login needed.
   const completePortalConnection = async (portalToken: string, code: string, oauthState: string) => {
     setPageState('loading');
     try {
-      const response = await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL || '/api'}/consignors/portal/${encodeURIComponent(portalToken)}/square/callback`,
+      const response = await api.post(
+        `/consignors/portal/${encodeURIComponent(portalToken)}/square/callback`,
         { code, state: oauthState }
       );
       const outcome = response.data?.pendingConfirmation

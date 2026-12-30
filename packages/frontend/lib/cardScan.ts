@@ -28,6 +28,7 @@
  */
 import type { Candidate } from './cardIntake';
 import { defaultApiBase, readCsrfToken, type FetchLike, type ResponseLike } from './cardIntakeStream';
+import { csrfFetch } from './csrfHeader';
 import { wordingForScanError } from './cardScanCopy';
 
 // ---------------------------------------------------------------------------
@@ -865,7 +866,7 @@ export interface ScanClientDeps {
 /** The browser wiring. Everything is read when called, never at import time. */
 export function defaultScanClientDeps(refreshSession?: () => Promise<boolean>): ScanClientDeps {
   return {
-    fetchImpl: (url, init) => window.fetch(url, init as RequestInit) as unknown as Promise<ResponseLike>,
+    fetchImpl: (url, init) => csrfFetch(url, init as RequestInit) as unknown as Promise<ResponseLike>,
     getCsrfToken: () => (typeof document !== 'undefined' ? readCsrfToken(document.cookie) : null),
     apiBase: defaultApiBase(),
     refreshSession,

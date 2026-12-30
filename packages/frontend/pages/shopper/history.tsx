@@ -22,6 +22,7 @@ import { useLootLog, useLootLogStats } from '../../hooks/useLootLog';
 import HaulPostCard from '../../components/HaulPostCard';
 import UGCPhotoSubmitButton from '../../components/UGCPhotoSubmitButton';
 import { getItemImageUrl, isCloudinaryUrl } from '../../lib/imageUtils';
+import { shopperReturnStatus } from '../../lib/returnStatus';
 import { useToast } from '../../components/ToastContext';
 
 type ViewType = 'list' | 'gallery' | 'receipts' | 'disputes';
@@ -35,6 +36,11 @@ const PurchaseHistoryPage = () => {
   const [disputeFormOpen, setDisputeFormOpen] = useState<string | null>(null);
   const [likedHaulPosts, setLikedHaulPosts] = useState<Set<number>>(new Set());
   const { showToast } = useToast();
+
+  // The email and the notice about an answered return lead straight to the Returns tab
+  useEffect(() => {
+    if (router.query.tab === 'returns') setTab('returns');
+  }, [router.query.tab]);
 
   // Determine view from URL query param or default to 'list'
   const view = (router.query.view as ViewType) || 'list';
@@ -484,7 +490,7 @@ const PurchaseHistoryPage = () => {
                   ) : receiptsData && receiptsData.length > 0 ? (
                     <div className="space-y-4">
                       {receiptsData.map((receipt: any) => (
-                        <ReceiptCard key={receipt.id} receipt={receipt} returnWindowHours={48} saleEndDate={receipt.purchase.sale?.endDate} />
+                        <ReceiptCard key={receipt.id} receipt={receipt} />
                       ))}
                     </div>
                   ) : (
@@ -501,30 +507,28 @@ const PurchaseHistoryPage = () => {
                     <div className="text-center py-12"><p className="text-gray-600 dark:text-gray-400 mb-4">Failed to load return requests. Please try again.</p></div>
                   ) : returnsData && returnsData.length > 0 ? (
                     <div className="space-y-4">
-                      {returnsData.map((returnReq: any) => (
+                      {returnsData.map((returnReq: any) => {
+                        const status = shopperReturnStatus(returnReq.status, returnReq.purchase.status);
+                        return (
                         <div key={returnReq.id} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm p-6">
                           <div className="flex items-start justify-between mb-4">
                             <div>
                               <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{returnReq.purchase.item?.title || 'Item'}</h3>
                               <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">Requested {new Date(returnReq.requestedAt).toLocaleDateString()}</p>
                             </div>
-                            <span className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${
-                              returnReq.status === 'PENDING' ? 'bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-300'
-                              : returnReq.status === 'APPROVED' ? 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300'
-                              : 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300'
-                            }`}>
-                              {returnReq.status}
-                            </span>
+                            <span className={`flex-shrink-0 px-3 py-1 rounded-full text-sm font-medium ${status.className}`}>{status.label}</span>
                           </div>
                           <div className="mb-4 p-3 bg-gray-50 dark:bg-gray-700 rounded">
                             <p className="text-sm text-gray-700 dark:text-gray-300"><span className="font-semibold">Reason:</span> {returnReq.reason}</p>
                           </div>
                           <div className="text-sm text-gray-600 dark:text-gray-400">
                             <p>Amount: ${returnReq.purchase.amount.toFixed(2)}</p>
-                            {returnReq.resolvedAt && <p className="mt-2 text-gray-500 dark:text-gray-400">Resolved {new Date(returnReq.resolvedAt).toLocaleDateString()}</p>}
+                            {returnReq.resolvedAt && !status.settled && <p className="mt-2 text-gray-500 dark:text-gray-400">Answered {new Date(returnReq.resolvedAt).toLocaleDateString()}</p>}
+                            {returnReq.status === 'APPROVED' && !status.settled && <p className="mt-2">The seller makes the refund. Message them to agree how you hand the item back.</p>}
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="text-center py-12"><p className="text-gray-600 dark:text-gray-400">You don't have any return requests yet.</p></div>

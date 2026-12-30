@@ -2,10 +2,12 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import ReturnRequestModal from './ReturnRequestModal';
+import { useQueryClient } from '@tanstack/react-query';
+import ReturnRequestModal, { ReturnRequest } from './ReturnRequestModal';
 import DisputeForm from './DisputeForm';
 import { useAuth } from './AuthContext';
 import { getItemImageUrl } from '../lib/imageUtils';
+import { shopperReturnStatus } from '../lib/returnStatus';
 
 interface ReceiptItem {
   itemTitle: string;
@@ -15,7 +17,17 @@ interface ReceiptItem {
   // shown under the item title so a multi-booth receipt's per-vendor breakdown is
   // legible (matches the N separate charges the shopper's card statement shows).
   vendorBoothName?: string;
+  // Each item is a purchase of its own. Whether it can still be returned is the server's answer (services/returnService.ts),
+  // the same one it gives to the request.
+  purchaseId?: string;
+  canRequestReturn?: boolean;
+  returnDeadline?: string;
+  returnRefusal?: { code: string; message: string } | null;
+  returnRequest?: ReturnRequest | null;
+  refunded?: boolean;
 }
+
+const when = (date: string) => new Date(date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 interface ReceiptCardProps {
   receipt: {
@@ -46,29 +58,35 @@ interface ReceiptCardProps {
       };
     };
   };
-  returnWindowHours?: number;
-  saleEndDate?: string;
 }
 
-export default function ReceiptCard({ receipt, returnWindowHours = 48, saleEndDate }: ReceiptCardProps) {
+export default function ReceiptCard({ receipt }: ReceiptCardProps) {
   const [showReturnModal, setShowReturnModal] = useState(false);
   const [showDisputeForm, setShowDisputeForm] = useState(false);
   const { user } = useAuth();
 
-  // Calculate if return window is still open
-  const isReturnWindowOpen = () => {
-    if (saleEndDate) {
-      const endTime = new Date(saleEndDate);
-      const returnDeadline = new Date(endTime.getTime() + returnWindowHours * 60 * 60 * 1000);
-      return new Date() <= returnDeadline;
-    }
-    // Fallback: 30-day return window from purchase date (covers POS and other purchase types with no sale end date)
-    const purchaseDate = new Date(receipt.purchase.createdAt);
-    const returnDeadline = new Date(purchaseDate.getTime() + 30 * 24 * 60 * 60 * 1000);
-    return new Date() <= returnDeadline;
+  const queryClient = useQueryClient();
+  // Sent from here just now: shown at once, also when the fresh receipts don't load.
+  const [sent, setSent] = useState<Record<string, ReturnRequest>>({});
+  const items = receipt.items.map((item) => {
+    const own = item.purchaseId ? sent[item.purchaseId] : undefined;
+    // Once the receipts have it too, theirs counts: it can have an answer by now.
+    return own && !item.refunded && item.returnRequest?.id !== own.id ? { ...item, canRequestReturn: false, returnRefusal: null, returnRequest: own } : item;
+  });
+  const returnable = items.filter((item) => item.purchaseId && item.canRequestReturn) as Array<ReceiptItem & { purchaseId: string }>;
+  const statuses = items.filter((item) => item.returnRequest || item.refunded).map((item) => ({
+    item,
+    // Refunded is all there is to say then, without the date of a request
+    asked: item.refunded ? null : item.returnRequest!.requestedAt,
+    ...shopperReturnStatus(item.returnRequest?.status ?? 'PENDING', item.refunded ? 'REFUNDED' : 'PAID'),
+  }));
+  // Why nothing here can be returned, said once. What was asked for or refunded already says so itself.
+  const refusal = returnable.length > 0 ? undefined : items.find((item) => item.returnRefusal && !item.refunded
+    && (!item.returnRequest || item.returnRefusal.code === 'RETURN_LIMIT_REACHED'))?.returnRefusal;
+  const refreshReturns = () => {
+    queryClient.invalidateQueries({ queryKey: ['my-receipts'] });
+    queryClient.invalidateQueries({ queryKey: ['my-returns'] });
   };
-
-  const canRequestReturn = isReturnWindowOpen();
 
   return (
     <>
@@ -139,19 +157,29 @@ export default function ReceiptCard({ receipt, returnWindowHours = 48, saleEndDa
 
         {/* Action Buttons */}
         <div className="space-y-2">
-          {canRequestReturn && (
-            <button
-              onClick={() => setShowReturnModal(true)}
-              className="w-full px-4 py-2 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-800 rounded-lg hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors font-medium text-sm"
-            >
-              Request Return
-            </button>
+          {statuses.map(({ item: { purchaseId, itemTitle }, label, className, asked }) => (
+            <p key={purchaseId} className={`w-full px-4 py-2 rounded-lg text-sm text-center ${className}`}>
+              <span className="font-medium">{label}</span>
+              {items.length > 1 && <>: {itemTitle}</>}{asked && ` (${new Date(asked).toLocaleDateString()})`}
+            </p>
+          ))}
+
+          {returnable.length > 0 && (
+            <>
+              <button
+                onClick={() => setShowReturnModal(true)}
+                className="w-full px-4 py-2 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-800 rounded-lg hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors font-medium text-sm"
+              >
+                Request Return
+              </button>
+              {returnable[0].returnDeadline && (
+                <p className="text-xs text-gray-600 dark:text-gray-400 text-center">You can ask until {when(returnable[0].returnDeadline)}.</p>
+              )}
+            </>
           )}
 
-          {!canRequestReturn && (
-            <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-2">
-              Return window has closed
-            </p>
+          {refusal && (
+            <p className="text-sm text-gray-600 dark:text-gray-400 text-center py-2">{refusal.message}</p>
           )}
 
           {receipt.purchase.sale?.organizer && (
@@ -177,13 +205,14 @@ export default function ReceiptCard({ receipt, returnWindowHours = 48, saleEndDa
       {/* Return Request Modal */}
       {showReturnModal && (
         <ReturnRequestModal
-          purchaseId={receipt.purchase.id}
-          itemTitle={receipt.purchase.item?.title || 'Item'}
+          items={returnable}
+          sellerName={receipt.purchase.sale?.organizer?.businessName}
           onClose={() => setShowReturnModal(false)}
-          onSuccess={() => {
-            setShowReturnModal(false);
-            // Optionally refresh or show success message
+          onSent={(purchaseId, request) => {
+            setSent((before) => ({ ...before, [purchaseId]: request }));
+            refreshReturns();
           }}
+          onRefused={refreshReturns}
         />
       )}
 

@@ -12,6 +12,7 @@ import { markHoldInvoicePaid } from '../services/holdInvoicePaymentRecorder'; //
 import { HOLD_INVOICE_NOTE_KEY } from '../services/holdInvoiceSquareCheckoutHelper'; // the paymentNote key holdInvoiceSquareCheckoutHelper.ts encodes a HoldInvoice.id into at link-creation time
 import { fireSquarePurchaseEngagement } from '../services/squarePurchaseEngagementService'; // 2026-09-29 Sale Passport wiring: XP, milestones, referral, badge, achievement and passport stamp for a paid Square link purchase (idempotent, never throws)
 import { recordPosPaymentLinkSale } from '../services/posPaymentLinkRecorder'; // Square changeover Wave S3 follow-up (2026-09-09): direct squareOrderId match for POSPaymentLink, see the new branch in syncSquarePaymentStatus below
+import { generateReceipt } from '../services/receiptService';
 
 /**
  * Square webhook payload envelope shape (confirmed via live fetch of Square's webhook event
@@ -394,6 +395,7 @@ export async function syncSquarePaymentStatus(
         });
         if (alreadyPaid) {
           console.log(`[square-webhook] Purchase ${alreadyPaid.id} already PAID for Square payment ${payment.id}; re-firing the (idempotent) engagement award.`);
+          await generateReceipt(alreadyPaid.id); // its date is the payment date for returns; does nothing if it exists
           fireSquarePurchaseEngagement(alreadyPaid.id);
           return;
         }
@@ -430,6 +432,10 @@ export async function syncSquarePaymentStatus(
     `[square-webhook] Purchase ${purchase.id} (item ${purchase.itemId ?? 'unknown'}) marked PAID ` +
     `from Square payment ${payment?.id}.`
   );
+
+  // The row dates from the close of the auction. Its receipt is the record of when it was paid, which the return window counts
+  // from (returnService.ts). It never throws.
+  await generateReceipt(purchase.id);
 
   // Sale Passport wiring (2026-09-29): the PAID row is committed, so award the engagement side
   // effects a Stripe purchase gets (purchase XP, first-purchase milestones, referral, OG Buyer badge,
