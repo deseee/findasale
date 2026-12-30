@@ -1,6 +1,6 @@
 /** What lib/accountWatch counts as suspicious, and that ordinary use stays well below the line. No database or clock. */
 import {
-  ACT_AT, cleanPath, countsForAccount, countsForSource, DAY_WINDOW_MS, scoreAccount, scoreAccountDay, scoreSource, scoreSourceDay, WINDOW_MS, type WatchEvent,
+  ACT_AT, cleanPath, countsForAccount, countsForSource, DAY_WINDOW_MS, isStrayAddress, scoreAccount, scoreAccountDay, scoreSource, scoreSourceDay, WINDOW_MS, type WatchEvent,
 } from '../lib/accountWatch/rules';
 import { WatchWindows } from '../lib/accountWatch/windows';
 
@@ -76,6 +76,41 @@ describe('an address', () => {
     }
   });
 
+  describe('asking for addresses outside the API that do not exist', () => {
+    const WORDS = ['admin', 'login', 'backup', 'config', 'console', 'portal', 'manager', 'old', 'test', 'shop', 'store', 'panel'];
+    const stray = (i: number, over: Partial<WatchEvent> = {}) => person(`/${WORDS[i % 12]}${i >= 12 ? `/${WORDS[Math.floor(i / 12)]}` : ''}`, { status: 404, noRoute: true, ...over });
+
+    it('is acted on for ten different ones, as a browser, a script or both by turns', () => {
+      for (const scripted of [() => false, () => true, (i: number) => i % 2 === 0]) {
+        const events = many(10, (i) => stray(i, { scripted: scripted(i) }));
+        expect(events.every(countsForSource)).toBe(true);
+        expect(scoreSource(events).score).toBeGreaterThanOrEqual(ACT_AT);
+        expect(scoreSource(events.slice(0, 9)).score).toBeLessThan(ACT_AT);
+      }
+      expect(countsForAccount(stray(1))).toBe(false); // nobody signs in there, so an account is never judged by it
+    });
+
+    it('is left alone for one old address over and over, whatever number is in it', () => {
+      expect(scoreSource(many(300, () => stray(1))).score).toBe(0);
+      expect(scoreSource(many(60, (i) => person(`/sales/${i}`, { status: 404, noRoute: true }))).score).toBe(0);
+    });
+
+    it('is left alone for what the server does answer, and what browsers and phones ask of any host by themselves', () => {
+      for (const path of ['/', '/health', '/health/ready', '/socket.io', '/favicon.ico', '/apple-touch-icon-120x120-precomposed.png', '/robots.txt',
+        '/sitemap.xml', '/sitemap-0.xml', '/.well-known/apple-app-site-association', '/site.webmanifest', '/manifest.json', '/ads.txt', '/sw.js', '/api', '/api/x']) {
+        expect([path, isStrayAddress(path)]).toEqual([path, false]);
+      }
+      for (const path of ['/admin', '/wp-content/x.php', '/sales/abc', '/apiary', '/healthz']) expect([path, isStrayAddress(path)]).toEqual([path, true]);
+    });
+
+    it('does not count a search engine or link previewer following old links, unless it is something else in between', () => {
+      const engine = many(40, (i) => stray(i, { scripted: true, knownFetcher: true }));
+      expect(scoreSource(engine).score).toBe(0);
+      expect(scoreSourceDay(engine).score).toBe(0);
+      expect(scoreSource([...engine.slice(0, 7), ...many(3, (i) => stray(20 + i))]).score).toBeGreaterThanOrEqual(ACT_AT);
+    });
+  });
+
   it('is judged by the route, however its name is written', () => {
     expect(cleanPath('/API/Admin/Users/?a=1')).toBe('/api/admin/users');
   });
@@ -102,6 +137,7 @@ describe('a day', () => {
       many(12, () => event('/api/internal/some-job', { status: 401 })),
       many(3, () => event('/api/auth/register', { method: 'POST', status: 201, heldSignup: true })),
       many(15, (i) => event(`/api/old/route${i}x`, { status: 404, noRoute: true })),
+      many(20, (i) => person(`/old/page${i}x`, { status: 404, noRoute: true })),
     ]) expect(overDay(scoreSourceDay, events)).toBeGreaterThanOrEqual(ACT_AT);
   });
 
@@ -109,6 +145,7 @@ describe('a day', () => {
     expect(overDay(scoreSourceDay, [
       ...many(20, () => event('/api/auth/login', { method: 'POST', status: 400 })),
       ...many(30, () => event('/api/old/route', { status: 404, noRoute: true })),
+      ...many(12, (i) => person(`/old/page${i}x`, { status: 404, noRoute: true })),
       event('/.env', { status: 404 }), event('/api/internal/some-job', { status: 401 }), event('/api/admin/users', { status: 401 }),
     ])).toBe(0);
   });

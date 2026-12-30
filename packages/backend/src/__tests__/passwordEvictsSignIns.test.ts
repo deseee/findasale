@@ -23,7 +23,10 @@ jest.mock('../index', () => {
 jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService: { emails: { send: jest.fn() } } }));
 jest.mock('../lib/notificationService', () => ({ createNotification: (...a: unknown[]) => mockNotify(...a) }));
 jest.mock('../lib/socket', () => ({ disconnectUserSockets: jest.fn() }));
-jest.mock('../middleware/auth', () => ({ authenticate: (req: any, _res: any, next: any) => { req.user = mockUser; next(); } }));
+jest.mock('../middleware/auth', () => ({
+  authenticate: (req: any, _res: any, next: any) => { req.user = mockUser; next(); },
+  optionalAuthenticate: (_req: any, _res: any, next: any) => next(),
+}));
 jest.mock('../controllers/authController', () => {
   const noop = (_req: any, res: any) => res.json({});
   return {

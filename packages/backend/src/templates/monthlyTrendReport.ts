@@ -10,6 +10,7 @@
  */
 
 import type { OrganizerTrendData } from '../jobs/monthlyTrendReportJob';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const BRAND_COLOR = '#1a6b4a';
 const ACCENT_COLOR = '#f0fdf4';
@@ -42,7 +43,7 @@ function crawlerSummaryLine(count: number, prior: number): string {
 function cityCoverageSection(saleCities: string[], frontendUrl: string): string {
   if (saleCities.length === 0) return '';
   const links = saleCities
-    .map(slug => `<a href="${frontendUrl}/city/${slug}" style="color:${BRAND_COLOR};">${slug}</a>`)
+    .map(slug => `<a href="${frontendUrl}/city/${encodeURIComponent(slug)}" style="color:${BRAND_COLOR};">${escapeHtml(slug)}</a>`)
     .join(', ');
   return `
     <tr>
@@ -82,7 +83,7 @@ export function buildMonthlyTrendReportEmail(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="margin:0; padding:0; background-color:#f9fafb; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#111827;">
 
@@ -106,7 +107,7 @@ export function buildMonthlyTrendReportEmail(
             <td style="padding:32px;">
 
               <p style="margin:0 0 24px; font-size:15px; line-height:1.6; color:#374151;">
-                Hi ${organizerName},
+                Hi ${escapeHtml(organizerName)},
               </p>
               <p style="margin:0 0 28px; font-size:15px; line-height:1.6; color:#374151;">
                 Here's a look at how your sales performed in search engine discovery over the past month.
@@ -121,7 +122,7 @@ export function buildMonthlyTrendReportEmail(
                     <strong style="color:#111827;">Search Engine Views</strong><br>
                     <span style="color:#6b7280; font-size:14px;">How many times search engines and web crawlers visited your active listings.</span><br>
                     <span style="font-size:15px; color:#374151; margin-top:8px; display:block;">${crawlerSummary}</span>
-                    ${crawlerVisitCount > 0 ? `<span style="font-size:13px; color:#6b7280; margin-top:4px; display:block;">Breakdown: ${breakdownText}</span>` : ''}
+                    ${crawlerVisitCount > 0 ? `<span style="font-size:13px; color:#6b7280; margin-top:4px; display:block;">Breakdown: ${escapeHtml(breakdownText)}</span>` : ''}
                   </td>
                 </tr>
 
@@ -176,7 +177,7 @@ export function buildMonthlyTrendReportEmail(
             <td style="background-color:#f9fafb; border-top:1px solid #e5e7eb; padding:20px 32px;">
               <p style="margin:0; font-size:13px; color:#9ca3af; line-height:1.6;">
                 The FindA.Sale Team &middot; <a href="${frontendUrl}" style="color:#9ca3af;">finda.sale</a>
-                ${unsubUrl ? ` &middot; <a href="${unsubUrl}" style="color:#9ca3af;">Unsubscribe</a>` : ''}<br>
+                ${unsubUrl ? ` &middot; <a href="${escapeHtml(unsubUrl)}" style="color:#9ca3af;">Unsubscribe</a>` : ''}<br>
                 219 E Michigan Ave, Suite F, Paw Paw, MI 49079
               </p>
             </td>

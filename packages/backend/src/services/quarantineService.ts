@@ -6,16 +6,18 @@
  *  SESSIONS  an established account's first strike: signed out everywhere, nothing hidden. A second one within a week
  *            suspends it, with its listings left up.
  *  SOURCE    for a day, longer each time it repeats, requests from that address made by a SCRIPT are refused. People
- *            behind the same address use a browser and notice nothing.
+ *            behind the same address use a browser and notice nothing. Addresses outside /api that don't exist are refused
+ *            to it whatever browser it names (middleware/accountWatch).
  *
  * Never acted on: admins, INTERNAL_EMAILS_CSV accounts (once their address is verified), ACCOUNT_WATCH_EXEMPT_USER_IDS,
- * our own proxies, and addresses our own tools use. An account that is never acted on is still watched: the admins are
+ * our own proxies, addresses our own tools use, and search engines. An account that is never acted on is still watched: the admins are
  * told when it reaches the limit, and services/signInWatch.ts tells them about unusual sign-ins to it. Until the QuarantineAction table exists, or with ACCOUNT_WATCH_OBSERVE_ONLY=1, it only reports.
  */
 import * as Sentry from '@sentry/node';
 import { prisma } from '../lib/prisma';
 import { createNotification } from '../lib/notificationService';
 import { isMissingTableError } from '../lib/prismaErrors';
+import { isSearchEngineAddress } from '../lib/searchEngineAddress';
 import { redisGetValue, redisSetValue } from '../middleware/rateLimitShared';
 import { triggerRevalidation } from './revalidationService';
 import type { Verdict } from '../lib/accountWatch/rules';
@@ -192,7 +194,8 @@ export async function loadSourceBlocks(): Promise<boolean> {
 
 export async function blockSource(ip: string, verdict: Verdict): Promise<Outcome> {
   if (isSourceBlocked(ip)) return 'already';
-  if (await isOwnAddress(ip)) return 'exempt';
+  if ((await isOwnAddress(ip)) || (await isSearchEngineAddress(ip))) return 'exempt';
+  if (isSourceBlocked(ip)) return 'already'; // while those were being looked up
   if (observeOnly() || !underCap('source')) {
     report('would block scripts from an address', verdict, {});
     return 'observed';

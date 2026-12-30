@@ -3,6 +3,7 @@ import { google } from 'googleapis';
 import { Resend } from 'resend';
 import { prisma } from '../lib/prisma';
 import { cronGuard } from '../utils/cronGuard';
+import { escapeHtml } from '../utils/htmlEscape';
 
 /**
  * gmailHealthCron.ts — Gmail OAuth health checks + daily quota summary
@@ -88,7 +89,7 @@ export async function runGmailOAuthHealthCheck(): Promise<void> {
       `
         <p><strong>🔴 CRITICAL:</strong> The Gmail OAuth refresh token is no longer valid.</p>
         <p>The outreach pipeline is <strong>dead</strong>: no emails can be sent until the token is re-authorized.</p>
-        <p><strong>Error:</strong> <code>${errMsg}</code></p>
+        <p><strong>Error:</strong> <code>${escapeHtml(errMsg)}</code></p>
         <p><strong>To fix:</strong> Re-run the Gmail OAuth flow and update <code>GMAIL_REFRESH_TOKEN</code> in Railway env vars.</p>
         <p style="color:#666;font-size:12px">FindA.Sale · gmailHealthCron.ts · runGmailOAuthHealthCheck</p>
       `

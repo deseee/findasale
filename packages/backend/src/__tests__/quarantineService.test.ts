@@ -13,6 +13,8 @@ jest.mock('../lib/prisma', () => {
 });
 jest.mock('../lib/notificationService', () => ({ createNotification: jest.fn() }));
 jest.mock('../middleware/rateLimitShared', () => ({ redisGetValue: jest.fn().mockResolvedValue(null), redisSetValue: jest.fn() }));
+const mockSearchEngine = jest.fn();
+jest.mock('../lib/searchEngineAddress', () => ({ isSearchEngineAddress: (ip: string) => mockSearchEngine(ip) }));
 jest.mock('../services/revalidationService', () => ({ triggerRevalidation: jest.fn() }));
 jest.mock('../services/refreshTokenService', () => ({
   revokeAllRefreshTokensForUser: jest.fn().mockResolvedValue(1),
@@ -42,6 +44,7 @@ beforeEach(() => {
   mockPrisma.quarantineAction.create.mockResolvedValue({});
   mockPrisma.quarantineAction.findFirst.mockResolvedValue(null);
   mockPrisma.quarantineAction.count.mockResolvedValue(0);
+  mockSearchEngine.mockResolvedValue(false);
 });
 
 describe('quarantineAccount', () => {
@@ -149,6 +152,13 @@ describe('blockSource', () => {
     expect(await blockSource('192.0.2.10', VERDICT)).toBe('exempt');
     expect(await blockSource('192.0.2.11', VERDICT)).toBe('exempt');
     expect(mockPrisma.quarantineAction.create).not.toHaveBeenCalled();
+  });
+
+  it('never blocks a search engine', async () => {
+    mockSearchEngine.mockImplementation(async (ip: string) => ip === '192.0.2.66');
+    expect(await blockSource('192.0.2.66', VERDICT)).toBe('exempt');
+    expect(await blockSource('192.0.2.67', VERDICT)).toBe('acted');
+    expect(mockPrisma.quarantineAction.create).toHaveBeenCalledTimes(1);
   });
 
   it('reads the blocks back after a restart, and drops the ones that were released', async () => {

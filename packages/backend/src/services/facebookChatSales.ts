@@ -6,7 +6,7 @@
  * A chat only completes a sale this app already counted: the marketplace, the day and, when it was named, the price.
  */
 import { prisma } from '../lib/prisma';
-import { recordItemSale, saleOrderKey, type ItemSaleRow } from './itemSaleRecords';
+import { keyBesideOtherShop, recordItemSale, saleOrderKey, type ItemSaleRow } from './itemSaleRecords';
 import { cleanSalePrice } from './saleFacts';
 import { loadImportItems, type ImportItem } from './saleOrderImport';
 import { normalizeListingTitle } from './vintedSoldDetectionService';
@@ -77,8 +77,9 @@ export async function applyChatSales(organizerId: string, chats: ChatSale[]): Pr
       summary.filled++;
       continue;
     }
+    const chatKey = saleOrderKey('FACEBOOK', `chat-${chat.chatId}`);
     const data = {
-      channel: 'FACEBOOK', orderKey: saleOrderKey('FACEBOOK', `chat-${chat.chatId}`),
+      channel: 'FACEBOOK', orderKey: (await keyBesideOtherShop(itemId, chatKey, prisma)) ?? chatKey,
       ...(plan.price !== null ? { soldPrice: plan.price, priceSource: 'CHAT' } : {}),
       ...(plan.soldAt ? { soldAt: plan.soldAt, soldAtBasis: 'DETECTED' } : {}),
     };

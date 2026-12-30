@@ -38,7 +38,7 @@ import {
 import { previewVendorBoothSettlement } from '../controllers/vendorBoothSettlementController';
 import { currentRevenueShare, planRevenueShareChange, waitingRevenueShare } from '../services/boothRevenueShare';
 import { sendUnpaidRentNotices } from '../services/boothRentOwed';
-import { notifyBoothRentChargedLater, retryShareRaiseNotices, sendShareRaiseNotice } from '../services/vendorBoothLifecycleNotificationService';
+import { notifyBoothRentChargedLater, notifyBoothRentUnanswered, retryShareRaiseNotices, sendShareRaiseNotice } from '../services/vendorBoothLifecycleNotificationService';
 
 const db = prisma as any;
 const send = transactionalEmailService.emails.send as unknown as jest.Mock;
@@ -326,6 +326,51 @@ describe('rent no card is charged for', () => {
       expect(charges.map((c) => c.status)).toEqual(['UNPAID', 'COMPLETED', 'PROCESSING']);
       expect(mails().filter((m) => m.subject.includes('unpaid'))).toHaveLength(2);
     }
+  });
+
+  it('when automatic payment ends, the organizer hears what this month comes to so far, and no row is made for it', async () => {
+    const soFar = `$${now.getUTCDate()}.00`;
+    Object.assign(booth, withCard, { boothFee: daysInMonth }); // $1 a day
+    await call(cancelVendorBoothFeeBillingSetup, 'uVendor', { vendorBoothId: 'b1' });
+    expect(mails().map((m) => m.to)).toEqual(['owner@example.com']);
+    expect(mails()[0].html).toContain(`So far this month that is ${soFar}, for `);
+    expect(notify.mock.calls[0][3]).toContain(soFar);
+    expect(charges).toEqual([]);
+
+    notify.mockClear();
+    Object.assign(booth, withCard, { boothFee: daysInMonth });
+    await put({ boothFee: daysInMonth * 2 }); // each day so far still counts at the old rent
+    expect(notify.mock.calls.find((c) => c[0] === 'uOwner')![3]).toContain(soFar);
+    expect(charges).toEqual([]);
+  });
+
+  it('names no amount when the days so far have a row already, or there is no rent', async () => {
+    const tomorrow = new Date(+monthStart + now.getUTCDate() * DAY);
+    charges.push({ ...billed, status: 'UNPAID', periodStart: monthStart, periodEnd: tomorrow, unpaidNoticeAt: now });
+    for (const boothFee of [90, 0]) {
+      Object.assign(booth, withCard, { boothFee });
+      send.mockClear();
+      await call(cancelVendorBoothFeeBillingSetup, 'uVendor', { vendorBoothId: 'b1' });
+      expect(mails()).toHaveLength(1);
+      expect(mails()[0].html).not.toContain('So far this month');
+      charges = [];
+    }
+  });
+
+  it('a payment Square can no longer be asked about: the organizer is told once, or again when the mail did not go out', async () => {
+    charges.push({ ...billed, status: 'PROCESSING', periodStart: d('2026-12-01'), periodEnd: d('2027-01-01') });
+    send.mockImplementationOnce(async () => { throw new Error('mail down'); });
+    await notifyBoothRentUnanswered('old');
+    expect(charges[0].noticeTriedAt).toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+    send.mockClear();
+    await Promise.all([notifyBoothRentUnanswered('old'), notifyBoothRentUnanswered('old')]);
+    await notifyBoothRentUnanswered('old');
+    expect(mails().map((m) => m.to)).toEqual(['owner@example.com']);
+    expect(mails()[0].html).toContain('$90.00');
+    expect(mails()[0].html).toContain('December 2026');
+    expect(notify.mock.calls.map((c) => c[0])).toEqual(['uOwner']);
+    expect(charges[0].status).toBe('PROCESSING');
   });
 
   it('every rent change is kept with its date, a save without a change is not', async () => {

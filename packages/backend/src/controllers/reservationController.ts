@@ -27,6 +27,7 @@ import { applyCrewInvasionDiscount, releaseCrewInvasionRedemption, linkCrewInvas
 import { awardStamp } from '../services/loyaltyService'; // Feature #29: Sale Passport (ATTEND_SALE stamp on the second check-in path)
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // 2026-09-30: the same anti-spoof guard saleController.checkInToSale uses (sale window, rate limits, radius, impossible speed)
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
+import { checkHoldScan, HOLD_LOCATION_REQUIRED } from '../services/holdPresence'; // 2026-12-30: the organizer's location and QR rules for holds
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService } from '../services/suppressionService';
 import { calculateInclusiveCommissionCents, SubscriptionTier } from '../utils/feeCalculator'; // inclusive-fee migration (2026-09-24, Patrick ruling): CHECKOUT_LINK mode's Hold-to-Pay invoice is a hosted Square checkout completed by the buyer remotely -- ONLINE channel. RECORD-mode's cash commission already migrated separately, through cashFeeService.ts's resolveCashCommissionRate/cashCommissionOn (imported below).
@@ -45,6 +46,7 @@ import { prepareSquareInvoiceForRelease, recordSquarePaidInvoiceFromGate } from 
 import { recordPosPaymentLinkSale } from '../services/posPaymentLinkRecorder'; // 2026-09-29 money review P0-2: a Square payment link found paid at release time is recorded, never released
 import { SquareOnboardingIncompleteError } from '../services/squarePaymentService'; // thrown by createHoldInvoiceSquareCheckout when the organizer's Square onboarding is incomplete
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy'; // 2026-10-13 early-access embargo (public hold lookup)
+import { escapeHtml } from '../utils/htmlEscape';
 
 // markSold settlement router (Decision A): settlement modes
 type SettlementMode = 'RECORD' | 'POS_CART' | 'CHECKOUT_LINK';
@@ -113,7 +115,10 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ message: 'Authentication required' });
 
-    const { itemId, note, latitude, longitude, qrScanId } = req.body;
+    const { itemId, note } = req.body;
+    // Only real numbers in range count as a position; anything else reads as "none sent".
+    const latitude = parseBodyLatitude(req.body.latitude);
+    const longitude = parseBodyLongitude(req.body.longitude);
     if (!itemId) return res.status(400).json({ message: 'itemId is required' });
 
     // Bulk lots (ADR-136, #659) are held by the number of cards, never as one item: POST /api/bulk-lots/item/:itemId/hold takes
@@ -243,9 +248,13 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
 
     // Feature #121: GPS validation — sale-type-based radius
     let enRoute = false;
-    if (latitude && longitude) {
-      const saleLat = sale?.lat;
-      const saleLng = sale?.lng;
+    const saleLat = sale?.lat;
+    const saleLng = sale?.lng;
+    const located = latitude !== undefined && longitude !== undefined;
+    if (holdSettings?.enableGpsValidation && saleLat && saleLng && !located) {
+      return res.status(403).json(HOLD_LOCATION_REQUIRED);
+    }
+    if (located) {
       if (saleLat && saleLng) {
         const distance = calculateDistance(latitude, longitude, saleLat, saleLng);
         const gpsRadius = getGpsRadiusBySaleType(sale?.saleType ?? 'ESTATE');
@@ -272,16 +281,19 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
             // GPS validation required and user is too far away (beyond en route zone)
             return res.status(403).json({
               message: 'You are not close enough to the sale location to place a hold',
-              distance
+              code: 'OUT_OF_RANGE',
             });
           }
         }
       }
     }
 
-    // Feature #121: QR validation — if organizer requires it, check that QR was scanned
-    if (holdSettings?.enableQrValidation && !qrScanId) {
-      return res.status(403).json({ message: 'Organizer requires QR validation to place a hold' });
+    // Feature #121: QR validation — if the organizer requires it, the shopper must have scanned the sale's check-in code
+    let qrScanId: string | null = null;
+    if (holdSettings?.enableQrValidation) {
+      const scan = await checkHoldScan(req.user!.id, sale, { lat: latitude, lng: longitude });
+      if (!scan.ok) return res.status(403).json(scan.body);
+      qrScanId = scan.checkinId;
     }
 
     // Feature #121: Rate limiting — check holds per session for this user
@@ -365,9 +377,9 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
           expiresAt,
           holdDurationMinutes: holdMinutes,  // Phase 2a: Store snapshot of duration
           note: note?.trim() || null,
-          gpsLatitude: latitude || null,
-          gpsLongitude: longitude || null,
-          qrScanId: qrScanId || null,
+          gpsLatitude: latitude ?? null,
+          gpsLongitude: longitude ?? null,
+          qrScanId,
           fraudScore,
           fraudFlags,
           enRoute,
@@ -473,6 +485,15 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
     } catch (err) {
       console.error('[alert] Exception when creating organizer notification:', err);
     }
+
+    // In-app copy for the shopper: the email below has a daily limit and may be skipped.
+    createNotification({
+      userId: req.user.id,
+      type: 'hold_update',
+      title: 'Hold placed',
+      body: `Your hold on "${item.title}" is active. You can see when it ends on your holds page.`,
+      link: `/items/${item.id}`,
+    }).catch((err) => console.warn('[alert] Failed to create shopper hold notification:', err));
 
     // Feature #14: Send shopper hold-placed confirmation email (fire-and-forget)
     try {
@@ -2403,10 +2424,10 @@ export const markSoldAndCreateInvoice = async (req: AuthRequest, res: Response) 
             jobName: 'holdInvoiceSquareCheckout',
             html: `
               <h2>Complete Your Purchase</h2>
-              <p>Hi ${reservation.user.name},</p>
-              <p>The organizer is ready for payment on <strong>${itemListEmail}</strong>.</p>
+              <p>Hi ${escapeHtml(reservation.user.name)},</p>
+              <p>The organizer is ready for payment on <strong>${escapeHtml(itemListEmail)}</strong>.</p>
               ${crewEmailLine}
-              <p><a href="${squareResult.url}" style="background-color: #10b981; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">Review and Pay</a></p>
+              <p><a href="${escapeHtml(squareResult.url)}" style="background-color: #10b981; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">Review and Pay</a></p>
               <p style="color: #6b7280; font-size: 14px;">This link expires at ${expiryTime} (in approximately ${Math.round((expiresAt.getTime() - Date.now()) / 3600000)} hours).</p>
             `,
           });

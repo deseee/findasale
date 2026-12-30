@@ -15,6 +15,7 @@ import { sendPushNotification } from '../utils/webpush';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation } from '../lib/messageSaleLocation';
+import { emailTypeEnabled } from '../utils/unsubscribeTypes';
 import { formatSaleDateTime } from '../utils/saleTimeZone';
 
 
@@ -46,6 +47,7 @@ export const notifyFollowersOfNewSale = async (sale: SaleInfo): Promise<void> =>
               select: {
                 id:                true,
                 email:             true,
+                notificationPrefs: true,
                 pushSubscriptions: true,
               },
             },
@@ -68,7 +70,7 @@ export const notifyFollowersOfNewSale = async (sale: SaleInfo): Promise<void> =>
       const emailSuppressed = follow.user.email ? await suppressionService.isSuppressed(follow.user.email) : false;
       if (emailSuppressed) console.log('[followerNotify] Skipped suppressed recipient:', follow.user.email);
       // ── Email ──────────────────────────────────────────────────────────────
-      if (follow.notifyEmail && follow.user.email && !emailSuppressed) {
+      if (follow.notifyEmail && follow.user.email && !emailSuppressed && emailTypeEnabled('newSales', follow.user.notificationPrefs)) {
         try {
           // Real per-user unsubscribe token (bug fix, 2026-09-06): the old
           // `/unsubscribe?reason=follows&org=...` link carried no token -- pages/unsubscribe.tsx
