@@ -6,7 +6,7 @@ import React from 'react';
  * pointer of a shopper who is about to press something else in it. Scrolling up lets the room below go again.
  * A class, because only getSnapshotBeforeUpdate runs right before the page changes.
  */
-export default class HeldRow extends React.Component<{ className: string; children: React.ReactNode }> {
+export default class HeldRow extends React.Component<{ className: string; children?: React.ReactNode }> {
   private row = React.createRef<HTMLDivElement>();
 
   private hold = () => {

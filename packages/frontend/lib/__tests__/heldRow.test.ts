@@ -25,7 +25,7 @@ const openPage = async (height: number, sticky = true) => {
   let scroll = 0;
   const container = newRoot();
   const root = createRoot(container as any);
-  const render = () => act(() => root.render(React.createElement(HeldRow, { className: 'flex', children: null })));
+  const render = () => act(() => root.render(React.createElement(HeldRow, { className: 'flex' })));
   await render();
   const row = container.childNodes[0];
   const rowHeight = () => Math.max(results, parseFloat((row.style as any).minHeight) || 0);
