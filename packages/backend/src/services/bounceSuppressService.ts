@@ -2,6 +2,8 @@ import { google } from 'googleapis';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { prisma } from '../lib/prisma';
+import { syncResendSuppressions } from './resendSuppressionSync';
+import { type FailedRecipient, type MailboxMessage, isAboutOurMail, isDeliveryReport, isOwnAddress, quotesOurMail, recipientsInReport } from './deliveryReport';
 
 /**
  * Bounce Suppression Service
@@ -115,13 +117,11 @@ const MAX_MESSAGES_PER_RUN = 2000;
 /** Gmail deletes trashed mail after 30 days and processBounces() trashes what it handles, so older messages are gone. */
 const MAILBOX_LOOKBACK_DAYS = 30;
 
-interface NormalizedBounceMessage {
-  headers: Array<{ name?: string | null; value?: string | null }>;
-  bodyText: string;
-}
+type NormalizedBounceMessage = MailboxMessage & { inSpam?: boolean };
 
 interface BounceMailboxSession {
-  listMessageIds(query: string): Promise<string[]>;
+  /** Searches the inbox side and Spam, and Trash too when asked. */
+  listMessageIds(query: string, options?: { includeTrash?: boolean }): Promise<string[]>;
   getMessage(id: string): Promise<NormalizedBounceMessage>;
   trashMessage(id: string): Promise<void>;
   dispose(): Promise<void>;
@@ -172,7 +172,7 @@ async function createOAuthBounceSession(): Promise<BounceMailboxSession> {
       const msg = msgResp.data;
       const headers: Array<{ name?: string | null; value?: string | null }> = msg.payload?.headers ?? [];
       const bodyText = extractText(msg.payload ?? {});
-      return { headers, bodyText };
+      return { headers, bodyText, inSpam: (msg.labelIds ?? []).includes('SPAM') };
     },
     async trashMessage(id: string): Promise<void> {
       await gmail.users.messages.trash({ userId: 'me', id });
@@ -205,60 +205,77 @@ async function createImapBounceSession(): Promise<BounceMailboxSession> {
 
   await client.connect();
 
-  // "All Mail" is just the connection's home mailbox for SEARCH/FETCH/MOVE below.
-  // The gmraw query strings this service already uses include "in:anywhere",
-  // which — same as it did against the Gmail API's q: param — extends the
-  // actual search past any single mailbox's scope to include Spam and Trash
-  // too. That in:anywhere is what makes the search account-wide, not this
-  // mailbox choice (confirmed necessary by the 2026-08-17 fix: real bounce/DSN
-  // traffic was landing in Spam and the query was blind to it without it).
-  const lock = await client.getMailboxLock('[Gmail]/All Mail');
-
-  // Resolve the real Trash path via the specialUse flag rather than hardcoding
-  // — some accounts/locales use a different label (e.g. "[Gmail]/Bin").
-  let trashPath = '[Gmail]/Trash';
+  // An IMAP search covers the opened folder only, whatever the query says: "in:anywhere" does not reach further here, as it does
+  // in the Gmail API. "All Mail" holds neither Spam nor Trash, so until 2026-12-30 every report that Gmail filed as spam was missed.
+  // Production showed it on 2026-12-29: two reports were handled and trashed at 14:26, and at 17:51 the same search found none.
+  const folders = { all: '[Gmail]/All Mail', spam: '[Gmail]/Spam' as string | null, trash: '[Gmail]/Trash' as string | null };
   try {
     const mailboxes = await client.list();
-    const trash = mailboxes.find((mb: any) => mb.specialUse === '\\Trash');
-    if (trash) trashPath = trash.path;
+    const pathOf = (use: string): string | null => mailboxes.find((mb: any) => mb.specialUse === use)?.path ?? null;
+    if (mailboxes.length > 0) {
+      folders.all = pathOf('\\All') ?? folders.all;
+      folders.spam = pathOf('\\Junk');
+      folders.trash = pathOf('\\Trash');
+      if (!folders.spam) {
+        console.warn('[bounceSuppressService] The Spam folder is not shown over IMAP, so reports in Spam are missed. Turn on "Show in IMAP" for Spam in the Gmail label settings.');
+      }
+    }
   } catch (err: any) {
-    console.warn('[bounceSuppressService] Could not resolve Trash mailbox via specialUse — falling back to [Gmail]/Trash:', err.message);
+    console.warn('[bounceSuppressService] Could not list the mailbox folders, using their usual names:', err.message);
   }
 
+  let lock: { release: () => void } | null = null;
+  let opened: string | null = null;
+  const open = async (path: string): Promise<void> => {
+    if (opened === path) return;
+    lock?.release();
+    lock = null;
+    opened = null;
+    lock = await client.getMailboxLock(path);
+    opened = path;
+  };
+  // A message number means something in its own folder only, so an id carries both.
+  const parseId = (id: string): { path: string; uid: number } => {
+    const cut = id.lastIndexOf('|');
+    return { path: id.slice(0, cut), uid: Number(id.slice(cut + 1)) };
+  };
+
   return {
-    async listMessageIds(query: string): Promise<string[]> {
-      const uids = await client.search({ gmraw: query }, { uid: true });
-      // imapflow answers false (it does not throw) when the server refuses the search or no mailbox is open.
-      // 2026-12-29: that used to be returned as [], which read as "no bounce messages". Both callers catch this.
-      if (!Array.isArray(uids)) throw new Error('IMAP search failed (no result from the server)');
-      // Safety cap mirrors the OAuth path's maxPages*100 cap (2,000 msgs/run).
-      const capped = uids.slice(0, MAX_MESSAGES_PER_RUN);
-      if (uids.length > capped.length) {
-        console.warn(`[bounceSuppressService] IMAP search returned ${uids.length} UIDs — capping at ${MAX_MESSAGES_PER_RUN} for this run.`);
+    async listMessageIds(query: string, options: { includeTrash?: boolean } = {}): Promise<string[]> {
+      const ids: string[] = [];
+      // Trash first: it holds the older ones.
+      for (const path of [options.includeTrash ? folders.trash : null, folders.all, folders.spam]) {
+        if (!path) continue;
+        await open(path);
+        const uids = await client.search({ gmraw: query }, { uid: true });
+        // imapflow answers false (it does not throw) when the server refuses the search or no mailbox is open.
+        // 2026-12-29: that used to be returned as [], which read as "no bounce messages". Both callers catch this.
+        if (!Array.isArray(uids)) throw new Error('IMAP search failed (no result from the server)');
+        ids.push(...uids.map((uid: number) => `${path}|${uid}`));
       }
-      return capped.map((uid: number) => String(uid));
+      // Safety cap mirrors the OAuth path's maxPages*100 cap (2,000 msgs/run).
+      if (ids.length > MAX_MESSAGES_PER_RUN) {
+        console.warn(`[bounceSuppressService] IMAP search returned ${ids.length} messages, capping at ${MAX_MESSAGES_PER_RUN} for this run.`);
+      }
+      return ids.slice(0, MAX_MESSAGES_PER_RUN);
     },
     async getMessage(id: string): Promise<NormalizedBounceMessage> {
-      const uid = Number(id);
+      const { path, uid } = parseId(id);
+      await open(path);
       const msg: any = await client.fetchOne(uid, { source: true }, { uid: true });
       if (!msg || !msg.source) {
-        throw new Error(`IMAP fetchOne returned no source for UID ${id}`);
+        throw new Error(`IMAP fetchOne returned no source for UID ${uid}`);
       }
-      const parsed = await simpleParser(msg.source);
-      const headers = (parsed.headerLines ?? []).map((hl: any) => ({
-        name: hl.key,
-        value: hl.line.slice(hl.line.indexOf(':') + 1).trim(),
-      }));
-      const bodyText = parsed.text ?? '';
-      return { headers, bodyText };
+      return { ...(await readMailSource(msg.source)), inSpam: path === folders.spam };
     },
     async trashMessage(id: string): Promise<void> {
-      const uid = Number(id);
-      await client.messageMove([uid], trashPath, { uid: true });
+      const { path, uid } = parseId(id);
+      await open(path);
+      await client.messageMove([uid], folders.trash ?? '[Gmail]/Trash', { uid: true });
     },
     async dispose(): Promise<void> {
       try {
-        lock.release();
+        lock?.release();
       } catch {
         // already released or connection gone — non-fatal
       }
@@ -268,6 +285,19 @@ async function createImapBounceSession(): Promise<BounceMailboxSession> {
         client.close();
       }
     },
+  };
+}
+
+/** Exported for tests: a raw message as the parser below needs it, with a report's machine-readable part kept whole. */
+export async function readMailSource(source: Buffer | string): Promise<MailboxMessage> {
+  const parsed: any = await simpleParser(source, { keepDeliveryStatus: true } as any);
+  const part = (type: RegExp): string =>
+    (parsed.attachments ?? []).filter((a: any) => type.test(a.contentType ?? '')).map((a: any) => a.content?.toString('utf8') ?? '').join('\n\n');
+  return {
+    headers: (parsed.headerLines ?? []).map((hl: any) => ({ name: hl.key, value: hl.line.slice(hl.line.indexOf(':') + 1).trim() })),
+    bodyText: parsed.text ?? '',
+    deliveryStatus: part(/^message\/(global-)?delivery-status$/i),
+    returnedMail: part(/^(message\/(rfc822|global)|text\/rfc822-headers|message\/global-headers)$/i),
   };
 }
 
@@ -315,7 +345,7 @@ function extractBouncedAddress(headers: Array<{ name?: string | null; value?: st
     /the following address(?:es)? failed:\s*([\w._%+\-]+@[\w.\-]+\.[a-z]{2,})/i,
     /undeliverable(?:\s+to)?\s+([\w._%+\-]+@[\w.\-]+\.[a-z]{2,})/i,
     /delivery to the following recipient[^:]*failed[^\n]*\n\s*([\w._%+\-]+@[\w.\-]+\.[a-z]{2,})/i,
-    /final recipient:.*rfc822;\s*([\w._%+\-]+@[\w.\-]+\.[a-z]{2,})/i,
+    /final[- ]recipient:.*rfc822;\s*([\w._%+\-]+@[\w.\-]+\.[a-z]{2,})/i,
   ];
   for (const pattern of bodyPatterns) {
     const m = bodyText.match(pattern);
@@ -338,6 +368,31 @@ function extractBouncedAddress(headers: Array<{ name?: string | null; value?: st
   }
 
   return null;
+}
+
+/**
+ * Everyone a report says did not get our mail. From its machine-readable part when it has one, else from the headers and the text
+ * as before, which can only name one. Our own addresses and the mailbox itself are never among them.
+ */
+export function failedRecipientsOf(message: MailboxMessage): FailedRecipient[] {
+  const mailbox = process.env.GMAIL_BOUNCE_IMAP_USER;
+  const reported = recipientsInReport(message.deliveryStatus ?? '');
+  const listed = reported.length > 0 ? reported : [extractBouncedAddress(message.headers, message.bodyText)]
+    .filter((a): a is string => !!a)
+    .map((address) => ({ address, action: null, statusCode: null, diagnostic: null }));
+  const seen = new Set<string>();
+  return listed.filter((r) => !isOwnAddress(r.address, mailbox) && !seen.has(r.address) && seen.add(r.address));
+}
+
+/** Why one recipient's mail failed: what the report says of that recipient first, the text of the message second. */
+export function classifyRecipient(message: MailboxMessage, recipient: FailedRecipient): BounceClassification {
+  if (recipient.action === 'delayed') return { category: 'TRANSIENT', statusCode: recipient.statusCode, diagnostic: recipient.diagnostic };
+  if (!recipient.statusCode) return classifyBounce(message.headers, message.bodyText);
+  const own = classifyBounce(
+    [{ name: 'status', value: recipient.statusCode }, ...(recipient.diagnostic ? [{ name: 'diagnostic-code', value: recipient.diagnostic }] : [])],
+    ''
+  );
+  return own.category === 'UNKNOWN' ? { ...classifyBounce([{ name: 'status', value: recipient.statusCode }], message.bodyText), diagnostic: recipient.diagnostic } : own;
 }
 
 function parseFirstEmail(value: string): string | null {
@@ -376,7 +431,7 @@ interface BounceClassification {
  * into the Resend transactional rail").
  */
 export function classifyDiagnosticKeywords(text: string): 'POLICY_BLOCK' | 'COMPLAINT' | null {
-  if (/message (rejected|blocked)|unsolicited|policy|spam|answer\/69585|content/i.test(text)) {
+  if (/message (rejected|blocked)|unsolicited|policy|spam|answer\/69585|content (?:was |is |has been )?(?:rejected|blocked|denied|not accepted)|(?:due to|because of|for) (?:its |the )?(?:message )?content/i.test(text)) {
     return 'POLICY_BLOCK';
   }
   if (/complaint|feedback[- ]?loop|abuse report|this is a complaint/i.test(text)) {
@@ -443,15 +498,15 @@ export function classifyBounce(
 
   // DEAD_MAILBOX — permanent recipient-does-not-exist failures.
   if (
-    code === '5.1.1' ||
+    /^5\.1\.(1|3|6|10)$/.test(code) || // 5.1.10 is Microsoft's RecipientNotFound: it was read as a policy block and retried weekly
     /^5\.2\./.test(code) ||
-    /user unknown|mailbox (is )?disabled|address (couldn'?t be found|not found)|no such user|recipient.*rejected|does not exist|unable to receive/i.test(hay)
+    /user unknown|mailbox (is )?disabled|address (couldn'?t be found|not found)|no such user|recipient.*rejected|recipient ?not ?found|does not exist|unable to receive/i.test(hay)
   ) {
     return { category: 'DEAD_MAILBOX', statusCode, diagnostic };
   }
 
   // NO_MX — domain has no mail server / DNS failure.
-  if (/DNS (Error|type)|no MX|MX .*lookup|domain .*not found|nxdomain/i.test(hay)) {
+  if (code === '5.1.2' || code === '5.4.4' || /DNS (Error|type)|no MX|MX .*lookup|domain .*not found|nxdomain/i.test(hay)) {
     return { category: 'NO_MX', statusCode, diagnostic };
   }
 
@@ -630,10 +685,23 @@ async function markRowsWithoutMessageReviewed(): Promise<number> {
 
 export const bounceSuppressService = {
   /**
-   * Process bounce messages from the Gmail inbox.
-   * Safe to call repeatedly — already-suppressed addresses are silently skipped (upsert).
+   * Everything that says a mail of ours was not delivered: the reports in the mailbox, then Resend's own list, which also covers
+   * what was sent by hand through its SMTP server. One failing never stops the other. Safe to call repeatedly.
    */
   async processBounces(): Promise<ProcessResult> {
+    const result = await bounceSuppressService.processMailboxBounces();
+    const resend = await syncResendSuppressions();
+    result.suppressed += resend.added;
+    if (resend.problem) {
+      result.errors.push(`Resend: ${resend.problem}`);
+      console.error('[bounceSuppressService] Resend suppression list not read in full:', resend.problem);
+    }
+    console.log(`[bounceSuppressService] Resend suppression list: read=${resend.read} added=${resend.added}`);
+    return result;
+  },
+
+  /** The mailbox half of processBounces(). */
+  async processMailboxBounces(): Promise<ProcessResult> {
     const result: ProcessResult = { processed: 0, suppressed: 0, errors: [] };
 
     let session: BounceMailboxSession;
@@ -686,7 +754,17 @@ export const bounceSuppressService = {
         result.processed++;
 
         // Fetch full message (IMAP or OAuth, depending on BOUNCE_POLL_METHOD)
-        const { headers, bodyText } = await session.getMessage(msgId);
+        const message = await session.getMessage(msgId);
+        const { headers, bodyText } = message;
+
+        // The search goes by subject too, so it also finds people's mail, and the mailbox gets reports about its owner's own
+        // mail. Neither is ours to act on or to throw away. In Spam, a report must also return a mail of ours: anyone can
+        // send a made-up one there, and a hard bounce stops a customer's receipts.
+        const ours = isAboutOurMail(message) && (!message.inSpam || quotesOurMail(message));
+        if (!isDeliveryReport(message) || !ours) {
+          console.log(`[bounceSuppressService] Message ${msgId} is not a delivery report about our mail, left where it is.`);
+          continue;
+        }
 
         // SEND-LIMIT NOTICE GUARD (incident 2026-06-21): Google's daily-send-limit
         // notices ("You have reached a limit for sending mail. Your message was not
@@ -706,14 +784,14 @@ export const bounceSuppressService = {
           continue;
         }
 
-        // Extract the bounced address
-        const bouncedAddress = extractBouncedAddress(headers, bodyText);
-
-        if (!bouncedAddress) {
+        const recipients = failedRecipientsOf(message);
+        if (recipients.length === 0) {
           console.warn(`[bounceSuppressService] Could not extract address from message ${msgId} — skipping suppression but will trash.`);
-        } else {
+        }
+        for (const recipient of recipients) {
+          const bouncedAddress = recipient.address;
           // Classify the bounce so suppression is proportional to the real cause.
-          const { category, statusCode, diagnostic } = classifyBounce(headers, bodyText);
+          const { category, statusCode, diagnostic } = classifyRecipient(message, recipient);
           const diagnosticCode = diagnostic ? diagnostic.slice(0, 500) : null;
 
           if (category === 'TRANSIENT') {
@@ -812,7 +890,8 @@ export const bounceSuppressService = {
     let messageIds: string[] = [];
     try {
       messageIds = await session.listMessageIds(
-        '(from:mailer-daemon OR from:postmaster OR subject:(delivery status OR undeliverable OR "mail delivery" OR "failure notice" OR "returned mail")) in:anywhere'
+        '(from:mailer-daemon OR from:postmaster OR subject:(delivery status OR undeliverable OR "mail delivery" OR "failure notice" OR "returned mail")) in:anywhere',
+        { includeTrash: true } // the ones already handled are there
       );
     } catch (err: any) {
       result.errors.push(`Gmail list failed: ${err.message}`);
@@ -830,48 +909,48 @@ export const bounceSuppressService = {
 
     console.log(`[bounceSuppressService] reclassify: found ${messageIds.length} message(s) to re-classify.`);
 
-    for (const msgId of messageIds) {
+    // Newest first: the latest report decides, and a classified row is not touched again.
+    for (const msgId of [...messageIds].reverse()) {
       try {
         result.processed++;
 
-        const { headers, bodyText } = await session.getMessage(msgId);
+        const message = await session.getMessage(msgId);
+        if (!isDeliveryReport(message)) continue;
+        for (const recipient of failedRecipientsOf(message)) {
+          const bouncedAddress = recipient.address;
+          const { category, statusCode, diagnostic } = classifyRecipient(message, recipient);
+          const diagnosticCode = diagnostic ? diagnostic.slice(0, 500) : null;
+          const now = new Date();
 
-        const bouncedAddress = extractBouncedAddress(headers, bodyText);
-        if (!bouncedAddress) {
-          continue;
-        }
+          const data: Record<string, unknown> = {
+            bounceCategory: category,
+            bounceStatusCode: statusCode,
+            diagnosticCode,
+            classifiedAt: now,
+          };
 
-        const { category, statusCode, diagnostic } = classifyBounce(headers, bodyText);
-        const diagnosticCode = diagnostic ? diagnostic.slice(0, 500) : null;
-        const now = new Date();
+          if (category === 'POLICY_BLOCK') {
+            // Recover the row: lift the permanent hard suppression, apply a cooldown.
+            const cooldownDays = Number(process.env.POLICY_BLOCK_COOLDOWN_DAYS || 7);
+            data.bounceHard = false;
+            data.retryAfter = new Date(Date.now() + cooldownDays * 86400000);
+          } else if (category === 'DEAD_MAILBOX' || category === 'NO_MX') {
+            // Confirmed permanent — keep hard-suppressed.
+            data.bounceHard = true;
+          }
+          // TRANSIENT / COMPLAINT / UNKNOWN: only record the classification metadata,
+          // leave the existing bounceHard/retryAfter state untouched in the backfill.
 
-        const data: Record<string, unknown> = {
-          bounceCategory: category,
-          bounceStatusCode: statusCode,
-          diagnosticCode,
-          classifiedAt: now,
-        };
-
-        if (category === 'POLICY_BLOCK') {
-          // Recover the row: lift the permanent hard suppression, apply a cooldown.
-          const cooldownDays = Number(process.env.POLICY_BLOCK_COOLDOWN_DAYS || 7);
-          data.bounceHard = false;
-          data.retryAfter = new Date(Date.now() + cooldownDays * 86400000);
-        } else if (category === 'DEAD_MAILBOX' || category === 'NO_MX') {
-          // Confirmed permanent — keep hard-suppressed.
-          data.bounceHard = true;
-        }
-        // TRANSIENT / COMPLAINT / UNKNOWN: only record the classification metadata,
-        // leave the existing bounceHard/retryAfter state untouched in the backfill.
-
-        // updateMany so a missing row is a no-op (never creates new rows).
-        const updated = await prisma.emailSuppression.updateMany({
-          where: { emailAddress: bouncedAddress },
-          data,
-        });
-        if (updated.count > 0) {
-          result.suppressed += updated.count;
-          console.log(`[bounceSuppressService] reclassify: ${bouncedAddress} -> ${category} (rows=${updated.count})`);
+          // updateMany so a missing row is a no-op (never creates new rows). Only rows nobody classified yet: Trash holds a month
+          // of handled reports, and this runs at every start, so it must not restart a cooldown or lift a later hard block.
+          const updated = await prisma.emailSuppression.updateMany({
+            where: { emailAddress: bouncedAddress, classifiedAt: null },
+            data,
+          });
+          if (updated.count > 0) {
+            result.suppressed += updated.count;
+            console.log(`[bounceSuppressService] reclassify: ${bouncedAddress} -> ${category} (rows=${updated.count})`);
+          }
         }
       } catch (err: any) {
         const errMsg = `Message ${msgId}: ${err.message}`;
