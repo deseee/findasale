@@ -56,12 +56,12 @@ const formatPrice = (price: number | null) =>
     : 'Price TBD';
 
 const SurpriseMePage = () => {
-  const { user } = useAuth();
+  const { user, isLoading: sessionLoading } = useAuth();
   const [maxPrice, setMaxPrice] = useState('');
   const [category, setCategory] = useState('');
   const [seed, setSeed] = useState(0); // bumping this triggers a re-fetch for new random results
 
-  const { data, isLoading, isError, isFetching } = useQuery<SerendipityResponse>({
+  const { data, isPending: isLoading, isError, isFetching } = useQuery<SerendipityResponse>({
     // Per person: a pass or a rank opens items early, so one member's finds are never shown to the next.
     queryKey: ['serendipity', user?.id ?? null, maxPrice, category, seed],
     queryFn: async () => {
@@ -71,6 +71,7 @@ const SurpriseMePage = () => {
       const res = await api.get('/search/random', { params });
       return res.data as SerendipityResponse;
     },
+    enabled: !sessionLoading, // until then a member's finds would be kept as the signed-out ones
     staleTime: 0, // always fresh. Serendipity means new results each time
   });
 

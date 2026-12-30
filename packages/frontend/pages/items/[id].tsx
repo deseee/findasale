@@ -21,6 +21,7 @@ import { useToast } from '../../components/ToastContext';
 import ItemShareButton from '../../components/ItemShareButton';
 import SocialProofMessage from '../../components/SocialProofMessage'; // Feature #54
 import RarityBadge from '../../components/RarityBadge'; // Feature #57
+import { shownRarity } from '../../lib/rarityFilter';
 import { getItemImageUrl, getThumbnailUrl, getOptimizedUrl } from '../../lib/imageUtils';
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import { useHeartAnimation } from '../../hooks/useHeartAnimation';
@@ -75,6 +76,7 @@ interface Item {
   reverseStartDate?: string; // CD2 Phase 4
   isAiTagged?: boolean; // B2: AI tagging disclosure
   rarity?: string; // Feature #57: Item rarity badge (COMMON | UNCOMMON | RARE | LEGENDARY)
+  isLegendary?: boolean; // the organizer's switch: Legendary whatever the rarity says
   shippingAvailable?: boolean; // ADR-110 Track 1: gates the "ship this to me" checkout toggle
   shippingPrice?: number | null; // ADR-110 Track 1: listing-time price; server recomputes the real charge from the buyer's ZIP at checkout
   sale: {
@@ -250,7 +252,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
   // Queries
   const {
     data: item,
-    isLoading: isItemLoading,
+    isPending: isItemLoading,
     error: itemError,
     refetch: refetchItem,
   } = useQuery<Item>({
@@ -929,9 +931,9 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
               </div>
 
               {/* Feature #57: Rarity Badge */}
-              {item.rarity && (
+              {shownRarity(item) && (
                 <div>
-                  <RarityBadge rarity={item.rarity} size="md" />
+                  <RarityBadge rarity={shownRarity(item)} size="md" />
                 </div>
               )}
 

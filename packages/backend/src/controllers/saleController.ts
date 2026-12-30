@@ -48,6 +48,7 @@ import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
 import { joinOpenLine, lineJoinBlock } from '../lib/lineQueue';
 import { publicShopperLabel } from '../utils/publicDisplayName';
+import { shownRarity } from '../utils/rarityFilter';
 import { getSalePublishReadiness } from '../services/salePublishReadinessService';
 import { canPublish, emailNotVerifiedBody } from '../lib/publishGate'; // 2026-10-23: verification is required to publish, not to set up // 2026-10-23: publish a sale together with its ready items // Privacy: public activity names are opt-in, first name + last initial
 
@@ -754,7 +755,7 @@ export const getSale = async (req: Request, res: Response) => {
           .filter((item: any) => staffSeesHeld || !isItemEmbargoedForViewer(item, authReq.user, now))
           .map((item: any) => {
             const { createdAt, isLegendary, legendaryVisibleAt, earlyAccessUntil, ...publicItem } = item;
-            return publicItem;
+            return { ...publicItem, rarity: shownRarity(item) };
           });
 
     // Per-day open/close windows (2026-12-17) for the sale page's day list and the calendar fallback.
@@ -2822,7 +2823,8 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
           checkinAt: new Date(),
         },
       });
-      if (recorded) localLegendAwarded = await checkAndAwardLocalLegend(userId, saleId);
+      // Working at a sale they run, or their team runs, is not a visit: no XP, no stamp, no place in line, no badge
+      if (recorded && award.reason !== 'OWN_SALE') localLegendAwarded = await checkAndAwardLocalLegend(userId, saleId);
     } catch (err) {
       console.error('[Local Legend] Error during badge check:', err);
     }

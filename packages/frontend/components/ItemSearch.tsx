@@ -76,13 +76,14 @@ const ItemSearch: React.FC<ItemSearchProps> = ({
           placeholder={placeholder}
           autoFocus={autoFocus}
           aria-label="Search items across all sales"
-          className="w-full pl-9 pr-8 py-3 border border-warm-300 dark:border-warm-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white dark:bg-warm-800 text-warm-900 dark:text-warm-100 text-sm"
+          className="w-full pl-9 pr-8 py-3 [&::-webkit-search-cancel-button]:appearance-none border border-warm-300 dark:border-warm-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white dark:bg-warm-800 text-warm-900 dark:text-warm-100 text-sm"
         />
         {localValue && (
           <button
+            type="button"
             onClick={handleClear}
             aria-label="Clear search"
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-warm-400 hover:text-warm-700 transition-colors"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-warm-600 dark:text-warm-300 hover:text-warm-900 dark:hover:text-white transition-colors"
           >
             ✕
           </button>

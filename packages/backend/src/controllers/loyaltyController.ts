@@ -5,6 +5,7 @@ import { opaqueUserId } from '../utils/opaqueUserId';
 import { publicMemberLabel } from '../utils/publicDisplayName';
 import { HUNT_PASS_SELECT, goodStandingWhere, hasHuntPass, huntPassHolderWhere } from '../lib/huntPass';
 import { effectiveRank } from '../lib/explorerRank';
+import { rarityWhere, shownRarity } from '../utils/rarityFilter';
 
 /**
  * GET /api/loyalty/passport
@@ -84,11 +85,7 @@ export async function getLootLegend(req: Request, res: Response) {
     const purchases = await prisma.purchase.findMany({
       where: {
         userId,
-        item: {
-          rarity: {
-            in: ['LEGENDARY']
-          }
-        }
+        item: rarityWhere('LEGENDARY')
       },
       select: {
         id: true,
@@ -100,6 +97,7 @@ export async function getLootLegend(req: Request, res: Response) {
             title: true,
             photoUrls: true,
             rarity: true,
+            isLegendary: true,
             sale: {
               select: {
                 id: true,
@@ -114,7 +112,11 @@ export async function getLootLegend(req: Request, res: Response) {
       }
     });
 
-    res.json(purchases);
+    res.json(purchases.map(({ item, ...purchase }) => {
+      if (!item) return { ...purchase, item };
+      const { isLegendary, ...shown } = item;
+      return { ...purchase, item: { ...shown, rarity: shownRarity({ rarity: item.rarity, isLegendary }) } };
+    }));
   } catch (error) {
     console.error('Error fetching loot legend:', error);
     res.status(500).json({ message: 'Internal server error' });

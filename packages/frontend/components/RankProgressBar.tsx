@@ -6,6 +6,7 @@ interface RankProgressBarProps {
   nextRankXp: number;
   currentRank: ExplorerRank;
   nextRank: ExplorerRank | null; // null if at GRANDMASTER
+  onDark?: boolean; // the bar lies on a card that is dark in both themes
 }
 
 const RANK_COLORS: Record<ExplorerRank, { barColor: string; darkBarColor: string }> = {
@@ -21,27 +22,29 @@ export const RankProgressBar: React.FC<RankProgressBarProps> = ({
   nextRankXp,
   currentRank,
   nextRank,
+  onDark = false,
 }) => {
   const progressPercent = Math.min((currentXp / nextRankXp) * 100, 100);
   const isMaxRank = nextRank === null;
   const rankColor = RANK_COLORS[currentRank];
+  const textColor = onDark ? 'text-gray-200' : 'text-gray-700 dark:text-gray-300';
 
   return (
     <div className="w-full">
       {/* Header with labels */}
       <div className="flex justify-between items-center mb-2">
         <div>
-          <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+          <span className={`text-xs font-semibold ${textColor}`}>
             {isMaxRank ? 'MAX RANK' : `Progress to ${nextRank}`}
           </span>
         </div>
-        <span className="text-xs font-semibold text-gray-600 dark:text-gray-400">
+        <span className={`text-xs font-semibold ${textColor}`}>
           {currentXp.toLocaleString()} / {nextRankXp.toLocaleString()} XP
         </span>
       </div>
 
       {/* Progress bar container */}
-      <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3 overflow-hidden shadow-sm">
+      <div className={`w-full ${onDark ? 'bg-gray-600' : 'bg-gray-200 dark:bg-gray-700'} rounded-full h-3 overflow-hidden shadow-sm`}>
         {/* Animated fill */}
         <div
           className={`h-full bg-gradient-to-r ${rankColor.barColor} ${rankColor.darkBarColor} transition-all duration-500 ease-out`}
@@ -56,13 +59,13 @@ export const RankProgressBar: React.FC<RankProgressBarProps> = ({
       {/* Percentage display or max rank message */}
       {isMaxRank ? (
         <div className="mt-3 text-center">
-          <span className="text-sm font-semibold text-amber-600 dark:text-amber-400 flex items-center justify-center gap-2">
+          <span className={`text-sm font-semibold ${onDark ? 'text-amber-300' : 'text-amber-700 dark:text-amber-400'} flex items-center justify-center gap-2`}>
             Maximum rank achieved! 🏆
           </span>
         </div>
       ) : (
         <div className="mt-1 text-right">
-          <span className="text-xs text-gray-600 dark:text-gray-400">
+          <span className={`text-xs ${textColor}`}>
             {Math.round(progressPercent)}%
           </span>
         </div>

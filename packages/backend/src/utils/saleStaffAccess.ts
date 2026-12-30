@@ -67,6 +67,16 @@ export async function runsOrganizerSales(
   return Boolean(member);
 }
 
+/** Organizer ids for which runsOrganizerSales says yes to this account. Throws on a database error. */
+export async function organizerIdsRunBy(userId: string): Promise<Set<string>> {
+  const own = await prisma.organizer.findUnique({ where: { userId }, select: { id: true } });
+  const memberships = await prisma.workspaceMember.findMany({
+    where: { acceptedAt: { not: null }, graceRemovedAt: null, OR: [{ userId }, ...(own ? [{ organizerId: own.id }] : [])] },
+    select: { workspace: { select: { ownerId: true } } },
+  });
+  return new Set([...(own ? [own.id] : []), ...memberships.map((m) => m.workspace.ownerId)]);
+}
+
 /**
  * User ids of everyone runsOrganizerSales says yes to for this organizer: the organizer account and the accepted, not
  * grace-removed members of its workspace, by their own account or by their organizer account. Throws on a database error.

@@ -33,6 +33,21 @@ export type AddressQuery = Record<string, string | string[] | undefined>;
 /** An address can hold a key more than once; the first value counts. '' when there is none. */
 export const firstValue = (value: string | string[] | undefined): string => (Array.isArray(value) ? value[0] : value) || '';
 
+export type SearchTab = 'all' | 'sales' | 'items';
+
+/** The open tab in a /search address. Without one, or with one we don't know, it is All. */
+export const tabFromQuery = (query: AddressQuery): SearchTab => {
+  const tab = firstValue(query.tab);
+  return tab === 'sales' || tab === 'items' ? tab : 'all';
+};
+
+/** Writes the open tab into an address. All is left out, so a plain search keeps its short address. */
+export function setTabParam(params: URLSearchParams, tab: SearchTab): URLSearchParams {
+  if (tab === 'all') params.delete('tab');
+  else params.set('tab', tab);
+  return params;
+}
+
 /** The filters of the All and Sales tabs in a /search address. */
 export function panelFiltersFromQuery(query: AddressQuery): SearchFilters {
   const cents = (key: string) => {
@@ -117,6 +132,10 @@ export const saleTypeLabel = (saleType?: string, saleSubtype?: string): string =
   if (saleType) return SALE_TYPE_OPTIONS.find((o) => o.value === saleType)?.label ?? String(saleType);
   return '';
 };
+
+/** The name of a sale status filter, as the filter panel has it. '' for all sales, and for a status there isn't. */
+export const saleStatusLabel = (saleStatus?: string): string =>
+  saleStatus === 'active' ? 'Active Now' : saleStatus === 'upcoming' ? 'Upcoming' : '';
 
 /** Human-readable summary of the active filters for display under the name. */
 export const describeFilters = (filters: SavedSearchFilters): string => {

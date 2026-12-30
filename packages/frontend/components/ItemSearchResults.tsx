@@ -31,6 +31,8 @@ interface ItemSearchResultsProps {
   limit: number;
   offset: number;
   isLoading: boolean;
+  /** These are the results of the search before this one, on the page until the new ones are there. */
+  isOld?: boolean;
   isError: boolean;
   query: string;
   onPageChange: (newOffset: number) => void;
@@ -45,6 +47,7 @@ const ItemSearchResults: React.FC<ItemSearchResultsProps> = ({
   limit,
   offset,
   isLoading,
+  isOld = false,
   isError,
   query,
   onPageChange,
@@ -74,8 +77,8 @@ const ItemSearchResults: React.FC<ItemSearchResultsProps> = ({
     return (
       <div className="text-center py-16">
         <p className="text-2xl mb-3">⚠️</p>
-        <p className="text-warm-800 font-medium mb-1">Couldn't load results</p>
-        <p className="text-warm-500 text-sm mb-6">Check your connection and try again.</p>
+        <p className="text-warm-800 dark:text-warm-100 font-medium mb-1">Couldn't load results</p>
+        <p className="text-warm-600 dark:text-warm-400 text-sm mb-6">Check your connection and try again.</p>
         <button
           onClick={onRetry}
           className="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-6 py-2 rounded-xl transition-colors"
@@ -91,10 +94,10 @@ const ItemSearchResults: React.FC<ItemSearchResultsProps> = ({
     return (
       <div className="text-center py-16">
         <p className="text-3xl mb-3">🔍</p>
-        <p className="text-warm-800 font-semibold mb-1">
+        <p className="text-warm-800 dark:text-warm-100 font-semibold mb-1">
           {query ? `We couldn't find "${query}"` : 'No items match your search'}
         </p>
-        <p className="text-warm-500 text-sm mb-4">
+        <p className="text-warm-600 dark:text-warm-400 text-sm mb-4">
           {query ? 'Try different keywords or browse nearby sales for hidden gems.' : 'Start browsing sales to discover unique finds.'}
         </p>
         <button
@@ -114,7 +117,8 @@ const ItemSearchResults: React.FC<ItemSearchResultsProps> = ({
     <div>
       {/* Result header */}
       <p
-        className="text-sm text-warm-500 mb-4"
+        className={`text-sm text-warm-600 dark:text-warm-400 mb-4 transition-opacity ${isOld ? 'opacity-30' : ''}`}
+        aria-busy={isOld}
         aria-live="polite"
         aria-atomic="true"
       >
@@ -143,7 +147,7 @@ const ItemSearchResults: React.FC<ItemSearchResultsProps> = ({
           <button
             onClick={() => onPageChange(Math.max(0, offset - limit))}
             disabled={currentPage === 1}
-            className="px-3 py-2 rounded-lg border border-warm-200 text-sm text-warm-700 hover:bg-warm-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="px-3 py-2 rounded-lg border border-warm-200 dark:border-gray-600 text-sm text-warm-700 dark:text-warm-200 hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             aria-label="Previous page"
           >
             ‹ Prev
@@ -158,7 +162,7 @@ const ItemSearchResults: React.FC<ItemSearchResultsProps> = ({
                 className={`w-9 h-9 rounded-lg text-sm font-medium transition-colors ${
                   page === currentPage
                     ? 'bg-amber-600 text-white'
-                    : 'border border-warm-200 text-warm-700 hover:bg-warm-50'
+                    : 'border border-warm-200 dark:border-gray-600 text-warm-700 dark:text-warm-200 hover:bg-warm-50 dark:hover:bg-gray-700'
                 }`}
                 aria-label={`Page ${page}`}
                 aria-current={page === currentPage ? 'page' : undefined}
@@ -169,13 +173,13 @@ const ItemSearchResults: React.FC<ItemSearchResultsProps> = ({
           })}
 
           {totalPages > 7 && currentPage < totalPages && (
-            <span className="text-warm-400 text-sm">…</span>
+            <span className="text-warm-600 dark:text-warm-400 text-sm">…</span>
           )}
 
           <button
             onClick={() => onPageChange(Math.min((totalPages - 1) * limit, offset + limit))}
             disabled={currentPage === totalPages}
-            className="px-3 py-2 rounded-lg border border-warm-200 text-sm text-warm-700 hover:bg-warm-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="px-3 py-2 rounded-lg border border-warm-200 dark:border-gray-600 text-sm text-warm-700 dark:text-warm-200 hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             aria-label="Next page"
           >
             Next ›

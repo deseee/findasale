@@ -51,6 +51,21 @@ function LootLegendPage() {
     setMounted(true);
   }, []);
 
+  // A dismissed trial offer stays away after a reload, for this member in this browser
+  const dismissedKey = userId ? `fas_trial_offer_dismissed_${userId}` : null;
+  useEffect(() => {
+    if (!dismissedKey) return;
+    try {
+      setBannerDismissed(localStorage.getItem(dismissedKey) === '1');
+    } catch { /* storage blocked: the offer shows again */ }
+  }, [dismissedKey]);
+  const dismissOffer = () => {
+    setBannerDismissed(true);
+    try {
+      if (dismissedKey) localStorage.setItem(dismissedKey, '1');
+    } catch { /* storage blocked: gone until the next reload */ }
+  };
+
   useEffect(() => {
     if (!mounted || authLoading || !userId) return;
 
@@ -82,7 +97,7 @@ function LootLegendPage() {
       queryClient.invalidateQueries({ queryKey: ['xpProfile'] });
       queryClient.invalidateQueries({ queryKey: ['streak-profile'] });
     }
-    if (result.hideOffer) setBannerDismissed(true);
+    if (result.hideOffer) dismissOffer();
     showToast(result.message, result.tone);
     setStartingTrial(false);
   };
@@ -138,8 +153,8 @@ function LootLegendPage() {
               </button>
             </div>
             <button
-              onClick={() => setBannerDismissed(true)}
-              className="text-amber-500 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 text-lg leading-none flex-shrink-0"
+              onClick={dismissOffer}
+              className="text-amber-800 hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-200 text-lg leading-none flex-shrink-0"
               aria-label="Dismiss"
             >
               ×
@@ -193,12 +208,12 @@ function LootLegendPage() {
                   {/* Rarity Badge */}
                   <div className="absolute top-2 right-2">
                     <span
-                      className={`inline-block px-3 py-1 rounded-full text-sm font-bold text-white ${
+                      className={`inline-block px-3 py-1 rounded-full text-sm font-bold ${
                         purchase.item.rarity === 'LEGENDARY'
-                          ? 'bg-yellow-500'
+                          ? 'bg-yellow-300 text-yellow-900'
                           : purchase.item.rarity === 'EPIC'
-                            ? 'bg-purple-500'
-                            : 'bg-blue-500'
+                            ? 'bg-purple-700 text-white'
+                            : 'bg-blue-700 text-white'
                       }`}
                     >
                       {purchase.item.rarity}

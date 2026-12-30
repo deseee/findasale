@@ -1,7 +1,9 @@
 /** Hunt Pass perks as the member sees them, and starting the free trial. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { INCLUDED_PASS_PERK, grandmasterEarlyAccessPerk, ownRankPerks, startHuntPassTrial } from '../huntPass';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { INCLUDED_PASS_PERK, grandmasterEarlyAccessPerk, huntPassDate, ownRankPerks, startHuntPassTrial } from '../huntPass';
 
 test('the included pass is listed only when the server says the member has it', () => {
   const perks = ['90-minute holds', INCLUDED_PASS_PERK, 'Unlimited wishlist slots'];
@@ -9,6 +11,13 @@ test('the included pass is listed only when the server says the member has it', 
   assert.deepEqual(ownRankPerks(perks, false), ['90-minute holds', 'Unlimited wishlist slots']);
   assert.match(grandmasterEarlyAccessPerk(true), /included Hunt Pass/);
   assert.equal(grandmasterEarlyAccessPerk(false), '6-hour early access');
+});
+
+test('the end date is the same day as in the server message, wherever the member lives', () => {
+  assert.equal(huntPassDate('2026-10-28T02:30:00.000Z'), 'October 28, 2026'); // still October 27 in Michigan
+  for (const none of [null, undefined, '', 'soon']) assert.equal(huntPassDate(none), '');
+  const server = readFileSync(join(__dirname, '../../../backend/src/routes/streaks.ts'), 'utf8');
+  assert.match(server, /month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC'/);
 });
 
 test('the trial goes to the real address and updates the member', async () => {

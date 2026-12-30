@@ -3,12 +3,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { RARITY_FILTER_OPTIONS, parseRarityFilterValue } from '../rarityFilter';
+import { RARITY_FILTER_OPTIONS, parseRarityFilterValue, shownRarity } from '../rarityFilter';
 
 test('reads the page address, and ignores anything it does not know', () => {
   assert.equal(parseRarityFilterValue('legendary'), 'LEGENDARY');
   assert.equal(parseRarityFilterValue(' RARE_OR_LEGENDARY '), 'RARE_OR_LEGENDARY');
   for (const other of [undefined, '', 'common', ['RARE']]) assert.equal(parseRarityFilterValue(other), '');
+});
+
+test("an item its organizer made Legendary shows as Legendary, whatever its price made it", () => {
+  assert.equal(shownRarity({ rarity: 'UNCOMMON', isLegendary: true }), 'LEGENDARY');
+  assert.equal(shownRarity({ rarity: 'UNCOMMON', isLegendary: false }), 'UNCOMMON');
+  assert.equal(shownRarity({}), null);
 });
 
 test('offers exactly the values the backend filters by', () => {

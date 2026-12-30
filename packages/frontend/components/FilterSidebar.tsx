@@ -5,8 +5,10 @@
  */
 import React from 'react';
 import { SearchFacets, ItemSearchFilters } from '../hooks/useItemSearch';
+import { countInCategory } from '../lib/categoryMatch';
 import { SHOPPER_CONDITION_FILTER_OPTIONS, normalizeConditionFilterValue } from '../lib/shopperCondition';
 import { RARITY_FILTER_OPTIONS } from '../lib/rarityFilter';
+import { formatCategoryLabel } from '../lib/itemConstants';
 
 const CATEGORIES = [
   'furniture', 'decor', 'vintage', 'textiles', 'collectibles',
@@ -20,10 +22,16 @@ const SORT_OPTIONS: { value: ItemSearchFilters['sort']; label: string }[] = [
   { value: 'price_asc', label: 'Price: Low → High' },
   { value: 'price_desc', label: 'Price: High → Low' },
 ];
+/** Offered while it is chosen on the other tabs, where it also leaves out the sales that are over. */
+const ENDING_SOON = { value: 'ending_soon' as const, label: 'Ending Soon' };
 
 interface FilterSidebarProps {
   filters: ItemSearchFilters;
   facets: SearchFacets | null;
+  /** The counts are for the search before this one: shown faded, in the same room, until the new ones are there. */
+  facetsAreOld?: boolean;
+  /** Offer the order "Ending Soon". */
+  endingSoon?: boolean;
   onChange: (next: Partial<ItemSearchFilters>) => void;
   onClear: () => void;
   /** Mobile: whether the drawer is open */
@@ -31,18 +39,16 @@ interface FilterSidebarProps {
   onMobileClose?: () => void;
 }
 
+/** What ticking this choice would find. null while the counts are not there yet; none found is 0. */
 function countFor(
   facets: SearchFacets | null,
   type: 'categories' | 'conditions',
   name: string,
 ): number | null {
   if (!facets) return null;
-  if (type === 'conditions') {
-    // Facet names are canonical from the server; a legacy name (LIKE_NEW, GOOD, ...) still counts toward its canonical condition.
-    const matching = facets.conditions.filter((f) => normalizeConditionFilterValue(f.name) === name);
-    return matching.length > 0 ? matching.reduce((sum, f) => sum + f.count, 0) : null;
-  }
-  return facets.categories.find((f) => f.name.toLowerCase() === name.toLowerCase())?.count ?? null;
+  if (type === 'categories') return countInCategory(facets.categories, name);
+  // The server has already added the older condition words to these names
+  return facets.conditions.find((f) => f.name === name)?.count ?? 0;
 }
 
 const CheckRow = ({
@@ -50,12 +56,14 @@ const CheckRow = ({
   value,
   selected,
   count,
+  countIsOld,
   onToggle,
 }: {
   label: string;
   value: string;
   selected: boolean;
   count: number | null;
+  countIsOld: boolean;
   onToggle: () => void;
 }) => (
   <label className="flex items-center gap-2 cursor-pointer py-1 group">
@@ -65,16 +73,21 @@ const CheckRow = ({
       onChange={onToggle}
       className="w-4 h-4 rounded border-warm-300 dark:border-gray-600 text-amber-600 focus:ring-amber-500"
     />
-    <span className="flex-1 text-sm text-warm-800 dark:text-gray-200 capitalize group-hover:text-warm-900 dark:group-hover:text-gray-100">
+    <span className="flex-1 text-sm text-warm-800 dark:text-gray-200 group-hover:text-warm-900 dark:group-hover:text-gray-100">
       {label}
     </span>
     {count !== null && (
-      <span className="text-xs text-warm-600 dark:text-gray-400">{count}</span>
+      <span
+        className={`text-xs text-warm-600 dark:text-gray-400 transition-opacity ${countIsOld ? 'opacity-30' : ''}`}
+        aria-hidden={countIsOld || undefined}
+      >
+        {count}
+      </span>
     )}
   </label>
 );
 
-const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSidebarProps, 'mobileOpen' | 'onMobileClose'>) => {
+const FiltersContent = ({ filters, facets, facetsAreOld = false, endingSoon, onChange, onClear }: Omit<FilterSidebarProps, 'mobileOpen' | 'onMobileClose'>) => {
   const hasActiveFilters =
     filters.category || filters.condition || filters.rarity || filters.priceMin || filters.priceMax;
   // The other tabs write the category as "Furniture", and have some that aren't in this list
@@ -94,7 +107,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
           onChange={(e) => onChange({ sort: e.target.value as ItemSearchFilters['sort'], offset: 0 })}
           className="w-full text-sm border border-warm-300 dark:border-gray-600 rounded-lg px-3 py-2 bg-white dark:bg-gray-800 text-warm-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-amber-500"
         >
-          {SORT_OPTIONS.map((opt) => (
+          {(endingSoon ? [...SORT_OPTIONS, ENDING_SOON] : SORT_OPTIONS).map((opt) => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </select>
@@ -110,10 +123,11 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
           return (
             <CheckRow
               key={cat}
-              label={cat}
+              label={formatCategoryLabel(cat)}
               value={cat}
               selected={selected}
               count={countFor(facets, 'categories', cat)}
+              countIsOld={facetsAreOld}
               onToggle={() => onChange({ category: selected ? '' : cat, offset: 0 })}
             />
           );
@@ -135,6 +149,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
               value={opt.value}
               selected={selected}
               count={countFor(facets, 'conditions', opt.value)}
+              countIsOld={facetsAreOld}
               onToggle={() => onChange({ condition: selected ? '' : opt.value, offset: 0 })}
             />
           );
@@ -153,6 +168,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
             value={opt.value}
             selected={filters.rarity === opt.value}
             count={null}
+            countIsOld={false}
             onToggle={() => onChange({ rarity: filters.rarity === opt.value ? '' : opt.value, offset: 0 })}
           />
         ))}
@@ -186,26 +202,23 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
         </div>
       </div>
 
-      {/* Clear */}
-      {hasActiveFilters && (
-        <button
-          onClick={onClear}
-          className="w-full text-sm text-amber-700 hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-200 underline text-left transition-colors"
-        >
-          Clear all filters
-        </button>
-      )}
+      {/* Clear: always here, hidden while there is nothing to clear. If it came and went, the panel would jump under
+          the pointer and the next click would land on something else. */}
+      <button
+        type="button"
+        onClick={onClear}
+        className={`w-full text-sm text-amber-700 hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-200 underline text-left transition-colors ${hasActiveFilters ? '' : 'invisible'}`}
+      >
+        Clear all filters
+      </button>
     </div>
   );
 };
 
 const FilterSidebar: React.FC<FilterSidebarProps> = ({
-  filters,
-  facets,
-  onChange,
-  onClear,
   mobileOpen,
   onMobileClose,
+  ...content
 }) => (
   <>
     {/* Desktop: sticky sidebar */}
@@ -215,14 +228,14 @@ const FilterSidebar: React.FC<FilterSidebarProps> = ({
     >
       <div className="sticky top-24 lg:top-20 max-h-[calc(100vh-7rem)] overflow-y-auto bg-white dark:bg-gray-800 rounded-xl border border-warm-100 dark:border-gray-700 p-4 shadow-sm">
         <p className="text-base font-bold text-warm-900 dark:text-gray-200 mb-4">Filters</p>
-        <FiltersContent filters={filters} facets={facets} onChange={onChange} onClear={onClear} />
+        <FiltersContent {...content} />
       </div>
     </aside>
 
     {/* Mobile: full-screen drawer */}
     {mobileOpen && (
       <div
-        className="fixed inset-0 z-40 flex flex-col md:hidden"
+        className="fixed inset-0 z-50 flex flex-col md:hidden"
         role="dialog"
         aria-modal="true"
         aria-label="Search filters"
@@ -246,7 +259,7 @@ const FilterSidebar: React.FC<FilterSidebarProps> = ({
             </button>
           </div>
           <div className="overflow-y-auto px-4 py-4 flex-1">
-            <FiltersContent filters={filters} facets={facets} onChange={onChange} onClear={onClear} />
+            <FiltersContent {...content} />
           </div>
           <div className="px-4 py-3 border-t border-warm-100 dark:border-gray-700">
             <button

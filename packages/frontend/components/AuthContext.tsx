@@ -1,5 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import api, { setSessionMarker, clearSessionMarker, hasSessionMarker, refreshSession } from '../lib/api';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import api, {
+  SESSION_ENDED_EVENT,
+  SESSION_MARKER_KEY,
+  setSessionMarker,
+  clearSessionMarker,
+  hasSessionMarker,
+  refreshSession,
+} from '../lib/api';
 import { setSigningOut } from '../lib/loginArrival';
 import { REGISTER_PATH, clearSignedInStorage, isOfflineFailure, readRegisterSession } from '../lib/signedInStorage';
 import { TransientRefreshError, classifyRefreshError } from '../lib/authRefresh';
@@ -91,16 +98,45 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+interface AuthProviderProps {
+  children: React.ReactNode;
+  /** Someone else is signed in from here on, or nobody. Called just before `user` changes. */
+  onPersonChange?: () => void;
+  /** The page opened with a lapsed sign-in that has just been renewed, so it may have loaded as a visitor so far. */
+  onSessionRenewed?: () => void;
+}
+
+export const AuthProvider: React.FC<AuthProviderProps> = ({ children, onPersonChange, onSessionRenewed }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [onRankUp, setOnRankUp] = useState<((newRank: string) => void) | undefined>(undefined);
+  const personId = useRef<string | null>(null); // whose answers this tab holds
+  const notify = useRef({ onPersonChange, onSessionRenewed });
+  notify.current = { onPersonChange, onSessionRenewed };
+
+  // The session ended without a logout in this tab: the server closed it, or another tab logged out.
+  useEffect(() => {
+    const onEnded = () => {
+      personId.current = null;
+      notify.current.onPersonChange?.();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SESSION_MARKER_KEY && event.newValue === null) onEnded();
+    };
+    window.addEventListener(SESSION_ENDED_EVENT, onEnded);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(SESSION_ENDED_EVENT, onEnded);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   useEffect(() => {
     const hydrateFromMeResponse = (user: any) => {
       // EPN review fix: session confirmed valid — set marker so the api.ts 401
       // interceptor knows this browser has a real session (covers cleared storage).
       setSessionMarker();
+      personId.current = user.id;
       setUser({
         id: user.id,
         email: user.email,
@@ -159,6 +195,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const retryMe = await api.get('/auth/me');
             if (retryMe.data?.user) {
               hydrateFromMeResponse(retryMe.data.user);
+              notify.current.onSessionRenewed?.();
               setIsLoading(false);
               return;
             }
@@ -199,6 +236,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const payload = JSON.parse(atob(token.split('.')[1]));
       setSessionMarker(); // EPN review fix: user just logged in on this browser
+      // Not for a new token of the same person (they became an organizer)
+      if (payload.id !== personId.current) notify.current.onPersonChange?.();
+      personId.current = payload.id;
       setUser({
         id: payload.id,
         email: payload.email,
@@ -243,6 +283,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('fas_shopper_cart');
     clearSessionMarker(); // EPN review fix: no session on this browser anymore
     void clearSignedInStorage();
+    personId.current = null;
+    notify.current.onPersonChange?.();
     setUser(null);
   }, []);
 

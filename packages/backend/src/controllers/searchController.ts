@@ -10,7 +10,9 @@ import { parseRarityFilter } from '../utils/rarityFilter';
 
 // ---------------------------------------------------------------------------
 // GET /api/items/search
-// Query params: q, category, condition, rarity, saleId, saleType, saleSubtype, priceMin, priceMax, sort, limit, offset
+// Query params: q, category, condition, rarity (RARE | LEGENDARY | RARE_OR_LEGENDARY), saleId, saleType, saleSubtype,
+//               saleStatus (active | upcoming), notOver (true: no items of a sale that is over), priceMin, priceMax,
+//               sort, limit, offset
 // Signed-in shoppers also find the held items their pass or rank opens early.
 // ---------------------------------------------------------------------------
 export const searchItemsHandler = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -21,6 +23,9 @@ export const searchItemsHandler = async (req: AuthRequest, res: Response): Promi
     const saleId = (req.query.saleId as string | undefined)?.trim() || undefined;
     const saleType = (req.query.saleType as string | undefined)?.trim() || undefined;
     const saleSubtype = (req.query.saleSubtype as string | undefined)?.trim() || undefined;
+    const rawStatus = req.query.saleStatus;
+    const saleStatus = rawStatus === 'active' || rawStatus === 'upcoming' ? rawStatus : undefined;
+    const notOver = req.query.notOver === 'true' || undefined;
 
     const priceMin = req.query.priceMin !== undefined
       ? parseFloat(req.query.priceMin as string)
@@ -31,7 +36,7 @@ export const searchItemsHandler = async (req: AuthRequest, res: Response): Promi
 
     const rawSort = (req.query.sort as string | undefined) || 'relevance';
     const sort: SearchQuery['sort'] =
-      ['relevance', 'newest', 'price_asc', 'price_desc'].includes(rawSort)
+      ['relevance', 'newest', 'price_asc', 'price_desc', 'ending_soon'].includes(rawSort)
         ? (rawSort as SearchQuery['sort'])
         : 'relevance';
 
@@ -57,7 +62,7 @@ export const searchItemsHandler = async (req: AuthRequest, res: Response): Promi
     const viewer = req.user ?? undefined;
     if (viewer) res.set('Cache-Control', 'private, no-store'); // their own results, never for a shared cache
 
-    const result = await searchItems({ q, category, condition, rarity, saleId, saleType, saleSubtype, priceMin, priceMax, sort, limit, offset, viewer });
+    const result = await searchItems({ q, category, condition, rarity, saleId, saleType, saleSubtype, saleStatus, notOver, priceMin, priceMax, sort, limit, offset, viewer });
 
     res.json(result);
   } catch (err) {

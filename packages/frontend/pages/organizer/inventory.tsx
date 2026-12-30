@@ -12,6 +12,8 @@ import api from '../../lib/api';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import TierGate from '../../components/TierGate';
 import { hasReturns, hasSales } from '../../lib/soldDetails';
+import { categoryMatches } from '../../lib/categoryMatch';
+import { SHOPPER_CONDITION_FILTER_OPTIONS, normalizeConditionFilterValue } from '../../lib/shopperCondition';
 
 interface PullModalState {
   isOpen: boolean;
@@ -81,8 +83,8 @@ const InventoryPage: React.FC = () => {
   const filteredItems = useMemo(() => {
     return inventoryItems.filter((item) => {
       const matchesSearch = !searchQuery || item.title.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesCategory = !categoryFilter || item.category === categoryFilter;
-      const matchesCondition = !conditionFilter || item.condition === conditionFilter;
+      const matchesCategory = !categoryFilter || categoryMatches(categoryFilter, item.category);
+      const matchesCondition = !conditionFilter || normalizeConditionFilterValue(item.condition) === conditionFilter;
       const matchesMinPrice = !minPrice || (item.price && item.price >= parseFloat(minPrice));
       const matchesMaxPrice = !maxPrice || (item.price && item.price <= parseFloat(maxPrice));
       const matchesStatus = !statusFilter || (statusFilter === 'SOLD' ? hasSales(item) : statusFilter === 'RETURNED' ? hasReturns(item) : item.status === statusFilter);
@@ -224,11 +226,9 @@ const InventoryPage: React.FC = () => {
                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Condition</label>
                 <select value={conditionFilter} onChange={(e) => setConditionFilter(e.target.value)} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100">
                   <option value="">All</option>
-                  <option value="mint">Mint</option>
-                  <option value="excellent">Excellent</option>
-                  <option value="good">Good</option>
-                  <option value="fair">Fair</option>
-                  <option value="poor">Poor</option>
+                  {SHOPPER_CONDITION_FILTER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
                 </select>
               </div>
               <div>

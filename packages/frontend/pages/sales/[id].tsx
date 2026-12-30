@@ -15,6 +15,7 @@ import { GetStaticPaths, GetStaticProps } from 'next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { formatCategoryLabel } from '../../lib/itemConstants';
+import { pickedCategoryMatches } from '../../lib/categoryMatch';
 import { shopperConditionText } from '../../lib/shopperCondition';
 import { AUCTION_BUYER_PREMIUM_LABEL, buyerTotalWithPremium } from '../../lib/platformFees'; // one source of truth for the premium a shopper is shown
 import { useAuth } from '../../components/AuthContext';
@@ -72,6 +73,7 @@ import ClaimListingModal from '../../components/ClaimListingModal'; // Feature #
 import ClaimListingBanner from '../../components/ClaimListingBanner'; // Feature #443: 1-Click OAuth Claim
 import SaleFloorMap from '../../components/SaleFloorMap'; // #416: Floor Map
 import ReviewsSection from '../../components/ReviewsSection';
+import { shownRarity } from '../../lib/rarityFilter';
 
 // M-005: Sale-type display labels (shared by badge + meta copy): audit 2026-05-30
 // 2026-10-23 (first-sale QA): hero status and sale-type pills sit on the cover photo, or on the light
@@ -214,6 +216,7 @@ interface Sale {
     markdownApplied?: boolean; // Feature #91: Whether auto-markdown has been applied
     roomTag?: string | null; // #416: Floor map room routing
     rarity?: string | null; // Explorer Guild rarity tier
+    isLegendary?: boolean; // only the organizer's own view has it; for a shopper the rarity already says so
     tags?: string[] | null; // searched when present on the payload
   }[];
   isAuctionSale: boolean;
@@ -631,7 +634,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
     };
   }, [id, user]);
 
-  const { data: sale, isLoading, isError, error: queryError } = useQuery({
+  const { data: sale, isPending: isLoading, isError, error: queryError } = useQuery({
     queryKey: ['sale', id],
     queryFn: async () => {
       if (!id || typeof id !== 'string') throw new Error('No sale ID provided');
@@ -670,6 +673,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
 
   // Feature #67: Fetch social proof metrics for this sale
   // Anon 401 reduction: only fetch when a real session exists — /api/social-proof/sale/:id requires auth.
+  const categoryPicks = sale?.tags?.length ? 'tags' : 'dropdown'; // the page shows one of the two
   const { data: saleSocialProof, isLoading: socialProofLoading } = useSaleSocialProof(id as string, saleExists && !!user);
 
   // #403: Family Bundle Pricing: fetch active bundles for this sale
@@ -1912,7 +1916,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                       <button onClick={() => { setSelectedCategory(null); setCurrentItemPage(1); setCategoryDropdownOpen(false); }} className={`w-full text-left px-4 py-2 text-sm ${selectedCategory === null ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 font-semibold' : 'text-warm-700 dark:text-gray-200 hover:bg-warm-50 dark:hover:bg-gray-700'}`}>All categories</button>
                       {Array.from(new Set(sale.items.map((item) => item.category?.toLowerCase()).filter(Boolean))).map((cat) => (
                         <button key={cat} onClick={() => { setSelectedCategory(cat as string); setCurrentItemPage(1); setCategoryDropdownOpen(false); }} className={`w-full text-left px-4 py-2 text-sm ${selectedCategory === cat ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 font-semibold' : 'text-warm-700 dark:text-gray-200 hover:bg-warm-50 dark:hover:bg-gray-700'}`}>
-                          {formatCategoryLabel(cat as string)} <span className="ml-1 text-warm-400">({sale.items.filter(i => i.category?.toLowerCase() === cat).length})</span>
+                          {formatCategoryLabel(cat as string)} <span className="ml-1 text-warm-400">({sale.items.filter(i => pickedCategoryMatches(cat as string, i.category, 'dropdown')).length})</span>
                         </button>
                       ))}
                     </div>
@@ -1950,7 +1954,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 // While a search is active, counts reflect the matching items only.
                 const countItems = itemSearch
                   ? sale.items
-                      .filter((item) => selectedCategory === null || item.category?.toLowerCase() === selectedCategory)
+                      .filter((item) => pickedCategoryMatches(selectedCategory, item.category, categoryPicks))
                       .filter((item) => selectedRoom === null || item.roomTag === selectedRoom)
                       .filter(itemMatchesSearch)
                   : sale.items;
@@ -2016,7 +2020,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 </div>
               ) : (() => {
                 const filteredSorted = sale.items
-                  .filter((item) => selectedCategory === null || item.category?.toLowerCase() === selectedCategory)
+                  .filter((item) => pickedCategoryMatches(selectedCategory, item.category, categoryPicks))
                   .filter((item) => selectedRoom === null || item.roomTag === selectedRoom) // #416: floor map filter
                   .filter(itemMatchesSearch) // in-sale text search
                   .sort((a, b) => {
@@ -2068,9 +2072,9 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                               )}
                             </Link>
                             {/* Rarity badge */}
-                            {item.listingType && ['RARE','LEGENDARY'].includes(item.rarity ?? '') && (
-                              <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wide" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 10, backdropFilter: 'blur(4px)', background: isDarkMode ? 'rgba(25,32,47,0.85)' : 'rgba(255,248,235,0.92)', color: item.rarity === 'LEGENDARY' ? (isDarkMode ? '#E0A85B' : '#8A5A12') : (isDarkMode ? '#9DB7E8' : '#3B5A9A') }}>
-                                {item.rarity === 'LEGENDARY' ? 'Legendary' : 'Rare'}
+                            {item.listingType && ['RARE','LEGENDARY'].includes(shownRarity(item) ?? '') && (
+                              <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wide" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 10, backdropFilter: 'blur(4px)', background: isDarkMode ? 'rgba(25,32,47,0.85)' : 'rgba(255,248,235,0.92)', color: shownRarity(item) === 'LEGENDARY' ? (isDarkMode ? '#E0A85B' : '#8A5A12') : (isDarkMode ? '#9DB7E8' : '#3B5A9A') }}>
+                                {shownRarity(item) === 'LEGENDARY' ? 'Legendary' : 'Rare'}
                               </div>
                             )}
                             {/* Listing type badge (non-fixed) */}

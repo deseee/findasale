@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import api from '../lib/api';
 import { useAuth } from '../components/AuthContext';
-import { userHasHuntPass, huntPassIncludedWithRank } from '../lib/huntPass';
+import { huntPassDate, userHasHuntPass, huntPassIncludedWithRank } from '../lib/huntPass';
 import { useOrganizerTier } from '../hooks/useOrganizerTier';
 import useXpProfile from '../hooks/useXpProfile';
 import ReferralWidget from '../components/ReferralWidget';
@@ -401,7 +401,7 @@ const ProfilePage = () => {
                   {huntPassIncludedWithRank(user)
                     ? 'Included free with your Grandmaster rank'
                     : userHasHuntPass(user)
-                    ? `Active until ${(xpProfile?.huntPassExpiry ?? user.huntPassExpiry) ? new Date((xpProfile?.huntPassExpiry ?? user.huntPassExpiry)!).toLocaleDateString() : 'N/A'}`
+                    ? `Active until ${huntPassDate(xpProfile?.huntPassExpiry ?? user.huntPassExpiry) || 'N/A'}`
                     : 'Unlock 1.5x XP and early access to inventory'}
                 </p>
               </div>

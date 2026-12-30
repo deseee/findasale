@@ -106,33 +106,33 @@ const Leaderboard = ({
           </div>
 
           {/* Tab Navigation */}
-          <div className="flex gap-4 mb-8 border-b border-warm-300 dark:border-gray-700 dark:bg-gray-800 dark:text-warm-100">
+          <div className="flex sm:gap-4 mb-8 border-b border-warm-300 dark:border-gray-700 dark:bg-gray-800 dark:text-warm-100">
             <button
               onClick={() => setActiveTab('shoppers')}
-              className={`px-6 py-3 font-semibold transition-colors ${
+              className={`flex-1 sm:flex-none px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
                 activeTab === 'shoppers'
-                  ? 'text-amber-600 border-b-2 border-amber-600'
-                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900'
+                  ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-600 dark:border-amber-400'
+                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-100'
               }`}
             >
               Top Shoppers
             </button>
             <button
               onClick={() => setActiveTab('organizers')}
-              className={`px-6 py-3 font-semibold transition-colors ${
+              className={`flex-1 sm:flex-none px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
                 activeTab === 'organizers'
-                  ? 'text-amber-600 border-b-2 border-amber-600'
-                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900'
+                  ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-600 dark:border-amber-400'
+                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-100'
               }`}
             >
               Top Organizers
             </button>
             <button
               onClick={() => setActiveTab('scouts')}
-              className={`px-6 py-3 font-semibold transition-colors ${
+              className={`flex-1 sm:flex-none px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
                 activeTab === 'scouts'
-                  ? 'text-amber-600 border-b-2 border-amber-600'
-                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900'
+                  ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-600 dark:border-amber-400'
+                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-100'
               }`}
             >
               Scout Leaderboard

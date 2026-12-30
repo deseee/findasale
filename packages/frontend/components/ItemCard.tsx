@@ -6,6 +6,7 @@ import { shopperConditionText } from '../lib/shopperCondition';
 import Skeleton from './Skeleton';
 import { useNetworkQuality } from '../hooks/useNetworkQuality';
 import RarityBadge from './RarityBadge';
+import { shownRarity } from '../lib/rarityFilter';
 import FavoriteButton from './FavoriteButton';
 import BoostBadge from './BoostBadge'; // Phase 2b: Boost badges
 import SocialProofBadge from './SocialProofBadge'; // Feature 67: Social proof metrics
@@ -26,6 +27,7 @@ export interface UnifiedItemCardItem {
   currentBid?: number;
   status?: 'ACTIVE' | 'SOLD' | 'PENDING' | 'RESERVED' | string;
   rarity?: string | null;
+  isLegendary?: boolean;
   isAiTagged?: boolean;
 
   // Sale context
@@ -80,6 +82,7 @@ interface Item {
   photoUrl?: string;
   isAiTagged?: boolean;
   rarity?: string | null;
+  isLegendary?: boolean;
   // Optional fields added to satisfy union type with UnifiedItemCardItem
   price?: number;
   photoUrls?: string[];
@@ -305,40 +308,23 @@ const ItemCard: React.FC<ItemCardProps> = ({
             </div>
           )}
 
-          {/* Status badge: top-left */}
-          {badge && (
-            <span
-              className={`absolute top-2 left-2 px-2 py-0.5 rounded text-xs font-bold shadow ${badge.className}`}
-            >
-              {badge.label}
-            </span>
-          )}
+          {/* Badges: top-left, one under the other. The top-right corner is the heart's (or the favorite count's). */}
+          <div className="absolute top-2 left-2 flex flex-col items-start gap-1">
+            {badge && (
+              <span className={`px-2 py-0.5 rounded text-xs font-bold shadow ${badge.className}`}>{badge.label}</span>
+            )}
+            {/* Top 3 trending */}
+            {shouldShowRankingBadge && (
+              <span className="bg-red-700 text-white text-xs font-bold px-2 py-0.5 rounded-full shadow">🔥 Hot</span>
+            )}
+            {item.boost && item.boost.status === 'ACTIVE' && <BoostBadge boostType={item.boost.boostType} size="sm" />}
+            {showRarity && <RarityBadge rarity={shownRarity(item)} size="sm" />}
+          </div>
 
-          {/* Ranking badge (top 3 trending): top-left alternative */}
-          {shouldShowRankingBadge && (
-            <span className="absolute top-2 left-2 bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full shadow">
-              🔥 Hot
-            </span>
-          )}
-
-          {/* Boost badge: top-right corner (highest priority) */}
-          {item.boost && item.boost.status === 'ACTIVE' && (
-            <div className="absolute top-2 right-2">
-              <BoostBadge boostType={item.boost.boostType} size="sm" />
-            </div>
-          )}
-
-          {/* Favorite count badge: top-right (trending), positioned below boost if present */}
-          {shouldShowFavoriteCount && !item.boost && (
+          {/* Favorite count badge: top-right (trending) */}
+          {shouldShowFavoriteCount && (
             <div className="absolute top-2 right-2 bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm text-xs font-semibold px-2 py-0.5 rounded-full text-warm-700 dark:text-amber-400 shadow">
               ❤️ {(item as any)._count?.favorites}
-            </div>
-          )}
-
-          {/* Rarity badge: top-right overlay */}
-          {showRarity && item.rarity && item.rarity !== 'COMMON' && !shouldShowFavoriteCount && !item.boost && (
-            <div className="absolute top-2 right-2">
-              <RarityBadge rarity={item.rarity} size="sm" />
             </div>
           )}
 

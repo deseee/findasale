@@ -985,7 +985,8 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
     }
     // The member's own answer follows their pass. For anyone else it is what the rank includes: a missing line on another
     // account would show that it is flagged or suspended.
-    if (req.user?.id === id ? hasRankHuntPass(user) : rank === 'GRANDMASTER') {
+    const isSelf = req.user?.id === id;
+    if (isSelf ? hasRankHuntPass(user) : rank === 'GRANDMASTER') {
       perksUnlocked.push('Hunt Pass included free: see Rare and Legendary items right away');
     }
     if (benefits.microSinksAvailable.scoutReveal) {
@@ -994,10 +995,13 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
 
     res.json({
       currentRank: rank,
-      guildXp: user.guildXp,
       nextRankXp: progressInfo.nextRankXp,
-      xpToNextRank: progressInfo.xpToNextRank,
-      percentToNextRank: progressInfo.percentToNextRank,
+      // A member's XP is theirs to see. The percentage goes with it, since it gives the same number away.
+      ...(isSelf ? {
+        guildXp: user.guildXp,
+        xpToNextRank: progressInfo.xpToNextRank,
+        percentToNextRank: progressInfo.percentToNextRank,
+      } : {}),
       perksUnlocked,
       unlockedPerks: benefits,
       rankUpHistory: user.rankUpHistory || [],

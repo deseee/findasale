@@ -89,6 +89,7 @@ const LineQueuePage = () => {
   const [planLocked, setPlanLocked] = useState(false);
 
   const [entries, setEntries] = useState<LineEntry[]>([]);
+  const [saleTitle, setSaleTitle] = useState('');
   const [lineOpen, setLineOpen] = useState<boolean | null>(null);
   const [acceptingJoins, setAcceptingJoins] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -116,6 +117,7 @@ const LineQueuePage = () => {
       const res = await api.get(`/lines/${saleId}/status?detail=1`);
       // A plain list means an older server that does not report whether the line is open.
       setEntries(Array.isArray(res.data) ? res.data : res.data.entries);
+      setSaleTitle(Array.isArray(res.data) ? '' : res.data.saleTitle ?? '');
       setLineOpen(Array.isArray(res.data) ? null : res.data.open);
       setAcceptingJoins(Array.isArray(res.data) ? false : !!res.data.acceptingJoins);
       setLoadError(null);
@@ -224,7 +226,12 @@ const LineQueuePage = () => {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
               </svg>
             </Link>
-            <h1 className="text-2xl font-bold text-warm-900 dark:text-gray-100">Virtual Line</h1>
+            <h1 className="min-w-0 text-2xl font-bold text-warm-900 dark:text-gray-100">
+              Virtual Line
+              {saleTitle && (
+                <span className="block text-base font-semibold text-warm-700 dark:text-gray-300 break-words">{saleTitle}</span>
+              )}
+            </h1>
           </div>
 
           {/* Staleness indicator — shows when last successful poll was, warns if >30s stale */}
@@ -232,7 +239,7 @@ const LineQueuePage = () => {
             const secondsSinceSync = Math.floor((now.getTime() - lastSyncedAt.getTime()) / 1000);
             const isStale = secondsSinceSync > 30;
             return (
-              <p className={`text-xs mb-4 ml-12 ${isStale ? 'text-amber-700 dark:text-amber-400' : 'text-warm-500 dark:text-gray-500'}`}>
+              <p className={`text-xs mb-4 ml-12 ${isStale ? 'text-amber-700 dark:text-amber-400' : 'text-warm-600 dark:text-gray-400'}`}>
                 Updated {secondsSinceSync < 5 ? 'just now' : `${secondsSinceSync}s ago`}
                 {isStale && ' ⚠ Not updating'}
               </p>
@@ -244,15 +251,15 @@ const LineQueuePage = () => {
           <div className="grid grid-cols-3 gap-3 mb-6">
             <div className="card p-4 text-center bg-white dark:bg-gray-800">
               <p className="text-3xl font-bold text-amber-700 dark:text-amber-400">{waiting.length}</p>
-              <p className="text-xs text-warm-500 dark:text-gray-400 mt-1">Waiting</p>
+              <p className="text-xs text-warm-600 dark:text-gray-400 mt-1">Waiting</p>
             </div>
             <div className="card p-4 text-center bg-white dark:bg-gray-800">
               <p className="text-3xl font-bold text-blue-700 dark:text-blue-400">{notified.length}</p>
-              <p className="text-xs text-warm-500 dark:text-gray-400 mt-1">Notified</p>
+              <p className="text-xs text-warm-600 dark:text-gray-400 mt-1">Notified</p>
             </div>
             <div className="card p-4 text-center bg-white dark:bg-gray-800">
               <p className="text-3xl font-bold text-green-700 dark:text-green-400">{entered.length}</p>
-              <p className="text-xs text-warm-500 dark:text-gray-400 mt-1">Entered</p>
+              <p className="text-xs text-warm-600 dark:text-gray-400 mt-1">Entered</p>
             </div>
           </div>
 
@@ -261,9 +268,13 @@ const LineQueuePage = () => {
             <button
               disabled={actionLoading !== null || !saleId}
               onClick={() => setConfirmStart(true)}
-              className="w-full bg-green-600 hover:bg-green-700 text-white py-3 rounded-xl font-semibold disabled:opacity-40 transition-colors"
+              className={
+                acceptingJoins
+                  ? 'w-full border border-warm-300 dark:border-gray-700 text-warm-800 dark:text-gray-300 py-2 rounded-xl text-sm font-semibold hover:bg-warm-100 dark:hover:bg-gray-700 disabled:opacity-40 transition-colors'
+                  : 'w-full bg-green-700 hover:bg-green-800 text-white py-3 rounded-xl font-semibold disabled:opacity-40 transition-colors'
+              }
             >
-              {actionLoading === 'start' ? 'Starting…' : 'Start Line'}
+              {actionLoading === 'start' ? 'Starting…' : acceptingJoins ? 'Start Line again (adds new check-ins)' : 'Start Line'}
             </button>
             {startResult && (
               <p
@@ -277,7 +288,7 @@ const LineQueuePage = () => {
                 {startResult.text}
               </p>
             )}
-            <p className="mt-2 text-xs text-warm-500 dark:text-gray-400">
+            <p className="mt-2 text-xs text-warm-600 dark:text-gray-400">
               {lineOpen === false
                 ? 'The line is not open, so shoppers cannot join yet. '
                 : lineOpen
@@ -285,7 +296,7 @@ const LineQueuePage = () => {
                   ? 'The line is open. '
                   : 'The line is closed to new people. Finish the people already in it. '
                 : ''}
-              Safe to run again. On a multi-day sale, start it each day.{' '}
+              {lineOpen ? 'Start Line is safe to run again. ' : ''}On a multi-day sale, start it each day.{' '}
               <Link href={`/organizer/print-kit/${saleId}`} className="underline">
                 Print the entrance QR code
               </Link>
@@ -363,7 +374,7 @@ const LineQueuePage = () => {
               )}
               className="flex-1 bg-amber-600 text-white py-3 rounded-xl font-semibold disabled:opacity-40 hover:bg-amber-700 dark:hover:bg-amber-700 transition-colors"
             >
-              {actionLoading === 'callNext' ? 'Sending…' : `Call Next #${waiting[0]?.position ?? 'N/A'}`}
+              {actionLoading === 'callNext' ? 'Sending…' : waiting.length === 0 ? 'Nobody waiting' : `Call Next #${waiting[0].position}`}
             </button>
             <button
               disabled={waiting.length === 0 || actionLoading !== null}
@@ -406,7 +417,7 @@ const LineQueuePage = () => {
             <div className="text-center py-12">
               <p className="text-4xl mb-3">🏁</p>
               <p className="text-warm-600 dark:text-gray-400 font-medium">No one in line yet.</p>
-              <p className="text-warm-500 dark:text-gray-500 text-sm mt-1">
+              <p className="text-warm-600 dark:text-gray-400 text-sm mt-1">
                 {lineOpen === false
                   ? 'Tap Start Line to open it.'
                   : 'Shoppers can join from the sale page or the entrance QR code.'}
@@ -421,18 +432,19 @@ const LineQueuePage = () => {
                   <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-900 flex items-center justify-center flex-shrink-0">
                     <span className="font-bold text-amber-800 dark:text-amber-200 text-sm">#{entry.position}</span>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-warm-900 dark:text-gray-100 truncate">{entry.user.name}</p>
-                    <p className="text-xs text-warm-500 dark:text-gray-400">
+                  {/* On a phone the name gets the row to itself, with the status and buttons below it */}
+                  <div className="flex-1 min-w-[calc(100%-3.25rem)] sm:min-w-0">
+                    <p className="font-semibold text-warm-900 dark:text-gray-100 break-words">{entry.user.name}</p>
+                    <p className="text-xs text-warm-600 dark:text-gray-400">
                       {entry.user.phone ?? 'No phone. Cannot SMS'}
                     </p>
                     {entry.status === 'WAITING' && entry.waitingSince && (
-                      <p className="text-xs text-warm-500 dark:text-gray-400">
+                      <p className="text-xs text-warm-600 dark:text-gray-400">
                         Waiting {waitedFor(entry.waitingSince, now)}
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
+                  <div className="flex w-full sm:w-auto items-center justify-between gap-2 flex-shrink-0">
                     <span className={`text-xs px-2 py-1 rounded-full font-medium ${STATUS_COLOR[entry.status]}`}>
                       {STATUS_LABEL[entry.status]}
                     </span>
@@ -445,7 +457,7 @@ const LineQueuePage = () => {
                           `${entry.user.name} marked as entered`
                         )}
                         aria-label={`Mark ${entry.user.name} as entered`}
-                        className="text-xs bg-green-600 text-white px-3 py-1 rounded-lg hover:bg-green-700 disabled:opacity-40 transition-colors"
+                        className="text-xs bg-green-700 text-white px-3 py-2 rounded-lg hover:bg-green-800 disabled:opacity-40 transition-colors"
                       >
                         {actionLoading === `enter-${entry.id}` ? '…' : 'Entered ✓'}
                       </button>

@@ -80,35 +80,42 @@ const getRankHeroStyles = (rank: ExplorerRank): string => {
   }
 };
 
-// Rank-specific text colors for title and subtitle
+// Rank-specific text colors. The Grandmaster card is dark in both themes, the others follow the theme.
+const THEMED_TEXT = { body: 'text-gray-700 dark:text-gray-200', link: 'text-sage-700 hover:text-sage-900 dark:text-sage-300 dark:hover:text-sage-100' };
 const getRankTextColors = (
   rank: ExplorerRank,
-): { title: string; subtitle: string } => {
+): { title: string; subtitle: string; body: string; link: string } => {
   switch (rank) {
     case 'INITIATE':
       return {
         title: 'text-amber-900 dark:text-amber-200',
-        subtitle: 'text-amber-600 dark:text-amber-400',
+        subtitle: 'text-amber-700 dark:text-amber-400',
+        ...THEMED_TEXT,
       };
     case 'SCOUT':
       return {
         title: 'text-green-900 dark:text-green-200',
-        subtitle: 'text-green-600 dark:text-green-400',
+        subtitle: 'text-green-800 dark:text-green-400',
+        ...THEMED_TEXT,
       };
     case 'RANGER':
       return {
         title: 'text-blue-900 dark:text-blue-200',
-        subtitle: 'text-blue-600 dark:text-blue-400',
+        subtitle: 'text-blue-700 dark:text-blue-300',
+        ...THEMED_TEXT,
       };
     case 'SAGE':
       return {
         title: 'text-purple-900 dark:text-purple-200',
-        subtitle: 'text-purple-600 dark:text-purple-400',
+        subtitle: 'text-purple-700 dark:text-purple-300',
+        ...THEMED_TEXT,
       };
     case 'GRANDMASTER':
       return {
         title: 'text-yellow-400 dark:text-yellow-300',
         subtitle: 'text-yellow-300 dark:text-yellow-400',
+        body: 'text-gray-200',
+        link: 'text-yellow-300 hover:text-yellow-200',
       };
   }
 };
@@ -172,17 +179,18 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
           nextRankXp={xpToNext}
           currentRank={rank}
           nextRank={NEXT_RANK_MAP[rank]}
+          onDark={rank === 'GRANDMASTER'}
         />
       </div>
 
       {/* Current Rank Perks - Single Line */}
       <div className="mb-4">
-        <p className="text-sm text-sage-600 dark:text-sage-400 mb-3">
+        <p className={`text-sm ${textColors.body} mb-3`}>
           {displayPerks.join(' · ')}
         </p>
         <Link
           href="/shopper/ranks"
-          className="text-sm font-semibold text-sage-700 hover:text-sage-900 dark:text-sage-300 dark:hover:text-sage-100 inline-flex items-center gap-1"
+          className={`text-sm font-semibold ${textColors.link} inline-flex items-center gap-1`}
         >
           See all perks →
         </Link>
@@ -200,8 +208,7 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
           <div>
             <p className={`text-base font-semibold ${textColors.title}`}>
               {calculatedXpToNext.toLocaleString()} XP to{' '}
-              {nextRank ? nextRank.charAt(0) + nextRank.slice(1).toLowerCase() : 'Grandmaster'}{' '}
-             . Unlock {NEXT_RANK_PERKS[rank]}
+              {nextRank ? nextRank.charAt(0) + nextRank.slice(1).toLowerCase() : 'Grandmaster'}. Unlock {NEXT_RANK_PERKS[rank]}
             </p>
             <p className={`text-xs ${textColors.subtitle}`}>
               {guildXp.toLocaleString()} / {nextRankThreshold.toLocaleString()} XP

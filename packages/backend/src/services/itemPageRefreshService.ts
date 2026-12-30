@@ -18,7 +18,7 @@ import { prisma } from '../lib/prisma';
 import { CURATED_TAGS } from '../lib/curatedTags';
 import { isPublicItem } from '../helpers/itemQueries';
 import { isItemEmbargoedForViewer, isLegendaryItem } from '../lib/saleLocationPrivacy';
-import { citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation, triggerRevalidation } from './revalidationService';
+import { MAX_TAKEDOWN_ITEM_PATHS, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation, triggerRevalidation } from './revalidationService';
 
 export interface PageItem {
   id: string;
@@ -54,7 +54,24 @@ export const PAGE_ITEM_SELECT = {
 } as const;
 
 /** The frontend makes the pages of one request one after the other, inside a 10 second limit. */
-const PATHS_PER_REQUEST = 20;
+const PATHS_PER_REQUEST = 5;
+
+/** Asks for the pages in small groups, and once more for those that failed. */
+async function makeAgain(paths: string[], perRequest: number): Promise<void> {
+  const ask = async (wanted: string[]): Promise<string[]> => {
+    const failed: string[] = [];
+    for (let i = 0; i < wanted.length; i += perRequest) {
+      failed.push(...((await triggerRevalidation(wanted.slice(i, i + perRequest))) ?? []));
+    }
+    return failed;
+  };
+  const failed = await ask(paths);
+  if (failed.length === 0) return;
+  const stillFailed = await ask(failed);
+  if (stillFailed.length > 0) {
+    console.error(`[itemPageRefresh] ${stillFailed.length} page(s) failed twice and wait for their own timer:`, stillFailed.slice(0, 5));
+  }
+}
 
 const isOnPublicPages = (item: PageItem, now: Date): boolean => isPublicItem(item) && !isItemEmbargoedForViewer(item, null, now);
 
@@ -73,14 +90,20 @@ function publicChanges(before: PageItem[], after: PageItem[], now: Date): PageIt
   });
 }
 
-/** The item and sale pages whose saved copy is wrong after this change. */
+/**
+ * The item and sale pages whose saved copy is wrong after this change, the most pressing first: sale pages, then items
+ * the public may no longer see, then items that moved or came back.
+ */
 export function pagesToRefresh(before: PageItem[], after: PageItem[], now: Date = new Date()): string[] {
-  const paths = new Set<string>();
+  const sales = new Set<string>();
+  const gone = new Set<string>();
+  const others = new Set<string>();
   for (const versions of publicChanges(before, after, now)) {
-    paths.add(`/items/${versions[0].id}`);
-    for (const { saleId } of versions) if (saleId) paths.add(`/sales/${saleId}`);
+    const [old, current] = versions;
+    (current && isOnPublicPages(current, now) ? others : gone).add(`/items/${old.id}`);
+    for (const { saleId } of versions) if (saleId) sales.add(`/sales/${saleId}`);
   }
-  return [...paths];
+  return [...sales, ...gone, ...others];
 }
 
 /** Changes that arrive within this time are answered together. */
@@ -133,9 +156,7 @@ export async function refreshListPages(): Promise<void> {
     }
     for (const tag of tags) paths.add(`/tags/${tag}`);
     const wanted = [...paths].slice(0, MAX_LIST_PATHS);
-    for (let i = 0; i < wanted.length; i += LIST_PATHS_PER_REQUEST) {
-      await triggerRevalidation(wanted.slice(i, i + LIST_PATHS_PER_REQUEST));
-    }
+    await makeAgain(wanted, LIST_PATHS_PER_REQUEST);
   } catch (err) {
     console.error('[itemPageRefresh] could not refresh the list pages:', err);
   }
@@ -157,9 +178,14 @@ export async function refreshItemPages(before: PageItem[], after: PageItem[]): P
     const now = new Date();
     refreshListPagesSoon(publicChanges(before, after, now));
     const paths = pagesToRefresh(before, after, now);
-    for (let i = 0; i < paths.length; i += PATHS_PER_REQUEST) {
-      await triggerRevalidation(paths.slice(i, i + PATHS_PER_REQUEST));
+    // Each page made again is one paid write, so a very large change is capped, like a sale that is taken down
+    const itemPaths = paths.filter((path) => path.startsWith('/items/'));
+    const leftOut = itemPaths.slice(MAX_TAKEDOWN_ITEM_PATHS);
+    if (leftOut.length > 0) {
+      console.warn(`[itemPageRefresh] ${leftOut.length} of ${itemPaths.length} item pages wait for their own timer:`, leftOut.slice(0, 5));
     }
+    const skip = new Set(leftOut);
+    await makeAgain(paths.filter((path) => !skip.has(path)), PATHS_PER_REQUEST);
   } catch (err) {
     console.error('[itemPageRefresh] could not refresh the public pages:', err);
   }

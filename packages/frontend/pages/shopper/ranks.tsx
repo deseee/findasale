@@ -15,6 +15,7 @@ import useXpProfile from '@/hooks/useXpProfile';
 import { ExplorerRank } from '@/components/RankBadge';
 import { Check } from 'lucide-react';
 import RankLevelingHint from '@/components/RankLevelingHint';
+import { INCLUDED_PASS_PERK, huntPassIncludedWithRank, ownRankPerks } from '@/lib/huntPass';
 
 // Rank metadata
 const RANK_ORDER: ExplorerRank[] = ['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'];
@@ -113,7 +114,7 @@ const RANK_PERKS: Record<ExplorerRank, string[]> = {
     'Hold items for 90 minutes',
     'Hold 3 items at the same time',
     '6-hour early access to Legendary items',
-    'Hunt Pass included free: see Rare and Legendary items right away',
+    INCLUDED_PASS_PERK,
     'Unlimited wishlist',
     'All holds auto-confirm automatically',
     'Permanent Hall of Fame eligibility',
@@ -132,6 +133,7 @@ interface RankCardProps {
   isLocked: boolean;
   userXp: number;
   xpToUnlock?: number;
+  huntPassIncluded: boolean; // the server says this member's rank includes the pass (huntPassSource 'rank')
 }
 
 const RankCard: React.FC<RankCardProps> = ({
@@ -140,9 +142,11 @@ const RankCard: React.FC<RankCardProps> = ({
   isLocked,
   userXp,
   xpToUnlock,
+  huntPassIncluded,
 }) => {
   const config = RANK_CONFIG[rank];
-  const perks = RANK_PERKS[rank];
+  // Their own rank lists the pass only when they have it. Everyone else reads what the rank includes.
+  const perks = isCurrentRank ? ownRankPerks(RANK_PERKS[rank], huntPassIncluded) : RANK_PERKS[rank];
   const threshold = config.threshold;
 
   return (
@@ -355,6 +359,7 @@ function RanksPage() {
                   isLocked={isLocked}
                   userXp={currentXp}
                   xpToUnlock={xpToUnlock}
+                  huntPassIncluded={huntPassIncludedWithRank(xpProfile)}
                 />
               );
             })}
