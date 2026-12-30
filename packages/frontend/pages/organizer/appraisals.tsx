@@ -22,6 +22,7 @@ import {
 import { useToast } from '../../components/ToastContext';
 import AppraisalResponseForm from '../../components/AppraisalResponseForm';
 import Skeleton from '../../components/Skeleton';
+import { estimateCountText } from '../../lib/appraisalCount';
 
 type Tab = 'my-requests' | 'community-feed';
 
@@ -156,7 +157,7 @@ const AppraisalsPage = () => {
           <div className="mt-1 flex items-center gap-2">
             {getStatusBadge(request.status)}
             <span className="text-xs text-warm-500 dark:text-gray-400">
-              {request.responseCount} estimate{request.responseCount !== 1 ? 's' : ''}
+              {estimateCountText(request.responseCount)}
             </span>
           </div>
         </div>

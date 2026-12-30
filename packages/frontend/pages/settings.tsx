@@ -4,25 +4,22 @@
  * Routes users to role-appropriate settings:
  * - ORGANIZER → /organizer/settings
  * - USER/SHOPPER → /shopper/settings
+ * ?section=notifications (the /settings/notifications link in emails) opens the notification settings there.
  */
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '../components/AuthContext';
+import { loginPath } from '../lib/loginArrival';
+import { settingsTarget } from '../lib/settingsTarget';
 
 const SettingsPage = () => {
   const router = useRouter();
   const { user, isLoading } = useAuth();
 
   useEffect(() => {
-    if (!isLoading) {
-      if (!user) {
-        router.replace('/login?redirect=/settings');
-      } else if (user.roles?.includes('ORGANIZER')) {
-        router.push('/organizer/settings');
-      } else {
-        router.push('/shopper/settings');
-      }
+    if (!isLoading && router.isReady) {
+      router.replace(user ? settingsTarget(user.roles, router.query.section) : loginPath());
     }
   }, [user, isLoading, router]);
 

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '../../components/AuthContext';
 import { useReferral } from '../../hooks/useReferral';
 import { loginPath } from '../../lib/loginArrival';
+import { REFERRAL_PURCHASE_TEXT, REFERRAL_SIGNUP_TEXT, REFERRAL_XP, referralNumbers } from '../../lib/referralInfo';
 
 export default function ReferralsPage() {
   const router = useRouter();
@@ -67,6 +68,8 @@ export default function ReferralsPage() {
     );
   }
 
+  const { joined, bonusesPaid, waiting } = referralNumbers(data);
+
   return (
     <>
       <Head>
@@ -81,11 +84,14 @@ export default function ReferralsPage() {
             <div className="text-6xl mb-4">🎁</div>
             <h1 className="text-4xl font-bold text-blue-900 dark:text-blue-300 mb-2">Share & Earn</h1>
             <p className="text-lg text-gray-700 dark:text-gray-300 mb-4">
-              Invite friends to FindA.Sale. Earn XP every time they sign up or make a purchase.
+              Invite friends to FindA.Sale. Earn XP when they join, and much more when they first buy something.
             </p>
-            <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 inline-block">
-              <p className="text-sm text-blue-800 dark:text-blue-200">
-                <span className="font-bold">500 XP</span> when they make their first purchase
+            <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 inline-block max-w-xl text-left space-y-2 text-sm text-blue-800 dark:text-blue-200">
+              <p>
+                <span className="font-bold">{REFERRAL_XP.signup} XP</span> {REFERRAL_SIGNUP_TEXT}.
+              </p>
+              <p>
+                <span className="font-bold">{REFERRAL_XP.firstPurchase} XP</span> {REFERRAL_PURCHASE_TEXT}.
               </p>
             </div>
           </div>
@@ -164,23 +170,23 @@ export default function ReferralsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
               <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-6 text-center">
                 <div className="text-4xl font-bold text-blue-600 dark:text-blue-400">
-                  {data?.totalReferrals ?? 0}
+                  {joined}
                 </div>
-                <p className="text-gray-700 dark:text-gray-300 mt-2">Total Referrals</p>
+                <p className="text-gray-700 dark:text-gray-300 mt-2">Friends Joined</p>
               </div>
 
               <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-6 text-center">
                 <div className="text-4xl font-bold text-green-600 dark:text-green-400">
-                  {(data as any)?.successfulPurchases ?? 0}
+                  {bonusesPaid}
                 </div>
-                <p className="text-gray-700 dark:text-gray-300 mt-2">First Purchases Made</p>
+                <p className="text-gray-700 dark:text-gray-300 mt-2">Purchase Bonuses Paid</p>
               </div>
 
               <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-6 text-center">
                 <div className="text-4xl font-bold text-amber-600 dark:text-amber-400">
-                  {data?.totalRewardsEarned ?? 0}
+                  {waiting}
                 </div>
-                <p className="text-gray-700 dark:text-gray-300 mt-2">XP Earned</p>
+                <p className="text-gray-700 dark:text-gray-300 mt-2">No Purchase Bonus Yet</p>
               </div>
             </div>
           </div>

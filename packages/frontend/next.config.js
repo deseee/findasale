@@ -246,7 +246,7 @@ const nextConfig = {
       { source: '/item/:id', destination: '/items/:id', permanent: true },
       { source: '/sale/:id', destination: '/sales/:id', permanent: true },
       { source: '/signup', destination: '/register', permanent: true },
-      { source: '/settings/:section', destination: '/settings', permanent: false },
+      { source: '/settings/:section', destination: '/settings?section=:section', permanent: false },
       { source: '/invoices/:id', destination: '/shopper/history?view=receipts', permanent: false },
       { source: '/broadcasts/:id', destination: '/notifications', permanent: false },
       { source: '/organizer/sales/:id/items', destination: '/organizer/add-items/:id', permanent: false },

@@ -13,7 +13,7 @@ export interface AppraisalRequest {
   itemCategory?: string;
   photoUrls: string[];
   status: 'PENDING' | 'IN_REVIEW' | 'COMPLETED';
-  responseCount: number;
+  responseCount?: number; // older answers leave it out
   consensus?: AppraisalConsensus;
   createdAt: string;
   updatedAt: string;

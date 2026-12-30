@@ -51,6 +51,14 @@ function SettingsPage() {
     setLowBandwidthEnabled(isLowBandwidth);
   }, [isLowBandwidth]);
 
+  // /settings/notifications leads to #notifications here, but that section is only on the page once the account has loaded
+  const sectionsShown = mounted && !authLoading && !!user;
+  useEffect(() => {
+    if (sectionsShown && window.location.hash === '#notifications') {
+      document.getElementById('notifications')?.scrollIntoView({ block: 'start' });
+    }
+  }, [sectionsShown]);
+
   useEffect(() => {
     if (user?.categoryInterests) {
       setSelectedInterests(user.categoryInterests);
@@ -323,7 +331,7 @@ function SettingsPage() {
           </div>
 
           {/* Notification Settings Section */}
-          <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 mb-8">
+          <div id="notifications" className="scroll-mt-32 bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 mb-8">
             <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-6">Notifications</h2>
 
             <div className="space-y-6">

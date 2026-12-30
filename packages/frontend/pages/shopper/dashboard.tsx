@@ -526,7 +526,7 @@ const ShopperDashboard = () => {
                 <div className="flex-1">
                   <h3 className="font-semibold text-amber-900 dark:text-amber-200 mb-1">Share & Earn</h3>
                   <p className="text-sm text-amber-800 dark:text-amber-300 mb-3">
-                    Invite friends to FindA.Sale and earn XP for every sign-up. Share your personal link and climb the ranks faster!
+                    Invite friends to FindA.Sale and earn XP when they join and when they first buy something. Share your personal link and climb the ranks faster!
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Link
