@@ -29,6 +29,7 @@ import TreasureHuntQRManager from '../../../components/TreasureHuntQRManager'; /
 import SaleCoverPhotoManager from '../../../components/SaleCoverPhotoManager';
 import LocationSelector from '../../../components/LocationSelector';
 import ConfirmDialog from '../../../components/ConfirmDialog';
+import { nextPlanUp } from '../../../lib/salesLimit';
 import { deleteSaleQuestion, peopleInLine } from '../../../lib/deleteSaleQuestion';
 import { useGuardedPublish } from '../../../hooks/useGuardedPublish'; // shows PublishWithoutItemsDialog on the server's empty-sale 409 (2026-10-13)
 import { isTierLimitPublishError } from '../../../lib/publishSale';
@@ -80,6 +81,7 @@ const EditSalePage = () => {
   const [geocodingAttempted, setGeocodingAttempted] = useState(false); // Track whether geocoding has been attempted
   const [isAutoGeocodingOnLoad, setIsAutoGeocodingOnLoad] = useState(false); // Track auto-geocoding in progress
   const [tierLimitError, setTierLimitError] = useState<any>(null); // Feature #249: Concurrent Sales Gate
+  const planUp = nextPlanUp(tierLimitError?.tier);
   // The server says a storefront needs another plan: on Save or Duplicate.
   const [storefrontPlanError, setStorefrontPlanError] = useState<StorefrontRefusal | null>(null);
   const [suggestions, setSuggestions] = useState<Array<{lat: string, lng: string, displayName: string}>>([]);
@@ -996,17 +998,20 @@ const EditSalePage = () => {
               </h3>
               <p className="text-amber-800 dark:text-amber-200 mb-4">
                 You're currently running <strong>{tierLimitError.current}</strong> active sale{tierLimitError.current !== 1 ? 's' : ''}.
-                Your <strong>{tierLimitError.tier}</strong> tier allows <strong>{tierLimitError.limit}</strong> concurrent sale{tierLimitError.limit !== 1 ? 's' : ''} at a time.
+                Your <strong>{tierLimitError.tier}</strong> plan allows <strong>{tierLimitError.limit}</strong> at a time.
+                {planUp ? ` ${planUp.sales}` : ' End one to publish this one.'}
               </p>
-              <Link
-                href={tierLimitError.upgradeUrl}
-                className="inline-block bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg transition-colors"
-              >
-                Upgrade to PRO
-              </Link>
+              {planUp && (
+                <Link
+                  href={tierLimitError.upgradeUrl}
+                  className="inline-block mr-4 bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg transition-colors"
+                >
+                  Upgrade to {planUp.name}
+                </Link>
+              )}
               <button
                 onClick={() => setTierLimitError(null)}
-                className="ml-4 text-amber-700 dark:text-amber-300 font-semibold underline hover:no-underline"
+                className="text-amber-700 dark:text-amber-300 font-semibold underline hover:no-underline"
               >
                 Dismiss
               </button>
