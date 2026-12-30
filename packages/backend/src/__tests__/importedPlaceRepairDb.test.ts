@@ -87,7 +87,7 @@ it('puts sales in their town, keeps the old values, and does nothing the second 
   const right = await sale(await org(), 'Paw Paw', 'MI');
   await prisma.cityCoordinate.create({ data: { slug: 'suite-101-carlsbad-ca', city: 'Suite 101 Carlsbad', state: 'CA', lat: 1, lng: 1, source: 'nominatim-freetext' } });
 
-  expect(await runImportedPlaceRepair()).toEqual({ suspects: 4, corrected: 3, hidden: 0, unresolved: 0 });
+  expect(await runImportedPlaceRepair()).toEqual({ suspects: 4, corrected: 3, hidden: 0, unresolved: 0, skipped: 0 });
   expect([await where(a), await where(b), await where(c), await where(right)]).toEqual(['Carlsbad, CA', 'Fort Myers, FL', 'Fredericksburg, VA', 'Paw Paw, MI']);
   expect(await read(a)).toMatchObject({ lat: 33.1, status: 'PUBLISHED', deletedAt: null });
   expect(await read(b)).toMatchObject({ lat: null, lng: null, status: 'ENDED' }); // it was pinned in Dallas
@@ -99,7 +99,7 @@ it('puts sales in their town, keeps the old values, and does nothing the second 
   expect(revalidate.mock.calls[0][0]).toEqual(expect.arrayContaining(['/city/suite-101-carlsbad-ca', '/city/carlsbad-ca', `/sales/${a}`]));
 
   asked.length = 0;
-  expect(await runImportedPlaceRepair()).toEqual({ suspects: 0, corrected: 0, hidden: 0, unresolved: 0 });
+  expect(await runImportedPlaceRepair()).toEqual({ suspects: 0, corrected: 0, hidden: 0, unresolved: 0, skipped: 0 });
   expect(asked).toEqual([]);
 });
 
@@ -127,6 +127,39 @@ it('never touches a claimed seller, a sale that was not imported, or a deleted o
   for (const id of ids) expect(await where(id)).toBe('Suite 101 Carlsbad, CA');
 });
 
+it('changes no sale of GarageSaleFinder, not in its town, its state or its status, and says how many there are', async () => {
+  const gsf = { sourceName: 'GarageSaleFinder' };
+  const seller = await org({ address: 'Suite 101 Carlsbad, CA' });
+  const kept = [
+    await sale(seller, 'Suite 101 Carlsbad', 'CA', gsf),
+    await sale(await org(), 'Suite 101 Carlsbad', 'CA', { ...gsf, status: 'ENDED' }),
+    await sale(await org(), 'Fort Myers', 'TX', { ...gsf, zip: '33901', lat: 32.78, lng: -96.8 }), // pinned in Dallas
+    await sale(await org(), 'Perth', 'WA', gsf),
+    await sale(await org(), 'Jackson County Fairgrounds', 'OR', gsf),
+  ];
+  const other = await sale(await org(), 'Suite 101 Carlsbad', 'CA');
+  await prisma.cityCoordinate.create({ data: { slug: 'suite-101-carlsbad-ca', city: 'Suite 101 Carlsbad', state: 'CA', lat: 1, lng: 1, source: 'nominatim-freetext' } });
+  const before = await Promise.all(kept.map(read));
+
+  expect(await runImportedPlaceRepair()).toEqual({ suspects: 1, corrected: 1, hidden: 0, unresolved: 0, skipped: 5 });
+  expect(jest.mocked(console.log).mock.calls.flat().join('\n')).toContain('5 sale(s) of GarageSaleFinder in such towns skipped');
+  expect(await where(other)).toBe('Carlsbad, CA'); // the same town from another source
+  expect(await Promise.all(kept.map(read))).toEqual(before);
+  expect(await prisma.saleAuditLog.count({ where: { saleId: { in: kept } } })).toBe(0);
+  expect((await prisma.organizer.findUniqueOrThrow({ where: { id: seller } })).address).toBe('Suite 101 Carlsbad, CA');
+  expect(await prisma.cityCoordinate.findUnique({ where: { slug: 'suite-101-carlsbad-ca' } })).not.toBeNull(); // their page stays
+  expect(asked).toEqual(['Carlsbad, CA']); // nothing is looked up for them
+});
+
+it('an import of GarageSaleFinder that comes in again leaves the stored sale in the town it was stored with', async () => {
+  const sourceUrl = `https://www.example.com/gsf/${RUN}`;
+  const id = await sale(await org(), 'Suite 101 Carlsbad', 'CA', { sourceName: 'GarageSaleFinder', sourceUrl });
+  const { title, startDate, endDate } = await read(id);
+  const again = { title, startDate, endDate, address: '', city: 'Suite 101 Carlsbad', state: 'CA', zip: '', sourceName: 'GarageSaleFinder', sourceUrl, scrapedMetadata: {} };
+  expect(await ingestScrapedListing(again as any, await org())).toMatchObject({ saleId: id, status: 'skipped' });
+  expect(await where(id)).toBe('Suite 101 Carlsbad, CA');
+});
+
 it('leaves what nothing settles, says so once, and asks no more for a month', async () => {
   const lost = await sale(await org(), 'Jackson County Fairgrounds', 'OR');
   const good = await sale(await org(), 'Springfield', 'MO');
@@ -146,7 +179,7 @@ it('stops when the map service is down, and at its limit, and goes on the next t
   const c = await sale(await org(), 'Fredericksburg', 'DC');
   const a = await sale(await org(), 'Suite 101 Carlsbad', 'CA');
   down = true;
-  expect(await runImportedPlaceRepair()).toMatchObject({ suspects: 2, corrected: 0, hidden: 0, unresolved: 0 });
+  expect(await runImportedPlaceRepair()).toMatchObject({ suspects: 2, corrected: 0, hidden: 0, unresolved: 0, skipped: 0 });
   down = false;
   expect(await runImportedPlaceRepair(1)).toMatchObject({ suspects: 2, corrected: 1 });
   expect([await where(a), await where(c)]).toEqual(['Carlsbad, CA', 'Fredericksburg, DC']);

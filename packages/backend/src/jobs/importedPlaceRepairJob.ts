@@ -9,6 +9,8 @@
  *  - Every change is written to SaleAuditLog in the same transaction, with the old values in `source`, see RepairNote.
  *  - A sale abroad is taken off the way scripts/cleanup-non-us-ca-sales.py does it, and that script's --revert undoes it.
  *  - A town that nothing could settle is left as it is, noted, and asked about again after a month.
+ *  - Sales of ALTERED_DATE_SOURCES (GarageSaleFinder) are only counted, never changed or taken off: what such a listing says of
+ *    its place can be as wrong as its dates, and what becomes of them is the owner's decision (2026-12-30).
  */
 import cron from 'node-cron';
 import { Prisma } from '@prisma/client';
@@ -17,6 +19,7 @@ import { NON_US_CA_MARKER } from '../lib/foreignListings';
 import { cronGuard } from '../utils/cronGuard';
 import { canonicalCitySlug } from '../utils/citySlug';
 import { tidyCity } from '../utils/tidyCity';
+import { ALTERED_DATE_SOURCES } from '../utils/saleTimeZone';
 import { hasOwnListing } from '../services/cityCentreService';
 import { geocodeCityStateWithStatus, townAbroad, townsNamed, CHECKED_PLACE_SOURCE, checkedPlaceWhere, isCheckedPlace } from '../services/geocodingService';
 import { triggerRevalidation } from '../services/revalidationService';
@@ -54,12 +57,15 @@ const SALE = {
 } satisfies Prisma.SaleSelect;
 type Row = Prisma.SaleGetPayload<{ select: typeof SALE }>;
 
-const importedWhere = {
-  status: { in: ['PUBLISHED', 'ENDED'] },
-  deletedAt: null,
-  sourceName: { not: null },
-  organizer: { isClaimed: false },
-} satisfies Prisma.SaleWhereInput;
+const importedFrom = (sourceName: Prisma.StringNullableFilter) =>
+  ({
+    status: { in: ['PUBLISHED', 'ENDED'] },
+    deletedAt: null,
+    sourceName,
+    organizer: { isClaimed: false },
+  }) satisfies Prisma.SaleWhereInput;
+/** The sales this job may change. Every read and every write below goes through it. A source that is null is in neither list. */
+const importedWhere = importedFrom({ notIn: [...ALTERED_DATE_SOURCES] });
 
 /** The map service couldn't be asked: stop, and go on tomorrow. */
 class NoAnswer extends Error {}
@@ -100,14 +106,16 @@ interface Place {
   slug: string | null;
   /** For a real town: only its sales with these ZIP codes are looked at, which are in another state. */
   zips?: string[];
+  /** How many sales that is. */
+  sales: number;
 }
 
 /**
  * The towns on imported sales that carry a piece of an address, that have a ZIP code of another state, or that aren't on file
  * as a real town, in this order; the ones we have no coordinates for at all before the rest, and those with the latest sales first.
  */
-async function suspectPlaces(): Promise<Place[]> {
-  const rows = await prisma.sale.groupBy({ by: ['city', 'state', 'zip'], where: importedWhere, _max: { endDate: true } });
+async function suspectPlaces(where: Prisma.SaleWhereInput = importedWhere): Promise<Place[]> {
+  const rows = await prisma.sale.groupBy({ by: ['city', 'state', 'zip'], where, _max: { endDate: true }, _count: { _all: true } });
   const onFile = new Map((await prisma.cityCoordinate.findMany({ select: { slug: true, source: true, geocodedAt: true } })).map((r) => [r.slug, r]));
   const settled = await prisma.saleAuditLog.findMany({
     where: { action: PLACE_UNRESOLVED, createdAt: { gt: new Date(Date.now() - ASK_AGAIN_DAYS * 86_400_000) } },
@@ -115,8 +123,8 @@ async function suspectPlaces(): Promise<Place[]> {
   });
   const asked = new Set(settled.map((r) => r.source));
 
-  const places = new Map<string, Place & { rank: number; until: number; zips: string[] }>();
-  for (const { city, state, zip, _max } of rows) {
+  const places = new Map<string, Place & { rank: number; until: number; zips: string[]; zipSales: number }>();
+  for (const { city, state, zip, _max, _count } of rows) {
     if (!city.trim() || !state.trim()) continue;
     const key = JSON.stringify([city, state]);
     let place = places.get(key);
@@ -124,14 +132,18 @@ async function suspectPlaces(): Promise<Place[]> {
       const slug = canonicalCitySlug(city, state);
       const saved = slug ? onFile.get(slug) : undefined;
       const rank = tidyCity(city, state).city !== city.trim().replace(/\s+/g, ' ') ? 0 : !saved ? 2 : !isCheckedPlace(saved) ? 3 : REAL_TOWN;
-      places.set(key, (place = { city, state, slug, rank, until: 0, zips: [] }));
+      places.set(key, (place = { city, state, slug, rank, until: 0, zips: [], sales: 0, zipSales: 0 }));
     }
     place.until = Math.max(place.until, _max.endDate?.getTime() ?? 0);
+    place.sales += _count._all;
     const zipState = stateOfZip(zip);
-    if (zipState && place.slug && !place.slug.endsWith(`-${zipState.toLowerCase()}`)) place.zips.push(zip);
+    if (zipState && place.slug && !place.slug.endsWith(`-${zipState.toLowerCase()}`)) {
+      place.zips.push(zip);
+      place.zipSales += _count._all;
+    }
   }
   return [...places.values()]
-    .map(({ zips, ...p }) => (p.rank === REAL_TOWN && zips.length > 0 ? { ...p, rank: 1, zips: zips.sort() } : p))
+    .map(({ zips, zipSales, ...p }) => (p.rank === REAL_TOWN && zips.length > 0 ? { ...p, rank: 1, zips: zips.sort(), sales: zipSales } : p))
     .filter((p) => p.rank < REAL_TOWN && !asked.has(unresolvedNote(p)))
     .sort((a, b) => a.rank - b.rank || b.until - a.until);
 }
@@ -167,11 +179,14 @@ export interface PlaceRepairResult {
   corrected: number;
   hidden: number;
   unresolved: number;
+  /** Sales of ALTERED_DATE_SOURCES in a town that would have been looked at. */
+  skipped: number;
 }
 
 export async function runImportedPlaceRepair(maxPlaces: number = MAX_PLACES_PER_RUN, towns: Towns = askedTowns()): Promise<PlaceRepairResult> {
   const suspects = await suspectPlaces();
-  const result: PlaceRepairResult = { suspects: suspects.length, corrected: 0, hidden: 0, unresolved: 0 };
+  const result: PlaceRepairResult = { suspects: suspects.length, corrected: 0, hidden: 0, unresolved: 0, skipped: 0 };
+  result.skipped = (await suspectPlaces(importedFrom({ in: [...ALTERED_DATE_SOURCES] }))).reduce((sum, p) => sum + p.sales, 0);
   const pages = new Set<string>();
 
   try {
@@ -182,7 +197,8 @@ export async function runImportedPlaceRepair(maxPlaces: number = MAX_PLACES_PER_
   }
   if (pages.size > 0) await triggerRevalidation([...pages]);
   console.log(
-    `[importedPlaceRepair] ${result.suspects} town name(s) to look at; sales corrected: ${result.corrected}, taken off as abroad: ${result.hidden}, towns left as they are: ${result.unresolved}`
+    `[importedPlaceRepair] ${result.suspects} town name(s) to look at; sales corrected: ${result.corrected}, taken off as abroad: ${result.hidden}, towns left as they are: ${result.unresolved}; ` +
+      `${result.skipped} sale(s) of ${ALTERED_DATE_SOURCES.join(', ')} in such towns skipped`
   );
   return result;
 }

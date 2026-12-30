@@ -78,7 +78,8 @@ export const DAY_ONLY_SOURCES: readonly string[] = ['GarageSaleFinder'];
 /**
  * Sources that have sent us listings with altered dates, in the data and in the text alike (GarageSaleFinder, Dec 2026). What the
  * real date was can't be told from such a listing, so nothing is worked out from it: a new one that ends before it starts is
- * refused (ingestScrapedListing), and a stored one stays as it is (repairedSaleEnd, saleAutoCloseCron).
+ * refused (ingestScrapedListing), and a stored one stays as it is (repairedSaleEnd, saleAutoCloseCron, and its town in
+ * importedPlaceRepairJob).
  */
 export const ALTERED_DATE_SOURCES: readonly string[] = ['GarageSaleFinder'];
 
