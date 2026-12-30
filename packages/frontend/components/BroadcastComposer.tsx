@@ -172,17 +172,17 @@ const EmailPreview = ({
           <Icon name="star" size={14} />
         </div>
 
-        {/* Email body: always parchment per design */}
+        {/* Email body: always parchment per design, in the dark theme too, so nothing in it changes color with the theme */}
         <div className="bg-[#F4EFE7] text-[#1A1814] px-8 py-6">
           <h3
             className="font-display text-xl font-semibold leading-tight"
-            style={{ color: subject ? '#1A1814' : 'rgba(26,24,20,0.35)', fontStyle: subject ? 'normal' : 'italic' }}
+            style={{ color: subject ? '#1A1814' : 'rgba(26,24,20,0.65)', fontStyle: subject ? 'normal' : 'italic' }}
           >
             {subject || 'Your subject line shows up here'}
           </h3>
           <div
             className="mt-3 text-sm leading-relaxed whitespace-pre-wrap"
-            style={{ color: body ? '#1A1814' : 'rgba(26,24,20,0.35)', fontStyle: body ? 'normal' : 'italic' }}
+            style={{ color: body ? '#1A1814' : 'rgba(26,24,20,0.65)', fontStyle: body ? 'normal' : 'italic' }}
           >
             {body ||
               'Your message will appear here as you type. Keep it short, 3 to 5 sentences works best for follower opens.'}
@@ -190,28 +190,28 @@ const EmailPreview = ({
 
           {attachedSale && (
             <div className="mt-4 p-3 rounded-lg border border-black/10 bg-[#FBF8F2] flex gap-3">
-              <div className="w-20 h-16 bg-[#E8E2D6] rounded flex-shrink-0 flex items-center justify-center text-[10px] font-mono uppercase tracking-widest text-warm-500">
+              <div className="w-20 h-16 bg-[#E8E2D6] rounded flex-shrink-0 flex items-center justify-center text-[10px] font-mono uppercase tracking-widest text-[#1A1814]/70">
                 [cover]
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-mono text-[10px] uppercase tracking-widest text-[#C2410C] dark:text-[#E97C4D] mb-1">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-[#C2410C] mb-1">
                   {attachedSale.saleType?.replace('_', ' ') ?? 'Sale'}
                 </p>
                 <p className="font-display text-sm font-semibold leading-snug">{attachedSale.title}</p>
-                <p className="text-xs text-[#1A1814]/60 mt-0.5 truncate">{attachedSale.address}</p>
-                <p className="mt-2 text-xs font-semibold text-[#C2410C] dark:text-[#E97C4D]">See the listing →</p>
+                <p className="text-xs text-[#1A1814]/70 mt-0.5 truncate">{attachedSale.address}</p>
+                <p className="mt-2 text-xs font-semibold text-[#C2410C]">See the listing →</p>
               </div>
             </div>
           )}
 
           {attachedLink && (
-            <div className="mt-3 px-3 py-2 rounded-lg bg-[#C8552B]/8 text-[#C2410C] dark:text-[#E97C4D] text-sm flex items-center gap-2">
+            <div className="mt-3 px-3 py-2 rounded-lg bg-[#C8552B]/8 text-[#C2410C] text-sm flex items-center gap-2">
               <Icon name="web" size={13} />
               {attachedLink}
             </div>
           )}
 
-          <div className="mt-6 pt-4 border-t border-black/10 flex justify-between text-[11px] text-[#1A1814]/50">
+          <div className="mt-6 pt-4 border-t border-black/10 flex justify-between text-[11px] text-[#1A1814]/70">
             <span>Sent via FindA.Sale</span>
             <span className="underline">Unsubscribe</span>
           </div>

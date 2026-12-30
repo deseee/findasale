@@ -58,9 +58,9 @@ export default function WeatherStrip({ saleStartDate, dateLabel, saleCity, statu
         <span className="text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
           {weather.tempHigh}° / {weather.tempLow}°F
         </span>
-        <span className="text-xs text-gray-600 dark:text-gray-400">{weather.condition}</span>
+        <span className="text-xs text-gray-600 dark:text-gray-300">{weather.condition}</span>
         {/* Monthly averages, the same for every sale: never let them pass for a forecast */}
-        <span className="text-xs text-gray-600 dark:text-gray-400">Monthly average for Grand Rapids, MI. Not a forecast.</span>
+        <span className="text-xs text-gray-600 dark:text-gray-300">Monthly average for Grand Rapids, MI. Not a forecast.</span>
       </div>
     </div>
   );
