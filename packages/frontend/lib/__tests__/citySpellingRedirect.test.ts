@@ -22,6 +22,10 @@ test('the other spelling goes to the one page with a 308, on every kind of city 
     ['/this-weekend/saint-paul-mn', '/this-weekend/st-paul-mn'],
     ['/companies/saint-louis-mo?utm_source=x', '/companies/st-louis-mo?utm_source=x'],
     ['/companies/ft-worth-tx', '/companies/fort-worth-tx'],
+    ['/city/saint-louis-mo/', '/city/st-louis-mo'],
+    ['/city/Saint-Louis-MO', '/city/st-louis-mo'],
+    ['/city/SAINT-LOUIS-MO/yard-sales', '/city/st-louis-mo/yard-sales'],
+    ['/this-weekend/saint-louis-mo/', '/this-weekend/st-louis-mo'],
     ['/city/mt-vernon-ny', '/city/mount-vernon-ny'],
     ['/city/sault-sainte-marie-mi', '/city/sault-ste-marie-mi'],
   ]) {
