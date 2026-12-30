@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !contains(github.event.head_commit.message, '[compare]') }}
     name: Build frontend
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -107,3 +108,46 @@ jobs:
           name: qa-${{ matrix.journey }}
           path: qa/out
           retention-days: 30
+
+  # Some steps against older products as well, to tell a new fault from an old one. Only for a commit that says [compare].
+  compare:
+    if: ${{ contains(github.event.head_commit.message, '[compare]') }}
+    name: Compare ${{ matrix.product }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        product: ['7b9305034f62eb26c560d37544658a8f1a7e486f', '9998fed4ec49bd26a4f6247807cb2bfac514c6b2', 'c17a102854f60da976ad9e66936471451d9585b3']
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: findasale
+          POSTGRES_PASSWORD: findasale
+          POSTGRES_DB: findasale_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: '${{ matrix.product }}' }
+      - uses: actions/checkout@v7
+        with: { path: qa-scripts }
+      - run: rm -rf qa && mv qa-scripts/qa qa && rm -rf qa-scripts
+      - run: corepack enable
+      - uses: actions/setup-node@v7
+        with: { node-version: '22', cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          pnpm --filter ./packages/database exec prisma generate
+          DATABASE_URL=postgresql://findasale:findasale@localhost:5432/findasale_test pnpm --filter ./packages/database exec prisma migrate deploy | tail -3
+      - run: pnpm --filter ./packages/backend exec playwright install --with-deps chromium
+      - run: sudo bash qa/isolate.sh
+      - run: sg qanet -c "bash qa/build.sh"
+      - run: sg qanet -c "pkill -f src/index.ts || true"
+      - name: Run
+        run: sg qanet -c "QA_ONLY=17.3,17.8,17.9,17.10,17.11 bash qa/run.sh proof"
+      - name: Pictures
+        if: always()
+        run: node qa/pix.cjs
