@@ -58,7 +58,7 @@ function ItemCard({ item }: { item: ClearanceItem }) {
             loading="lazy"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-400 dark:text-gray-500 text-4xl">
+          <div className="w-full h-full flex items-center justify-center text-gray-400 dark:text-gray-400 text-4xl">
             📦
           </div>
         )}
@@ -103,7 +103,7 @@ function ItemCard({ item }: { item: ClearanceItem }) {
               Contact Organizer
             </Link>
           ) : (
-            <span className="block text-center text-sm text-gray-400 dark:text-gray-500 border border-gray-200 dark:border-gray-700 rounded-md py-1.5">
+            <span className="block text-center text-sm text-gray-400 dark:text-gray-400 border border-gray-200 dark:border-gray-700 rounded-md py-1.5">
               Unavailable
             </span>
           )}
@@ -203,7 +203,7 @@ export default function ClearancePage({
             <p className="text-gray-600 dark:text-gray-400 max-w-2xl">
               Items from recently ended sales, available for pickup or arrangement with the organizer.
               {total > 0 && (
-                <span className="ml-1 text-gray-500 dark:text-gray-500">
+                <span className="ml-1 text-gray-500 dark:text-gray-400">
                   ({total.toLocaleString()} item{total !== 1 ? 's' : ''})
                 </span>
               )}
@@ -315,7 +315,7 @@ export default function ClearancePage({
             <div className="text-center py-16">
               <p className="text-2xl mb-2">🏷️</p>
               <p className="text-gray-600 dark:text-gray-400 font-medium">No clearance items right now</p>
-              <p className="text-sm text-gray-500 dark:text-gray-500 mt-1">
+              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                 Check back after upcoming sales end. Items appear here automatically.
               </p>
               <Link

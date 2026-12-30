@@ -252,8 +252,9 @@ api.interceptors.response.use(
       // surfacing a toast on every page load when the rate limiter is active is disruptive and
       // confusing for users who haven't done anything wrong.
       const method = (originalRequest.method || '').toUpperCase();
-      const isUserAction = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)
-        || (originalRequest as any)._showRateLimit429Toast === true;
+      // _showRateLimit429Toast: false is for a caller that shows the server's own message.
+      const wanted = (originalRequest as any)._showRateLimit429Toast;
+      const isUserAction = wanted === true || (wanted !== false && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method));
 
       if (isUserAction && typeof window !== 'undefined') {
         // Store notification in sessionStorage so components can access it (works without React context)

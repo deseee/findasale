@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
-import { awardXp, withUserXpLock, XP_AWARDS } from './xpService';
+import { awardCappedXp, XP_AWARDS } from './xpService';
+import { organizerIdsRunBy } from '../utils/saleStaffAccess';
 import { createNotification } from '../lib/notificationService';
 import { publicShopperLabel } from '../utils/publicDisplayName';
 
@@ -73,9 +74,29 @@ export const addPhotoUrl = async (
   }
 };
 
+/** Thrown when someone answers a request of their own, or of the organizer team they are on. */
+export class OwnAppraisalError extends Error {
+  constructor() {
+    super('This is a request from you or your team, so someone else has to value it.');
+  }
+}
+
+/**
+ * Of these members, the ones who may not value this member's request: the member, and everyone who runs the same
+ * organizer's sales. Throws on a database error.
+ */
+async function appraisersOnTheSameSide(requesterId: string, memberIds: string[]): Promise<Set<string>> {
+  const requesterRuns = await organizerIdsRunBy(requesterId);
+  const same = new Set<string>();
+  for (const id of new Set(memberIds)) {
+    if (id === requesterId || (requesterRuns.size > 0 && [...(await organizerIdsRunBy(id))].some((run) => requesterRuns.has(run)))) same.add(id);
+  }
+  return same;
+}
+
 /**
  * Submit a community response to an appraisal request
- * One response per user per request (enforced by DB unique constraint)
+ * One response per user per request (enforced by DB unique constraint). Never by the requester or their own team.
  */
 export const submitResponse = async (
   requestId: string,
@@ -96,6 +117,10 @@ export const submitResponse = async (
     if (data.estimatedLow > data.estimatedHigh) {
       throw new Error('Estimated low cannot exceed estimated high');
     }
+
+    const request = await prisma.appraisalRequest.findUnique({ where: { id: requestId }, select: { submittedByUserId: true } });
+    if (!request) throw new Error('Appraisal request not found');
+    if ((await appraisersOnTheSameSide(request.submittedByUserId, [responderId])).size > 0) throw new OwnAppraisalError();
 
     const response = await prisma.appraisalResponse.create({
       data: {
@@ -122,15 +147,22 @@ export const submitResponse = async (
  * Median = (sum of all lows + sum of all highs) / (2 * count)
  * Confidence = min(((responseCount - 5) * 5), 100)
  *
- * P0 SECURITY FIX: Award 20 XP to each responder, with a hard platform cap of 5 appraisal selections per day per user
- * Once a user has been awarded for 5 appraisal selections in a calendar day (UTC), no more XP is awarded for that day
+ * P0 SECURITY FIX: Award 20 XP to each responder, at most DAILY_XP_CAPS.APPRAISAL_SELECTED a day (UTC) and
+ * MONTHLY_XP_CAPS.APPRAISAL_SELECTED a month. Asking costs XP, but XP spent still counts toward the asker's rank: without a
+ * monthly limit a group answering each other's requests would turn it into rank progress for all of them.
+ * Answers from the requester or their own team count for nothing: not toward the 5, the estimate or the XP.
  */
 export const calculateConsensus = async (requestId: string) => {
   try {
+    const request = await prisma.appraisalRequest.findUnique({ where: { id: requestId }, select: { submittedByUserId: true } });
+    if (!request) return null;
+
     // Fetch all responses for this request
-    const responses = await prisma.appraisalResponse.findMany({
+    const everyResponse = await prisma.appraisalResponse.findMany({
       where: { requestId },
     });
+    const ownSide = await appraisersOnTheSameSide(request.submittedByUserId, everyResponse.map((r) => r.responderId));
+    const responses = everyResponse.filter((r) => !ownSide.has(r.responderId));
 
     if (responses.length < 5) {
       console.log(
@@ -184,41 +216,18 @@ export const calculateConsensus = async (requestId: string) => {
       console.error(`[AppraisalService] Failed to notify requester for request ${requestId}:`, err)
     );
 
-    // Award XP to each responder — uses locked value (D-XP-004, cap of 5 selections/day)
-    const XP_AWARD_AMOUNT = XP_AWARDS.APPRAISAL_SELECTED;
-    const MAX_SELECTIONS_PER_DAY = 5;
+    // Award XP to each responder, inside the daily and the monthly limit. One that fails never stops the others.
     const awardedResponders: string[] = [];
     const cappedResponders: string[] = [];
-
-    // Get today's UTC day boundary
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-
-    for (const response of responses) {
-      try {
-        // Counted and paid under the responder's XP lock, so two requests finishing together cannot pay a sixth time
-        const underCap = await withUserXpLock(response.responderId, async (tx) => {
-          const todaySelections = await tx.pointsTransaction.count({
-            where: { userId: response.responderId, type: 'APPRAISAL_SELECTED', createdAt: { gte: today } },
-          });
-          if (todaySelections >= MAX_SELECTIONS_PER_DAY) return false;
-          await awardXp(response.responderId, 'APPRAISAL_SELECTED', XP_AWARD_AMOUNT, {
-            description: `Appraisal response selected in consensus for request ${requestId}`,
-          }, tx);
-          return true;
-        });
-        (underCap ? awardedResponders : cappedResponders).push(response.responderId);
-      } catch (xpError) {
-        console.error(
-          `[AppraisalService] Failed to award XP to responder ${response.responderId}:`,
-          xpError
-        );
-        // Continue with other responders even if one fails
-      }
+    for (const { responderId } of responses) {
+      const award = await awardCappedXp(responderId, 'APPRAISAL_SELECTED', XP_AWARDS.APPRAISAL_SELECTED, {
+        description: `Appraisal response selected in consensus for request ${requestId}`,
+      });
+      (award ? awardedResponders : cappedResponders).push(responderId);
     }
 
     console.log(
-      `[AppraisalService] Consensus calculated for request ${requestId}: $${finalLow}–$${finalHigh}, confidence ${confidenceScore}%. XP awarded to ${awardedResponders.length} responders${cappedResponders.length > 0 ? `, ${cappedResponders.length} hit 5-selection daily cap` : ''}.`
+      `[AppraisalService] Consensus calculated for request ${requestId}: $${finalLow}–$${finalHigh}, confidence ${confidenceScore}%. XP awarded to ${awardedResponders.length} responders${cappedResponders.length > 0 ? `, ${cappedResponders.length} not paid (limit reached or account on hold)` : ''}.`
     );
 
     return consensus;

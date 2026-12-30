@@ -294,7 +294,7 @@ const MarkdownRetagPage: React.FC = () => {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-warm-900 dark:text-gray-100 truncate">{item.title}</p>
-                        <p className="text-xs text-warm-500 dark:text-gray-500">
+                        <p className="text-xs text-warm-500 dark:text-gray-400">
                           {item.sku && <span className="mr-2">SKU: {item.sku}</span>}
                           {item.saleTitle && <span>{item.saleTitle}</span>}
                         </p>
@@ -305,7 +305,7 @@ const MarkdownRetagPage: React.FC = () => {
                         {item.needsRetag ? 'Needs re-tag' : 'Tag updated'}
                       </span>
                       <div className="text-right flex-shrink-0">
-                        <p className="text-sm text-warm-500 dark:text-gray-500 line-through">{formatPrice(item.priceBeforeMarkdown)}</p>
+                        <p className="text-sm text-warm-500 dark:text-gray-400 line-through">{formatPrice(item.priceBeforeMarkdown)}</p>
                         <p className="font-semibold text-amber-600 dark:text-amber-400">{formatPrice(item.price)}</p>
                       </div>
                     </div>
@@ -394,7 +394,7 @@ const MarkdownRetagPage: React.FC = () => {
 
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-warm-900 dark:text-gray-100 truncate">{item.title}</p>
-                    <p className="text-xs text-warm-500 dark:text-gray-500">
+                    <p className="text-xs text-warm-500 dark:text-gray-400">
                       {item.sku && <span className="mr-2">SKU: {item.sku}</span>}
                       {item.saleTitle && <span>{item.saleTitle}</span>}
                     </p>
@@ -405,7 +405,7 @@ const MarkdownRetagPage: React.FC = () => {
                   </div>
 
                   <div className="text-right flex-shrink-0">
-                    <p className="text-sm text-warm-500 dark:text-gray-500 line-through">
+                    <p className="text-sm text-warm-500 dark:text-gray-400 line-through">
                       {formatPrice(item.priceBeforeMarkdown)}
                     </p>
                     <p className="font-semibold text-amber-600 dark:text-amber-400">

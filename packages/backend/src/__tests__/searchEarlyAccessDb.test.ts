@@ -144,6 +144,19 @@ it('an alert brings what was drafted before the last check and published after i
   expect(await alerted(PASS, ago(0.1))).toEqual(['brandNew']);
 });
 
+it('a pass or rank from after the last check opens what was held for the member then', async () => {
+  const alerted = async (viewer: unknown, headStartHours: number) =>
+    names(await newItemIdsFor(WORD, ago(25 / 60), viewer, null, { everything: false, headStartHours }));
+  expect(await alerted(PASS, 0)).toEqual(['brandNew', 'embargoed', 'legendaryHeld', 'markedHeld', 'markedJustOpened', 'rareHeld', 'rareJustOpened']);
+  expect(await alerted(SAGE, 0)).toEqual(['brandNew', 'markedHeld', 'markedJustOpened', 'rareJustOpened']);
+  expect(await alerted(PASS, 4)).toEqual(['brandNew', 'embargoed', 'legendaryHeld', 'markedHeld', 'rareHeld', 'rareJustOpened']); // a Sage had seen the open one
+});
+
+it('an older Legendary item that the backfill stamped is not announced as if it had been held until then', async () => {
+  // Every stamp here is older than the end of the backfill, a few minutes ago
+  expect(names(await newItemIdsFor(WORD, ago(25 / 60), NEWCOMER, ago(0.1)))).toEqual(['brandNew', 'rareJustOpened']);
+});
+
 it('the SQL holds exactly what the item page holds, at any hour and for every rank', async () => {
   const published = new Date('2026-12-29T00:00:00Z');
   const after = (hours: number) => new Date(published.getTime() + hours * HOUR);

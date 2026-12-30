@@ -320,7 +320,7 @@ const GuildPrimerPage = () => {
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Purchase</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Flat rate per completed transaction</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Flat rate per card payment of $1 or more</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Auction win</td>
@@ -338,7 +338,7 @@ const GuildPrimerPage = () => {
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Fulfill a bounty</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">25</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">38</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When you deliver on an organizer's find request</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When you deliver on an organizer's find request. Max 100 XP/month</td>
                     </tr>
                   </tbody>
                 </table>
@@ -387,7 +387,7 @@ const GuildPrimerPage = () => {
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Appraisal selected</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">30</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Seller chooses your valuation. Max 5/day</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Your valuation is part of the community estimate. Max 100 XP a day and 200 XP/month</td>
                     </tr>
                   </tbody>
                 </table>
@@ -418,7 +418,7 @@ const GuildPrimerPage = () => {
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">30-day anniversary</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">250</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">375</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Active month milestone. Once/month</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Every 30 days since you joined, if you were active in them</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Explorer Profile complete</td>
@@ -436,13 +436,13 @@ const GuildPrimerPage = () => {
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Friend's first purchase</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">500</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">750</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">The big payout. When they actually buy</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">The big payout. When they actually buy, by card and not at your own sale. No monthly limit</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Organizer's first sale</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">50</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">75</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When your referred organizer goes live with a sale</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When your referred organizer goes live with a sale. Max 250 XP/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Discover a new organizer</td>
@@ -491,13 +491,13 @@ const GuildPrimerPage = () => {
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Treasure Hunt clue scan</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">3</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">+10%</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per QR clue found. Each clue once. Hunt Pass adds +10% on top of your rank multiplier (not a flat bonus)</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per QR clue found. Each clue once. Hunt Pass adds +10% on top of your rank multiplier (not a flat bonus). Max 60 XP a day and 300 XP/month, item QR codes included</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Treasure Hunt completion</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">23</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Bonus for finding all clues</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Bonus for finding all clues. Max 200 XP/month</td>
                     </tr>
                   </tbody>
                 </table>
@@ -507,7 +507,7 @@ const GuildPrimerPage = () => {
               <div className="mt-6">
                 <h4 className="text-base font-semibold text-warm-900 dark:text-warm-100 mb-2">Treasure Trail Completion Bonus</h4>
                 <p className="text-xs text-warm-600 dark:text-warm-400 mb-3">
-                  Completion bonus scales with the number of stops. Earned once per trail. More stops = bigger reward.
+                  Completion bonus scales with the number of stops. Earned once per trail. More stops = bigger reward. Stops, photos and bonuses together earn up to 150 XP a day and 450 XP a month.
                 </p>
                 <div className="bg-white dark:bg-gray-800 rounded-lg border border-warm-200 dark:border-gray-700 overflow-x-auto">
                   <table className="w-full text-sm">
@@ -572,12 +572,12 @@ const GuildPrimerPage = () => {
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Sale published</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Each time a sale goes live</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">One-time. Your first sale going live</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Shopper signs up to your sale</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per new shopper signup or RSVP</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When a shopper&apos;s first purchase ever is at your sale</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Haul post published from your sale</td>
@@ -893,7 +893,7 @@ const GuildPrimerPage = () => {
               <div>
                 <h3 className="font-semibold text-warm-900 dark:text-warm-100 mb-1">Presales & Exclusives</h3>
                 <p className="text-sm text-warm-600 dark:text-warm-400">
-                  Sage shoppers see new sales 24 hours early. Grandmasters get 48 hours.
+                  Sage shoppers see Legendary items 4 hours before everyone else. Grandmasters get 6 hours by rank, and their free Hunt Pass opens Rare and Legendary items right away.
                 </p>
               </div>
 

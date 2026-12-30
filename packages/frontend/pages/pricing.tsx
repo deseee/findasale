@@ -415,7 +415,7 @@ const PricingPage = () => {
                       {tier.description}
                     </p>
                     {/* Inline explainer */}
-                    <p className="text-warm-500 dark:text-warm-500 text-xs mb-6">
+                    <p className="text-warm-500 dark:text-warm-400 text-xs mb-6">
                       {tier.id === 'SIMPLE' &&
                         `No monthly cost, just ${FEE_SIMPLE} when items sell.`}
                       {tier.id === 'PRO' &&
@@ -448,19 +448,19 @@ const PricingPage = () => {
                         {tier.id === 'SIMPLE' && (
                           <>
                             <span className="font-semibold">{FEE_SIMPLE}</span>, card processing included<br />
-                            <span className="text-warm-500 dark:text-warm-500 italic">Free to publish, no monthly fee</span>
+                            <span className="text-warm-500 dark:text-warm-400 italic">Free to publish, no monthly fee</span>
                           </>
                         )}
                         {tier.id === 'PRO' && (
                           <>
                             <span className="font-semibold">{FEE_PRO}</span>, card processing included<br />
-                            <span className="text-warm-500 dark:text-warm-500 italic">Plus $29/mo subscription</span>
+                            <span className="text-warm-500 dark:text-warm-400 italic">Plus $29/mo subscription</span>
                           </>
                         )}
                         {tier.id === 'TEAMS' && (
                           <>
                             <span className="font-semibold">{FEE_PRO}</span>, card processing included<br />
-                            <span className="text-warm-500 dark:text-warm-500 italic">Plus $79/mo subscription</span>
+                            <span className="text-warm-500 dark:text-warm-400 italic">Plus $79/mo subscription</span>
                           </>
                         )}
                       </p>

@@ -507,8 +507,8 @@ const GuidePage = () => {
                       onClick={() => setActiveSection(s.id)}
                       className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
                         activeSection === s.id
-                          ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 font-semibold'
-                          : 'text-warm-600 dark:text-warm-400 hover:bg-warm-50 dark:hover:bg-gray-700 dark:bg-gray-900 hover:text-warm-900'
+                          ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 font-semibold'
+                          : 'text-warm-600 dark:text-warm-400 hover:bg-warm-50 dark:hover:bg-gray-700 dark:bg-gray-900 hover:text-warm-900 dark:hover:text-warm-100'
                       }`}
                     >
                       {s.title}

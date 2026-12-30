@@ -374,13 +374,13 @@ const OrganizerPayoutsPage = () => {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-gray-100 dark:border-gray-700">
-                        <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3">Item</th>
-                        <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3 hidden sm:table-cell">Sale</th>
-                        <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3 hidden md:table-cell">Date</th>
-                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3">Price</th>
-                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3 hidden sm:table-cell">Platform fee</th>
-                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3">Net</th>
-                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pl-3 sticky right-0 bg-white dark:bg-gray-800">Action</th>
+                        <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Item</th>
+                        <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Sale</th>
+                        <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3 hidden md:table-cell">Date</th>
+                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Price</th>
+                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Platform fee</th>
+                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Net</th>
+                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pl-3 sticky right-0 bg-white dark:bg-gray-800">Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -389,7 +389,7 @@ const OrganizerPayoutsPage = () => {
                           <tr className="group border-b border-gray-50 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                             <td className="py-2 pr-3 text-gray-800 dark:text-gray-200 max-w-[140px] truncate">{item.itemTitle}</td>
                             <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 hidden sm:table-cell max-w-[120px] truncate">{item.saleTitle}</td>
-                            <td className="py-2 pr-3 text-gray-400 dark:text-gray-500 text-xs hidden md:table-cell whitespace-nowrap">
+                            <td className="py-2 pr-3 text-gray-400 dark:text-gray-400 text-xs hidden md:table-cell whitespace-nowrap">
                               {new Date(item.purchaseDate).toLocaleDateString()}
                             </td>
                             <td className="py-2 pr-3 text-right text-gray-800 dark:text-gray-200 font-medium whitespace-nowrap">
@@ -416,7 +416,7 @@ const OrganizerPayoutsPage = () => {
                           {item.shippingZip && (
                             <tr className="border-b border-gray-50 dark:border-gray-700">
                               <td colSpan={7} className="pb-2 pr-3 pt-0">
-                                <p className="text-xs text-gray-400 dark:text-gray-500">
+                                <p className="text-xs text-gray-400 dark:text-gray-400">
                                   📦 Ship to: {[item.shippingAddressLine1, item.shippingAddressLine2, item.shippingCity, item.shippingState].filter(Boolean).join(', ')} {item.shippingZip}
                                 </p>
                                 {/* ADR-115 Phase 3 (2026-09-05): Buy Shipping Label moved to the
@@ -491,12 +491,12 @@ const OrganizerPayoutsPage = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-gray-100 dark:border-gray-700">
-                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3">Item</th>
-                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3 hidden sm:table-cell">Sale</th>
-                      <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3">Original Amount</th>
-                      <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3">Refunded Amount</th>
-                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pr-3 hidden md:table-cell">Date</th>
-                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-500 pb-2 pl-3 hidden sm:table-cell">Initiated By</th>
+                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Item</th>
+                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Sale</th>
+                      <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Original Amount</th>
+                      <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Refunded Amount</th>
+                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3 hidden md:table-cell">Date</th>
+                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pl-3 hidden sm:table-cell">Initiated By</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -510,12 +510,12 @@ const OrganizerPayoutsPage = () => {
                         <td className="py-2 pr-3 text-right text-red-500 dark:text-red-400 font-medium whitespace-nowrap">
                           ${(r.refundedAmount ?? r.originalAmount).toFixed(2)}
                           {(r.cnpSurchargeRefundedAmount ?? 0) > 0 && (
-                            <span className="block text-xs font-normal text-gray-400 dark:text-gray-500">
+                            <span className="block text-xs font-normal text-gray-400 dark:text-gray-400">
                               + ${(r.cnpSurchargeRefundedAmount ?? 0).toFixed(2)} Card-not-present fee
                             </span>
                           )}
                         </td>
-                        <td className="py-2 pr-3 text-gray-400 dark:text-gray-500 text-xs hidden md:table-cell whitespace-nowrap">
+                        <td className="py-2 pr-3 text-gray-400 dark:text-gray-400 text-xs hidden md:table-cell whitespace-nowrap">
                           {r.refundedAt ? new Date(r.refundedAt).toLocaleDateString() : 'N/A'}
                         </td>
                         <td className="py-2 pl-3 text-gray-500 dark:text-gray-400 text-xs hidden sm:table-cell capitalize whitespace-nowrap">

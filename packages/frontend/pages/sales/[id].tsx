@@ -21,6 +21,7 @@ import { AUCTION_BUYER_PREMIUM_LABEL, buyerTotalWithPremium } from '../../lib/pl
 import { useAuth } from '../../components/AuthContext';
 import CheckoutModal from '../../components/CheckoutModal';
 import JoinLineCard from '../../components/JoinLineCard';
+import { LineOfMissingSale } from '../../components/LineCalledOff';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../components/ToastContext';
 import { parseISO } from 'date-fns';
@@ -930,7 +931,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
     const status = (queryError as any)?.response?.status;
     const is429 = status === 429;
 
-    return (
+    const message = (
       <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900">
         <div className="text-center">
           <h1 className="text-3xl font-bold text-warm-900 dark:text-gray-100 mb-2">
@@ -947,6 +948,10 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
         </div>
       </div>
     );
+    if (status === 404 && user && typeof id === 'string') {
+      return <LineOfMissingSale saleId={id} userId={user.id}>{message}</LineOfMissingSale>;
+    }
+    return message;
   }
 
   // SEO1: During the server render and pre-mount client pass, `sale` (from useQuery)
@@ -1993,7 +1998,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
               })()}
 
               {/* Feature #85: Treasure Hunt Summary */}
-              {sale.items.length > 0 && <HuntSummary saleId={sale.id} />}
+              {sale.items.length > 0 && <HuntSummary saleId={sale.id} clues={sale.treasureHuntQRClues} enabled={sale.treasureHuntEnabled} />}
 
               {/* Feature #310: Color Key Legend */}
               <ColorKeyLegend saleId={id as string} itemsExist={sale.items.length > 0} isOrganizerView={isOrganizer} />
@@ -2566,7 +2571,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
         return (
           <div className="border-t border-warm-200 dark:border-gray-700 bg-warm-50 dark:bg-gray-900 py-6 px-4 mt-4">
             <div className="max-w-4xl mx-auto">
-              <p className="text-xs font-semibold uppercase tracking-wider text-warm-400 dark:text-gray-500 mb-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-warm-400 dark:text-gray-400 mb-3">
                 More in {sale.city}, {sale.state}
               </p>
               <div className="flex flex-wrap gap-2">

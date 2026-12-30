@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import api from '../lib/api';
 import { useAuth } from '../components/AuthContext';
+import { useRedirectWhen } from '../hooks/useRedirect';
 import { huntPassDate, userHasHuntPass, huntPassIncludedWithRank } from '../lib/huntPass';
 import { useOrganizerTier } from '../hooks/useOrganizerTier';
 import useXpProfile from '../hooks/useXpProfile';
@@ -46,7 +47,9 @@ interface ShowcaseSlot {
 }
 
 const ProfilePage = () => {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login?redirect=/profile');
   const { canAccess } = useOrganizerTier();
   // Fetch fresh XP profile to get accurate huntPassExpiry (JWT field may be stale/absent)
   const { data: xpProfile } = useXpProfile(!!user);
@@ -140,13 +143,7 @@ const ProfilePage = () => {
     },
   });
 
-  if (!user) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p>Please log in to view your profile</p>
-      </div>
-    );
-  }
+  if (!user) return null; // the session is loading, or the redirect above is on its way
 
   // Check if user is organizer or admin: hide shopper-only sections (Hunt Pass, Bids, etc.)
   // Use user.role (single field, always reliable) NOT user.roles array (defaults to ["USER"] for legacy accounts)
@@ -466,7 +463,7 @@ const ProfilePage = () => {
             ) : (
               <div className="text-center py-8">
                 <p className="text-warm-600 dark:text-warm-400 mb-2">No badges yet</p>
-                <p className="text-sm text-warm-500 dark:text-warm-500">Complete purchases, leave reviews, and explore sales to earn your first badge.</p>
+                <p className="text-sm text-warm-500 dark:text-warm-400">Complete purchases, leave reviews, and explore sales to earn your first badge.</p>
               </div>
             )}
           </div>
@@ -522,7 +519,7 @@ const ProfilePage = () => {
                         onClick={() => unlockSlotMutation.mutate()}
                       >
                         <span className="text-2xl mb-1">🔒</span>
-                        <span className="text-xs text-center text-warm-500 dark:text-warm-500">
+                        <span className="text-xs text-center text-warm-500 dark:text-warm-400">
                           {slotIndex === 1 ? '250 XP' : slotIndex === 2 ? '350 XP' : '500 XP'}
                         </span>
                       </div>

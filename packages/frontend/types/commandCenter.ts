@@ -14,8 +14,6 @@ export interface SaleMetrics {
   id: string;
   title: string;
   status: 'DRAFT' | 'PUBLISHED' | 'ENDED';
-  /** Missing in an answer cached before 2026-12-30. */
-  saleType?: string;
   startDate: string; // ISO
   endDate: string; // ISO
   saleTimeZone?: string;

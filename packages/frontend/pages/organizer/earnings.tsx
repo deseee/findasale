@@ -217,7 +217,7 @@ const OrganizerEarningsPage = () => {
                     </div>
                     <span className="text-4xl">💵</span>
                   </div>
-                  <p className="text-xs text-warm-500 dark:text-warm-500 mt-3">
+                  <p className="text-xs text-warm-500 dark:text-warm-400 mt-3">
                     {totals.itemsSold} item{totals.itemsSold !== 1 ? 's' : ''} sold
                   </p>
                 </div>
@@ -233,7 +233,7 @@ const OrganizerEarningsPage = () => {
                     </div>
                     <span className="text-4xl">📊</span>
                   </div>
-                  <p className="text-xs text-warm-500 dark:text-warm-500 mt-3">
+                  <p className="text-xs text-warm-500 dark:text-warm-400 mt-3">
                     {totals.revenue > 0 ? `${((totals.fees / totals.revenue) * 100).toFixed(1)}%` : '0%'} of gross revenue
                   </p>
                 </div>

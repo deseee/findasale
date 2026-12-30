@@ -58,12 +58,10 @@ export const trackSaleVisit = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    // Track sale visit for referral tranche B BEFORE fraud early-return.
-    // Fraud-flagged referred users should still count their sale visits for the referrer's Tranche B XP.
-    // Looking at a sale you run yourself is no visit.
+    // Referral tranche B counts the visits that earned XP, this one included if it did.
     // Fire-and-forget — don't block or fail the visit response if tranche logic errors
     if (result.reason !== 'OWN_SALE') {
-      referralTrancheService.recordSaleVisit(req.user.id, saleId).catch(() => {});
+      referralTrancheService.recordSaleVisit(req.user.id).catch(() => {});
     }
 
     if (result.reason) {

@@ -255,7 +255,7 @@ const EarlyAccessCachePage = () => {
                       </div>
                       <button
                         onClick={() => router.push('/shopper/early-access-cache/items')}
-                        className="w-full mt-3 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold text-sm"
+                        className="w-full mt-3 px-4 py-2 bg-green-700 hover:bg-green-800 text-white rounded-lg font-semibold text-sm"
                       >
                         EXPLORE
                       </button>

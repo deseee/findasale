@@ -459,7 +459,7 @@ const RegisterPage = () => {
             </div>
             <div>
               <label htmlFor="dateOfBirth" className="block text-xs text-warm-600 dark:text-warm-400 mb-1 px-1">
-                Date of Birth <span className="text-warm-400 dark:text-warm-500">(required to verify you&apos;re 13 or older)</span>
+                Date of Birth <span className="text-warm-400 dark:text-warm-400">(required to verify you&apos;re 13 or older)</span>
               </label>
               <input
                 id="dateOfBirth"

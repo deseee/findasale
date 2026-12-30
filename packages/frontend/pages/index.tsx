@@ -579,7 +579,7 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
                                 </div>
                                 <div className="px-4 py-3 border-t border-warm-200 dark:border-gray-700 space-y-1">
                                   <p className="text-xs font-medium text-warm-600 dark:text-gray-400">{item.sale.title}</p>
-                                  <p className="text-xs text-warm-500 dark:text-gray-500">{item.sale.city} · View Sale →</p>
+                                  <p className="text-xs text-warm-500 dark:text-gray-400">{item.sale.city} · View Sale →</p>
                                 </div>
                               </Link>
                           ))}

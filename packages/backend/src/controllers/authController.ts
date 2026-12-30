@@ -808,6 +808,9 @@ export const oauthLogin = async (req: Request, res: Response) => {
     const validatedReturnTo = isValidRedirectUri(returnTo) ? returnTo : null;
 
     res.json({ user: userWithoutPassword, token, returnTo: validatedReturnTo });
+
+    // An invited friend who signs in with Google or Facebook has a login day too. recordLogin never throws.
+    await referralTrancheService.recordLogin(user.id);
   } catch (error) {
     console.error('OAuth login error:', error);
     res.status(500).json({ message: 'Server error during OAuth login' });

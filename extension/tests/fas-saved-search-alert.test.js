@@ -23,6 +23,7 @@ const searchPath = '/search?q=lamp&tab=items&sort=newest';
 (async () => {
   assert.deepStrictEqual(await alertFor({ count: 47, items, searchPath }), { url: 'https://finda.sale' + searchPath, message: 'Brass lamp and 46 more new items. Click to see them all.' });
   assert.strictEqual((await alertFor({ count: 2, items, searchPath })).message, 'Brass lamp and 1 more new item. Click to see them all.');
+  assert.strictEqual((await alertFor({ count: 2, items, searchPath, searchPathIgnoresDistance: true })).message, 'Brass lamp and 1 more new item. Click to open the search, which also shows sales farther away.');
   assert.deepStrictEqual(await alertFor({ count: 1, items, searchPath }), { url: 'https://finda.sale/sales/sale1', message: 'Brass lamp -- $25' });
   // a server without searchPath, or one that isn't a search address
   for (const path of [undefined, 'https://example.test/', '//example.test/search?']) assert.strictEqual((await alertFor({ count: 3, items, searchPath: path })).url, 'https://finda.sale/sales/sale1');

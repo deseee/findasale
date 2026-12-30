@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useRouter } from 'next/router';
 import { ArrowLeft, CheckCircle, XCircle, Clock, AlertTriangle, Image as ImageIcon, CreditCard } from 'lucide-react';
 import api from '../../../lib/api';
@@ -59,7 +60,9 @@ const STATUS_LABELS: Record<string, { label: string; color: string; bgColor: str
 };
 
 export default function SubmissionsPage() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login?redirect=/shopper/bounties/submissions');
   const { showToast } = useToast();
   const [submissions, setSubmissions] = useState<BountySubmission[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -237,6 +240,7 @@ export default function SubmissionsPage() {
     return true;
   });
 
+  if (needsLogin) return null;
   return (
     <>
       <Head>
@@ -442,7 +446,7 @@ export default function SubmissionsPage() {
                           <button
                             onClick={() => handleApprove(submission.id)}
                             disabled={approvingId === submission.id}
-                            className="px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+                            className="px-4 py-2 bg-green-700 hover:bg-green-800 disabled:bg-gray-400 text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
                           >
                             <CheckCircle size={16} />
                             {approvingId === submission.id ? 'Approving...' : 'Approve'}

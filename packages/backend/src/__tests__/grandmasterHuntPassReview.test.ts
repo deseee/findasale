@@ -38,13 +38,15 @@ jest.mock('../lib/syncTier', () => ({ notifyAutoMarkdownsPaused: jest.fn() }));
 jest.mock('../services/subscriptionCreditService', () => ({ reserveRenewalCredit: jest.fn(), voidRenewalCredit: jest.fn() }));
 jest.mock('../lib/dropUserSockets', () => ({ dropUserSockets: jest.fn() }));
 
-import { effectiveRank, higherRank, rankAtLeastWhere, rankForXp, withHeldRank } from '../lib/explorerRank';
+import fs from 'fs';
+import path from 'path';
+import { effectiveRank, higherRank, RANK_SELECT, rankAtLeastWhere, rankForXp, withHeldRank } from '../lib/explorerRank';
 import { hasHuntPass, hasPaidHuntPass, hasRankHuntPass, huntPassHolderWhere, HUNT_PASS_INCLUDED_NOTICE, PAID_PASS_STILL_RENEWS } from '../lib/huntPass';
 import { awardXp, getLeaderboard, refundSpentXp, spendXp } from '../services/xpService';
 import { refundBoost } from '../services/boostService';
 import { settleIncludedMembersSignups, settleUnansweredSignup, SIGNUP_PAID_TEXT, SIGNUP_UNKNOWN_TEXT } from '../services/huntPassSignupSettlement';
 import { findStoredCardPayment } from '../services/squareBillingService';
-import { notifyPayingGrandmasters, runHuntPassFollowUps } from '../jobs/squareBillingChargeJob';
+import { notifyPayingGrandmasters, runHuntPassBilling } from '../jobs/squareBillingChargeJob';
 import { deleteNotification, getNotifications } from '../controllers/notificationInboxController';
 import { getCollectorLeague } from '../controllers/loyaltyController';
 import { getShopperLeaderboard } from '../controllers/leaderboardController';
@@ -80,6 +82,7 @@ function fits(row: Row, where: Row = {}): boolean {
         case 'not': return at(have) !== at(v);
         case 'gt': return at(have) > at(v);
         case 'gte': return at(have) >= at(v);
+        case 'lte': return have !== null && at(have) <= at(v);
         case 'startsWith': return String(have ?? '').startsWith(v as string);
         case 'contains': return String(have ?? '').includes(v as string);
         default: throw new Error(`fake database: unsupported filter ${op}`);
@@ -103,7 +106,7 @@ const table = (rows: () => Row[]) => ({
   create: jest.fn(async ({ data }: any) => { rows().push({ ...data }); return data; }),
   createMany: jest.fn(async ({ data }: any) => {
     const fresh = data.filter((d: Row) => !rows().some((r) => r.id === d.id));
-    rows().push(...fresh);
+    rows().push(...fresh.map((d: Row) => ({ createdAt: new Date(), ...d })));
     return { count: fresh.length };
   }),
   update: jest.fn(async ({ where, data }: any) => change(rows().find((r) => r.id === where.id)!, data)),
@@ -238,6 +241,32 @@ describe('public boards', () => {
     mockDb.visitStreak = { findMany: jest.fn().mockResolvedValue([]) };
     await streaks.stack.find((l: any) => l.route?.path === '/leaderboard').route.stack.slice(-1)[0].handle({ query: {} }, makeRes());
     expect(listed(mockDb.visitStreak.findMany.mock.calls[0][0].where.user)).toEqual(['ok']);
+  });
+});
+
+describe('the XP leaderboard', () => {
+  it('shows the rank they hold, also when only the XP ever earned says so, and none of the columns behind it', async () => {
+    users.push(
+      member('spent', { explorerRank: 'SAGE', guildXp: 300, lifetimeXpEarned: 12500 }),
+      member('sage', { explorerRank: 'SAGE', guildXp: 200, lifetimeXpEarned: 5100 })
+    );
+    const { entries } = await getLeaderboard();
+    expect(entries.map((e: Row) => e.explorerRank)).toEqual(['GRANDMASTER', 'SAGE']);
+    expect(Object.keys(entries[0]).sort()).toEqual(['explorerRank', 'guildXp', 'rank', 'userName']);
+    // The fake database returns whole rows, so what was asked for is checked too
+    expect(mockDb.user.findMany.mock.calls.at(-1)![0].select).toMatchObject(RANK_SELECT);
+  });
+
+  it('nobody reads the stored rank alone: every select has all the columns behind a rank', () => {
+    const src = path.join(__dirname, '..');
+    const files = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) return entry.name === '__tests__' ? [] : files(full);
+        return entry.name.endsWith('.ts') ? [full] : [];
+      });
+    const alone = files(src).filter((file) => /\bexplorerRank: true\b/.test(fs.readFileSync(file, 'utf8'))).map((file) => path.basename(file));
+    expect(alone).toEqual(['explorerRank.ts']); // RANK_SELECT itself
   });
 });
 
@@ -479,11 +508,27 @@ describe('a sign-up charge Square never answered', () => {
       expect(charges[0].status).toBe('PENDING');
     });
 
-    it('one follow-up failing does not stop the other', async () => {
+    it('one step failing does not stop the others', async () => {
       Object.assign(users[0], PAYING);
       mockDb.organizerBillingCharge.findMany.mockRejectedValue(new Error('down'));
-      await expect(runHuntPassFollowUps()).resolves.toBeUndefined();
+      await expect(runHuntPassBilling()).resolves.toBeUndefined();
       expect(notices.map((n) => n.type)).toEqual([HUNT_PASS_INCLUDED_NOTICE]);
+    });
+
+    it('a member who became Grandmaster just before their renewal is told first, and not charged that day', async () => {
+      Object.assign(users[0], PAYING, { huntPassExpiry: ago(HOUR), huntPassSquareCustomerId: 'cus' });
+      await runHuntPassBilling();
+      expect(notices.map((n) => n.type)).toEqual([HUNT_PASS_INCLUDED_NOTICE]);
+      expect(mockCreatePayment).not.toHaveBeenCalled();
+      expect(charges).toEqual([]);
+
+      // They cancel: the period ends, and no charge ever comes
+      users[0].huntPassCancelAtPeriodEnd = true;
+      notices[0].createdAt = ago(4 * DAY);
+      await runHuntPassBilling();
+      expect(users[0]).toMatchObject({ huntPassActive: false });
+      expect(mockCreatePayment).not.toHaveBeenCalled();
+      expect(notices).toHaveLength(1);
     });
   });
 });

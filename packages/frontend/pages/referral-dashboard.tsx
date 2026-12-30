@@ -104,7 +104,7 @@ export default function ReferralDashboard() {
                     onClick={handleCopyLink}
                     className={`ml-4 px-4 py-2 rounded-lg font-semibold transition ${
                       copied
-                        ? 'bg-green-500 text-white'
+                        ? 'bg-green-700 text-white'
                         : 'bg-blue-600 hover:bg-blue-700 text-white'
                     }`}
                   >
@@ -116,7 +116,7 @@ export default function ReferralDashboard() {
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mt-6">
                   <button
                     onClick={() => handleShare('whatsapp')}
-                    className="p-3 bg-green-500 hover:bg-green-600 text-white rounded-lg font-semibold transition flex items-center justify-center"
+                    className="p-3 bg-green-700 hover:bg-green-800 text-white rounded-lg font-semibold transition flex items-center justify-center"
                     title="Share on WhatsApp"
                   >
                     <span className="text-xl">💬</span>

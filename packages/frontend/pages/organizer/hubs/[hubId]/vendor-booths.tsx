@@ -1030,7 +1030,7 @@ const VendorBoothsPage: React.FC = () => {
                               }
                               className={
                                 booth.userId
-                                  ? 'text-xs px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded font-bold'
+                                  ? 'text-xs px-3 py-1 bg-green-700 hover:bg-green-800 text-white rounded font-bold'
                                   : 'text-xs px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded font-bold'
                               }
                             >

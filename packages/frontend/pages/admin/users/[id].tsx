@@ -285,7 +285,7 @@ const AdminUserDetail = () => {
                         <span className="text-amber-600 hover:underline truncate max-w-[200px]">{s.title}</span>
                         <span className={`ml-2 shrink-0 ${
                           s.status === 'PUBLISHED' ? 'text-green-600 dark:text-green-400' :
-                          s.status === 'ENDED' ? 'text-warm-400 dark:text-warm-500' :
+                          s.status === 'ENDED' ? 'text-warm-400 dark:text-warm-400' :
                           'text-warm-500 dark:text-warm-400'
                         }`}>{s.status}</span>
                       </Link>
@@ -297,7 +297,7 @@ const AdminUserDetail = () => {
           </div>
         ) : (
           <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-6 flex items-center justify-center">
-            <p className="text-warm-400 dark:text-warm-500 text-sm">No organizer profile</p>
+            <p className="text-warm-400 dark:text-warm-400 text-sm">No organizer profile</p>
           </div>
         )}
       </div>
@@ -308,7 +308,7 @@ const AdminUserDetail = () => {
           Purchases ({userData.purchases.length}{userData.purchases.length === 10 ? '+' : ''})
         </h2>
         {userData.purchases.length === 0 ? (
-          <p className="text-warm-400 dark:text-warm-500 text-sm">No purchases</p>
+          <p className="text-warm-400 dark:text-warm-400 text-sm">No purchases</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -375,7 +375,7 @@ const AdminUserDetail = () => {
               </h2>
               <button
                 onClick={() => setShowMessageModal(false)}
-                className="text-warm-400 hover:text-warm-600 dark:text-warm-500 dark:hover:text-warm-300 text-xl leading-none"
+                className="text-warm-400 hover:text-warm-600 dark:text-warm-400 dark:hover:text-warm-300 text-xl leading-none"
               >
                 ×
               </button>
@@ -448,7 +448,7 @@ const AdminUserDetail = () => {
               </h2>
               <button
                 onClick={() => { if (!refundLoading) { setRefundModalPurchase(null); setRefundError(''); } }}
-                className="text-warm-400 hover:text-warm-600 dark:text-warm-500 dark:hover:text-warm-300 text-xl leading-none"
+                className="text-warm-400 hover:text-warm-600 dark:text-warm-400 dark:hover:text-warm-300 text-xl leading-none"
               >
                 ×
               </button>
@@ -509,7 +509,7 @@ const AdminUserDetail = () => {
               </h2>
               <button
                 onClick={() => { if (!tierLoading) { setTierDialogTarget(null); setTierError(''); } }}
-                className="text-warm-400 hover:text-warm-600 dark:text-warm-500 dark:hover:text-warm-300 text-xl leading-none"
+                className="text-warm-400 hover:text-warm-600 dark:text-warm-400 dark:hover:text-warm-300 text-xl leading-none"
               >
                 ×
               </button>

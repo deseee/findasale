@@ -59,7 +59,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useGuardedPublish } from '../../hooks/useGuardedPublish';
 import VerifyEmailToPublishBanner from '../../components/VerifyEmailToPublishBanner';
 import { isTierLimitPublishError } from '../../lib/publishSale';
-import { closeSaleMessage, storefrontRefusal, type StorefrontRefusal } from '../../lib/storefrontPlan';
+import { storefrontRefusal, type StorefrontRefusal } from '../../lib/storefrontPlan';
 import StorefrontPlanNotice from '../../components/StorefrontPlanNotice';
 import SocialPostGenerator from '../../components/SocialPostGenerator';
 import SmartSearchViewsCard from '../../components/SmartSearchViewsCard';
@@ -77,7 +77,7 @@ import { formatSaleDate, formatSaleDateRange } from '../../lib/saleDates';
 const SELLING_TOOLS = [
   { label: 'Create Sale', icon: '📋', href: '/organizer/create-sale', requiredTier: null },
   { label: 'Add Items', icon: '📷', href: (saleId: string) => `/organizer/add-items/${saleId}`, requiredTier: null },
-  { label: 'QR Codes', icon: '📱', href: '/organizer/qr', requiredTier: null },
+  { label: 'QR Codes', icon: '📱', href: '/organizer/qr-codes', requiredTier: null },
   { label: 'POS Checkout', icon: '💳', href: '/organizer/pos', requiredTier: null },
   { label: 'Print Inventory', icon: '🖨️', href: '/organizer/print-inventory', requiredTier: 'PRO' },
   { label: 'Analytics', icon: '📊', href: '/organizer/insights', requiredTier: 'SIMPLE' },
@@ -112,7 +112,7 @@ const OrganizerDashboard = () => {
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   // 2026-10-23: the verification banner and its resend button live in components/VerifyEmailToPublishBanner.tsx.
-  const { tier: orgTier, isSimple, isTeams, canAccess, tierKnown, isLapsed, inDunning, entitlementEndsAt } = useOrganizerTier();
+  const { tier: orgTier, isSimple, isTeams, canAccess, isLapsed, inDunning, entitlementEndsAt } = useOrganizerTier();
   const { data: existingWorkspace, isLoading: workspaceLoading } = useMyWorkspace();
   // Which sale (if any) the FirstSaleNudge card is featuring, so the Next Action Zone does not repeat it.
   const { nudges: firstSaleNudges, sales: mySalesForOffer } = useSaleItemStatus();
@@ -185,14 +185,11 @@ const OrganizerDashboard = () => {
     queryClient.invalidateQueries({ queryKey: ['organizer-stats', user?.id] });
   };
 
-  // The server says a storefront needs another plan: on copy, publish or reopen.
+  // The server says a storefront needs another plan: on copy.
   const [refusedStorefront, setRefusedStorefront] = useState<StorefrontRefusal | null>(null);
 
   const showPublishError = (error: any, fallback: string) => {
-    const refusal = storefrontRefusal(error);
-    if (refusal) {
-      setRefusedStorefront(refusal);
-    } else if (isTierLimitPublishError(error)) {
+    if (isTierLimitPublishError(error)) {
       const tierErr = error.response.data;
       showToast(
         `You're running ${tierErr.current} active sale${tierErr.current !== 1 ? 's' : ''}. ${tierErr.tier} tier allows ${tierErr.limit}. Upgrade to run more.`,
@@ -563,12 +560,15 @@ const OrganizerDashboard = () => {
   // Handle sale cloning
   const handleCloneSale = async (saleId: string) => {
     setCloningId(saleId);
+    setRefusedStorefront(null);
     try {
       const response = await api.post(`/sales/${saleId}/clone`);
       const newSaleId = response.data.id;
       router.push(`/organizer/edit-sale/${newSaleId}`);
     } catch (error: any) {
-      showPublishError(error, 'Failed to clone sale');
+      const refusal = storefrontRefusal(error);
+      setRefusedStorefront(refusal);
+      if (!refusal) showToast(error.response?.data?.message || 'Failed to clone sale', 'error');
     } finally {
       setCloningId(null);
     }
@@ -852,7 +852,7 @@ const OrganizerDashboard = () => {
           )}
           {refusedStorefront && (
             <StorefrontPlanNotice refusal={refusedStorefront} onDismiss={() => setRefusedStorefront(null)} className="mb-3">
-              Upgrade to copy, publish or reopen a storefront.
+              Upgrade to copy this storefront.
             </StorefrontPlanNotice>
           )}
           {/* Header */}
@@ -962,7 +962,7 @@ const OrganizerDashboard = () => {
               const activeOrDraftSales = salesData?.filter((s: Sale) => ['DRAFT', 'PUBLISHED', 'SCHEDULED'].includes(s.status)) ?? [];
               if (activeOrDraftSales.length <= 1) {
                 return (
-                  <Link href={activeSale ? `/organizer/pos?saleId=${activeSale.id}` : '/organizer/sales'} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 transition-colors flex items-center gap-1">
+                  <Link href={activeSale ? `/organizer/pos?saleId=${activeSale.id}` : '/organizer/sales'} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-700 hover:bg-green-800 transition-colors flex items-center gap-1">
                     <ShoppingCart className="w-4 h-4" />
                     POS
                   </Link>
@@ -972,7 +972,7 @@ const OrganizerDashboard = () => {
                 <div className="relative">
                   <button
                     onClick={() => setPosDropdownOpen(!posDropdownOpen)}
-                    className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 transition-colors flex items-center gap-1"
+                    className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-700 hover:bg-green-800 transition-colors flex items-center gap-1"
                     aria-haspopup="true"
                     aria-expanded={posDropdownOpen}
                   >
@@ -1022,7 +1022,7 @@ const OrganizerDashboard = () => {
             </Link>
 
             {storefrontSlug && (
-              <Link href={`/organizer/storefront/${storefrontSlug}`} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 transition-colors flex items-center gap-1">
+              <Link href={`/organizer/storefront/${storefrontSlug}`} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-700 hover:bg-green-800 transition-colors flex items-center gap-1">
                 <Eye className="w-4 h-4" />
                 My Storefront
               </Link>
@@ -1440,7 +1440,7 @@ const OrganizerDashboard = () => {
                           setConfirmState({
                             open: true,
                             title: 'Close Sale',
-                            message: closeSaleMessage(activeSale.saleType, { hasTeams: canAccess('TEAMS'), tierKnown }),
+                            message: 'Close this sale early? You can reopen it later from your dashboard.',
                             onConfirm: async () => {
                               try {
                                 await api.patch(`/sales/${activeSale!.id}/status`, { status: 'ENDED' });
@@ -1999,7 +1999,7 @@ const OrganizerDashboard = () => {
               <div className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 border border-green-200 dark:border-green-700 rounded-lg p-8 text-center">
                 <h2 className="text-2xl font-bold text-green-900 dark:text-green-100 mb-2">Great job! Your sale has ended.</h2>
                 <p className="text-green-700 dark:text-green-300 mb-6">Check out your earnings and see what sold.</p>
-                <Link href="/organizer/create-sale" className="inline-block bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-lg transition-colors">
+                <Link href="/organizer/create-sale" className="inline-block bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-8 rounded-lg transition-colors">
                   Create Another Sale
                 </Link>
               </div>

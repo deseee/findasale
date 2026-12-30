@@ -142,7 +142,7 @@ const AdminMarketplaceReviewBacklog = () => {
                     <td className="px-4 py-3 text-warm-900 dark:text-warm-100">{record.organizerName}</td>
                     <td className="px-4 py-3 text-warm-900 dark:text-warm-100">{record.saleTitle}</td>
                     <td className="px-4 py-3 text-warm-900 dark:text-warm-100">
-                      <a href={`/item/${record.itemId}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
+                      <a href={`/items/${record.itemId}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
                         {record.itemTitle}
                       </a>
                     </td>

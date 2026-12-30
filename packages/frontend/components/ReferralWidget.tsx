@@ -75,8 +75,8 @@ const ReferralWidget: React.FC = () => {
             onClick={handleCopyCode}
             className={`px-4 py-2 rounded-lg font-semibold transition-colors ${
               copiedCode
-                ? 'bg-green-500 text-white'
-                : 'bg-[#8FB897] hover:bg-[#7da686] text-white'
+                ? 'bg-green-700 text-white'
+                : 'bg-sage-600 hover:bg-sage-700 text-white'
             }`}
           >
             {copiedCode ? 'Copied!' : 'Copy'}
@@ -103,8 +103,8 @@ const ReferralWidget: React.FC = () => {
             onClick={handleCopyLink}
             className={`px-4 py-2 rounded-lg font-semibold transition-colors whitespace-nowrap ${
               copiedLink
-                ? 'bg-green-500 text-white'
-                : 'bg-[#8FB897] hover:bg-[#7da686] text-white'
+                ? 'bg-green-700 text-white'
+                : 'bg-sage-600 hover:bg-sage-700 text-white'
             }`}
           >
             {copiedLink ? 'Copied!' : 'Copy'}
@@ -139,7 +139,7 @@ const ReferralWidget: React.FC = () => {
         <div className="grid grid-cols-3 gap-4">
           {/* Total Referrals */}
           <div className="bg-warm-50 dark:bg-slate-700 rounded-lg p-4 text-center">
-            <div className="text-3xl font-bold text-[#8FB897]">
+            <div className="text-3xl font-bold text-sage-600 dark:text-sage-300">
               {data?.totalReferrals ?? 0}
             </div>
             <p className="text-sm text-warm-600 dark:text-warm-300">Referrals</p>

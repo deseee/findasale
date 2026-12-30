@@ -207,7 +207,7 @@ const OrganizerBountiesPage = () => {
         <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-3">
           <div className="max-w-4xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <Link href="/organizer/dashboard" className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-400 text-sm">
+              <Link href="/organizer/dashboard" className="text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-400 text-sm">
                 ← Dashboard
               </Link>
               <span className="text-gray-300 dark:text-gray-600">/</span>
@@ -280,7 +280,7 @@ const OrganizerBountiesPage = () => {
                       placeholder="Search bounties (e.g. 'vintage dresser', 'mid-century lamp')"
                       className="w-full border border-gray-300 dark:border-gray-600 rounded-lg py-2.5 px-4 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white dark:bg-gray-700 dark:text-gray-100 dark:placeholder-gray-500"
                      aria-label="Search bounties (e.g. " />
-                    <svg className="absolute right-3 top-2.5 w-5 h-5 text-gray-400 dark:text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg className="absolute right-3 top-2.5 w-5 h-5 text-gray-400 dark:text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
                   </div>
@@ -312,7 +312,7 @@ const OrganizerBountiesPage = () => {
               {!localBountiesLoading && filteredLocalBounties.length === 0 && (
                 <div className="bg-white dark:bg-gray-800 rounded-xl border border-dashed border-gray-300 dark:border-gray-600 p-8 text-center">
                   <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-gray-50 dark:bg-gray-700 flex items-center justify-center">
-                    <svg className="w-6 h-6 text-gray-400 dark:text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg className="w-6 h-6 text-gray-400 dark:text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
                   </div>
@@ -397,7 +397,7 @@ const OrganizerBountiesPage = () => {
                 {bountiesLoading ? (
                   <div className="flex items-center gap-2 py-4">
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-600 dark:border-amber-400" />
-                    <p className="text-gray-400 dark:text-gray-500 text-sm">Loading…</p>
+                    <p className="text-gray-400 dark:text-gray-400 text-sm">Loading…</p>
                   </div>
                 ) : openBounties.length === 0 ? (
                   <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 text-center">
@@ -421,7 +421,7 @@ const OrganizerBountiesPage = () => {
                           <div className="flex gap-2">
                             <button
                               onClick={() => { setFulfillBountyId(b.id); setFulfillItemId(''); }}
-                              className="text-xs bg-green-600 text-white px-3 py-1.5 rounded-lg hover:bg-green-700 whitespace-nowrap"
+                              className="text-xs bg-green-700 text-white px-3 py-1.5 rounded-lg hover:bg-green-800 whitespace-nowrap"
                             >
                               Mark fulfilled
                             </button>
@@ -452,7 +452,7 @@ const OrganizerBountiesPage = () => {
                               <button
                                 onClick={() => fulfillMutation.mutate({ id: b.id, itemId: fulfillItemId })}
                                 disabled={fulfillMutation.isPending}
-                                className="text-sm bg-green-600 text-white px-4 py-1.5 rounded-lg hover:bg-green-700 disabled:opacity-50"
+                                className="text-sm bg-green-700 text-white px-4 py-1.5 rounded-lg hover:bg-green-800 disabled:opacity-50"
                               >
                                 {fulfillMutation.isPending ? 'Saving…' : 'Confirm'}
                               </button>
@@ -613,7 +613,7 @@ const OrganizerBountiesPage = () => {
                     setSubmissionModalOpen(false);
                     setSubmissionBountyId(null);
                   }}
-                  className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-400"
+                  className="text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-400"
                 >
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

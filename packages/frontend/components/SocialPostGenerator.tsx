@@ -171,7 +171,7 @@ const SocialPostGenerator: React.FC<Props> = ({ saleId, saleTitle, onClose }) =>
                   onClick={handleCopy}
                   className={`flex-1 py-2.5 rounded-xl font-semibold text-sm transition ${
                     copied
-                      ? 'bg-green-500 text-white'
+                      ? 'bg-green-700 text-white'
                       : 'bg-amber-600 hover:bg-amber-700 text-white'
                   }`}
                 >

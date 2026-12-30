@@ -116,7 +116,7 @@ const SaleOfTheDayCard: React.FC = () => {
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-warm-300 dark:text-gray-500 text-4xl">
+              <div className="w-full h-full flex items-center justify-center text-warm-300 dark:text-gray-400 text-4xl">
                 🏷️
               </div>
             )}

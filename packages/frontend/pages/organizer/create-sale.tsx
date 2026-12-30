@@ -27,6 +27,7 @@ import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialo
 import StorefrontPlanNotice from '../../components/StorefrontPlanNotice';
 import { storefrontRefusal, type StorefrontRefusal } from '../../lib/storefrontPlan';
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
+import { nextPlanUp } from '../../lib/salesLimit';
 import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
 import { NO_PHOTOS, parseStoredPhotos, photosChanged, savePhotoChanges, seenPhotos, type SalePhotos } from '../../lib/salePhotos';
@@ -1934,6 +1935,7 @@ function Step5({
   retailTierError, onDismissRetailTierError, onSwitchToFreeType,
 }: Step5Props) {
   const typeLabel = SALE_TYPE_TILES.find(t => t.key === form.saleType)?.label || form.saleType;
+  const planUp = nextPlanUp(tierLimitError?.tier);
 
   // Bug fix (2026-07-03): "Publish options" rail was a hard-coded 2-column CSS grid
   // (minmax(0,1fr) minmax(260px,340px)) with no responsive breakpoint anywhere in this
@@ -2045,19 +2047,20 @@ function Step5({
             Concurrent Sales Limit Reached
           </div>
           <p style={{ fontSize: 13, color: '#664D03', marginBottom: 10 }}>
-            You&apos;re running <strong>{tierLimitError.current}</strong> active sales. Your{' '}
-            <strong>{tierLimitError.tier}</strong> tier allows{' '}
-            <strong>{tierLimitError.limit}</strong>.
+            You&apos;re running <strong>{tierLimitError.current}</strong> active{' '}
+            {tierLimitError.current === 1 ? 'sale' : 'sales'}. Your <strong>{tierLimitError.tier}</strong> plan allows{' '}
+            <strong>{tierLimitError.limit}</strong> at a time.
+            {planUp ? ` ${planUp.sales}` : ' End one to publish this one.'}
           </p>
           <div style={{ display: 'flex', gap: 10 }}>
-            <Link
+            {planUp && <Link
               href={tierLimitError.upgradeUrl}
               style={{
                 padding: '8px 16px', borderRadius: 8,
                 background: c.accent, color: c.accentInk,
                 fontWeight: 600, fontSize: 13, textDecoration: 'none',
               }}
-            >Upgrade to PRO</Link>
+            >Upgrade to {planUp.name}</Link>}
             <button
               type="button"
               onClick={onDismissTierError}
@@ -2248,6 +2251,16 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, []);
+  // The organizer pressed Publish far down a longer page, so the browser would leave them at the footer of this one. A
+  // jump and not a glide, so it needs no reduced-motion case. After a tick: the dialog that just closed moves focus too.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      window.scrollTo(0, 0);
+      headingRef.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   return (
     <div style={{
       minHeight: '100vh', background: c.bg, color: c.text,
@@ -2274,9 +2287,9 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
             fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase',
             color: c.success, marginBottom: 10,
           }}>Live now</div>
-          <h1 style={{
+          <h1 ref={headingRef} tabIndex={-1} style={{
             fontFamily: '"Inter Tight", "Inter", sans-serif',
-            fontSize: 'clamp(28px, 5vw, 40px)', fontWeight: 600,
+            fontSize: 'clamp(28px, 5vw, 40px)', fontWeight: 600, overflowWrap: 'anywhere',
             letterSpacing: '-0.025em', margin: 0, lineHeight: 1.1, color: c.text,
           }}>
             {saleTitle || 'Your sale'} is live.
@@ -2314,7 +2327,6 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
           <button
             type="button"
             onClick={onAddItems}
-            autoFocus
             style={{
               padding: '12px 22px', borderRadius: 10,
               background: c.accent, color: c.accentInk,

@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
-import { awardXp, checkMonthlyXpCap, applyHuntPassMultiplier, withUserXpLock, XP_AWARDS } from './xpService';
+import {
+  awardCappedXp, awardCappedXpLocked, awardXp, checkMonthlyXpCap, applyHuntPassMultiplier, withUserXpLock, XP_AWARDS,
+} from './xpService';
 import { checkAndAward } from './achievementService'; // Feature #58: Achievement tracking
 
 const REWARD_POINTS_PER_REFERRAL = 50;
@@ -134,24 +136,6 @@ export const getReferralStats = async (userId: string): Promise<{
 };
 
 /**
- * Claim/redeem a specific referral reward by marking it as redeemed.
- */
-/** Marks a reward redeemed. True only for the one call that did it; false when it already was. */
-export const claimReward = async (rewardId: string): Promise<boolean> => {
-  try {
-    const claimed = await prisma.referralReward.updateMany({
-      where: { id: rewardId, redeemedAt: null },
-      data: { redeemedAt: new Date() },
-    });
-    return claimed.count === 1;
-  } catch (error) {
-    console.error('Error claiming reward:', error);
-    throw error;
-  }
-
-};
-
-/**
  * Award XP to shopper when organizer they introduced claims their storefront
  * Called when organizer completes account claim flow
  * Checks monthly cap (ORGANIZER_CLAIMED_MONTHLY) before awarding
@@ -265,6 +249,7 @@ export async function awardProUpgradeXp(
       {
         description: `PRO upgrade by organizer ${organizerId}`,
         preMultipliedHuntPassXp: true,
+        idempotencyKey: `ORGANIZER_REFERRAL_PRO_UPGRADE:${introduction.id}`,
       },
     );
 
@@ -323,12 +308,13 @@ export async function awardQualityTierXp(
     const shopperId = introduction.shopperId;
     const baseXp = XP_AWARDS.ORGANIZER_REFERRAL_QUALITY_TIER;
 
-    const result = await awardXp(
+    const result = await awardCappedXp(
       shopperId,
       'ORGANIZER_REFERRAL_QUALITY_TIER',
       baseXp,
       {
         description: `Organizer quality tier (4.0+ rating) for organizer ${organizerId}`,
+        idempotencyKey: `ORGANIZER_REFERRAL_QUALITY_TIER:${introduction.id}`,
       },
     );
 
@@ -383,21 +369,21 @@ export async function awardOrgReferralFirstSale(referredUserId: string): Promise
 
     const referrerId = signupReferral.referrerId;
 
-    // Idempotency: check if this exact referral has already been rewarded
-    // Use pointsTransaction description to scope per referred organizer
-    const alreadyRewarded = await prisma.pointsTransaction.findFirst({
-      where: {
-        userId: referrerId,
-        type: 'REFERRAL_ORG_FIRST_SALE',
-        description: {
-          contains: referredUserId,
-        },
-      },
+    // Award 50 XP to the referrer, up to MONTHLY_XP_CAPS.REFERRAL_ORG_FIRST_SALE a month. The ledger row is also what says
+    // that this referral was rewarded (the discount below included), so it is written even when the limit leaves no XP.
+    const type = 'REFERRAL_ORG_FIRST_SALE';
+    const rewarded = await withUserXpLock(referrerId, async (tx) => {
+      const before = await tx.pointsTransaction.findFirst({
+        where: { userId: referrerId, type, description: { contains: referredUserId } },
+        select: { id: true },
+      });
+      if (before) return false;
+      const description = `Referred organizer first sale: ${referredUserId}`;
+      const award = await awardCappedXpLocked(tx, referrerId, type, XP_AWARDS.REFERRAL_ORG_FIRST_SALE, { description });
+      if (!award) await tx.pointsTransaction.create({ data: { userId: referrerId, type, points: 0, description } });
+      return true;
     });
-
-    if (alreadyRewarded) {
-      return;
-    }
+    if (!rewarded) return;
 
     // Find the referrer's organizer profile for businessName (for notification) and discount expiry
     const referrerOrganizer = await prisma.organizer.findUnique({
@@ -412,11 +398,6 @@ export async function awardOrgReferralFirstSale(referredUserId: string): Promise
     });
 
     const businessName = referredOrganizer?.businessName ?? 'Your referral';
-
-    // Award 50 XP to the referrer (tracks idempotency via pointsTransaction)
-    await awardXp(referrerId, 'REFERRAL_ORG_FIRST_SALE', XP_AWARDS.REFERRAL_ORG_FIRST_SALE, {
-      description: `Referred organizer first sale: ${referredUserId}`,
-    });
 
     // Extend referralDiscountExpiry by 30 days (free tier upgrade benefit)
     if (referrerOrganizer) {

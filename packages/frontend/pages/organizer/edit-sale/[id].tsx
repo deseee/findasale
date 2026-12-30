@@ -29,6 +29,8 @@ import TreasureHuntQRManager from '../../../components/TreasureHuntQRManager'; /
 import SaleCoverPhotoManager from '../../../components/SaleCoverPhotoManager';
 import LocationSelector from '../../../components/LocationSelector';
 import ConfirmDialog from '../../../components/ConfirmDialog';
+import { nextPlanUp } from '../../../lib/salesLimit';
+import { deleteSaleQuestion, peopleInLine } from '../../../lib/deleteSaleQuestion';
 import { useGuardedPublish } from '../../../hooks/useGuardedPublish'; // shows PublishWithoutItemsDialog on the server's empty-sale 409 (2026-10-13)
 import { isTierLimitPublishError } from '../../../lib/publishSale';
 import SaleItemsNudgeBanner from '../../../components/SaleItemsNudgeBanner';
@@ -37,7 +39,7 @@ import VerifyEmailToPublishBanner from '../../../components/VerifyEmailToPublish
 import { saleDatesHavePassed } from '../../../lib/saleRedate';
 import { hasNoRealDates, moveOutDateOf, moveOutDateToSave, saleDatesToSave, saleDayRows, saleHoursFieldsOf, storedSaleDateProblem, withSameHoursEachDay, type SaleDayHours } from '../../../lib/saleDateForm';
 import { parseSaleTypeValue, saleTypeGroups, saleTypeOf, saleTypeToSave, saleTypeValue } from '../../../lib/saleTypeChoice';
-import { closeSaleMessage, type StorefrontRefusal } from '../../../lib/storefrontPlan';
+import type { StorefrontRefusal } from '../../../lib/storefrontPlan';
 import StorefrontPlanNotice from '../../../components/StorefrontPlanNotice';
 import SaleDayHoursFields, { TIME_PAIR } from '../../../components/SaleDayHoursFields';
 import { useSaleItemStatus, getSaleItemState, isSecondSaleOrLater } from '../../../hooks/useSaleItemStatus';
@@ -79,7 +81,8 @@ const EditSalePage = () => {
   const [geocodingAttempted, setGeocodingAttempted] = useState(false); // Track whether geocoding has been attempted
   const [isAutoGeocodingOnLoad, setIsAutoGeocodingOnLoad] = useState(false); // Track auto-geocoding in progress
   const [tierLimitError, setTierLimitError] = useState<any>(null); // Feature #249: Concurrent Sales Gate
-  // The server says a storefront needs another plan: on Save, Duplicate or Publish.
+  const planUp = nextPlanUp(tierLimitError?.tier);
+  // The server says a storefront needs another plan: on Save or Duplicate.
   const [storefrontPlanError, setStorefrontPlanError] = useState<StorefrontRefusal | null>(null);
   const [suggestions, setSuggestions] = useState<Array<{lat: string, lng: string, displayName: string}>>([]);
   const [isSettingLocation, setIsSettingLocation] = useState(false);
@@ -527,8 +530,6 @@ const EditSalePage = () => {
     if (isTierLimitPublishError(error)) {
       setTierLimitError(error.response.data);
       showToast(error.response.data.message, 'error');
-    } else if (showStorefrontPlanError(error)) {
-      return;
     } else {
       showToast(error?.response?.data?.message || fallback, 'error');
     }
@@ -650,7 +651,7 @@ const EditSalePage = () => {
       }
 
       const getConfirmMessage = (status: string) => {
-        if (status === 'PUBLISHED') return closeSaleMessage(sale.saleType, { hasTeams: canAccess('TEAMS'), tierKnown });
+        if (status === 'PUBLISHED') return 'Close this sale early? You can reopen it later from your dashboard.';
         if (status === 'ENDED') return 'Reopen this sale? It will become visible to shoppers again.';
         return 'Make this sale visible to shoppers on the map?';
       };
@@ -694,7 +695,7 @@ const EditSalePage = () => {
     setConfirmState({
       open: true,
       title: 'Delete Sale',
-      message: `Delete "${sale.title}"? This can't be undone.`,
+      message: deleteSaleQuestion(sale.title),
       variant: 'danger',
       onConfirm: async () => {
         setIsDeleting(true);
@@ -726,6 +727,10 @@ const EditSalePage = () => {
           setConfirmState(s => ({ ...s, open: false }));
         }
       },
+    });
+    void peopleInLine({ id: sale.id, status: sale.status }).then((inLine) => {
+      const message = deleteSaleQuestion(sale.title, inLine);
+      if (inLine > 0) setConfirmState(s => (s.open && s.title === 'Delete Sale' ? { ...s, message } : s));
     });
   };
 
@@ -993,17 +998,20 @@ const EditSalePage = () => {
               </h3>
               <p className="text-amber-800 dark:text-amber-200 mb-4">
                 You're currently running <strong>{tierLimitError.current}</strong> active sale{tierLimitError.current !== 1 ? 's' : ''}.
-                Your <strong>{tierLimitError.tier}</strong> tier allows <strong>{tierLimitError.limit}</strong> concurrent sale{tierLimitError.limit !== 1 ? 's' : ''} at a time.
+                Your <strong>{tierLimitError.tier}</strong> plan allows <strong>{tierLimitError.limit}</strong> at a time.
+                {planUp ? ` ${planUp.sales}` : ' End one to publish this one.'}
               </p>
-              <Link
-                href={tierLimitError.upgradeUrl}
-                className="inline-block bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg transition-colors"
-              >
-                Upgrade to PRO
-              </Link>
+              {planUp && (
+                <Link
+                  href={tierLimitError.upgradeUrl}
+                  className="inline-block mr-4 bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg transition-colors"
+                >
+                  Upgrade to {planUp.name}
+                </Link>
+              )}
               <button
                 onClick={() => setTierLimitError(null)}
-                className="ml-4 text-amber-700 dark:text-amber-300 font-semibold underline hover:no-underline"
+                className="text-amber-700 dark:text-amber-300 font-semibold underline hover:no-underline"
               >
                 Dismiss
               </button>
@@ -1047,7 +1055,7 @@ const EditSalePage = () => {
                 {sale.status === 'ENDED' && (
                   <a
                     href={`/organizer/settlement/${sale.id}`}
-                    className="text-sm bg-green-600 hover:bg-green-700 text-white py-1 px-3 rounded font-medium flex-shrink-0 whitespace-nowrap"
+                    className="text-sm bg-green-700 hover:bg-green-800 text-white py-1 px-3 rounded font-medium flex-shrink-0 whitespace-nowrap"
                   >
                     Settle This Sale
                   </a>

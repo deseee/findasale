@@ -69,7 +69,7 @@ import { computeChannelStatusForItems, ChannelStatusItemInput, ExtensionPlatform
 import type { ActingOrganizerRequest } from '../utils/actingOrganizer'; // 2026-09-29: Markdown Re-tag handlers read req.actingOrganizer (owner or TEAMS staff)
 import { decodeHtmlEntities } from '../utils/htmlEntities'; // 2026-09-29: single-pass decode + tag strip for imported category text
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // 2026-09-29: sale window, rate limits, radius, impossible-speed guard shared by every location-gated XP path
-import { parseLatitude, parseLongitude, parseAccuracyMeters, buildQrScanLockKey } from '../utils/qrScanGuards'; // 2026-09-29: strict scan coordinates + advisory-lock key for the QR-scan dedupe
+import { parseLatitude, parseLongitude, parseAccuracyMeters } from '../utils/qrScanGuards'; // 2026-09-29: strict scan coordinates
 import { IMPORT_FIELD_KEYS, IMPORT_MAX_ROWS, buildImportItem, detectImportColumnMapping, importPhotoCapForTier, RawImportRow, ImportRowContext } from '../services/itemCsvImport'; // 2026-09-29: one shared, hardened row validator for bulk-import + legacy import-items
 import { CARD_PUBLIC_SELECT, CARD_EDIT_SELECT, parseCardInput, buildCardCreateData, buildCardNestedUpsert, isCardValidationError, cardValidationBody } from '../services/cardRecordService'; // ADR-134 #640 (B2): card record, the only ItemCard writer
 import { organizerEditStamp, organizerEditStampAlways } from '../utils/organizerEdit'; // 2026-10-04: Item.lastEditedAt, stamped only by organizer request handlers
@@ -5741,49 +5741,35 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
       return;
     }
 
-    // Import awardXp and cap check here to avoid circular dependency
-    const { awardXp, checkDailyXpCap, computeTreasureHuntScanXp } = await import('../services/xpService');
+    // Imported here to avoid circular dependency
+    const { awardCappedXpLocked, computeTreasureHuntScanXp, withUserXpLock, xpLimitMessage } = await import('../services/xpService');
 
-    // Dedupe-then-award must be ATOMIC (2026-09-29): the old findFirst-then-awardXp let N parallel requests all
-    // pass the "already scanned today" check and each collect XP. PointsTransaction has no unique key for
-    // (user, item, day), so the check + award run under a per-(user, item, day) Postgres advisory lock held for
-    // the whole transaction: a second request blocks on the lock, then re-checks and sees the committed
-    // TREASURE_HUNT_SCAN row awardXp wrote (awardXp commits on its own connection before the lock is released).
+    // The "already scanned today" check, the daily and the monthly limit (DAILY_XP_CAPS and MONTHLY_XP_CAPS
+    // .TREASURE_HUNT_SCAN, shared with the treasure hunt clues) and the award run together under the member's XP lock, so
+    // scans sent at the same moment can neither pay an item twice nor pass a limit.
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
-    const scanLockKey = buildQrScanLockKey(userId, itemId, today);
 
     // Scanning at a sale you run yourself is recorded, but earns nothing.
     const ownSale = await isOwnSaleForXp(userId, item.sale);
-    const scanOutcome = ownSale ? { kind: 'awarded' as const, xpResult: null } : await prisma.$transaction(
-      async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${scanLockKey}))`;
+    const scanOutcome = ownSale ? { kind: 'awarded' as const, xpResult: null } : await withUserXpLock(userId, async (tx) => {
+      // Check if user has already scanned this item today (prevent duplicate scans)
+      const alreadyScannedToday = await tx.pointsTransaction.findFirst({
+        where: { userId, type: 'TREASURE_HUNT_SCAN', itemId, createdAt: { gte: today } },
+        select: { id: true },
+      });
+      if (alreadyScannedToday) return { kind: 'duplicate' as const };
 
-        // Check if user has already scanned this item today (prevent duplicate scans)
-        const alreadyScannedToday = await tx.pointsTransaction.findFirst({
-          where: { userId, type: 'TREASURE_HUNT_SCAN', itemId, createdAt: { gte: today } },
-          select: { id: true },
-        });
-        if (alreadyScannedToday) return { kind: 'duplicate' as const };
+      // Get user's current rank for XP multiplier calculation
+      const scanUser = await tx.user.findUnique({ where: { id: userId }, select: RANK_SELECT });
+      if (!scanUser) return { kind: 'no_user' as const };
 
-        // Get user's current rank for XP multiplier calculation
-        const scanUser = await tx.user.findUnique({ where: { id: userId }, select: RANK_SELECT });
-        if (!scanUser) return { kind: 'no_user' as const };
-
-        // Shared helper: rank multiplier + Hunt Pass +10% bonus (fetches Hunt Pass status fresh)
-        const multipliedXp = await computeTreasureHuntScanXp(userId, effectiveRank(scanUser));
-
-        // Check daily cap for TREASURE_HUNT_SCAN XP
-        const dailyRemaining = await checkDailyXpCap(userId, 'TREASURE_HUNT_SCAN');
-        const xpToAward = Math.min(multipliedXp, dailyRemaining);
-        if (xpToAward === 0) return { kind: 'capped' as const };
-
-        // Award XP (respecting daily cap; rank + Hunt Pass multiplier already applied above)
-        const awarded = await awardXp(userId, 'TREASURE_HUNT_SCAN', xpToAward, { itemId, preMultipliedHuntPassXp: true });
-        return { kind: 'awarded' as const, xpResult: awarded };
-      },
-      { maxWait: 10000, timeout: 30000 }
-    );
+      // Shared helper: rank multiplier + Hunt Pass +10% bonus (fetches Hunt Pass status fresh)
+      const multipliedXp = await computeTreasureHuntScanXp(userId, effectiveRank(scanUser));
+      const awarded = await awardCappedXpLocked(tx, userId, 'TREASURE_HUNT_SCAN', multipliedXp, { itemId, preMultipliedHuntPassXp: true });
+      const limit = awarded || scanUser.fraudSuspect ? null : await xpLimitMessage(userId, 'TREASURE_HUNT_SCAN', tx);
+      return limit ? { kind: 'capped' as const, message: limit } : { kind: 'awarded' as const, xpResult: awarded };
+    });
 
     if (scanOutcome.kind === 'duplicate') {
       res.status(200).json({
@@ -5798,7 +5784,7 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
     }
     if (scanOutcome.kind === 'capped') {
       res.status(200).json({
-        message: 'Daily item scan XP cap reached. Try again tomorrow.',
+        message: scanOutcome.message,
         guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
       });
       return;

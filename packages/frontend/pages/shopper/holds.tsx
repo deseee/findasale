@@ -212,7 +212,7 @@ const ShopperHoldsPage = () => {
                     <div className="flex flex-row sm:flex-col gap-2 flex-shrink-0 sm:justify-center w-full sm:w-auto">
                       <Link
                         href={`/items/${hold.item.id}`}
-                        className="flex-1 sm:flex-none inline-block text-center bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded transition-colors whitespace-nowrap"
+                        className="flex-1 sm:flex-none inline-block text-center bg-green-700 hover:bg-green-800 text-white font-semibold py-2 px-4 rounded transition-colors whitespace-nowrap"
                       >
                         View Item
                       </Link>

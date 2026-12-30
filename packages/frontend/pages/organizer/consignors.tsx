@@ -1705,7 +1705,7 @@ const ConsignorsPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isApproving}
-                  className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-lg font-bold transition-colors"
+                  className="flex-1 px-4 py-2 bg-green-700 hover:bg-green-800 disabled:opacity-50 text-white rounded-lg font-bold transition-colors"
                 >
                   {isApproving ? 'Approving...' : 'Approve'}
                 </button>

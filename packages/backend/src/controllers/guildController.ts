@@ -89,8 +89,7 @@ export const getHallOfFame = async (req: Request, res: Response) => {
         id: true,
         name: true,
         profileSlug: true,
-        guildXp: true,
-        explorerRank: true,
+        ...RANK_SELECT, // guildXp is shown, the rest is never sent
         rankUpHistory: true,
         createdAt: true,
         notificationPrefs: true,

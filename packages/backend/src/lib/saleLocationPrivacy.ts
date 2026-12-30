@@ -120,8 +120,13 @@ export function nextPublicReleaseAt(items: any[], now: Date = new Date()): Date 
 /** How many hours before the public this viewer's rank opens Legendary items. */
 const legendaryHeadStartHours = (viewer: any): number => (viewer ? getRankBenefits(effectiveRank(viewer)).legendaryEarlyAccessHours : 0);
 
+export interface EarlyAccess {
+  everything: boolean;
+  headStartHours: number;
+}
+
 /** What this viewer sees early: everything with a Hunt Pass, else a head start in hours on Legendary items by rank. */
-export function viewerEarlyAccess(viewer: any, now: Date = new Date()): { everything: boolean; headStartHours: number } {
+export function viewerEarlyAccess(viewer: any, now: Date = new Date()): EarlyAccess {
   return hasHuntPass(viewer, now) ? { everything: true, headStartHours: 0 } : { everything: false, headStartHours: legendaryHeadStartHours(viewer) };
 }
 
@@ -245,8 +250,12 @@ export function notEmbargoedForPublicWhere(now: Date = new Date()): Prisma.ItemW
  * rank's head start on Legendary items otherwise. The answer is personal: never let a shared cache keep it.
  */
 export function notEmbargoedForViewerWhere(viewer: any, now: Date = new Date()): Prisma.ItemWhereInput {
-  const { everything, headStartHours } = viewerEarlyAccess(viewer, now);
-  return everything ? {} : notEmbargoedWhere(now, headStartHours);
+  return notEmbargoedForAccessWhere(viewerEarlyAccess(viewer, now), now);
+}
+
+/** The same for someone who had this early access at that time, whatever they have today. */
+export function notEmbargoedForAccessWhere({ everything, headStartHours }: EarlyAccess, at: Date): Prisma.ItemWhereInput {
+  return everything ? {} : notEmbargoedWhere(at, headStartHours);
 }
 
 function notEmbargoedWhere(now: Date, headStartHours: number): Prisma.ItemWhereInput {

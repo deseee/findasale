@@ -1,48 +1,18 @@
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
-import api from '../lib/api';
 import Link from 'next/link';
 
 interface HuntSummaryProps {
   saleId: string;
+  /** The clues and the switch of the sale the page has loaded. */
+  clues?: Array<{ id: string; category?: string | null }> | null;
+  enabled?: boolean;
 }
 
-interface TreasureHuntQRClue {
-  id: string;
-  category?: string;
-  createdAt: string;
-}
-
-interface Sale {
-  id: string;
-  treasureHuntQRClues: TreasureHuntQRClue[];
-  treasureHuntEnabled: boolean;
-}
-
-export default function HuntSummary({ saleId }: HuntSummaryProps) {
-  // Fetch sale data with treasure hunt clues
-  const { data: saleData, isLoading } = useQuery({
-    queryKey: ['hunt-summary', saleId],
-    queryFn: async () => {
-      const response = await api.get(`/sales/${saleId}`);
-      return response.data as Sale;
-    },
-    staleTime: 60000,
-  });
-
-  if (isLoading || !saleData) {
-    return (
-      <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-6 animate-pulse">
-        <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded w-1/3 mb-4"></div>
-      </div>
-    );
-  }
-
-  const clues = saleData.treasureHuntQRClues || [];
-  const treasureHuntEnabled = saleData.treasureHuntEnabled ?? true;
+export default function HuntSummary({ saleId, clues: saleClues, enabled = true }: HuntSummaryProps) {
+  const clues = saleClues ?? [];
 
   // Only show if treasure hunt is enabled and there are clues
-  if (!treasureHuntEnabled || clues.length === 0) {
+  if (!enabled || clues.length === 0) {
     return null;
   }
 

@@ -97,7 +97,7 @@ const SellingToolsCard: React.FC = () => {
                   >
                     <span className="flex w-full items-start justify-between gap-2">
                       <Icon
-                        className={`h-5 w-5 flex-shrink-0 ${locked ? 'text-warm-400 dark:text-gray-500' : 'text-amber-600 dark:text-amber-400'}`}
+                        className={`h-5 w-5 flex-shrink-0 ${locked ? 'text-warm-400 dark:text-gray-400' : 'text-amber-600 dark:text-amber-400'}`}
                         aria-hidden="true"
                       />
                       {gated && (

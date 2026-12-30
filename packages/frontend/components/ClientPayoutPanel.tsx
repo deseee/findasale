@@ -207,7 +207,7 @@ export default function ClientPayoutPanel({
         <button
           type="submit"
           disabled={payoutMutation.isPending || !form.clientName || !form.amount}
-          className="w-full py-2.5 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transitransition-colors disabled:opacity-50"
+          className="w-full py-2.5 bg-green-700 hover:bg-green-800 text-white text-sm font-medium rounded-lg transitransition-colors disabled:opacity-50"
         >
           {payoutMutation.isPending ? 'Processing...' : `Record ${clientLabel} Payout`}
         </button>

@@ -25,7 +25,7 @@ export default function PublicLootLogPage() {
       <div className="flex items-center justify-center min-h-screen bg-warm-50 dark:bg-gray-900">
         <div className="text-center px-4 max-w-md">
           <p className="text-xl text-warm-700 dark:text-warm-300 mb-4">Loot Log not found or is private</p>
-          <Link href="/" className="px-6 py-2 bg-[#8FB897] text-white rounded-lg">Back to Home</Link>
+          <Link href="/" className="px-6 py-2 bg-sage-600 text-white rounded-lg">Back to Home</Link>
         </div>
       </div>
     );
@@ -88,7 +88,7 @@ export default function PublicLootLogPage() {
                         </div>
                       )}
                     </div>
-                    <h3 className="font-semibold text-warm-900 dark:text-warm-100 line-clamp-2 group-hover:text-[#8FB897] transition mb-1">
+                    <h3 className="font-semibold text-warm-900 dark:text-warm-100 line-clamp-2 group-hover:text-sage-600 dark:group-hover:text-sage-300 transition mb-1">
                       {purchase.item.title}
                     </h3>
                     <p className="text-sm text-warm-600 dark:text-warm-400 mb-1">{purchase.item.category}</p>
@@ -102,7 +102,7 @@ export default function PublicLootLogPage() {
                 <div className="text-center">
                   <button
                     onClick={handleLoadMore}
-                    className="px-8 py-3 border-2 border-[#8FB897] text-[#8FB897] font-semibold rounded-lg hover:bg-[#8FB897] hover:text-white transition"
+                    className="px-8 py-3 border-2 border-sage-600 dark:border-sage-300 text-sage-600 dark:text-sage-300 font-semibold rounded-lg hover:bg-sage-600 hover:text-white dark:hover:text-white transition"
                   >
                     Load More
                   </button>

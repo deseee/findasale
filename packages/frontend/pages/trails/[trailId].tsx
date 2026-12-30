@@ -37,6 +37,10 @@ interface Trail {
   stops: TrailStop[];
   isFeatured?: boolean;
   completionCount?: number;
+  /** Every stop and the bonus for finishing, worked out by the server that pays it. */
+  estimatedXp?: number;
+  /** The viewer's own completion, if any. */
+  completions?: Array<{ completionBonusXp: number }>;
   organizer?: {
     businessName?: string;
   };
@@ -273,7 +277,7 @@ export default function TrailDetailPage() {
   const isCompleted = completedStopIds.length >= trail.minStopsRequired;
   const totalXpEarned = Object.values(userProgress).reduce(
     (sum, progress: any) => sum + (progress.baseXp || 0) + (progress.photoXp || 0),
-    0
+    trail.completions?.[0]?.completionBonusXp ?? 0
   );
 
   return (
@@ -321,7 +325,7 @@ export default function TrailDetailPage() {
             <div>
               <p className="text-xs text-warm-600 dark:text-warm-400">Est. XP</p>
               <p className="text-2xl font-bold text-warm-900 dark:text-warm-100">
-                +{trail.stops.length * 3 + 5}
+                {trail.estimatedXp ? `+${trail.estimatedXp}` : '–'}
               </p>
             </div>
             <div>

@@ -60,7 +60,17 @@ interface AnniversaryCandidate {
   days_tenure: number;
 }
 
-async function processAnniversaryXp(): Promise<void> {
+/** Did this member do anything since then? */
+export async function wasActiveSince(userId: string, since: Date): Promise<boolean> {
+  const row = await prisma.pointsTransaction.findFirst({
+    where: { userId, createdAt: { gte: since }, type: { notIn: ['ANNIVERSARY_30DAY', 'XP_EXPIRED'] } },
+    select: { id: true },
+  });
+  if (row) return true;
+  return !!(await prisma.purchase.findFirst({ where: { userId, createdAt: { gte: since } }, select: { id: true } }));
+}
+
+export async function processAnniversaryXp(): Promise<void> {
   try {
     // Find users whose account tenure (in whole days) just crossed a new
     // 30-day multiple as of this cron run (day 30, 60, 90, ...). Raw SQL is
@@ -85,6 +95,7 @@ async function processAnniversaryXp(): Promise<void> {
 
     let awarded = 0;
     let skipped = 0;
+    let inactive = 0;
 
     for (const candidate of candidates) {
       const milestoneNumber = Math.floor(candidate.days_tenure / 30);
@@ -105,11 +116,19 @@ async function processAnniversaryXp(): Promise<void> {
         continue;
       }
 
+      // An "active month milestone" (Guild Primer), so an account that did nothing all month earns nothing. Any other
+      // ledger row counts, earned, spent or worth 0 XP, and so does any purchase.
+      if (!(await wasActiveSince(candidate.id, new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)))) {
+        inactive++;
+        continue;
+      }
+
       // awardXp() applies the Hunt Pass 1.5x multiplier automatically and
       // also enforces the fraudSuspect block internally (defense in depth —
       // this job already filters fraudSuspect = false in the SQL above).
       const result = await awardXp(candidate.id, 'ANNIVERSARY_30DAY', XP_AWARDS.ANNIVERSARY_30DAY, {
         description: `30-day anniversary bonus: milestone ${milestoneNumber} (${candidate.days_tenure} days tenure) [${milestoneTag}]`,
+        idempotencyKey: `ANNIVERSARY_30DAY:${candidate.id}:${milestoneNumber}`,
       });
 
       if (result) {
@@ -118,7 +137,7 @@ async function processAnniversaryXp(): Promise<void> {
     }
 
     console.log(
-      `[anniversaryXpJob] Complete: ${awarded} awarded, ${skipped} already-awarded skipped, ${candidates.length} candidates checked.`
+      `[anniversaryXpJob] Complete: ${awarded} awarded, ${skipped} already-awarded skipped, ${inactive} without activity, ${candidates.length} candidates checked.`
     );
   } catch (error) {
     console.error('[anniversaryXpJob] Fatal error:', error);

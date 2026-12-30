@@ -76,7 +76,7 @@ export default function ShopperProfilePage() {
           </p>
           <Link
             href="/shopper/leaderboard"
-            className="inline-block px-6 py-2 bg-[#8fb897] text-white rounded-lg hover:bg-[#7ba680] font-medium"
+            className="inline-block px-6 py-2 bg-sage-600 text-white rounded-lg hover:bg-sage-700 font-medium"
           >
             Back to Leaderboard
           </Link>
@@ -110,8 +110,8 @@ export default function ShopperProfilePage() {
             </div>
 
             {/* Profile Info */}
-            <div className="flex-1">
-              <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 mb-2">
+            <div className="flex-1 min-w-0 w-full">
+              <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-gray-100 mb-2 [overflow-wrap:anywhere]">
                 {profile.user.name}
               </h1>
               <p className="text-gray-600 dark:text-gray-400 mb-4">
@@ -202,7 +202,7 @@ export default function ShopperProfilePage() {
         <div className="mt-8">
           <Link
             href="/shopper/leaderboard"
-            className="text-[#8fb897] hover:text-[#7ba680] font-medium flex items-center gap-2"
+            className="text-sage-600 dark:text-sage-300 hover:text-sage-700 dark:hover:text-sage-200 font-medium flex items-center gap-2"
           >
             ← Back to Leaderboard
           </Link>

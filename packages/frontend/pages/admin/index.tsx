@@ -660,7 +660,7 @@ const AdminDashboard = () => {
               >
                 <p className="text-xl font-bold text-gray-700 dark:text-gray-300">{(stats.scrapedSalesCount ?? 0).toLocaleString()}</p>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Scraped / Unclaimed ↗</p>
-                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">Isolated. Click to view</p>
+                <p className="text-[10px] text-gray-400 dark:text-gray-400 mt-0.5">Isolated. Click to view</p>
               </div>
               <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded border border-blue-100 dark:border-blue-800 cursor-pointer hover:opacity-80 transition" onClick={() => openDrilldown('real-organizers')}>
                 <p className="text-xl font-bold text-blue-900 dark:text-blue-100">{stats.totalOrganizers.toLocaleString()}</p>

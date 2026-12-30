@@ -17,6 +17,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import Skeleton from '../../components/Skeleton';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import { deleteSaleQuestion, peopleInLine } from '../../lib/deleteSaleQuestion';
 import { useSalesSummary } from '../../hooks/useConsignorSettlement';
 
 interface Sale {
@@ -47,6 +48,7 @@ const OrganizerSalesPage = () => {
   const [isClient, setIsClient] = useState(false);
   const [pinningStates, setPinningStates] = useState<Record<string, boolean>>({});
   const [deleteTarget, setDeleteTarget] = useState<Sale | null>(null);
+  const [inLine, setInLine] = useState<{ saleId: string; count: number } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
@@ -126,6 +128,11 @@ const OrganizerSalesPage = () => {
     } finally {
       setPinningStates(prev => ({ ...prev, [saleId]: false }));
     }
+  };
+
+  const askToDelete = (sale: Sale) => {
+    setDeleteTarget(sale);
+    void peopleInLine(sale).then((count) => setInLine({ saleId: sale.id, count }));
   };
 
   const handleConfirmDelete = async () => {
@@ -271,7 +278,7 @@ const OrganizerSalesPage = () => {
                       )}
                     <button
                       type="button"
-                      onClick={() => setDeleteTarget(sale)}
+                      onClick={() => askToDelete(sale)}
                       className="flex-1 text-center bg-red-50 dark:bg-red-900/40 hover:bg-red-100 dark:hover:bg-red-800 text-red-700 dark:text-red-200 font-semibold py-2 px-4 rounded-lg transition-colors text-sm"
                       title="Delete this sale"
                     >
@@ -300,7 +307,7 @@ const OrganizerSalesPage = () => {
       <ConfirmDialog
         isOpen={!!deleteTarget}
         title="Delete Sale"
-        message={`Delete "${deleteTarget?.title}"? This can't be undone.`}
+        message={deleteSaleQuestion(deleteTarget?.title ?? '', deleteTarget && inLine?.saleId === deleteTarget.id ? inLine.count : 0)}
         variant="danger"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}

@@ -7,9 +7,10 @@ import api, {
   hasSessionMarker,
   refreshSession,
 } from '../lib/api';
-import { setSigningOut } from '../lib/loginArrival';
+import { isSigningOut, setSigningOut } from '../lib/loginArrival';
 import { REGISTER_PATH, clearSignedInStorage, isOfflineFailure, readRegisterSession } from '../lib/signedInStorage';
 import { TransientRefreshError, classifyRefreshError } from '../lib/authRefresh';
+import { onOtherTabSignOut } from '../lib/otherTabSignOut';
 
 /**
  * S-TIER-RECONCILE: SINGLE SOURCE OF TRUTH for the organizer subscription tier.
@@ -111,24 +112,19 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, onPersonCh
   const [isLoading, setIsLoading] = useState(true);
   const [onRankUp, setOnRankUp] = useState<((newRank: string) => void) | undefined>(undefined);
   const personId = useRef<string | null>(null); // whose answers this tab holds
+  const signedInAt = useRef(0);
+  const change = useRef(0); // counts sign-ins and sign-outs in this tab
   const notify = useRef({ onPersonChange, onSessionRenewed });
   notify.current = { onPersonChange, onSessionRenewed };
 
-  // The session ended without a logout in this tab: the server closed it, or another tab logged out.
+  // The server closed the session. `user` stays: lib/api.ts is already sending this tab to the page that explains it.
   useEffect(() => {
     const onEnded = () => {
       personId.current = null;
       notify.current.onPersonChange?.();
     };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === SESSION_MARKER_KEY && event.newValue === null) onEnded();
-    };
     window.addEventListener(SESSION_ENDED_EVENT, onEnded);
-    window.addEventListener('storage', onStorage);
-    return () => {
-      window.removeEventListener(SESSION_ENDED_EVENT, onEnded);
-      window.removeEventListener('storage', onStorage);
-    };
+    return () => window.removeEventListener(SESSION_ENDED_EVENT, onEnded);
   }, []);
 
   useEffect(() => {
@@ -137,6 +133,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, onPersonCh
       // interceptor knows this browser has a real session (covers cleared storage).
       setSessionMarker();
       personId.current = user.id;
+      signedInAt.current = Date.now();
       setUser({
         id: user.id,
         email: user.email,
@@ -170,7 +167,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, onPersonCh
       try {
         const meResponse = await api.get('/auth/me');
         if (meResponse.data?.user) {
-          hydrateFromMeResponse(meResponse.data.user);
+          // Not when a sign-out came while this answer was on its way
+          if (!isSigningOut()) hydrateFromMeResponse(meResponse.data.user);
           setIsLoading(false);
           return;
         }
@@ -194,7 +192,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, onPersonCh
             await refreshSession();
             const retryMe = await api.get('/auth/me');
             if (retryMe.data?.user) {
-              hydrateFromMeResponse(retryMe.data.user);
+              if (!isSigningOut()) hydrateFromMeResponse(retryMe.data.user);
               notify.current.onSessionRenewed?.();
               setIsLoading(false);
               return;
@@ -226,9 +224,42 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, onPersonCh
     };
 
     initAuth();
+
+    // Another tab logged out: this one shows nobody either, and a member page then leads to sign-in.
+    const leaveSession = () => {
+      change.current += 1;
+      setSigningOut(true); // as in logout(): the page being left sends its visitor to /login
+      void clearSignedInStorage();
+      personId.current = null;
+      notify.current.onPersonChange?.();
+      setUser(null);
+    };
+    const askWhoItIs = async () => {
+      const asked = change.current;
+      try {
+        const me = (await api.get('/auth/me')).data?.user;
+        if (change.current !== asked) return;
+        if (!me) return leaveSession();
+        if (me.id !== personId.current) notify.current.onPersonChange?.();
+        hydrateFromMeResponse(me);
+      } catch (err: any) {
+        if (change.current !== asked) return;
+        // Any other failure says nothing about the session. Without a marker it is over all the same.
+        if (err?.response?.status === 401 || !hasSessionMarker()) leaveSession();
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== SESSION_MARKER_KEY || event.newValue !== null) return;
+      const tab = { markerIsBack: hasSessionMarker(), signedInAt: signedInAt.current, now: Date.now() };
+      if (onOtherTabSignOut(tab) === 'leave') leaveSession();
+      else void askWhoItIs();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   const login = useCallback((token: string) => {
+    change.current += 1;
     setSigningOut(false);
     // Note: Token is now stored in httpOnly cookie by backend /login endpoint
     // No longer storing in localStorage for security
@@ -239,6 +270,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, onPersonCh
       // Not for a new token of the same person (they became an organizer)
       if (payload.id !== personId.current) notify.current.onPersonChange?.();
       personId.current = payload.id;
+      signedInAt.current = Date.now();
       setUser({
         id: payload.id,
         email: payload.email,
@@ -271,6 +303,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, onPersonCh
   }, []);
 
   const logout = useCallback(async () => {
+    change.current += 1;
     setSigningOut(true); // until the next login(): see lib/loginArrival.ts
     // P0 Security Fix: Call logout endpoint to clear httpOnly cookies
     try {

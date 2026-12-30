@@ -3,10 +3,11 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import type { Prisma } from '@prisma/client';
 import { newItemIdsFor, newlyPublicFrom } from '../services/itemSearchService';
+import { publicStampsSince } from '../services/publicStamps';
 import { categoryWhere } from '../utils/categoryFilter';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { parseRarityFilter, rarityWhere } from '../utils/rarityFilter';
-import { notEmbargoedForViewerWhere, viewerEarlyAccess } from '../lib/saleLocationPrivacy';
+import { notEmbargoedForAccessWhere, viewerEarlyAccess, type EarlyAccess } from '../lib/saleLocationPrivacy';
 import { searchableItemGates } from '../lib/publicSaleGate'; // Feature #595: match same public-item visibility rules as /api/search
 
 export interface SearchFilters {
@@ -32,11 +33,31 @@ export interface SearchFilters {
 // real shopper, bounded for abuse.
 const MAX_SAVED_SEARCHES_PER_USER = 25;
 
+/**
+ * What this member could see early at the search's last check (or when it was saved), kept next to its filters. A pass or a
+ * rank can come or go between two checks, and nothing else says what they had at the time of the last one. Never sent out,
+ * and never taken from a request.
+ */
+const ACCESS_THEN = 'earlyAccessAtCheck';
+
+/** From before it was kept: today's rank, and the pass as it was running then. */
+const accessAtLastCheck = (filters: any, member: unknown, since: Date): EarlyAccess => {
+  const kept = filters?.[ACCESS_THEN];
+  return kept && typeof kept.everything === 'boolean' && Number.isFinite(kept.headStartHours)
+    ? { everything: kept.everything, headStartHours: kept.headStartHours }
+    : viewerEarlyAccess(member, since);
+};
+
+const filtersWithAccess = (filters: any, member: unknown, now: Date): Prisma.InputJsonObject => ({
+  ...(filters && typeof filters === 'object' && !Array.isArray(filters) ? filters : {}),
+  [ACCESS_THEN]: { ...viewerEarlyAccess(member, now) },
+});
+
 // Saved prices are cents, like the /search address. The Items tab used to save the dollars that were typed, while the
 // other tabs saved cents in whole hundreds, so in a search from before `pricesIn` was saved, a price that isn't a
 // multiple of 100 is dollars. The alert check, the saved list and the link in it all read their prices through here.
 const withPricesInCents = <T extends { filters: any }>(search: T): T => {
-  const filters = { ...(search.filters || {}) };
+  const { [ACCESS_THEN]: _ours, ...filters } = search.filters || {};
   for (const key of ['priceMin', 'priceMax']) {
     const price = Number(filters[key]);
     if (filters.pricesIn !== 'cents' && price % 100) filters[key] = Math.round(price * 100);
@@ -75,12 +96,12 @@ export const createSavedSearch = async (req: AuthRequest, res: Response) => {
       data: {
         userId: req.user.id,
         name: name.trim(),
-        filters,
+        filters: filtersWithAccess(filters, req.user, new Date()),
         notifyOnNew: typeof notifyOnNew === 'boolean' ? notifyOnNew : false,
       },
     });
 
-    res.status(201).json({ message: 'Search saved successfully', savedSearch });
+    res.status(201).json({ message: 'Search saved successfully', savedSearch: withPricesInCents(savedSearch) });
   } catch (error) {
     console.error('Create saved search error:', error);
     res.status(500).json({ message: 'Server error while creating saved search' });
@@ -182,18 +203,24 @@ export const updateSavedSearch = async (req: AuthRequest, res: Response) => {
 
 // Early access (2026-12-30): an item is announced only once this member can see it, by their own pass or rank. An item
 // that was still held for them at the last check and is open now counts as new too. Its createdAt lies before the cursor
-// by then, so without that rule no Rare or Legendary item would ever be announced to a member who waits for them. A member
-// whose pass was still running at the last check had nothing held then. An item drafted before the last check and
-// published after it is new as well, by itself or together with its sale (newlyPublic). itemSearchService's newItemIdsFor
-// holds a search text to the same rule.
-const newForMemberWhere = (member: unknown, since: Date, now: Date, stampedSince: Date | null): Prisma.ItemWhereInput => {
-  const { everything } = viewerEarlyAccess(member, since);
+// by then, so without that rule no Rare or Legendary item would ever be announced to a member who waits for them. What was
+// held for them then goes by the pass and rank they had then (accessThen), so someone who has just got a pass or a better
+// rank hears of the held items it opened, and someone who had one hears of nothing twice. An item drafted before the last
+// check and published after it is new as well, by itself or together with its sale (newlyPublic). itemSearchService's
+// newItemIdsFor holds a search text to the same rule.
+const newForMemberWhere = (accessThen: EarlyAccess, since: Date, now: Date, stampedSince: Date | null): Prisma.ItemWhereInput => {
+  const { everything } = accessThen;
   const legendary: Prisma.ItemWhereInput[] = [{ isLegendary: true }, { rarity: 'LEGENDARY' }];
   const from = newlyPublicFrom(since, stampedSince);
+  // The backfill gave every older Legendary item the time it ran, as if it had been held until then
+  const realStamp: Prisma.ItemWhereInput =
+    stampedSince && stampedSince > since
+      ? { OR: [{ NOT: { OR: legendary } }, { legendaryVisibleAt: null }, { legendaryVisibleAt: { gt: stampedSince } }] }
+      : {};
   return {
     OR: [
       { createdAt: { gt: since } },
-      ...(everything ? [] : [{ NOT: notEmbargoedForViewerWhere(member, since) }]),
+      ...(everything ? [] : [{ NOT: notEmbargoedForAccessWhere(accessThen, since), ...realStamp }]),
       ...(from ? [{ legendaryVisibleAt: { gt: from.plain, lte: now }, NOT: { OR: legendary } }] : []),
       // Everyone else hears of a Legendary item through its hold
       ...(from && everything ? [{ legendaryVisibleAt: { gt: from.legendary }, OR: legendary }] : []),
@@ -201,10 +228,7 @@ const newForMemberWhere = (member: unknown, since: Date, now: Date, stampedSince
   };
 };
 
-/** The row the backfill of Item.legendaryVisibleAt leaves behind (migration z20261229000002). */
-const BACKFILL_DONE = '__backfill_done__';
-
-// An alert names this many items. `count` says how many there really are, and `searchPath` opens the search with all of them.
+// An alert names this many items. `count` says how many there really are, and `searchPath` opens the search they are in.
 const ITEMS_IN_ALERT = 5;
 /** Postgres allows 32767 bound values in a statement. */
 const IDS_PER_QUERY = 5000;
@@ -267,7 +291,11 @@ async function findNewMatches(
   return { count, items };
 }
 
-/** The Items tab of /search with a saved search's filters (prices in cents), newest first. Mirrors buildSearchHref in the frontend. */
+/**
+ * The Items tab of /search with a saved search's filters (prices in cents), newest first. Mirrors buildSearchHref in the
+ * frontend. That page has no filter for a place and a distance, so it shows the matches farther away too: checkNewMatches
+ * says so in its answer (searchPathIgnoresDistance).
+ */
 function savedSearchPath(filters: any): string {
   const params = new URLSearchParams();
   for (const key of ['q', 'category', 'condition', 'rarity', 'saleStatus', 'saleType', 'saleSubtype', 'priceMin', 'priceMax']) {
@@ -301,22 +329,21 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
     });
 
     const now = new Date();
-    // The table comes with a migration that runs just after the deploy: without it the alerts work as before
-    const backfill = searches.length > 0
-      ? await prisma.itemLegendaryHold.findUnique({ where: { itemId: BACKFILL_DONE }, select: { heldAt: true } }).catch(() => null)
-      : null;
-    const stampedSince = backfill?.heldAt ?? null;
+    const stampedSince = searches.length > 0 ? await publicStampsSince() : null;
     const results: Array<{
       savedSearchId: string;
       name: string;
       count: number;
       searchPath: string;
+      /** The search has a distance, and the page behind searchPath shows items of every distance. */
+      searchPathIgnoresDistance: boolean;
       items: Array<{ id: string; title: string; price: number | null; saleId: string | null; saleTitle: string | null; city: string | null; state: string | null }>;
     }> = [];
 
     for (const search of searches) try {
       const filters: any = withPricesInCents(search).filters;
       const since = search.lastNotifiedAt || search.createdAt;
+      const accessThen = accessAtLastCheck(search.filters, req.user, since);
       const rarity = parseRarityFilter(filters.rarity);
 
       // Mirror /api/search's saleStatus mapping (active|upcoming|all) so an alert only fires for
@@ -343,13 +370,13 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
         AND: [
           // early-access / embargoed items are not announced before they open for this member
           ...searchableItemGates(req.user, now),
-          newForMemberWhere(req.user, since, now, stampedSince),
+          newForMemberWhere(accessThen, since, now, stampedSince),
           ...(rarity ? [rarityWhere(rarity)] : []),
         ],
       };
 
       const q = typeof filters.q === 'string' ? filters.q.trim() : '';
-      const ids = q ? await newItemIdsFor(q, since, req.user, stampedSince) : null;
+      const ids = q ? await newItemIdsFor(q, since, req.user, stampedSince, accessThen) : null;
       const category = String(filters.category ?? '');
       if (category.trim()) itemWhere.AND.push(categoryWhere(category));
       const conditionValues = conditionFilterValues(filters.condition == null ? undefined : String(filters.condition));
@@ -364,7 +391,8 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
         itemWhere.price = { ...(itemWhere.price || {}), lte: Number(filters.priceMax) / 100 };
       }
 
-      const { count, items } = await findNewMatches(itemWhere, ids, radiusFilter(filters));
+      const isNear = radiusFilter(filters);
+      const { count, items } = await findNewMatches(itemWhere, ids, isNear);
 
       if (count > 0) {
         results.push({
@@ -372,6 +400,7 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
           name: search.name,
           count,
           searchPath: savedSearchPath(filters),
+          searchPathIgnoresDistance: isNear !== null,
           items: items.map((item) => ({
             id: item.id,
             title: item.title,
@@ -387,7 +416,7 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
       // Advance the cursor regardless of match outcome — see comment above.
       await prisma.savedSearch.update({
         where: { id: search.id },
-        data: { lastNotifiedAt: now },
+        data: { lastNotifiedAt: now, filters: filtersWithAccess(search.filters, req.user, now) },
       }).catch(() => {});
     } catch (error) {
       // One search that can't be checked never costs the others their alert: their cursors have moved already

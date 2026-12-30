@@ -3376,7 +3376,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                           href={`https://www.ebay.com/itm/${item.ebayListingId}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex-1 inline-block text-center bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg transition-colors"
+                          className="flex-1 inline-block text-center bg-green-700 hover:bg-green-800 text-white font-bold py-2 px-4 rounded-lg transition-colors"
                         >
                           View on eBay
                         </a>
@@ -3489,7 +3489,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                           href={`https://www.discogs.com/sell/item/${item.discogsListingId}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex-1 inline-block text-center bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg transition-colors"
+                          className="flex-1 inline-block text-center bg-green-700 hover:bg-green-800 text-white font-bold py-2 px-4 rounded-lg transition-colors"
                         >
                           View listing
                         </a>
@@ -3587,7 +3587,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                             href={reverbPushedListing.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex-1 inline-block text-center bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg transition-colors"
+                            className="flex-1 inline-block text-center bg-green-700 hover:bg-green-800 text-white font-bold py-2 px-4 rounded-lg transition-colors"
                           >
                             View listing
                           </a>
@@ -3777,7 +3777,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                 className={`flex-1 min-h-[44px] font-bold py-2 px-4 rounded-lg disabled:opacity-50 ${
                   item.draftStatus === 'PUBLISHED'
                     ? 'bg-gray-500 hover:bg-gray-600 text-white'
-                    : 'bg-green-600 hover:bg-green-700 text-white'
+                    : 'bg-green-700 hover:bg-green-800 text-white'
                 }`}
               >
                 {publishMutation.isPending || unpublishMutation.isPending

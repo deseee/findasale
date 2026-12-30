@@ -115,8 +115,8 @@ export default function TagPage({ tag, itemCount, items, ogImageUrl }: TagPagePr
                 Home
               </Link>
               <span>›</span>
-              <Link href="/tags" className="hover:text-amber-600">
-                Tags
+              <Link href="/categories" className="hover:text-amber-600">
+                Categories
               </Link>
               <span>›</span>
               <span className="text-warm-900 dark:text-warm-100 font-medium">{formattedTag}</span>

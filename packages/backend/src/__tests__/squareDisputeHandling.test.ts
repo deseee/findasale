@@ -38,12 +38,12 @@ jest.mock('../services/vendorBoothSaleNotificationService', () => ({ notifyVendo
 jest.mock('../lib/notificationService', () => ({ createNotification: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../services/squarePaymentService', () => ({ resolveOrganizerSquareAccessToken: jest.fn(), SquareOnboardingIncompleteError: class extends Error {} }));
 jest.mock('../services/squareVendorBoothCartService', () => ({ resolveVendorBoothSquareAccessToken: jest.fn(), SquareBoothOnboardingIncompleteError: class extends Error {} }));
-jest.mock('../services/xpService', () => ({ clawBackChargebackXp: jest.fn().mockResolvedValue(10), restoreChargebackXp: jest.fn().mockResolvedValue(10) }));
+jest.mock('../services/xpService', () => ({ clawBackChargebackXp: jest.fn().mockResolvedValue(10), restoreChargebackXp: jest.fn().mockResolvedValue(10), xpEarnersOfPurchase: jest.fn().mockResolvedValue([]) }));
 jest.mock('../services/fraudService', () => ({ recordChargebackIncident: jest.fn().mockResolvedValue(undefined) }));
 
 import { prisma } from '../lib/prisma';
 import { createNotification } from '../lib/notificationService';
-import { clawBackChargebackXp, restoreChargebackXp } from '../services/xpService';
+import { clawBackChargebackXp, restoreChargebackXp, xpEarnersOfPurchase } from '../services/xpService';
 import { recordChargebackIncident } from '../services/fraudService';
 import { handleSquareDisputeWebhook } from '../services/squareRefundService';
 
@@ -88,6 +88,18 @@ describe('dispute.created', () => {
     expect(db.user.update).toHaveBeenCalledTimes(1);
     expect(createNotification).toHaveBeenCalledTimes(1);
     expect(clawBackChargebackXp).toHaveBeenCalledTimes(2);
+  });
+
+  it('XP that others earned from the purchase goes back with it, and comes back when the dispute is won', async () => {
+    (xpEarnersOfPurchase as jest.Mock).mockImplementation(async (id: string) => (id === 'p1' ? ['buyer_1', 'referrer', 'org_user'] : []));
+    db.purchase.findMany.mockResolvedValue([row('p1', 'PAID'), row('p2', 'PAID')]);
+    await handleSquareDisputeWebhook(evt('dispute.created', 'EVIDENCE_REQUIRED'));
+    const everyone = [['p1', 'buyer_1'], ['p1', 'referrer'], ['p1', 'org_user'], ['p2', 'buyer_1']];
+    expect((clawBackChargebackXp as jest.Mock).mock.calls).toEqual(everyone);
+    db.purchase.findMany.mockResolvedValue([row('p1', 'DISPUTED'), row('p2', 'DISPUTED')]);
+    await handleSquareDisputeWebhook(evt('dispute.state.updated', 'WON'));
+    expect((restoreChargebackXp as jest.Mock).mock.calls).toEqual(everyone.map((call) => [...call, 'disp_1']));
+    (xpEarnersOfPurchase as jest.Mock).mockResolvedValue([]);
   });
 
   it('never overwrites REFUNDING or REFUNDED rows (guard is PAID only) and alerts for review', async () => {

@@ -73,7 +73,7 @@ function PreviewCard({ item }: { item: WidgetItem }) {
           loading="lazy"
         />
       ) : (
-        <div className="w-full aspect-square bg-warm-100 dark:bg-gray-700 flex items-center justify-center text-warm-400 dark:text-gray-500 text-xs">
+        <div className="w-full aspect-square bg-warm-100 dark:bg-gray-700 flex items-center justify-center text-warm-400 dark:text-gray-400 text-xs">
           No photo
         </div>
       )}
@@ -254,7 +254,7 @@ export default function WebsiteEmbedTab({ organizerSlug }: WebsiteEmbedTabProps)
             </div>
           )}
         </div>
-        <p className="text-xs text-warm-400 dark:text-gray-500 mt-2">
+        <p className="text-xs text-warm-400 dark:text-gray-400 mt-2">
           This is an approximate preview. Exact appearance may vary based on your website&apos;s fonts and colors.
         </p>
       </div>
@@ -271,14 +271,14 @@ export default function WebsiteEmbedTab({ organizerSlug }: WebsiteEmbedTabProps)
             onClick={handleCopy}
             className={`mt-3 px-4 py-2 rounded-lg text-sm font-semibold transition ${
               copied
-                ? 'bg-green-600 text-white'
+                ? 'bg-green-700 text-white'
                 : 'bg-warm-200 dark:bg-gray-700 text-warm-900 dark:text-gray-100 hover:bg-warm-300 dark:hover:bg-gray-600'
             }`}
           >
             {copied ? 'Copied! ✓' : 'Copy Code'}
           </button>
         </div>
-        <p className="text-xs text-warm-400 dark:text-gray-500 mt-3">
+        <p className="text-xs text-warm-400 dark:text-gray-400 mt-3">
           This code is unique to your account. Don&apos;t share it.
         </p>
       </div>

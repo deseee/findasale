@@ -101,8 +101,8 @@ export default function ReturnRequestModal({
             </button>
             <button
               type="submit"
-              className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium transition-colors disabled:opacity-50"
-              style={{ backgroundColor: '#8FB897' }}
+              className="flex-1 px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 font-medium transition-colors disabled:opacity-50"
+              style={{ backgroundColor: '#3E6E53' }}
               disabled={isLoading}
             >
               {isLoading ? 'Submitting...' : 'Submit Return'}

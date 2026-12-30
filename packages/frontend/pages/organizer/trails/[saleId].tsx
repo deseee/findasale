@@ -12,6 +12,7 @@ import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import Layout from '../../../components/Layout';
 import Skeleton from '../../../components/Skeleton';
@@ -58,7 +59,9 @@ const STOP_TYPE_OPTIONS = [
 export default function TrailBuilderPage() {
   const router = useRouter();
   const { saleId } = router.query;
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, `/login?redirect=/organizer/trails/${saleId}`);
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
@@ -213,6 +216,7 @@ export default function TrailBuilderPage() {
     }
   }, [saleId, isClient]);
 
+  if (needsLogin) return null;
   if (!isClient) {
     return null;
   }
@@ -481,7 +485,7 @@ export default function TrailBuilderPage() {
                                 });
                               }}
                               disabled={addStopMutation.isPending}
-                              className="px-3 py-1 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white text-sm font-semibold rounded"
+                              className="px-3 py-1 bg-green-700 hover:bg-green-800 disabled:bg-gray-400 text-white text-sm font-semibold rounded"
                             >
                               Add
                             </button>
@@ -596,7 +600,7 @@ export default function TrailBuilderPage() {
                           !manualLat ||
                           !manualLng
                         }
-                        className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-semibold rounded transition"
+                        className="flex-1 px-4 py-2 bg-green-700 hover:bg-green-800 disabled:bg-gray-400 text-white font-semibold rounded transition"
                       >
                         Add Stop
                       </button>

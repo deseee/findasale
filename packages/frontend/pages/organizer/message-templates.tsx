@@ -108,7 +108,7 @@ export default function TemplatesPage() {
                       <div className="flex items-center gap-2 mb-1">
                         <p className="font-semibold text-warm-900 dark:text-gray-100">{t.title}</p>
                         <span className="text-xs bg-warm-100 dark:bg-gray-700 text-warm-600 dark:text-warm-300 px-2 py-0.5 rounded-full">{t.category}</span>
-                        {t.usageCount > 0 && <span className="text-xs text-warm-400 dark:text-warm-500">Used {t.usageCount}x</span>}
+                        {t.usageCount > 0 && <span className="text-xs text-warm-400 dark:text-warm-400">Used {t.usageCount}x</span>}
                       </div>
                       <p className="text-sm text-warm-600 dark:text-gray-300">{t.body}</p>
                     </div>

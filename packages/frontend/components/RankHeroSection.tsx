@@ -160,10 +160,11 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
   return (
     <div className={`rounded-lg border-2 p-5 mb-4 ${getRankHeroStyles(rank)}`}>
       {/* Header: Rank Badge + Title */}
-      <div className="flex items-start gap-6 mb-6">
+      {/* On a phone the name goes under the badge: beside it there is no room for a longer one */}
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3 mb-6">
         <RankBadge rank={rank} size="lg" />
-        <div className="flex-1">
-          <h1 className={`text-3xl font-bold ${textColors.title} mb-1`}>
+        <div className="flex-1 min-w-[12rem]">
+          <h1 className={`text-3xl font-bold ${textColors.title} mb-1 [overflow-wrap:anywhere]`}>
             {userName}
           </h1>
           <p className={`text-lg ${textColors.subtitle} font-semibold`}>

@@ -346,7 +346,7 @@ export default function CityPage({
                       <span className="font-medium text-warm-900 dark:text-warm-100 text-sm pr-4">
                         {faq.question}
                       </span>
-                      <span className="flex-shrink-0 text-warm-400 dark:text-warm-500 group-open:rotate-180 transition-transform text-lg leading-none">
+                      <span className="flex-shrink-0 text-warm-400 dark:text-warm-400 group-open:rotate-180 transition-transform text-lg leading-none">
                         ›
                       </span>
                     </summary>

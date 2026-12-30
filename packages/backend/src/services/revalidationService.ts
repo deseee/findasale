@@ -36,9 +36,10 @@ export function citySlugFromCityState(city: string | null | undefined, state: st
  * logs and returns on any failure so callers can call this without wrapping
  * every call site in its own try/catch. Returns the paths that were not made
  * again (all of them when the request itself failed), for a caller that wants
- * to ask once more.
+ * to ask once more. With onlyGenerated, an item page that nobody has opened yet
+ * is left alone instead of being built: it will be fresh when somebody does.
  */
-export async function triggerRevalidation(paths: string[]): Promise<string[]> {
+export async function triggerRevalidation(paths: string[], { onlyGenerated = false }: { onlyGenerated?: boolean } = {}): Promise<string[]> {
   const uniquePaths = Array.from(new Set(paths.filter((p) => typeof p === 'string' && p.startsWith('/'))));
   if (uniquePaths.length === 0) return [];
 
@@ -59,7 +60,7 @@ export async function triggerRevalidation(paths: string[]): Promise<string[]> {
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths: uniquePaths }),
+      body: JSON.stringify({ paths: uniquePaths, ...(onlyGenerated ? { onlyGenerated } : {}) }),
       signal: controller.signal,
     }).finally(() => clearTimeout(timeout));
 
@@ -171,7 +172,7 @@ async function runLaterBatch(): Promise<void> {
   for (const [path] of batch) laterPaths.delete(path);
   const givenUp: string[] = [];
   for (let i = 0; i < batch.length; i += LATER_PATHS_PER_REQUEST) {
-    const failed = await triggerRevalidation(batch.slice(i, i + LATER_PATHS_PER_REQUEST).map(([path]) => path));
+    const failed = await triggerRevalidation(batch.slice(i, i + LATER_PATHS_PER_REQUEST).map(([path]) => path), { onlyGenerated: true });
     for (const path of failed) {
       const failures = (tries.get(path) ?? 0) + 1;
       if (failures >= LATER_MAX_TRIES) givenUp.push(path);

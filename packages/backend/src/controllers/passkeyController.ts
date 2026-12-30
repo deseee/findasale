@@ -5,6 +5,7 @@ import { createNotification } from '../lib/notificationService';
 import { stripSensitiveUserFields } from '../utils/authSecurity';
 import { sanitizeHeaderText } from '../utils/htmlEscape';
 import { issueRefreshToken } from '../services/refreshTokenService';
+import { referralTrancheService } from '../services/referralTrancheService';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'crypto';
 import type { Organizer } from '@prisma/client';
@@ -525,6 +526,9 @@ export const authenticateComplete = async (req: Request, res: Response) => {
         token,
         user: stripSensitiveUserFields(user),
       });
+
+      // An invited friend who signs in with a passkey has a login day too. recordLogin never throws.
+      await referralTrancheService.recordLogin(user.id);
     } catch (verifyError) {
       console.error('Passkey verification error:', verifyError);
       return res.status(400).json({ message: 'Invalid credential response' });

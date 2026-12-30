@@ -18,6 +18,8 @@ export const recomputeReputationScores = async (): Promise<void> => {
   try {
     console.log(`[reputationScoreJob] Starting reputation score recomputation...`);
     await referralTrancheService.recomputeAllScores();
+    const released = await referralTrancheService.releaseWaitingTranches();
+    if (released > 0) console.log(`[reputationScoreJob] Released ${released} referral tranche(s) that waited for this month's limit`);
     console.log(`[reputationScoreJob] Reputation score recomputation completed`);
   } catch (error) {
     console.error('[reputationScoreJob] Fatal error:', error);

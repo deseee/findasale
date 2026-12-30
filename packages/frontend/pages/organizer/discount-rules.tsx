@@ -8,6 +8,7 @@ import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import Head from 'next/head';
@@ -28,6 +29,8 @@ interface DiscountRule {
 const DiscountRulesPage = () => {
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login?redirect=/organizer/discount-rules');
   const { showToast } = useToast();
   const { canAccess } = useOrganizerTier();
   const queryClient = useQueryClient();
@@ -191,6 +194,7 @@ const DiscountRulesPage = () => {
     );
   }
 
+  if (needsLogin) return null;
   // Tier gate for TEAMS
   if (!canAccess('TEAMS')) {
     return (

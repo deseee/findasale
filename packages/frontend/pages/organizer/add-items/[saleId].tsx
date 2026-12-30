@@ -2479,7 +2479,7 @@ const AddItemsDetailPage = () => {
                         type="button"
                         onClick={() => photoInputRef.current?.click()}
                         disabled={photoUploading}
-                        className="w-20 h-20 rounded-lg border-2 border-dashed border-warm-300 dark:border-gray-600 flex items-center justify-center text-warm-400 dark:text-gray-500 hover:border-amber-400 transition-colors disabled:opacity-50 text-2xl"
+                        className="w-20 h-20 rounded-lg border-2 border-dashed border-warm-300 dark:border-gray-600 flex items-center justify-center text-warm-400 dark:text-gray-400 hover:border-amber-400 transition-colors disabled:opacity-50 text-2xl"
                       >
                         {photoUploading ? '⏳' : '+'}
                       </button>
@@ -2873,7 +2873,7 @@ const AddItemsDetailPage = () => {
                   >
                     Clear
                   </button>
-                  <p className="ml-auto text-xs text-warm-400 dark:text-warm-500">Items save directly. No review needed</p>
+                  <p className="ml-auto text-xs text-warm-400 dark:text-warm-400">Items save directly. No review needed</p>
                 </div>
               </form>
             </div>
@@ -2937,7 +2937,7 @@ const AddItemsDetailPage = () => {
                 {rapidItems.some((i) => i.draftStatus === 'PENDING_REVIEW') && (
                   <button
                     onClick={() => router.push(`/organizer/add-items/${saleId}/review`)}
-                    className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg transition-colors"
+                    className="w-full bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded-lg transition-colors"
                   >
                     Review & Publish ({rapidItems.filter((i) => i.draftStatus === 'PENDING_REVIEW').length} ready)
                   </button>
@@ -3139,7 +3139,7 @@ const AddItemsDetailPage = () => {
                       type="button"
                       onClick={() => setItemSearch('')}
                       aria-label="Clear search"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-warm-400 hover:text-warm-700 dark:text-warm-500 dark:hover:text-warm-200 text-lg leading-none"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-warm-400 hover:text-warm-700 dark:text-warm-400 dark:hover:text-warm-200 text-lg leading-none"
                     >
                       &times;
                     </button>
@@ -3380,7 +3380,7 @@ const AddItemsDetailPage = () => {
                             onClick={(e) => e.stopPropagation()}
                             className="rounded cursor-pointer"
                           />
-                          <span className="text-warm-400 dark:text-gray-500 text-sm">{isExpanded ? '▲' : '▼'}</span>
+                          <span className="text-warm-400 dark:text-gray-400 text-sm">{isExpanded ? '▲' : '▼'}</span>
                         </div>
                         {/* Thumbnail: links to public item page (no target="_blank" to preserve PWA back-navigation) */}
                         <a
@@ -3608,7 +3608,7 @@ const AddItemsDetailPage = () => {
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                               <label htmlFor={`cost-basis-${item.id}`} className="block text-xs font-medium text-warm-700 dark:text-warm-300 mb-1">
-                                Cost basis <span className="font-normal text-warm-400 dark:text-warm-500">(optional)</span>
+                                Cost basis <span className="font-normal text-warm-400 dark:text-warm-400">(optional)</span>
                               </label>
                               <input
                                 id={`cost-basis-${item.id}`}
@@ -3626,7 +3626,7 @@ const AddItemsDetailPage = () => {
                             {orgTier === 'TEAMS' && (
                               <div>
                                 <label htmlFor={`consignor-${item.id}`} className="block text-xs font-medium text-warm-700 dark:text-warm-300 mb-1">
-                                  Consignor <span className="font-normal text-warm-400 dark:text-warm-500">(optional)</span>
+                                  Consignor <span className="font-normal text-warm-400 dark:text-warm-400">(optional)</span>
                                 </label>
                                 <ConsignorSearchSelect
                                   inputId={`consignor-${item.id}`}
@@ -3781,7 +3781,7 @@ const AddItemsDetailPage = () => {
                               className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-warm-700 dark:text-warm-300 hover:bg-warm-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
                             >
                               <span>eBay Category{editState.ebayCategoryName ? `. ${editState.ebayCategoryName}` : ''}</span>
-                              <span className="text-warm-400 dark:text-gray-500">{itemEbaySectionOpen[item.id] ? '▲' : '▼'}</span>
+                              <span className="text-warm-400 dark:text-gray-400">{itemEbaySectionOpen[item.id] ? '▲' : '▼'}</span>
                             </button>
                             {itemEbaySectionOpen[item.id] && (
                               <div className="px-3 pb-3 space-y-3">
@@ -3819,7 +3819,7 @@ const AddItemsDetailPage = () => {
                                 onClick={() => handlePublishItem(item)}
                                 disabled={publishingItemId !== null || bulkUpdateMutation.isPending}
                                 title="Saves your changes, then publishes this item"
-                                className="px-4 py-1.5 bg-green-600 hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600 text-white text-sm font-semibold rounded transition-colors disabled:opacity-50"
+                                className="px-4 py-1.5 bg-green-700 hover:bg-green-800 dark:bg-green-700 dark:hover:bg-green-600 text-white text-sm font-semibold rounded transition-colors disabled:opacity-50"
                               >
                                 {publishingItemId === item.id ? 'Publishing...' : 'Publish'}
                               </button>
@@ -3922,7 +3922,7 @@ const AddItemsDetailPage = () => {
                   </span>
                 )}
               </div>
-              <span className="text-warm-400 dark:text-gray-500 text-sm">{bundlePanelOpen ? '▲' : '▼'}</span>
+              <span className="text-warm-400 dark:text-gray-400 text-sm">{bundlePanelOpen ? '▲' : '▼'}</span>
             </button>
 
             {bundlePanelOpen && (
@@ -4006,7 +4006,7 @@ const AddItemsDetailPage = () => {
                         {bundleItemIds.size > 0 && (() => {
                           const selectedItems = (items as any[]).filter((i: any) => bundleItemIds.has(i.id));
                           const total = selectedItems.reduce((sum: number, i: any) => sum + (Number(i.price) || 0), 0);
-                          return total > 0 ? <span className="ml-2 text-xs text-warm-400 dark:text-gray-500 font-normal">Individual total: ${total.toFixed(2)}</span> : null;
+                          return total > 0 ? <span className="ml-2 text-xs text-warm-400 dark:text-gray-400 font-normal">Individual total: ${total.toFixed(2)}</span> : null;
                         })()}
                       </label>
                       <input
@@ -4036,7 +4036,7 @@ const AddItemsDetailPage = () => {
                       {bundleItemIds.size > 0 && <span className="ml-2 text-amber-600 dark:text-amber-400 font-medium">({bundleItemIds.size} selected)</span>}
                     </label>
                     {(items as any[]).length === 0 ? (
-                      <p className="text-xs text-warm-400 dark:text-gray-500">Add items to your sale first.</p>
+                      <p className="text-xs text-warm-400 dark:text-gray-400">Add items to your sale first.</p>
                     ) : (
                       <div className="max-h-48 overflow-y-auto border border-warm-200 dark:border-gray-700 rounded-lg divide-y divide-warm-100 dark:divide-gray-700">
                         {(items as any[]).map((item: any) => (
@@ -4463,7 +4463,7 @@ const AddItemsDetailPage = () => {
                   }
                   setShowWalkthrough(false);
                 }}
-                className="w-full mt-2 text-sm text-warm-400 dark:text-warm-500 hover:text-warm-600 dark:hover:text-warm-300 py-1 transition-colors"
+                className="w-full mt-2 text-sm text-warm-400 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-300 py-1 transition-colors"
               >
                 Skip for now
               </button>
@@ -4535,7 +4535,7 @@ const AddItemsDetailPage = () => {
                     <button
                       onClick={handleQuickbooksExport}
                       disabled={quickbooksExporting || quickbooksCount === 0}
-                      className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 disabled:opacity-50 transition-colors"
+                      className="flex-1 px-4 py-2 bg-green-700 text-white rounded-lg font-medium hover:bg-green-800 disabled:opacity-50 transition-colors"
                     >
                       {quickbooksExporting ? 'Generating...' : 'Download CSV'}
                     </button>

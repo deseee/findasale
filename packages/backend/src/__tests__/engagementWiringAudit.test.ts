@@ -45,6 +45,7 @@ describe('purchase engagement wiring', () => {
   it('the shared service only rewards a POS row that is a verified shopper card payment', () => {
     const svc = read('services/squarePurchaseEngagementService.ts');
     expect(svc).toContain('isVerifiedShopperCardPosRow');
-    expect(svc).toMatch(/cash_\|sq_test_\|pos_/);
+    expect(svc).toContain('SYNTHETIC_PAYMENT_REF.test(');
+    expect(read('services/referralPurchaseProof.ts')).toMatch(/cash_\|sq_test_\|pos_/);
   });
 });

@@ -13,6 +13,7 @@ const mockClaim = jest.fn();
 const mockComplete = jest.fn();
 const mockFail = jest.fn();
 const mockNotify = jest.fn();
+const mockNotices = jest.fn();
 
 jest.mock('../../lib/prisma', () => ({
   prisma: {
@@ -21,6 +22,7 @@ jest.mock('../../lib/prisma', () => ({
       updateMany: (...a: any[]) => mockUserUpdateMany(...a),
       update: (...a: any[]) => mockUserUpdate(...a),
     },
+    notification: { findMany: (...a: any[]) => mockNotices(...a) },
   },
 }));
 jest.mock('node-cron', () => ({ __esModule: true, default: { schedule: jest.fn() } }));
@@ -71,6 +73,7 @@ beforeEach(() => {
   mockFail.mockResolvedValue(true);
   mockChargeStoredCard.mockResolvedValue({ ok: true, paymentId: 'pay_1', status: 'COMPLETED' });
   mockNotify.mockResolvedValue(undefined);
+  mockNotices.mockResolvedValue([]);
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -312,6 +315,31 @@ describe('cancel at period end', () => {
 });
 
 describe('a Grandmaster who still pays', () => {
+  const told = (daysAgo: number) => mockNotices.mockResolvedValue([{ createdAt: new Date(Date.now() - daysAgo * DAY) }]);
+  beforeEach(() => told(5));
+
+  it.each([
+    ['nobody told them that the pass is free', () => mockNotices.mockResolvedValue([])],
+    ['they were told a moment ago', () => told(0)],
+    ['they were told two days ago', () => told(2)],
+    ['it cannot be checked', () => mockNotices.mockRejectedValue(new Error('down'))],
+  ])('is not charged while %s, and the period stays due', async (_when, notices) => {
+    notices();
+    mockUserFindMany.mockResolvedValueOnce([dueUser(new Date(Date.now() - DAY), { explorerRank: 'SAGE', guildXp: 12000 })]);
+    await processHuntPassBilling();
+    expect(mockClaim).not.toHaveBeenCalled();
+    expect(mockChargeStoredCard).not.toHaveBeenCalled();
+    expect(mockUserUpdateMany).not.toHaveBeenCalled();
+    expect(mockFail).not.toHaveBeenCalled();
+  });
+
+  it('the notice is looked for only for them: everyone else is charged without one', async () => {
+    mockUserFindMany.mockResolvedValueOnce([dueUser(new Date(Date.now() - DAY), { explorerRank: 'SAGE', guildXp: 11999 })]);
+    await processHuntPassBilling();
+    expect(mockNotices).not.toHaveBeenCalled();
+    expect(mockChargeStoredCard).toHaveBeenCalledTimes(1);
+  });
+
   it('is charged exactly as anyone else: same amount, period key and idempotency parts', async () => {
     const expiry = new Date(Date.now() - DAY);
     mockUserFindMany.mockResolvedValueOnce([dueUser(expiry, { explorerRank: 'GRANDMASTER' })]);

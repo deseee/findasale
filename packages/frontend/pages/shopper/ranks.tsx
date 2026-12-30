@@ -160,20 +160,20 @@ const RankCard: React.FC<RankCardProps> = ({
       `}
     >
       {/* Header: Rank badge + name + threshold */}
-      <div className="flex items-start justify-between mb-4">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
         <div className="flex items-center gap-3">
           <span className="text-4xl">{config.emoji}</span>
           <div>
             <h2 className={`text-2xl font-bold ${isLocked ? 'text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-white'}`}>
               {config.label}
             </h2>
-            <p className={`text-sm ${isLocked ? 'text-gray-400 dark:text-gray-500' : 'text-gray-600 dark:text-gray-400'}`}>
+            <p className={`text-sm ${isLocked ? 'text-gray-400 dark:text-gray-400' : 'text-gray-600 dark:text-gray-400'}`}>
               {formatXp(threshold)} XP
             </p>
           </div>
         </div>
         {isCurrentRank && (
-          <div className="px-3 py-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-xs font-semibold rounded-full">
+          <div className="whitespace-nowrap px-3 py-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-xs font-semibold rounded-full">
             📍 Your rank
           </div>
         )}
@@ -190,7 +190,7 @@ const RankCard: React.FC<RankCardProps> = ({
               size={18}
               className={`flex-shrink-0 mt-0.5 ${
                 isLocked
-                  ? 'text-gray-400 dark:text-gray-500'
+                  ? 'text-gray-400 dark:text-gray-400'
                   : 'text-emerald-600 dark:text-emerald-400'
               }`}
             />
@@ -225,7 +225,7 @@ const RankCard: React.FC<RankCardProps> = ({
             </span>{' '}
             XP
             <br />
-            <span className="text-xs text-gray-500 dark:text-gray-500">
+            <span className="text-xs text-gray-500 dark:text-gray-400">
               {formatXp(xpToUnlock)} XP to go
             </span>
           </p>

@@ -12,6 +12,7 @@
  *  - "Start Line" opens the line for the sale day (nobody can join before that) and adds checked-in shoppers and
  *    text subscribers who are not in it yet
  *  - Auto-polls every 10 seconds
+ *  - A deleted sale keeps its page: who was waiting, with nothing left to press
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -22,8 +23,10 @@ import Link from 'next/link';
 import { useAuth } from '../../../components/AuthContext';
 import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import TierGate from '../../../components/TierGate';
 import ConfirmDialog from '../../../components/ConfirmDialog';
+import LineNotYours from '../../../components/LineNotYours';
 
 interface LineEntry {
   id: string;
@@ -75,7 +78,7 @@ const STATUS_COLOR: Record<LineEntry['status'], string> = {
   WAITING: 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
   NOTIFIED: 'bg-blue-50 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
   ENTERED: 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300',
-  CANCELLED: 'bg-warm-100 text-warm-500 dark:bg-gray-800 dark:text-gray-500',
+  CANCELLED: 'bg-warm-100 text-warm-500 dark:bg-gray-800 dark:text-gray-400',
 };
 
 const LineQueuePage = () => {
@@ -84,9 +87,12 @@ const LineQueuePage = () => {
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const { tierLoading } = useOrganizerTier();
+  const isOrganizer = !!user?.roles?.includes('ORGANIZER');
   // The server decides per sale: PRO/TEAMS, or a SIMPLE organizer's own sale with the paid $9.99 upgrade
   // (backend lib/saleProFeatures.ts). A 403 TIER_REQUIRED from the status endpoint shows the upgrade card.
   const [planLocked, setPlanLocked] = useState(false);
+  const [notYours, setNotYours] = useState(false);
+  const [saleDeleted, setSaleDeleted] = useState(false);
 
   const [entries, setEntries] = useState<LineEntry[]>([]);
   const [saleTitle, setSaleTitle] = useState('');
@@ -109,7 +115,7 @@ const LineQueuePage = () => {
     if (!saleId || tierLoading) return;
     // Once the server has said this sale's plan does not include the line, stop polling an endpoint that
     // would only answer 403 again.
-    if (planLocked) {
+    if (planLocked || notYours || !isOrganizer) {
       setIsLoading(false);
       return;
     }
@@ -120,12 +126,18 @@ const LineQueuePage = () => {
       setSaleTitle(Array.isArray(res.data) ? '' : res.data.saleTitle ?? '');
       setLineOpen(Array.isArray(res.data) ? null : res.data.open);
       setAcceptingJoins(Array.isArray(res.data) ? false : !!res.data.acceptingJoins);
+      setSaleDeleted(!Array.isArray(res.data) && !!res.data.saleDeleted);
       setLoadError(null);
       setLastSyncedAt(new Date());
       hasLoadedOnce.current = true;
     } catch (err: any) {
       if (err?.response?.status === 403 && err?.response?.data?.code === 'TIER_REQUIRED') {
         setPlanLocked(true);
+        return;
+      }
+      const code = err?.response?.data?.code;
+      if (err?.response?.status === 403 && (!code || code === 'ORGANIZER_PROFILE_REQUIRED')) {
+        setNotYours(true); // another organizer's sale, for example the one whose team they are on
         return;
       }
       // Only surface the error on first-load failure.
@@ -136,7 +148,7 @@ const LineQueuePage = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [saleId, tierLoading, planLocked]);
+  }, [saleId, tierLoading, planLocked, notYours, isOrganizer]);
 
   useEffect(() => {
     loadStatus();
@@ -150,17 +162,12 @@ const LineQueuePage = () => {
     return () => clearInterval(tick);
   }, []);
 
-  // Auth guard: redirect non-organizers AFTER all hooks have run (Rules of Hooks).
-  useEffect(() => {
-    if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
-    }
-  }, [authLoading, user, router]);
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin && router.isReady, `/login?redirect=${encodeURIComponent(`/organizer/line-queue/${saleId}`)}`);
 
-  // Render guard — runs identically on every render (no hooks below this point).
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    return null;
-  }
+  // No hooks below this point.
+  if (needsLogin) return null;
+  if (!authLoading && (!isOrganizer || notYours)) return <LineNotYours />;
 
   const handleAction = async (
     label: string,
@@ -174,6 +181,7 @@ const LineQueuePage = () => {
       await loadStatus();
     } catch (err: any) {
       showToast(err?.response?.data?.message ?? `Failed: ${label}`, 'error');
+      if (err?.response?.status === 404) await loadStatus(); // the sale was deleted, or that person has left
     } finally {
       setActionLoading(null);
     }
@@ -194,6 +202,7 @@ const LineQueuePage = () => {
         return;
       }
       setStartResult({ ok: false, text: err?.response?.data?.message ?? 'Could not start the line. Try again.' });
+      if (err?.response?.status === 404) await loadStatus();
     } finally {
       setActionLoading(null);
     }
@@ -202,7 +211,7 @@ const LineQueuePage = () => {
   const waiting = entries.filter(e => e.status === 'WAITING');
   const notified = entries.filter(e => e.status === 'NOTIFIED');
   const entered = entries.filter(e => e.status === 'ENTERED');
-  const active = entries.filter(e => e.status !== 'CANCELLED');
+  const active = entries.filter(e => (saleDeleted ? e.status === 'WAITING' || e.status === 'NOTIFIED' : e.status !== 'CANCELLED'));
 
   return (
     <>
@@ -247,6 +256,23 @@ const LineQueuePage = () => {
           })()}
           {!lastSyncedAt && <div className="mb-4" />}
 
+          {saleDeleted && (
+            <div role="status" className="mb-6 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 p-4 text-amber-900 dark:text-amber-200">
+              <p className="font-semibold">This sale was deleted</p>
+              <p className="text-sm mt-1">
+                Its line is over, so nobody can join or be called.{' '}
+                {active.length === 0
+                  ? 'Nobody was waiting.'
+                  : `${active.length === 1 ? 'This person was' : `These ${active.length} people were`} still in line. Their page says the sale was called off.`}
+              </p>
+              <Link href="/organizer/sales" className="inline-block mt-2 text-sm font-semibold underline">
+                Go to your sales
+              </Link>
+            </div>
+          )}
+
+          {!isLoading && !saleDeleted && (
+          <>
           {/* Stats bar */}
           <div className="grid grid-cols-3 gap-3 mb-6">
             <div className="card p-4 text-center bg-white dark:bg-gray-800">
@@ -391,6 +417,8 @@ const LineQueuePage = () => {
               {actionLoading === 'notifyAll' ? 'Sending…' : 'Notify All'}
             </button>
           </div>
+          </>
+          )}
 
           {isLoading && (
             <div className="text-center text-warm-500 dark:text-gray-400 py-10">Loading line…</div>
@@ -413,7 +441,7 @@ const LineQueuePage = () => {
             </div>
           )}
 
-          {!isLoading && !loadError && active.length === 0 && (
+          {!isLoading && !loadError && !saleDeleted && active.length === 0 && (
             <div className="text-center py-12">
               <p className="text-4xl mb-3">🏁</p>
               <p className="text-warm-600 dark:text-gray-400 font-medium">No one in line yet.</p>
@@ -436,7 +464,7 @@ const LineQueuePage = () => {
                   <div className="flex-1 min-w-[calc(100%-3.25rem)] sm:min-w-0">
                     <p className="font-semibold text-warm-900 dark:text-gray-100 break-words">{entry.user.name}</p>
                     <p className="text-xs text-warm-600 dark:text-gray-400">
-                      {entry.user.phone ?? 'No phone. Cannot SMS'}
+                      {entry.user.phone ?? (saleDeleted ? 'No phone number' : 'No phone. Cannot SMS')}
                     </p>
                     {entry.status === 'WAITING' && entry.waitingSince && (
                       <p className="text-xs text-warm-600 dark:text-gray-400">
@@ -448,7 +476,7 @@ const LineQueuePage = () => {
                     <span className={`text-xs px-2 py-1 rounded-full font-medium ${STATUS_COLOR[entry.status]}`}>
                       {STATUS_LABEL[entry.status]}
                     </span>
-                    {(entry.status === 'WAITING' || entry.status === 'NOTIFIED') && (
+                    {!saleDeleted && (entry.status === 'WAITING' || entry.status === 'NOTIFIED') && (
                       <button
                         disabled={actionLoading !== null}
                         onClick={() => handleAction(
@@ -463,7 +491,7 @@ const LineQueuePage = () => {
                       </button>
                     )}
                   </div>
-                  {(entry.status === 'WAITING' || entry.status === 'NOTIFIED') && (
+                  {!saleDeleted && (entry.status === 'WAITING' || entry.status === 'NOTIFIED') && (
                     <div className="w-full flex justify-end gap-2">
                       <button
                         disabled={actionLoading !== null}

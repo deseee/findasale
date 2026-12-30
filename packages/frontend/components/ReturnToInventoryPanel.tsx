@@ -106,7 +106,7 @@ const ReturnToInventoryPanel: React.FC<ReturnToInventoryPanelProps> = ({
             <p className="text-sm text-warm-600 dark:text-gray-400 mb-1">
               {result.skipped.length} item{result.skipped.length !== 1 ? 's' : ''} skipped:
             </p>
-            <ul className="text-sm text-warm-500 dark:text-gray-500 space-y-1 pl-4">
+            <ul className="text-sm text-warm-500 dark:text-gray-400 space-y-1 pl-4">
               {result.skipped.map((item) => (
                 <li key={item.id}>
                   {item.title}, <span className="italic">{reasonLabel(item.reason)}</span>
@@ -171,7 +171,7 @@ const ReturnToInventoryPanel: React.FC<ReturnToInventoryPanelProps> = ({
               <span className="block text-sm font-medium text-warm-900 dark:text-white truncate">
                 {item.title}
               </span>
-              <span className="block text-xs text-warm-400 dark:text-gray-500">
+              <span className="block text-xs text-warm-400 dark:text-gray-400">
                 {item.category ?? 'Uncategorized'}
                 {item.price != null ? ` · $${item.price.toFixed(2)}` : ''}
               </span>

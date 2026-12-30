@@ -20,7 +20,7 @@ export default function ListingPhoto({ photoUrl, alt }: { photoUrl: string | nul
   if (!src || failedSrc === src) {
     return (
       <div className="aspect-video w-full bg-warm-100 dark:bg-gray-800 flex items-center justify-center">
-        <span className="text-warm-400 dark:text-gray-500 text-sm">No photo</span>
+        <span className="text-warm-400 dark:text-gray-400 text-sm">No photo</span>
       </div>
     );
   }

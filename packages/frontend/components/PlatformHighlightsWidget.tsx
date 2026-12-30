@@ -79,7 +79,7 @@ export default function PlatformHighlightsWidget() {
           </div>
         </div>
       ) : isError || !data ? (
-        <p className="text-sm text-warm-400 dark:text-warm-500">Platform data unavailable</p>
+        <p className="text-sm text-warm-400 dark:text-warm-400">Platform data unavailable</p>
       ) : (
         <div className="space-y-4">
           {/* Coverage score + headline stats row */}

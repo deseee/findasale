@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import type { Organizer } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth';
 import { createNotification } from '../lib/notificationService';
+import { peopleInLine, tellPeopleInLine } from '../services/lineSaleOffService';
 import { notifyFollowersOfNewSale } from '../services/followerNotificationService';
 import { syncOrganizerTier } from '../services/tierService';
 import { notifyMatchedBuyers } from '../services/buyerMatchService';
@@ -869,7 +870,10 @@ async function resolveVendorBoothIdForSale(
   return { ok: true, vendorBoothId: undefined };
 }
 
-/** A storefront that never closes is for the TEAMS plan. On create, on edit when a sale becomes one, on a copy and on publish. */
+/**
+ * A storefront that never closes is for the TEAMS plan. On create, on edit when a sale becomes one, and on a copy. One that
+ * exists can be closed, published and reopened on any plan.
+ */
 const STOREFRONT_NEEDS_TEAMS = {
   message: 'Storefront requires TEAMS tier',
   code: 'RETAIL_MODE_REQUIRES_TEAMS',
@@ -1035,6 +1039,7 @@ export const createSale = async (req: AuthRequest, res: Response) => {
           await awardXp(req.user.id, 'FIRST_SALE_CREATED', XP_AWARDS.FIRST_SALE_CREATED, {
             saleId: sale.id,
             description: 'First sale created!',
+            idempotencyKey: `FIRST_SALE_CREATED:${req.user.id}`,
           });
         }
       } catch (err) {
@@ -1361,6 +1366,10 @@ export const deleteSale = async (req: AuthRequest, res: Response) => {
         `"${existingSale.title}" was removed by the organizer. Your hold on "${itemTitle}" has been released.`,
     });
 
+    // Read after the delete, which nobody joins the line after. In the background: a long line must not hold up the answer.
+    const waitingInLine = await peopleInLine(existingSale);
+    void tellPeopleInLine(waitingInLine, existingSale, 'deleted');
+
     // ADR 2026-07-11: on-demand ISR revalidation. 2026-10-23 (first-sale QA): the sale's
     // own /sales/[id] page and its item pages are ISR-cached for up to 7 days, so a deleted
     // sale kept rendering publicly until they were purged too. Only public statuses
@@ -1375,7 +1384,7 @@ export const deleteSale = async (req: AuthRequest, res: Response) => {
     res.json({
       message: 'Sale deleted successfully',
       hadActivity,
-      counts: { soldItems: soldItemCount, purchases: purchaseCount, reviews: reviewCount, affiliateLinks: affiliateLinkCount, holdsReleased: holdsReleasedCount },
+      counts: { soldItems: soldItemCount, purchases: purchaseCount, reviews: reviewCount, affiliateLinks: affiliateLinkCount, holdsReleased: holdsReleasedCount, waitingInLine: waitingInLine.length },
     });
   } catch (error) {
     console.error(error);
@@ -1601,10 +1610,6 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    if (status === 'PUBLISHED' && existingSale.saleType === 'RETAIL' && !isAdmin && !mayRunStorefront(organizerProfile)) {
-      return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
-    }
-
     if (status === 'PUBLISHED' && lacksCity(existingSale)) return res.status(400).json(ADDRESS_LACKS_CITY);
 
     // Feature #249: Check concurrent sales gate when transitioning DRAFT → PUBLISHED or ENDED → PUBLISHED
@@ -1753,7 +1758,8 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
             if (!existingSalePublishedXp) {
               awardXp(org.userId, 'SALE_PUBLISHED', XP_AWARDS.SALE_PUBLISHED, {
                 saleId: updated.id,
-                description: 'First sale published milestone'
+                description: 'First sale published milestone',
+                idempotencyKey: `SALE_PUBLISHED:${org.userId}`,
               }).catch(err =>
                 console.error('[XP] Failed to award SALE_PUBLISHED XP:', err)
               );
@@ -2619,6 +2625,7 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
 
     // #120: Store cancellation reason and mark as cancelled
     const reason = cancellationReason || 'NOT_PROVIDED';
+    const waitingInLine = await peopleInLine(existingSale); // read first: a cancelled sale has no line any more
     const cancelled = await prisma.sale.update({
       where: { id },
       data: {
@@ -2643,6 +2650,7 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
       notificationBody: (itemTitle) =>
         `"${existingSale.title}" was cancelled by the organizer. Your hold on "${itemTitle}" has been released.`,
     });
+    void tellPeopleInLine(waitingInLine, existingSale, 'cancelled');
 
     // ADR 2026-07-11: on-demand ISR revalidation — a cancelled sale that was
     // PUBLISHED needs to drop off its city listing page; its own /sales/[id]
@@ -2699,7 +2707,8 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
       where: { id: saleId },
     });
 
-    if (!sale || sale.deletedAt) {
+    // Only a live sale counts, as for page views (pointsController.trackSaleVisit)
+    if (!sale || sale.deletedAt || sale.status !== 'PUBLISHED') {
       res.status(404).json({ message: 'Sale not found.' });
       return;
     }
@@ -2737,7 +2746,7 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
 
     // Feature: Record referral tranche sale visit (non-blocking)
     try {
-      await referralTrancheService.recordSaleVisit(userId, saleId);
+      await referralTrancheService.recordSaleVisit(userId);
     } catch (err) {
       console.error('[referralTranche] recordSaleVisit failed:', err);
       // Never fail the visit recording due to tranche logic

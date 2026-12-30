@@ -485,6 +485,14 @@ it('POST /sales/:id/visit has the same limits as the page view and says so', asy
   expect((await send(recordVisit, 'flagged', { id: 'a' })).body).toEqual({ message: 'Visit recorded.', xpAwarded: 0, guildXp: 0 });
 });
 
+it('a visit to a sale that is not live is no visit', async () => {
+  for (const status of ['DRAFT', 'ENDED', 'CANCELLED']) {
+    sales.set('closed', { ...sales.get('a')!, id: 'closed', status });
+    expect((await send(recordVisit, SHOPPER, { id: 'closed' })).code).toBe(404);
+  }
+  expect(ledger).toEqual([]);
+});
+
 it('photo station scan counts with check-ins, photo share with page views', async () => {
   earned('SALE_CHECKIN', 5, 'c');
   expect((await send(photoStationScan, SHOPPER, { saleId: 'a' })).body).toMatchObject({ xpAwarded: 5, alreadyScanned: false });

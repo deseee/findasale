@@ -8,7 +8,8 @@ import { hideSourceName } from '../utils/saleTimeZone';
 import { createNotification } from '../services/notificationService';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
 import { HUNT_PASS_SELECT } from '../lib/huntPass';
-import { awardXp, awardCappedXp, spendXp, getSpendableXp, XP_AWARDS } from '../services/xpService';
+import { awardCappedXp, spendXp, getSpendableXp, XP_AWARDS } from '../services/xpService';
+import { isOwnSaleForXp } from '../services/saleVisitXpService';
 import { getInclusivePlatformFeeRate, calculateInclusiveCommissionCents, MIN_CARD_SALE_CENTS, SubscriptionTier } from '../utils/feeCalculator'; // Fee-precedence bug fix (2026-08-24): this file had its OWN local getPlatformFeeRate; inclusive-fee migration (2026-09-24, Patrick ruling) -- bounty Square purchase is buyer-initiated online checkout
 // shadow (hardcoded 0.10 for PRO/TEAMS too) that was never touched by the 2026-08-22 fee-precedence
 // fix applied everywhere else (stripeController.ts, terminalController.ts, jobs/auctionJob.ts,
@@ -1117,26 +1118,6 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
       // Square's own idempotency check before reaching here again).
       await settleCashDebtCollection({ organizerId: submission.item.sale!.organizerId, debtAppliedCents: squareDebtAppliedCents });
 
-      // BUG FIX (Gap 1, 2026-09-09): XP deduct/award now happen HERE -- immediately after the
-      // Square charge is confirmed successful -- instead of unconditionally before any charge
-      // was even attempted (the pre-existing bug this fix closes; see the removed Steps 2-3
-      // comment above). Best-effort / non-blocking: Square has already captured real money by
-      // this line, so a rare XP-balance race must never strand a paying buyer without their
-      // item -- same posture as this file's other fire-and-forget XP awards (e.g.
-      // fulfillBounty above).
-      await spendXp(
-        userId,
-        XP_BOUNTY_COST,
-        'BOUNTY_FULFILLMENT',
-        { description: `Bounty submission purchase: ${submission.item.title}` }
-      ).catch(err => console.error(`[completeBountyPurchase][square] spendXp failed (non-fatal, charge already succeeded) for user ${userId}:`, err));
-      await awardXp(
-        submission.organizerId,
-        'BOUNTY_FULFILLMENT',
-        XP_ORGANIZER_REWARD,
-        { description: `Earned from bounty submission: ${submission.item.title}` }
-      ).catch(err => console.error(`[completeBountyPurchase][square] awardXp failed (non-fatal, charge already succeeded) for organizer ${submission.organizerId}:`, err));
-
       // Step 5 (Square): Update submission status to PURCHASED -- identical to the Stripe
       // branch's Step 5 below, just reached from this earlier return.
       const squareUpdatedSubmission = await prisma.bountySubmission.update({
@@ -1190,11 +1171,29 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
           bountyId: submission.bountyId,
           purchaseId: squarePurchase.id,
           status: squareUpdatedSubmission.status,
-          xpDeducted: XP_BOUNTY_COST,
-          organizerXpAwarded: XP_ORGANIZER_REWARD,
+          xpDeducted: 0, // the first request moved the XP
+          organizerXpAwarded: 0,
           processor: 'SQUARE',
         });
       }
+
+      // BUG FIX (Gap 1, 2026-09-09): XP is deducted and awarded only once the Square charge is confirmed, never before one
+      // was attempted. 2026-12-30: and only once its purchase is recorded, so a replayed request moves no XP a second time
+      // and a dispute or a refund finds the award by its purchase. Best-effort: Square has captured real money by now, so a
+      // rare XP-balance race must never strand a paying buyer without their item. The award never throws. It has a monthly
+      // limit (MONTHLY_XP_CAPS.BOUNTY_FULFILLMENT), and buying from a sale you run earns the seller nothing.
+      await spendXp(
+        userId,
+        XP_BOUNTY_COST,
+        'BOUNTY_FULFILLMENT',
+        { description: `Bounty submission purchase: ${submission.item.title}` }
+      ).catch(err => console.error(`[completeBountyPurchase][square] spendXp failed (non-fatal, charge already succeeded) for user ${userId}:`, err));
+      const buysFromOwnSale = await isOwnSaleForXp(userId, submission.item.sale!);
+      const organizerAward = buysFromOwnSale ? null : await awardCappedXp(submission.organizerId, 'BOUNTY_FULFILLMENT', XP_ORGANIZER_REWARD, {
+        purchaseId: squarePurchase.id,
+        description: `Earned from bounty submission: ${submission.item.title}`,
+      }, 'purchase');
+      const organizerXpAwarded = organizerAward?.xpAwarded ?? 0;
 
       // Fingerprint hygiene (2026-09-30): a card sale with no fingerprint bypasses dedup / self-dealing checks; structured warn so it is greppable.
       if (!chargeResult.cardFingerprint) {
@@ -1276,7 +1275,7 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
         submission.organizerId,
         'BOUNTY_PURCHASED',
         'Bounty Purchased!',
-        `Your submission was purchased! You earned ${XP_ORGANIZER_REWARD} XP.`,
+        organizerXpAwarded > 0 ? `Your submission was purchased! You earned ${organizerXpAwarded} XP.` : 'Your submission was purchased!',
         `/bounties/submissions`,
         'OPERATIONAL'
       );
@@ -1290,7 +1289,7 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
         purchaseId: squarePurchase.id,
         status: squareUpdatedSubmission.status,
         xpDeducted: XP_BOUNTY_COST,
-        organizerXpAwarded: XP_ORGANIZER_REWARD,
+        organizerXpAwarded,
         processor: 'SQUARE',
       });
     }

@@ -624,7 +624,7 @@ const OrganizerHoldsPage = () => {
                   onClick={() => handleBatch('markSold')}
                   disabled={batchMutation.isPending || selectionHasPaymentOut}
                   title={selectionHasPaymentOut ? 'A selected hold already has a payment request out. Cancel it first, or wait for the shopper to pay.' : undefined}
-                  className="text-sm bg-green-600 hover:bg-green-700 text-white px-4 py-1.5 rounded-md disabled:opacity-50 transition-colors"
+                  className="text-sm bg-green-700 hover:bg-green-800 text-white px-4 py-1.5 rounded-md disabled:opacity-50 transition-colors"
                 >
                   Mark Sold
                 </button>
@@ -675,7 +675,7 @@ const OrganizerHoldsPage = () => {
                     >
                       <div className="flex items-center gap-3">
                         <span className="text-warm-900 dark:text-warm-100 font-semibold">{group.buyerName}</span>
-                        <span className="text-warm-400 dark:text-warm-500 text-sm">{group.buyerEmail}</span>
+                        <span className="text-warm-400 dark:text-warm-400 text-sm">{group.buyerEmail}</span>
                         {typeof group.holds[0].user.fraudConfidenceScore === 'number' && (
                           <FraudBadge confidenceScore={group.holds[0].user.fraudConfidenceScore} size="sm" />
                         )}
@@ -698,7 +698,7 @@ const OrganizerHoldsPage = () => {
                         </span>
                       </div>
                       <svg
-                        className={`h-5 w-5 text-warm-400 dark:text-warm-500 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                        className={`h-5 w-5 text-warm-400 dark:text-warm-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
                         fill="none"
                         stroke="currentColor"
                         viewBox="0 0 24 24"
@@ -730,7 +730,7 @@ const OrganizerHoldsPage = () => {
                                   className="w-full h-full object-cover"
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center text-warm-400 dark:text-warm-500 text-2xl">📷</div>
+                                <div className="w-full h-full flex items-center justify-center text-warm-400 dark:text-warm-400 text-2xl">📷</div>
                               )}
                             </div>
 
@@ -755,7 +755,7 @@ const OrganizerHoldsPage = () => {
                                       onClick={() => updateMutation.mutate({ id: hold.id, status: 'CONFIRMED' })}
                                       disabled={updateMutation.isPending}
                                       title="Approve this hold. Shopper will be notified they can come pick up the item"
-                                      className="text-xs bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded disabled:opacity-50"
+                                      className="text-xs bg-green-700 hover:bg-green-800 text-white px-3 py-1 rounded disabled:opacity-50"
                                     >
                                       Approve Hold
                                     </button>
@@ -804,7 +804,7 @@ const OrganizerHoldsPage = () => {
                                   invoice bundles by shopper, so the card has to say it. */}
                               <p className="text-xs text-warm-600 dark:text-warm-300 mt-0.5">
                                 Held by <span className="font-medium text-warm-800 dark:text-warm-100">{hold.user.name}</span>
-                                <span className="text-warm-400 dark:text-warm-500"> · {hold.user.email}</span>
+                                <span className="text-warm-400 dark:text-warm-400"> · {hold.user.email}</span>
                               </p>
                               {hold.note && (
                                 <p className="text-xs text-warm-600 dark:text-warm-400 mt-1 italic">"{hold.note}"</p>
@@ -852,7 +852,7 @@ const OrganizerHoldsPage = () => {
                                   audience="organizer"
                                   holderName={hold.user.name}
                                 />
-                                <span className="text-xs text-warm-400 dark:text-warm-500">
+                                <span className="text-xs text-warm-400 dark:text-warm-400">
                                   Placed {formatDistanceToNow(parseISO(hold.createdAt), { addSuffix: true })}
                                 </span>
                               </div>

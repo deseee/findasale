@@ -73,7 +73,7 @@ export default function UGCModerationPage() {
               {photos.length > 0 && (
                 <div
                   className="px-4 py-2 rounded-full text-white font-semibold text-lg"
-                  style={{ backgroundColor: '#8FB897' }}
+                  style={{ backgroundColor: '#3E6E53' }}
                 >
                   {photos.length} Pending
                 </div>
@@ -200,7 +200,7 @@ export default function UGCModerationPage() {
                         onClick={() => handleApprove(photo.id)}
                         disabled={moderateMutation.isPending}
                         className="flex-1 px-3 py-2 text-white rounded-lg hover:opacity-90 transition-opacity text-sm font-medium disabled:opacity-50"
-                        style={{ backgroundColor: '#8FB897' }}
+                        style={{ backgroundColor: '#3E6E53' }}
                       >
                         Approve
                       </button>

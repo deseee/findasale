@@ -112,7 +112,7 @@ Yes. Your storefront is one of your sales. You can still create separate timed s
 All its currently-listed items remain live. Nothing is removed or reset. The change is that the sale no longer has dates.
 
 **Can I turn Retail Mode off?**
-Yes. Open **Edit Sale**, change **Sale Type** to another kind of sale, and set a start and end date. Existing items are not affected. You can also close the storefront. Reopening it needs the TEAMS plan.
+Yes. Open **Edit Sale**, change **Sale Type** to another kind of sale, and set a start and end date. Existing items are not affected. You can also close the storefront and reopen it later.
 
 **Does Retail Mode cost extra on top of TEAMS?**
 No. Retail Mode is included in the TEAMS plan, at no additional charge.
@@ -121,7 +121,7 @@ No. Retail Mode is included in the TEAMS plan, at no additional charge.
 No. Retail Mode requires TEAMS. Upgrade your account to TEAMS to use it.
 
 **What happens to my storefront if I leave TEAMS?**
-It isn't taken down. You can still edit it, close it, or change it into a sale with dates. Making, copying, publishing or reopening a storefront needs TEAMS again.
+It isn't taken down. You can still edit it, close it and reopen it, or change it into a sale with dates. Making a new storefront, copying one, or turning another sale into one needs TEAMS again.
 
 **Will shoppers know my store is in Retail Mode?**
 They'll see "Always open" on your storefront instead of a countdown or date range. They won't see the words "Retail Mode."
