@@ -23,6 +23,7 @@ import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
+import OrganizerReturnRequests from '../../components/OrganizerReturnRequests';
 import Head from 'next/head';
 import Link from 'next/link';
 
@@ -230,6 +231,8 @@ const OrganizerOrdersPage = () => {
               Something went wrong loading your orders. Please refresh to try again.
             </div>
           )}
+
+          <OrganizerReturnRequests enabled={!!user?.id} />
 
           <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
             <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">

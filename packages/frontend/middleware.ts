@@ -447,6 +447,10 @@ export const config = {
     { source: '/api/planner/chat' },
     { source: '/api/digest/subscribe' },
     { source: '/api/notifications/(subscribe|subscribe-guest)' },
+    // A consignor's own links: the request form, the portal's buttons and the payout confirmation. None needs a login.
+    { source: '/api/consignor-intake/([^/]+)/submit' },
+    { source: '/api/consignors/portal/([^/]+)/(square/start|square/callback|square/refresh|square/disconnect|square/resend-confirmation|data-removal-request|agreement/accept)' },
+    { source: '/api/consignors/payout-account/confirm' },
     // Account and admin calls that no current browser made (every one sends Sec-Fetch-Site), so the backend's automatic
     // watch can tell a script's own address from our proxy's. Page views carry that header and never match.
     {
