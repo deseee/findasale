@@ -180,7 +180,7 @@ describe('sending', () => {
     mockSearch.findMany.mockResolvedValueOnce([row]).mockResolvedValueOnce([]).mockResolvedValueOnce([row]).mockResolvedValue([]);
     await runNotifyMeSender(t0);
     await runNotifyMeSender(t0);
-    const wheres = mockItem.findMany.mock.calls.map((c) => c[0].where.createdAt.gt.toISOString());
+    const wheres = mockItem.findMany.mock.calls.map((c) => c[0].where.AND.find((gate: any) => gate.OR?.[0].createdAt).OR[0].createdAt.gt.toISOString());
     expect(wheres).toEqual(['2026-09-25T00:00:00.000Z', '2026-09-25T00:00:00.000Z']);
     expect(mockSend).toHaveBeenCalledTimes(2);
   });

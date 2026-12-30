@@ -382,9 +382,17 @@ export async function newItemIdsFor(
     const { sql, params, bind } = matching({ viewer }, text);
     const at = `${bind(since)}::timestamp`;
     const { everything } = accessThen;
-    const heldThen = everything ? '' : ` OR NOT (true${notEmbargoedAccessSql(accessThen, at)})`;
     const from = newlyPublicFrom(since, stampedSince);
     const legendary = `(i."isLegendary" = true OR i.rarity = 'LEGENDARY')`;
+    let heldThen = '';
+    if (!everything) {
+      heldThen = `NOT (true${notEmbargoedAccessSql(accessThen, at)})`;
+      // The backfill gave every older Legendary item the time it ran, as if it had been held until then
+      if (stampedSince && stampedSince > since) {
+        heldThen = `(${heldThen} AND (NOT ${legendary} OR i."legendaryVisibleAt" IS NULL OR i."legendaryVisibleAt" > ${bind(stampedSince)}::timestamp))`;
+      }
+      heldThen = ` OR ${heldThen}`;
+    }
     const published = from ? ` OR (NOT ${legendary} AND i."legendaryVisibleAt" > ${bind(from.plain)}::timestamp AND i."legendaryVisibleAt" <= NOW())` : '';
     const publishedLegendary = from && everything ? ` OR (${legendary} AND i."legendaryVisibleAt" > ${bind(from.legendary)}::timestamp)` : '';
     const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(

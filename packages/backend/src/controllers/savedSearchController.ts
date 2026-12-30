@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import type { Prisma } from '@prisma/client';
 import { newItemIdsFor, newlyPublicFrom } from '../services/itemSearchService';
+import { publicStampsSince } from '../services/publicStamps';
 import { categoryWhere } from '../utils/categoryFilter';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { parseRarityFilter, rarityWhere } from '../utils/rarityFilter';
@@ -211,19 +212,21 @@ const newForMemberWhere = (accessThen: EarlyAccess, since: Date, now: Date, stam
   const { everything } = accessThen;
   const legendary: Prisma.ItemWhereInput[] = [{ isLegendary: true }, { rarity: 'LEGENDARY' }];
   const from = newlyPublicFrom(since, stampedSince);
+  // The backfill gave every older Legendary item the time it ran, as if it had been held until then
+  const realStamp: Prisma.ItemWhereInput =
+    stampedSince && stampedSince > since
+      ? { OR: [{ NOT: { OR: legendary } }, { legendaryVisibleAt: null }, { legendaryVisibleAt: { gt: stampedSince } }] }
+      : {};
   return {
     OR: [
       { createdAt: { gt: since } },
-      ...(everything ? [] : [{ NOT: notEmbargoedForAccessWhere(accessThen, since) }]),
+      ...(everything ? [] : [{ NOT: notEmbargoedForAccessWhere(accessThen, since), ...realStamp }]),
       ...(from ? [{ legendaryVisibleAt: { gt: from.plain, lte: now }, NOT: { OR: legendary } }] : []),
       // Everyone else hears of a Legendary item through its hold
       ...(from && everything ? [{ legendaryVisibleAt: { gt: from.legendary }, OR: legendary }] : []),
     ],
   };
 };
-
-/** The row the backfill of Item.legendaryVisibleAt leaves behind (migration z20261229000002). */
-const BACKFILL_DONE = '__backfill_done__';
 
 // An alert names this many items. `count` says how many there really are, and `searchPath` opens the search they are in.
 const ITEMS_IN_ALERT = 5;
@@ -326,11 +329,7 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
     });
 
     const now = new Date();
-    // The table comes with a migration that runs just after the deploy: without it the alerts work as before
-    const backfill = searches.length > 0
-      ? await prisma.itemLegendaryHold.findUnique({ where: { itemId: BACKFILL_DONE }, select: { heldAt: true } }).catch(() => null)
-      : null;
-    const stampedSince = backfill?.heldAt ?? null;
+    const stampedSince = searches.length > 0 ? await publicStampsSince() : null;
     const results: Array<{
       savedSearchId: string;
       name: string;

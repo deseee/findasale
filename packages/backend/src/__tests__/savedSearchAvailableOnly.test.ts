@@ -179,6 +179,17 @@ describe('which items a saved search announces, and when', () => {
       expect(sql).toContain('AND i."legendaryVisibleAt" <= NOW())'); // the text search brings them too
     });
 
+    it('an older Legendary item that the backfill stamped was not held until then', async () => {
+      const ran = ago(0.1); // after the last check, 25 minutes ago
+      rows.push(row('stamped', { createdAt: ago(500), isLegendary: true, legendaryVisibleAt: ran }), row('stampedRare', { createdAt: ago(6.2), rarity: 'RARE', legendaryVisibleAt: ran }));
+      mockBackfill.mockResolvedValue({ heldAt: ran });
+      const { ids } = await announced(NEWCOMER);
+      expect(ids).not.toContain('stamped');
+      expect(ids).toContain('stampedRare'); // that one was held at the last check, whatever its stamp says
+      expect(mockTextSearch.mock.calls.at(-1)![0]).toContain('i."legendaryVisibleAt" IS NULL OR i."legendaryVisibleAt" >');
+      rows.splice(-2);
+    });
+
     it('is not when its stamp may come from the backfill, which gave every older item the time it ran', async () => {
       for (const heldAt of [null, ago(0.1)]) {
         mockBackfill.mockResolvedValue(heldAt && { heldAt });

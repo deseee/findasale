@@ -8,7 +8,8 @@
  *
  * What it does on each run (see jobs/notifyMeSenderJob.ts for the schedule + flag):
  *   1. Loads active, not-yet-notified entries from both tables.
- *   2. Matches each entry against sales / items that became public AFTER the entry was created
+ *   2. Matches each entry against sales / items that became public AFTER the entry was created (listed later, or drafted
+ *      earlier and published later, or held for early access until later)
  *      (all words of the query must appear in title / description / category, optional city filter).
  *   3. Groups by recipient email: ONE email per person per run, and never more than one email per
  *      person per 24 hours (a person's later matches wait for the next day's run).
@@ -46,7 +47,9 @@ import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService, isEmailDomainBlocked } from './suppressionService';
 import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
-import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
+import { notEmbargoedForPublicWhere, RARE_EARLY_ACCESS_HOURS } from '../lib/saleLocationPrivacy';
+import { newlyPublicFrom } from './itemSearchService';
+import { publicStampsSince } from './publicStamps';
 import { NOT_RESERVED_SEARCH_QUERY } from './weekendDigestSignupService';
 import { formatSaleDate } from '../utils/saleTimeZone';
 
@@ -60,7 +63,7 @@ export interface NotifyTarget {
   email: string;
   term: string;
   city: string | null;
-  /** Only sales/items created after this instant count as "new" for this entry (armedAt ?? createdAt). */
+  /** Only sales/items that became public after this instant count as "new" for this entry (armedAt ?? createdAt). */
   since: Date;
   /** Alert age origin used for the 90-day expiry (armedAt ?? createdAt). Same as since. */
   armedAt: Date;
@@ -126,7 +129,7 @@ export function notifyMeMaxTargetsPerRun(): number {
   return intEnv('NOTIFY_ME_MAX_TARGETS_PER_RUN', 300, 1, 2000);
 }
 
-/** Items/sales created longer ago than this are never surfaced by an alert. */
+/** Items/sales that became public longer ago than this are never surfaced by an alert. */
 const LOOKBACK_DAYS = 30;
 /** Alerts older than this (from armedAt ?? createdAt) are deactivated instead of matched. */
 export const NOTIFY_ME_EXPIRY_DAYS = 90;
@@ -218,7 +221,25 @@ function saleVisibilityWhere(now: Date, city: string | null): any[] {
   return clauses;
 }
 
-export function buildItemWhere(target: NotifyTarget, now: Date): any | null {
+/**
+ * Items the public could first see after `since`: the rule of the saved search alerts (savedSearchController), for someone
+ * who waits for every hold. stampedSince: see services/publicStamps.
+ */
+function newToThePublicWhere(since: Date, now: Date, stampedSince: Date | null): any {
+  const from = newlyPublicFrom(since, stampedSince);
+  return {
+    OR: [
+      { createdAt: { gt: since } },
+      // Listed before it, and still held for the public at that time
+      { rarity: 'RARE', createdAt: { gt: new Date(since.getTime() - RARE_EARLY_ACCESS_HOURS * 3600000) } },
+      { earlyAccessUntil: { gt: since, lte: now } },
+      // Drafted before it and published later, or a Legendary item whose hold ended later
+      ...(from ? [{ legendaryVisibleAt: { gt: from.plain, lte: now } }] : []),
+    ],
+  };
+}
+
+export function buildItemWhere(target: NotifyTarget, now: Date, stampedSince: Date | null = null): any | null {
   const tokens = tokenizeTerm(target.term);
   if (tokens.length === 0) return null;
   return {
@@ -226,7 +247,6 @@ export function buildItemWhere(target: NotifyTarget, now: Date): any | null {
     isActive: true,
     draftStatus: 'PUBLISHED',
     moderationStatus: 'APPROVED',
-    createdAt: { gt: target.since },
     sale: {
       status: 'PUBLISHED',
       deletedAt: null,
@@ -239,6 +259,7 @@ export function buildItemWhere(target: NotifyTarget, now: Date): any | null {
       // early-access / Legendary / rarity embargo). An embargoed item matches on a later run once it opens.
       PUBLIC_ITEM_FILTER,
       notEmbargoedForPublicWhere(now),
+      newToThePublicWhere(target.since, now, stampedSince),
       ...tokens.map((t) => ({
         OR: [
           { title: { contains: t, mode: 'insensitive' } },
@@ -257,8 +278,9 @@ export function buildSaleWhere(target: NotifyTarget, now: Date): any | null {
     status: 'PUBLISHED',
     deletedAt: null,
     isInventoryContainer: false,
-    createdAt: { gt: target.since },
     AND: [
+      // Listed after it, or a draft from before it that was published after it
+      { OR: [{ createdAt: { gt: target.since } }, { publishedAt: { gt: target.since } }] },
       ...saleVisibilityWhere(now, target.city),
       ...tokens.map((t) => ({
         OR: [
@@ -273,12 +295,13 @@ export function buildSaleWhere(target: NotifyTarget, now: Date): any | null {
 
 export async function findMatchesForTarget(
   target: NotifyTarget,
-  now: Date = new Date()
+  now: Date = new Date(),
+  stampedSince: Date | null = null
 ): Promise<{ items: MatchedItem[]; sales: MatchedSale[]; itemWhere?: any; saleWhere?: any }> {
   const lookbackFloor = new Date(now.getTime() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
   const effective: NotifyTarget = { ...target, since: target.since > lookbackFloor ? target.since : lookbackFloor };
 
-  const itemWhere = buildItemWhere(effective, now);
+  const itemWhere = buildItemWhere(effective, now, stampedSince);
   const saleWhere = buildSaleWhere(effective, now);
   if (!itemWhere || !saleWhere) return { items: [], sales: [] };
 
@@ -678,6 +701,7 @@ export async function runNotifyMeSender(now: Date = new Date()): Promise<NotifyM
   summary.recipients = byEmail.size;
 
   const cooling = await recentlyNotifiedEmails(now);
+  const stampedSince = await publicStampsSince();
   const maxEmails = notifyMeMaxEmailsPerRun();
   let consecutiveFailures = 0;
 
@@ -702,7 +726,7 @@ export async function runNotifyMeSender(now: Date = new Date()): Promise<NotifyM
     let cutSales = false;
     for (const t of personTargets) {
       try {
-        const m = await findMatchesForTarget(t, now);
+        const m = await findMatchesForTarget(t, now, stampedSince);
         if (m.items.length === 0 && m.sales.length === 0) continue;
         matchedTargets.push(t);
         m.items.forEach((i) => itemsById.set(i.id, i));
