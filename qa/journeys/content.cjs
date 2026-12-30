@@ -40,7 +40,10 @@ main(async () => {
       const page = await ctx.newPage();
       await page.clock.install({ time: new Date(Date.now() + 60 * 86400000) });
       await open(ctx, '/blog', { page });
-      await page.waitForTimeout(3000);
+      // The index was built with today's clock. In real life it is rebuilt every hour; here the site is asked to rebuild it.
+      const r = await ctx.request.post(`${require('../lib.cjs').BASE}/api/revalidate?secret=${process.env.REVALIDATE_SECRET}`, { data: { paths: ['/blog'] } });
+      console.log('rebuild /blog', r.status(), (await r.text()).slice(0, 200));
+      await page.waitForTimeout(1500);
       await open(ctx, '/blog', { page });
       const links = await page.locator('a[href^="/blog/"]').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
       check('6-blog', `index lists the six posts ${view} ${theme}`, POSTS.every((p) => links.includes(`/blog/${p}`)), `missing: ${POSTS.filter((p) => !links.includes(`/blog/${p}`)).join(', ') || 'none'} of ${links.length} links`, await shoot(page, `blog-index-${view}-${theme}`, { full: false }));

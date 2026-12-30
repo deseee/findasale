@@ -103,4 +103,4 @@ jobs:
         with:
           name: qa-${{ matrix.journey }}
           path: qa/out
-          retention-days: 5
+          retention-days: 30

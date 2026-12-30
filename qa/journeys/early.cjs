@@ -95,7 +95,7 @@ main(async () => {
         if (!should && (await page.content()).includes(title)) wrong.html.push(`${name} ${title}`);
         if (hours === 0.01 && id === 'qa-switch' && ['', 'new', 'payer', 'sage'].includes(role)) await shoot(page, `held-item-${name}-desk-light`, { full: false });
       }
-      const s = await go(page, '/sales/qa-main', LAMP);
+      const s = await go(page, '/sales/cqamain000000000000000000', LAMP);
       if (!s.includes(LAMP)) { wrong.sale.push(`${name}: control item missing`); if (role === 'new') console.log('SALEPAGE', page.url(), s.slice(0, 1500).replace(/\n+/g, ' | ')); }
       for (const t of [GOLD, VASE]) if (s.includes(t) !== should) wrong.sale.push(`${name} ${t} sees=${!should}`);
       if (hours === 0.01 && ['new', 'payer'].includes(role)) await shoot(page, `sale-page-items-${name}-desk-light`);

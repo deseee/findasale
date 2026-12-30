@@ -16,84 +16,84 @@ const openLine = (org, sale) => db.smsSendLog.create({ data: { organizerId: org,
 
 main(async () => {
   for (const r of ['xpday', 'xppass', 'xpmonth', 'crosser', 'pro', 'team', 'gm', 'gmfraud', 'simple', 'new']) await step('2-setup', `sign in ${r}`, async () => { const { ctx } = await signIn(r); await ctx.close(); });
-  await openLine('qa-org-pro', 'qa-line');
+  await openLine('qa-org-pro', 'cqaline000000000000000000');
 
   await step('2.1', 'two sales pay, the third does not', async () => {
-    let r = await checkin('xpday', 'qa-xp1');
+    let r = await checkin('xpday', 'cqaxp10000000000000000000');
     check('2.1', 'sale 1 adds 5 XP', /Checked In!/.test(r.body) && /\+5 XP Earned/.test(r.body) && (await xp('xpday')) === 45, `${await xp('xpday')} | ${r.body.slice(0, 160)}`, await shoot(r.page, 'xp-sale1-phone-light', { full: false }));
     await r.page.reload(); await settle(r.page, 1500);
     check('2.1', 'reload: already checked in, no more XP', /Already Checked In/.test(await text(r.page)) && (await xp('xpday')) === 45, (await text(r.page)).slice(0, 200), await shoot(r.page, 'xp-already-phone-light', { full: false }));
     await r.ctx.close();
-    r = await checkin('xpday', 'qa-xp2', 'phone', 'dark');
+    r = await checkin('xpday', 'cqaxp20000000000000000000', 'phone', 'dark');
     check('2.1', 'sale 2 adds 5 XP', /\+5 XP Earned/.test(r.body) && (await xp('xpday')) === 50, `${await xp('xpday')}`, await shoot(r.page, 'xp-sale2-phone-dark', { full: false })); await r.ctx.close();
-    r = await checkin('xpday', 'qa-line');
+    r = await checkin('xpday', 'cqaline000000000000000000');
     check('2.1', 'sale 3 adds 0 XP, says why and still joins the line', /Checked In!/.test(r.body) && /already earned XP at 2 sales today, which is the daily limit/.test(r.body) && /You.re #1 in line/.test(r.body) && (await xp('xpday')) === 50, `${await xp('xpday')} | ${r.body.slice(0, 300)}`, await shoot(r.page, 'xp-sale3-limit-phone-light', { full: false })); await r.ctx.close();
-    for (const [v, th] of [['phone', 'dark'], ['desk', 'light'], ['desk', 'dark']]) { r = await checkin('xpday', 'qa-xp3', v, th); await shoot(r.page, `xp-limit-again-${v}-${th}`, { full: false }); if (v === 'phone') check('2.1', 'a fourth sale also adds 0 with the reason', /daily limit/.test(r.body) && (await xp('xpday')) === 50, r.body.slice(0, 200)); await r.ctx.close(); }
-    r = await visit('xpday', '/sales/qa-xp4/photo-station');
+    for (const [v, th] of [['phone', 'dark'], ['desk', 'light'], ['desk', 'dark']]) { r = await checkin('xpday', 'cqaxp30000000000000000000', v, th); await shoot(r.page, `xp-limit-again-${v}-${th}`, { full: false }); if (v === 'phone') check('2.1', 'a fourth sale also adds 0 with the reason', /daily limit/.test(r.body) && (await xp('xpday')) === 50, r.body.slice(0, 200)); await r.ctx.close(); }
+    r = await visit('xpday', '/sales/cqaxp40000000000000000000/photo-station');
     check('2.1', 'photo station after the limit: no XP with the reason, sharing still offered', /No XP This Time/.test(r.body) && /daily limit/.test(r.body) && /Share Your Link/.test(r.body) && (await xp('xpday')) === 50, r.body.slice(0, 400), await shoot(r.page, 'photo-station-limit-phone-light', { full: false }));
     await r.ctx.close();
-    r = await visit('xpday', '/sales/qa-xp4/photo-station', 'desk', 'dark'); await shoot(r.page, 'photo-station-limit-desk-dark', { full: false }); await r.ctx.close();
-    r = await visit('xpday', '/sales/qa-xp4');
+    r = await visit('xpday', '/sales/cqaxp40000000000000000000/photo-station', 'desk', 'dark'); await shoot(r.page, 'photo-station-limit-desk-dark', { full: false }); await r.ctx.close();
+    r = await visit('xpday', '/sales/cqaxp40000000000000000000');
     check('2.1', 'looking at a further sale page adds nothing', (await xp('xpday')) === 50, await ledger('xpday'));
     await r.ctx.close();
   });
 
   await step('2.2', 'page view, check-in and photo station at one sale', async () => {
-    let r = await visit('new', '/sales/qa-xp1');
-    check('2.2', 'a page view adds 5 XP once', (await xp('new')) === 5, `${await xp('new')} | ${await ledger('new')} | direct: ${JSON.stringify(await call(r.page, 'POST', '/sales/qa-xp1/visit'))} | page: ${r.body.slice(0, 700)}`);
+    let r = await visit('new', '/sales/cqaxp10000000000000000000');
+    check('2.2', 'a page view adds 5 XP once', (await xp('new')) === 5, `${await xp('new')} | ${await ledger('new')} | direct: ${JSON.stringify(await call(r.page, 'POST', '/sales/cqaxp10000000000000000000/visit'))} | page: ${r.body.slice(0, 700)}`);
     await r.page.reload(); await settle(r.page, 1000);
     check('2.2', 'viewing it again adds nothing', (await xp('new')) === 5, await ledger('new')); await r.ctx.close();
-    r = await checkin('new', 'qa-xp1');
+    r = await checkin('new', 'cqaxp10000000000000000000');
     check('2.2', 'check-in at the same sale adds 5 more', /\+5 XP/.test(r.body) && (await xp('new')) === 10, `${await xp('new')}`); await r.ctx.close();
-    r = await visit('new', '/sales/qa-xp1/photo-station');
+    r = await visit('new', '/sales/cqaxp10000000000000000000/photo-station');
     check('2.2', 'photo station adds 5 with the right number on screen', /You Earned 5 XP!/.test(r.body) && (await xp('new')) === 15, `${await xp('new')} | ${r.body.slice(0, 300)}`, await shoot(r.page, 'photo-station-earned-phone-light', { full: false }));
     await r.page.reload(); await settle(r.page, 1500);
     check('2.2', 'photo station again: already scanned', /Already Scanned/.test(await text(r.page)) && (await xp('new')) === 15, (await text(r.page)).slice(0, 200)); await r.ctx.close();
-    r = await visit('new', '/sales/qa-xp1/photo-station', 'phone', 'dark'); await shoot(r.page, 'photo-station-scanned-phone-dark', { full: false }); await r.ctx.close();
+    r = await visit('new', '/sales/cqaxp10000000000000000000/photo-station', 'phone', 'dark'); await shoot(r.page, 'photo-station-scanned-phone-dark', { full: false }); await r.ctx.close();
     const far = await context('phone', 'light', 'new', { geolocation: { latitude: 41.0, longitude: -85.0 }, permissions: ['geolocation'] });
-    const p = await open(far, '/sales/qa-xp2/checkin'); await p.waitForTimeout(1500);
+    const p = await open(far, '/sales/cqaxp20000000000000000000/checkin'); await p.waitForTimeout(1500);
     check('2.2', 'check-in from far away is refused with a reason', /Check In Failed/.test(await text(p)) && /at the sale location/.test(await text(p)) && (await xp('new')) === 15, (await text(p)).slice(0, 300), await shoot(p, 'checkin-far-phone-light', { full: false }));
     await far.close();
   });
 
   await step('2.3', 'own sale and team member', async () => {
-    let r = await checkin('pro', 'qa-line');
+    let r = await checkin('pro', 'cqaline000000000000000000');
     check('2.3', 'organizer at the own sale: 0 XP with the reason', /You run this sale, so it does not earn you XP/.test(r.body) && (await xp('pro')) === 0, r.body.slice(0, 250), await shoot(r.page, 'checkin-own-sale-phone-light', { full: false }));
     await r.page.reload(); await settle(r.page, 1500);
     check('2.3', 'scanning again does not promise XP tomorrow', !/earn more XP/.test(await text(r.page)) && /You run this sale/.test(await text(r.page)), (await text(r.page)).slice(0, 200)); await r.ctx.close();
-    r = await checkin('team', 'qa-line', 'phone', 'dark');
+    r = await checkin('team', 'cqaline000000000000000000', 'phone', 'dark');
     check('2.3', 'workspace team member: 0 XP with the reason', /You run this sale, so it does not earn you XP/.test(r.body) && (await xp('team')) === 0, r.body.slice(0, 250), await shoot(r.page, 'checkin-team-phone-dark', { full: false })); await r.ctx.close();
-    r = await visit('team', '/sales/qa-line/photo-station');
+    r = await visit('team', '/sales/cqaline000000000000000000/photo-station');
     check('2.3', 'team member at the photo station: no XP with the reason', /No XP This Time/.test(r.body) && /You run this sale/.test(r.body) && (await xp('team')) === 0, r.body.slice(0, 300), await shoot(r.page, 'photo-station-team-phone-light', { full: false })); await r.ctx.close();
-    r = await visit('pro', '/sales/qa-line');
+    r = await visit('pro', '/sales/cqaline000000000000000000');
     check('2.3', "looking at the own sale's page adds nothing", (await xp('pro')) === 0, await ledger('pro')); await r.ctx.close();
-    r = await checkin('team', 'qa-xp1');
+    r = await checkin('team', 'cqaxp10000000000000000000');
     check('2.3', "the team member still earns at someone else's sale", /\+5 XP/.test(r.body) && (await xp('team')) === 5, `${await xp('team')}`); await r.ctx.close();
   });
 
   await step('2.4', 'monthly limit', async () => {
-    let r = await checkin('xpmonth', 'qa-xp1');
+    let r = await checkin('xpmonth', 'cqaxp10000000000000000000');
     check('2.4', '100 XP this month: 0 XP with the monthly reason', /You reached this month's limit of 100 XP/.test(r.body) && (await xp('xpmonth')) === 140, r.body.slice(0, 300), await shoot(r.page, 'xp-month-limit-phone-light', { full: false })); await r.page.reload(); await settle(r.page, 1500);
     check('2.4', 'scanning again after the monthly limit does not promise XP tomorrow', !/tomorrow to earn more XP/.test(await text(r.page)), (await text(r.page)).slice(0, 160));
     await r.ctx.close();
-    r = await visit('xpmonth', '/sales/qa-xp1/photo-station');
+    r = await visit('xpmonth', '/sales/cqaxp10000000000000000000/photo-station');
     check('2.4', 'photo station gives the same monthly reason', /this month's limit of 100 XP/.test(r.body), r.body.slice(0, 300), await shoot(r.page, 'photo-station-month-phone-light', { full: false })); await r.ctx.close();
   });
 
   await step('2.5', 'Hunt Pass and Grandmaster multiplier, partial month', async () => {
-    let r = await checkin('xppass', 'qa-xp1');
+    let r = await checkin('xppass', 'cqaxp10000000000000000000');
     check('2.5', 'paying Hunt Pass: 8 XP (5 x 1.5 rounded, as the primer says)', /\+8 XP/.test(r.body) && (await xp('xppass')) === 48, `${await xp('xppass')}`, await shoot(r.page, 'xp-huntpass-phone-light', { full: false })); await r.ctx.close();
     await db.pointsTransaction.create({ data: { userId: 'qa-xppass', type: 'VISIT', points: 89, description: 'earlier this month', createdAt: new Date(Date.now() - 26 * H) } });
-    r = await checkin('xppass', 'qa-xp2');
+    r = await checkin('xppass', 'cqaxp20000000000000000000');
     check('2.5', '97 of 100 used: the last check-in gives only the 3 left', /\+3 XP/.test(r.body) && (await xp('xppass')) === 51, `${await xp('xppass')} | ${r.body.slice(0, 200)}`); await r.ctx.close();
-    r = await checkin('gm', 'qa-xp1');
+    r = await checkin('gm', 'cqaxp10000000000000000000');
     check('2.5', 'Grandmaster without a subscription also gets 8', /\+8 XP/.test(r.body) && (await xp('gm')) === 12508, `${await xp('gm')}`); await r.ctx.close();
-    r = await checkin('gmfraud', 'qa-xp1');
+    r = await checkin('gmfraud', 'cqaxp10000000000000000000');
     check('2.5', 'fraud-flagged account gets no XP and no crash', (await xp('gmfraud')) === 12600 && /Checked In|We could not add XP/.test(r.body), r.body.slice(0, 250), await shoot(r.page, 'xp-flagged-phone-light', { full: false })); await r.ctx.close();
   });
 
   await step('2.6', 'crossing 12,000 XP', async () => {
-    const r = await checkin('crosser', 'qa-xp1');
+    const r = await checkin('crosser', 'cqaxp10000000000000000000');
     const u = await db.user.findUnique({ where: { id: 'qa-crosser' } });
     check('2.6', '11,997 + 5 makes Grandmaster', /Rank up/i.test(r.body) && u.explorerRank === 'GRANDMASTER' && u.guildXp === 12002, `${u.explorerRank} ${u.guildXp} | ${r.body.slice(0, 300)}`, await shoot(r.page, 'rank-up-phone-light', { full: false }));
     check('2.6', 'no paid pass or expiry was written', u.huntPassActive === false && !u.huntPassExpiry && !u.huntPassBillingProcessor, JSON.stringify([u.huntPassActive, u.huntPassExpiry, u.huntPassBillingProcessor]));

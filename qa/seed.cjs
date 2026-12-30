@@ -69,25 +69,25 @@ const LAT = 42.9634, LNG = -85.6681;
       },
     });
   const upgraded = { purchaseModel: 'ALA_CARTE', alaCarte: true, alaCarteFeePaid: true };
-  await sale('qa-line', pro, 'Maple Street Estate Sale', { startDate: t(0.5), endDate: t(8) });
-  await sale('qa-line-up', up, 'Harbor Road Tag Sale', { ...upgraded, startDate: t(0.5), endDate: t(8) });
-  await sale('qa-line-noup', up, 'Birch Lane Yard Sale');
-  await sale('qa-simple', simple, 'Cedar Court Garage Sale');
+  await sale('cqaline000000000000000000', pro, 'Maple Street Estate Sale', { startDate: t(0.5), endDate: t(8) });
+  await sale('cqalineup0000000000000000', up, 'Harbor Road Tag Sale', { ...upgraded, startDate: t(0.5), endDate: t(8) });
+  await sale('cqalinenoup00000000000000', up, 'Birch Lane Yard Sale');
+  await sale('cqasimple0000000000000000', simple, 'Cedar Court Garage Sale');
   // Two-day sale: day one closed three hours ago, day two opens in twenty hours.
-  await sale('qa-line-days', pro, 'Elm Avenue Two Day Sale', { startDate: t(-9), endDate: t(28) });
+  await sale('cqalinedays00000000000000', pro, 'Elm Avenue Two Day Sale', { startDate: t(-9), endDate: t(28) });
   await db.saleDay.createMany({ data: [
-    { saleId: 'qa-line-days', startsAt: t(-9), endsAt: t(-3) },
-    { saleId: 'qa-line-days', startsAt: t(20), endsAt: t(28) },
+    { saleId: 'cqalinedays00000000000000', startsAt: t(-9), endsAt: t(-3) },
+    { saleId: 'cqalinedays00000000000000', startsAt: t(20), endsAt: t(28) },
   ] });
-  await sale('qa-line-over', pro, 'Oak Hill Estate Sale', { startDate: t(-8), endDate: t(-1) });
-  for (const n of [1, 2, 3, 4]) await sale(`qa-xp${n}`, simple, `Pine Street Sale ${n}`);
-  await sale('qa-main', pro, 'Willow Farm Estate Sale', { startDate: t(-3), endDate: t(48) });
-  await sale('qa-draft', pro, 'Draft Sale', { status: 'DRAFT', publishedAt: null, startDate: t(48), endDate: t(56) });
+  await sale('cqalineover00000000000000', pro, 'Oak Hill Estate Sale', { startDate: t(-8), endDate: t(-1) });
+  for (const n of [1, 2, 3, 4]) await sale(`cqaxp${n}0000000000000000000`, simple, `Pine Street Sale ${n}`);
+  await sale('cqamain000000000000000000', pro, 'Willow Farm Estate Sale', { startDate: t(-3), endDate: t(48) });
+  await sale('cqadraft00000000000000000', pro, 'Draft Sale', { status: 'DRAFT', publishedAt: null, startDate: t(48), endDate: t(56) });
 
   const item = (id, title, extra = {}) =>
     db.item.create({
       data: {
-        id, title, description: `${title} in good condition.`, saleId: 'qa-main', organizerId: pro.id, price: 45, category: 'Furniture', condition: 'GOOD',
+        id, title, description: `${title} in good condition.`, saleId: 'cqamain000000000000000000', organizerId: pro.id, price: 45, category: 'Furniture', condition: 'GOOD',
         photoUrls: ['https://res.cloudinary.com/demo/qa-item.jpg'], draftStatus: 'PUBLISHED', embedding: [], createdAt: t(-24), ...extra,
       },
     });

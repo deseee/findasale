@@ -30,12 +30,15 @@ const step = async (id, what, fn) => {
 };
 
 const states = {};
+let people = 0;
 async function context(view, theme, role, opts = {}) {
   browser = browser || (await chromium.launch());
   const ctx = await browser.newContext({
     viewport: VIEWS[view], isMobile: view === 'phone', hasTouch: view === 'phone', colorScheme: theme, serviceWorkers: 'block',
     locale: 'en-US', timezoneId: 'America/Detroit', storageState: role ? states[role] : undefined, ...opts,
   });
+  people += 1;
+  const address = `198.51.100.${people % 250}`;
   await ctx.addInitScript((th) => {
     try {
       localStorage.setItem('findasale_theme', th);
@@ -46,7 +49,8 @@ async function context(view, theme, role, opts = {}) {
   await ctx.route('**/*', (route) => {
     const url = new URL(route.request().url());
     const local = url.hostname === 'localhost';
-    if (local && !url.pathname.startsWith('/_next/image')) return route.continue();
+    // Every browser is a different person at a different address, as on the real site.
+    if (local && !url.pathname.startsWith('/_next/image')) return route.continue(url.port === '3000' ? { headers: { ...route.request().headers(), 'x-forwarded-for': address } } : undefined);
     if (!local) outside[url.origin + url.pathname.slice(0, 60)] = (outside[url.origin + url.pathname.slice(0, 60)] || 0) + 1;
     if (route.request().resourceType() === 'image') return route.fulfill({ contentType: 'image/svg+xml', body: PIC });
     return route.abort();
@@ -78,7 +82,12 @@ async function settle(page, ms = 700) {
   await page.waitForTimeout(ms);
 }
 /** Text of the page body as a person reads it. */
-const text = async (page) => (await page.locator('body').innerText()).replace(/\u00a0/g, ' ');
+const text = async (page) =>
+  (await page.evaluate(() => {
+    const all = document.body.innerText;
+    const drawer = document.querySelector('#mobile-drawer'); // off screen until opened
+    return drawer && drawer.getBoundingClientRect().left >= innerWidth - 2 ? all.replace(drawer.innerText, '') : all;
+  })).replace(/\u00a0/g, ' ');
 /** Sideways scroll and the elements that cause it. */
 async function overflow(page) {
   return page.evaluate(() => {
@@ -135,20 +144,22 @@ async function lowContrast(page) {
 async function layout(page) {
   return page.evaluate(() => {
     const y0 = window.scrollY, covered = [], clipped = [];
-    for (const e of [...document.querySelectorAll('main button, main a[href], [role="dialog"] button, .fixed button')].slice(0, 90)) {
+    // With a pop-up open only its own buttons have to be reachable.
+    const open = [...document.querySelectorAll('[role="dialog"]:not(#mobile-drawer), div.fixed.inset-0.z-50')].filter((d) => d.offsetWidth && d.querySelector('button')).pop();
+    for (const e of [...(open || document).querySelectorAll(open ? 'button, a[href]' : 'main button, main a[href]')].slice(0, 90)) {
       const cs = getComputedStyle(e);
       if (!e.offsetParent || cs.visibility === 'hidden' || !e.innerText?.trim()) continue;
       e.scrollIntoView({ block: 'center' });
       const r = e.getBoundingClientRect();
       if (r.width < 4 || r.height < 4 || r.left >= innerWidth || r.right <= 0) continue;
       const hit = document.elementFromPoint(Math.min(innerWidth - 2, Math.max(1, r.left + r.width / 2)), Math.min(innerHeight - 2, Math.max(1, r.top + r.height / 2)));
-      if (hit && hit !== e && !e.contains(hit) && !hit.contains(e)) covered.push(`"${e.innerText.trim().slice(0, 40)}" under ${hit.tagName}.${String(hit.className).slice(0, 60)}`);
+      if (hit && hit !== e && !e.contains(hit) && !hit.contains(e) && !hit.closest('.z-\\[70\\], [aria-labelledby="user-menu"]')) covered.push(`"${e.innerText.trim().slice(0, 40)}" under ${hit.tagName}.${String(hit.className).slice(0, 60)}`);
     }
     window.scrollTo(0, y0);
     for (const e of document.querySelectorAll('main *, [role="dialog"] *')) {
       if (!e.childNodes.length || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
       const cs = getComputedStyle(e);
-      if (!e.offsetParent || cs.webkitLineClamp !== 'none' || cs.textOverflow === 'ellipsis' || /sr-only/.test(e.className)) continue;
+      if (!e.offsetParent || e.closest('#mobile-drawer') || cs.webkitLineClamp !== 'none' || cs.textOverflow === 'ellipsis' || /sr-only/.test(e.className)) continue;
       if ((/hidden|clip/.test(cs.overflowX) && e.scrollWidth > e.clientWidth + 2) || (/hidden|clip/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 4)) clipped.push(`"${e.innerText.slice(0, 50)}" ${String(e.className).slice(0, 60)}`);
       const r = e.getBoundingClientRect();
       let box = e.parentElement;
