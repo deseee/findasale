@@ -21,6 +21,8 @@ jobs:
     name: Build frontend
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    outputs:
+      list: ${{ steps.list.outputs.list }}
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -33,6 +35,14 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
+      # all journeys, or the ones named in the commit message: [only last refunds]
+      - id: list
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          ALL="line xp early hold search items content huntpass boards session fixes finder smoke release dates photos storefront ordinary camera limits linedel proof refunds last pr135 walkpublic1 walkpublic2 walkshopper walkorg1 walkorg2 walkadmin"
+          ONLY=$(printf '%s' "$MESSAGE" | sed -n 's/.*\[only \([a-z0-9 ]*\)\].*/\1/p' | head -1)
+          echo "list=$(printf '%s\n' ${ONLY:-$ALL} | jq -R . | jq -sc .)" | tee -a "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache@v4
         with:
@@ -63,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: ${{ fromJSON('["line","xp","early","hold","search","items","content","huntpass","boards","session","fixes","finder","smoke","release","dates","photos","storefront","ordinary","camera","limits","linedel","proof","refunds","walkpublic1","walkpublic2","walkshopper","walkorg1","walkorg2","walkadmin"]') }}
+        journey: ${{ fromJSON(needs.build.outputs.list) }}
     services:
       postgres:
         image: pgvector/pgvector:pg16

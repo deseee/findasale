@@ -25,5 +25,6 @@ globalThis.fetch = async (input, init = {}) => {
   let body = {}; try { body = JSON.parse(init.body || '{}'); } catch {}
   note('square.log', { method: init.method, url, body });
   const payment = { id: `qa-payment-${Date.now()}`, status: 'COMPLETED', amount_money: body.amount_money, customer_id: body.customer_id, reference_id: body.reference_id };
-  return new Response(JSON.stringify({ payment }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const refund = /\/refunds/.test(url) ? { id: `qa-refund-${Date.now()}`, status: 'COMPLETED', payment_id: body.payment_id, amount_money: body.amount_money } : undefined;
+  return new Response(JSON.stringify(refund ? { refund } : { payment }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 };

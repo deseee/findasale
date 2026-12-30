@@ -42,7 +42,7 @@ main(async () => {
 
   await step('3.3', 'what each role should read on the Hunt Pass page', async () => {
     const want = {
-      gm: /Included with Grandmaster[\s\S]*does not expire/, gmspent: /Included with Grandmaster/, gmpay: /Included with Grandmaster[\s\S]*You also have a paid Hunt Pass[\s\S]*still renews[\s\S]*Renews on [A-Z][a-z]+ \d+, \d{4} for \$4\.99[\s\S]*Cancel Hunt Pass/,
+      gm: /Included with Grandmaster[\s\S]*It lasts as long as your rank, and spending XP or a new year never takes a rank away/, gmspent: /Included with Grandmaster/, gmpay: /Included with Grandmaster[\s\S]*You also have a paid Hunt Pass[\s\S]*still renews[\s\S]*Renews on [A-Z][a-z]+ \d+, \d{4} for \$4\.99[\s\S]*Cancel Hunt Pass/,
       gmtrial: /Included with Grandmaster[\s\S]*no recurring billing, so there is nothing to cancel/, payer: /Hunt Pass Active[\s\S]*Renews on [\s\S]*Cancel Hunt Pass/, new: /\$4\.99[\s\S]*Upgrade to Hunt Pass/, gmfraud: /Upgrade to Hunt Pass/,
     };
     for (const [role, re] of Object.entries(want)) for (const [view, theme] of CONFIGS) {
