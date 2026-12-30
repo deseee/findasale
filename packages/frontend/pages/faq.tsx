@@ -229,8 +229,11 @@ const shopperFAQs: FAQItem[] = [
     answer: (
       <>
         Secondhand sale items are generally sold as-is. If an item arrives damaged or doesn't match its
-        description, contact the organizer immediately with photos. The organizer may offer a refund
-        at their discretion. If you can't resolve the issue, contact{' '}
+        description, contact the organizer immediately with photos. You can also choose{' '}
+        <strong>Request Return</strong> on the receipt in{' '}
+        <Link href="/shopper/history?view=receipts" className="text-amber-600 hover:underline">your purchase history</Link>{' '}
+        until 48 hours after the sale ends, or 48 hours after you buy if the sale had already ended or is a storefront that is
+        always open. The organizer approves or declines the request, and makes any refund themselves, at their discretion. If you can't resolve the issue, contact{' '}
         <Link href="/contact" className="text-amber-600 hover:underline">our support team</Link> for assistance.
         All refunds are returned to your original payment method.
       </>

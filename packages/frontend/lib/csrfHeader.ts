@@ -48,11 +48,11 @@ export function isCsrfRejection(status: number | undefined, body: unknown): bool
  * sets a new one, and it comes before any handler runs, so nothing can happen twice. lib/api.ts does the same.
  */
 export async function csrfFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  const send = () => fetch(url, {
-    credentials: 'include',
-    ...init,
-    headers: { ...(init.headers as Record<string, string> | undefined), ...csrfHeaders() },
-  });
+  const send = () => {
+    const headers = new Headers(init.headers); // init.headers can be a Headers object or a list of pairs too
+    for (const [name, value] of Object.entries(csrfHeaders())) headers.set(name, value);
+    return fetch(url, { credentials: 'include', ...init, headers });
+  };
   const res = await send();
   if (res.status !== 403) return res;
   const body = await res.clone().json().catch(() => null);

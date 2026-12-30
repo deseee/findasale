@@ -312,7 +312,7 @@ export const consignorIntakeSubmitLimiter = rateLimit({
   max: 5,
   keyGenerator: getKeyGenerator,
   validate: false,
-  message: 'Too many requests submitted. Please try again later.',
+  message: { error: 'Too many requests were sent from your connection. Please wait an hour and try again, or contact the organizer directly.' },
   standardHeaders: true,
   legacyHeaders: false,
 });

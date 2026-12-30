@@ -36,6 +36,9 @@ jest.mock('../controllers/consignorController', () => {
 jest.mock('../services/consignorInviteService', () => ({ sendWelcomeInviteNonBlocking: (...a: any[]) => mockInvite(...a) }));
 jest.mock('../services/consignorEmailService', () => ({ sendConsignorIntakeRequestNotice: jest.fn() }));
 
+import express from 'express';
+import type { AddressInfo } from 'net';
+import { consignorIntakeSubmitLimiter } from '../middleware/rateLimiter';
 import { approveIntakeRequest, declineIntakeRequest, submitIntakeRequest } from '../controllers/consignorIntakeController';
 
 function makeRes() {
@@ -116,4 +119,14 @@ describe('public form limits', () => {
     expect(res.body.error).toBe(`${field} must be ${max} characters or fewer`);
     expect(mockTx.consignorIntakeRequest.create).toHaveBeenCalledTimes(1);
   });
+});
+
+it('says in `error`, which the form reads, that too many requests were sent', async () => {
+  const server = express().post('/', consignorIntakeSubmitLimiter, (_req, res) => { res.json({}); }).listen(0);
+  const post = () => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, { method: 'POST' });
+  for (let i = 0; i < 5; i++) expect((await post()).status).toBe(200);
+  const refused = await post();
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({ error: expect.stringContaining('wait an hour') });
+  server.close();
 });

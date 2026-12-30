@@ -10,6 +10,14 @@ import {
 } from './authRefresh';
 import { clearSignedInStorage } from './signedInStorage';
 import { csrfHeaders, isCsrfRejection, readCsrfToken } from './csrfHeader';
+import { serverMessage } from './serverMessage';
+
+declare module 'axios' {
+  interface AxiosRequestConfig<D = any> {
+    /** false when the page itself shows why a call was refused for being one too many, so no toast is needed. */
+    rateLimitToast?: boolean;
+  }
+}
 
 // EPN review fix: lightweight client-side marker indicating a user has logged in
 // on this browser. Used by the 401 interceptor to distinguish "expired session"
@@ -239,8 +247,11 @@ api.interceptors.response.use(
     // Handle 429 Too Many Requests — rate limit exceeded
     if (error.response?.status === 429) {
       const retryAfter = error.response.headers['retry-after'];
-      const retryAfterMs = retryAfter ? parseInt(retryAfter, 10) * 1000 : 60000;
-      const message = `Rate limited. Please wait ${Math.ceil(retryAfterMs / 1000)}s before retrying.`;
+      const retryAfterMs = (parseInt(retryAfter, 10) || 60) * 1000;
+      // The server knows which limit it was, and that can be a day. A wait is only named when the server gave one.
+      const message = serverMessage(error, retryAfter
+        ? `That was a lot of requests in a short time. Please wait ${Math.ceil(retryAfterMs / 60000)} min and try again.`
+        : 'That was a lot of requests in a short time. Please wait a little and try again.');
 
       console.warn(`[429 Rate Limit] ${message}`, { retryAfter, error });
 
@@ -250,8 +261,8 @@ api.interceptors.response.use(
       // surfacing a toast on every page load when the rate limiter is active is disruptive and
       // confusing for users who haven't done anything wrong.
       const method = (originalRequest.method || '').toUpperCase();
-      const isUserAction = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)
-        || (originalRequest as any)._showRateLimit429Toast === true;
+      const isUserAction = originalRequest.rateLimitToast !== false
+        && (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || (originalRequest as any)._showRateLimit429Toast === true);
 
       if (isUserAction && typeof window !== 'undefined') {
         // Store notification in sessionStorage so components can access it (works without React context)

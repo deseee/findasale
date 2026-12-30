@@ -22,7 +22,8 @@ const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map
 const startsBlock = (line: string, next?: string) =>
   /^(#{1,3} |- |> )/.test(line) || line.trim() === '---' || NUMBER.test(line) || (isTableRow(line) && isDivider(next));
 
-export function parseGuide(body: string): Block[] {
+/** `newline` is what a line break inside a paragraph becomes. */
+export function parseGuide(body: string, newline = ' '): Block[] {
   const lines = body.split('\n');
   const blocks: Block[] = [];
   let i = 0;
@@ -60,7 +61,7 @@ export function parseGuide(body: string): Block[] {
     } else {
       const text: string[] = [];
       do text.push(lines[i++]); while (i < lines.length && lines[i].trim() !== '' && !startsBlock(lines[i], lines[i + 1]));
-      blocks.push({ type: 'p', text: text.join(' ') });
+      blocks.push({ type: 'p', text: text.join(newline) });
     }
   }
   return blocks;
@@ -68,9 +69,10 @@ export function parseGuide(body: string): Block[] {
 
 const LINK = 'font-medium text-amber-700 dark:text-amber-400 underline underline-offset-2 hover:text-amber-800 dark:hover:text-amber-300';
 
-/** On this site, another site in a new tab, or only the words if it leads nowhere. */
+/** On this site, another site in a new tab, an email address, or only the words if it leads nowhere. */
 function GuideLink({ to, children }: { to: string; children: React.ReactNode }) {
   if (/^\/(?![/\\])/.test(to)) return <Link href={to} className={LINK}>{children}</Link>;
+  if (/^mailto:[^\s?&@:/]+@[^\s?&@:/]+$/i.test(to)) return <a href={to} className={LINK}>{children}</a>;
   const href = safeHref(to);
   if (!href) return <>{children}</>;
   return <a href={href} target="_blank" rel="noopener noreferrer" className={LINK}>{children}</a>;
@@ -78,7 +80,7 @@ function GuideLink({ to, children }: { to: string; children: React.ReactNode }) 
 
 const INLINE = /`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*\*(.+?)\*\*|\*(\S(?:[^*]*\S)?)\*/g;
 
-function inline(text: string): React.ReactNode[] {
+export function inline(text: string): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   let from = 0;
   for (const match of Array.from(text.matchAll(INLINE))) {

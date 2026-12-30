@@ -32,6 +32,7 @@ import OrganizerOnboardingModal from '../../components/OrganizerOnboardingModal'
 import TeamsOnboardingWizard from '../../components/TeamsOnboardingWizard';
 import SimpleModePanel from '../../components/SimpleModePanel';
 import FirstSaleNudge from '../../components/FirstSaleNudge'; // guided first-sale flow (2026-10-12)
+import { useOrganizerReturns } from '../../hooks/useOrganizerReturns';
 import { useSaleItemStatus, isSecondSaleOrLater } from '../../hooks/useSaleItemStatus';
 import SaleStatusWidget from '../../components/SaleStatusWidget';
 import SaleProgressWidget from '../../components/SaleProgressWidget';
@@ -409,11 +410,13 @@ const OrganizerDashboard = () => {
 
   // ADR-115 Phase 3: count of sold items still needing organizer action (ship it or hand
   // it over) -- drives the "Orders" pill badge in the Consolidated Action Bar below.
+  // Return requests waiting for an answer are on that page too.
+  const { data: returns } = useOrganizerReturns(!!user?.id && isClient);
   const ordersNeedingActionCount = (earnings?.items ?? []).filter(
     (i) =>
       (i.deliveryMethod === 'SHIP' && !i.shippingLabelPurchasedAt) ||
       (i.deliveryMethod === 'LOCAL_PICKUP' && !i.pickedUpAt)
-  ).length;
+  ).length + (returns?.pendingCount ?? 0);
 
   // #24: Fetch active hold count for dashboard badge
   const { data: holdCountData, isError: holdCountError } = useQuery({

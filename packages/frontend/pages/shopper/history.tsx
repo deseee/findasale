@@ -36,6 +36,11 @@ const PurchaseHistoryPage = () => {
   const [likedHaulPosts, setLikedHaulPosts] = useState<Set<number>>(new Set());
   const { showToast } = useToast();
 
+  // The email and the notice about an answered return lead straight to the Returns tab
+  useEffect(() => {
+    if (router.query.tab === 'returns') setTab('returns');
+  }, [router.query.tab]);
+
   // Determine view from URL query param or default to 'list'
   const view = (router.query.view as ViewType) || 'list';
   const showPaidFlash = router.query.paid === '1';
@@ -484,7 +489,7 @@ const PurchaseHistoryPage = () => {
                   ) : receiptsData && receiptsData.length > 0 ? (
                     <div className="space-y-4">
                       {receiptsData.map((receipt: any) => (
-                        <ReceiptCard key={receipt.id} receipt={receipt} returnWindowHours={48} saleEndDate={receipt.purchase.sale?.endDate} />
+                        <ReceiptCard key={receipt.id} receipt={receipt} />
                       ))}
                     </div>
                   ) : (
@@ -513,7 +518,7 @@ const PurchaseHistoryPage = () => {
                               : returnReq.status === 'APPROVED' ? 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300'
                               : 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300'
                             }`}>
-                              {returnReq.status}
+                              {returnReq.status === 'PENDING' ? 'Waiting for the seller' : returnReq.status === 'APPROVED' ? 'Approved' : 'Declined'}
                             </span>
                           </div>
                           <div className="mb-4 p-3 bg-gray-50 dark:bg-gray-700 rounded">
@@ -521,7 +526,10 @@ const PurchaseHistoryPage = () => {
                           </div>
                           <div className="text-sm text-gray-600 dark:text-gray-400">
                             <p>Amount: ${returnReq.purchase.amount.toFixed(2)}</p>
-                            {returnReq.resolvedAt && <p className="mt-2 text-gray-500 dark:text-gray-400">Resolved {new Date(returnReq.resolvedAt).toLocaleDateString()}</p>}
+                            {returnReq.resolvedAt && <p className="mt-2 text-gray-500 dark:text-gray-400">Answered {new Date(returnReq.resolvedAt).toLocaleDateString()}</p>}
+                            {returnReq.purchase.status === 'REFUNDED'
+                              ? <p className="mt-2">Refunded.</p>
+                              : returnReq.status === 'APPROVED' && <p className="mt-2">The seller makes the refund. Message them to agree how you hand the item back.</p>}
                           </div>
                         </div>
                       ))}
