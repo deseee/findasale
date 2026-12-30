@@ -5579,6 +5579,8 @@ export const getInspirationItems = async (req: Request, res: Response): Promise<
     const items = await prisma.item.findMany({
       where: {
         photoUrls: { isEmpty: false },
+        inInventory: false,
+        deletedAt: null,
         sale: {
           status: 'PUBLISHED',
           deletedAt: null,
@@ -6353,6 +6355,8 @@ export const getSimilarItems = async (req: Request, res: Response) => {
         status: { in: ['AVAILABLE', 'PUBLISHED'] },
         id: { not: itemId },
         saleId: { not: null },
+        inInventory: false,
+        deletedAt: null,
         sale: { status: 'PUBLISHED', deletedAt: null },
         // Public (no auth): anonymous-level, never an item still inside its early-access window.
         AND: [notEmbargoedForPublicWhere(new Date())],

@@ -7,7 +7,7 @@ import { upload } from '../controllers/uploadController';
 import { notifyOnSearch } from '../controllers/searchNotificationController'; // #455
 import { publicItemsSql, searchItemIds } from '../services/itemSearchService';
 import { parseRarityFilter, shownRarity } from '../utils/rarityFilter';
-import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
+import { searchableItemGates } from '../lib/publicSaleGate';
 import { searchLimiter } from '../middleware/rateLimiter';
 import { optionalAuthenticate, AuthRequest } from '../middleware/auth';
 import { isAICostCeilingExceeded } from '../lib/aiCostTracker';
@@ -15,7 +15,6 @@ import { takeVisitorAiCall, recordVisitorVisionCall } from '../lib/visitorAiBudg
 import { captureUnmetDemand } from '../services/unmetDemandService';
 import { categoryPatterns, distinctNames, escapeLike } from '../utils/categoryFilter';
 import { saleDateFields, withSaleDateFields } from '../utils/saleTimeZone';
-import { notEmbargoedForViewerWhere } from '../lib/saleLocationPrivacy'; // 2026-10-13: public lists never show items still in an early-access window
 
 const router = Router();
 
@@ -457,7 +456,7 @@ router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo
         ],
         sale: { status: 'PUBLISHED', deletedAt: null },
         // AND-ed, not spread: PUBLIC_ITEM_FILTER's own `status` key used to overwrite status: 'AVAILABLE' (2026-10-13)
-        AND: [PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }, notEmbargoedForViewerWhere(viewer)],
+        AND: searchableItemGates(viewer), // the same items as text search
       },
       select: {
         id: true,

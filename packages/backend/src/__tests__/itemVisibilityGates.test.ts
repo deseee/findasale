@@ -367,6 +367,10 @@ describe('5. public item sub-resources: eBay comps, similar items, QR code', () 
       expect((await run(item())).statusCode).toBe(200);
       expect((await run(item(EMBARGOED), STAFF)).statusCode).toBe(200);
     });
+    it('never lists an item kept in the inventory or a deleted one', async () => {
+      await run(item());
+      expect(mockPrisma.item.findMany.mock.calls[0][0].where).toMatchObject({ inInventory: false, deletedAt: null, sale: { status: 'PUBLISHED', deletedAt: null } });
+    });
   });
 
   describe('getQrCode', () => {
