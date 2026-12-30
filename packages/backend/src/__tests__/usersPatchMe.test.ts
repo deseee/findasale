@@ -299,12 +299,13 @@ describe('GET /users/:id/rank-info', () => {
   };
   const perksOf = async (member: any, viewerId: string): Promise<string[]> => (await rankInfo(member, viewerId)).perksUnlocked;
 
-  it('only the member themself sees their XP', async () => {
-    const member = { explorerRank: 'SCOUT', guildXp: 800 };
-    expect(await rankInfo(member, 'm1')).toMatchObject({ currentRank: 'SCOUT', guildXp: 800, xpToNextRank: 1200 });
+  it('only the member themself sees their XP and when they ranked up', async () => {
+    const rankUpHistory = [{ rank: 'SCOUT', timestamp: '2026-11-01T00:00:00.000Z', xpAtTime: 510 }];
+    const member = { explorerRank: 'SCOUT', guildXp: 800, rankUpHistory };
+    expect(await rankInfo(member, 'm1')).toMatchObject({ currentRank: 'SCOUT', guildXp: 800, xpToNextRank: 1200, rankUpHistory });
     const other = await rankInfo(member, 'someone');
     expect(other.currentRank).toBe('SCOUT');
-    for (const key of ['guildXp', 'xpToNextRank', 'percentToNextRank']) expect(other).not.toHaveProperty(key);
+    for (const key of ['guildXp', 'xpToNextRank', 'percentToNextRank', 'rankUpHistory']) expect(other).not.toHaveProperty(key);
   });
 
   it('other viewers see the same perks for every Grandmaster, so a flag never shows', async () => {

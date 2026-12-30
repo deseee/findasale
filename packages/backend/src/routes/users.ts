@@ -995,15 +995,16 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
     res.json({
       currentRank: rank,
       nextRankXp: progressInfo.nextRankXp,
-      // A member's XP is theirs to see. The percentage goes with it, since it gives the same number away.
+      // A member's XP is theirs to see. The percentage goes with it, since it gives the same number away, and so does the
+      // history, which holds the balance and the time of every rank up.
       ...(isSelf ? {
         guildXp: user.guildXp,
         xpToNextRank: progressInfo.xpToNextRank,
         percentToNextRank: progressInfo.percentToNextRank,
+        rankUpHistory: user.rankUpHistory || [],
       } : {}),
       perksUnlocked,
       unlockedPerks: benefits,
-      rankUpHistory: user.rankUpHistory || [],
     });
   } catch (error) {
     console.error('Error fetching user rank info:', error);

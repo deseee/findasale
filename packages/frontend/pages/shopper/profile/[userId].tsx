@@ -26,7 +26,7 @@ interface PublicProfile {
     id: string;
     name: string;
     explorerRank: ExplorerRank;
-    guildXp: number;
+    guildXp?: number; // only on the member's own profile
   };
 }
 
@@ -38,7 +38,7 @@ export default function ShopperProfilePage() {
     typeof userId === 'string' ? userId : null
   );
 
-  // Use actual explorerRank from User model (driven by guildXp) — not derived from totalFinds
+  // Use actual explorerRank from User model (driven by their XP) — not derived from totalFinds
   const explorerRank = useMemo(() => {
     if (!profile) return 'INITIATE' as ExplorerRank;
     return profile.user.explorerRank;

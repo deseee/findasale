@@ -99,8 +99,9 @@ export const updatePassport = async (
 /**
  * Get a public collector passport by userId
  * Returns 404 if not found or user's passport is private
+ * The XP balance is the member's own to see (viewerId), never another visitor's.
  */
-export const getPublicPassport = async (userId: string): Promise<any> => {
+export const getPublicPassport = async (userId: string, viewerId?: string): Promise<any> => {
   const passport = await prisma.collectorPassport.findUnique({
     where: { userId },
     select: {
@@ -122,7 +123,8 @@ export const getPublicPassport = async (userId: string): Promise<any> => {
   // Check if public
   if (!passport.isPublic) return null;
 
-  return { ...passport, user: { ...withHeldRank(passport.user), guildXp: passport.user.guildXp } };
+  const { guildXp } = passport.user;
+  return { ...passport, user: { ...withHeldRank(passport.user), ...(viewerId === userId ? { guildXp } : {}) } };
 };
 
 /**
@@ -368,6 +370,8 @@ export const getMatchingItems = async (passportId: string): Promise<any[]> => {
         deletedAt: null,
         createdAt: { gte: thirtyDaysAgo },
       },
+      inInventory: false,
+      deletedAt: null,
       // 2026-10-13: public item filter + no early-access / embargoed items in shopper-facing matches
       ...publicItemWhere(new Date()),
     },

@@ -85,7 +85,7 @@ export const getPublicPassportEndpoint = async (req: Request, res: Response) => 
       return res.status(400).json({ message: 'User ID is required' });
     }
 
-    const passport = await getPublicPassport(userId);
+    const passport = await getPublicPassport(userId, (req as AuthRequest).user?.id);
 
     if (!passport) {
       return res.status(404).json({ message: 'Collector profile not found or is private' });
