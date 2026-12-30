@@ -446,7 +446,7 @@ export default function SubmissionsPage() {
                           <button
                             onClick={() => handleApprove(submission.id)}
                             disabled={approvingId === submission.id}
-                            className="px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+                            className="px-4 py-2 bg-green-700 hover:bg-green-800 disabled:bg-gray-400 text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
                           >
                             <CheckCircle size={16} />
                             {approvingId === submission.id ? 'Approving...' : 'Approve'}

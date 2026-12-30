@@ -172,10 +172,10 @@ const ReviewsSection: React.FC<ReviewsSectionProps> = ({
                     </span>
                   )}
                   {review.sale && (
-                    <span className="text-xs text-warm-400 dark:text-gray-500">on {review.sale.title}</span>
+                    <span className="text-xs text-warm-400 dark:text-gray-400">on {review.sale.title}</span>
                   )}
                 </div>
-                <span className="text-xs text-warm-400 dark:text-gray-500">
+                <span className="text-xs text-warm-400 dark:text-gray-400">
                   {format(new Date(review.createdAt), 'MMM d, yyyy')}
                 </span>
               </div>
@@ -187,7 +187,7 @@ const ReviewsSection: React.FC<ReviewsSectionProps> = ({
                 <div className="mt-3 pl-4 border-l-2 border-amber-400 dark:border-amber-500">
                   <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-1">Organizer response:</p>
                   <p className="text-sm text-gray-700 dark:text-gray-300">{review.response}</p>
-                  <p className="text-xs text-warm-400 dark:text-gray-500 mt-1">
+                  <p className="text-xs text-warm-400 dark:text-gray-400 mt-1">
                     {format(new Date(review.respondedAt), 'MMM d, yyyy')}
                   </p>
                 </div>

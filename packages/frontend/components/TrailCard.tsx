@@ -52,7 +52,7 @@ const TrailCard: React.FC<TrailCardProps> = ({ trail, userCompleted = false }) =
 
           {/* Completed badge */}
           {userCompleted && (
-            <div className="absolute top-2 left-2 bg-green-600 text-white px-2.5 py-1 rounded-full text-xs font-semibold shadow-md flex items-center gap-1">
+            <div className="absolute top-2 left-2 bg-green-700 text-white px-2.5 py-1 rounded-full text-xs font-semibold shadow-md flex items-center gap-1">
               ✓ Completed
             </div>
           )}

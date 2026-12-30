@@ -234,7 +234,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
     switch (item.status) {
       case 'SOLD':     return { label: 'SOLD',    className: 'bg-warm-700 text-white' };
       case 'PENDING':  return { label: 'PENDING', className: 'bg-yellow-700 text-white' };
-      case 'ACTIVE':   return { label: 'ACTIVE',  className: 'bg-green-600 text-white' };
+      case 'ACTIVE':   return { label: 'ACTIVE',  className: 'bg-green-700 text-white' };
       case 'RESERVED': return { label: 'ON HOLD', className: 'bg-amber-600 text-white' };
       default:         return null;
     }
@@ -304,7 +304,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
             />
           ) : (
             <div className="absolute inset-0 flex items-center justify-center bg-warm-100 dark:bg-gray-700">
-              <span className="text-warm-400 dark:text-gray-500 text-xs">No image</span>
+              <span className="text-warm-400 dark:text-gray-400 text-xs">No image</span>
             </div>
           )}
 
@@ -423,7 +423,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
                 {/* 2026-10-29: only a live markdown shows was/now (a manual price or a "Keep out of automatic markdowns" save clears it) */}
                 {(item as any).markdownApplied !== false && (item as any).priceBeforeMarkdown && (item as any).priceBeforeMarkdown > displayPrice ? (
                   <>
-                    <span className="line-through text-gray-400 dark:text-gray-500 text-sm">
+                    <span className="line-through text-gray-400 dark:text-gray-400 text-sm">
                       {formatPrice((item as any).priceBeforeMarkdown)}
                     </span>
                     <span className="text-base font-bold text-green-600 dark:text-green-400">

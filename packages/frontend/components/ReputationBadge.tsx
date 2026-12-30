@@ -92,7 +92,7 @@ const ReputationBadge: React.FC<ReputationBadgeProps> = ({
         {normalizedScore.toFixed(1)}
       </span>
       {showCount && saleCount > 0 && (
-        <span className="text-xs text-warm-500 dark:text-warm-500">
+        <span className="text-xs text-warm-500 dark:text-warm-400">
           ({saleCount} sales)
         </span>
       )}

@@ -229,7 +229,7 @@ const AdminCreatorCommissions = () => {
                         <button
                           onClick={() => settle(c, 'mark-paid')}
                           disabled={busyId === c.id}
-                          className="bg-green-600 hover:bg-green-700 text-white text-xs px-3 py-1.5 rounded mr-2 disabled:opacity-60"
+                          className="bg-green-700 hover:bg-green-800 text-white text-xs px-3 py-1.5 rounded mr-2 disabled:opacity-60"
                         >
                           Mark paid
                         </button>

@@ -60,7 +60,7 @@ export default function WeatherStrip({ saleStartDate, dateLabel, saleCity, statu
         </span>
         <span className="text-xs text-gray-500 dark:text-gray-400">{weather.condition}</span>
         {saleCity && (
-          <span className="text-xs text-gray-400 dark:text-gray-500">{saleCity}</span>
+          <span className="text-xs text-gray-400 dark:text-gray-400">{saleCity}</span>
         )}
       </div>
     </div>

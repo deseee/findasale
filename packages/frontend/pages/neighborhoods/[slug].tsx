@@ -166,7 +166,7 @@ const NeighborhoodPage = ({ slug, name, description, sales, total }: Props) => {
                           {sale.title}
                         </p>
                         {active && (
-                          <span className="flex-shrink-0 text-xs bg-green-50 dark:bg-green-900/20 text-green-700 px-2 py-0.5 rounded-full font-medium">
+                          <span className="flex-shrink-0 text-xs bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 px-2 py-0.5 rounded-full font-medium">
                             Happening Now
                           </span>
                         )}

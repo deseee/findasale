@@ -393,7 +393,7 @@ export default function WorkspaceSettingsPage() {
                 >
                   <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">{template.name}</h3>
                   <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">{template.description}</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-500 mb-4">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
                     Team size: {template.recommendedTeamSize}
                   </p>
                   <button

@@ -15,7 +15,7 @@ interface BidHistoryProps {
 export default function BidHistory({ bids }: BidHistoryProps) {
   if (!bids || bids.length === 0) {
     return (
-      <div className="text-sm text-warm-400 dark:text-warm-500 italic">
+      <div className="text-sm text-warm-400 dark:text-warm-400 italic">
         No bids yet. Be the first!
       </div>
     );

@@ -543,7 +543,7 @@ const AdminSocialAccounts = () => {
                         className={`px-2 py-0.5 text-xs rounded transition disabled:opacity-50 ${
                           a.securityCleared
                             ? 'bg-warm-200 dark:bg-gray-700 text-warm-700 dark:text-gray-300 hover:bg-warm-300 dark:hover:bg-gray-600'
-                            : 'bg-green-600 text-white hover:bg-green-700'
+                            : 'bg-green-700 text-white hover:bg-green-800'
                         }`}
                       >
                         {busyPlatform === a.platform ? 'Working…' : a.securityCleared ? 'Revoke' : 'Mark Cleared'}
@@ -593,7 +593,7 @@ const AdminSocialAccounts = () => {
 
           <div className="flex flex-col gap-1">
             <label className="text-sm text-warm-700 dark:text-warm-300">
-              Media URL <span className="text-warm-500 dark:text-warm-500">(optional. For YouTube, the video URL)</span>
+              Media URL <span className="text-warm-500 dark:text-warm-400">(optional. For YouTube, the video URL)</span>
             </label>
             <input
               type="url"
@@ -690,7 +690,7 @@ const AdminSocialAccounts = () => {
                         {p.status === 'DRAFT' && (
                           <button
                             onClick={() => handleConfirmPost(p.id)}
-                            className="px-3 py-1 text-xs bg-green-600 text-white rounded hover:bg-green-700 transition"
+                            className="px-3 py-1 text-xs bg-green-700 text-white rounded hover:bg-green-800 transition"
                             title="Confirm this staged post. The final human gate before it publishes"
                           >
                             Confirm &amp; schedule

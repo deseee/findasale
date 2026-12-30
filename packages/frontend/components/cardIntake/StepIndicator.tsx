@@ -35,7 +35,7 @@ const StepIndicator: React.FC<StepIndicatorProps> = ({ current, reached, onGo, d
             <span
               aria-hidden="true"
               className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                isCurrent ? 'bg-amber-600 text-white' : isDone ? 'bg-green-600 text-white' : 'bg-warm-200 text-warm-700 dark:bg-gray-700 dark:text-gray-200'
+                isCurrent ? 'bg-amber-600 text-white' : isDone ? 'bg-green-700 text-white' : 'bg-warm-200 text-warm-700 dark:bg-gray-700 dark:text-gray-200'
               }`}
             >
               {isDone ? '✓' : i + 1}

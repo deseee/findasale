@@ -371,7 +371,7 @@ export default function DonationModal({
                 <button
                   onClick={handleDownloadReceipt}
                   disabled={!donation}
-                  className="flex-1 py-2 px-3 rounded-lg bg-green-600 hover:bg-green-700 disabled:bg-gray-300 dark:disabled:bg-gray-600 text-white font-medium"
+                  className="flex-1 py-2 px-3 rounded-lg bg-green-700 hover:bg-green-800 disabled:bg-gray-300 dark:disabled:bg-gray-600 text-white font-medium"
                 >
                   Download Receipt
                 </button>

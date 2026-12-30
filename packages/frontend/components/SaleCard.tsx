@@ -133,10 +133,10 @@ const SaleCard: React.FC<SaleCardProps> = ({ sale, priority = false }) => {
 
   const getStatusBadge = (): BadgeConfig | null => {
     if (sale.isSold) return { label: 'SOLD', classes: 'bg-warm-700 text-white' };
-    if (sale.isLive) return { label: 'LIVE', pulse: true, classes: 'bg-green-600 text-white' };
+    if (sale.isLive) return { label: 'LIVE', pulse: true, classes: 'bg-green-700 text-white' };
     if (sale.isFlashDeal) return { label: 'FLASH', classes: 'bg-amber-600 text-white' };
     if (sale.isAuctionSale) return { label: 'AUCTION', classes: 'bg-amber-600 text-white' };
-    if (showToday) return { label: 'TODAY', classes: 'bg-green-600 text-white' };
+    if (showToday) return { label: 'TODAY', classes: 'bg-green-700 text-white' };
     return null;
   };
 
@@ -266,7 +266,7 @@ const SaleCard: React.FC<SaleCardProps> = ({ sale, priority = false }) => {
             &nbsp;·&nbsp;{sale.city}, {sale.state}
           </p>
           {(sale.scrapedMetadata as { dateApproximate?: boolean } | null | undefined)?.dateApproximate === true && (
-            <p className="text-[11px] text-warm-500 dark:text-gray-500 mt-0.5">
+            <p className="text-[11px] text-warm-500 dark:text-gray-400 mt-0.5">
               Dates approximate
             </p>
           )}
@@ -301,7 +301,7 @@ const SaleCard: React.FC<SaleCardProps> = ({ sale, priority = false }) => {
           </div>
 
           {sale.sourceName && (
-            <p className="text-xs text-gray-400 dark:text-gray-500 mt-2 border-t border-warm-100 dark:border-gray-700 pt-2">
+            <p className="text-xs text-gray-400 dark:text-gray-400 mt-2 border-t border-warm-100 dark:border-gray-700 pt-2">
               Sourced from public records · details may vary
             </p>
           )}

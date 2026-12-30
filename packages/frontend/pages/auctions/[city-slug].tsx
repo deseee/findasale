@@ -288,7 +288,7 @@ export default function AuctionsCityPage({
               <p className="text-warm-500 dark:text-warm-400 text-lg mb-2">
                 No auctions currently listed in {cityName}.
               </p>
-              <p className="text-warm-400 dark:text-warm-500 text-sm mb-6">
+              <p className="text-warm-400 dark:text-warm-400 text-sm mb-6">
                 New auctions are added daily. Check back soon or browse nearby cities.
               </p>
               <div className="flex flex-col sm:flex-row gap-3 justify-center mb-8">
@@ -425,7 +425,7 @@ export default function AuctionsCityPage({
                     <span className="font-medium text-warm-900 dark:text-warm-100 text-sm pr-4">
                       {faq.question}
                     </span>
-                    <span className="flex-shrink-0 text-warm-400 dark:text-warm-500 group-open:rotate-180 transition-transform text-lg leading-none">
+                    <span className="flex-shrink-0 text-warm-400 dark:text-warm-400 group-open:rotate-180 transition-transform text-lg leading-none">
                       ›
                     </span>
                   </summary>

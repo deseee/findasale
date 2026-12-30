@@ -634,7 +634,7 @@ const Layout = ({ children, noFooter }: { children: React.ReactNode; noFooter?: 
               <Gift size={16} className="text-indigo-500" />
               <span>Refer a Friend</span>
             </Link>
-            <Link href="/shopper/trades" className="flex items-center gap-2 px-3 py-2 text-gray-400 dark:text-gray-500 hover:bg-warm-100 dark:hover:bg-gray-700 rounded-md cursor-not-allowed">
+            <Link href="/shopper/trades" className="flex items-center gap-2 px-3 py-2 text-gray-400 dark:text-gray-400 hover:bg-warm-100 dark:hover:bg-gray-700 rounded-md cursor-not-allowed">
               <ArrowLeftRight size={16} className="text-indigo-400" />
               <span>Trades <span className="text-xs text-gray-400">(Soon)</span></span>
             </Link>

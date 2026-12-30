@@ -962,7 +962,7 @@ const OrganizerDashboard = () => {
               const activeOrDraftSales = salesData?.filter((s: Sale) => ['DRAFT', 'PUBLISHED', 'SCHEDULED'].includes(s.status)) ?? [];
               if (activeOrDraftSales.length <= 1) {
                 return (
-                  <Link href={activeSale ? `/organizer/pos?saleId=${activeSale.id}` : '/organizer/sales'} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 transition-colors flex items-center gap-1">
+                  <Link href={activeSale ? `/organizer/pos?saleId=${activeSale.id}` : '/organizer/sales'} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-700 hover:bg-green-800 transition-colors flex items-center gap-1">
                     <ShoppingCart className="w-4 h-4" />
                     POS
                   </Link>
@@ -972,7 +972,7 @@ const OrganizerDashboard = () => {
                 <div className="relative">
                   <button
                     onClick={() => setPosDropdownOpen(!posDropdownOpen)}
-                    className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 transition-colors flex items-center gap-1"
+                    className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-700 hover:bg-green-800 transition-colors flex items-center gap-1"
                     aria-haspopup="true"
                     aria-expanded={posDropdownOpen}
                   >
@@ -1022,7 +1022,7 @@ const OrganizerDashboard = () => {
             </Link>
 
             {storefrontSlug && (
-              <Link href={`/organizer/storefront/${storefrontSlug}`} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 transition-colors flex items-center gap-1">
+              <Link href={`/organizer/storefront/${storefrontSlug}`} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-700 hover:bg-green-800 transition-colors flex items-center gap-1">
                 <Eye className="w-4 h-4" />
                 My Storefront
               </Link>
@@ -1999,7 +1999,7 @@ const OrganizerDashboard = () => {
               <div className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 border border-green-200 dark:border-green-700 rounded-lg p-8 text-center">
                 <h2 className="text-2xl font-bold text-green-900 dark:text-green-100 mb-2">Great job! Your sale has ended.</h2>
                 <p className="text-green-700 dark:text-green-300 mb-6">Check out your earnings and see what sold.</p>
-                <Link href="/organizer/create-sale" className="inline-block bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-lg transition-colors">
+                <Link href="/organizer/create-sale" className="inline-block bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-8 rounded-lg transition-colors">
                   Create Another Sale
                 </Link>
               </div>

@@ -201,7 +201,7 @@ const NotificationBell = () => {
                       <p className="text-xs text-warm-600 dark:text-gray-300 mt-1">
                         {notification.body}
                       </p>
-                      <p className="text-xs text-warm-400 dark:text-gray-500 mt-2">
+                      <p className="text-xs text-warm-400 dark:text-gray-400 mt-2">
                         {timeAgo(notification.createdAt)}
                       </p>
                     </div>

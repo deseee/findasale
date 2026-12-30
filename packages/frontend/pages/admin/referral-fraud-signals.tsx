@@ -236,7 +236,7 @@ const AdminReferralFraudSignals = () => {
                         <button
                           onClick={() => handleReview(record.id, 'APPROVED')}
                           disabled={actionLoading === record.id || record.reviewOutcome === 'APPROVED'}
-                          className="bg-green-500 hover:bg-green-600 disabled:bg-green-300 text-white text-xs px-2 py-1 rounded"
+                          className="bg-green-700 hover:bg-green-800 disabled:bg-green-300 text-white text-xs px-2 py-1 rounded"
                         >
                           {actionLoading === record.id ? '...' : 'Approve'}
                         </button>

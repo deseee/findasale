@@ -3286,7 +3286,7 @@ export default function POSPage() {
             </ul>
           )}
           {venueItemSearch.trim().length > 1 && venueSearchResults.length === 0 && (
-            <p className="mt-1 text-xs text-warm-400 dark:text-warm-500 italic">No available items match that search.</p>
+            <p className="mt-1 text-xs text-warm-400 dark:text-warm-400 italic">No available items match that search.</p>
           )}
         </div>
       )}
@@ -3343,7 +3343,7 @@ export default function POSPage() {
           )}
 
           {itemSearch.trim().length > 1 && searchResults.length === 0 && (
-            <p className="mt-1 text-xs text-warm-400 dark:text-warm-500 italic">No available items match that search.</p>
+            <p className="mt-1 text-xs text-warm-400 dark:text-warm-400 italic">No available items match that search.</p>
           )}
         </div>
       )}
@@ -3782,7 +3782,7 @@ export default function POSPage() {
       {cart.length > 0 && (
         <div className="mb-4">
           <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-1">
-            Buyer email <span className="text-warm-400 dark:text-warm-500 font-normal">(optional. For receipt)</span>
+            Buyer email <span className="text-warm-400 dark:text-warm-400 font-normal">(optional. For receipt)</span>
           </label>
           <input
             type="email"
@@ -4301,7 +4301,7 @@ export default function POSPage() {
               className={
                 ENABLE_MANUAL_CARD_ENTRY
                   ? 'text-xs text-sage-700 dark:text-sage-400 hover:underline'
-                  : 'text-xs text-warm-400 dark:text-gray-500 cursor-not-allowed'
+                  : 'text-xs text-warm-400 dark:text-gray-400 cursor-not-allowed'
               }
             >
               {ENABLE_MANUAL_CARD_ENTRY ? 'No reader? Enter card manually' : 'Manual card entry unavailable'}
@@ -4865,7 +4865,7 @@ export default function POSPage() {
           tier; it now shows the organizer's real tier-based inclusive rate (served by
           /pos/context from getInclusivePlatformFeeRate), computed on the CARD amount only. */}
       {!venueHubId && cart.length > 0 && (paymentMode === 'card' || paymentMode === 'manual_card') && paymentStatus === 'idle' && (
-        <p className="mt-4 text-xs text-warm-400 dark:text-warm-500 text-center">
+        <p className="mt-4 text-xs text-warm-400 dark:text-warm-400 text-center">
           {posFee
             ? posFee.referralDiscountActive
               ? 'Referral discount active: no platform fee on this sale.'
@@ -4886,7 +4886,7 @@ export default function POSPage() {
 
       {/* Back link */}
       <div className="mt-8 text-center">
-        <a href="/organizer/dashboard" className="text-sm text-warm-400 dark:text-warm-500 hover:text-warm-600 dark:hover:text-warm-400">
+        <a href="/organizer/dashboard" className="text-sm text-warm-400 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-400">
           ← Back to Dashboard
         </a>
       </div>
@@ -4947,7 +4947,7 @@ export default function POSPage() {
               )}
 
               {qrScanStatus === 'found' && (
-                <div className="absolute bottom-0 left-0 right-0 bg-green-600 text-white p-2 text-xs rounded-b-lg text-center">
+                <div className="absolute bottom-0 left-0 right-0 bg-green-700 text-white p-2 text-xs rounded-b-lg text-center">
                   ✓ {qrScanMessage}
                 </div>
               )}

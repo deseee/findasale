@@ -194,7 +194,7 @@ const PasskeyManager: React.FC = () => {
                     Registered {new Date(passkey.createdAt).toLocaleDateString()}
                   </p>
                   {passkey.lastUsedAt && (
-                    <p className="text-xs text-warm-500 dark:text-gray-500">
+                    <p className="text-xs text-warm-500 dark:text-gray-400">
                       Last used {new Date(passkey.lastUsedAt).toLocaleDateString()}
                     </p>
                   )}

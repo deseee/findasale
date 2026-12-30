@@ -67,7 +67,7 @@ const FlashDealForm: React.FC<FlashDealFormProps> = ({
     <form onSubmit={handleSubmit} className="space-y-4 p-4 bg-warm-50 dark:bg-gray-800 rounded-lg border border-warm-200 dark:border-gray-700">
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-semibold text-warm-900 dark:text-white">Create Flash Deal</h3>
-        <button type="button" onClick={onCancel} aria-label="Close" className="text-warm-400 dark:text-gray-500 hover:text-warm-700 dark:hover:text-gray-300 transition-colors text-xl leading-none">&times;</button>
+        <button type="button" onClick={onCancel} aria-label="Close" className="text-warm-400 dark:text-gray-400 hover:text-warm-700 dark:hover:text-gray-300 transition-colors text-xl leading-none">&times;</button>
       </div>
 
       {/* Item Select */}

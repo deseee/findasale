@@ -317,7 +317,7 @@ const SendUpdatePage = () => {
                       <p className="text-xs font-medium text-warm-600 dark:text-warm-400 mb-1">What shoppers will receive</p>
                       <div className="bg-warm-100 dark:bg-gray-800 border border-warm-200 dark:border-gray-700 rounded-2xl px-4 py-3 text-sm text-warm-900 dark:text-warm-100 whitespace-pre-wrap break-words">
                         {audience.messagePrefix}
-                        {trimmed || <span className="text-warm-400 dark:text-warm-500">your message</span>}
+                        {trimmed || <span className="text-warm-400 dark:text-warm-400">your message</span>}
                         {audience.messageSuffix}
                       </div>
                     </div>

@@ -463,7 +463,7 @@ const ProfilePage = () => {
             ) : (
               <div className="text-center py-8">
                 <p className="text-warm-600 dark:text-warm-400 mb-2">No badges yet</p>
-                <p className="text-sm text-warm-500 dark:text-warm-500">Complete purchases, leave reviews, and explore sales to earn your first badge.</p>
+                <p className="text-sm text-warm-500 dark:text-warm-400">Complete purchases, leave reviews, and explore sales to earn your first badge.</p>
               </div>
             )}
           </div>
@@ -519,7 +519,7 @@ const ProfilePage = () => {
                         onClick={() => unlockSlotMutation.mutate()}
                       >
                         <span className="text-2xl mb-1">🔒</span>
-                        <span className="text-xs text-center text-warm-500 dark:text-warm-500">
+                        <span className="text-xs text-center text-warm-500 dark:text-warm-400">
                           {slotIndex === 1 ? '250 XP' : slotIndex === 2 ? '350 XP' : '500 XP'}
                         </span>
                       </div>

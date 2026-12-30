@@ -630,8 +630,8 @@ export default function SubscriptionPage() {
                       {subscription.billingInterval
                         ? subscription.billingInterval
                         : (tier === 'TEAMS' || tier === 'PRO')
-                          ? <span className="text-gray-500 dark:text-gray-500 text-base">Direct billing</span>
-                          : <span className="text-gray-500 dark:text-gray-500 text-base">Unavailable</span>}
+                          ? <span className="text-gray-500 dark:text-gray-400 text-base">Direct billing</span>
+                          : <span className="text-gray-500 dark:text-gray-400 text-base">Unavailable</span>}
                     </p>
                   </div>
                   <div>
@@ -659,8 +659,8 @@ export default function SubscriptionPage() {
                             day: 'numeric',
                           })
                         : (tier === 'TEAMS' || tier === 'PRO')
-                          ? <span className="text-gray-500 dark:text-gray-500 text-base">Contact support</span>
-                          : <span className="text-gray-500 dark:text-gray-500 text-base">Unavailable</span>}
+                          ? <span className="text-gray-500 dark:text-gray-400 text-base">Contact support</span>
+                          : <span className="text-gray-500 dark:text-gray-400 text-base">Unavailable</span>}
                     </p>
                   </div>
                 </div>

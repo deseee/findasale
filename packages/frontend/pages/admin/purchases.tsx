@@ -372,7 +372,7 @@ const AdminPurchases = () => {
                           {p.item.title}
                         </Link>
                       ) : (
-                        <span className="text-warm-400 dark:text-warm-500">—</span>
+                        <span className="text-warm-400 dark:text-warm-400">—</span>
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm text-warm-600 dark:text-warm-400">
@@ -386,7 +386,7 @@ const AdminPurchases = () => {
                           )}
                         </div>
                       ) : (
-                        <span className="text-warm-400 dark:text-warm-500">—</span>
+                        <span className="text-warm-400 dark:text-warm-400">—</span>
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm text-right text-warm-900 dark:text-warm-100 font-medium">
@@ -457,7 +457,7 @@ const AdminPurchases = () => {
             <h2 className="text-base font-semibold text-warm-900 dark:text-warm-100">Confirm Refund</h2>
             <button
               onClick={() => { if (!singleRefundLoading) { setSingleRefundTarget(null); setSingleRefundError(''); } }}
-              className="text-warm-400 hover:text-warm-600 dark:text-warm-500 dark:hover:text-warm-300 text-xl leading-none"
+              className="text-warm-400 hover:text-warm-600 dark:text-warm-400 dark:hover:text-warm-300 text-xl leading-none"
             >
               ×
             </button>
@@ -513,7 +513,7 @@ const AdminPurchases = () => {
             <h2 className="text-base font-semibold text-warm-900 dark:text-warm-100">Confirm Bulk Refund</h2>
             <button
               onClick={() => { if (!refunding) setConfirmBulkRefund(false); }}
-              className="text-warm-400 hover:text-warm-600 dark:text-warm-500 dark:hover:text-warm-300 text-xl leading-none"
+              className="text-warm-400 hover:text-warm-600 dark:text-warm-400 dark:hover:text-warm-300 text-xl leading-none"
             >
               ×
             </button>

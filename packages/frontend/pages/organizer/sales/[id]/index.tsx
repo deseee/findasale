@@ -419,7 +419,7 @@ const SaleDetailPage = () => {
                           href={`https://www.ebay.com/itm/${item.ebayListingId}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex-1 text-center text-sm bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-2 rounded transition-colors"
+                          className="flex-1 text-center text-sm bg-green-700 hover:bg-green-800 text-white font-semibold py-2 px-2 rounded transition-colors"
                         >
                           View on eBay
                         </a>

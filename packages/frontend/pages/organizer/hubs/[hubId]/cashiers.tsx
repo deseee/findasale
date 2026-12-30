@@ -151,7 +151,7 @@ const CashiersPage: React.FC = () => {
               <div className="p-4 rounded-xl bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-700">
                 <div className="flex items-center justify-between py-2">
                   <span className="text-sm font-medium text-warm-900 dark:text-warm-100">You (mall owner)</span>
-                  <span className="text-xs text-warm-400 dark:text-warm-500">Always allowed</span>
+                  <span className="text-xs text-warm-400 dark:text-warm-400">Always allowed</span>
                 </div>
               </div>
 

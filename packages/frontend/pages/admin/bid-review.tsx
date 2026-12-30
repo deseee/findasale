@@ -150,7 +150,7 @@ const BidReviewQueue = () => {
                       <button
                         onClick={() => handleBidAction(record.bidId, 'approve')}
                         disabled={actionLoading === record.bidId}
-                        className="bg-green-500 hover:bg-green-600 disabled:bg-green-300 text-white text-xs px-2 py-1 rounded"
+                        className="bg-green-700 hover:bg-green-800 disabled:bg-green-300 text-white text-xs px-2 py-1 rounded"
                       >
                         {actionLoading === record.bidId ? '...' : 'Approve'}
                       </button>

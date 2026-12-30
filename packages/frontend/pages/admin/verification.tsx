@@ -145,7 +145,7 @@ const AdminVerification = () => {
                         <button
                           onClick={() => handleApprove(org.id)}
                           disabled={approvingId === org.id || rejectingId === org.id}
-                          className="px-3 py-1 bg-green-600 text-white text-xs rounded hover:bg-green-700 disabled:opacity-50 transition"
+                          className="px-3 py-1 bg-green-700 text-white text-xs rounded hover:bg-green-800 disabled:opacity-50 transition"
                         >
                           {approvingId === org.id ? 'Approving...' : 'Approve'}
                         </button>

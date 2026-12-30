@@ -450,7 +450,7 @@ const ShopperDashboard = () => {
             <div className="relative bg-white dark:bg-gray-800 rounded-lg border border-warm-200 dark:border-gray-700 p-6 mb-8 w-full">
               <button
                 onClick={() => setQrOpen(false)}
-                className="absolute top-3 right-3 text-warm-400 dark:text-gray-500 hover:text-warm-600 dark:hover:text-gray-300 transition-colors"
+                className="absolute top-3 right-3 text-warm-400 dark:text-gray-400 hover:text-warm-600 dark:hover:text-gray-300 transition-colors"
                 aria-label="Hide QR code panel"
               >
                 ×
@@ -465,7 +465,7 @@ const ShopperDashboard = () => {
                   className="w-48 h-48 border-2 border-warm-200 dark:border-gray-600 rounded-lg"
                 />
               </div>
-              <p className="text-xs text-warm-500 dark:text-warm-500 text-center">
+              <p className="text-xs text-warm-500 dark:text-warm-400 text-center">
                 Scan to verify your account and active holds at POS
               </p>
             </div>

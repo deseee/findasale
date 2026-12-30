@@ -232,7 +232,7 @@ const AdminEncyclopedia = () => {
                       <button
                         onClick={() => handlePromote(entry.id)}
                         disabled={processingEntryId === entry.id}
-                        className="inline-flex items-center gap-1 px-3 py-1 bg-green-600 hover:bg-green-700 disabled:bg-green-400 disabled:cursor-not-allowed text-white text-xs rounded transition"
+                        className="inline-flex items-center gap-1 px-3 py-1 bg-green-700 hover:bg-green-800 disabled:bg-green-400 disabled:cursor-not-allowed text-white text-xs rounded transition"
                         title="Promote to Published"
                       >
                         <CheckCircle size={14} />

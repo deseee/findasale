@@ -267,7 +267,7 @@ const OrganizerInsightsPage = () => {
         {/* Header */}
         <div className="bg-white dark:bg-gray-800 border-b border-warm-200 dark:border-gray-700 px-4 py-4">
           <div className="max-w-6xl mx-auto flex items-center gap-3">
-            <Link href="/organizer/dashboard" className="text-warm-400 dark:text-warm-500 hover:text-warm-600 dark:hover:text-warm-400 text-sm">
+            <Link href="/organizer/dashboard" className="text-warm-400 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-400 text-sm">
               ← Dashboard
             </Link>
             <span className="text-warm-300 dark:text-gray-700">/</span>

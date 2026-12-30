@@ -154,7 +154,7 @@ const ABTestsPage = () => {
 
             {/* Empty State */}
             {results.variants.length === 0 && (
-              <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-blue-700 px-4 py-3 rounded">
+              <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 px-4 py-3 rounded">
                 <p>No test data available yet. Check back once the test has started.</p>
               </div>
             )}

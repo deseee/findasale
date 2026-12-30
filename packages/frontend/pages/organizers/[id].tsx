@@ -648,7 +648,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer, endedSaleIds = [] }:
         {organizer.sales.length === 0 && (
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 sm:p-8 text-center">
             <p className="text-warm-500 dark:text-warm-400">No sales listed yet.</p>
-            <p className="text-sm text-warm-400 dark:text-warm-500 mt-2">Check back soon for upcoming sales.</p>
+            <p className="text-sm text-warm-400 dark:text-warm-400 mt-2">Check back soon for upcoming sales.</p>
           </div>
         )}
 
@@ -857,7 +857,7 @@ const SaleCard = ({ sale }: { sale: Sale }) => {
             <span className="px-2 py-0.5 rounded text-xs font-bold bg-amber-600 text-white shadow">AUCTION</span>
           )}
           {isToday() && (
-            <span className="px-2 py-0.5 rounded text-xs font-bold bg-green-600 text-white shadow">TODAY</span>
+            <span className="px-2 py-0.5 rounded text-xs font-bold bg-green-700 text-white shadow">TODAY</span>
           )}
         </div>
       </Link>

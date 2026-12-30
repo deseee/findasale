@@ -485,7 +485,7 @@ export default function TrailBuilderPage() {
                                 });
                               }}
                               disabled={addStopMutation.isPending}
-                              className="px-3 py-1 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white text-sm font-semibold rounded"
+                              className="px-3 py-1 bg-green-700 hover:bg-green-800 disabled:bg-gray-400 text-white text-sm font-semibold rounded"
                             >
                               Add
                             </button>
@@ -600,7 +600,7 @@ export default function TrailBuilderPage() {
                           !manualLat ||
                           !manualLng
                         }
-                        className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-semibold rounded transition"
+                        className="flex-1 px-4 py-2 bg-green-700 hover:bg-green-800 disabled:bg-gray-400 text-white font-semibold rounded transition"
                       >
                         Add Stop
                       </button>

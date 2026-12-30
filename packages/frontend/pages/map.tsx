@@ -381,7 +381,7 @@ const MapPage = ({ initialSales }: MapPageProps) => {
                     routeBuilder.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }
                 }}
-                className="hidden sm:flex bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors items-center gap-2 flex-shrink-0"
+                className="hidden sm:flex bg-green-700 hover:bg-green-800 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors items-center gap-2 flex-shrink-0"
                 title="Open the route planner below to plan your visit"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

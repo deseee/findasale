@@ -992,7 +992,7 @@ const OrganizerSettingsPage = () => {
                 <p className="text-warm-600 dark:text-gray-400 mb-4">
                   Sometimes a shopper pays you directly instead of through FindA.Sale: cash at the sale, Venmo, your own card reader. Off-Platform Sales lets you mark that item sold in FindA.Sale anyway, so your inventory stays accurate. FindA.Sale never sees or processes that payment, and never charges you for sales recorded this way.
                 </p>
-                <p className="text-sm text-warm-500 dark:text-gray-500 mb-4">
+                <p className="text-sm text-warm-500 dark:text-gray-400 mb-4">
                   Recording off-platform sales is free. There is no fee for items you mark sold this way.
                 </p>
                 {offPlatformUsageLoading ? (
@@ -1071,7 +1071,7 @@ const OrganizerSettingsPage = () => {
                   )}
                   <Link
                     href={storefrontSlug ? `/organizer/storefront/${storefrontSlug}` : '/organizer/settings'}
-                    className="inline-block bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-6 rounded-lg transition"
+                    className="inline-block bg-green-700 hover:bg-green-800 text-white font-bold py-2 px-6 rounded-lg transition"
                   >
                     View Storefront
                   </Link>
@@ -2304,7 +2304,7 @@ const OrganizerSettingsPage = () => {
                       </button>
                     </div>
                     {ebayStatus?.lastEbayInventorySyncAt && (
-                      <p className="text-xs text-warm-500 dark:text-gray-500">
+                      <p className="text-xs text-warm-500 dark:text-gray-400">
                         Last synced: {new Date(ebayStatus.lastEbayInventorySyncAt).toLocaleString()}
                       </p>
                     )}

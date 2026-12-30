@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import api from '../lib/api';
 import { getItemImageUrl } from '../lib/imageUtils';
+import PhotoOrPlaceholder from './PhotoOrPlaceholder';
 import Skeleton from './Skeleton';
 
 interface RareItem {
@@ -35,7 +36,6 @@ const RareFindsFeed = () => {
       const response = await api.get('/items/rare-finds?limit=4&offset=0');
       return response.data;
     },
-    retry: 1,
   });
 
   if (isLoading) {
@@ -62,15 +62,16 @@ const RareFindsFeed = () => {
     );
   }
 
+  // The badges lie on photos: solid and the same in both themes
   const rarityColor: Record<string, { bg: string; text: string; badge: string }> = {
     RARE: {
-      bg: 'bg-purple-100 dark:bg-purple-900/30',
-      text: 'text-purple-700 dark:text-purple-300',
+      bg: 'bg-purple-100',
+      text: 'text-purple-800',
       badge: '🟣 Rare'
     },
     LEGENDARY: {
-      bg: 'bg-yellow-100 dark:bg-yellow-900/30',
-      text: 'text-yellow-700 dark:text-yellow-300',
+      bg: 'bg-yellow-100',
+      text: 'text-yellow-800',
       badge: '⭐ Legendary'
     }
   };
@@ -90,7 +91,7 @@ const RareFindsFeed = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {data.data.map((item: RareItem) => {
           const colors = rarityColor[item.rarity] || rarityColor.RARE;
-          const photoUrl = getItemImageUrl(item.photoUrls?.[0]) || '/placeholder.png';
+          const photoUrl = getItemImageUrl(item.photoUrls?.[0]);
 
           return (
             <Link
@@ -100,7 +101,7 @@ const RareFindsFeed = () => {
             >
               {/* Photo */}
               <div className="relative bg-warm-100 dark:bg-gray-700 h-40 overflow-hidden">
-                <img
+                <PhotoOrPlaceholder
                   src={photoUrl}
                   alt={item.title}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform"

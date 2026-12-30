@@ -166,13 +166,13 @@ function TierCard({ tierNum, isUnlocked, progress, progressText, requiresPro }: 
       <div className="flex items-start justify-between mb-3">
         <Icon
           className={`w-6 h-6 ${
-            isUnlocked ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500'
+            isUnlocked ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-400'
           }`}
         />
         {isUnlocked ? (
           <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400" />
         ) : (
-          <Lock className="w-5 h-5 text-gray-400 dark:text-gray-500" />
+          <Lock className="w-5 h-5 text-gray-400 dark:text-gray-400" />
         )}
       </div>
 
@@ -186,7 +186,7 @@ function TierCard({ tierNum, isUnlocked, progress, progressText, requiresPro }: 
 
       {/* Unlock criteria and PRO badge */}
       <div className="flex items-center justify-between mb-3">
-        <span className="text-xs font-mono text-gray-500 dark:text-gray-500">
+        <span className="text-xs font-mono text-gray-500 dark:text-gray-400">
           {config.unlockCriteria}
         </span>
         {requiresPro && !isUnlocked && (

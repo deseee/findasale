@@ -167,7 +167,7 @@ const RankCard: React.FC<RankCardProps> = ({
             <h2 className={`text-2xl font-bold ${isLocked ? 'text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-white'}`}>
               {config.label}
             </h2>
-            <p className={`text-sm ${isLocked ? 'text-gray-400 dark:text-gray-500' : 'text-gray-600 dark:text-gray-400'}`}>
+            <p className={`text-sm ${isLocked ? 'text-gray-400 dark:text-gray-400' : 'text-gray-600 dark:text-gray-400'}`}>
               {formatXp(threshold)} XP
             </p>
           </div>
@@ -190,7 +190,7 @@ const RankCard: React.FC<RankCardProps> = ({
               size={18}
               className={`flex-shrink-0 mt-0.5 ${
                 isLocked
-                  ? 'text-gray-400 dark:text-gray-500'
+                  ? 'text-gray-400 dark:text-gray-400'
                   : 'text-emerald-600 dark:text-emerald-400'
               }`}
             />
@@ -225,7 +225,7 @@ const RankCard: React.FC<RankCardProps> = ({
             </span>{' '}
             XP
             <br />
-            <span className="text-xs text-gray-500 dark:text-gray-500">
+            <span className="text-xs text-gray-500 dark:text-gray-400">
               {formatXp(xpToUnlock)} XP to go
             </span>
           </p>

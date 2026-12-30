@@ -195,7 +195,7 @@ const OrganizerSaleCard: React.FC<OrganizerSaleCardProps> = ({ sale }) => {
                   <button
                     onClick={handleSaveAttendance}
                     disabled={isSavingAttendance || attendanceCount === null || attendanceCount < 0}
-                    className="text-xs px-2 py-1 bg-green-600 hover:bg-green-700 text-white rounded disabled:opacity-50"
+                    className="text-xs px-2 py-1 bg-green-700 hover:bg-green-800 text-white rounded disabled:opacity-50"
                   >
                     {isSavingAttendance ? '...' : 'Save'}
                   </button>

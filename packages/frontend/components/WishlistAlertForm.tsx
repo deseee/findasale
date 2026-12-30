@@ -178,7 +178,7 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
               <button
                 type="button"
                 onClick={handleAddTag}
-                className="px-4 py-2 rounded-lg bg-[#8fb897] text-white font-medium hover:bg-[#7ba680]"
+                className="px-4 py-2 rounded-lg bg-sage-600 text-white font-medium hover:bg-sage-700"
               >
                 Add
               </button>
@@ -279,7 +279,7 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
             <button
               type="submit"
               disabled={createAlert.isPending || updateAlert.isPending}
-              className="flex-1 rounded-lg bg-[#8fb897] text-white px-4 py-2 font-medium hover:bg-[#7ba680] disabled:opacity-50"
+              className="flex-1 rounded-lg bg-sage-600 text-white px-4 py-2 font-medium hover:bg-sage-700 disabled:opacity-50"
             >
               {createAlert.isPending || updateAlert.isPending
                 ? 'Saving...'

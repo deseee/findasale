@@ -144,11 +144,11 @@ const OrganizerOrdersPage = () => {
     >
       <div className="min-w-0">
         <p className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{item.itemTitle}</p>
-        <p className="text-xs text-gray-400 dark:text-gray-500">
+        <p className="text-xs text-gray-400 dark:text-gray-400">
           {item.saleTitle} · ${item.salePrice.toFixed(2)} · {new Date(item.purchaseDate).toLocaleDateString()}
         </p>
         {item.deliveryMethod === 'SHIP' && item.shippingZip && (
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+          <p className="text-xs text-gray-400 dark:text-gray-400 mt-1">
             📦 Ship to: {[item.shippingAddressLine1, item.shippingAddressLine2, item.shippingCity, item.shippingState]
               .filter(Boolean)
               .join(', ')}{' '}
@@ -191,7 +191,7 @@ const OrganizerOrdersPage = () => {
             type="button"
             onClick={() => markPickedUpMutation.mutate(item.purchaseId)}
             disabled={markPickedUpMutation.isPending}
-            className="px-2.5 py-1 text-xs font-medium bg-green-600 hover:bg-green-700 text-white rounded transition-colors disabled:opacity-50"
+            className="px-2.5 py-1 text-xs font-medium bg-green-700 hover:bg-green-800 text-white rounded transition-colors disabled:opacity-50"
           >
             {markPickedUpMutation.isPending && markPickedUpMutation.variables === item.purchaseId ? 'Marking…' : 'Mark Picked Up'}
           </button>

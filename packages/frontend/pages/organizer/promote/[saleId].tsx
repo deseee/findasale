@@ -706,7 +706,7 @@ export default function PromotePage(): JSX.Element {
                       Copy URL
                     </button>
                   </div>
-                  <p className="text-xs text-warm-500 dark:text-gray-500 mt-2">
+                  <p className="text-xs text-warm-500 dark:text-gray-400 mt-2">
                     In Commerce Manager: Catalog → Data sources → Add data feed → Scheduled feed → paste this URL.
                   </p>
                 </div>

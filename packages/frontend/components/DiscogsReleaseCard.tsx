@@ -95,7 +95,7 @@ const DiscogsReleaseCard: React.FC<DiscogsReleaseCardProps> = ({ release, status
       ) : (
         <div
           aria-hidden="true"
-          className={`${thumbSize} flex-shrink-0 rounded bg-warm-100 dark:bg-gray-700 flex items-center justify-center text-warm-400 dark:text-gray-500`}
+          className={`${thumbSize} flex-shrink-0 rounded bg-warm-100 dark:bg-gray-700 flex items-center justify-center text-warm-400 dark:text-gray-400`}
         >
           <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24">
             <circle cx="12" cy="12" r="9" />

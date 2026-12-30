@@ -383,7 +383,7 @@ const SalePlanPage = () => {
                                   <label className={`
                                     text-sm transition-all block
                                     ${task.completed
-                                      ? 'line-through text-gray-500 dark:text-gray-500'
+                                      ? 'line-through text-gray-500 dark:text-gray-400'
                                       : 'text-gray-900 dark:text-gray-100'
                                     }
                                     cursor-not-allowed
@@ -396,7 +396,7 @@ const SalePlanPage = () => {
                                     className={`
                                       block text-sm transition-colors py-0.5 px-1
                                       ${task.completed
-                                        ? 'line-through text-gray-500 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-400'
+                                        ? 'line-through text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-400'
                                         : 'text-gray-900 dark:text-gray-100 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer'
                                       }
                                     `}
@@ -407,7 +407,7 @@ const SalePlanPage = () => {
                                   <label className={`
                                     text-sm transition-all block
                                     ${task.completed
-                                      ? 'line-through text-gray-500 dark:text-gray-500'
+                                      ? 'line-through text-gray-500 dark:text-gray-400'
                                       : 'text-gray-900 dark:text-gray-100'
                                     }
                                     cursor-pointer

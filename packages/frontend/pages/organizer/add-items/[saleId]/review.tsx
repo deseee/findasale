@@ -2754,7 +2754,7 @@ const ReviewPage = () => {
                             {tier === 'TEAMS' && (
                               <div>
                                 <label htmlFor={`review-consignor-${item.id}`} className="block text-xs font-medium text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] mb-1">
-                                  Consignor <span className="font-normal text-warm-400 dark:text-warm-500">(optional)</span>
+                                  Consignor <span className="font-normal text-warm-400 dark:text-warm-400">(optional)</span>
                                 </label>
                                 <ConsignorSearchSelect
                                   inputId={`review-consignor-${item.id}`}
