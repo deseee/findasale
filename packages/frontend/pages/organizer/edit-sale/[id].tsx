@@ -410,6 +410,10 @@ const EditSalePage = () => {
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['sale', id] });
+      // The dashboard is next, and it would show the old name for up to a minute.
+      for (const key of ['organizer-sales', 'organizer-sales-list']) {
+        queryClient.invalidateQueries({ queryKey: [key], refetchType: 'all' });
+      }
       if (result?.markdownError) {
         // Stay on the page so the organizer can retry the markdown setting.
         showToast(`Sale updated, but the auto markdown setting was not saved: ${result.markdownError}`, 'error');

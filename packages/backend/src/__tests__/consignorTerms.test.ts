@@ -201,6 +201,12 @@ describe('until the consignor accepts', () => {
     expect(c.agreementAcceptedAt).toBeNull();
   });
 
+  it.each([['RETURN'], ['DONATE'], ['RELIST'], [null]])('ends the sentence about unsold items (%s) once', async (unsoldItemDisposition) => {
+    const { renderedMarkdown } = (await renderConsignorAgreementForConsignor(seedConsignor({ unsoldItemDisposition }).id))!;
+    expect(renderedMarkdown).toMatch(/preference on file: [^.]+\. Items are considered unclaimed/);
+    expect(renderedMarkdown).not.toContain('..');
+  });
+
   it('refuses an acceptance when another part of the text changed after the page was opened', async () => {
     const c = seedConsignor();
     const page = await call(getConsignorPortal, { params: { token: 'tok' } });

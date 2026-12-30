@@ -27,18 +27,76 @@ function sources(dir: string): string[] {
 
 const literal = (node: ts.Node | undefined) => (node && ts.isStringLiteralLike(node) ? node.text : undefined);
 
+/** What may be used of axios outside lib/api.ts: a read, and what tells errors apart. */
+const AXIOS_READS = new Set(['get', 'head', 'isAxiosError', 'isCancel', 'AxiosError']);
+
+/** The names under which a file has axios: import, import *, { default as x }, require() and await import(). */
+function axiosNames(sf: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const loads = (node: ts.Node | undefined): boolean => {
+    if (!node) return false;
+    if (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node)) return loads(node.expression);
+    if (ts.isPropertyAccessExpression(node)) return node.name.text === 'default' && loads(node.expression);
+    return ts.isCallExpression(node) && /^(require|import)$/.test(node.expression.getText(sf)) && literal(node.arguments[0]) === 'axios';
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) && literal(node.moduleSpecifier) === 'axios' && node.importClause && !node.importClause.isTypeOnly) {
+      const { name, namedBindings } = node.importClause;
+      if (name) names.add(name.text);
+      if (namedBindings && ts.isNamespaceImport(namedBindings)) names.add(namedBindings.name.text);
+      else if (namedBindings) {
+        for (const e of namedBindings.elements) if (!e.isTypeOnly && !AXIOS_READS.has((e.propertyName ?? e.name).text)) names.add(e.name.text);
+      }
+    }
+    if (ts.isVariableDeclaration(node) && loads(node.initializer)) {
+      if (ts.isIdentifier(node.name)) names.add(node.name.text);
+      else node.name.elements.forEach((e) => { if (ts.isBindingElement(e)) names.add(e.name.getText(sf)); });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return names;
+}
+
 /** Every raw write in a file that has no token and isn't on the server's list, as "line: what". */
 export function unprotectedWrites(code: string, file = 'x.tsx'): string[] {
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: string[] = [];
+  const axiosAs = axiosNames(sf);
+  const isApiFile = file.replace(/\\/g, '/').endsWith('lib/api.ts');
+  const add = (node: ts.Node, what: string) => { found.push(`${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}: ${what}`); };
   const visit = (node: ts.Node) => {
     ts.forEachChild(node, visit);
-    if (!ts.isCallExpression(node)) return;
+
+    // axios under whatever name: anything but a read, and also handing it on, where nobody sees what is done with it.
+    if (ts.isIdentifier(node) && axiosAs.has(node.text) && !ts.findAncestor(node, (n) => ts.isImportDeclaration(n) || ts.isTypeNode(n))) {
+      const { parent } = node;
+      if (ts.isPropertyAccessExpression(parent) && parent.name === node) return; // another object's property of that name
+      if ((ts.isPropertyAssignment(parent) || ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isParameter(parent)) && parent.name === node) return;
+      const used = ts.isPropertyAccessExpression(parent) ? parent.name.text : undefined;
+      if (used && (AXIOS_READS.has(used) || (used === 'create' && isApiFile))) return;
+      const call = used && ts.isCallExpression(parent.parent) ? parent.parent : ts.isCallExpression(parent) && parent.expression === node ? parent : undefined;
+      if (call && /csrfHeaders\(|x-csrf-token/.test(call.getText(sf))) return;
+      const where = used && /^(post|put|patch|delete)$/.test(used) ? literal(call?.arguments[0]) : undefined;
+      if (where && isCsrfExemptPath(where.split('?')[0])) return;
+      add(node, (call ?? parent).getText(sf).slice(0, 80));
+      return;
+    }
+
+    // A plain form can't send the header at all.
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(sf) === 'form') {
+      const attr = (name: string) => node.attributes.properties.find((p) => ts.isJsxAttribute(p) && p.name.getText(sf) === name)?.getText(sf);
+      if (/post/i.test(attr('method') ?? '') && /\/api\b|\{/.test(attr('action') ?? '')) add(node, `<form ${attr('method')} ${attr('action')}>`);
+      return;
+    }
+
+    const isRequest = ts.isNewExpression(node) && /^((window|globalThis|self)\.)?Request$/.test(node.expression.getText(sf));
+    if (!ts.isCallExpression(node) && !isRequest) return;
     const callee = node.expression.getText(sf).replace(/^(window|globalThis|self|navigator)\./, '');
-    const [first, second] = node.arguments;
+    const [first, second] = node.arguments ?? [];
     let write: boolean;
     let url: ts.Node | undefined = first;
-    if (callee === 'fetch') {
+    if (callee === 'fetch' || isRequest) {
       if (!second) return;
       // Anything but an object written out here can hide a method, so it counts as a write.
       if (!ts.isObjectLiteralExpression(second)) write = true;
@@ -46,7 +104,7 @@ export function unprotectedWrites(code: string, file = 'x.tsx'): string[] {
         const method = second.properties.find((p) => p.name?.getText(sf) === 'method');
         write = method ? !/^(GET|HEAD)$/i.test(literal((method as ts.PropertyAssignment).initializer) ?? '?') : second.properties.some(ts.isSpreadAssignment);
       }
-    } else if (/^axios\.(post|put|patch|delete|request)$/.test(callee) || callee === 'axios' || callee === 'sendBeacon') {
+    } else if (callee === 'sendBeacon') {
       write = true;
     } else if (/\.open$/.test(callee) && /^(POST|PUT|PATCH|DELETE)$/i.test(literal(first) ?? '')) {
       write = true;
@@ -55,7 +113,7 @@ export function unprotectedWrites(code: string, file = 'x.tsx'): string[] {
     if (!write || /csrfHeaders\(|x-csrf-token/.test(node.getText(sf))) return;
     const where = literal(url);
     if (where && isCsrfExemptPath(where.split('?')[0])) return;
-    found.push(`${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}: ${callee}(${url?.getText(sf) ?? ''})`);
+    add(node, `${callee}(${url?.getText(sf) ?? ''})`);
   };
   visit(sf);
   return found;
@@ -78,7 +136,7 @@ test('the scan sees each kind of raw write', () => {
   assert.equal(bad("fetch('/api/support/chat', { method: 'POST', headers: { a: 'b' } })"), 1);
   assert.equal(bad('window.fetch(`/api/x/${id}`, { method: "DELETE" })'), 1);
   assert.equal(bad('fetch(url, init)'), 1);
-  assert.equal(bad('axios.post(`${apiBase}/consignors/x`)'), 1);
+  assert.equal(bad("import axios from 'axios'; axios.post(`${apiBase}/consignors/x`)"), 1);
   assert.equal(bad("navigator.sendBeacon('/api/x', body)"), 1);
   assert.equal(bad("xhr.open('POST', '/api/x')"), 1);
   assert.equal(bad("fetch('/api/x')"), 0);
@@ -86,6 +144,31 @@ test('the scan sees each kind of raw write', () => {
   assert.equal(bad("fetch('/api/x', { method: 'POST', headers: { ...csrfHeaders() } })"), 0);
   assert.equal(bad("fetch('/api/outreach/page-view', { method: 'POST' })"), 0, 'on the exempt list');
   assert.equal(bad("csrfFetch('/api/x', { method: 'POST' })"), 0);
+});
+
+test('axios is found under any name, and so are a Request and a plain form', () => {
+  const bad = (code: string, file?: string) => unprotectedWrites(code, file).length;
+  assert.equal(bad("import http from 'axios'; http.post('/api/x')"), 1);
+  assert.equal(bad("import * as http from 'axios'; http.request({ method: 'POST' })"), 1);
+  assert.equal(bad("import { default as http } from 'axios'; http({ method: 'POST', url: '/api/x' })"), 1);
+  assert.equal(bad("const http = require('axios'); http.delete('/api/x')"), 1);
+  assert.equal(bad("const http = (await import('axios')).default; http.patch('/api/x')"), 1);
+  assert.equal(bad("import http from 'axios'; http['post']('/api/x')"), 1);
+  assert.equal(bad("import http from 'axios'; const client = http.create({}); client.post('/api/x')"), 1);
+  assert.equal(bad("import http from 'axios'; send(http)"), 1);
+  assert.equal(bad("import axios from 'axios'; const api = axios.create({})", 'packages/frontend/lib/api.ts'), 0);
+  assert.equal(bad("import http, { isAxiosError, AxiosError } from 'axios'; http.get('/api/x').catch((e) => http.isAxiosError(e) || isAxiosError(e))"), 0);
+  assert.equal(bad("import type { AxiosInstance } from 'axios'; const f = (api: AxiosInstance) => api"), 0);
+  assert.equal(bad("import http from 'axios'; http.post('/api/auth/logout')"), 0, 'on the exempt list');
+
+  assert.equal(bad("fetch(new Request('/api/x', { method: 'POST' }))"), 1);
+  assert.equal(bad("new Request(url, init)"), 1);
+  assert.equal(bad("fetch(new Request('/api/x'))"), 0);
+  assert.equal(bad('const f = <form method="post" action="/api/x"><button /></form>'), 1);
+  assert.equal(bad('const f = <form method="POST" action={url} />'), 1);
+  assert.equal(bad('const f = <form method="get" action="/api/x" />'), 0);
+  assert.equal(bad('const f = <form method="post" action="https://www.paypal.com/donate" />'), 0);
+  assert.equal(bad('const f = <form onSubmit={save} />'), 0);
 });
 
 // ---- A page left open longer than the cookie lives ----
@@ -118,12 +201,23 @@ function server(ok: { status: number; body: unknown }) {
 test('csrfFetch sends a refused call once more with the cookie the refusal set', async () => {
   const { seen, answer } = server({ status: 201, body: { fine: true } });
   g.fetch = async (_url: string, init: any) => {
-    const a = answer(init.headers['x-csrf-token']);
+    const a = answer(new Headers(init.headers).get('x-csrf-token') ?? undefined);
     return new Response(JSON.stringify(a.body), { status: a.status });
   };
   const res = await csrfFetch('/api/qr-scanner/event', { method: 'POST' });
   assert.equal(res.status, 201);
   assert.deepEqual(seen, [undefined, 'fresh']);
+});
+
+test('csrfFetch keeps the headers it was given, in every form fetch takes', async () => {
+  g.document = { cookie: 'csrf-token=t' };
+  const given: RequestInit['headers'][] = [{ 'Content-Type': 'application/json' }, new Headers({ 'Content-Type': 'application/json' }), [['Content-Type', 'application/json']]];
+  for (const headers of given) {
+    let sent = new Headers();
+    g.fetch = async (_url: string, init: any) => { sent = new Headers(init.headers); return new Response('{}'); };
+    await csrfFetch('/api/x', { method: 'POST', headers });
+    assert.deepEqual([sent.get('content-type'), sent.get('x-csrf-token')], ['application/json', 't']);
+  }
 });
 
 test('csrfFetch hands back any other 403, still readable, and never repeats it', async () => {

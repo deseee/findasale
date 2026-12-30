@@ -78,16 +78,17 @@ async function ensureCurrentAgreementVersion(workspaceId: string, fallbackCreate
   });
 }
 
+/** Without a full stop: the text around it (also the stored versions of it) has one. */
 function humanizeDisposition(disposition: string | null): string {
   switch (disposition) {
     case 'RETURN':
-      return 'Unsold items will be returned to you.';
+      return 'Unsold items will be returned to you';
     case 'DONATE':
-      return 'Unsold items will be donated on your behalf.';
+      return 'Unsold items will be donated on your behalf';
     case 'RELIST':
-      return 'Unsold items will be relisted for continued sale.';
+      return 'Unsold items will be relisted for continued sale';
     default:
-      return 'Not yet set -- please confirm your preference (return, donate, or relist) with the organizer.';
+      return 'Not yet set, please confirm your preference (return, donate, or relist) with the organizer';
   }
 }
 

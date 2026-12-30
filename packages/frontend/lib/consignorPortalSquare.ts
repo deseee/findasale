@@ -93,16 +93,16 @@ export interface PortalSquareDisconnectResponse {
 
 /** Consignor disconnects Square from their portal (public, capability-token endpoint; records are kept). */
 export async function disconnectPortalSquare(portalToken: string): Promise<PortalSquareDisconnectResponse> {
-  const response = await api.post(`/consignors/portal/${encodeURIComponent(portalToken)}/square/disconnect`);
+  const response = await api.post(`/consignors/portal/${encodeURIComponent(portalToken)}/square/disconnect`, undefined, { rateLimitToast: false });
   return response.data;
 }
 
 /** Mails the consignor a fresh link to confirm the payout account that is waiting. */
 export async function resendPortalPayoutConfirmation(portalToken: string): Promise<void> {
-  await api.post(`/consignors/portal/${encodeURIComponent(portalToken)}/square/resend-confirmation`);
+  await api.post(`/consignors/portal/${encodeURIComponent(portalToken)}/square/resend-confirmation`, undefined, { rateLimitToast: false });
 }
 
 /** Consignor asks their organizer to remove or review their personal data. Deletes nothing by itself. */
 export async function requestPortalDataRemoval(portalToken: string): Promise<void> {
-  await api.post(`/consignors/portal/${encodeURIComponent(portalToken)}/data-removal-request`);
+  await api.post(`/consignors/portal/${encodeURIComponent(portalToken)}/data-removal-request`, undefined, { rateLimitToast: false });
 }
