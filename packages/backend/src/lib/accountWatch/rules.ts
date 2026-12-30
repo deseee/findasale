@@ -26,6 +26,8 @@ export interface WatchEvent {
   heldSignup?: boolean;
   /** No route here has this address (the catch-all 404 in index.ts), as opposed to a sale or item that is gone. */
   noRoute?: boolean;
+  /** It names itself as a search engine or a link previewer (middleware/accountWatch.ts). Only a name, so never proof. */
+  knownFetcher?: boolean;
 }
 
 export interface Verdict {
@@ -56,6 +58,16 @@ export const isInternalRefusal = (e: Pick<WatchEvent, 'path' | 'status'>): boole
 /** An API address this server doesn't have. A page left open across an update asks for one or two of them, over and over. */
 const isUnknownRoute = (e: WatchEvent): boolean => Boolean(e.noRoute) && e.path.startsWith('/api/');
 
+// This server answers nothing outside /api except these; the pages are on another host.
+const SERVED_OUTSIDE_API = /^\/($|health(\/ready)?$|socket\.io(\/|$))/;
+// Browsers, phones and search engines ask any host for these by themselves.
+const ASKED_OF_ANY_HOST = /^\/(\.well-known\/.*|(favicon|apple-touch-icon|android-chrome|mstile)[\w.-]*|(robots|ads|app-ads|humans|security|llms(-full)?)\.txt|[\w-]*sitemap[\w./-]*|(site\.web)?manifest(\.json)?|browserconfig\.xml|(sw|service-worker)\.js|apple-app-site-association|crossdomain\.xml|feed|rss(\.xml)?|atom\.xml)$/;
+
+/** An address outside /api that nothing sends a person to: our own site, apps and mails only ever use /api here. */
+export const isStrayAddress = (path: string): boolean =>
+  !/^\/api(\/|$)/.test(path) && !SERVED_OUTSIDE_API.test(path) && !ASKED_OF_ANY_HOST.test(path);
+const isUnknownPage = (e: WatchEvent): boolean => Boolean(e.noRoute) && isStrayAddress(e.path);
+
 export const isServerFileRequest = (e: Pick<WatchEvent, 'path'>): boolean => SERVER_FILE_PATH.test(e.path);
 
 /** Signing in to a suspended account is the only thing /login answers 403 to. */
@@ -66,7 +78,7 @@ const isSignInRefusal = (e: WatchEvent): boolean => e.method === 'POST' && SIGN_
 /** Which requests are remembered. Everything else, so nearly all traffic, is dropped at once. */
 export const countsForAccount = (e: WatchEvent): boolean => e.scripted || isAdminRefusal(e) || isUnknownRoute(e);
 export const countsForSource = (e: WatchEvent): boolean =>
-  Boolean(e.heldSignup) || (e.scripted && isAdminRefusal(e)) || isInternalRefusal(e) || isServerFileRequest(e) || isSignInRefusal(e) || isUnknownRoute(e);
+  Boolean(e.heldSignup) || (e.scripted && isAdminRefusal(e)) || isInternalRefusal(e) || isServerFileRequest(e) || isSignInRefusal(e) || isUnknownRoute(e) || isUnknownPage(e);
 
 /** Which of those are also remembered for a day. */
 export const countsForAccountDay = isAdminRefusal;
@@ -86,6 +98,16 @@ const tier = (n: number, steps: Array<[number, number]>): number => steps.reduce
 /** Routes, not requests: a page that keeps asking for the same thing counts once. */
 const routes = (events: WatchEvent[]): number => distinct(events, (e) => routeOf(e.path));
 const byScript = (e: WatchEvent): boolean => e.scripted || Boolean(e.distrusted);
+
+/**
+ * How many different unknown addresses outside /api one source asked for, whatever browser it named each time. A search
+ * engine or link previewer following old links names itself every time and is not counted; one that is something else in
+ * between is counted in full.
+ */
+function unknownPages(events: WatchEvent[]): number {
+  const pages = events.filter(isUnknownPage);
+  return routes(pages.filter((e) => !e.knownFetcher)) >= 3 ? routes(pages) : 0;
+}
 
 function adminRules(events: WatchEvent[]): Rule[] {
   const refused = events.filter(isAdminRefusal);
@@ -122,6 +144,7 @@ export function scoreSource(events: WatchEvent[]): Verdict {
   const suspended = events.filter(isSuspendedSignIn).length;
   const unknown = events.filter((e) => e.scripted && isUnknownRoute(e)).length;
   const unknownRoutes = routes(events.filter((e) => !e.scripted && isUnknownRoute(e)));
+  const pages = unknownPages(events);
   const held = events.filter((e) => e.heldSignup).length;
   return verdict([
     [tier(admin, [[2, 50], [4, 100]]), `${admin} admin routes refused to a script`],
@@ -132,6 +155,7 @@ export function scoreSource(events: WatchEvent[]): Verdict {
     [tier(suspended, [[1, 60], [2, 100]]), `${suspended} sign-ins to a suspended account by a script`],
     [tier(unknown, [[5, 50], [10, 100]]), `${unknown} requests by a script for API addresses that don't exist`],
     [tier(unknownRoutes, [[10, 60], [20, 100]]), `${unknownRoutes} API addresses that don't exist asked for in a browser`],
+    [tier(pages, [[6, 50], [10, 100]]), `${pages} addresses outside the API that don't exist`],
     [tier(held, [[1, 50], [2, 100]]), `${held} sign-ups held for review`],
   ]);
 }
@@ -144,6 +168,7 @@ export function scoreSourceDay(events: WatchEvent[]): Verdict {
   const signIn = events.filter((e) => e.scripted && isSignInRefusal(e)).length;
   const suspended = events.filter(isSuspendedSignIn).length;
   const unknown = routes(events.filter((e) => e.scripted && isUnknownRoute(e))); // routes: a crawler may keep asking for one
+  const pages = unknownPages(events);
   const held = events.filter((e) => e.heldSignup).length;
   return verdict([
     [tier(admin, [[4, 100]]), `${admin} admin routes refused to a script in a day`],
@@ -152,6 +177,7 @@ export function scoreSourceDay(events: WatchEvent[]): Verdict {
     [tier(signIn, [[40, 100]]), `${signIn} refused sign-ups or sign-ins by a script in a day`],
     [tier(suspended, [[4, 100]]), `${suspended} sign-ins to a suspended account by a script in a day`],
     [tier(unknown, [[15, 100]]), `${unknown} API addresses that don't exist asked for by a script in a day`],
+    [tier(pages, [[20, 100]]), `${pages} addresses outside the API that don't exist in a day`],
     [tier(held, [[3, 100]]), `${held} sign-ups held for review in a day`],
   ]);
 }
