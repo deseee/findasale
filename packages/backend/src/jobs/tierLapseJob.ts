@@ -10,6 +10,7 @@ import {
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { suppressionService } from '../services/suppressionService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'FindA.Sale <noreply@finda.sale>';
@@ -28,7 +29,7 @@ const sendTierLapseWarningEmail = async (
   const html = buildEmail({
     preheader: `Your ${tierName} subscription expires in ${daysUntilLapse} days`,
     headline: `Your ${tierName} subscription expires soon`,
-    body: `<p>Hi ${name},</p><p>Your FindA.Sale <strong>${tierName}</strong> subscription will expire in <strong>${daysUntilLapse} day${daysUntilLapse > 1 ? 's' : ''}</strong>.</p><p>When your subscription expires, you'll be downgraded to SIMPLE tier and will lose access to PRO/TEAMS features.</p><p>To keep your subscription active, reactivate it now or update your payment method.</p>`,
+    body: `<p>Hi ${escapeHtml(name)},</p><p>Your FindA.Sale <strong>${tierName}</strong> subscription will expire in <strong>${daysUntilLapse} day${daysUntilLapse > 1 ? 's' : ''}</strong>.</p><p>When your subscription expires, you'll be downgraded to SIMPLE tier and will lose access to PRO/TEAMS features.</p><p>To keep your subscription active, reactivate it now or update your payment method.</p>`,
     ctaText: 'Reactivate Subscription',
     ctaUrl: billingUrl,
     footerNote: `Or visit: ${billingUrl}`,
@@ -71,7 +72,7 @@ const sendTierLapsedEmail = async (
   const html = buildEmail({
     preheader: `Your ${previousTier} subscription has ended`,
     headline: 'Your subscription has lapsed',
-    body: `<p>Hi ${name},</p><p>Your FindA.Sale <strong>${previousTier}</strong> subscription has ended, and your account has been downgraded to <strong>SIMPLE</strong> tier.</p><p>You've lost access to ${previousTier}-only features (lower platform fees, higher photo and auto tag limits, automatic markdown cycles, and team member seats). Your existing sales and items are unaffected, and your markdown cycle settings are kept.</p><p>You can reactivate ${previousTier} at any time to restore full access.</p>`,
+    body: `<p>Hi ${escapeHtml(name)},</p><p>Your FindA.Sale <strong>${previousTier}</strong> subscription has ended, and your account has been downgraded to <strong>SIMPLE</strong> tier.</p><p>You've lost access to ${previousTier}-only features (lower platform fees, higher photo and auto tag limits, automatic markdown cycles, and team member seats). Your existing sales and items are unaffected, and your markdown cycle settings are kept.</p><p>You can reactivate ${previousTier} at any time to restore full access.</p>`,
     ctaText: 'Reactivate Subscription',
     ctaUrl: billingUrl,
     footerNote: `Or visit: ${billingUrl}`,

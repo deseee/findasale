@@ -454,3 +454,18 @@ export const shopperReservationsLimiter = rateLimit({
     res.status(429).json({ error: 'Too many requests, please try again later.' });
   },
 });
+
+/**
+ * Placing a hold: 30 tries per 15 minutes per user. A shopper can have at most a few holds at a time, so this leaves room
+ * for refusals and retries. Runs after `authenticate`, so it is keyed by the account. `message` is what the hold window shows.
+ */
+export const placeHoldLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30,
+  keyGenerator: getKeyGenerator,
+  validate: false,
+  message: { message: 'That was a lot of holds in a short time. Wait a few minutes and try again.' },
+  standardHeaders: false,
+  legacyHeaders: false,
+  store: createRateLimitStore('rl:placeHold:'),
+});

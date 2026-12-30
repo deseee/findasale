@@ -312,6 +312,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
       }
     } catch (err: any) {
       if (err?.response?.status === 404) {
+        if (codeType === 'UPC' && /^\d{12}$/.test(code)) setFormData((prev) => ({ ...prev, upc: prev.upc || code })); // the scanned number itself is certain; other 12-digit labels are not a UPC
         showToast(`No product match for ${code}. Fill in manually.`, 'info');
       } else {
         showToast('Lookup failed. Try again or fill in manually.', 'error');

@@ -151,7 +151,7 @@ export default function HubManagePage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-sage-50 flex items-center justify-center">
+      <div className="min-h-screen bg-sage-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="animate-pulse">Loading hub...</div>
       </div>
     );
@@ -172,7 +172,7 @@ export default function HubManagePage() {
       <div className="min-h-screen bg-gradient-to-b from-sage-50 to-white dark:from-gray-900 dark:to-gray-900">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           {/* Navigation */}
-          <Link href="/organizer/hubs" className="text-sage-600 hover:text-sage-700 font-medium mb-6 inline-block">
+          <Link href="/organizer/hubs" className="text-sage-600 dark:text-sage-300 hover:text-sage-700 dark:hover:text-sage-200 font-medium mb-6 inline-block">
             ← Back to Hubs
           </Link>
 
@@ -224,7 +224,7 @@ export default function HubManagePage() {
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                   editMode
                     ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 hover:bg-red-100'
-                    : 'bg-sage-50 text-sage-700 hover:bg-sage-100'
+                    : 'bg-sage-50 dark:bg-sage-900/30 text-sage-700 dark:text-sage-300 hover:bg-sage-100 dark:hover:bg-sage-900/50'
                 }`}
               >
                 {editMode ? 'Cancel' : 'Edit'}
@@ -365,7 +365,7 @@ export default function HubManagePage() {
               <h2 className="text-xl font-bold text-sage-900 dark:text-sage-100">🎉 Neighborhood Sale Day</h2>
               <button
                 onClick={() => setShowEventForm(!showEventForm)}
-                className="px-4 py-2 bg-sage-50 text-sage-700 hover:bg-sage-100 rounded-lg text-sm font-medium transition-colors"
+                className="px-4 py-2 bg-sage-50 dark:bg-sage-900/30 text-sage-700 dark:text-sage-300 hover:bg-sage-100 dark:hover:bg-sage-900/50 rounded-lg text-sm font-medium transition-colors"
               >
                 {showEventForm ? 'Cancel' : 'Set Event Date'}
               </button>

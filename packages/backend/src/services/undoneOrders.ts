@@ -10,7 +10,7 @@
  */
 import { prisma } from '../lib/prisma';
 import { createNotification } from '../lib/notificationService';
-import { removeItemSale, type SaleChannel, type UndoneState } from './itemSaleRecords';
+import { orderKeysOfShop, removeItemSale, type SaleChannel, type UndoneState } from './itemSaleRecords';
 
 /** Older news than this is shown on the list, without a notice. */
 const NOTICE_WITHIN_MS = 30 * 24 * 60 * 60 * 1000;
@@ -63,7 +63,7 @@ export async function settleUndoneOrders(organizerId: string, orders: UndoneOrde
       if (!o.orderKey && !o.saleKey) continue;
       await ensureRecord(o);
       const row = await prisma.itemSaleRecord.findFirst({
-        where: { ...(o.orderKey ? { orderKey: o.orderKey } : { externalKey: o.saleKey }), voidedAt: null, item: ofOrganizer(organizerId) },
+        where: { ...(o.orderKey ? { orderKey: { in: orderKeysOfShop(o.orderKey, organizerId) } } : { externalKey: o.saleKey }), voidedAt: null, item: ofOrganizer(organizerId) },
         select: { id: true, itemId: true, channel: true, externalKey: true, orderCanceledAt: true, orderState: true, orderNote: true, notSellableAt: true, item: { select: ITEM } },
       });
       if (!row) continue;

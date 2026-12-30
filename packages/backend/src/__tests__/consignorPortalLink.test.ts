@@ -11,15 +11,16 @@ var mockPrisma: any = {
   consignor: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn(), delete: jest.fn() },
   user: { findMany: jest.fn() },
   item: { count: jest.fn(), updateMany: jest.fn() },
-  consignorPayoutAccountChange: { updateMany: jest.fn() },
+  consignorPayoutAccountChange: { findUnique: jest.fn(async () => null), updateMany: jest.fn() },
   purchase: { count: jest.fn() },
   consignorPayout: { count: jest.fn() },
   consignorPayoutItem: { count: jest.fn() },
   $transaction: jest.fn(),
 };
 var mockRevoke: any = jest.fn();
+var mockRevokeForgotten: any = jest.fn();
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
-jest.mock('../services/consignorSquareDisconnectService', () => ({ revokeConsignorSquareConnection: mockRevoke }));
+jest.mock('../services/consignorSquareDisconnectService', () => ({ revokeConsignorSquareConnection: mockRevoke, revokeForgottenPayoutAccount: mockRevokeForgotten }));
 jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService: {} }));
 jest.mock('../services/consignorEmailService', () => ({}));
 jest.mock('../services/consignorAgreementService', () => ({}));
@@ -138,6 +139,14 @@ describe('deleteConsignor and Square', () => {
     await ctl.deleteConsignor(req(), makeRes());
     expect(mockRevoke).toHaveBeenCalledWith(connected);
     expect(mockRevoke.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.consignor.delete.mock.invocationCallOrder[0]);
+  });
+
+  it('revokes an account that was still waiting once the row is gone', async () => {
+    const waiting = { consignorId: 'con1', squareAccountId: 'MERCH2', squareAccessTokenEncrypted: 'enc:v1:xyz' };
+    mockPrisma.consignorPayoutAccountChange.findUnique.mockResolvedValueOnce(waiting);
+    await ctl.deleteConsignor(req(), makeRes());
+    expect(mockRevokeForgotten).toHaveBeenCalledWith(waiting);
+    expect(mockPrisma.consignor.delete.mock.invocationCallOrder[0]).toBeLessThan(mockRevokeForgotten.mock.invocationCallOrder[0]);
   });
 
   it('does not call Square when there is no connection, or when the delete is refused', async () => {

@@ -138,13 +138,15 @@ export async function recordVintedLive(organizerId: string, userId: string, list
       data: { itemId: a.itemId, action: 'POST', status: 'POSTED', platform: 'VINTED', remoteListingId: a.vintedId, lastErrorMessage: SEEN_LIVE_ON_VINTED_MARKER },
     });
   }
-  for (const h of plan.hidden) await tellHiddenOnce(userId, h);
+  for (const h of plan.hidden) await tellHiddenOnce(organizerId, userId, h);
   return plan;
 }
 
-async function tellHiddenOnce(userId: string, h: { title: string; vintedId: string }): Promise<void> {
+async function tellHiddenOnce(organizerId: string, userId: string, h: { title: string; vintedId: string }): Promise<void> {
   try {
-    await prisma.processedWebhookEvent.create({ data: { eventId: `vinted-hidden:${h.vintedId}`, status: 'COMPLETED' } });
+    // Until 2026-12-30 the marker did not say which shop was told.
+    if (await prisma.processedWebhookEvent.findUnique({ where: { eventId: `vinted-hidden:${h.vintedId}` }, select: { eventId: true } })) return;
+    await prisma.processedWebhookEvent.create({ data: { eventId: `vinted-hidden:${organizerId}:${h.vintedId}`, status: 'COMPLETED' } });
   } catch (err: any) {
     if (err?.code !== 'P2002') console.warn('[VintedLive] could not mark a hidden listing as told:', err?.message || err);
     return;

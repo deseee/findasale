@@ -242,10 +242,10 @@ const OrganizerPayoutsPage = () => {
           {/* Feature #11: Referral discount banner */}
           {organizerProfile?.referralDiscountActive && organizerProfile.referralDiscountExpiry && (
             <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-xl p-4 flex items-start gap-3">
-              <span className="text-green-600 text-lg mt-0.5">🎉</span>
+              <span className="text-green-600 dark:text-green-400 text-lg mt-0.5">🎉</span>
               <div>
                 <p className="text-sm font-semibold text-green-800 dark:text-green-200">Referral discount active, 0% platform fee</p>
-                <p className="text-xs text-green-700 mt-0.5">
+                <p className="text-xs text-green-700 dark:text-green-300 mt-0.5">
                   Your platform fee is waived until{' '}
                   <strong>{new Date(organizerProfile.referralDiscountExpiry).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</strong>
                   {' '}as a thank-you for the organizer referral.
@@ -290,7 +290,7 @@ const OrganizerPayoutsPage = () => {
               </h2>
               <div className="space-y-4">
                 <div>
-                  <p className="text-3xl font-bold text-amber-600">
+                  <p className="text-3xl font-bold text-amber-600 dark:text-amber-400">
                     ${cashFeeBalance.toFixed(2)}
                   </p>
                   {/* Explainer added 2026-08-17: the number alone does not say what it is or
@@ -314,8 +314,8 @@ const OrganizerPayoutsPage = () => {
 
                 {/* 30-day stale warning */}
                 {isCashFeeStale() && (
-                  <div className="rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 p-3">
-                    <p className="text-sm text-amber-800">
+                  <div className="rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 p-3">
+                    <p className="text-sm text-amber-800 dark:text-amber-200">
                       <span className="font-semibold">⚠️ Cash fee balance hasn't been cleared in 30+ days.</span> It will be collected from your next card sale on FindA.Sale.
                     </p>
                   </div>
@@ -334,7 +334,7 @@ const OrganizerPayoutsPage = () => {
                 href={`/api/earnings/pdf?year=${new Date().getFullYear()}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-blue-600 hover:underline"
+                className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
               >
                 Download {new Date().getFullYear()} PDF
               </a>
@@ -360,7 +360,7 @@ const OrganizerPayoutsPage = () => {
                     // reports is added back here so the net shown is gross minus the inclusive fee only.
                     { label: 'Est. Net Payout', value: earnings.totals.totalNetPayout + (earnings.totals.totalProcessorFees || 0), color: 'text-green-600 dark:text-green-400' },
                   ].map(({ label, value, color }) => (
-                    <div key={label} className="rounded-lg border border-gray-100 bg-gray-50 dark:bg-gray-900 p-3 text-center">
+                    <div key={label} className="rounded-lg border border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 p-3 text-center">
                       <p className={`text-lg font-bold ${color}`}>
                         {value < 0 ? '-' : ''}${Math.abs(value).toFixed(2)}
                       </p>
@@ -445,7 +445,7 @@ const OrganizerPayoutsPage = () => {
                                 ) : (
                                   <Link
                                     href="/organizer/orders"
-                                    className="inline-block mt-1 text-xs text-blue-600 hover:underline"
+                                    className="inline-block mt-1 text-xs text-blue-600 dark:text-blue-400 hover:underline"
                                   >
                                     Manage shipping →
                                   </Link>

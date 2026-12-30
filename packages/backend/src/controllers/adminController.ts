@@ -17,11 +17,13 @@ import { resolvePlatformRevenueDollars } from '../utils/feeCalculator'; // 2026-
 import { executeVerifiedSquareRefund } from '../services/squareRefundService'; // Square migration Wave 1 #4 (2026-09-07): one added branch in bulkRefundPurchases below routes SQUARE-processor purchases through the Square-side choke point.
 import { suppressionService } from '../services/suppressionService';
 import { handOffCrewsBeforeUserDeletion } from '../services/crewService'; // crew founder/memberCount handoff before user.delete (purgeUser)
+import { deleteQueuedEmails } from '../services/deferredEmailQueue';
 import { releaseAccountQuarantine } from '../services/quarantineService';
 import { dropUserSockets } from '../lib/dropUserSockets';
 import { triggerSaleTakedownRevalidation, citySlugFromCityState } from '../services/revalidationService'; // 2026-10-23: purge a deleted sale's cached public pages
 import { saleDateFields } from '../utils/saleTimeZone';
 import { huntPassFields } from '../lib/huntPass';
+import { escapeHtml } from '../utils/htmlEscape';
 
 // BUG #2: role display helper — the scalar `user.role` (deprecated) can drift out of
 // sync with the canonical `user.roles[]` array. Compute the highest-precedence role
@@ -749,6 +751,7 @@ export const purgeUser = async (req: AuthRequest, res: Response) => {
     // memberCount in the same transaction, immediately before the delete.
     await prisma.$transaction(async (tx) => {
       await handOffCrewsBeforeUserDeletion(user.id, tx);
+      await deleteQueuedEmails(user.email, tx);
       await tx.user.delete({ where: { id: user.id } });
     });
 
@@ -769,13 +772,16 @@ export const deleteUser = async (req: AuthRequest, res: Response) => {
   try {
     const { userId } = req.params;
 
-    await prisma.user.update({
+    const deleted = await prisma.user.update({
       where: { id: userId },
       data: {
         deletedAt: new Date(),
         tokenVersion: { increment: 1 },
       },
     });
+    if (deleted?.email) {
+      await deleteQueuedEmails(deleted.email, prisma).catch((err) => console.error('[deleteUser] Could not remove queued email:', err));
+    }
     await dropUserSockets(userId); // 2026-10-23 (security): live sockets keep receiving user-room events otherwise
 
     // Notification-gap fix (S1195, 2026-08-08): deleteUser is a soft-delete (deletedAt set,
@@ -2063,8 +2069,8 @@ export const sendDirectMessageToUser = async (req: AuthRequest, res: Response) =
       subject: subject.trim(),
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <p>Hi ${user.name || 'there'},</p>
-          ${body.trim().split('\n').map((line: string) => `<p>${line || '&nbsp;'}</p>`).join('')}
+          <p>Hi ${escapeHtml(user.name || 'there')},</p>
+          ${body.trim().split('\n').map((line: string) => `<p>${escapeHtml(line) || '&nbsp;'}</p>`).join('')}
           <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
           <p style="color: #666; font-size: 12px;">
             The FindA.Sale Team<br/>

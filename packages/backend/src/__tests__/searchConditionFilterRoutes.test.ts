@@ -68,6 +68,26 @@ beforeEach(() => {
   mockPrisma.organizer.findMany.mockResolvedValue([]);
 });
 
+describe('GET /api/search item sort', () => {
+  const orderFor = async (sortBy?: string) => {
+    mockPrisma.item.findMany.mockClear();
+    const res = makeRes();
+    await searchHandler()({ query: { q: 'chair', type: 'items', ...(sortBy ? { sortBy } : {}) } }, res);
+    expect(res.statusCode).toBe(200);
+    return mockPrisma.item.findMany.mock.calls[0][0].orderBy;
+  };
+
+  it('ending soon sorts by the sale the item is in, in the nested form Prisma takes', async () => {
+    expect(await orderFor('ending_soon')).toEqual([{ sale: { isOngoing: 'asc' } }, { sale: { endDate: 'asc' } }, { createdAt: 'desc' }]);
+  });
+
+  it('the other sorts are known item fields, and anything else is newest first', async () => {
+    expect(await orderFor('price_asc')).toEqual({ price: 'asc' });
+    expect(await orderFor('price_desc')).toEqual({ price: 'desc' });
+    for (const value of [undefined, 'recent', 'sale.endDate', '__proto__']) expect(await orderFor(value)).toEqual({ createdAt: 'desc' });
+  });
+});
+
 describe('GET /api/search condition filter', () => {
   const run = async (condition?: string) => {
     const res = makeRes();

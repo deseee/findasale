@@ -47,6 +47,8 @@ beforeEach(() => {
     user: { email: 'vera@example.com' }, hub: { name: 'Market', organizer: { businessName: 'Owner Co', userId: 'uOwner', squareOnboarded: true, squareLocationId: 'L1', user: { email: 'owner@example.com' } } },
   };
   Object.assign(db, {
+    vendorBoothRentChange: { findMany: jest.fn(async () => []) },
+    vendorBoothFeeCharge: { findMany: jest.fn(async () => []), updateMany: jest.fn(async () => ({ count: 0 })) },
     organizer: { findUnique: jest.fn(async () => ({ id: 'org1' })) },
     organizerWorkspace: { findFirst: jest.fn(async () => ({ id: 'ws1' })) },
     saleHub: { findFirst: jest.fn(async () => ({ id: 'hub1' })) },

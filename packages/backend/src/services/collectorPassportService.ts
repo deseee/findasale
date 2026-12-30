@@ -18,6 +18,7 @@ import { visibleItemsForRecipient } from '../lib/messageSaleLocation';
 import { sendPushNotification } from '../utils/webpush';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 
 /**
@@ -274,7 +275,7 @@ const sendMatchNotificationEmail = async (
 ): Promise<void> => {
   const itemList = matchedItems
     .slice(0, 5) // Show top 5 in email
-    .map((item) => `- ${item.title} ($${item.price ?? 'Contact for price'})`)
+    .map((item) => `- ${escapeHtml(item.title)} ($${escapeHtml(item.price ?? 'Contact for price')})`)
     .join('\n');
 
   const saleUrl = `${process.env.FRONTEND_URL || 'https://findasale.com'}/sales/${sale.id}`;
@@ -299,17 +300,17 @@ const sendMatchNotificationEmail = async (
   const html = `
     <h2>Your Collection Matched! 🏺</h2>
     <p>Hi,</p>
-    <p>We found ${matchedItems.length} item${matchedItems.length !== 1 ? 's' : ''} matching your collection interests in a new sale by <strong>${sale.organizer.businessName}</strong>.</p>
+    <p>We found ${matchedItems.length} item${matchedItems.length !== 1 ? 's' : ''} matching your collection interests in a new sale by <strong>${escapeHtml(sale.organizer.businessName)}</strong>.</p>
 
     <h3>Matching Items:</h3>
     <pre>${itemList}</pre>
 
     ${matchedItems.length > 5 ? `<p><em>...and ${matchedItems.length - 5} more item${matchedItems.length - 5 !== 1 ? 's' : ''}</em></p>` : ''}
 
-    <p><a href="${saleUrl}">View the Sale</a></p>
+    <p><a href="${escapeHtml(saleUrl)}">View the Sale</a></p>
     <p>Happy collecting!</p>
-    <p style="font-size:12px;color:#999;margin-top:24px;"><a href="${unsubUrl}">Unsubscribe</a></p>
-    <p style="font-size:11px;color:#bbb;">${physicalAddress}</p>
+    <p style="font-size:12px;color:#999;margin-top:24px;"><a href="${escapeHtml(unsubUrl)}">Unsubscribe</a></p>
+    <p style="font-size:11px;color:#bbb;">${escapeHtml(physicalAddress)}</p>
   `;
 
   await subscriberEmailService.emails.send({

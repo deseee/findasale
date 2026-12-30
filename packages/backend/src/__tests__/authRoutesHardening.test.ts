@@ -22,6 +22,7 @@ jest.mock('../lib/transactionalEmailService', () => {
 jest.mock('../lib/notificationService', () => ({ createNotification: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../middleware/auth', () => ({
   authenticate: (_req: any, _res: any, next: any) => next(),
+  optionalAuthenticate: (_req: any, _res: any, next: any) => next(),
 }));
 jest.mock('../controllers/authController', () => {
   mockLogin = jest.fn((_req: any, res: any) => res.status(400).json({ message: 'Invalid credentials' }));

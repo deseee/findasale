@@ -20,6 +20,7 @@ import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml, visibleItemsForRecipient } from '../lib/messageSaleLocation';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { formatSaleDateTime } from '../utils/saleTimeZone';
+import { escapeHtml } from '../utils/htmlEscape';
 
 
 export interface WishlistAlertInput {
@@ -267,25 +268,25 @@ export const checkAlertsForNewSale = async (saleId: string): Promise<void> => {
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
                   <h2 style="color: #333;">Your wishlist alert found a match!</h2>
                   <div style="background: #f0fdf4; padding: 16px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #8fb897;">
-                    <h3 style="margin-top: 0; color: #333;">Alert: ${alert.name}</h3>
-                    <p style="margin: 8px 0; color: #666;"><strong>${sale.title}</strong></p>
-                    <p style="margin: 8px 0; color: #666;">📍 ${location.line}</p>${locationNote ? `
+                    <h3 style="margin-top: 0; color: #333;">Alert: ${escapeHtml(alert.name)}</h3>
+                    <p style="margin: 8px 0; color: #666;"><strong>${escapeHtml(sale.title)}</strong></p>
+                    <p style="margin: 8px 0; color: #666;">📍 ${escapeHtml(location.line)}</p>${locationNote ? `
                     <p style="margin: 4px 0; font-size: 13px;">${locationNote}</p>` : ''}
-                    <p style="margin: 8px 0; color: #666;">🕐 ${formattedDate}</p>
+                    <p style="margin: 8px 0; color: #666;">🕐 ${escapeHtml(formattedDate)}</p>
                     <p style="margin: 8px 0; color: #666;">✓ ${matchingItems.length} matching item(s) found</p>
                   </div>
                   <p>
-                    <a href="${saleUrl}"
+                    <a href="${escapeHtml(saleUrl)}"
                        style="background: #8fb897; color: white; padding: 10px 20px;
                               text-decoration: none; border-radius: 4px; display: inline-block;">
                       View Sale
                     </a>
                   </p>
                   <p style="font-size: 14px; color: #999; margin-top: 30px;">
-                    You're receiving this because you set up a wishlist alert for "${alert.name}" on FindA.Sale.<br/>
-                    <a href="${unsubUrl}" style="color: #999;">Unsubscribe</a>
+                    You're receiving this because you set up a wishlist alert for "${escapeHtml(alert.name)}" on FindA.Sale.<br/>
+                    <a href="${escapeHtml(unsubUrl)}" style="color: #999;">Unsubscribe</a>
                   </p>
-                  <p style="font-size: 11px; color: #bbb; margin-top: 8px;">${physicalAddress}</p>
+                  <p style="font-size: 11px; color: #bbb; margin-top: 8px;">${escapeHtml(physicalAddress)}</p>
                 </div>
               `,
               jobName: 'wishlistAlertService',

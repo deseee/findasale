@@ -119,7 +119,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
     } else if (sortBy === 'price_desc') {
       itemOrderBy = { price: 'desc' };
     } else if (sortBy === 'ending_soon') {
-      itemOrderBy = { 'sale.endDate': 'asc' };
+      itemOrderBy = [{ sale: { isOngoing: 'asc' } }, { sale: { endDate: 'asc' } }, { createdAt: 'desc' }]; // nested form for a related sale; ongoing sales have no real end, so they come last
     }
 
     const [salesResult, itemsResult, itemSearchResult, organizerSearchResult] = await Promise.all([
