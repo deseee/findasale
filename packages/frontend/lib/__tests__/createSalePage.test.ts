@@ -1,0 +1,325 @@
+/**
+ * The real create-sale page, in tabs of one browser against a small copy of the sales API: what happens to a sale once it is
+ * live. The page saves its form every 30 seconds, also on the "is live" screen. That brought the finished form back as the
+ * draft of the next sale, and publishing the next one replaced the name, address and dates of the live sale. A second tab with
+ * the same draft did the same.
+ * Run: npm test   (node:test through tsx)
+ */
+import { afterEach, mock, test } from 'node:test';
+import assert from 'node:assert/strict';
+import Module, { createRequire } from 'node:module';
+import path from 'node:path';
+
+const { JSDOM } = require('jsdom');
+const g = globalThis as any;
+
+// ── a browser window ──
+
+class Store {
+  items = new Map<string, string>();
+  getItem(key: string) { return this.items.get(key) ?? null; }
+  setItem(key: string, value: string) { this.items.set(key, String(value)); }
+  removeItem(key: string) { this.items.delete(key); }
+}
+let localStorage = new Store(); // of the browser
+let sessionStorage = new Store(); // of the tab in front
+
+const { window } = new JSDOM('<!doctype html><body></body>', { url: 'https://finda.sale/organizer/create-sale', pretendToBeVisual: true });
+Object.assign(g, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true });
+Object.defineProperty(g, 'navigator', { value: window.navigator, configurable: true });
+for (const name of ['HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLIFrameElement', 'Node', 'Element', 'Event', 'MouseEvent', 'MutationObserver', 'getComputedStyle']) g[name] = window[name];
+Object.defineProperty(window, 'localStorage', { configurable: true, get: () => localStorage });
+Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => sessionStorage });
+window.scrollTo = () => undefined;
+window.HTMLElement.prototype.scrollIntoView = () => undefined;
+window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+g.IntersectionObserver = g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+
+// ── the server ──
+
+interface Sale { id: string; status: string; [field: string]: unknown }
+let sales: Sale[] = [];
+let calls: string[] = [];
+let firstSaleIsFree = false;
+/** Makes one call fail, before or after the server did its work. */
+let failure: { on: RegExp; when: 'before' | 'after'; status?: number } | null = null;
+/** Happens on the server right after a GET was answered. */
+let afterLook: (() => void) | null = null;
+
+const refuse = (status: number, data: object = {}) => Object.assign(new Error(`HTTP ${status}`), { response: { status, data } });
+async function serve(method: string, url: string, body: any) {
+  const [, id, action] = /^\/sales(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(url) ?? [];
+  if (!url.startsWith('/sales')) return [];
+  if (method === 'POST' && !id) {
+    const sale = { ...body, id: `s${sales.length + 1}`, status: 'DRAFT' };
+    sales.push(sale);
+    return { ...sale, isFirstSaleFreePro: firstSaleIsFree };
+  }
+  const sale = sales.find((s) => s.id === id);
+  if (!sale) throw refuse(404);
+  if (action === 'status') sale.status = body.status;
+  else if (method === 'PUT') {
+    const { onlyIfDraft, ...fields } = body;
+    if (onlyIfDraft && sale.status !== 'DRAFT') throw refuse(409, { code: 'SALE_NOT_DRAFT' });
+    Object.assign(sale, fields);
+  }
+  return { ...sale };
+}
+const call = (method: string) => async (url: string, body?: any) => {
+  calls.push(`${method} ${url}`);
+  const fails = failure?.on.test(`${method} ${url}`) ? failure : null;
+  if (fails?.when === 'before') throw fails.status ? refuse(fails.status) : new Error('Network Error');
+  const data = await serve(method, url, body && JSON.parse(JSON.stringify(body)));
+  if (fails) throw new Error('Network Error');
+  if (method === 'GET') { afterLook?.(); afterLook = null; }
+  return { status: 200, data };
+};
+const api = { get: (url: string) => call('GET')(url), put: call('PUT'), post: call('POST'), patch: call('PATCH'), delete: call('DELETE') };
+
+// ── the page, with everything around it that isn't about the sale replaced ──
+
+const user = { id: 'me', email: 'me@example.com', roles: ['USER', 'ORGANIZER'], emailVerified: true };
+let pushes: string[] = [];
+const router = { isReady: true, query: {}, pathname: '/', asPath: '/', push: async (to: string) => { pushes.push(to); return true; }, replace: async () => true, prefetch: async () => undefined, events: { on() {}, off() {} } };
+const toasts = { showToast: () => undefined };
+const canAccess = () => true;
+const replaced: [RegExp, object][] = [
+  [/\/lib\/api\.ts$/, { default: api }],
+  [/\/components\/AuthContext\.tsx$/, { useAuth: () => ({ user, isLoading: false }) }],
+  [/\/components\/ToastContext\.tsx$/, { useToast: () => toasts }],
+  [/\/hooks\/useOrganizerTier\.tsx?$/, { useOrganizerTier: () => ({ canAccess, tier: 'TEAMS', tierKnown: true }) }],
+  [/\/next\/router\.js$/, { useRouter: () => router }],
+  [/\/next\/head\.js$/, { default: () => null }],
+];
+const loader = Module as any;
+const load = loader._load;
+loader._load = function (request: string, parent: any, isMain: boolean) {
+  let file = request;
+  try { file = loader._resolveFilename(request, parent, isMain); } catch { /* load says so */ }
+  const [, instead] = replaced.find(([name]) => name.test(file.replace(/\\/g, '/'))) ?? [];
+  return instead ? { __esModule: true, ...instead } : load.call(this, request, parent, isMain);
+};
+const fromHere = createRequire(path.join(__dirname, 'x.js'));
+const React = g.React = fromHere('react'); // the .tsx files get the classic JSX transform here
+const { createRoot } = fromHere('react-dom/client');
+const { act } = fromHere('react-dom/test-utils');
+
+mock.timers.enable({ apis: ['setInterval'] }); // before the page is loaded: only the autosave uses it
+const CreateSalePage = fromHere('../../pages/organizer/create-sale.tsx').default;
+loader._load = load;
+
+const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((done) => setTimeout(done, 2)); };
+const TYPES = { YARD: /^Yard/, ESTATE: /^Estate Sale$/ };
+
+/** A tab of the browser with create-sale open. */
+class Tab {
+  session = new Store();
+  root: any;
+  box: any;
+  async do(run: () => unknown) {
+    sessionStorage = this.session;
+    await act(async () => { await run(); await settle(); });
+  }
+  async open() {
+    this.box = window.document.body.appendChild(window.document.createElement('div'));
+    this.root = createRoot(this.box);
+    open.add(this);
+    await this.do(() => this.root.render(React.createElement(CreateSalePage)));
+    return this;
+  }
+  async close() {
+    await this.do(() => this.root.unmount());
+    this.box.remove();
+    open.delete(this);
+  }
+  async reload() { await this.close(); return this.open(); }
+  /** Longer than the autosave waits. */
+  halfAMinute() { return this.do(() => mock.timers.tick(31_000)); }
+  text(): string { return this.box.textContent; }
+  field(label: RegExp) {
+    for (const l of this.box.querySelectorAll('label')) {
+      const input = label.test(l.textContent) && (l.querySelector('input,textarea') ?? window.document.getElementById(l.htmlFor));
+      if (input) return input;
+    }
+    return Array.from<any>(this.box.querySelectorAll('input,textarea')).find((i) => label.test(i.placeholder) || label.test(i.getAttribute('aria-label') ?? ''));
+  }
+  async type(label: RegExp, value: string) {
+    const input = this.field(label);
+    assert.ok(input, `no field ${label}`);
+    const proto = input.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement : window.HTMLInputElement;
+    await this.do(() => {
+      Object.getOwnPropertyDescriptor(proto.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+  }
+  async click(name: RegExp) {
+    const button = Array.from<any>(this.box.querySelectorAll('button')).filter((b) => name.test(b.textContent)).pop();
+    assert.ok(button && !button.disabled, `no button ${name}`);
+    await this.do(() => button.click());
+  }
+  async pick(type: keyof typeof TYPES) {
+    const tile = Array.from<any>(this.box.querySelectorAll('div,span')).find((e) => e.children.length === 0 && TYPES[type].test(e.textContent.trim()));
+    assert.ok(tile, `no tile ${type}`);
+    await this.do(() => tile.click());
+  }
+  name() { return this.field(/Sale name/)?.value; }
+  /** Fills in the steps from the first one and stops at the last. */
+  async fill(name: string, address: string, day: string) {
+    if (!this.name()) await this.pick('YARD');
+    await this.type(/Sale name/, name);
+    await this.click(/^Continue/);
+    await this.type(/Start date/, day);
+    await this.type(/End date/, day);
+    await this.type(/address/i, address);
+    await this.type(/^City/, 'Paw Paw');
+    await this.type(/^State/, 'MI');
+    await this.type(/^ZIP/, '49079');
+    await this.toReview();
+  }
+  async toReview() {
+    for (let i = 0; i < 4 && !/Publish now/.test(this.text()); i++) await this.click(/^(Continue|Skip photos)/);
+  }
+  async publish() {
+    await this.click(/^Publish now/);
+    await this.click(/^Publish, then/);
+  }
+}
+const open = new Set<Tab>();
+
+afterEach(async () => {
+  for (const tab of Array.from(open)) await tab.close();
+  localStorage = new Store();
+  sales = [];
+  calls = [];
+  pushes = [];
+  failure = null;
+  afterLook = null;
+  firstSaleIsFree = false;
+});
+
+const live = () => sales.map(({ title, address, status }) => [title, address, status]);
+const drafts = () => Array.from(localStorage.items.keys()).filter((key) => key !== 'findasale_create_sale_draft_server_sales');
+const FIRST = ['Weekend sale', '12 Oak St', 'PUBLISHED'];
+const SECOND = ['Summer sale', '77 Pine Ave', 'PUBLISHED'];
+
+for (const free of [false, true]) {
+  test(`a sale that is live isn't the draft of the next one, ${free ? 'behind the PRO pop-up' : 'on the "is live" screen'}`, async () => {
+    firstSaleIsFree = free;
+    const tab = await new Tab().open();
+    await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+    await tab.publish();
+    assert.match(tab.text(), free ? /first sale is on PRO/ : /is live/);
+    await tab.halfAMinute();
+    assert.deepEqual(drafts(), []);
+    assert.equal(tab.session.items.size, 0);
+
+    // Later, in the same tab and in a new one.
+    for (const next of [await tab.reload(), await new Tab().open()]) {
+      assert.equal(next.name(), '');
+      assert.doesNotMatch(next.text(), /Saved as draft/);
+      await next.close();
+    }
+    const next = await new Tab().open();
+    await next.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+    await next.publish();
+    assert.deepEqual(live(), [FIRST, SECOND]);
+  });
+}
+
+for (const exit of ['Save draft & exit', 'Add items first'] as const) {
+  test(`"${exit}" ends the form too, while the page is still there`, async () => {
+    const tab = await new Tab().open();
+    await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+    if (exit === 'Add items first') await tab.click(/^Publish now/);
+    await tab.click(new RegExp(exit));
+    assert.deepEqual(pushes, ['/organizer/add-items/s1']);
+    await tab.halfAMinute();
+    assert.deepEqual(drafts(), []);
+    const next = await tab.reload();
+    assert.equal(next.name(), '');
+    await next.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+    await next.publish();
+    assert.deepEqual(live(), [['Weekend sale', '12 Oak St', 'DRAFT'], SECOND]);
+  });
+}
+
+/** A draft that is on the server, open in two tabs at the last step. */
+async function twoTabs() {
+  const one = await new Tab().open();
+  await one.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  failure = { on: /PATCH/, when: 'before', status: 500 };
+  await one.publish();
+  failure = null;
+  assert.equal(sales[0].status, 'DRAFT');
+  const two = await new Tab().open();
+  assert.equal(two.name(), 'Weekend sale');
+  return [one, two];
+}
+
+for (const reload of [false, true]) {
+  for (const name of ['Summer sale', 'Weekend sale']) {
+    test(`two tabs with one draft: the live sale stays as it is, and the second tab makes "${name}"${reload ? ', reloaded' : ''}`, async () => {
+      const [one, two] = await twoTabs();
+      await one.publish();
+      if (reload) {
+        await two.reload();
+        assert.equal(two.name(), 'Weekend sale'); // what was typed is kept
+        assert.doesNotMatch(two.text(), /Saved as draft/);
+      }
+      calls = [];
+      await two.fill(name, '77 Pine Ave', '2099-06-05');
+      await two.publish();
+      assert.match(two.text(), /is live/);
+      assert.deepEqual(live(), [FIRST, [name, '77 Pine Ave', 'PUBLISHED']]);
+      assert.deepEqual(calls.filter((c) => !c.startsWith('GET')), ['POST /sales', 'PATCH /sales/s2/status']);
+    });
+  }
+}
+
+test('the same form published in both tabs is one sale, and the second tab leaves nothing behind', async () => {
+  const [one, two] = await twoTabs();
+  await one.publish();
+  await two.halfAMinute(); // forgotten in the background
+  assert.deepEqual(drafts(), []);
+  await two.toReview();
+  calls = [];
+  await two.publish();
+  assert.match(two.text(), /is live/);
+  assert.deepEqual(live(), [FIRST]);
+  assert.deepEqual(calls.filter((c) => !c.startsWith('GET')), []);
+});
+
+for (const moment of ['before the second tab saves', 'between its look at the sale and the save']) {
+  test(`published where this browser knows nothing of it, ${moment}: not saved over`, async () => {
+    const [one, two] = await twoTabs();
+    await one.close();
+    const publish = () => { sales[0].status = 'PUBLISHED'; }; // from add-items, or on the phone
+    await two.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+    if (moment.startsWith('before')) publish();
+    else afterLook = publish;
+    await two.publish();
+    assert.deepEqual(live(), [FIRST, SECOND]);
+  });
+}
+
+test('publishing worked but the answer got lost: trying again is the same sale', async () => {
+  const tab = await new Tab().open();
+  await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  failure = { on: /PATCH/, when: 'after' };
+  await tab.publish();
+  assert.doesNotMatch(tab.text(), /is live/);
+  failure = null;
+  await tab.publish();
+  assert.match(tab.text(), /is live/);
+  assert.deepEqual(live(), [FIRST]);
+});
+
+test('a draft that is still a draft is updated, also after a reload', async () => {
+  const [one, two] = await twoTabs();
+  await one.close();
+  await two.reload();
+  assert.match(two.text(), /Saved as draft/);
+  await two.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+  await two.publish();
+  assert.deepEqual(live(), [SECOND]);
+});

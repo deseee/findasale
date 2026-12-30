@@ -40,7 +40,7 @@ export async function getCommandCenterSummary(
   const now = new Date();
 
   // Build where clause based on status filter
-  let whereClause: any = { organizerId };
+  let whereClause: any = { organizerId, deletedAt: null };
 
   if (status === 'active') {
     whereClause = {

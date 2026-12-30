@@ -272,7 +272,7 @@ async function loadHuntItem(itemId: string) {
       isActive: true,
       draftStatus: true,
       saleId: true,
-      sale: { select: { id: true, status: true, organizer: { select: { userId: true } } } },
+      sale: { select: { id: true, status: true, deletedAt: true, organizer: { select: { userId: true } } } },
     },
   });
 }
@@ -284,7 +284,8 @@ function isLiveHuntItem(item: any): boolean {
     item.draftStatus === 'PUBLISHED' &&
     item.status !== 'GRACE_LOCKED' &&
     item.status !== 'DONATED' &&
-    item.sale?.status === 'PUBLISHED'
+    item.sale?.status === 'PUBLISHED' &&
+    !item.sale.deletedAt
   );
 }
 

@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written+video',
   priority: 1,
-  relatedGuides: ['pick-the-right-sale-type', 'schedule-and-visibility', 'add-items-to-a-sale'],
+  relatedGuides: ['pick-the-right-sale-type', 'schedule-and-visibility', 'rapidfire-mode'],
   videoUrl: undefined,
   body: `Creating a sale takes about five minutes.
 Fill in the form fields below, preview your listing, then hit Publish when you're ready for shoppers to find it.
@@ -138,7 +138,7 @@ No. You can publish an empty sale. But shoppers who visit before you add items w
 
 - [Pick the right sale type](pick-the-right-sale-type.md)
 - [Choose your sale dates and when shoppers can see it](schedule-and-visibility.md)
-- [Add items to a sale](add-items-to-a-sale.md)
+- [Add items to a sale](/guide#adding-items)
 
 ---
 

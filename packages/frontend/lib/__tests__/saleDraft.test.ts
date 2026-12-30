@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, keepDraftInTab, newDraftKey, readDraft, rememberDraftSale, saveDraft,
-  saveDraftPhotos, saveDraftSale,
+  draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, isFinishedAs, keepDraftInTab, newDraftKey, readDraft, rememberDraftSale, saveDraft,
+  saveDraftPhotos, saveDraftSale, type DraftSale,
 } from '../saleDraft';
 
 class Store {
@@ -23,7 +23,7 @@ afterEach(() => { delete g.window; });
 
 /** A browser with a server behind it. Every tab has its own sessionStorage; `on` puts a tab in front. */
 function browser(localStorage: any = new Store()) {
-  const sales = new Map<string, { title: string; saves: number }>();
+  const sales = new Map<string, { title: string; saves: number; status?: string }>();
   const gone = { response: { status: 404 } };
   return {
     sales,
@@ -41,28 +41,36 @@ function browser(localStorage: any = new Store()) {
           const draft = readDraft();
           if (draft) keepDraftInTab(draft);
           form = draft?.form ?? { draftKey: newDraftKey() };
-          mine = draft ? draftSale(form.draftKey, form.title) : null;
+          mine = draft ? draftSale(form.draftKey) : null;
           return form;
         },
         form: () => form,
         photos: () => { on(); return readDraft()?.photos ?? null; },
         type(title: string) { form = { ...form, title }; return tab; },
         next(user = 'me') { on(); return saveDraft({ form, photos: '{"urls":["a"],"saved":[]}', savedAt: 5, owner: user }); },
+        /** With `done` the form is finished: its sale goes live. */
         async save(done = true) {
           on();
           const { title } = form;
           mine = await saveDraftSale({
-            key: form.draftKey, name: title, mine,
+            key: form.draftKey, content: title, mine,
             isGone: (error) => error === gone,
-            update: async (sale) => {
-              const at = sales.get(sale.id);
+            statusOf: async (id) => {
+              const at = sales.get(id);
               if (!at) throw gone;
-              Object.assign(at, { title, saves: at.saves + 1 });
-              return sale;
+              return at.status ?? 'DRAFT';
             },
+            update: async (sale) => {
+              const at = sales.get(sale.id)!;
+              Object.assign(at, { title, saves: at.saves + 1 });
+              const saved = { ...sale, savedAs: title };
+              rememberDraftSale(form.draftKey, saved, 'me');
+              return saved;
+            },
+            again: (sale) => sale,
             create: async () => {
               await null;
-              const sale = { id: `s${sales.size + 1}` };
+              const sale: DraftSale = { id: `s${sales.size + 1}`, savedAs: title };
               sales.set(sale.id, { title, saves: 1 });
               rememberDraftSale(form.draftKey, sale, 'me');
               return sale;
@@ -70,7 +78,11 @@ function browser(localStorage: any = new Store()) {
           });
           on();
           const { id } = mine;
-          if (done) { finishDraft(form.draftKey, mine, title, 'me'); mine = null; }
+          if (done) {
+            sales.get(id)!.status = 'PUBLISHED';
+            finishDraft(form.draftKey, mine, 'me');
+            mine = null;
+          }
           return id;
         },
       };
@@ -126,7 +138,7 @@ test('the same form in two tabs is one sale, whoever saves first and also when t
   await two.save(false);
   await one.type('Estate sale').save(); // it had never heard of the sale the other tab made
   await two.type('Estate sale').save();
-  assert.deepEqual(Array.from(b.sales.values()), [{ title: 'Estate sale', saves: 3 }]);
+  assert.deepEqual(Array.from(b.sales.values()), [{ title: 'Estate sale', saves: 2, status: 'PUBLISHED' }]); // nothing left to write
   // And a copy of the tab: browsers copy its storage along.
   one.open();
   one.type('Moving').next();
@@ -150,6 +162,28 @@ test('a form that is done is never saved over by a tab that made another sale of
   two.open(); // and a reload in between
   await two.save();
   assert.deepEqual(b.titles(), ['Saturday', 'Sunday']);
+});
+
+test('a form that is done stays away from its sale, also while that is a draft with items', async () => {
+  const b = browser();
+  const [one, two, three] = [b.tab(), b.tab(), b.tab()];
+  one.open();
+  one.type('Saturday').next();
+  const first = await one.save(false);
+  two.open();
+  three.open(); // both know the same draft
+  await one.save();
+  b.sales.get(first)!.status = 'DRAFT'; // it went on in add-items instead of live
+  const key = two.form().draftKey;
+  assert.equal(isFinishedAs(key, () => 'Saturday'), true);
+  assert.equal(isFinishedAs(key, () => 'Sunday'), false);
+  assert.equal(isFinishedAs(key, () => { throw new Error('half a form'); }), false);
+  assert.equal(draftSale(key), null);
+  await two.type('Sunday').save();
+  await three.type('Monday').save(); // the form has another sale by now, and the first one is still not touched
+  assert.deepEqual(b.titles(), ['Saturday', 'Sunday', 'Monday']);
+  assert.equal(await two.type('Monday').save(), 's3');
+  assert.equal(b.sales.size, 3);
 });
 
 test('two tabs that save the same form at the same moment make one sale', async () => {
@@ -193,12 +227,12 @@ test('a sale that was deleted meanwhile is made again from what is in the form, 
   assert.deepEqual(Array.from(b.sales.keys()), ['other', second]);
   // Any other refusal is passed on, and nothing new is made.
   await assert.rejects(saveDraftSale({
-    key: one.form().draftKey, name: 'Estate', mine: null, isGone: () => false,
+    key: one.form().draftKey, content: 'Estate', mine: null, isGone: () => false, statusOf: async () => 'DRAFT', again: () => assert.fail('it was not done'),
     update: async () => { throw new Error('storefront needs TEAMS'); }, create: async () => assert.fail('made a second one'),
   }), /TEAMS/);
-  assert.equal(draftSale(one.form().draftKey, 'Estate')?.id, second);
+  assert.equal(draftSale(one.form().draftKey)?.id, second);
   forgetDraftSale(one.form().draftKey, String(first)); // hears late that the first one is gone
-  assert.equal(draftSale(one.form().draftKey, 'Estate')?.id, second);
+  assert.equal(draftSale(one.form().draftKey)?.id, second);
 });
 
 test('finishing or starting fresh clears this form with its photos, and leaves the draft of another tab', async () => {
@@ -243,7 +277,7 @@ test('the draft of another account is not shown, and one of this account is stil
   rememberDraftSale(one.form().draftKey, { id: 's1' }, 'someone');
   const key = one.form().draftKey;
   assert.equal(b.tab().open('me').title, undefined);
-  assert.equal(draftSale(key, 'Theirs'), null);
+  assert.equal(draftSale(key), null);
   one.type('Theirs').next('someone');
   const two = b.tab();
   two.open('me');
@@ -267,7 +301,7 @@ test('blocked or full storage only means that nothing is kept', async () => {
 test('create-sale keeps its draft through this and nowhere else', () => {
   const create = fs.readFileSync(path.join(__dirname, '../../pages/organizer/create-sale.tsx'), 'utf8');
   assert.doesNotMatch(create, /localStorage\.|sessionStorage\./);
-  assert.match(create, /saveDraftSale\(\{\s+key: form\.draftKey,\s+name: payload\.title,\s+mine: serverSale,/);
+  assert.match(create, /saveDraftSale\(\{\s+key: form\.draftKey,\s+content,\s+mine: serverSale,/);
   assert.match(create, /return refused\?\.status === 404 \|\|/);
   assert.equal(create.match(/wizardIsDone\(/g)!.length, 3); // published, waiting for the email, saved as a draft
   assert.doesNotMatch(create, /setForm\(DEFAULT_FORM\)/); // two forms would share a key

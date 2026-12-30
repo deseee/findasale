@@ -61,6 +61,7 @@ export const processSaleEndingSoonNotifications = async (): Promise<void> => {
     const salesToNotify = await prisma.sale.findMany({
       where: {
         status: 'PUBLISHED',
+        deletedAt: null,
         endingSoonNotified: false,
         isOngoing: false, // a permanent storefront is never "ending soon"
         endDate: {

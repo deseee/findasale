@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written',
   priority: 2,
-  relatedGuides: ['connect-shopify', 'message-templates-and-the-built-in-inbox'],
+  relatedGuides: ['connect-shopify', 'message-templates'],
   videoUrl: undefined,
   body: `When something happens in your sale (an item sells, a hold is placed, a shopper follows you), FindA.Sale can send that event to another tool automatically. You don't need to check FindA.Sale to know. Your spreadsheet, your Slack, your CRM can all hear it in real time.
 
@@ -60,7 +60,7 @@ You can also combine Zaps with filters, for example, only log items to your spre
 ## Related guides
 
 - [Connect Shopify and cross-list items](connect-shopify.md)
-- [Message templates and the built-in inbox](message-templates-and-the-built-in-inbox.md)`,
+- [Message templates and the built-in inbox](message-templates.md)`,
 };
 
 export default entry;

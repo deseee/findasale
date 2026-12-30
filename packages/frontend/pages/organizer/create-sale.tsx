@@ -31,7 +31,7 @@ import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddres
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
 import { NO_PHOTOS, parseStoredPhotos, photosChanged, savePhotoChanges, seenPhotos, type SalePhotos } from '../../lib/salePhotos';
 import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, moveOutInstant, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, withSameHoursEachDay, type SaleHoursFields } from '../../lib/saleDateForm';
-import { draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, keepDraftInTab, newDraftKey, readDraft, rememberDraftSale, saveDraft as storeDraft, saveDraftPhotos, saveDraftSale, type DraftSale } from '../../lib/saleDraft';
+import { draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, isFinishedAs, keepDraftInTab, newDraftKey, readDraft, rememberDraftSale, saveDraft as storeDraft, saveDraftPhotos, saveDraftSale, type DraftSale } from '../../lib/saleDraft';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -284,6 +284,55 @@ const DEFAULT_FORM: Omit<WizardFormData, 'draftKey'> = {
 };
 
 const newForm = (): WizardFormData => ({ ...DEFAULT_FORM, draftKey: newDraftKey() });
+
+/** What is sent to the server for this form. */
+function salePayload(f: WizardFormData, photoUrls: string[]) {
+  const isRetail = f.saleType === 'RETAIL';
+  const { entranceLat, entranceLng } = f;
+  const settled = settleAddress(f);
+  const { address, city, state, zip } = 'problem' in settled ? f : settled;
+  // null is sent too: it tells the server to drop the position of an address saved before and look this one up.
+  const pin = pinFor(f, f.placed);
+
+  // Text the organizer emptied goes as empty: left out, the draft saved before would keep it.
+  return {
+    title: f.title,
+    description: f.description,
+    saleType: f.saleType,
+    // A storefront is always open: its dates are placeholders and it has no days with hours.
+    ...(isRetail
+      ? {
+          startDate: new Date().toISOString(),
+          endDate: new Date(Date.now() + f.retailAutoRenewDays * 24 * 60 * 60 * 1000).toISOString(),
+          saleDays: null,
+        }
+      : saleDatesToSave(f, {})),
+    // Always all four, also when empty: a part left out would keep what the saved draft had.
+    address, city, state, zip,
+    lat: pin?.lat ?? null,
+    lng: pin?.lng ?? null,
+    photoUrls,
+    tags: f.tags,
+    notes: f.notes,
+    locationId: f.locationId, // null takes it off a draft saved before
+    entranceNote: f.entranceNote,
+    ...(entranceLat !== null ? { entranceLat } : {}),
+    ...(entranceLng !== null ? { entranceLng } : {}),
+    retailAutoRenewDays: f.retailAutoRenewDays,
+    isOnlineOnly: f.isOnlineOnly,
+    saleSubtype: f.saleSubtype || undefined,
+    isCharitySale: f.isCharitySale && !!SALE_TYPE_TILES.find(t => t.key === f.saleType)?.hasCharityToggle, // its box is gone for the other kinds
+    // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
+    ...(f.saleType === 'BOOTH' && f.vendorBoothId ? { vendorBoothId: f.vendorBoothId } : {}),
+    // Feature #411: Dorm Dash Phase 2
+    ...(f.saleType === 'DORM_DASH' ? { dormBuilding: f.dormBuilding || null, moveOutDate: moveOutInstant(f.moveOutDate) } : {}),
+    status: 'DRAFT',
+  };
+}
+
+/** The same for two forms that make the same sale (savedAs in lib/saleDraft.ts). The dates of a storefront are only "now". */
+const payloadContent = ({ startDate, endDate, ...rest }: ReturnType<typeof salePayload>): string =>
+  JSON.stringify(rest.saleType === 'RETAIL' ? rest : { startDate, endDate, ...rest });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SHARED PRIMITIVES
@@ -2360,7 +2409,7 @@ const CreateSalePage: React.FC = () => {
   const [restoredFromDraft, setRestoredFromDraft] = useState(!!restored);
   // The DRAFT sale this form was already saved as, if any. If POST /sales succeeded but the publish failed (tier limit,
   // network, empty-sale 409), a retry updates this sale instead of making another one.
-  const [serverSale, setServerSale] = useState<DraftSale | null>(() => (restored ? draftSale(restored.form.draftKey, restored.form.title) : null));
+  const [serverSale, setServerSale] = useState<DraftSale | null>(() => (restored ? draftSale(restored.form.draftKey) : null));
   const [saveDraftBusy, setSaveDraftBusy] = useState(false);
   // "Start fresh" notice for a restored draft whose dates already passed: dismissed by either button.
   const [staleDraftDismissed, setStaleDraftDismissed] = useState(false);
@@ -2480,7 +2529,7 @@ const CreateSalePage: React.FC = () => {
       setForm(own ? { ...DEFAULT_FORM, ...own.form } : newForm());
       setPhotos(own ? parseStoredPhotos(own.photos) : NO_PHOTOS);
       setRestoredFromDraft(!!own);
-      setServerSale(own && draftSale(own.form.draftKey, own.form.title));
+      setServerSale(own && draftSale(own.form.draftKey));
       setLastSaved(own && new Date(own.savedAt));
     }
     if (own) keepDraftInTab(own);
@@ -2496,6 +2545,7 @@ const CreateSalePage: React.FC = () => {
     api.get(`/sales/${serverSaleId}`)
       .then(({ data }) => {
         if (!current) return;
+        if (data?.status !== 'DRAFT') return setServerSale(null); // published meanwhile: this form doesn't touch it any more
         if (photosKnownFor.current !== serverSaleId) { // else it was saved meanwhile, and this answer is the older one
           photosKnownFor.current = serverSaleId;
           setPhotos(p => seenPhotos(p, data?.photoUrls));
@@ -2515,10 +2565,15 @@ const CreateSalePage: React.FC = () => {
     };
   }, [draftOwnerChecked, serverSaleId, photosAttempt, form.draftKey]);
 
+  // Set once the sale of this form is on its own. The page can stay open after that (the "is live" screen, the PRO pop-up, the
+  // way to add-items), and the autosave would bring the finished form back as the draft of the next sale.
+  const wizardDone = useRef(false);
+
   // Auto-save in this browser on every step transition
   const saveDraft = useCallback(() => {
     // Never write (or overwrite) a draft before it is known whose it is.
-    if (!user?.id || !draftOwnerChecked) return;
+    if (!user?.id || !draftOwnerChecked || wizardDone.current) return;
+    if (isFinishedAs(form.draftKey, () => payloadContent(salePayload(form, photos.urls)))) return; // in another tab
     const now = new Date();
     if (storeDraft({ form: { ...form }, photos: JSON.stringify(photos), savedAt: now.getTime(), owner: user.id })) setLastSaved(now);
   }, [form, photos, user?.id, draftOwnerChecked]);
@@ -2658,50 +2713,7 @@ const CreateSalePage: React.FC = () => {
     }
   };
 
-  const buildPayload = (overrideForm?: WizardFormData) => {
-    const f = overrideForm ?? form;
-    const isRetail = f.saleType === 'RETAIL';
-    const { entranceLat, entranceLng } = f;
-    const settled = settleAddress(f);
-    const { address, city, state, zip } = 'problem' in settled ? f : settled;
-    // null is sent too: it tells the server to drop the position of an address saved before and look this one up.
-    const pin = pinFor(f, f.placed);
-
-    // Text the organizer emptied goes as empty: left out, the draft saved before would keep it.
-    return {
-      title: f.title,
-      description: f.description,
-      saleType: f.saleType,
-      // A storefront is always open: its dates are placeholders and it has no days with hours.
-      ...(isRetail
-        ? {
-            startDate: new Date().toISOString(),
-            endDate: new Date(Date.now() + f.retailAutoRenewDays * 24 * 60 * 60 * 1000).toISOString(),
-            saleDays: null,
-          }
-        : saleDatesToSave(f, {})),
-      // Always all four, also when empty: a part left out would keep what the saved draft had.
-      address, city, state, zip,
-      lat: pin?.lat ?? null,
-      lng: pin?.lng ?? null,
-      photoUrls,
-      tags: f.tags,
-      notes: f.notes,
-      locationId: f.locationId, // null takes it off a draft saved before
-      entranceNote: f.entranceNote,
-      ...(entranceLat !== null ? { entranceLat } : {}),
-      ...(entranceLng !== null ? { entranceLng } : {}),
-      retailAutoRenewDays: f.retailAutoRenewDays,
-      isOnlineOnly: f.isOnlineOnly,
-      saleSubtype: f.saleSubtype || undefined,
-      isCharitySale: f.isCharitySale && !!SALE_TYPE_TILES.find(t => t.key === f.saleType)?.hasCharityToggle, // its box is gone for the other kinds
-      // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
-      ...(f.saleType === 'BOOTH' && f.vendorBoothId ? { vendorBoothId: f.vendorBoothId } : {}),
-      // Feature #411: Dorm Dash Phase 2
-      ...(f.saleType === 'DORM_DASH' ? { dormBuilding: f.dormBuilding || null, moveOutDate: moveOutInstant(f.moveOutDate) } : {}),
-      status: 'DRAFT',
-    };
-  };
+  const buildPayload = (f: WizardFormData = form) => salePayload(f, photoUrls);
 
   const photosAreSaved = (saleId: string, now: string[] | undefined) => {
     photosKnownFor.current = saleId;
@@ -2727,26 +2739,32 @@ const CreateSalePage: React.FC = () => {
   // success/error handling instead of duplicating it.
   // Creates the DRAFT sale on the server, or updates the one this form was saved as before (duplicate-draft fix, 2026-10-13).
   // Returns the sale id plus the server's current status.
-  const ensureServerSale = (payload: ReturnType<typeof buildPayload>): Promise<{ id: string; status: string | undefined; record: DraftSale }> =>
-    saveDraftSale({
+  // A sale that is no longer a draft is never saved over: what is in the form becomes a new one (lib/saleDraft.ts).
+  const ensureServerSale = (payload: ReturnType<typeof buildPayload>): Promise<{ id: string; status: string | undefined; record: DraftSale }> => {
+    const content = payloadContent(payload);
+    return saveDraftSale({
       key: form.draftKey,
-      name: payload.title,
+      content,
       mine: serverSale,
+      statusOf: async (id) => (await api.get(`/sales/${id}`)).data?.status,
       update: async (existing) => {
         // status is never accepted by the sale schema; leave it out of the update. Photos go by themselves, if changed here.
         const { status: _status, photoUrls: _photoUrls, ...updateBody } = payload;
-        const { data, oldPinKept } = await saveSale(api, existing.id, updateBody);
+        const { data, oldPinKept } = await saveSale(api, existing.id, { ...updateBody, onlyIfDraft: true });
         const savedPhotos = photosChanged(photos) ? await savePhotoChanges(api, existing.id, photos, data?.photoUrls) : data?.photoUrls;
         photosAreSaved(existing.id, savedPhotos);
-        setServerSale(existing);
+        const record = { ...existing, savedAs: content };
+        rememberDraftSale(form.draftKey, record, user?.id ?? '');
+        setServerSale(record);
         if (oldPinKept) showToast(OLD_PIN_KEPT, 'warning');
-        return { id: existing.id, status: data?.status, record: existing };
+        return { id: existing.id, status: data?.status, record };
       },
-      // Deleted, or no longer ours. A 403 that says what is missing (a plan for a storefront, a vendor booth) is about the
-      // kind of sale, so the draft stays.
+      again: (sale, status) => ({ id: sale.id, status, record: sale }),
+      // Deleted, published just now, or no longer ours. A 403 that says what is missing (a plan for a storefront, a vendor
+      // booth) is about the kind of sale, so the draft stays.
       isGone: (error) => {
         const refused = (error as { response?: { status?: number; data?: { code?: string; error?: string } } })?.response;
-        return refused?.status === 404 || (refused?.status === 403 && !refused.data?.code && !refused.data?.error);
+        return refused?.status === 404 || refused?.data?.code === 'SALE_NOT_DRAFT' || (refused?.status === 403 && !refused.data?.code && !refused.data?.error);
       },
       create: async () => {
         const { lat, lng, ...withoutPin } = payload; // a new sale has no old position to drop
@@ -2757,6 +2775,7 @@ const CreateSalePage: React.FC = () => {
           firstSaleUnlocked: !!response.data.achievements?.some(
             (a: { key: string }) => a.key === 'FIRST_SALE_CREATED'
           ),
+          savedAs: content,
         };
         photosAreSaved(record.id, payload.photoUrls);
         rememberDraftSale(form.draftKey, record, user?.id ?? '');
@@ -2764,10 +2783,12 @@ const CreateSalePage: React.FC = () => {
         return { id: record.id, status: response.data.status, record };
       },
     });
+  };
 
   // The sale is on its own from here: published, or on to add its items.
-  const wizardIsDone = (sale: DraftSale, name: string) => {
-    finishDraft(form.draftKey, sale, name, user?.id ?? '');
+  const wizardIsDone = (sale: DraftSale) => {
+    wizardDone.current = true;
+    finishDraft(form.draftKey, sale, user?.id ?? '');
     setServerSale(null);
   };
 
@@ -2781,14 +2802,14 @@ const CreateSalePage: React.FC = () => {
     setRetailTierError(null);
     setDraftRefusal(null);
     // The draft this attempt saved, if any (verify-to-publish below sends the organizer on to add items).
-    let savedSaleId: string | null = null;
+    let saved: DraftSale | null = null;
     try {
       // createSale always makes a DRAFT (the sale schema never accepts a client status), so
       // publishing is a second call to the tier-gated PATCH /sales/:id/status endpoint
       // (P0 fix 2026-08-08, S1196). If that second call fails, the sale id is remembered and
       // the next attempt updates the same sale instead of creating another draft.
       const { id: saleId, status: currentStatus, record } = await ensureServerSale(payload);
-      savedSaleId = saleId;
+      saved = record;
 
       // allowEmpty is only passed in after the organizer confirmed in PublishWithoutItemsDialog.
       // publishReadyItems (2026-10-23): a wizard sale normally has no items yet; if a resumed draft already
@@ -2804,7 +2825,7 @@ const CreateSalePage: React.FC = () => {
         window.gtag('event', 'sale_created', { sale_type: saleTypeForAnalytics.toLowerCase() });
       }
 
-      wizardIsDone(record, payload.title);
+      wizardIsDone(record);
 
       if (record.isFirstSaleFreePro) {
         setShowProModal(true);
@@ -2826,7 +2847,7 @@ const CreateSalePage: React.FC = () => {
       // ADR vendor-booth-sale-onboarding-gate (2026-09-25): belt-and-suspenders for a stale
       // tab that bypassed Step1's frontend gate (e.g. lost its claimed booth between load and
       // publish). Reuses the same onboarding messaging the Step1 panel shows.
-      if (err.response?.status === 403 && err.response?.data?.code === 'EMAIL_NOT_VERIFIED' && savedSaleId) {
+      if (err.response?.status === 403 && err.response?.data?.code === 'EMAIL_NOT_VERIFIED' && saved) {
         // Verify to publish (2026-10-23): the sale itself is saved as a draft (creating one no longer needs a
         // verified email), only publishing does. Send a fresh link once, then let them keep going: add items.
         let linkSent = false;
@@ -2851,8 +2872,8 @@ const CreateSalePage: React.FC = () => {
             'info'
           );
         }
-        wizardIsDone({ id: savedSaleId }, payload.title);
-        router.push(`/organizer/add-items/${savedSaleId}`);
+        wizardIsDone(saved);
+        router.push(`/organizer/add-items/${saved.id}`);
       } else if (err.response?.status === 403 && err.response?.data?.code === 'EMAIL_NOT_VERIFIED') {
         // 2026-10-23: this used to fall through to the generic toast ("Check your inbox for a
         // verification link") with no way to get a new link. Organizers whose first link had
@@ -3016,9 +3037,9 @@ const CreateSalePage: React.FC = () => {
     setRetailTierError(null);
     setDraftRefusal(null);
     try {
-      const { id, record } = await ensureServerSale(buildPayload(toSave));
-      wizardIsDone(record, toSave.title);
-      showToast('Draft saved. Add items next.', 'success');
+      const { id, status, record } = await ensureServerSale(buildPayload(toSave));
+      wizardIsDone(record);
+      showToast(status === 'PUBLISHED' ? 'This sale is already live. Add items next.' : 'Draft saved. Add items next.', 'success');
       router.push(`/organizer/add-items/${id}`);
     } catch (error: unknown) {
       saveDraft();

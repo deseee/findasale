@@ -149,7 +149,7 @@ test('no date on create-sale, edit-sale or the pickup slots in it is read or wri
 test('create-sale sends emptied text as empty, so a draft saved before loses it too', () => {
   const create = fs.readFileSync(path.join(__dirname, '../../pages/organizer/create-sale.tsx'), 'utf8');
   for (const field of ['description', 'notes', 'entranceNote']) {
-    assert.match(create, new RegExp(`\\n      ${field}: f\\.${field},`));
+    assert.match(create, new RegExp(`\\n    ${field}: f\\.${field},`));
     assert.doesNotMatch(create, new RegExp(`f\\.${field} (?:\\|\\| undefined|\\?)`));
   }
   assert.match(create, /dormBuilding: f\.dormBuilding \|\| null/);

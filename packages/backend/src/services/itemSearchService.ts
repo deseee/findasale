@@ -156,6 +156,7 @@ async function ftsSearch(params: {
     JOIN "Organizer" o ON s."organizerId" = o.id
     WHERE i.status = 'AVAILABLE'
       AND s.status = 'PUBLISHED'
+      AND s."deletedAt" IS NULL
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
@@ -230,6 +231,7 @@ async function ilikeSearch(params: {
     JOIN "Organizer" o ON s."organizerId" = o.id
     WHERE i.status = 'AVAILABLE'
       AND s.status = 'PUBLISHED'
+      AND s."deletedAt" IS NULL
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
@@ -278,6 +280,7 @@ export async function searchItemSaleIds(
     JOIN "Organizer" o ON s."organizerId" = o.id
     WHERE i.status = 'AVAILABLE'
       AND s.status = 'PUBLISHED'
+      AND s."deletedAt" IS NULL
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
@@ -336,6 +339,7 @@ async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<Sea
     JOIN "Organizer" o ON s."organizerId" = o.id
     WHERE i.status = 'AVAILABLE'
       AND s.status = 'PUBLISHED'
+      AND s."deletedAt" IS NULL
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
@@ -372,6 +376,7 @@ async function countFts(
     JOIN "Organizer" o ON s."organizerId" = o.id
     WHERE i.status = 'AVAILABLE'
       AND s.status = 'PUBLISHED'
+      AND s."deletedAt" IS NULL
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
@@ -406,6 +411,7 @@ async function countIlike(
     JOIN "Organizer" o ON s."organizerId" = o.id
     WHERE i.status = 'AVAILABLE'
       AND s.status = 'PUBLISHED'
+      AND s."deletedAt" IS NULL
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
@@ -441,6 +447,7 @@ async function countFiltered(
     JOIN "Organizer" o ON s."organizerId" = o.id
     WHERE i.status = 'AVAILABLE'
       AND s.status = 'PUBLISHED'
+      AND s."deletedAt" IS NULL
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
@@ -547,18 +554,18 @@ export async function getItemFacets(
   const [categoryRows, conditionRows, priceRows] = await Promise.all([
     prisma.item.groupBy({
       by: ['category'],
-      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED' }, category: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
+      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED', deletedAt: null }, category: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
       _count: { id: true },
       orderBy: { _count: { id: 'desc' } },
     }),
     prisma.item.groupBy({
       by: ['condition'],
-      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED' }, condition: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
+      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED', deletedAt: null }, condition: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
       _count: { id: true },
       orderBy: { _count: { id: 'desc' } },
     }),
     prisma.item.aggregate({
-      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED' }, price: { not: null }, AND: [notEmbargoedForPublicWhere(new Date())] },
+      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED', deletedAt: null }, price: { not: null }, AND: [notEmbargoedForPublicWhere(new Date())] },
       _min: { price: true },
       _max: { price: true },
     }),
@@ -581,7 +588,7 @@ export async function getItemFacets(
 export async function getItemCategories(): Promise<Record<string, number>> {
   const rows = await prisma.item.groupBy({
     by: ['category'],
-    where: { status: 'AVAILABLE', isActive: true, sale: { status: 'PUBLISHED' }, category: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
+    where: { status: 'AVAILABLE', isActive: true, sale: { status: 'PUBLISHED', deletedAt: null }, category: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
     _count: { id: true },
     orderBy: { _count: { id: 'desc' } },
   });

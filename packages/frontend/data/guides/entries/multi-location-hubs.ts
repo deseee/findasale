@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written',
   priority: 2,
-  relatedGuides: ['create-your-first-sale', 'schedule-and-visibility', 'add-items-to-a-sale'],
+  relatedGuides: ['create-your-first-sale', 'schedule-and-visibility', 'rapidfire-mode'],
   videoUrl: undefined,
   body: `Hubs let you attach multiple physical addresses to a single sale.
 Shoppers see all locations on one map, and each item shows which hub it's at.
@@ -113,7 +113,7 @@ Yes. Use names that make sense to a shopper: "Front Yard," "Garage," "Back Stora
 
 - [Create your first sale, step by step](create-your-first-sale.md)
 - [Choose your sale dates and when shoppers can see it](schedule-and-visibility.md)
-- [Add items to a sale](add-items-to-a-sale.md)`,
+- [Add items to a sale](/guide#adding-items)`,
 };
 
 export default entry;

@@ -25,6 +25,7 @@ export const getPriceHistory = async (req: AuthRequest, res: Response) => {
         sale: {
           select: {
             status: true,
+            deletedAt: true,
             organizerId: true,
             // Full owner shape that resolveItemOwnerOrganizer expects (compared against req.user.id)
             organizer: { select: { id: true, userId: true, subscriptionTier: true, lat: true, lng: true } },
@@ -54,7 +55,7 @@ export const getPriceHistory = async (req: AuthRequest, res: Response) => {
       }
     } else if (!isOwner && !isAdmin) {
       // Return 404 if sale is not published (don't leak resource existence via 403)
-      if (item.sale.status !== 'PUBLISHED') {
+      if (item.sale.status !== 'PUBLISHED' || item.sale.deletedAt) {
         return res.status(404).json({ message: 'Item not found' });
       }
 

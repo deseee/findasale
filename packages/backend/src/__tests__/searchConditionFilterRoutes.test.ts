@@ -87,10 +87,11 @@ describe('GET /api/search item sort', () => {
     await orderFor('ending_soon');
     expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({
       status: 'PUBLISHED',
+      deletedAt: null,
       AND: [{ OR: [{ isOngoing: true }, { endDate: { gte: expect.any(Date) } }] }],
     });
     await orderFor('recent');
-    expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({ status: 'PUBLISHED' });
+    expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({ status: 'PUBLISHED', deletedAt: null });
   });
 
   it('the other sorts are known item fields, and anything else is newest first', async () => {
@@ -300,13 +301,14 @@ describe('GET /api/search sales', () => {
 
     it('all: every sale that is not over', async () => {
       expect(await saleIds('all')).toEqual(['running', 'coming', 'shop', 'shopDatedAhead']);
-      expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({ status: 'PUBLISHED' });
+      expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({ status: 'PUBLISHED', deletedAt: null });
     });
 
     it('works together with ending soon on items', async () => {
       await run({ type: 'items', saleStatus: 'upcoming', sortBy: 'ending_soon' });
       expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({
         status: 'PUBLISHED',
+        deletedAt: null,
         AND: [notEnded, { isOngoing: false, startDate: { gt: expect.any(Date) } }],
       });
     });

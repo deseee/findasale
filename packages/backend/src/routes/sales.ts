@@ -524,6 +524,7 @@ router.get('/organizer/:organizerId/recurring', async (req, res) => {
     const where: Record<string, unknown> = {
       organizerId,
       status: { in: ['PUBLISHED', 'ENDED'] },
+      deletedAt: null,
     };
     if (saleType && typeof saleType === 'string') {
       where.saleType = saleType;

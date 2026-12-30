@@ -207,7 +207,7 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
       // announced as new matches. Every condition is AND-ed instead so none can overwrite another.
       const itemWhere: any = {
         createdAt: { gt: since },
-        sale: { status: 'PUBLISHED', ...saleStatusWhere },
+        sale: { status: 'PUBLISHED', deletedAt: null, ...saleStatusWhere },
         AND: [
           PUBLIC_ITEM_FILTER,
           { status: 'AVAILABLE' },

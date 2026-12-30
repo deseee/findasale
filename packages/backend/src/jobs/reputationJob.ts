@@ -54,13 +54,14 @@ export const recalculateOrganizerTiers = async (): Promise<void> => {
       for (const organizer of organizers) {
         const [qualifyingSalesCount, reviews] = await Promise.all([
           // A permanent storefront (PUBLISHED + isOngoing) counts as one active sale
-          // for reputation, since it never reaches ENDED (Patrick decision S1009).
+          // for reputation, since it never reaches ENDED (Patrick decision S1009). Not once it is deleted; an ended sale
+          // that was held stays part of the track record.
           prisma.sale.count({
             where: {
               organizerId: organizer.id,
               OR: [
                 { status: 'ENDED' },
-                { status: 'PUBLISHED', isOngoing: true },
+                { status: 'PUBLISHED', isOngoing: true, deletedAt: null },
               ],
             },
           }),

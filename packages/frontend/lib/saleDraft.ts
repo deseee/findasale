@@ -5,6 +5,10 @@
  * browser, a second tab with another sale saved over the sale of the first. The draft itself is kept twice. This tab has its
  * own copy (sessionStorage), so a reload brings back what was typed here. The copy of the browser (localStorage) is the last
  * one saved in any tab, for coming back later.
+ *
+ * A form is saved to its sale only while that sale is this form's own draft: not after the form was done (published, or on to
+ * add its items), and not once the server says it is no longer a draft. Otherwise the next sale typed in would replace a live
+ * one. What was typed then becomes a sale of its own, unless it is exactly what that sale was made of.
  * Tested in lib/__tests__/saleDraft.test.ts.
  */
 export interface DraftSale {
@@ -12,11 +16,13 @@ export interface DraftSale {
   /** Flags only the POST /sales response carries; kept so a retried publish still shows the right screen. */
   isFirstSaleFreePro?: boolean;
   firstSaleUnlocked?: boolean;
+  /** What was in the form when it was last saved to this sale (the `content` of saveDraftSale). */
+  savedAs?: string;
 }
 interface StoredSale extends DraftSale {
   owner: string;
-  /** The name the sale had when its form was done. */
-  finishedAs?: string;
+  /** The sales this form is done with. */
+  done?: string[];
 }
 interface Keyed { draftKey: string }
 export interface StoredDraft {
@@ -98,18 +104,28 @@ const writeSales = (sales: [string, StoredSale][]) =>
 const putSale = (key: string, sale: StoredSale | null) =>
   writeSales([...Object.entries(readSales()).filter(([other]) => other !== key), ...(sale ? [[key, sale] as [string, StoredSale]] : [])]);
 
-/**
- * The sale this form was saved as, here or in another tab with the same form. A form that is done stays known, so the other
- * tab doesn't make the sale a second time. Only when the name is another one by now, it is another sale.
- */
-export function draftSale(key: string, name: unknown): DraftSale | null {
+const isDone = (sale: StoredSale) => !!sale.done?.includes(sale.id);
+
+/** What is known of the sale of this form, also when the form is done. */
+function knownSale(key: string): StoredSale | null {
   const sale = readSales()[key] ?? (key.startsWith(OLD_KEY) ? tryStorage(() => parse(window.localStorage.getItem(OLD_SALE)), null) : null);
-  if (typeof sale?.id !== 'string' || !sale.id) return null;
-  return sale.finishedAs !== undefined && sale.finishedAs !== String(name ?? '').trim() ? null : sale;
+  return typeof sale?.id === 'string' && sale.id ? sale : null;
 }
 
-export const rememberDraftSale = (key: string, { id, isFirstSaleFreePro, firstSaleUnlocked }: DraftSale, owner: string): void =>
-  putSale(key, { id, isFirstSaleFreePro, firstSaleUnlocked, owner });
+/** The draft on the server that this form was saved as, here or in another tab with the same form. */
+export function draftSale(key: string): DraftSale | null {
+  const sale = knownSale(key);
+  return sale && !isDone(sale) ? sale : null;
+}
+
+/** Whether another tab was done with this form as it is here. Nothing is left to keep then. */
+export function isFinishedAs(key: string, content: () => string): boolean {
+  const sale = knownSale(key);
+  return !!sale && isDone(sale) && tryStorage(() => sale.savedAs === content(), false);
+}
+
+export const rememberDraftSale = (key: string, { id, isFirstSaleFreePro, firstSaleUnlocked, savedAs }: DraftSale, owner: string): void =>
+  putSale(key, { id, isFirstSaleFreePro, firstSaleUnlocked, savedAs, owner, done: readSales()[key]?.done });
 
 /** The sale is gone from the server. Another tab may have made a new one for this form already: that stays. */
 export function forgetDraftSale(key: string, id: string): void {
@@ -118,30 +134,39 @@ export function forgetDraftSale(key: string, id: string): void {
 }
 
 /** The form is done: its sale is published, or goes on in add-items. */
-export function finishDraft(key: string, sale: DraftSale, name: string, owner: string): void {
-  putSale(key, { id: sale.id, owner, finishedAs: name.trim() });
+export function finishDraft(key: string, { id, savedAs }: DraftSale, owner: string): void {
+  putSale(key, { id, savedAs, owner, done: [...(readSales()[key]?.done ?? []), id] });
   forgetDraft(key);
 }
 
 /**
- * Saves the form to its own sale, or makes one. `mine` is what this page itself saved it as before. `update` throws when that
- * sale is gone (`isGone`), and then a new one is made of what is in the form. Two tabs with the same form go one after the
- * other, or both would make one.
+ * Saves the form to its own draft, or makes a sale of it. `mine` is what this page itself saved it as before, `content` is what
+ * is in the form. `statusOf` and `update` throw when that sale is gone or no longer a draft (`isGone`), and then a new one is
+ * made. `again`: the sale was made of exactly this form already, so there is nothing to write. That is another tab with the
+ * same form, or a second try after the answer to the first one got lost.
+ * Two tabs with the same form go one after the other, or both would make one.
  */
-export async function saveDraftSale<T>({ key, name, mine, update, isGone, create }: {
+export async function saveDraftSale<T>({ key, content, mine, statusOf, update, again, isGone, create }: {
   key: string;
-  name: string;
+  content: string;
   mine: DraftSale | null;
+  statusOf: (id: string) => Promise<string | undefined>;
   update: (sale: DraftSale) => Promise<T>;
+  again: (sale: DraftSale, status: string) => T;
   isGone: (error: unknown) => boolean;
   create: () => Promise<T>;
 }): Promise<T> {
   const save = async () => {
-    const known = draftSale(key, name);
+    const known = knownSale(key);
     for (const sale of [known, mine?.id === known?.id ? null : mine]) {
       if (!sale) continue;
+      const done = !!known?.done?.includes(sale.id);
+      const same = sale.savedAs === content;
+      if (done && !same) continue;
       try {
-        return await update(sale);
+        const status = await statusOf(sale.id);
+        if (status === 'DRAFT' && !done) return await update(sale);
+        if (same && (status === 'DRAFT' || status === 'PUBLISHED')) return again(sale, status);
       } catch (error) {
         if (!isGone(error)) throw error;
         forgetDraftSale(key, sale.id);

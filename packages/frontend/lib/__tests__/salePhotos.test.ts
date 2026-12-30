@@ -94,9 +94,9 @@ test('and it says that they stay', () => {
 
 test('both pages save through this, and never send the whole list along with the sale', () => {
   const create = read('pages/organizer/create-sale.tsx');
-  assert.match(create, /const \{ status: _status, photoUrls: _photoUrls, \.\.\.updateBody \} = payload;\s+const \{ data, oldPinKept \} = await saveSale\(api, existing\.id, updateBody\);/);
+  assert.match(create, /const \{ status: _status, photoUrls: _photoUrls, \.\.\.updateBody \} = payload;\s+const \{ data, oldPinKept \} = await saveSale\(api, existing\.id, \{ \.\.\.updateBody, onlyIfDraft: true \}\);/);
   assert.match(create, /api\.get\(`\/sales\/\$\{serverSaleId\}`\)/);
-  assert.match(create, /finishDraft\(form\.draftKey, sale, name,/); // takes the photos out of the browser too (saleDraft.test.ts)
+  assert.match(create, /finishDraft\(form\.draftKey, sale,/); // takes the photos out of the browser too (saleDraft.test.ts)
   const edit = read('pages/organizer/edit-sale/[id].tsx');
   assert.match(edit, /photoUrls: _photoUrls, \.\.\.common \} = rest;/);
   assert.doesNotMatch(read('components/SaleCoverPhotoManager.tsx'), /photoUrls: \[/);

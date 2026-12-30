@@ -180,7 +180,7 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
     const holdSettings = sale?.organizer?.holdSettings;
 
     // Security: reject holds on items whose parent sale is not published
-    if (sale?.status !== 'PUBLISHED') {
+    if (sale?.status !== 'PUBLISHED' || sale.deletedAt) {
       return res.status(403).json({ message: 'This sale is not currently available for holds.' });
     }
 
@@ -1862,11 +1862,11 @@ export const checkinAtSale = async (req: AuthRequest, res: Response) => {
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
       select: {
-        id: true, status: true, lat: true, lng: true, startDate: true, endDate: true,
+        id: true, status: true, deletedAt: true, lat: true, lng: true, startDate: true, endDate: true,
         organizer: { select: { timezone: true } },
       },
     });
-    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (sale.status !== 'PUBLISHED') return res.status(403).json({ message: 'Sale is not published' });
 
     // Anti-spoof guard (2026-09-30), the same one saleController.checkInToSale runs: sale active window in the sale's
@@ -2097,6 +2097,7 @@ export const markSoldAndCreateInvoice = async (req: AuthRequest, res: Response) 
       sale: {
         id: reservation.item.sale!.id,
         status: reservation.item.sale!.status,
+        deletedAt: reservation.item.sale!.deletedAt,
         paymentsHeldAt: reservation.item.sale!.paymentsHeldAt,
       },
       organizerStripeConnectId: organizer.stripeConnectId,

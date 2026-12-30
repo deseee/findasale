@@ -138,6 +138,7 @@ export const sendWeeklyCuratorDigest = async (): Promise<void> => {
       sales: {
         some: {
           status: 'PUBLISHED',
+          deletedAt: null,
           startDate: { gte: now, lte: sevenDaysOut },
         },
       },
@@ -153,6 +154,7 @@ export const sendWeeklyCuratorDigest = async (): Promise<void> => {
       sales: {
         where: {
           status: 'PUBLISHED',
+          deletedAt: null,
           startDate: { gte: now, lte: sevenDaysOut },
         },
         orderBy: { startDate: 'asc' },

@@ -1068,7 +1068,13 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
         return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
       }
     }
-    
+
+    // The create-sale page saves its draft with this. Another tab may have published the sale, and a live one is only changed on
+    // its own edit page.
+    if (req.body.onlyIfDraft === true && existingSale.status !== 'DRAFT') {
+      return res.status(409).json({ code: 'SALE_NOT_DRAFT', message: 'This sale is no longer a draft.' });
+    }
+
     if (saleData.locationId && saleData.locationId !== existingSale.locationId && !(await isOwnLocation(saleData.locationId, existingSale.organizerId))) {
       return res.status(400).json(LOCATION_NOT_THEIRS);
     }
@@ -1761,6 +1767,7 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
               where: {
                 organizerId: updated.organizerId,
                 status: 'PUBLISHED',
+                deletedAt: null,
               },
             }).then((publishedSaleCount) => {
               if (publishedSaleCount === 1) {
@@ -2442,6 +2449,7 @@ export const getCities = async (req: Request, res: Response) => {
         SELECT city, state, COUNT(*) as count, MAX("endDate") as "lastSaleDate"
         FROM "Sale"
         WHERE status IN ('PUBLISHED', 'ACTIVE')
+          AND "deletedAt" IS NULL
           AND "endDate" >= ${now}
           AND city IS NOT NULL
           AND TRIM(city) != ''

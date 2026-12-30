@@ -129,8 +129,8 @@ export function createBulkLotHandlers(deps: BulkLotControllerDeps) {
   }
 
   async function publicSale(saleId: string): Promise<{ id: string; title: string | null } | null> {
-    const sale = await deps.db.sale.findUnique({ where: { id: saleId }, select: { id: true, title: true, status: true } });
-    if (!sale) return null;
+    const sale = await deps.db.sale.findUnique({ where: { id: saleId }, select: { id: true, title: true, status: true, deletedAt: true } });
+    if (!sale || sale.deletedAt) return null;
     // Same rule as the public items list: PUBLISHED and ENDED sales are public, everything else is not.
     if (sale.status !== 'PUBLISHED' && sale.status !== 'ENDED') return null;
     return { id: sale.id, title: sale.title ?? null };

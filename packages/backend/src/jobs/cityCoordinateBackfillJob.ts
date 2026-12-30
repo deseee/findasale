@@ -105,6 +105,7 @@ async function buildTargets(): Promise<SlugTarget[]> {
     SELECT city, state, COUNT(*) AS count
     FROM "Sale"
     WHERE status IN ('PUBLISHED', 'ENDED')
+      AND "deletedAt" IS NULL
       AND city IS NOT NULL
       AND state IS NOT NULL
     GROUP BY city, state
