@@ -46,7 +46,7 @@ main(async () => {
     await shoot(page, 'loot-legend-new-phone-dark', { full: false });
     const x = page.getByRole('button', { name: 'Dismiss' }).first(); const there = await x.count(); if (there) await x.click(); await page.waitForTimeout(300);
     const gone = !/Try Hunt Pass FREE/.test(await text(page)); await page.reload(); await settle(page, 1200);
-    check('8.3', 'Loot Legend trial offer: dismissed (whether it is back after a reload is recorded)', there > 0 && gone, `back after reload: ${/Try Hunt Pass FREE/.test(await text(page))}`);
+    check('8.3', 'Loot Legend trial offer: dismissed, and still gone after a reload', there > 0 && gone && !/Try Hunt Pass FREE/.test(await text(page)), `there ${there} ; gone ${gone}`);
     await ctx.close();
   });
 
@@ -79,7 +79,7 @@ main(async () => {
       ctx = await context(view, theme, 'pro'); page = await open(ctx, '/organizer/print-kit/cqaline000000000000000000');
       const faint = await L.contrast(page, 'main, body'); const back = faint.filter((c) => /^← Back$/.test(c.s));
       check('8.5', `print kit Back is readable (${view} ${theme})`, back.length > 0 && back.every((c) => c.ratio >= 4.5), JSON.stringify(back));
-      check('8.5', `print kit, other faint texts (recorded, ${view} ${theme})`, null, faint.filter((c) => !c.off && c.ratio < c.need).slice(0, 12).map((c) => `${c.ratio} "${c.s}"`).join(' | ') || 'none');
+      const other = faint.filter((c) => !c.off && c.ratio < c.need - 0.05); check('8.5', `print kit is readable (${view} ${theme})`, !other.length, other.slice(0, 12).map((c) => `${c.ratio} "${c.s}" [${c.cls}]`).join(' | ') || 'none');
       await pix(page, `print-kit-${view}-${theme}`);
       await open(ctx, '/organizer/edit-item/qa-lot-old', { page });
       for (const b of await page.locator('main button[aria-expanded="false"], form button[aria-expanded="false"]').all()) await b.click({ timeout: 2000 }).catch(() => {});

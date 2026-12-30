@@ -125,7 +125,9 @@ main(async () => {
     await rare.click(); await settle(page, 900);
     check('7.3', 'Items tab: Rare instead of Legendary', /rarity=RARE(&|$)/.test(page.url()) && (await inTab(page, 'qa-lot-one')) && !(await inTab(page, 'qa-lamp')), `${page.url()} ; ${await titles(page)}`);
     await page.reload(); await settle(page, 1200);
-    check('7.3', 'reload after the Items tab (which tab opens is recorded)', (await inTab(page, 'qa-lot-one')) && !(await inTab(page, 'qa-lamp')), `${page.url()} ; Items tab filters open: ${await page.locator('aside[aria-label="Search filters"]').count()} ; ${await titles(page)}`);
+    // The open tab is kept on a reload now (it used to open All), so the script goes back to All itself.
+    check('7.3', 'a reload on the Items tab opens the Items tab again, with its filter', (await page.locator('aside[aria-label="Search filters"]').count()) === 1 && (await inTab(page, 'qa-lot-one')) && !(await inTab(page, 'qa-lamp')), `${page.url()} ; ${await titles(page)}`);
+    await tab(page, 'all');
     await page.locator('#rarity-select').selectOption('RARE_OR_LEGENDARY'); await settle(page, 900);
     check('7.3', 'Rare and Legendary shows both', (await inTab(page, 'qa-lot-one')) && (await inTab(page, 'qa-lamp')) && !(await inTab(page, 'qa-lot-ok')), await titles(page));
     // Save it, with a price of $20 to $300.50.
