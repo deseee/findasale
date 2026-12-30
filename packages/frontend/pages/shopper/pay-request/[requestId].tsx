@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import { usePOSPaymentRequest } from '../../../hooks/usePOSPaymentRequest';
 import { SquarePaymentRequestForm } from '../../../components/SquarePaymentRequestForm'; // Square migration Wave 1 #3 (2026-09-07)
@@ -15,9 +16,11 @@ interface CountdownState {
 
 export default function PaymentRequestPage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const { requestId } = router.query;
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, `/login?redirect=/shopper/pay-request/${requestId}`);
 
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [isAccepting, setIsAccepting] = useState(false);
@@ -173,6 +176,7 @@ export default function PaymentRequestPage() {
     showToast(error, 'error');
   };
 
+  if (needsLogin) return null;
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">

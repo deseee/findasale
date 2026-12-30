@@ -3,6 +3,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import api from '../../lib/api';
 import { useOrganizerTier, type SubscriptionTier } from '../../hooks/useOrganizerTier';
@@ -35,7 +36,7 @@ const formatLongDate = (iso?: string | null): string | null => {
 };
 
 export default function SubscriptionPage() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const { tier, tierLoading } = useOrganizerTier();
   const [subscription, setSubscription] = useState<Subscription | null>(null);
@@ -57,6 +58,8 @@ export default function SubscriptionPage() {
   // `tier` itself so the existing "add a card for the plan you already have" flow
   // (SIMPLE-branch-less, tier already PRO/TEAMS) is unaffected.
   const router = useRouter();
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, `/login?redirect=${encodeURIComponent(router.asPath)}`);
   const [upgradeTier, setUpgradeTier] = useState<'PRO' | 'TEAMS' | null>(null);
 
   useEffect(() => {
@@ -144,6 +147,7 @@ export default function SubscriptionPage() {
     }
   };
 
+  if (needsLogin) return null;
   if (loading || tierLoading) {
     return (
       <>

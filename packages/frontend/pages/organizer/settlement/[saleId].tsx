@@ -9,12 +9,15 @@ import Head from 'next/head';
 import Link from 'next/link';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import SettlementWizard from '../../../components/SettlementWizard';
 
 export default function SettlementPage() {
   const router = useRouter();
   const { saleId } = router.query;
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, `/login?redirect=/organizer/settlement/${saleId}`);
 
   // Fetch sale details to get saleType
   const { data: sale, isLoading, isError } = useQuery({
@@ -23,13 +26,7 @@ export default function SettlementPage() {
     enabled: !!saleId && !!user,
   });
 
-  if (!user) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
-        <p className="text-gray-500 dark:text-gray-400">Please log in to access settlement.</p>
-      </div>
-    );
-  }
+  if (!user) return null; // the session is loading, or the redirect above is on its way
 
   if (isLoading) {
     return (

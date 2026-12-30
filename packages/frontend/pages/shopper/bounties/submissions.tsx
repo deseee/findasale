@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useRouter } from 'next/router';
 import { ArrowLeft, CheckCircle, XCircle, Clock, AlertTriangle, Image as ImageIcon, CreditCard } from 'lucide-react';
 import api from '../../../lib/api';
@@ -59,7 +60,9 @@ const STATUS_LABELS: Record<string, { label: string; color: string; bgColor: str
 };
 
 export default function SubmissionsPage() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login?redirect=/shopper/bounties/submissions');
   const { showToast } = useToast();
   const [submissions, setSubmissions] = useState<BountySubmission[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -237,6 +240,7 @@ export default function SubmissionsPage() {
     return true;
   });
 
+  if (needsLogin) return null;
   return (
     <>
       <Head>

@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import { format } from 'date-fns';
@@ -59,7 +60,9 @@ const stageIcons: Record<string, React.ReactNode> = {
 const SalePlanPage = () => {
   const router = useRouter();
   const { saleId } = router.query;
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, `/login?redirect=/organizer/plan/${saleId}`);
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [expandedStage, setExpandedStage] = useState<string | null>(null);
@@ -150,6 +153,7 @@ const SalePlanPage = () => {
     }
   }, [router.query.testCheckout, showToast, router, updateTask]);
 
+  if (needsLogin) return null;
   if (!saleId || typeof saleId !== 'string') return null;
 
   // Calculate overall progress

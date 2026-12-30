@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import api from '../lib/api';
 import { useAuth } from '../components/AuthContext';
+import { useRedirectWhen } from '../hooks/useRedirect';
 import { huntPassDate, userHasHuntPass, huntPassIncludedWithRank } from '../lib/huntPass';
 import { useOrganizerTier } from '../hooks/useOrganizerTier';
 import useXpProfile from '../hooks/useXpProfile';
@@ -46,7 +47,9 @@ interface ShowcaseSlot {
 }
 
 const ProfilePage = () => {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login?redirect=/profile');
   const { canAccess } = useOrganizerTier();
   // Fetch fresh XP profile to get accurate huntPassExpiry (JWT field may be stale/absent)
   const { data: xpProfile } = useXpProfile(!!user);
@@ -140,13 +143,7 @@ const ProfilePage = () => {
     },
   });
 
-  if (!user) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p>Please log in to view your profile</p>
-      </div>
-    );
-  }
+  if (!user) return null; // the session is loading, or the redirect above is on its way
 
   // Check if user is organizer or admin: hide shopper-only sections (Hunt Pass, Bids, etc.)
   // Use user.role (single field, always reliable) NOT user.roles array (defaults to ["USER"] for legacy accounts)
