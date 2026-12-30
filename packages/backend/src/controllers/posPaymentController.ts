@@ -393,7 +393,7 @@ export const createPaymentRequest = async (req: AuthRequest, res: Response) => {
     // Verify sale exists, is PUBLISHED, and belongs to organizer
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true, status: true, organizerId: true, title: true, address: true, city: true, state: true, sourceName: true, organizer: { select: { isUnmanagedListing: true } } },
+      select: { id: true, status: true, deletedAt: true, organizerId: true, title: true, address: true, city: true, state: true, sourceName: true, organizer: { select: { isUnmanagedListing: true } } },
     });
 
 
@@ -404,7 +404,7 @@ export const createPaymentRequest = async (req: AuthRequest, res: Response) => {
         code: 'UNMANAGED_LISTING'
       });
     }
-    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (sale.status !== 'PUBLISHED') {
       return res.status(400).json({ message: 'Sale is not published' });
     }
@@ -2398,11 +2398,12 @@ export const manualCardPayment = async (req: AuthRequest, res: Response) => {
     // Sale ownership -- same check every other POS payment endpoint in this file makes.
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true, status: true, organizerId: true, organizer: { select: { userId: true } } },
+      select: { id: true, status: true, deletedAt: true, organizerId: true, organizer: { select: { userId: true } } },
     });
     if (!sale || sale.organizerId !== organizer.id) {
       return res.status(403).json({ message: 'Sale does not belong to your account' });
     }
+    if (sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (sale.status !== 'PUBLISHED') {
       return res.status(400).json({ message: 'Sale is not published' });
     }

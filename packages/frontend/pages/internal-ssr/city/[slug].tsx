@@ -20,7 +20,7 @@ import { GetServerSideProps } from 'next';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
-import { formatSaleDate } from '@/lib/saleDates';
+import { SHORT_DAY_AND_YEAR, formatSaleDateRange } from '@/lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
 import CityPageUnavailable from '@/components/CityPageUnavailable';
@@ -29,6 +29,7 @@ import ListingPhoto from '@/components/ListingPhoto';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import { buildFaqJsonLd, getCityMeta, getNearbyLinks, hasCuratedCityMeta } from '@/lib/seo/cityData';
 import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import CityLiveStats from '@/components/CityLiveStats';
 // ADR-074 city cluster, static parts only. CityTopFinds and CityDirectorySection (shown on the
 // curated ISR page) need their own backend fetches, which this SSR page deliberately does not add.
@@ -313,11 +314,7 @@ export default function CityPage({
 
                       <p className="text-xs text-warm-600 dark:text-warm-400">
                         {sale.isOngoing ? 'Always open' : (
-                          <>
-                            {formatSaleDate(sale, 'startDate')}
-                            {' – '}
-                            {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
-                          </>
+                          formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR })
                         )}
                       </p>
 
@@ -390,7 +387,9 @@ export default function CityPage({
 }
 
 export const getServerSideProps: GetServerSideProps<CityPageProps> = async ({ params, res }) => {
-  const citySlug = params?.slug as string;
+  // One spelling per city: middleware already redirects the others, this keeps the canonical tag right without it.
+  const requestedSlug = params?.slug as string;
+  const citySlug = normalizeCitySlug(requestedSlug) ?? requestedSlug;
 
   // Set unconditionally (before the validation gate and the fetch) so even a
   // notFound response is CDN-cacheable, avoiding repeat backend hits for a

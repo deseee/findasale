@@ -327,8 +327,8 @@ export async function createKit(organizerId: string, raw: unknown, userId?: stri
   return prisma.$transaction(async (txClient) => {
     const db = txClient as unknown as Db;
     if (input.saleId) {
-      const sale = await db.sale.findUnique({ where: { id: input.saleId }, select: { id: true, organizerId: true } });
-      if (!sale || sale.organizerId !== organizerId) throw new KitError('KIT_SALE_NOT_FOUND', 404, 'Sale not found.');
+      const sale = await db.sale.findUnique({ where: { id: input.saleId }, select: { id: true, organizerId: true, deletedAt: true } });
+      if (!sale || sale.deletedAt || sale.organizerId !== organizerId) throw new KitError('KIT_SALE_NOT_FOUND', 404, 'Sale not found.');
     }
     const rows = await loadEligibleComponents(db, organizerId, input.components);
     const available = computeKitAvailability(rows.map((r) => ({ remaining: remainingOf(r.item), quantity: r.quantity })));

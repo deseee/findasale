@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, addDays, parseISO, differenceInDays } from 'date-fns';
 import api from '../lib/api';
-import { formatSaleDate, saleDayKey } from '../lib/saleDates';
+import { saleDayKey, formatSaleDateRange } from '../lib/saleDates';
 import Skeleton from '../components/Skeleton';
 import RemindMeButton from '../components/RemindMeButton';
 
@@ -248,7 +248,7 @@ const CalendarPage = () => {
                   >
                     <span className="font-medium line-clamp-1">{sale.title}</span>
                     <span className="text-blue-500 dark:text-blue-400 text-xs whitespace-nowrap">
-                      {formatSaleDate(sale, 'startDate')} – {formatSaleDate(sale, 'endDate')}
+                      {formatSaleDateRange(sale)}
                     </span>
                   </Link>
                 ))}

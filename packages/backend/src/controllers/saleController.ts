@@ -21,10 +21,13 @@ import { generateSaleDescription, isAnthropicAvailable } from '../services/cloud
 import { PUBLIC_ITEM_FILTER, isPublicItem } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { canRemoveWatermark } from '../utils/watermarkPolicy'; // #27b: iCal watermark footer
 import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET /sales/:id/calendar.ics
-import { datesAreDayOnly, saleDateFields, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
-import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
+import { SALE_DATES_REQUIRED, SALE_DAYS_INVALID, SALE_ENDS_BEFORE_START, endsAfterStart } from '../utils/saleDateOrder';
+import { datesAreDayOnly, saleDateFields, saleTimeZone, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
+import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, moveSaleDays, moveSaleDaysToStart, MAX_EXPLICIT_DAYS, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
+import { citySpellings } from '../utils/citySlug';
+import { isOwnLocation, LOCATION_NOT_THEIRS } from '../utils/ownLocation';
 import { isTrustedServerRequest } from '../middleware/rateLimitShared'; // 2026-10-23: getSale tells our ISR renderer a 404 is 'not public yet'
 import { saleGoneBodyForRow, prunedSaleGoneBody } from '../utils/saleGone'; // 2026-11-19: 410 SALE_GONE for removed sales (trusted renderer only)
 import { notifyNearbyFavorites } from '../services/rippleService'; // Phase 5: #51 Sale Ripples
@@ -141,6 +144,8 @@ export const saleCreateSchema = z.object({
   // auto-defaulted (exactly one claimed booth) or left null (2+ booths, frontend picker
   // required) -- see resolveVendorBoothIdForSale below.
   vendorBoothId: z.string().optional(),
+  // One of the locations of the organizer's workspace (#311, TEAMS). null takes it off. Checked with isOwnLocation.
+  locationId: z.string().min(1).nullable().optional(),
   // ADR-023: granular flavor under the parent saleType tile (e.g. 'consignment', 'moving', 'downsizing')
   saleSubtype: z.string().optional(),
   // ADR-023: charity overlay, orthogonal to saleType/saleSubtype
@@ -191,7 +196,7 @@ export const saleCreateSchema = z.object({
   // parsed body before spreading the body into prisma.sale.create/update.
   saleDays: z
     .array(z.object({ startsAt: z.string().datetime({ offset: true }), endsAt: z.string().datetime({ offset: true }) }))
-    .max(31)
+    .max(MAX_EXPLICIT_DAYS)
     .optional()
     .nullable(),
 });
@@ -201,23 +206,23 @@ export const saleUpdateSchema = saleCreateSchema.partial();
 /**
  * The `saleDays` value of a parsed create/update body (it is not a Sale column, so callers destructure it
  * out before spreading the body into Prisma): undefined = not sent (leave stored days alone), null or [] =
- * clear them, otherwise the cleaned windows.
+ * clear them, otherwise the windows in order. 'invalid' when one closes before it opens, lasts over 24 hours or overlaps
+ * another: storing the rest would drop a day without anyone noticing.
  */
-function normalizeRequestedSaleDays(raw: unknown): SaleDayWindow[] | undefined {
+function normalizeRequestedSaleDays(raw: unknown[] | null | undefined): SaleDayWindow[] | undefined | 'invalid' {
   if (raw === undefined) return undefined;
   if (raw === null) return [];
-  return sanitizeSaleDays(raw);
+  const days = sanitizeSaleDays(raw);
+  return days.length === raw.length ? days : 'invalid';
 }
 
-/** Keeps Sale.startDate/endDate equal to the first opening and last closing of its stored days. */
-async function alignSaleWindowToDays(saleId: string, days: SaleDayWindow[], current: { startDate: Date; endDate: Date }) {
-  if (days.length === 0) return current;
-  const first = days[0].startsAt;
-  const last = days[days.length - 1].endsAt;
-  if (current.startDate.getTime() === first.getTime() && current.endDate.getTime() === last.getTime()) return current;
-  await prisma.sale.update({ where: { id: saleId }, data: { startDate: first, endDate: last } });
-  return { startDate: first, endDate: last };
+/** Sale.startDate/endDate of a sale with per-day hours: its first opening and its last closing. */
+function windowOfDays(days: SaleDayWindow[]): { startDate: Date; endDate: Date } {
+  return { startDate: days[0].startsAt, endDate: days[days.length - 1].endsAt };
 }
+
+/** A sale created without dates (online only, dorm, a half-finished draft) gets some, because the database needs them. */
+const defaultEndDate = (startDate: Date | string) => new Date(new Date(startDate).getTime() + 3 * 24 * 60 * 60 * 1000);
 
 // ADR 2026-08-10 (Vercel Hobby-cap cost pass, see revalidationService.ts /
 // updateSale below): fields on Sale that are actually rendered on the public
@@ -864,6 +869,15 @@ async function resolveVendorBoothIdForSale(
   return { ok: true, vendorBoothId: undefined };
 }
 
+/** A storefront that never closes is for the TEAMS plan. On create, on edit when a sale becomes one, on a copy and on publish. */
+const STOREFRONT_NEEDS_TEAMS = {
+  message: 'Storefront requires TEAMS tier',
+  code: 'RETAIL_MODE_REQUIRES_TEAMS',
+  upgradeUrl: '/pricing',
+};
+const mayRunStorefront = (organizer: { subscriptionTier?: unknown } | null | undefined): boolean =>
+  organizer?.subscriptionTier === 'TEAMS' || organizer?.subscriptionTier === 'ENTERPRISE';
+
 export const createSale = async (req: AuthRequest, res: Response) => {
   try {
     const hasOrganizerRole = req.user?.roles?.includes('ORGANIZER') || req.user?.role === 'ORGANIZER';
@@ -877,7 +891,9 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     // A new sale is always a DRAFT (the schema never accepts a client status).
 
     const { saleDays: rawSaleDays, ...saleData } = saleCreateSchema.parse(req.body);
-    const requestedSaleDays = normalizeRequestedSaleDays(rawSaleDays);
+    // A storefront is always open, so it has no days of its own.
+    const requestedSaleDays = saleData.saleType === 'RETAIL' ? [] : normalizeRequestedSaleDays(rawSaleDays);
+    if (requestedSaleDays === 'invalid') return res.status(400).json(SALE_DAYS_INVALID);
 
     // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
     if (saleData.saleType === 'BOOTH') {
@@ -920,13 +936,8 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     }
 
     // Feature: Retail Mode — TEAMS tier only
-    if (saleData.saleType === 'RETAIL' && (!organizer || (organizer.subscriptionTier as string) !== 'TEAMS' && (organizer.subscriptionTier as string) !== 'ENTERPRISE')) {
-      return res.status(403).json({
-        message: 'Retail Mode requires TEAMS tier',
-        code: 'RETAIL_MODE_REQUIRES_TEAMS',
-        upgradeUrl: '/pricing'
-      });
-    }
+    if (saleData.saleType === 'RETAIL' && !mayRunStorefront(organizer)) return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
+    if (saleData.locationId && !(await isOwnLocation(saleData.locationId, organizerId))) return res.status(400).json(LOCATION_NOT_THEIRS);
 
     // Feature: Retail Mode — permanent storefront.
     // Mark isOngoing so the sale is always treated as current/live everywhere.
@@ -939,6 +950,12 @@ export const createSale = async (req: AuthRequest, res: Response) => {
       const calculatedEndDate = new Date(startDate.getTime() + renewDays * 24 * 60 * 60 * 1000);
       saleData.endDate = calculatedEndDate.toISOString();
     }
+
+    const openDates = saleData.startDate ?? new Date().toISOString();
+    const { startDate, endDate } = requestedSaleDays?.length
+      ? windowOfDays(requestedSaleDays)
+      : { startDate: openDates, endDate: saleData.endDate ?? defaultEndDate(openDates) };
+    if (!endsAfterStart(startDate, endDate)) return res.status(400).json(SALE_ENDS_BEFORE_START);
 
     // Feature #249: Check concurrent sales gate before creating draft
     let isFirstSaleFreePro = false;
@@ -989,15 +1006,13 @@ export const createSale = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    // DORM_DASH and isOnlineOnly sales may omit address/date fields — provide DB-required defaults
-    const now = new Date().toISOString();
-    const threeDaysOut = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+    // DORM_DASH and isOnlineOnly sales may omit address fields — provide DB-required defaults
     const sale = await prisma.sale.create({
       data: {
         ...saleData,
         photoUrls: saleData.photoUrls ?? [],
-        startDate: saleData.startDate ?? now,
-        endDate: saleData.endDate ?? threeDaysOut,
+        startDate,
+        endDate,
         address: saleData.address ?? '',
         city: saleData.city ?? '',
         state: saleData.state ?? '',
@@ -1008,14 +1023,7 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     });
 
     // 2026-12-17: per-day hours, when the organizer set different hours for different days.
-    if (requestedSaleDays && requestedSaleDays.length > 0) {
-      const stored = await replaceSaleDays(sale.id, requestedSaleDays);
-      if (stored === 'replaced') {
-        const aligned = await alignSaleWindowToDays(sale.id, requestedSaleDays, sale);
-        sale.startDate = aligned.startDate;
-        sale.endDate = aligned.endDate;
-      }
-    }
+    if (requestedSaleDays?.length) await replaceSaleDays(sale.id, requestedSaleDays);
 
     // Check achievements and award XP (first sale creation)
     let newlyUnlockedAchievements: Array<{ id: string; key: string; name: string; icon?: string }> = [];
@@ -1058,18 +1066,31 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
 
     const { id } = req.params;
     const { saleDays: rawSaleDays, ...saleData } = saleUpdateSchema.parse(req.body);
-    const requestedSaleDays = normalizeRequestedSaleDays(rawSaleDays);
 
     const existingSale = await prisma.sale.findUnique({ where: { id } });
-    if (!existingSale) return res.status(404).json({ message: 'Sale not found' });
+    if (!existingSale || existingSale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     if (!isAdmin) {
       const organizerProfile = await prisma.organizer.findUnique({ where: { userId: req.user.id } });
       if (!organizerProfile || existingSale.organizerId !== organizerProfile.id) {
         return res.status(403).json({ message: 'Access denied. You can only update your own sales.' });
       }
+      // One that is a storefront already can still be edited on any plan.
+      if (saleData.saleType === 'RETAIL' && existingSale.saleType !== 'RETAIL' && !mayRunStorefront(organizerProfile)) {
+        return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
+      }
     }
-    
+
+    // The create-sale page saves its draft with this. Another tab may have published the sale, and a live one is only changed on
+    // its own edit page.
+    if (req.body.onlyIfDraft === true && existingSale.status !== 'DRAFT') {
+      return res.status(409).json({ code: 'SALE_NOT_DRAFT', message: 'This sale is no longer a draft.' });
+    }
+
+    if (saleData.locationId && saleData.locationId !== existingSale.locationId && !(await isOwnLocation(saleData.locationId, existingSale.organizerId))) {
+      return res.status(400).json(LOCATION_NOT_THEIRS);
+    }
+
     const newAddress = addressChanged(existingSale, saleData);
     if (newAddress && existingSale.status === 'PUBLISHED' && lacksCity({ ...existingSale, ...saleData })) {
       return res.status(400).json(ADDRESS_LACKS_CITY);
@@ -1091,11 +1112,16 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       if (newAddress) Object.assign(saleUpdate, { entranceLat: null, entranceLng: null });
     }
 
-    // Permanent storefront: keep isOngoing in sync with RETAIL type on edits.
-    // If the (effective) sale type is RETAIL, it is an always-live storefront.
     const effectiveSaleType = saleData.saleType ?? existingSale.saleType;
-    if (effectiveSaleType === 'RETAIL') {
-      saleUpdate.isOngoing = true;
+    const isStorefront = effectiveSaleType === 'RETAIL';
+    const typeChanged = effectiveSaleType !== existingSale.saleType;
+    // "Moving sale" says nothing about an auction: another type without a subtype of its own has none.
+    if (typeChanged && saleData.saleSubtype === undefined) saleUpdate.saleSubtype = null;
+    // The booth belongs to a booth sale, the dorm and its move-out date to a dorm sale. Nothing reads them on another kind
+    // (markdownCycleCron looks at the date of a DORM_DASH only), so they don't stay behind or come back later.
+    if (effectiveSaleType !== 'BOOTH' && (typeChanged || saleData.vendorBoothId !== undefined)) saleUpdate.vendorBoothId = null;
+    if (effectiveSaleType !== 'DORM_DASH' && (typeChanged || saleData.dormBuilding !== undefined || saleData.moveOutDate !== undefined)) {
+      Object.assign(saleUpdate, { dormBuilding: null, moveOutDate: null });
     }
 
     // ADR vendor-booth-sale-onboarding-gate (2026-09-25): same booth-ownership gate as
@@ -1107,27 +1133,66 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       saleUpdate.vendorBoothId = boothResult.vendorBoothId;
     }
 
+    // A storefront is always open: days it had as another kind of sale go away.
+    const requestedSaleDays = isStorefront ? [] : normalizeRequestedSaleDays(rawSaleDays);
+    if (requestedSaleDays === 'invalid') return res.status(400).json(SALE_DAYS_INVALID);
+    if (requestedSaleDays?.length) Object.assign(saleUpdate, windowOfDays(requestedSaleDays));
+
+    // Only a new start: the sale moves and stays as long as it was. Days with their own hours move along.
+    const bothDatesSent = saleUpdate.startDate !== undefined && saleUpdate.endDate !== undefined;
+    let movedSaleDays: SaleDayWindow[] = [];
+    if (saleUpdate.startDate !== undefined && saleUpdate.endDate === undefined) {
+      const newStart = new Date(saleUpdate.startDate as Date | string);
+      const days = requestedSaleDays === undefined && newStart.getTime() !== existingSale.startDate.getTime() ? await loadSaleDays(id) : [];
+      const length = existingSale.endDate.getTime() - existingSale.startDate.getTime();
+      if (days.length > 0) {
+        const organizer = await prisma.organizer.findUnique({ where: { id: existingSale.organizerId }, select: { timezone: true } });
+        const onlyADay = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.startDate));
+        movedSaleDays = moveSaleDaysToStart(days, newStart, saleTimeZone(existingSale.state, organizer?.timezone), onlyADay);
+        // A day of 24 hours that lands on the night the clocks go back: storing it would drop that day.
+        if (sanitizeSaleDays(movedSaleDays).length !== days.length) return res.status(400).json(SALE_DAYS_INVALID);
+        Object.assign(saleUpdate, windowOfDays(movedSaleDays));
+      } else if (length > 0) {
+        saleUpdate.endDate = new Date(newStart.getTime() + length);
+      }
+    }
+
+    const newDates = {
+      startDate: new Date((saleUpdate.startDate ?? existingSale.startDate) as Date | string),
+      endDate: new Date((saleUpdate.endDate ?? existingSale.endDate) as Date | string),
+    };
+    const datesMoved =
+      newDates.startDate.getTime() !== existingSale.startDate.getTime() || newDates.endDate.getTime() !== existingSale.endDate.getTime();
+    // Only when the dates change, so an old sale with odd dates can still get a new title.
+    if (datesMoved && !isStorefront && !endsAfterStart(newDates.startDate, newDates.endDate)) {
+      return res.status(400).json(SALE_ENDS_BEFORE_START);
+    }
+
+    // Permanent storefront: isOngoing follows the RETAIL type both ways. The dates of a storefront are placeholders (the day
+    // it was made and some weeks later), so a sale that stops being one needs real dates.
+    if (isStorefront) {
+      saleUpdate.isOngoing = true;
+    } else if (existingSale.saleType === 'RETAIL') {
+      const hasNewDates = datesMoved && bothDatesSent;
+      if (existingSale.status === 'PUBLISHED' && !(hasNewDates && newDates.endDate > new Date())) {
+        return res.status(400).json(SALE_DATES_REQUIRED);
+      }
+      // Nobody sees it yet: the same dates as a new sale without any, until the organizer sets them.
+      if (!hasNewDates) Object.assign(saleUpdate, { startDate: new Date(), endDate: defaultEndDate(new Date()) });
+      saleUpdate.isOngoing = false;
+    } else if (existingSale.isOngoing && !existingSale.sourceName && datesMoved) {
+      // Stopped being a storefront before this was switched back, and has real dates now. Imported venues stay always open.
+      saleUpdate.isOngoing = false;
+    }
+
     const sale = await prisma.sale.update({ where: { id }, data: saleUpdate });
 
-    // 2026-12-17: per-day hours. Sent => store exactly these (empty clears). Not sent but the overall
-    // dates moved => stored days no longer match the sale, so clear them (same hours each day again).
+    // 2026-12-17: per-day hours. Sent => store exactly these (empty clears). Only a new start sent => the days that moved
+    // with it. Else, when the overall dates moved, stored days no longer match the sale, so clear them (same hours each day).
     let saleDaysChanged = false;
-    if (requestedSaleDays !== undefined) {
-      const stored = await replaceSaleDays(id, requestedSaleDays);
+    if (requestedSaleDays !== undefined || datesMoved) {
+      const stored = await replaceSaleDays(id, requestedSaleDays ?? movedSaleDays);
       saleDaysChanged = stored === 'replaced' || stored === 'cleared';
-      if (stored === 'replaced') {
-        const aligned = await alignSaleWindowToDays(id, requestedSaleDays, sale);
-        sale.startDate = aligned.startDate;
-        sale.endDate = aligned.endDate;
-      }
-    } else if (
-      (saleData.startDate !== undefined && new Date(saleData.startDate as any).getTime() !== existingSale.startDate.getTime()) ||
-      (saleData.endDate !== undefined && new Date(saleData.endDate as any).getTime() !== existingSale.endDate.getTime())
-    ) {
-      if ((await loadSaleDays(id)).length > 0) {
-        const stored = await replaceSaleDays(id, []);
-        saleDaysChanged = stored === 'cleared';
-      }
     }
 
     // ADR 2026-07-11: on-demand ISR revalidation — only PUBLISHED sales are on
@@ -1456,7 +1521,7 @@ export const redateSale = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ message: parsed.error.errors[0]?.message || 'Invalid dates.' });
     }
     const { id } = req.params;
-    const existing = await prisma.sale.findUnique({ where: { id } });
+    const existing = await prisma.sale.findUnique({ where: { id }, include: { organizer: { select: { timezone: true } } } });
     if (!existing || existing.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (!isAdmin) {
       const organizerProfile = await prisma.organizer.findUnique({ where: { userId: req.user.id }, select: { id: true } });
@@ -1467,10 +1532,15 @@ export const redateSale = async (req: AuthRequest, res: Response) => {
     if (existing.status === 'ENDED') {
       return res.status(400).json({ message: 'Reopen this sale before picking new dates.' });
     }
+    const dates = { startDate: new Date(parsed.data.startDate), endDate: new Date(parsed.data.endDate) };
+    // Days with their own hours move along. They would still show the old dates on the sale page otherwise.
+    const days = await loadSaleDays(id);
+    const movedDays = moveSaleDays(days, dates.startDate, dates.endDate, saleTimeZone(existing.state, existing.organizer?.timezone));
     const sale = await prisma.sale.update({
       where: { id },
-      data: { startDate: new Date(parsed.data.startDate), endDate: new Date(parsed.data.endDate) },
+      data: movedDays.length ? windowOfDays(movedDays) : dates,
     });
+    if (days.length) await replaceSaleDays(id, movedDays);
     if (sale.status === 'PUBLISHED') {
       const citySlug = citySlugFromCityState(sale.city, sale.state);
       triggerSaleAndCityRevalidation([sale.id], citySlug ? [citySlug] : []).catch(() => {});
@@ -1529,6 +1599,10 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({
         message: `Cannot transition from ${existingSale.status} to ${status}.`,
       });
+    }
+
+    if (status === 'PUBLISHED' && existingSale.saleType === 'RETAIL' && !isAdmin && !mayRunStorefront(organizerProfile)) {
+      return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
     }
 
     if (status === 'PUBLISHED' && lacksCity(existingSale)) return res.status(400).json(ADDRESS_LACKS_CITY);
@@ -1705,6 +1779,7 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
               where: {
                 organizerId: updated.organizerId,
                 status: 'PUBLISHED',
+                deletedAt: null,
               },
             }).then((publishedSaleCount) => {
               if (publishedSaleCount === 1) {
@@ -1847,7 +1922,7 @@ export const generateQRCode = async (req: AuthRequest, res: Response) => {
 
     const { id } = req.params;
     const existingSale = await prisma.sale.findUnique({ where: { id } });
-    if (!existingSale) return res.status(404).json({ message: 'Sale not found' });
+    if (!existingSale || existingSale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     if (!isAdmin) {
       const organizerProfile = await prisma.organizer.findUnique({ where: { userId: req.user.id } });
@@ -2020,7 +2095,10 @@ export const getSalesByCity = async (req: Request, res: Response) => {
     const skip = (pageNum - 1) * limitNum;
 
     // Decode city slug and convert hyphens to spaces for matching
-    const citySlug = decodeURIComponent(city as string).replace(/-/g, ' ');
+    // Every spelling of the city: "st-louis" also finds "St. Louis" and "Saint Louis".
+    const cityName = decodeURIComponent(city as string).replace(/-/g, ' ');
+    const cityNames = [cityName, ...citySpellings(cityName).slice(1)];
+    const cityMatch = { OR: cityNames.map((name) => ({ city: { contains: name, mode: 'insensitive' as const } })) };
 
     const now = new Date();
     const sales = await prisma.sale.findMany({
@@ -2028,7 +2106,7 @@ export const getSalesByCity = async (req: Request, res: Response) => {
         status: 'PUBLISHED',
         deletedAt: null,
         OR: [{ isOngoing: true }, { endDate: { gte: now } }],
-        city: { contains: citySlug, mode: 'insensitive' },
+        AND: [cityMatch],
       },
       skip,
       take: limitNum,
@@ -2049,7 +2127,7 @@ export const getSalesByCity = async (req: Request, res: Response) => {
         status: 'PUBLISHED',
         deletedAt: null,
         OR: [{ isOngoing: true }, { endDate: { gte: now } }],
-        city: { contains: citySlug, mode: 'insensitive' },
+        AND: [cityMatch],
       }
     });
 
@@ -2107,7 +2185,7 @@ export const cloneSale = async (req: AuthRequest, res: Response) => {
 
     // Fetch the source sale
     const sourceSale = await prisma.sale.findUnique({ where: { id } });
-    if (!sourceSale) {
+    if (!sourceSale || sourceSale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -2117,6 +2195,7 @@ export const cloneSale = async (req: AuthRequest, res: Response) => {
       if (!organizerProfile || sourceSale.organizerId !== organizerProfile.id) {
         return res.status(403).json({ message: 'Access denied. You can only clone your own sales.' });
       }
+      if (sourceSale.saleType === 'RETAIL' && !mayRunStorefront(organizerProfile)) return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
     }
 
     // Create a new sale with cloned data
@@ -2135,6 +2214,11 @@ export const cloneSale = async (req: AuthRequest, res: Response) => {
         photoUrls: sourceSale.photoUrls,
         tags: sourceSale.tags,
         saleType: sourceSale.saleType,
+        saleSubtype: sourceSale.saleSubtype,
+        isCharitySale: sourceSale.isCharitySale,
+        isOnlineOnly: sourceSale.isOnlineOnly,
+        locationId: sourceSale.locationId,
+        isOngoing: sourceSale.saleType === 'RETAIL', // a storefront is always open, its copy too
         status: 'DRAFT',
         startDate: new Date(), // Organizer will fill in dates
         endDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Default: 7 days from now
@@ -2377,6 +2461,7 @@ export const getCities = async (req: Request, res: Response) => {
         SELECT city, state, COUNT(*) as count, MAX("endDate") as "lastSaleDate"
         FROM "Sale"
         WHERE status IN ('PUBLISHED', 'ACTIVE')
+          AND "deletedAt" IS NULL
           AND "endDate" >= ${now}
           AND city IS NOT NULL
           AND TRIM(city) != ''
@@ -2437,7 +2522,7 @@ export const updateMarkdownConfig = async (req: AuthRequest, res: Response) => {
     }
 
     const existingSale = await prisma.sale.findUnique({ where: { id: saleId } });
-    if (!existingSale) {
+    if (!existingSale || existingSale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -2472,12 +2557,13 @@ export const getMarkdownConfig = async (req: AuthRequest, res: Response) => {
       select: {
         id: true,
         organizerId: true,
+        deletedAt: true,
         markdownEnabled: true,
         markdownFloor: true,
       },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -2486,7 +2572,7 @@ export const getMarkdownConfig = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Access denied. You can only see your own sales.' });
     }
 
-    const { organizerId: _organizerId, ...config } = sale;
+    const { organizerId: _organizerId, deletedAt: _deletedAt, ...config } = sale;
     res.json(convertDecimalsToNumbers(config));
   } catch (error) {
     console.error(error);
@@ -2514,7 +2600,7 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
       }
     });
 
-    if (!existingSale) {
+    if (!existingSale || existingSale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -2613,7 +2699,7 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
       where: { id: saleId },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       res.status(404).json({ message: 'Sale not found.' });
       return;
     }
@@ -2721,7 +2807,7 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 

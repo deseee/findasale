@@ -540,9 +540,9 @@ describe('saved-search new-match check asks for what the search page would show'
   });
 
   it('sale type and subtype narrow the alert', async () => {
-    expect((await alertWhere({ saleType: 'YARD', saleSubtype: 'moving' })).sale).toEqual({ status: 'PUBLISHED', saleType: 'YARD', saleSubtype: 'moving' });
+    expect((await alertWhere({ saleType: 'YARD', saleSubtype: 'moving' })).sale).toEqual({ status: 'PUBLISHED', deletedAt: null, saleType: 'YARD', saleSubtype: 'moving' });
     expect((await alertWhere({ saleType: 'YARD', saleStatus: 'upcoming' })).sale).toMatchObject({ saleType: 'YARD', isOngoing: false });
-    expect((await alertWhere({ saleType: '' })).sale).toEqual({ status: 'PUBLISHED' });
+    expect((await alertWhere({ saleType: '' })).sale).toEqual({ status: 'PUBLISHED', deletedAt: null });
   });
 
   it('sale type and subtype narrow the items of the search the same way', async () => {

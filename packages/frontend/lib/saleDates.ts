@@ -95,6 +95,8 @@ export function isDayOnly(sale: SaleDates, field: SaleDateField): boolean {
 const zoneFor = (sale: SaleDates, field: SaleDateField): string => (isDayOnly(sale, field) ? 'UTC' : saleTimeZoneOf(sale));
 
 const SHORT_DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+/** "Dec 18, 2026" */
+export const SHORT_DAY_AND_YEAR: Intl.DateTimeFormatOptions = { ...SHORT_DAY, year: 'numeric' };
 /** "12/18/2026" */
 export const NUMERIC_DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'numeric', day: 'numeric' };
 
@@ -102,6 +104,47 @@ export const NUMERIC_DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month
 export function formatSaleDate(sale: SaleDates, field: SaleDateField, options: Intl.DateTimeFormatOptions = SHORT_DAY): string {
   const d = toDate(sale[field]);
   return d ? d.toLocaleDateString('en-US', { ...options, timeZone: zoneFor(sale, field) }) : '';
+}
+
+/** True when the sale starts and ends on the same calendar day. */
+export function isOneDaySale(sale: SaleDates): boolean {
+  const start = saleDayKey(sale, 'startDate');
+  return start !== '' && start === saleDayKey(sale, 'endDate');
+}
+
+/**
+ * Every calendar day the sale is open, first to last: ["2026-12-18", "2026-12-19"]. A one-day sale has one. When the days
+ * have their own hours, a day between them can be closed.
+ */
+export function saleDayKeys(sale: SaleDates & { saleDays?: { startsAt: string }[] | null; saleDaysSource?: string | null }): string[] {
+  if (sale.saleDaysSource === 'explicit' && sale.saleDays?.length) {
+    const zone = saleTimeZoneOf(sale);
+    return sale.saleDays.map((d) => dayKeyIn(new Date(d.startsAt), zone)).filter((day, i, all) => all.indexOf(day) === i);
+  }
+  const last = saleDayKey(sale, 'endDate');
+  const days: string[] = [];
+  for (let day = saleDayKey(sale, 'startDate'); day && day <= last; ) {
+    days.push(day);
+    day = new Date(Date.parse(day) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+  return days;
+}
+
+/**
+ * "Dec 18 – Dec 20, 2026", or just "Dec 18, 2026" when the sale is one day. `end` is how the last day is written, and the
+ * only day of a one-day sale. `missing` stands in for a date that isn't there.
+ */
+export function formatSaleDateRange(
+  sale: SaleDates,
+  {
+    start = SHORT_DAY,
+    end = start,
+    separator = ' – ',
+    missing = '',
+  }: { start?: Intl.DateTimeFormatOptions; end?: Intl.DateTimeFormatOptions; separator?: string; missing?: string } = {}
+): string {
+  const last = formatSaleDate(sale, 'endDate', end) || missing;
+  return isOneDaySale(sale) ? last : `${formatSaleDate(sale, 'startDate', start) || missing}${separator}${last}`;
 }
 
 /** "7:00 PM" in the sale's time zone, or '' when the listing gives only a day. */

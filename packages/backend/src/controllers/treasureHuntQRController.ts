@@ -32,10 +32,10 @@ export async function createClue(req: AuthRequest, res: Response) {
     // Verify organizer owns the sale
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { organizerId: true },
+      select: { organizerId: true, deletedAt: true },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -88,10 +88,10 @@ export async function listClues(req: Request, res: Response) {
     // Verify sale exists
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true },
+      select: { id: true, deletedAt: true },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -180,10 +180,10 @@ export async function getClue(req: AuthRequest, res: Response) {
     // Verify sale exists
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true },
+      select: { id: true, deletedAt: true },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 

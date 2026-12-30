@@ -23,7 +23,7 @@ import { estimatePrice } from './pricingEngine';
 import { isAudioFormatMatch } from './pricingEngine/adapters/discogs';
 import { isSpreadTooWide, stableShadowQuery } from './pricingEngine/adapters/ebayRelevance';
 import { applyCharmPricing } from '../utils/charmPricing';
-import { formatSaleDate } from '../utils/saleTimeZone';
+import { formatSaleDateRange, isOneDaySale } from '../utils/saleTimeZone';
 import type { AIRecordIdentity } from './marketplace/recordIdentity';
 import { normalizeAiCard, AICardResult } from './cardAiSuggestion'; // card-aware tagging: validates the optional `card` block
 import { extractFccIdFromText, normalizeFccIdStrict } from '../utils/fccId'; // FCC ID: OCR fallback + shape check for the model-read value
@@ -2003,7 +2003,7 @@ export async function generateSaleDescription(input: SaleDescriptionInput): Prom
     };
     const longDay = { month: 'long', day: 'numeric' } as const;
     const dateContext = dates
-      ? `Sale runs ${formatSaleDate(dates, 'startDate', longDay)} through ${formatSaleDate(dates, 'endDate', longDay)}.`
+      ? `${isOneDaySale(dates) ? 'One-day sale on' : 'Sale runs'} ${formatSaleDateRange(dates, { start: longDay, separator: ' through ' })}.`
       : '';
 
     const saleTypeLabels: Record<string, string> = {

@@ -27,6 +27,7 @@ type PrismaClientLike = typeof prismaClient;
 export interface SquareSaleEligibilityInput {
   id: string;
   status: string;
+  deletedAt: Date | null;
   paymentsHeldAt: Date | null;
 }
 
@@ -75,7 +76,7 @@ export async function assertSaleCanAcceptSquarePayment(params: {
   }
 
   // Fix 2 -- sale must be PUBLISHED.
-  if (sale.status !== 'PUBLISHED') {
+  if (sale.status !== 'PUBLISHED' || sale.deletedAt) {
     return {
       blocked: true,
       status: 409,

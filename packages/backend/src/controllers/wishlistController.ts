@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import { randomUUID } from 'crypto';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { getRankBenefits } from '../utils/rankUtils';
 import { effectiveRank } from '../lib/explorerRank';

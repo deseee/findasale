@@ -194,6 +194,7 @@ export const startLine = async (req: AuthRequest, res: Response) => {
     if (!ctx) {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
+    if (ctx.sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     const blocked = lineJoinBlock(ctx.sale, ctx.organizer);
     if (blocked) return res.status(blocked.status).json({ message: blocked.message });
@@ -329,6 +330,7 @@ export const callNext = async (req: AuthRequest, res: Response) => {
     if (!ctx) {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
+    if (ctx.sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     // One caller at a time, and only someone still waiting is moved to NOTIFIED.
     const line = await getLineSession(ctx.sale, ctx.organizer.timezone);
@@ -407,6 +409,8 @@ export const closeLine = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
 
+    if (ctx.sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
+
     const hours = await loadLineHours(ctx.sale);
     const timeZone = saleTimeZone(ctx.sale.state ?? null, ctx.organizer.timezone);
     const closed = await withLineLock(saleId, async (tx) => {
@@ -457,7 +461,7 @@ export const getLineStatus = async (req: AuthRequest, res: Response) => {
         ? {
             saleTitle: ctx.sale.title,
             open: !!line,
-            acceptingJoins: !!line?.acceptingJoins,
+            acceptingJoins: !!line?.acceptingJoins && !ctx.sale.deletedAt,
             closesAt: line?.window.endsAt ?? null,
             entries: visible,
           }
@@ -489,6 +493,7 @@ export const markAsEntered = async (req: AuthRequest, res: Response) => {
     if (!organizer || entry.sale.organizerId !== organizer.id) {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
+    if (entry.sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     // Only someone still waiting in the open line. A row from an earlier day is never touched.
     const line = await getLineSession(entry.sale, organizer.timezone);
@@ -537,6 +542,7 @@ export const broadcastPositionUpdates = async (req: AuthRequest, res: Response) 
     if (!ctx) {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
+    if (ctx.sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     const line = await getLineSession(ctx.sale, ctx.organizer.timezone);
     const waitingEntries = (
@@ -610,7 +616,7 @@ export const joinLine = async (req: AuthRequest, res: Response) => {
     if (!req.user) return res.status(401).json({ message: 'Unauthorized' });
 
     const sale = await prisma.sale.findUnique({ where: { id: saleId } });
-    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     const saleOrganizer = await prisma.organizer.findUnique({
       where: { id: sale.organizerId },
       select: { id: true, businessName: true, timezone: true, subscriptionTier: true },
@@ -705,8 +711,8 @@ export const getMyPosition = async (req: AuthRequest, res: Response) => {
       // closed: the organizer stopped taking new people, so the sale page can say so.
       return res.status(404).json({ message: 'You are not in this line', canJoin, closed: !!line?.closedByOrganizer });
     }
-    // A sale that is over shows no line, even while the organizer finishes it.
-    const open = !saleIsOver(sale, organizer?.timezone);
+    // A sale that is over or deleted shows no line, even while the organizer finishes it.
+    const open = !sale.deletedAt && !saleIsOver(sale, organizer?.timezone);
 
     // Count how many people are ahead in WAITING status
     const ahead = line
@@ -742,6 +748,10 @@ const loadOwnedEntry = async (req: AuthRequest, res: Response) => {
   const organizer = await prisma.organizer.findUnique({ where: { userId: req.user.id } });
   if (!organizer || entry.sale.organizerId !== organizer.id) {
     res.status(403).json({ message: 'Not authorized to manage this sale' });
+    return null;
+  }
+  if (entry.sale.deletedAt) {
+    res.status(404).json({ message: 'Sale not found' });
     return null;
   }
   const line = await getLineSession(entry.sale, organizer.timezone);

@@ -10,7 +10,7 @@ const entry: GuideEntry = {
   videoUrl: undefined,
   body: `Retail Mode keeps your storefront open all the time.
 No start or end date, no manual republishing. Your items stay live and searchable until you mark them sold or remove them.
-Retail Mode is available on PRO and TEAMS tiers.
+Retail Mode needs the TEAMS plan. You turn it on by choosing **Storefront** as the sale type.
 
 ---
 
@@ -23,7 +23,7 @@ Your storefront is always open.
 New items go live the moment you publish them.
 Nothing expires on a close date.
 
-Instead of a countdown timer, your listing shows an **Always Open** badge.
+Instead of a countdown timer, your listing says **Always open**.
 Shoppers know they can check back anytime: there's no rush.
 
 ---
@@ -44,36 +44,33 @@ Retail Mode is for organizers who are always selling.
 
 ## Requirements
 
-Retail Mode requires the **PRO tier** or higher.
-If your account is on the Free (SIMPLE) tier, the Retail Mode toggle will appear grayed out in Settings.
-Upgrade to PRO to enable it.
+Retail Mode requires the **TEAMS** plan. SIMPLE and PRO don't include it.
+
+On another plan you can still pick Storefront and fill in the steps, but FindA.Sale won't save it to your account or publish it. You'll see a message with an **Upgrade to TEAMS** link instead. What you typed stays on that device, so you can carry on after upgrading.
 
 ---
 
 ## How to enable Retail Mode
 
-1. Go to **Settings** from your organizer dashboard.
-2. Find the **Retail Mode** section.
-3. Toggle **Retail Mode** on.
-4. Set your **auto-renew interval**: 7, 14, or 30 days.
-5. Tap **Save**.
+Retail Mode is a sale type, not a switch in Settings.
 
-Your storefront is now in Retail Mode.
+1. From your organizer dashboard, start a new sale.
+2. On step 1, choose **Storefront** as the sale type and give your shop a name.
+3. On step 2, add your shop's address. There are no dates to fill in.
+4. Add photos and details, then publish.
+
+Your storefront is now open, and stays open.
+
+**Turning a sale you already have into a storefront:** open **Edit Sale**, change **Sale Type** to **Storefront**, and save.
 
 ---
 
-## What auto-renewing means
+## Do I have to renew it?
 
-Retail Mode refreshes your storefront automatically on the interval you set.
+No. A storefront has no end date, so there is nothing to renew and no interval to set.
 
-A 7-day interval means the sale renews every 7 days.
-A 30-day interval means it renews monthly.
-
-Renewing moves your storefront to the top of recently-updated listings in search.
-It also resets the "last updated" timestamp shoppers see on your profile.
-
-You don't have to do anything for the renewal to happen.
-There's no email, no button to click: it runs on its own.
+It stays live until you close it.
+There's no email and no button to click to keep it going.
 
 ---
 
@@ -97,33 +94,37 @@ If you stop adding new inventory, old items stay listed until you remove them or
 |---|---|---|
 | Start/end dates | Required | None |
 | Countdown timer on item cards | Yes | No |
-| Listing badge | "Starts [date]" or "Active Now" | "Always Open" |
+| Listing badge | "Starts [date]" or "Active Now" | "Always open" |
 | Items expire on close date | Yes | No |
 | Manual republish needed | Yes, after close | No |
 | Appears in sale-discovery search | Yes | Yes |
-| Auto-renew | No | Yes (7, 14, or 30 days) |
+| Needs renewing | No, it ends on its end date | No, it stays open until you close it |
+| Plan | SIMPLE, PRO or TEAMS | TEAMS |
 
 ---
 
 ## Common questions
 
 **Can I still run timed sales alongside Retail Mode?**
-Yes. Retail Mode is a setting on your storefront. You can still create separate timed sales for specific events: an estate liquidation, an auction, a weekend pop-up. Those run independently alongside your always-open storefront.
+Yes. Your storefront is one of your sales. You can still create separate timed sales for specific events: an estate liquidation, an auction, a weekend pop-up. Those run independently alongside your always-open storefront.
 
-**What happens to my existing items if I turn Retail Mode on?**
-All your currently-listed items remain live. Nothing is removed or reset when you enable Retail Mode. The change is to how your storefront behaves going forward.
+**What happens to my existing items if I change a sale into a storefront?**
+All its currently-listed items remain live. Nothing is removed or reset. The change is that the sale no longer has dates.
 
 **Can I turn Retail Mode off?**
-Yes. Go to Settings → Retail Mode and toggle it off. Your storefront reverts to standard sale behavior and you'll need to set a new start and end date. Existing items are not affected.
+Yes. Open **Edit Sale**, change **Sale Type** to another kind of sale, and set a start and end date. Existing items are not affected. You can also close the storefront. Reopening it needs the TEAMS plan.
 
-**Does Retail Mode cost extra on top of PRO or TEAMS?**
-No. Retail Mode is included in the PRO and TEAMS tiers, at no additional charge.
+**Does Retail Mode cost extra on top of TEAMS?**
+No. Retail Mode is included in the TEAMS plan, at no additional charge.
 
-**I'm on the Free plan. Can I use Retail Mode?**
-No. Retail Mode requires PRO or higher. Upgrade your account to PRO to enable it.
+**I'm on SIMPLE or PRO. Can I use Retail Mode?**
+No. Retail Mode requires TEAMS. Upgrade your account to TEAMS to use it.
+
+**What happens to my storefront if I leave TEAMS?**
+It isn't taken down. You can still edit it, close it, or change it into a sale with dates. Making, copying, publishing or reopening a storefront needs TEAMS again.
 
 **Will shoppers know my store is in Retail Mode?**
-They'll see the "Always Open" badge on your storefront instead of a countdown or date range. They won't see the words "Retail Mode," just the badge.
+They'll see "Always open" on your storefront instead of a countdown or date range. They won't see the words "Retail Mode."
 
 ---
 

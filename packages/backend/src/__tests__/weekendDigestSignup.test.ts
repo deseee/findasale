@@ -278,6 +278,7 @@ describe('guest Friday email', () => {
     expect(mockSend).toHaveBeenCalledTimes(1);
     const msg = mockSend.mock.calls[0][0];
     expect(msg.to).toBe('guest@shopper.net');
+    expect(mockSale.findMany.mock.calls[0][0].where).toMatchObject({ status: 'PUBLISHED', deletedAt: null });
     expect(msg.subject).toContain('near 49079');
     expect(msg.from).toMatch(/@finda\.sale>$/);
     expect(msg.headers['List-Unsubscribe']).toMatch(/^<https:\/\/finda\.sale\/api\/digest\/unsubscribe\?token=.+>$/);

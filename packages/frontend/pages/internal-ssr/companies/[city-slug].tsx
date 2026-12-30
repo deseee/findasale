@@ -26,6 +26,7 @@
 import { GetServerSideProps } from 'next';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { safeHref, UNTRUSTED_LINK_REL } from '@/lib/safeUrl';
+import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import Head from 'next/head';
 import Link from 'next/link';
 
@@ -41,7 +42,7 @@ const TOP_COMPANY_CITIES = [
   'dallas-tx',
   'houston-tx',
   'fort-worth-tx',
-  'saint-louis-mo',
+  'st-louis-mo',
   'nashville-tn',
   'denver-co',
   'wichita-ks',
@@ -370,7 +371,9 @@ export default function CompaniesCityPage({
 }
 
 export const getServerSideProps: GetServerSideProps<CompaniesCityPageProps> = async ({ params, res }) => {
-  const citySlug = params?.['city-slug'] as string;
+  // One spelling per city: middleware already redirects the others, this keeps the canonical tag right without it.
+  const requestedSlug = params?.['city-slug'] as string;
+  const citySlug = normalizeCitySlug(requestedSlug) ?? requestedSlug;
   const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000/api';
 
   // #companies-deindex-risk fix (2026-09-24): a backend failure/timeout must

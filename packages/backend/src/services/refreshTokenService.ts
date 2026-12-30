@@ -37,7 +37,7 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import type { Request, Response } from 'express';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { isMissingTableError } from '../lib/prismaErrors';
 import { logSecurityEvent } from '../utils/securityEvent';
 import { watchSignIn } from './signInWatch';

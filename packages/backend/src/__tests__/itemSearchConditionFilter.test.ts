@@ -174,6 +174,14 @@ describe('sale type, subtype and status', () => {
     }
   });
 
+  it('the filter counts are for the same sales, and never for a deleted one', async () => {
+    await get({ q: 'chair', saleType: 'YARD', saleSubtype: 'moving' });
+    const facetCalls = (['category', 'condition', 'price'] as const).map(callOf);
+    for (const call of facetCalls) {
+      expect(matched(call)).toMatch(/s\.status = 'PUBLISHED' AND s\."deletedAt" IS NULL .* AND s\."saleType" = "YARD" AND s\."saleSubtype" = "moving"/);
+    }
+  });
+
   it('a request without them asks for neither', async () => {
     await get({ q: 'chair', saleType: ' ' });
     for (const call of calls()) {

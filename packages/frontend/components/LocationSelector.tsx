@@ -8,7 +8,7 @@
  * Otherwise renders nothing (parent is responsible for null checks).
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import api from '../lib/api';
 import { useOrganizerTier } from '../hooks/useOrganizerTier';
 
@@ -35,6 +35,7 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({
   const [locations, setLocations] = useState<Location[]>([]);
   const [loading, setLoading] = useState(false);
   const { canAccess } = useOrganizerTier();
+  const id = useId();
 
   useEffect(() => {
     const fetchLocations = async () => {
@@ -63,10 +64,11 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({
 
   return (
     <div>
-      <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
-        {label} {!required && <span className="text-warm-400 font-normal">(optional)</span>}
+      <label htmlFor={id} className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
+        {label} {!required && <span className="text-warm-600 dark:text-gray-400 font-normal">(optional)</span>}
       </label>
       <select
+        id={id}
         value={value || ''}
         onChange={(e) => onChange(e.target.value || null)}
         disabled={loading}

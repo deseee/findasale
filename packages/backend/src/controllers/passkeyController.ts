@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { createNotification } from '../lib/notificationService';
 import { stripSensitiveUserFields } from '../utils/authSecurity';
 import { sanitizeHeaderText } from '../utils/htmlEscape';

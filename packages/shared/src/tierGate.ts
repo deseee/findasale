@@ -24,7 +24,7 @@ export const FEATURE_TIERS: Record<string, SubscriptionTier> = {
   // SIMPLE tier features (default, free)
   // All shoppers + organizers have access to:
   // - basic sale listings
-  // - item upload (up to 100 items per sale)
+  // - item upload (no limit on the number of items)
   // - basic organizer profile
 
   // PRO features ($29/month or $290/year)

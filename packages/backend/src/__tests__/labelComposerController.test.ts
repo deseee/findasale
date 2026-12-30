@@ -1,8 +1,7 @@
 /**
  * Label composer: card style and the four defect fixes (ADR-134 section 6.3 and 6.5, batch B6).
  * NOT EXECUTED when written (jest cannot run on the authoring device); CI is the first real run.
- * Prisma, puppeteer and qrcode are mocked. The controller is required inside beforeAll (after the
- * mocks are assigned) because it warms a puppeteer browser at import time.
+ * Prisma, puppeteer and qrcode are mocked. The controller is required inside beforeAll, after the mocks are assigned.
  */
 export {};
 

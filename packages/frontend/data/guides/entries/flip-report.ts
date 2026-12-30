@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written',
   priority: 3,
-  relatedGuides: ['pricing-an-item-suggested-price-and-your-override', 'discount-rules-and-markdown-cycles', 'settle-up-reconcile-sales-and-get-your-payout'],
+  relatedGuides: ['pricing-items', 'discount-rules-and-markdowns', 'settlement-and-payouts'],
   videoUrl: undefined,
   body: `The flip report shows you whether your prices are working. It compares what you asked to what you got, and how long each item sat before it sold. Over time it tells you where you're consistently leaving money on the table, and where you're underpricing items that fly off the floor.
 
@@ -103,9 +103,9 @@ Filter by sale type or specific sale when you're doing calibration work. Mixing 
 
 ## Related guides
 
-- [Pricing an item: suggested price and your override](pricing-an-item-suggested-price-and-your-override.md)
-- [Discount rules and markdown cycles](discount-rules-and-markdown-cycles.md)
-- [Settle up: reconcile sales and get your payout](settle-up-reconcile-sales-and-get-your-payout.md)`,
+- [Pricing an item: suggested price and your override](pricing-items.md)
+- [Discount rules and markdown cycles](discount-rules-and-markdowns.md)
+- [Settle up: reconcile sales and get your payout](settlement-and-payouts.md)`,
 };
 
 export default entry;

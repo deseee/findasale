@@ -1,5 +1,8 @@
 import { Router } from 'express';
-import { canonicalCitySlug, CITY_SLUG_PATTERN } from '../utils/citySlug';
+import { CITY_SLUG_PATTERN, normalizeCitySlug } from '../utils/citySlug';
+import { activeSaleWhere, isShownOnCityPage } from '../utils/cityPageSales';
+import { storedCityWhere } from '../services/storedCityNames';
+import { listCitySlugs } from '../services/citySlugList';
 import {
   listSales,
   getMySales,
@@ -57,105 +60,6 @@ import { listSitemapSales } from '../utils/thinSale'; // 2026-11-19: thin sales 
 
 const router = Router();
 
-// ---------------------------------------------------------------------------
-// RETAIL suppression filter — S934 data-quality audit
-// Suppresses junk scraped rows from city×category SEO pages at query time.
-// No database mutations — filter only.
-// ---------------------------------------------------------------------------
-
-// Canadian province codes to exclude from US SEO pages
-const CANADIAN_PROVINCES = new Set([
-  'AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT',
-]);
-
-// Clean RETAIL suffix categories (0–4% junk). Anything NOT in this list is suppressed.
-// Audit ref: §3 — clean categories verified via heuristic scan.
-const RETAIL_CLEAN_SUFFIXES = new Set([
-  'Antique Mall',
-  'Pawn Shop',
-  'Thrift Store',
-  'Resale Shop',
-  'Used Furniture Store',
-  'Auction House',
-  'Surplus Store',
-  'Record Store',
-  'Salvage Store',
-  'Used Electronics',
-  'Antique Dealer',
-  'Vintage Shop',
-  'Jewelry Resale',
-  'Used Bookstore',
-  'Used Sporting Goods',
-  'Coin Dealer',
-  'Estate Liquidator',
-]);
-
-// Non-resale business keywords — suppress any RETAIL title containing these terms.
-// Catches residual junk inside otherwise-clean categories (e.g. dental center in Antique Mall).
-// Audit ref: §2 — heuristic blocklist used to classify 1,312 junk rows.
-export const RETAIL_JUNK_KEYWORDS = [ // exported for #567 companyDirectoryController
-  'real estate', 'realty', 'realtor', 'bienes raices',
-  'brewing', 'brewery', 'brew',
-  'barber', 'barbershop',
-  'smoke shop', 'vape', 'kratom',
-  'restaurant', 'cafe', 'coffee', 'diner',
-  'church', 'cathedral', 'chapel',
-  'university', 'college', 'school',
-  'attorney', 'law firm', 'legal',
-  'dental', 'dentist', 'orthodontic',
-  'medical', 'clinic', 'hospital',
-  'insurance',
-  'salon', 'spa', 'beauty',
-  'manufacturing', 'industries', 'industrial',
-  'dealership', 'auto sales', 'motors',
-  'theatre', 'theater',
-  'funeral', 'mortuary',
-  'pool', 'aquatic',
-  'racquet', 'tennis',
-];
-
-/**
- * Extract the suffix category from a RETAIL title of the form:
- *   "Shop Name — Category in City, ST"
- * Returns null if the title has no suffix (raw scraped business name with no category).
- */
-function extractRetailSuffix(title: string): string | null {
-  const match = title.match(/— (.+?) in /);
-  return match ? match[1] : null;
-}
-
-/**
- * Returns true if a RETAIL sale row should be suppressed from public SEO pages.
- * Suppression rules (in priority order):
- *  1. Canadian region gate — exclude if state is a Canadian province code
- *  2. No-suffix bucket — raw scraped names with no "— Category in City" pattern (28% junk)
- *  3. Excluded suffix categories — Estate Sale Company (39% junk), Consignment Shop (22% junk)
- *  4. Business-keyword blocklist — non-resale businesses in any suffix category
- * Deduplification is handled separately in the calling code.
- */
-function shouldSuppressRetailRow(sale: { title: string; state: string }): boolean {
-  const stateUpper = sale.state.toUpperCase();
-
-  // Rule 1: Canadian region gate
-  if (CANADIAN_PROVINCES.has(stateUpper)) return true;
-
-  const suffix = extractRetailSuffix(sale.title);
-
-  // Rule 2: No-suffix raw-name bucket — 3,459 rows, 28% junk, not salvageable
-  if (suffix === null) return true;
-
-  // Rule 3: Excluded suffix categories
-  if (!RETAIL_CLEAN_SUFFIXES.has(suffix)) return true;
-
-  // Rule 4: Business-keyword blocklist (case-insensitive)
-  const titleLower = sale.title.toLowerCase();
-  for (const kw of RETAIL_JUNK_KEYWORDS) {
-    if (titleLower.includes(kw)) return true;
-  }
-
-  return false;
-}
-
 /**
  * Deduplicate an array of sales by title (case-insensitive).
  * Keeps the first occurrence (earliest startDate, as the query is ordered by startDate asc).
@@ -211,13 +115,14 @@ function haversineMiles(lat1: number, lng1: number, lat2: number, lng2: number):
 
 router.get('/by-city/:citySlug', async (req, res) => {
   try {
-    const { citySlug } = req.params;
     const { category } = req.query as { category?: string };
 
     // Validate slug format: word-chars-state e.g. "grand-rapids-mi"
-    if (!CITY_SLUG_PATTERN.test(citySlug)) {
+    if (!CITY_SLUG_PATTERN.test(req.params.citySlug)) {
       return res.status(400).json({ error: 'Invalid city slug format' });
     }
+    // "saint-louis-mo" is answered as "st-louis-mo": one city, one page.
+    const citySlug = normalizeCitySlug(req.params.citySlug) ?? req.params.citySlug;
 
     // Parse city + state from slug: last 2-char segment is state
     const parts = citySlug.split('-');
@@ -237,18 +142,10 @@ router.get('/by-city/:citySlug', async (req, res) => {
     };
     const saleTypeFilter = category ? categoryMap[category] : undefined;
 
-    // Problem C: expand city match to known borough/alias sets — still used as the
-    // fallback path when geocoding is unavailable.
-    const cityAliases: Record<string, string[]> = {
-      'New York': ['New York City', 'NYC', 'Brooklyn', 'Queens', 'Bronx', 'Staten Island', 'Manhattan'],
-      'Los Angeles': ['LA', 'Los Angeles City'],
-      'Chicago': ['Chicago City'],
-    };
-
     const { centroid, geocoderStatus } = await resolveCityCentre(citySlug, cityName, stateCode);
 
-    // Base "active" condition, same convention as /sales/city-slugs's activeRows query.
-    const activeDateClause = { OR: [{ isOngoing: true }, { endDate: { gte: new Date() } }] };
+    // Base "active" condition, shared with /sales/city-slugs.
+    const activeWhere = activeSaleWhere();
 
     let candidateSales: Array<Record<string, any>>;
     let usedRadiusMatch = false;
@@ -262,9 +159,7 @@ router.get('/by-city/:citySlug', async (req, res) => {
 
       candidateSales = await prisma.sale.findMany({
         where: {
-          status: 'PUBLISHED',
-          deletedAt: null,
-          ...activeDateClause,
+          ...activeWhere,
           lat: { gte: centroid.lat - latDelta, lte: centroid.lat + latDelta },
           lng: { gte: centroid.lng - lngDelta, lte: centroid.lng + lngDelta },
         },
@@ -311,19 +206,9 @@ router.get('/by-city/:citySlug', async (req, res) => {
           `match instead of the ${RADIUS_MILES}mi radius query.`
       );
 
-      // Fallback: original exact-string-match behavior (geocoding failed entirely).
-      const aliases = cityAliases[cityName] ?? [];
-      const whereClause: any = {
-        status: 'PUBLISHED',
-        deletedAt: null,
-        ...activeDateClause,
-        state: { equals: stateCode, mode: 'insensitive' },
-      };
-      if (aliases.length > 0) {
-        whereClause.city = { in: [cityName, ...aliases], mode: 'insensitive' };
-      } else {
-        whereClause.city = { equals: cityName, mode: 'insensitive' };
-      }
+      // Fallback: match by name (geocoding failed entirely). Names are compared as slugs, so "St. Louis", "Saint Louis" and
+      // "Winston-Salem" are found, and big cities keep their boroughs (Problem C).
+      const whereClause = { ...activeWhere, ...(await storedCityWhere(citySlug, activeWhere)) };
 
       candidateSales = await prisma.sale.findMany({
         where: whereClause,
@@ -355,7 +240,7 @@ router.get('/by-city/:citySlug', async (req, res) => {
 
     // activeByType — computed from this SAME radius (or fallback exact-match) set,
     // across ALL sale types, so gating (noindex) and rendering (what's shown) never
-    // disagree. Mirrors /sales/city-slugs's activeRows definition (PUBLISHED + active date).
+    // disagree. Same definition as /sales/city-slugs (utils/cityPageSales activeSaleWhere).
     const activeByType: Record<string, number> = {};
     for (const s of candidateSales) {
       activeByType[s.saleType] = (activeByType[s.saleType] ?? 0) + 1;
@@ -372,26 +257,9 @@ router.get('/by-city/:citySlug', async (req, res) => {
       .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime() || new Date(a.endDate).getTime() - new Date(b.endDate).getTime())
       .slice(0, fetchLimit);
 
-    // ---------------------------------------------------------------------------
-    // Geo-mismatch suppression — exclude scraped rows whose city/state could NOT be
-    // confirmed to match the scraped address (geoConfidence='unresolved' in
-    // scrapedMetadata, set by facebook-events-discovery.ts parsePlace()). The flag was
-    // being written but nothing acted on it, so mismatched rows (e.g. a "Phoenix, AZ"
-    // sale whose real scraped address is in Modesto, CA) rendered on the wrong city
-    // page. Post-query, no DB mutation — same pattern as RETAIL suppression below.
-    // (claude_docs/STATE.md Blocked Queue — Facebook Events Scraper)
-    // ---------------------------------------------------------------------------
-    let filteredSales = sales.filter((s: any) => {
-      const meta = s.scrapedMetadata as Record<string, unknown> | null;
-      return !(meta && meta.geoConfidence === 'unresolved');
-    });
+    // Hidden rows (junk RETAIL, unconfirmed city) are dropped after the query: see utils/cityPageSales.
+    let filteredSales = sales.filter((s: any) => isShownOnCityPage(s));
     if (isRetailQuery) {
-      filteredSales = filteredSales.filter((s: any) => {
-        // Only apply suppression to RETAIL rows; pass non-RETAIL through unchanged
-        if (s.saleType !== 'RETAIL') return true;
-        return !shouldSuppressRetailRow({ title: s.title, state: s.state });
-      });
-
       // Collapse exact-title duplicates (1,478 redundant rows per audit §4)
       const nonRetail = filteredSales.filter((s: any) => s.saleType !== 'RETAIL');
       const retailOnly = filteredSales.filter((s: any) => s.saleType === 'RETAIL');
@@ -449,103 +317,7 @@ router.get('/by-city/:citySlug', async (req, res) => {
 // SEO: GET /sales/city-slugs — returns all available city slugs for sitemaps/getStaticPaths
 router.get('/city-slugs', async (req, res) => {
   try {
-    const rows = await prisma.$queryRaw<Array<{ city: string; state: string; count: bigint }>>`
-      SELECT
-        city,
-        state,
-        COUNT(*) AS count
-      FROM "Sale"
-      WHERE status IN ('PUBLISHED', 'ENDED')
-        AND "deletedAt" IS NULL
-        AND city IS NOT NULL
-        AND state IS NOT NULL
-      GROUP BY city, state
-      ORDER BY count DESC
-      LIMIT 200
-    `;
-
-    // Removed sales don't count: /by-city ignores them too (cityCentreService hasOwnListing), so a city known only from a
-    // removed listing would be in the sitemap while its page answers 404.
-    //
-    // S1071 crawl-budget: per-saleType ACTIVE counts per city, so the sitemap can emit
-    // city×type URLs only where real inventory exists. "Active" mirrors /sales/by-city:
-    // status='PUBLISHED' AND endDate >= NOW(). saleType values per schema.prisma:
-    // ESTATE | YARD | AUCTION | FLEA_MARKET | RETAIL.
-    const activeRows = await prisma.$queryRaw<Array<{ city: string; state: string; saleType: string; count: bigint }>>`
-      SELECT city, state, "saleType", COUNT(*) AS count
-      FROM "Sale"
-      WHERE status = 'PUBLISHED'
-        AND "deletedAt" IS NULL
-        AND "endDate" >= NOW()
-        AND city IS NOT NULL
-        AND state IS NOT NULL
-      GROUP BY city, state, "saleType"
-    `;
-
-    const activeByCity = new Map<string, { total: number; byType: Record<string, number> }>();
-    for (const r of activeRows) {
-      const key = `${r.city.toLowerCase()}|${r.state.toLowerCase()}`;
-      const entry = activeByCity.get(key) ?? { total: 0, byType: {} };
-      const n = Number(r.count);
-      entry.total += n;
-      entry.byType[r.saleType] = (entry.byType[r.saleType] ?? 0) + n;
-      activeByCity.set(key, entry);
-    }
-
-    // 2026-07-28: the slug is now built in JS by the single canonical generator
-    // (utils/citySlug.ts) instead of in SQL, so this endpoint — which feeds the
-    // sitemap AND every city getStaticPaths — can no longer drift from the metro
-    // index (indexController) or the ISR revalidation trigger (revalidationService).
-    // canonicalCitySlug() returns null for rows that cannot yield a valid slug
-    // (non-Latin city names exist in Sale.city); those are dropped rather than
-    // emitted as URLs the API would reject with a 400.
-    //
-    // Distinct (city, state) rows can legitimately collapse onto ONE canonical
-    // slug — production has 18 such pairs, e.g. ('Washington','DC') and
-    // ('Washington','D.C.') both -> "washington-dc", ('St Petersburg','FL') and
-    // ('St. Petersburg','FL') both -> "st-petersburg-fl". Emitting a slug twice
-    // would push duplicate paths into getStaticPaths and duplicate <url> entries
-    // into the sitemap, so counts are merged. Rows arrive ORDER BY count DESC, so
-    // the first row for a slug supplies the display city/state.
-    type CitySlugRow = {
-      slug: string;
-      city: string;
-      state: string;
-      count: number;
-      activeCount: number;
-      activeByType: Record<string, number>;
-    };
-    const bySlug = new Map<string, CitySlugRow>();
-
-    for (const r of rows) {
-      const slug = canonicalCitySlug(r.city, r.state);
-      if (!slug) continue;
-
-      const active = activeByCity.get(`${r.city.toLowerCase()}|${r.state.toLowerCase()}`);
-      const existing = bySlug.get(slug);
-
-      if (!existing) {
-        bySlug.set(slug, {
-          slug,
-          city: r.city,
-          state: r.state,
-          count: Number(r.count),
-          // S1071 additive fields — existing slug/city/state/count consumers are unaffected
-          activeCount: active?.total ?? 0,
-          activeByType: { ...(active?.byType ?? {}) },
-        });
-        continue;
-      }
-
-      existing.count += Number(r.count);
-      existing.activeCount += active?.total ?? 0;
-      for (const [saleType, n] of Object.entries(active?.byType ?? {})) {
-        existing.activeByType[saleType] = (existing.activeByType[saleType] ?? 0) + n;
-      }
-    }
-
-    const slugs = Array.from(bySlug.values()).sort((a, b) => b.count - a.count);
-
+    const slugs = await listCitySlugs();
     return res.json({ slugs, total: slugs.length });
   } catch (err) {
     console.error('[sales/city-slugs] error:', err);
@@ -752,6 +524,7 @@ router.get('/organizer/:organizerId/recurring', async (req, res) => {
     const where: Record<string, unknown> = {
       organizerId,
       status: { in: ['PUBLISHED', 'ENDED'] },
+      deletedAt: null,
     };
     if (saleType && typeof saleType === 'string') {
       where.saleType = saleType;

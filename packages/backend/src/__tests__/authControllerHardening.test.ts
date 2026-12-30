@@ -3,7 +3,7 @@
  * OAuth accounts, register input validation and login input handling. Prisma and all side-effect services are mocked.
  */
 var mockPrisma: any;
-jest.mock('../index', () => {
+jest.mock('../lib/prisma', () => {
   mockPrisma = {
     user: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
     betaInvite: { findUnique: jest.fn() },

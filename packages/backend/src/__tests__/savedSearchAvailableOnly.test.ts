@@ -6,20 +6,16 @@
 const mockSearchFindMany = jest.fn();
 const mockSearchUpdate = jest.fn();
 const mockItemFindMany = jest.fn();
-jest.mock('../index', () => ({
+// The text search: no item has the words, so it looks for the start of one and finds these items
+let mockFound = ['i1'];
+const mockTextSearch = jest.fn();
+jest.mock('../lib/prisma', () => ({
   prisma: {
     savedSearch: {
       findMany: (...a: any[]) => mockSearchFindMany(...a),
       update: (...a: any[]) => mockSearchUpdate(...a),
     },
     item: { findMany: (...a: any[]) => mockItemFindMany(...a) },
-  },
-}));
-// The text search: no item has the words, so it looks for the start of one and finds these items
-let mockFound = ['i1'];
-const mockTextSearch = jest.fn();
-jest.mock('../lib/prisma', () => ({
-  prisma: {
     $queryRawUnsafe: async (sql: string, ...params: unknown[]) => {
       mockTextSearch(sql, ...params);
       return sql.includes('EXISTS') ? [{ found: false }] : mockFound.map((id) => ({ id }));
@@ -58,7 +54,7 @@ describe('checkNewMatches item filter', () => {
     expect(where.status).toBeUndefined();
     expect(where.AND).toEqual(expect.arrayContaining([PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }]));
     expect(JSON.stringify(where.AND)).toContain('earlyAccessUntil');
-    expect(where.sale).toEqual(expect.objectContaining({ status: 'PUBLISHED' }));
+    expect(where.sale).toEqual(expect.objectContaining({ status: 'PUBLISHED', deletedAt: null }));
     expect(where.AND).toContainEqual({ id: { in: ['i1'] } }); // the text query still applies
   });
 

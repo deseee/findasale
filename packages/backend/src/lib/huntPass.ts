@@ -7,14 +7,11 @@
  * Every select that feeds these helpers spreads HUNT_PASS_SELECT (or loads the whole row).
  * It only imports lib/explorerRank, which imports nothing, so any module and any test mock setup can load it.
  */
-import { effectiveRank, RANK_THRESHOLDS } from './explorerRank';
+import { effectiveRank, RANK_SELECT, RANK_THRESHOLDS, type RankedUser } from './explorerRank';
 
-export interface HuntPassUser {
+export interface HuntPassUser extends RankedUser {
   huntPassActive?: boolean | null;
   huntPassExpiry?: Date | string | null;
-  explorerRank?: string | null;
-  guildXp?: number | null;
-  fraudSuspect?: boolean | null;
   suspendedAt?: Date | string | null;
   deletedAt?: Date | string | null;
 }
@@ -34,9 +31,7 @@ export const PAID_PASS_STILL_RENEWS = 'Your paid Hunt Pass subscription still re
 
 /** The columns behind the rank-included pass. Read them, never send them on. */
 export const RANK_PASS_SELECT = {
-  explorerRank: true,
-  guildXp: true,
-  fraudSuspect: true,
+  ...RANK_SELECT,
   suspendedAt: true,
   deletedAt: true,
 } as const;
@@ -82,7 +77,11 @@ export function goodStandingWhere() {
 /** Prisma User where-fragment matching hasRankHuntPass. */
 export function rankHuntPassWhere() {
   return {
-    OR: [{ explorerRank: 'GRANDMASTER' as const }, { guildXp: { gte: RANK_THRESHOLDS.GRANDMASTER } }],
+    OR: [
+      { explorerRank: 'GRANDMASTER' as const },
+      { guildXp: { gte: RANK_THRESHOLDS.GRANDMASTER } },
+      { lifetimeXpEarned: { gte: RANK_THRESHOLDS.GRANDMASTER } },
+    ],
     ...goodStandingWhere(),
   };
 }

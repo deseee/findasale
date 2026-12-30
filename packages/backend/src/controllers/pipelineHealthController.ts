@@ -122,7 +122,7 @@ export async function getPipelineHealth(req: Request, res: Response): Promise<vo
       // Ungeocoded backlog: mirrors the geocoding pipeline's own working-set
       // definition (PUBLISHED, has city+state, lat still null).
       prisma.sale.count({
-        where: { lat: null, status: 'PUBLISHED', city: { not: '' }, state: { not: '' } },
+        where: { lat: null, status: 'PUBLISHED', deletedAt: null, city: { not: '' }, state: { not: '' } },
       }),
       // Outreach sent: OutreachAuditLog SENT events are the canonical send signal.
       prisma.outreachAuditLog.count({

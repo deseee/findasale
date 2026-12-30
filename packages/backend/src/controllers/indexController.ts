@@ -123,7 +123,7 @@ export const getMetroIndex = async (req: Request, res: Response) => {
       _count: { _all: true },
     });
 
-    // Fold rows into a per-metro map keyed `${city}|${state}`.
+    // Fold rows into a per-metro map keyed by city slug.
     const metroMap = new Map<string, MetroRow>();
 
     for (const g of groups) {
@@ -143,9 +143,8 @@ export const getMetroIndex = async (req: Request, res: Response) => {
       if (!slug) continue;
 
       const count = g._count._all;
-      const key = `${city}|${state}`;
-
-      let row = metroMap.get(key);
+      // By slug, so "St. Louis" and "Saint Louis" are one row with one link.
+      let row = metroMap.get(slug);
       if (!row) {
         row = {
           city,
@@ -154,7 +153,7 @@ export const getMetroIndex = async (req: Request, res: Response) => {
           total: 0,
           breakdown: { estate: 0, yard: 0, auction: 0, flea: 0, other: 0 },
         };
-        metroMap.set(key, row);
+        metroMap.set(slug, row);
       }
 
       row.total += count;

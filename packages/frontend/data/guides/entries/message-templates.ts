@@ -100,7 +100,7 @@ Threads archive automatically after a sale closes. You can't delete individual m
 
 - [Run the POS: take payments in person](/guides/run-the-pos)
 - [The line queue: manage walk-up traffic](/guides/line-queue)
-- [Manage holds: approve, extend, cancel](/guides/manage-holds-approve-extend-cancel)`,
+- [Manage holds: approve, extend, cancel](/guides/manage-holds)`,
 };
 
 export default entry;

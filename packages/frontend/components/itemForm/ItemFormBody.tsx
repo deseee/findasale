@@ -347,6 +347,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
   // from the fetched item), so without this gate every save of an unrelated field would
   // resend consignorId and the backend would treat '' as an attempted (invalid) attach.
   const [consignorTouched, setConsignorTouched] = useState(false);
+  // The same for the location: a form that was open while it was set elsewhere cleared it again.
+  const [locationTouched, setLocationTouched] = useState(false);
 
   // True once the organizer changes the condition or the grade on this form (the same "real edit vs. incidental
   // re-save" gate as the flags above). While false, a save sends the STORED condition and grade (see
@@ -643,7 +645,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
         acceptEdited: bestOfferAcceptEdited,
         declineEdited: bestOfferDeclineEdited,
       },
-      touched: { weightTouched, shippingTouched, consignorTouched },
+      touched: { weightTouched, shippingTouched, consignorTouched, locationTouched },
       conditionTouched,
       loadedCondition: item?.condition,
       loadedGrade: item?.conditionGrade,
@@ -678,6 +680,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
       setWeightTouched(false);
       setShippingTouched(false);
       setConsignorTouched(false);
+      setLocationTouched(false);
       setConditionTouched(false);
       setInStockTouched(false);
       setBestOfferAcceptEdited(false);
@@ -1972,7 +1975,10 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
               {/* Feature #311: Multi-Location Inventory View */}
               <LocationSelector
                 value={formData.locationId}
-                onChange={(locationId) => setFormData({ ...formData, locationId })}
+                onChange={(locationId) => {
+                  setLocationTouched(true);
+                  setFormData({ ...formData, locationId });
+                }}
                 label="Location"
                 placeholder="Select a location (optional)"
               />

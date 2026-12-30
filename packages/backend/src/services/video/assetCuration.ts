@@ -184,7 +184,7 @@ async function curateFromSale(saleId: string, maxShots: number): Promise<AssetCu
     },
   });
 
-  if (!sale) {
+  if (!sale || sale.deletedAt) {
     throw new Error(`assetCuration: Sale ${saleId} not found`);
   }
   if (sale.status !== 'PUBLISHED') {

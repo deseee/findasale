@@ -37,8 +37,8 @@ export const createRipple = async (req: Request | AuthRequest, res: Response) =>
     const userId = (req as AuthRequest).user?.id;
 
     // Guard: silently return 200 if sale no longer exists (avoids FK cascade errors on deleted sales)
-    const saleExists = await prisma.sale.findUnique({ where: { id: saleId }, select: { id: true } });
-    if (!saleExists) {
+    const sale = await prisma.sale.findUnique({ where: { id: saleId }, select: { deletedAt: true } });
+    if (!sale || sale.deletedAt) {
       return res.status(200).json({ message: 'Sale not found', saleId });
     }
 

@@ -126,6 +126,24 @@ export function formatSaleDate(sale: DatedSale, field: SaleDateField, options: I
   return new Date(sale[field]).toLocaleDateString('en-US', { ...options, timeZone: zoneOfDates(sale) });
 }
 
+/** True when the sale starts and ends on the same calendar day. */
+export function isOneDaySale(sale: DatedSale): boolean {
+  const day = (field: SaleDateField) => saleIsoDate(sale, field).slice(0, 10);
+  return day('startDate') === day('endDate');
+}
+
+/**
+ * "Fri, Dec 18 – Sun, Dec 20", or just "Fri, Dec 18" when the sale is one day. `end` is how the last day is written, and the
+ * only day of a one-day sale. The website has the same (formatSaleDateRange in packages/frontend/lib/saleDates.ts).
+ */
+export function formatSaleDateRange(
+  sale: DatedSale,
+  { start = WEEKDAY_AND_DATE, end = start, separator = ' – ' }: { start?: Intl.DateTimeFormatOptions; end?: Intl.DateTimeFormatOptions; separator?: string } = {}
+): string {
+  const last = formatSaleDate(sale, 'endDate', end);
+  return isOneDaySale(sale) ? last : `${formatSaleDate(sale, 'startDate', start)}${separator}${last}`;
+}
+
 /** "7:00 PM" at the sale, or '' when the listing gives only a day. */
 export function formatSaleTime(sale: DatedSale, field: SaleDateField): string {
   if (datesAreDayOnly(sale)) return '';

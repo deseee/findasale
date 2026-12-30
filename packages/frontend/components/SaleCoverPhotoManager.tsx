@@ -4,36 +4,35 @@
  * Organizer-facing component for managing a single cover photo on a sale:
  * - Upload a new cover photo
  * - View current cover photo (if set)
- * - Remove the cover photo
+ * - Remove the cover photo (the next photo of the sale becomes the cover)
  * - Max 5MB file size
  *
- * Simpler than ItemPhotoManager — handles only a single photo (no reordering).
+ * Simpler than ItemPhotoManager — handles only the first photo (no reordering). The other photos of the sale, from
+ * create-sale, stay (changeCover in lib/salePhotos.ts).
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import api from '../lib/api';
 import { getThumbnailUrl } from '../lib/imageUtils';
+import { changeCover } from '../lib/salePhotos';
 
 interface SaleCoverPhotoManagerProps {
   saleId: string;
-  initialPhotoUrl?: string;
-  onPhotoChange?: (url: string | undefined) => void;
+  /** The photos of the sale. The first one is the cover. */
+  photoUrls: string[];
+  onPhotosChange: (photoUrls: string[]) => void;
 }
 
 const SaleCoverPhotoManager: React.FC<SaleCoverPhotoManagerProps> = ({
   saleId,
-  initialPhotoUrl,
-  onPhotoChange,
+  photoUrls,
+  onPhotosChange,
 }) => {
-  const [photoUrl, setPhotoUrl] = useState<string | undefined>(initialPhotoUrl);
+  const photoUrl: string | undefined = photoUrls[0];
+  const others = photoUrls.length - 1;
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Sync state when initialPhotoUrl changes (e.g., from async form data load)
-  useEffect(() => {
-    setPhotoUrl(initialPhotoUrl || '');
-  }, [initialPhotoUrl]);
 
   const MAX_FILE_SIZE_MB = 5;
   const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
@@ -61,12 +60,8 @@ const SaleCoverPhotoManager: React.FC<SaleCoverPhotoManagerProps> = ({
       });
       const url: string = uploadRes.data.url;
 
-      // Step 2: Update the sale with the new cover photo URL
-      // We store the cover photo as the first (and only) element in photoUrls array
-      await api.put(`/sales/${saleId}`, { photoUrls: [url] });
-
-      setPhotoUrl(url);
-      onPhotoChange?.(url);
+      // Step 2: The cover is the first of the sale's photos
+      onPhotosChange(await changeCover(api, saleId, photoUrl, url));
     } catch (err: any) {
       const serverMsg = err?.response?.data?.error || err?.response?.data?.message;
       setError(serverMsg ? `Upload failed: ${serverMsg}` : 'Upload failed. Please try again.');
@@ -79,10 +74,7 @@ const SaleCoverPhotoManager: React.FC<SaleCoverPhotoManagerProps> = ({
   const handleRemove = async () => {
     setError('');
     try {
-      // Clear photoUrls by sending empty array
-      await api.put(`/sales/${saleId}`, { photoUrls: [] });
-      setPhotoUrl(undefined);
-      onPhotoChange?.(undefined);
+      onPhotosChange(await changeCover(api, saleId, photoUrl, null));
     } catch {
       setError('Failed to remove photo. Please try again.');
     }
@@ -141,13 +133,14 @@ const SaleCoverPhotoManager: React.FC<SaleCoverPhotoManagerProps> = ({
           onClick={() => fileInputRef.current?.click()}
           onKeyDown={(e) => e.key === 'Enter' && fileInputRef.current?.click()}
         >
-          <p className="text-warm-500 dark:text-gray-400 text-sm">Click to upload a cover photo</p>
-          <p className="text-xs text-warm-400 dark:text-gray-500 mt-1">JPG, PNG, WebP • Max 5MB</p>
+          <p className="text-warm-600 dark:text-gray-400 text-sm">Click to upload a cover photo</p>
+          <p className="text-xs text-warm-600 dark:text-gray-400 mt-1">JPG, PNG, WebP • Max 5MB</p>
         </div>
       )}
 
-      <p className="text-xs text-warm-400 dark:text-gray-500 mt-2">
+      <p className="text-xs text-warm-600 dark:text-gray-400 mt-2">
         This photo is displayed as the sale thumbnail on shopping pages and search results.
+        {others > 0 && ` The sale's ${others === 1 ? 'other photo stays' : `${others} other photos stay`} when you change it. Without a cover, the next one is used.`}
       </p>
     </div>
   );

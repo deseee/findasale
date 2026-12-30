@@ -35,10 +35,10 @@ export const generateShareLink = async (req: AuthRequest, res: Response) => {
     // Verify sale exists
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true },
+      select: { id: true, deletedAt: true },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -174,10 +174,12 @@ export const recordShareClick = async (req: Request | AuthRequest, res: Response
         totalClicks: true,
         uniqueClicks: true,
         totalXpAwarded: true,
+        sale: { select: { deletedAt: true } },
       },
     });
 
-    if (!shareLink) {
+    // The page of a deleted sale is gone: its links count no clicks and earn no XP.
+    if (!shareLink || shareLink.sale.deletedAt) {
       return res.status(404).json({ message: 'Share link not found' });
     }
 

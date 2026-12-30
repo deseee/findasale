@@ -319,7 +319,7 @@ function RanksPage() {
           {user && xpProfile && (
             <RankLevelingHint
               rank={currentRank}
-              currentXp={currentXp}
+              currentXp={xpProfile.rankProgress.currentXp}
               nextRankXp={xpProfile.rankProgress.nextRankXp}
               nextRank={xpProfile.rankProgress.nextRank}
             />

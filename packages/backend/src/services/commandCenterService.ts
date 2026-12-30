@@ -40,7 +40,7 @@ export async function getCommandCenterSummary(
   const now = new Date();
 
   // Build where clause based on status filter
-  let whereClause: any = { organizerId };
+  let whereClause: any = { organizerId, deletedAt: null };
 
   if (status === 'active') {
     whereClause = {
@@ -82,6 +82,7 @@ export async function getCommandCenterSummary(
       id: true,
       title: true,
       status: true,
+      saleType: true,
       startDate: true,
       endDate: true,
       state: true,
@@ -258,6 +259,7 @@ export async function getCommandCenterSummary(
       id: sale.id,
       title: sale.title,
       status: sale.status as 'DRAFT' | 'PUBLISHED' | 'ENDED',
+      saleType: sale.saleType,
       startDate: sale.startDate.toISOString(),
       endDate: sale.endDate.toISOString(),
       ...saleDateFields(sale),

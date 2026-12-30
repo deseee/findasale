@@ -59,12 +59,14 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useGuardedPublish } from '../../hooks/useGuardedPublish';
 import VerifyEmailToPublishBanner from '../../components/VerifyEmailToPublishBanner';
 import { isTierLimitPublishError } from '../../lib/publishSale';
+import { closeSaleMessage, storefrontRefusal, type StorefrontRefusal } from '../../lib/storefrontPlan';
+import StorefrontPlanNotice from '../../components/StorefrontPlanNotice';
 import SocialPostGenerator from '../../components/SocialPostGenerator';
 import SmartSearchViewsCard from '../../components/SmartSearchViewsCard';
 import DemandSignalsCard from '../../components/DemandSignalsCard';
 import PlatformHighlightsWidget from '../../components/PlatformHighlightsWidget';
 import { describeInclusiveRates, formatInclusiveFeeRate, getInclusivePlatformFeeRate } from '../../lib/platformFees';
-import { formatSaleDate } from '../../lib/saleDates';
+import { formatSaleDate, formatSaleDateRange } from '../../lib/saleDates';
 
 // DEAD CODE, intentionally kept (not approved for removal): this constant was never rendered.
 // The Selling Tools quick-access grid is now built from lib/organizerNav.ts (entries flagged
@@ -110,7 +112,7 @@ const OrganizerDashboard = () => {
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   // 2026-10-23: the verification banner and its resend button live in components/VerifyEmailToPublishBanner.tsx.
-  const { tier: orgTier, isSimple, isTeams, canAccess, isLapsed, inDunning, entitlementEndsAt } = useOrganizerTier();
+  const { tier: orgTier, isSimple, isTeams, canAccess, tierKnown, isLapsed, inDunning, entitlementEndsAt } = useOrganizerTier();
   const { data: existingWorkspace, isLoading: workspaceLoading } = useMyWorkspace();
   // Which sale (if any) the FirstSaleNudge card is featuring, so the Next Action Zone does not repeat it.
   const { nudges: firstSaleNudges, sales: mySalesForOffer } = useSaleItemStatus();
@@ -183,8 +185,14 @@ const OrganizerDashboard = () => {
     queryClient.invalidateQueries({ queryKey: ['organizer-stats', user?.id] });
   };
 
+  // The server says a storefront needs another plan: on copy, publish or reopen.
+  const [refusedStorefront, setRefusedStorefront] = useState<StorefrontRefusal | null>(null);
+
   const showPublishError = (error: any, fallback: string) => {
-    if (isTierLimitPublishError(error)) {
+    const refusal = storefrontRefusal(error);
+    if (refusal) {
+      setRefusedStorefront(refusal);
+    } else if (isTierLimitPublishError(error)) {
       const tierErr = error.response.data;
       showToast(
         `You're running ${tierErr.current} active sale${tierErr.current !== 1 ? 's' : ''}. ${tierErr.tier} tier allows ${tierErr.limit}. Upgrade to run more.`,
@@ -560,7 +568,7 @@ const OrganizerDashboard = () => {
       const newSaleId = response.data.id;
       router.push(`/organizer/edit-sale/${newSaleId}`);
     } catch (error: any) {
-      showToast(error.response?.data?.message || 'Failed to clone sale', 'error');
+      showPublishError(error, 'Failed to clone sale');
     } finally {
       setCloningId(null);
     }
@@ -841,6 +849,11 @@ const OrganizerDashboard = () => {
                 Try Again
               </button>
             </div>
+          )}
+          {refusedStorefront && (
+            <StorefrontPlanNotice refusal={refusedStorefront} onDismiss={() => setRefusedStorefront(null)} className="mb-3">
+              Upgrade to copy, publish or reopen a storefront.
+            </StorefrontPlanNotice>
           )}
           {/* Header */}
           <div className="mb-2">
@@ -1305,13 +1318,7 @@ const OrganizerDashboard = () => {
                                     {' • '}
                                     {activeSale.status === 'PUBLISHED' ? (
                                       <>
-                                        📅 {formatSaleDate(activeSale, 'startDate')}
-                                        {activeSale.endDate && (
-                                          <>
-                                            {' – '}
-                                            {formatSaleDate(activeSale, 'endDate')}
-                                          </>
-                                        )}
+                                        📅 {activeSale.endDate ? formatSaleDateRange(activeSale) : formatSaleDate(activeSale, 'startDate')}
                                       </>
                                     ) : (
                                       formatSaleDate(activeSale, 'startDate')
@@ -1433,7 +1440,7 @@ const OrganizerDashboard = () => {
                           setConfirmState({
                             open: true,
                             title: 'Close Sale',
-                            message: 'Close this sale early? You can reopen it later from your dashboard.',
+                            message: closeSaleMessage(activeSale.saleType, { hasTeams: canAccess('TEAMS'), tierKnown }),
                             onConfirm: async () => {
                               try {
                                 await api.patch(`/sales/${activeSale!.id}/status`, { status: 'ENDED' });

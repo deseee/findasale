@@ -22,7 +22,7 @@ import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import { useToast } from '../../../components/ToastContext';
 import Head from 'next/head';
 import Link from 'next/link';
-import { formatSaleDate } from '../../../lib/saleDates';
+import { formatSaleDate, isOneDaySale } from '../../../lib/saleDates';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -586,6 +586,7 @@ export default function LabelComposerPage() {
   const saleDateRange = useMemo(() => {
     if (!sale) return '';
     const start = formatSaleDate(sale, 'startDate', { month: 'numeric', day: 'numeric' });
+    if (isOneDaySale(sale)) return start;
     const end = formatSaleDate(sale, 'endDate', { month: 'numeric', day: 'numeric' });
     const [endMonth, endDay] = end.split('/');
     return `${start}–${start.startsWith(`${endMonth}/`) ? endDay : end}`;

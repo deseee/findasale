@@ -455,7 +455,7 @@ router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo
           { description: { contains: labels[0], mode: 'insensitive' } },
           ...(labels.length > 1 ? labels.slice(1).map(label => ({ description: { contains: label, mode: 'insensitive' as const } })) : []),
         ],
-        sale: { status: 'PUBLISHED' },
+        sale: { status: 'PUBLISHED', deletedAt: null },
         // AND-ed, not spread: PUBLIC_ITEM_FILTER's own `status` key used to overwrite status: 'AVAILABLE' (2026-10-13)
         AND: [PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }, notEmbargoedForViewerWhere(viewer)],
       },
