@@ -7,7 +7,7 @@ export const postAO: BlogPost = {
     'A Reddit thread with 72 comments when we read it in December 2026 shows why buyers blacklist sale companies: unpriced piles, pre-selling, and paid early access, not high prices.',
   publishDate: '2027-01-28',
   category: 'tips',
-  readingTimeMinutes: 4,
+  readingTimeMinutes: 7,
   excerpt:
     "Buyers are comparing notes on why they blacklist certain sale companies, in a Reddit thread that had 72 comments when we read it in December 2026, and it's not about high prices. Here's the pattern, and the fix.",
   body: `## A 45-minute wait, a roped-off house, and a blacklist with your name on it

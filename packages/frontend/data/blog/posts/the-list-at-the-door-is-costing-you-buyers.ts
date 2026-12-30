@@ -7,7 +7,7 @@ export const postAP: BlogPost = {
     'Paid line spots, overnight camping, and owners overriding sign-up lists are driving buyers away from sales. Here is what helps.',
   publishDate: '2027-02-04',
   category: 'tips',
-  readingTimeMinutes: 4,
+  readingTimeMinutes: 8,
   excerpt:
     "A Reddit thread about a $5 paid spot on a sign-up list had more than 30 comments when we read it in December 2026, about overnight camping, rock-and-bag line markers, and owners who override the list at the door. Here's the pattern, and the fix.",
   body: `## "They charge MONEY for a place on the LIST?"
