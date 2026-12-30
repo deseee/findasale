@@ -100,6 +100,13 @@ it('an off-platform sale: one row with the amount received, gone after the undo'
   const id = await makeItem();
   expect((await call(markItemSoldOffPlatform, { params: { id }, body: { reportedAmount: 18, soldChannel: 'FACEBOOK' } })).statusCode).toBe(200);
   expect(await salesOf(id)).toEqual([expect.objectContaining({ channel: 'FACEBOOK', soldPrice: 18, soldAtBasis: 'MARKED' })]);
+  // The organizer is told in the app too: the email has a daily limit.
+  let told: Array<{ body: string }> = [];
+  for (let i = 0; i < 40 && !told.length; i++) {
+    told = await prisma.notification.findMany({ where: { userId: USER, type: 'item_sold', link: `/items/${id}` }, select: { body: true } });
+    if (!told.length) await new Promise((r) => setTimeout(r, 25));
+  }
+  expect(told).toEqual([{ body: expect.stringContaining('was marked sold for $18.00') }]);
   expect((await call(undoItemSoldOffPlatform, { params: { id } })).statusCode).toBe(200);
   expect(await salesOf(id)).toEqual([]);
   await call(markItemSoldOffPlatform, { params: { id }, body: {} });

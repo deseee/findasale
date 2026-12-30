@@ -2,6 +2,7 @@ import { google } from 'googleapis';
 import { Resend } from 'resend';
 import * as Sentry from '@sentry/node';
 import { isEmailDomainBlocked, suppressionService } from '../services/suppressionService';
+import { sanitizeHeaderText } from '../utils/htmlEscape';
 
 /**
  * Gmail-rail email service — uses Gmail API (same OAuth-authenticated mailbox as
@@ -223,7 +224,8 @@ function createGmailClient() {
   return google.gmail({ version: 'v1', auth: oauth2Client });
 }
 
-function encodeSubject(subject: string): string {
+function encodeSubject(rawSubject: string): string {
+  const subject = sanitizeHeaderText(rawSubject, 500); // one line only
   // eslint-disable-next-line no-control-regex
   if (/^[\x00-\x7F]*$/.test(subject)) return subject;
   const encoded = Buffer.from(subject, 'utf-8').toString('base64');

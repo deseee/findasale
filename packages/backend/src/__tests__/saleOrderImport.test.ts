@@ -491,4 +491,61 @@ describe('filling sales (database)', () => {
     expect(posh(after)!.sales).toBe((posh(before)?.sales ?? 0) + 1);
     expect(posh(after)!.key).not.toBe(posh(before)?.key);
   });
+
+  describe('two shops report the same order id', () => {
+    const OTHER_ORG = `${OTHER}-org`;
+    const keyOf = async (itemId: string) => (await prisma.itemSaleRecord.findMany({ where: { itemId } })).map((r) => r.orderKey);
+    const pair = async () => {
+      const mine = await makeItem({ lastSoldVia: 'VINTED' });
+      const theirs = await makeItem({ lastSoldVia: 'VINTED', organizerId: OTHER_ORG });
+      for (const i of [mine, theirs]) { await listed(i.id, 'VINTED'); await soldRow(i.id, 'VINTED'); }
+      return { mine, theirs };
+    };
+    const send = (userId: string, order: object) => call(reportSaleOrders, userId, { platform: 'VINTED', orders: [order] });
+    // Later tests count what the other shop has.
+    afterEach(() => prisma.item.deleteMany({ where: { organizerId: OTHER_ORG } }));
+
+    it('each shop fills its own sale, and each is read only once', async () => {
+      const { mine, theirs } = await pair();
+      const orderId = `${RUN}-same`;
+      expect((await send(OTHER, { orderId, title: theirs.title, price: 4 })).body.summary).toMatchObject({ filled: 1 });
+      expect((await send(OWNER, { orderId, title: mine.title, price: 9 })).body.summary).toMatchObject({ filled: 1 });
+      for (const [userId, i, price] of [[OTHER, theirs, 4], [OWNER, mine, 9]] as const) {
+        expect((await send(userId, { orderId, title: i.title, price })).body.summary).toMatchObject({ filled: 0, known: 1 });
+        expect((await salesOf(i.id)).map((r) => r.soldPrice)).toEqual([price]);
+      }
+      expect(await keyOf(theirs.id)).toEqual([`VINTED:${orderId}`]);
+      expect(await keyOf(mine.id)).toEqual([`VINTED:${orderId}@shop:${ORG}`]);
+
+      // A cancellation reaches the shop that reported it, under either form of the key.
+      const soldOn = new Date(Date.now() - 60 * 1000).toISOString();
+      await send(OWNER, { orderId, title: mine.title, price: 9, soldOn, canceled: true });
+      expect((await salesOf(mine.id))[0]).toMatchObject({ canceled: true });
+      expect((await salesOf(theirs.id))[0].canceled).toBeUndefined();
+    });
+
+    it('a sale saved as it happens keeps its order too', async () => {
+      const { mine, theirs } = await pair();
+      const orderKey = `VINTED:${RUN}-live`;
+      for (const i of [theirs, mine, mine]) await recordItemSale({ itemId: i.id, channel: 'VINTED', soldAt: new Date(), soldAtBasis: 'ORDER', soldPrice: 5, source: 'MARKETPLACE', orderKey });
+      expect(await keyOf(theirs.id)).toEqual([orderKey]);
+      expect((await keyOf(mine.id)).sort()).toEqual([`${orderKey}@shop:${ORG}`, null].sort());
+    });
+
+    it('a cancelled order of one shop moves nothing in the other', async () => {
+      const { theirs } = await pair();
+      const at = new Date(Date.now() - 5 * 3600 * 1000 - 1234);
+      const orderKey = `VINTED:${RUN}-moved`;
+      const canceledAt = new Date();
+      await prisma.itemSaleRecord.create({ data: { itemId: theirs.id, channel: 'VINTED', source: 'MARKETPLACE', orderKey, orderCanceledAt: canceledAt, soldAt: new Date(at.getTime() - 3 * 24 * 3600 * 1000), soldAtBasis: 'ORDER' } });
+      await prisma.itemSaleRecord.create({ data: { itemId: theirs.id, channel: 'VINTED', source: 'MARKETPLACE', soldAt: at, soldAtBasis: 'ORDER', soldPrice: 5 } });
+      const before = await prisma.itemSaleRecord.findMany({ where: { itemId: theirs.id }, orderBy: { soldAt: 'asc' } });
+      const canceled = { ...order(), orderId: `${RUN}-moved`, price: 5, soldAt: at, canceled: true };
+      await applySaleOrders(ORG, [canceled]);
+      expect(await prisma.itemSaleRecord.findMany({ where: { itemId: theirs.id }, orderBy: { soldAt: 'asc' } })).toEqual(before);
+      // In its own shop it still moves to the sale it belongs to.
+      await applySaleOrders(OTHER_ORG, [canceled]);
+      expect((await prisma.itemSaleRecord.findMany({ where: { itemId: theirs.id }, orderBy: { soldAt: 'asc' } })).map((r) => r.orderKey)).toEqual([null, orderKey]);
+    });
+  });
 });
