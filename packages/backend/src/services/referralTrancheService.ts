@@ -1,7 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { goodStandingWhere, HUNT_PASS_SELECT, withHuntPassBonus } from '../lib/huntPass';
 import { awardXp, awardsAfterRefunds, checkMonthlyXpCap, withUserXpLock, XP_AWARDS } from './xpService';
-import { hasSettledPurchaseWhere, provenPurchases, settledPurchases } from './referralPurchaseProof';
+import { hasSettledPurchaseWhere, paymentRef, provenPurchases, settledPurchases } from './referralPurchaseProof';
 import type { Prisma, ReferralTranche } from '@prisma/client';
 
 /**
@@ -28,6 +28,10 @@ import type { Prisma, ReferralTranche } from '@prisma/client';
  */
 const LOGIN_DAYS = 3;
 const SALES_VISITED = 3;
+
+/** The ledger description of a tranche: one per pair of referrer and friend. */
+const trancheKey = (tranche: 'A' | 'B' | 'C' | 'D', referrerId: string, referredUserId: string) =>
+  `referral_tranche_${tranche}_${referrerId}_${referredUserId}`;
 
 /** Ledger type of the zero-point row that marks a day a referred user logged in. */
 export const LOGIN_DAY = 'REFERRED_LOGIN_DAY';
@@ -151,7 +155,8 @@ export const referralTrancheService = {
 
   /**
    * Internal: tranche C (150 XP) by the first settled purchase and tranche D (100 XP) by the second. Each one is paid for a
-   * purchase of its own: when a refund took one back, only a purchase that did not pay for the other earns it again.
+   * purchase of its own: when a refund took one back, only a purchase that did not pay for the other earns it again. A cart
+   * is one purchase, also when the item that named it in the ledger was refunded and the rest was not.
    */
   async releasePurchaseTranches(tranche: ReferralTranche): Promise<number> {
     const { referrerId, referredUserId } = tranche;
@@ -159,10 +164,15 @@ export const referralTrancheService = {
     if (settled.length === 0) return 0;
     const { standing } = await awardsAfterRefunds(referrerId, {
       type: { in: ['REFERRAL_TRANCHE_C', 'REFERRAL_TRANCHE_D'] },
-      purchaseId: { in: settled.flatMap((payment) => payment.purchaseIds) },
+      description: { in: [trancheKey('C', referrerId, referredUserId), trancheKey('D', referrerId, referredUserId)] },
     });
-    const used = new Set(standing.map((award) => award.purchaseId));
-    const free = settled.filter((payment) => !payment.purchaseIds.some((id) => used.has(id)));
+    const paidFor = standing.flatMap((award) => (award.purchaseId ? [award.purchaseId] : []));
+    const rows = paidFor.length === 0 ? [] : await prisma.purchase.findMany({
+      where: { id: { in: paidFor } },
+      select: { squarePaymentId: true, stripePaymentIntentId: true },
+    });
+    const used = new Set(rows.map(paymentRef));
+    const free = settled.filter((payment) => !used.has(payment.ref));
 
     let released = 0;
     let first = !!tranche.trancheCReleasedAt;
@@ -223,7 +233,7 @@ export const referralTrancheService = {
     try {
       const releasedAt = `tranche${tranche}ReleasedAt` as const;
       const type = `REFERRAL_TRANCHE_${tranche}`;
-      const description = `referral_tranche_${tranche}_${referrerId}_${referredUserId}`;
+      const description = trancheKey(tranche, referrerId, referredUserId);
       const multiplier = purchaseId ? 1 : await this.getReputationMultiplier(referrerId);
 
       return await withUserXpLock(referrerId, async (tx) => {
@@ -253,7 +263,7 @@ export const referralTrancheService = {
 
   /**
    * Pays the tranches that are earned and wait, oldest first: what did not fit in an earlier month, and what a purchase
-   * earned that has now stood for 14 days. Called daily.
+   * earned that has now stood for 14 days. One that fails is tried again tomorrow and holds up no other. Called daily.
    */
   async releaseWaitingTranches(): Promise<number> {
     let released = 0;
@@ -272,16 +282,20 @@ export const referralTrancheService = {
       });
       for (const t of waiting) {
         const { referrerId, referredUserId } = t;
-        if (!t.trancheAReleasedAt && t.loginsOnDistinctDays >= LOGIN_DAYS) {
-          if (await this.releaseTrancheXp(referrerId, referredUserId, 'A', XP_AWARDS.REFERRAL_TRANCHE_A)) released++;
-        }
-        if (!t.trancheBReleasedAt && t.distinctSalesVisited.length >= SALES_VISITED && (await provenSaleVisits(referredUserId)).length >= SALES_VISITED) {
-          if (await this.releaseTrancheXp(referrerId, referredUserId, 'B', XP_AWARDS.REFERRAL_TRANCHE_B)) released++;
-        }
-        // Before the trail path of tranche D: a purchase pays it on top of the monthly limit
-        released += await this.releasePurchaseTranches(t);
-        if (!t.trancheDReleasedAt && (t.trailCompletedAt || t.ownReferralSucceeded)) {
-          if (await this.releaseTrancheXp(referrerId, referredUserId, 'D', XP_AWARDS.REFERRAL_TRANCHE_D)) released++;
+        try {
+          if (!t.trancheAReleasedAt && t.loginsOnDistinctDays >= LOGIN_DAYS) {
+            if (await this.releaseTrancheXp(referrerId, referredUserId, 'A', XP_AWARDS.REFERRAL_TRANCHE_A)) released++;
+          }
+          if (!t.trancheBReleasedAt && t.distinctSalesVisited.length >= SALES_VISITED && (await provenSaleVisits(referredUserId)).length >= SALES_VISITED) {
+            if (await this.releaseTrancheXp(referrerId, referredUserId, 'B', XP_AWARDS.REFERRAL_TRANCHE_B)) released++;
+          }
+          // Before the trail path of tranche D: a purchase pays it on top of the monthly limit
+          released += await this.releasePurchaseTranches(t);
+          if (!t.trancheDReleasedAt && (t.trailCompletedAt || t.ownReferralSucceeded)) {
+            if (await this.releaseTrancheXp(referrerId, referredUserId, 'D', XP_AWARDS.REFERRAL_TRANCHE_D)) released++;
+          }
+        } catch (err) {
+          console.error(`[referralTrancheService] releaseWaitingTranches failed for ${referrerId} -> ${referredUserId}:`, err);
         }
       }
     } catch (err) {

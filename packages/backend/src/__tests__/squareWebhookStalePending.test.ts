@@ -24,6 +24,8 @@ jest.mock('../services/holdInvoicePaymentRecorder', () => ({ markHoldInvoicePaid
 jest.mock('../services/holdInvoiceSquareCheckoutHelper', () => ({ HOLD_INVOICE_NOTE_KEY: 'invoiceId' }));
 const mockEngagement = jest.fn();
 jest.mock('../services/squarePurchaseEngagementService', () => ({ fireSquarePurchaseEngagement: (...a: any[]) => mockEngagement(...a) }));
+const mockReceipt = jest.fn();
+jest.mock('../services/receiptService', () => ({ generateReceipt: async (...a: any[]) => mockReceipt(...a) }));
 jest.mock('../services/posPaymentLinkRecorder', () => ({ recordPosPaymentLinkSale: jest.fn() }));
 
 import { prisma } from '../lib/prisma';
@@ -249,6 +251,7 @@ describe('auction purchase branch is idempotent', () => {
     expect(db.purchase.update).not.toHaveBeenCalled();
     expect(mockEngagement).toHaveBeenCalledTimes(1);
     expect(mockEngagement).toHaveBeenCalledWith('pur_1');
+    expect(mockReceipt.mock.calls).toEqual([['pur_1']]); // when it was paid: the return window counts from it
   });
 
   it('a delivery that loses the flip race does not award engagement a second time', async () => {

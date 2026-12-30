@@ -8,7 +8,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
-import axios from 'axios';
+import api from '../../lib/api';
+import { serverMessage } from '../../lib/serverMessage';
 
 type PageState = 'loading' | 'ready' | 'saving' | 'confirmed' | 'not-valid';
 
@@ -36,9 +37,10 @@ const ConfirmPayoutAccountPage: React.FC = () => {
     setState('saving');
     setError(null);
     try {
-      const response = await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL || '/api'}/consignors/payout-account/confirm`,
-        { code: codeRef.current }
+      const response = await api.post(
+        '/consignors/payout-account/confirm',
+        { code: codeRef.current },
+        { rateLimitToast: false }
       );
       setActive(response.data?.active !== false);
       setState('confirmed');
@@ -47,7 +49,7 @@ const ConfirmPayoutAccountPage: React.FC = () => {
         setState('not-valid');
         return;
       }
-      setError(err.response?.data?.error || 'Could not confirm right now. Please try again.');
+      setError(serverMessage(err, 'Could not confirm right now. Please try again.'));
       setState('ready');
     }
   };

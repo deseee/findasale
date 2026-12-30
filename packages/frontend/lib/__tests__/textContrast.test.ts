@@ -33,6 +33,33 @@ test('white text never lies on the light greens', () => {
   assert.deepEqual(using(/(?<![\w:-])text-\[#8fb897\](?! rounded| focus|[^"]*focus:ring)/i), []);
 });
 
+test('the email preview is paper in both themes, with text that can be read on it, and so is the weather line', () => {
+  const composer = read('components/BroadcastComposer.tsx');
+  const mail = composer.slice(composer.indexOf('Email body: always parchment'), composer.indexOf('Push preview ------'));
+  assert.ok(mail.length > 500);
+  assert.doesNotMatch(mail, /dark:|text-warm-500/); // text-warm-500 turns light in the dark theme
+  const over = (alpha: number, paper: string) => {
+    const [ink, below] = ['#1A1814', paper].map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)));
+    return '#' + ink.map((c, i) => Math.round(c * alpha + below[i] * (1 - alpha)).toString(16).padStart(2, '0')).join('');
+  };
+  const alphas = [...Array.from(mail.matchAll(/text-\[#1A1814\]\/(\d+)/g)).map(([, a]) => Number(a) / 100), ...Array.from(mail.matchAll(/rgba\(26,24,20,([\d.]+)\)/g)).map(([, a]) => Number(a))];
+  assert.equal(alphas.length, 5);
+  for (const alpha of alphas) for (const paper of ['#E8E2D6', '#F4EFE7', '#FBF8F2']) assert.ok(contrast(over(alpha, paper), paper)! >= 4.5, `${alpha} on ${paper}`);
+  assert.ok(contrast('#9CA3AF', '#374151')! < 4.5); // gray-400 on the right end of the strip, gray-700
+  assert.doesNotMatch(read('components/WeatherStrip.tsx'), /dark:text-gray-400/);
+});
+
+test('the age on the sign-up page is the age the server asks for', () => {
+  assert.match(read('pages/register.tsx'), /required to verify you&apos;re 18 or older/);
+  assert.match(read('../backend/src/controllers/authController.ts'), /You must be 18 or older to use FindA\.Sale\./);
+  assert.match(read('pages/terms.tsx'), /at least 18 years old to create an account/);
+});
+
+test('the bar for the selected holds wraps on a phone, so Mark Sold stays on the screen', () => {
+  const bar = read('pages/organizer/holds.tsx').split('{/* Batch action bar */}')[1].split('Mark Sold')[0];
+  assert.match(bar, /<div className="flex flex-wrap gap-2 min-w-0 sm:ml-auto">/);
+});
+
 test('badges on photos have a solid background, the same in both themes', () => {
   for (const file of ['pages/shopper/rare-finds.tsx', 'components/RareFindsFeed.tsx']) {
     const badges = read(file).split('const rarityColor')[1].split('};')[0];

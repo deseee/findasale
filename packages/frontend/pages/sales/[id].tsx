@@ -22,6 +22,7 @@ import { useAuth } from '../../components/AuthContext';
 import CheckoutModal from '../../components/CheckoutModal';
 import JoinLineCard from '../../components/JoinLineCard';
 import { LineOfMissingSale, SaleCalledOffPage } from '../../components/LineCalledOff';
+import ScrollIntoView from '../../components/ScrollIntoView';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../components/ToastContext';
 import { parseISO } from 'date-fns';
@@ -940,19 +941,21 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
       <SaleCalledOffPage heading="This sale is no longer available" text="The organizer took it down." />
     ) : (
       <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900">
-        <div className="text-center">
-          <h1 className="text-3xl font-bold text-warm-900 dark:text-gray-100 mb-2">
-            {is429 ? 'Too many requests' : 'Sale not found'}
-          </h1>
-          <p className="text-warm-600 dark:text-gray-400 mb-6">
-            {is429
-              ? 'You\'re browsing too fast. Please wait a moment and refresh.'
-              : 'The sale you\'re looking for doesn\'t exist.'}
-          </p>
-          <Link href="/" className="text-amber-600 hover:text-amber-700 font-medium">
-            Back to browse sales
-          </Link>
-        </div>
+        <ScrollIntoView>
+          <div className="text-center">
+            <h1 className="text-3xl font-bold text-warm-900 dark:text-gray-100 mb-2">
+              {is429 ? 'Too many requests' : 'Sale not found'}
+            </h1>
+            <p className="text-warm-600 dark:text-gray-400 mb-6">
+              {is429
+                ? 'You\'re browsing too fast. Please wait a moment and refresh.'
+                : 'The sale you\'re looking for doesn\'t exist.'}
+            </p>
+            <Link href="/" className="text-amber-600 hover:text-amber-700 font-medium">
+              Back to browse sales
+            </Link>
+          </div>
+        </ScrollIntoView>
       </div>
     );
     if (status === 404 && user && typeof id === 'string') {
@@ -973,6 +976,11 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
   const saleHasStarted = saleStartDate ? now >= saleStartDate : false;
   // Permanent storefronts (isOngoing) never "end": they are always live.
   const saleHasEnded = sale?.isOngoing ? false : (saleEndDate ? now >= saleEndDate : false);
+
+  // How long returns can be asked for, when that differs from the usual 48 hours (returnService.ts). Only a seller with an
+  // account gets such requests.
+  const returnWindow = !sale?.organizer?.isClaimed || sale.organizer.isUnmanagedListing ? null
+    : sale.returnWindowHours ? `${sale.returnWindowHours} hours` : sale.isOngoing ? '30 days' : null;
 
   // M-005: Type used for the display badge + meta copy. Organizer intent wins;
   // scraped listings with an untrusted default get title-based inference.
@@ -2375,10 +2383,10 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
             </section>
 
             {/* Holds & shipping: mobile */}
-            <div className="lg:hidden rounded-xl p-4 text-xs leading-relaxed text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)] bg-black/5 dark:bg-white/5">
+            <div className="lg:hidden rounded-xl p-4 text-xs leading-relaxed text-[rgba(26,24,20,0.72)] dark:text-[rgba(242,240,234,0.72)] bg-black/5 dark:bg-white/5">
               <div className="font-medium mb-1.5 uppercase tracking-wider text-[10px] text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.08em' }}>Holds & shipping</div>
               Holds last <strong className="text-[#1A1814] dark:text-[#F2F0EA]">{sale.holdDurationHours || 48} hours</strong> after a yellow tag. Items marked "ships" are paid securely online and sent within 3 business days.
-              {sale.returnWindowHours && <div className="mt-1">Returns accepted within {sale.returnWindowHours}h of pickup.</div>}
+              {returnWindow && <div className="mt-1">Return requests are open for {returnWindow} after {sale.isOngoing ? 'you buy' : 'the sale ends'}. The organizer decides each one.</div>}
             </div>
 
             {/* Share card: mobile */}
@@ -2513,10 +2521,10 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
             </div>
 
             {/* Holds & shipping info */}
-            <div className="rounded-xl p-4 text-xs leading-relaxed text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)] bg-black/5 dark:bg-white/5">
+            <div className="rounded-xl p-4 text-xs leading-relaxed text-[rgba(26,24,20,0.72)] dark:text-[rgba(242,240,234,0.72)] bg-black/5 dark:bg-white/5">
               <div className="font-medium mb-1.5 uppercase tracking-wider text-[10px] text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.08em' }}>Holds & shipping</div>
               Holds last <strong className="text-[#1A1814] dark:text-[#F2F0EA]">{sale.holdDurationHours || 48} hours</strong> after a yellow tag. Items marked "ships" are paid securely online and sent within 3 business days.
-              {sale.returnWindowHours && <div className="mt-1">Returns accepted within {sale.returnWindowHours}h of pickup.</div>}
+              {returnWindow && <div className="mt-1">Return requests are open for {returnWindow} after {sale.isOngoing ? 'you buy' : 'the sale ends'}. The organizer decides each one.</div>}
             </div>
 
             {/* QR Code (organizer only) */}

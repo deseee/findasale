@@ -13,6 +13,7 @@ import { evaluateReferralFraud, getAccountAgeDays, MIN_ACCOUNT_AGE_DAYS } from '
 import { REFUND_XP_CLAWBACK, awardXp, withUserXpLock, XP_AWARDS } from './xpService';
 
 const TYPE = 'REFERRAL_FIRST_PURCHASE';
+const DESCRIPTION = 'First purchase referral bonus';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ReferralRewardResult =
@@ -22,11 +23,38 @@ export type ReferralRewardResult =
 
 const not = (state: Exclude<ReferralRewardResult['state'], 'PAID'>): ReferralRewardResult => ({ state, xpAwarded: 0 });
 
+type LedgerDb = Pick<Prisma.TransactionClient, 'pointsTransaction' | 'purchase' | 'referralReward'>;
+
+/**
+ * The oldest payments name neither a purchase nor a friend. One belongs to the friend who had bought something at the sale it
+ * names, when that is only one of the referrer's friends. Otherwise nobody can tell, so it counts for every reward the
+ * referrer had at the time: rather one bonus too few than the same one twice.
+ */
+async function oldPaymentStandsFor(db: LedgerDb, reward: ReferralReward): Promise<boolean> {
+  const old = await db.pointsTransaction.findMany({
+    where: { userId: reward.referrerId, type: TYPE, purchaseId: null, description: { startsWith: DESCRIPTION }, createdAt: { gte: reward.createdAt } },
+    select: { saleId: true, createdAt: true, description: true },
+  });
+  const unnamed = old.filter((row) => !row.description?.includes('(deferred from ')); // those name their reward
+  if (unnamed.length === 0) return false;
+  const rewards = await db.referralReward.findMany({ where: { referrerId: reward.referrerId }, select: { referredUserId: true, createdAt: true } });
+  for (const { saleId, createdAt } of unnamed) {
+    const friends = rewards.filter((other) => other.createdAt <= createdAt).map((other) => other.referredUserId);
+    const buyers = saleId === null ? [] : await db.purchase.findMany({
+      where: { saleId, userId: { in: friends }, createdAt: { lte: createdAt } },
+      select: { userId: true },
+      distinct: ['userId'],
+    });
+    if (buyers.length !== 1 || buyers[0].userId === reward.referredUserId) return true;
+  }
+  return false;
+}
+
 /**
  * Was this reward paid before? Every purchase of the friend is looked at, whatever became of it, because the payment names
  * the one it was paid for. A payment that a refund took back does not count: the next real purchase earns it.
  */
-async function alreadyPaid(db: Pick<Prisma.TransactionClient, 'pointsTransaction' | 'purchase'>, reward: ReferralReward): Promise<boolean> {
+async function alreadyPaid(db: LedgerDb, reward: ReferralReward): Promise<boolean> {
   const theirs = await db.purchase.findMany({ where: { userId: reward.referredUserId }, select: { id: true } });
   const rows = await db.pointsTransaction.findMany({
     where: {
@@ -34,13 +62,14 @@ async function alreadyPaid(db: Pick<Prisma.TransactionClient, 'pointsTransaction
       OR: [
         { type: { in: [TYPE, REFUND_XP_CLAWBACK] }, purchaseId: { in: theirs.map((purchase) => purchase.id) } },
         // How the age-gate job marked its payments until 2026-12-30
-        { type: TYPE, description: `First purchase referral bonus (deferred from ${reward.awardedAt.toISOString()})` },
+        { type: TYPE, description: `${DESCRIPTION} (deferred from ${reward.awardedAt.toISOString()})` },
       ],
     },
     select: { type: true, purchaseId: true },
   });
   const takenBack = new Set(rows.filter((row) => row.type === REFUND_XP_CLAWBACK).map((row) => row.purchaseId));
-  return rows.some((row) => row.type === TYPE && !(row.purchaseId && takenBack.has(row.purchaseId)));
+  if (rows.some((row) => row.type === TYPE && !(row.purchaseId && takenBack.has(row.purchaseId)))) return true;
+  return oldPaymentStandsFor(db, reward);
 }
 
 /**
@@ -90,7 +119,7 @@ export async function payReferralPurchaseReward(rewardId: string): Promise<Refer
       if (await alreadyPaid(tx, due)) return not('ALREADY_PAID');
       const award = await awardXp(due.referrerId, TYPE, XP_AWARDS.REFERRAL_FIRST_PURCHASE, {
         purchaseId: purchase.purchaseIds[0],
-        description: 'First purchase referral bonus',
+        description: DESCRIPTION,
       }, tx);
       if (!award) return not('UNAVAILABLE');
       await tx.referralReward.update({ where: { id: due.id }, data: { redeemedAt: new Date(), deferredUntil: null, deferredReason: null } });

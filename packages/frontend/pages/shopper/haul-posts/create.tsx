@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import { Camera, Search, X } from 'lucide-react';
 import { useAuth } from '@/components/AuthContext';
 import { useRedirectWhen } from '@/hooks/useRedirect';
@@ -13,7 +14,16 @@ import api from '@/lib/api';
 interface PurchasedItem {
   id: string;
   title: string;
-  thumbnailUrl?: string;
+}
+
+/** The items on the receipts that match, once each and at most 8. One that was given back is no part of the haul. */
+function purchasedItems(receipts: any[], query: string): PurchasedItem[] {
+  const wanted = query.trim().toLowerCase();
+  const found = new Map<string, PurchasedItem>();
+  for (const item of receipts.flatMap((receipt) => receipt.items)) {
+    if (wanted && item.itemId && !item.refunded && item.itemTitle.toLowerCase().includes(wanted)) found.set(item.itemId, { id: item.itemId, title: item.itemTitle });
+  }
+  return Array.from(found.values()).slice(0, 8);
 }
 
 function CreateHaulPostPage() {
@@ -26,12 +36,11 @@ function CreateHaulPostPage() {
   const [mounted, setMounted] = useState(false);
   const [photoUrl, setPhotoUrl] = useState('');
   const [caption, setCaption] = useState('');
-  const [linkedItemIds, setLinkedItemIds] = useState<string[]>([]);
+  const [linkedItems, setLinkedItems] = useState<PurchasedItem[]>([]);
+  const linkedItemIds = linkedItems.map((item) => item.id);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<PurchasedItem[]>([]);
-  const [searchLoading, setSearchLoading] = useState(false);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -41,43 +50,13 @@ function CreateHaulPostPage() {
     setMounted(true);
   }, []);
 
-  // Search for items from shopper's purchases
-  const searchPurchasedItems = async (query: string) => {
-    if (!query.trim()) {
-      setSearchResults([]);
-      return;
-    }
-
-    setSearchLoading(true);
-    try {
-      // Fetch the shopper's receipts/purchases which include items
-      const response = await api.get('/receipts/my-receipts');
-      const purchases = response.data || [];
-
-      // Filter items by title matching the query
-      const matchingItems: PurchasedItem[] = [];
-      const seen = new Set<string>();
-
-      purchases.forEach((purchase: any) => {
-        if (purchase.item && !seen.has(purchase.item.id)) {
-          if (purchase.item.title.toLowerCase().includes(query.toLowerCase())) {
-            matchingItems.push({
-              id: purchase.item.id,
-              title: purchase.item.title,
-            });
-            seen.add(purchase.item.id);
-          }
-        }
-      });
-
-      setSearchResults(matchingItems.slice(0, 8)); // Limit to 8 results
-    } catch (err) {
-      console.error('Error searching purchases:', err);
-      setSearchResults([]);
-    } finally {
-      setSearchLoading(false);
-    }
-  };
+  // The shopper's receipts, loaded once when they start to search (the same as on Purchase History)
+  const { data: receipts, isLoading: searchLoading, isError: searchFailed } = useQuery({
+    queryKey: ['my-receipts'],
+    queryFn: async () => (await api.get('/receipts/my-receipts')).data.receipts || [],
+    enabled: !!user?.id && !!searchQuery.trim(),
+  });
+  const searchResults = purchasedItems(receipts ?? [], searchQuery);
 
   // Handle file upload for photo
   const handlePhotoUpload = async (files: FileList | null) => {
@@ -121,22 +100,19 @@ function CreateHaulPostPage() {
 
   const handleAddItem = (item: PurchasedItem) => {
     if (item.id && !linkedItemIds.includes(item.id)) {
-      setLinkedItemIds([...linkedItemIds, item.id]);
+      setLinkedItems([...linkedItems, item]);
       setSearchQuery('');
-      setSearchResults([]);
       setShowSearchDropdown(false);
     }
   };
 
   const handleRemoveItem = (itemId: string) => {
-    setLinkedItemIds(linkedItemIds.filter((id) => id !== itemId));
+    setLinkedItems(linkedItems.filter((item) => item.id !== itemId));
   };
 
-  // Handle search input changes with debounce
-  const handleSearchChange = async (value: string) => {
+  const handleSearchChange = (value: string) => {
     setSearchQuery(value);
     setShowSearchDropdown(true);
-    await searchPurchasedItems(value);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -281,18 +257,19 @@ function CreateHaulPostPage() {
               Search and tag items you found to connect your haul to specific purchases
             </p>
 
-            {linkedItemIds.length > 0 && (
+            {linkedItems.length > 0 && (
               <div className="mb-4 space-y-2">
                 <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Linked items:</p>
-                {linkedItemIds.map((itemId) => (
+                {linkedItems.map((item) => (
                   <div
-                    key={itemId}
+                    key={item.id}
                     className="flex items-center justify-between bg-amber-50 dark:bg-gray-700 px-3 py-2 rounded-lg"
                   >
-                    <span className="text-sm text-gray-900 dark:text-white">{itemId}</span>
+                    <span className="text-sm text-gray-900 dark:text-white">{item.title}</span>
                     <button
                       type="button"
-                      onClick={() => handleRemoveItem(itemId)}
+                      onClick={() => handleRemoveItem(item.id)}
+                      aria-label={`Remove ${item.title}`}
                       className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 text-sm font-medium"
                     >
                       ✕
@@ -318,7 +295,7 @@ function CreateHaulPostPage() {
               </div>
 
               {/* Search dropdown */}
-              {showSearchDropdown && searchQuery && (
+              {showSearchDropdown && searchQuery.trim() && (
                 <div
                   ref={searchDropdownRef}
                   className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg z-10 max-h-64 overflow-y-auto"
@@ -347,7 +324,7 @@ function CreateHaulPostPage() {
                     </ul>
                   ) : (
                     <div className="px-4 py-3 text-center text-sm text-gray-500 dark:text-gray-400">
-                      No items found in your purchases
+                      {searchFailed ? 'Your purchases could not be loaded. Please try again.' : 'No items found in your purchases'}
                     </div>
                   )}
                 </div>

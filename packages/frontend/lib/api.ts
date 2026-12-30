@@ -10,6 +10,15 @@ import {
 } from './authRefresh';
 import { clearSignedInStorage } from './signedInStorage';
 import { loginPath } from './loginArrival';
+import { csrfHeaders, isCsrfRejection, readCsrfToken } from './csrfHeader';
+import { serverMessage } from './serverMessage';
+
+declare module 'axios' {
+  interface AxiosRequestConfig<D = any> {
+    /** false when the page itself shows why a call was refused for being one too many, so no toast is needed. */
+    rateLimitToast?: boolean;
+  }
+}
 
 // EPN review fix: lightweight client-side marker indicating a user has logged in
 // on this browser. Used by the 401 interceptor to distinguish "expired session"
@@ -60,14 +69,7 @@ api.interceptors.request.use(
     if (typeof window !== 'undefined') {
       // #104: CSRF Protection - include CSRF token from cookie in header for state-mutating requests
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(config.method?.toUpperCase() || '')) {
-        const csrfToken = document.cookie
-          .split('; ')
-          .find(row => row.startsWith('csrf-token='))
-          ?.split('=')[1];
-
-        if (csrfToken) {
-          config.headers['x-csrf-token'] = csrfToken;
-        }
+        Object.assign(config.headers, csrfHeaders());
       }
     }
     return config;
@@ -162,6 +164,18 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    // The csrf-token cookie lives an hour, so the first write on a page left open longer is refused. That refusal sets a
+    // new cookie and comes before any handler runs, so send the request once more with it.
+    if (
+      typeof document !== 'undefined' &&
+      !originalRequest._csrfRetry &&
+      isCsrfRejection(error.response?.status, error.response?.data) &&
+      readCsrfToken(document.cookie)
+    ) {
+      originalRequest._csrfRetry = true;
+      return api(originalRequest);
+    }
+
     // Account state codes from the backend (2026-09-30): a suspended account and a removed account are not an expired
     // session, so neither is sent through the refresh-and-redirect path below.
     const apiKind = classifyApiError(error);
@@ -244,8 +258,11 @@ api.interceptors.response.use(
     // Handle 429 Too Many Requests — rate limit exceeded
     if (error.response?.status === 429) {
       const retryAfter = error.response.headers['retry-after'];
-      const retryAfterMs = retryAfter ? parseInt(retryAfter, 10) * 1000 : 60000;
-      const message = `Rate limited. Please wait ${Math.ceil(retryAfterMs / 1000)}s before retrying.`;
+      const retryAfterMs = (parseInt(retryAfter, 10) || 60) * 1000;
+      // The server knows which limit it was, and that can be a day. A wait is only named when the server gave one.
+      const message = serverMessage(error, retryAfter
+        ? `That was a lot of requests in a short time. Please wait ${Math.ceil(retryAfterMs / 60000)} min and try again.`
+        : 'That was a lot of requests in a short time. Please wait a little and try again.');
 
       console.warn(`[429 Rate Limit] ${message}`, { retryAfter, error });
 
@@ -255,9 +272,8 @@ api.interceptors.response.use(
       // surfacing a toast on every page load when the rate limiter is active is disruptive and
       // confusing for users who haven't done anything wrong.
       const method = (originalRequest.method || '').toUpperCase();
-      // _showRateLimit429Toast: false is for a caller that shows the server's own message.
-      const wanted = (originalRequest as any)._showRateLimit429Toast;
-      const isUserAction = wanted === true || (wanted !== false && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method));
+      const isUserAction = originalRequest.rateLimitToast !== false
+        && (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || (originalRequest as any)._showRateLimit429Toast === true);
 
       if (isUserAction && typeof window !== 'undefined') {
         // Store notification in sessionStorage so components can access it (works without React context)

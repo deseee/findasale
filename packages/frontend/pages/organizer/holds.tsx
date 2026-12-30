@@ -587,7 +587,7 @@ const OrganizerHoldsPage = () => {
           {selectedIds.size > 0 && (
             <div className="relative z-50 flex flex-wrap items-center gap-3 mb-6 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3">
               <span className="text-sm font-medium text-amber-800 dark:text-amber-400">{selectedIds.size} selected</span>
-              <div className="flex gap-2 ml-auto">
+              <div className="flex flex-wrap gap-2 min-w-0 sm:ml-auto">
                 <button
                   onClick={() => handleBatch('release')}
                   disabled={batchMutation.isPending}
@@ -612,7 +612,7 @@ const OrganizerHoldsPage = () => {
                   disabled={batchMutation.isPending}
                   title="How to settle these items when marked sold"
                   aria-label="Settlement method"
-                  className="text-sm bg-white dark:bg-warm-800 border border-warm-300 dark:border-warm-600 text-warm-700 dark:text-warm-200 px-2 py-1.5 rounded-md disabled:opacity-50"
+                  className="max-w-full text-sm bg-white dark:bg-warm-800 border border-warm-300 dark:border-warm-600 text-warm-700 dark:text-warm-200 px-2 py-1.5 rounded-md disabled:opacity-50"
                 >
                   <option value="AUTO">Auto (recommended)</option>
                   <option value="RECORD">Record cash sale</option>

@@ -230,8 +230,11 @@ const shopperFAQs: FAQItem[] = [
     answer: (
       <>
         Secondhand sale items are generally sold as-is. If an item arrives damaged or doesn't match its
-        description, contact the organizer immediately with photos. The organizer may offer a refund
-        at their discretion. If you can't resolve the issue, contact{' '}
+        description, contact the organizer immediately with photos. You can also choose{' '}
+        <strong>Request Return</strong> on the receipt in{' '}
+        <Link href="/shopper/history?view=receipts" className="text-amber-600 hover:underline">your purchase history</Link>{' '}
+        until 48 hours after the sale ends, or 48 hours after you pay if the sale had already ended. From a storefront that is
+        always open you have 30 days from your payment. The organizer approves or declines the request, and makes any refund themselves, at their discretion. If you can't resolve the issue, contact{' '}
         <Link href="/contact" className="text-amber-600 hover:underline">our support team</Link> for assistance.
         All refunds are returned to your original payment method.
       </>
@@ -285,7 +288,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What happens to my rank each year?',
     answer: (
       <>
-        Nothing. You keep your rank and your XP on January 1st. A rank you have reached is yours to keep, and spending XP lowers your balance, not your rank. What starts over on January 1st (UTC) is the season board in the <Link href="/shopper/hall-of-fame" className="text-amber-600 hover:underline">Hall of Fame</Link>, which ranks Sage and Grandmaster members by the XP they earn that year. Reaching <strong>Grandmaster</strong> includes Hunt Pass free. The rank is permanent, so the pass does not expire and there is nothing to re-qualify for. If you already pay for Hunt Pass, that paid subscription keeps renewing until you cancel it on the Hunt Pass page.
+        Nothing. You keep your rank and your XP on January 1st. A rank you have reached is yours to keep, and spending XP lowers your balance, not your rank. The one exception is XP from a purchase that is refunded or charged back: that XP goes back, and so does a rank that only it reached. What starts over on January 1st (UTC) is the season board in the <Link href="/shopper/hall-of-fame" className="text-amber-600 hover:underline">Hall of Fame</Link>, which ranks Sage and Grandmaster members by the XP they earn that year. Reaching <strong>Grandmaster</strong> includes Hunt Pass free. The pass lasts as long as the rank, so there is nothing to renew or to re-qualify for. If you already pay for Hunt Pass, that paid subscription keeps renewing until you cancel it on the Hunt Pass page.
       </>
     ),
   },
@@ -301,7 +304,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What is Hunt Pass?',
     answer: (
       <>
-        Hunt Pass is the competitive layer on top of the Explorer's Guild. For $4.99/month (included free with Grandmaster rank) you get a 1.5× XP multiplier on all actions, 12-hour early access to Legendary items, seasonal challenge access with exclusive cosmetics, and the ability to create your own Treasure Trails. Learn more on the <Link href="/shopper/hunt-pass" className="text-amber-600 hover:underline">Hunt Pass page</Link>.
+        Hunt Pass is the competitive layer on top of the Explorer's Guild. For $4.99/month (included free with Grandmaster rank) you get a 1.5× XP multiplier on almost every action, 12-hour early access to Legendary items, seasonal challenge access with exclusive cosmetics, and the ability to create your own Treasure Trails. Learn more on the <Link href="/shopper/hunt-pass" className="text-amber-600 hover:underline">Hunt Pass page</Link>.
       </>
     ),
   },
@@ -551,10 +554,11 @@ const organizerFAQs: FAQItem[] = [
     question: 'Do you offer refunds to shoppers?',
     answer: (
       <>
-        All sales are final once payment is completed. If there's a genuine issue (item not as described,
-        damage, etc.), the organizer can issue a refund directly from their{' '}
+        Shoppers can ask to return an item from their receipt until 48 hours after your sale ends (or after they pay, if
+        that is later), or 30 days after they buy from an always-open storefront. You approve or decline each request and make any
+        refund yourself. If there's a genuine issue (item not as described, damage, etc.), you can issue a refund directly from your{' '}
         <Link href="/organizer/orders" className="text-amber-600 hover:underline">Orders page</Link>{' '}
-        within 30 days of purchase. Our support team can also help mediate disputes. Contact us at{' '}
+        within 30 days of purchase, or within 30 days of approving a return request. Our support team can also help mediate disputes. Contact us at{' '}
         <Link href="/contact" className="text-amber-600 hover:underline">support@finda.sale</Link>.
       </>
     ),

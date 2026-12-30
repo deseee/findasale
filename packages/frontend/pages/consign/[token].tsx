@@ -15,6 +15,8 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import axios from 'axios';
+import api from '../../lib/api';
+import { serverMessage } from '../../lib/serverMessage';
 
 interface IntakeInfo {
   organizerBusinessName: string;
@@ -76,17 +78,17 @@ const ConsignorIntakePage: React.FC = () => {
 
     setSubmitting(true);
     try {
-      await axios.post(`${apiBase()}/consignor-intake/${token}/submit`, {
+      await api.post(`/consignor-intake/${token}/submit`, {
         name: name.trim(),
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
         message: message.trim() || undefined,
         requestedStartsAt: requestedStartsAt || undefined,
-      });
+      }, { rateLimitToast: false });
       setSubmitted(true);
     } catch (err: any) {
       console.error('Error submitting intake request:', err);
-      setSubmitError(err.response?.data?.error || 'Something went wrong. Please try again.');
+      setSubmitError(serverMessage(err, 'Something went wrong. Please try again.'));
     } finally {
       setSubmitting(false);
     }

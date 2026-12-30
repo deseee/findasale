@@ -11,9 +11,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useRedirectWhen } from '../../hooks/useRedirect';
+import { ORGANIZER_RETURNS_KEY } from '../../hooks/useOrganizerReturns';
 import { useToast } from '../../components/ToastContext';
 import Head from 'next/head';
 import Link from 'next/link';
+import styles from '../../styles/payouts.module.css';
 
 import { calculateInclusiveCommission, formatInclusiveFeeRate, describeInclusiveRates, MINIMUM_TRANSACTION_FEE_LABEL } from '../../lib/platformFees';
 type Interval = 'daily' | 'weekly' | 'monthly' | 'manual';
@@ -162,6 +164,7 @@ const OrganizerPayoutsPage = () => {
       // 2-minute staleTime lapses or the page is manually refreshed: the UI would silently
       // fail to reflect the refund it just issued.
       queryClient.invalidateQueries({ queryKey: ['refund-history'] });
+      queryClient.invalidateQueries({ queryKey: ORGANIZER_RETURNS_KEY }); // a return request for it is settled now
       // Cash + card split sale: the card part was refunded automatically, the cash part is handed
       // back by the organizer. The server sends the exact amounts in cashRefundMessage.
       const cashRefundMessage: string | undefined = res?.data?.cashRefundMessage;
@@ -221,7 +224,7 @@ const OrganizerPayoutsPage = () => {
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
         {/* Header */}
         <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-4">
-          <div className="max-w-2xl mx-auto flex items-center gap-3">
+          <div className="max-w-5xl mx-auto flex items-center gap-3">
             <Link href="/organizer/dashboard" className="text-gray-500 hover:text-gray-600 dark:text-gray-400 text-sm">
               ← Dashboard
             </Link>
@@ -230,7 +233,7 @@ const OrganizerPayoutsPage = () => {
           </div>
         </div>
 
-        <div className="max-w-2xl mx-auto px-4 py-8 space-y-6">
+        <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
 
           {/* Error banner */}
           {earningsError && (
@@ -262,12 +265,12 @@ const OrganizerPayoutsPage = () => {
             {balanceLoading || scheduleLoading ? (
               <p className="text-gray-500 dark:text-gray-400 text-sm">Loading payout details…</p>
             ) : isSquareOnly ? (
-              <div className="space-y-3 text-sm text-gray-600 dark:text-gray-300">
+              <div className="max-w-3xl space-y-3 text-sm text-gray-600 dark:text-gray-300">
                 <p>{balance?.message}</p>
                 {schedule?.message && <p>{schedule.message}</p>}
               </div>
             ) : (
-              <div className="space-y-3 text-sm text-gray-600 dark:text-gray-300">
+              <div className="max-w-3xl space-y-3 text-sm text-gray-600 dark:text-gray-300">
                 <p>
                   Card payments on FindA.Sale run through Square. Connect your Square account to take card
                   payments; Square then pays your sales out to your bank automatically.
@@ -297,7 +300,7 @@ const OrganizerPayoutsPage = () => {
                       why it exists. Cash and in-person sales are money FindA.Sale never
                       handles, so the commission on them cannot come out of a card charge —
                       it collects here and is netted out of the next payout instead. */}
-                  <p className="text-sm text-gray-600 dark:text-gray-300 mt-2">
+                  <p className="max-w-3xl text-sm text-gray-600 dark:text-gray-300 mt-2">
                     Commission on cash, Venmo, and Zelle sales you rang up on the FindA.Sale POS. We never
                     touched that money, so we collect our share from your next card sale on FindA.Sale instead.
                     Sales made outside FindA.Sale carry no fee. A $100 cash sale
@@ -334,12 +337,12 @@ const OrganizerPayoutsPage = () => {
                 href={`/api/earnings/pdf?year=${new Date().getFullYear()}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
+                className="inline-flex items-center min-h-[44px] text-xs text-blue-600 dark:text-blue-400 hover:underline"
               >
                 Download {new Date().getFullYear()} PDF
               </a>
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+            <p className="max-w-3xl text-xs text-gray-500 dark:text-gray-400 mb-4">
               Item-level breakdown of your sold items. The platform fee includes card processing, so there is
               no separate processing charge. SIMPLE pays {describeInclusiveRates('SIMPLE')}; PRO and TEAMS pay{' '}
               {describeInclusiveRates('PRO')}. Every card sale has a {MINIMUM_TRANSACTION_FEE_LABEL} minimum fee.
@@ -369,43 +372,41 @@ const OrganizerPayoutsPage = () => {
                   ))}
                 </div>
 
-                {/* Item table */}
-                <div className="overflow-x-auto -mx-6 px-6">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-gray-100 dark:border-gray-700">
-                        <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Item</th>
-                        <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Sale</th>
-                        <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3 hidden md:table-cell">Date</th>
-                        <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Price</th>
-                        <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Platform fee</th>
-                        <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Net</th>
-                        <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pl-3 sticky right-0 bg-white dark:bg-gray-800">Action</th>
+                {/* Item table. Where there is no room for the columns each item is a block of its own (payouts.module.css), so a
+                    name is never cut and no column slides over the figures. The roles keep it a table there too. */}
+                <div className={`${styles.box} overflow-x-auto`}>
+                  <table className={`${styles.table} w-full text-sm`} role="table" aria-label="Earnings by item">
+                    <thead className={styles.head} role="rowgroup">
+                      <tr className="border-b border-gray-100 dark:border-gray-700" role="row">
+                        {['Item', 'Sale', 'Date', 'Price', 'Platform fee', 'Net', 'Action'].map((name, i) => (
+                          <th key={name} role="columnheader" className={`text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-4 last:pr-0 ${i < 3 ? 'text-left' : 'text-right'}`}>{name}</th>
+                        ))}
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody className={styles.body} role="rowgroup">
                       {earnings.items.map((item) => (
                         <React.Fragment key={item.purchaseId}>
-                          <tr className="group border-b border-gray-50 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-                            <td className="py-2 pr-3 text-gray-800 dark:text-gray-200 max-w-[140px] truncate">{item.itemTitle}</td>
-                            <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 hidden sm:table-cell max-w-[120px] truncate">{item.saleTitle}</td>
-                            <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 text-xs hidden md:table-cell whitespace-nowrap">
+                          <tr className={`${styles.item} ${item.shippingZip ? '' : 'border-b border-gray-100 dark:border-gray-700'} hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors`} role="row">
+                            <td className={`${styles.name} text-gray-800 dark:text-gray-200`} role="cell">{item.itemTitle}</td>
+                            <td className={`${styles.sale} text-gray-600 dark:text-gray-300`} role="cell">{item.saleTitle}</td>
+                            <td className={`${styles.date} text-gray-600 dark:text-gray-300 text-xs whitespace-nowrap`} role="cell">
                               {new Date(item.purchaseDate).toLocaleDateString()}
                             </td>
-                            <td className="py-2 pr-3 text-right text-gray-800 dark:text-gray-200 font-medium whitespace-nowrap">
+                            <td className={`${styles.figure} ${styles.price} text-gray-800 dark:text-gray-200 font-medium`} role="cell" data-label="Price">
                               ${item.salePrice.toFixed(2)}
                             </td>
-                            <td className="py-2 pr-3 text-right text-red-500 dark:text-red-400 text-xs hidden sm:table-cell whitespace-nowrap">
+                            <td className={`${styles.figure} ${styles.fee} text-red-600 dark:text-red-400`} role="cell" data-label="Platform fee">
                               −${item.platformFee.toFixed(2)}
                             </td>
-                            <td className="py-2 pr-3 text-right text-green-600 dark:text-green-400 font-semibold whitespace-nowrap">
+                            <td className={`${styles.figure} ${styles.net} text-green-700 dark:text-green-400 font-semibold`} role="cell" data-label="Net">
                               ${(item.netPayout + (item.processorFee || 0)).toFixed(2)}
                             </td>
-                            <td className="py-2 pl-3 text-right whitespace-nowrap sticky right-0 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-gray-700">
+                            <td className={styles.action} role="cell">
                               <button
                                 type="button"
                                 onClick={() => { setRefundModalItem(item); setRefundError(''); }}
-                                className="px-2.5 py-1 text-xs font-medium bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
+                                aria-label={`Refund ${item.itemTitle}`}
+                                className="min-h-[44px] min-w-[44px] px-3 text-sm font-medium bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
                               >
                                 Refund
                               </button>
@@ -414,9 +415,9 @@ const OrganizerPayoutsPage = () => {
                           {/* ADR-110 Decision Flag 3: read-only ship-to address, shown only for
                               purchases that requested native-checkout shipping. */}
                           {item.shippingZip && (
-                            <tr className="border-b border-gray-50 dark:border-gray-700">
-                              <td colSpan={7} className="pb-2 pr-3 pt-0">
-                                <p className="text-xs text-gray-500 dark:text-gray-400">
+                            <tr className={`${styles.note} border-b border-gray-100 dark:border-gray-700`} role="row">
+                              <td colSpan={7} className="pb-2" role="cell">
+                                <p className="text-xs text-gray-600 dark:text-gray-400 break-words">
                                   📦 Ship to: {[item.shippingAddressLine1, item.shippingAddressLine2, item.shippingCity, item.shippingState].filter(Boolean).join(', ')} {item.shippingZip}
                                 </p>
                                 {/* ADR-115 Phase 3 (2026-09-05): Buy Shipping Label moved to the
@@ -445,7 +446,7 @@ const OrganizerPayoutsPage = () => {
                                 ) : (
                                   <Link
                                     href="/organizer/orders"
-                                    className="inline-block mt-1 text-xs text-blue-600 dark:text-blue-400 hover:underline"
+                                    className="inline-flex items-center min-h-[44px] text-xs text-blue-600 dark:text-blue-400 hover:underline"
                                   >
                                     Manage shipping →
                                   </Link>
@@ -461,7 +462,7 @@ const OrganizerPayoutsPage = () => {
 
                 {earnings.count >= 100 && (
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 text-center">
-                    Showing most recent 100 items. Download the PDF for full history.
+                    Showing your latest 100 items and any older one with a return approved in the last 30 days. Download the PDF for full history.
                   </p>
                 )}
               </>
@@ -502,8 +503,8 @@ const OrganizerPayoutsPage = () => {
                   <tbody>
                     {refundHistory.items.map((r) => (
                       <tr key={r.purchaseId} className="border-b border-gray-50 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-                        <td className="py-2 pr-3 text-gray-800 dark:text-gray-200 max-w-[140px] truncate">{r.itemTitle}</td>
-                        <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 hidden sm:table-cell max-w-[120px] truncate">{r.saleTitle}</td>
+                        <td className="py-2 pr-3 text-gray-800 dark:text-gray-200 min-w-[7rem] [overflow-wrap:anywhere]">{r.itemTitle}</td>
+                        <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 hidden sm:table-cell min-w-[7rem] [overflow-wrap:anywhere]">{r.saleTitle}</td>
                         <td className="py-2 pr-3 text-right text-gray-800 dark:text-gray-200 whitespace-nowrap">
                           ${r.originalAmount.toFixed(2)}
                         </td>

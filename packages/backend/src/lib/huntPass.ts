@@ -2,7 +2,7 @@
  * Hunt Pass entitlement, derived at read time. One rule for the whole backend:
  *   entitled = a paid (or trial) pass that has not expired, OR Grandmaster rank (lib/explorerRank) on an account
  *   in good standing (not deleted, suspended or flagged for fraud).
- * Ranks are permanent, so a Grandmaster's included pass is permanent too. Nothing here writes anything:
+ * The included pass lasts as long as the rank does, and spending XP or a new year never ends that. Nothing here writes anything:
  * reaching Grandmaster never sets huntPass* columns and never touches a subscription or a charge.
  * Every select that feeds these helpers spreads HUNT_PASS_SELECT (or loads the whole row).
  * It only imports lib/explorerRank, which imports nothing, so any module and any test mock setup can load it.

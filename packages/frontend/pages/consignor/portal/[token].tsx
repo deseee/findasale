@@ -13,6 +13,8 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import axios from 'axios';
+import api from '../../../lib/api';
+import { serverMessage } from '../../../lib/serverMessage';
 import {
   PORTAL_SQUARE_ANCHOR,
   PortalSquarePending,
@@ -150,7 +152,7 @@ const ConsignorPortalPage: React.FC = () => {
         setData(response.data);
       } catch (err: any) {
         console.error('Error fetching consignor portal:', err);
-        setError(err.response?.data?.error || 'Portal not found');
+        setError(serverMessage(err, 'Portal not found'));
       } finally {
         setLoading(false);
       }
@@ -169,7 +171,7 @@ const ConsignorPortalPage: React.FC = () => {
       setSquare(response.data);
     } catch (err: any) {
       // Non-fatal: the rest of the portal still works; the card shows a retry.
-      setSquareError(err.response?.data?.error || 'Could not load your Square payout status.');
+      setSquareError(serverMessage(err, 'Could not load your Square payout status.'));
     }
   };
 
@@ -202,7 +204,7 @@ const ConsignorPortalPage: React.FC = () => {
     setSquareError(null);
     setSquareNotice(null);
     try {
-      const response = await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(tokenStr)}/square/start`, { change });
+      const response = await api.post(`/consignors/portal/${encodeURIComponent(tokenStr)}/square/start`, { change }, { rateLimitToast: false });
       const url = response.data?.onboardingUrl;
       if (typeof url !== 'string' || !url.startsWith('https://')) {
         throw new Error('bad url');
@@ -215,7 +217,7 @@ const ConsignorPortalPage: React.FC = () => {
         setSquareNotice('already-connected');
         fetchSquareStatus();
       } else {
-        setSquareError(err.response?.data?.error || 'Could not start the Square connection. Please try again.');
+        setSquareError(serverMessage(err, 'Could not start the Square connection. Please try again.'));
       }
       setSquareBusy(null);
     }
@@ -226,11 +228,11 @@ const ConsignorPortalPage: React.FC = () => {
     setSquareBusy('refresh');
     setSquareError(null);
     try {
-      const response = await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(tokenStr)}/square/refresh`);
+      const response = await api.post(`/consignors/portal/${encodeURIComponent(tokenStr)}/square/refresh`, undefined, { rateLimitToast: false });
       setSquare(response.data);
       setSquareNotice(response.data?.status === 'ACTIVE' ? 'connected' : null);
     } catch (err: any) {
-      setSquareError(err.response?.data?.error || 'Could not check with Square right now. Please try again.');
+      setSquareError(serverMessage(err, 'Could not check with Square right now. Please try again.'));
     } finally {
       setSquareBusy(null);
     }
@@ -241,11 +243,11 @@ const ConsignorPortalPage: React.FC = () => {
     setSquareBusy('resend');
     setSquareError(null);
     try {
-      await resendPortalPayoutConfirmation(apiBase, tokenStr);
+      await resendPortalPayoutConfirmation(tokenStr);
       setSquareNotice('link-sent');
       fetchSquareStatus();
     } catch (err: any) {
-      setSquareError(err.response?.data?.error || 'Could not send the email right now. Please try again later.');
+      setSquareError(serverMessage(err, 'Could not send the email right now. Please try again later.'));
     } finally {
       setSquareBusy(null);
     }
@@ -259,11 +261,11 @@ const ConsignorPortalPage: React.FC = () => {
     setSquareError(null);
     setSquareNotice(null);
     try {
-      const result = await disconnectPortalSquare(apiBase, tokenStr);
+      const result = await disconnectPortalSquare(tokenStr);
       setSquare({ status: result.status, canConnect: result.canConnect, payoutsFlaggedForReview: result.payoutsFlaggedForReview, pending: result.pending });
       setSquareNotice('disconnected');
     } catch (err: any) {
-      setSquareError(err.response?.data?.error || 'Could not disconnect Square right now. Please try again.');
+      setSquareError(serverMessage(err, 'Could not disconnect Square right now. Please try again.'));
     } finally {
       setSquareBusy(null);
     }
@@ -276,10 +278,10 @@ const ConsignorPortalPage: React.FC = () => {
     setRemovalBusy(true);
     setRemovalError(null);
     try {
-      await requestPortalDataRemoval(apiBase, tokenStr);
+      await requestPortalDataRemoval(tokenStr);
       setRemovalSent(true);
     } catch (err: any) {
-      setRemovalError(err.response?.data?.error || 'Could not send your request right now. Please try again later.');
+      setRemovalError(serverMessage(err, 'Could not send your request right now. Please try again later.'));
     } finally {
       setRemovalBusy(false);
     }
@@ -303,9 +305,10 @@ const ConsignorPortalPage: React.FC = () => {
       setAccepting(true);
       setAcceptError(null);
 
-      const response = await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL || '/api'}/consignors/portal/${token}/agreement/accept`,
-        { termsKey: data?.agreement?.termsKey }
+      const response = await api.post(
+        `/consignors/portal/${token}/agreement/accept`,
+        { termsKey: data?.agreement?.termsKey },
+        { rateLimitToast: false }
       );
 
       setData(prev =>
@@ -330,7 +333,7 @@ const ConsignorPortalPage: React.FC = () => {
         const fresh = await axios.get(`${apiBase}/consignors/portal/${encodeURIComponent(tokenStr)}`).catch(() => null);
         if (fresh) setData(fresh.data);
       }
-      setAcceptError(err.response?.data?.error || 'Could not record your acceptance. Please try again.');
+      setAcceptError(serverMessage(err, 'Could not record your acceptance. Please try again.'));
     } finally {
       setAccepting(false);
     }

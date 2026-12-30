@@ -264,7 +264,7 @@ const HoldButton: React.FC<HoldButtonProps> = ({
                 value={note}
                 onChange={(e) => { setNote(e.target.value); if (error) setError(null); }}
                 maxLength={200}
-                className="w-full p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full p-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="e.g., Hold for pickup tomorrow"
                 rows={2}
               />

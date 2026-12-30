@@ -1,8 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import Fuse from 'fuse.js';
+import ChatAnswer from '../components/ChatAnswer';
 import api from '../lib/api';
+import { serverMessage } from '../lib/serverMessage';
 import { auctionWorkedExample, describeInclusiveRates, MINIMUM_TRANSACTION_FEE_LABEL } from '../lib/platformFees';
 import styles from '../styles/support.module.css';
 
@@ -71,6 +73,14 @@ const FAQ_DATA = [
     question: 'Can I edit a sale after it\'s published?',
     answer:
       'Yes. You can edit the sale title, description, dates, address, and photos at any time before the sale ends. Item prices, descriptions, and photos can be edited at any time. After the sale end date, the page becomes read-only but stays visible for 30 days so shoppers can reference what sold.',
+  },
+
+  {
+    id: 'sales-6',
+    category: 'Sales Management',
+    question: 'How do return requests work?',
+    answer:
+      'A shopper can choose Request Return on their receipt until 48 hours after your sale ends. If they paid after the sale ended, like an auction winner, they have 48 hours from the payment. From a storefront that is always open they have 30 days from the payment. They can ask up to 3 times for the same purchase. You get an email and a notification, and the request shows under Return requests on your Orders page. Approve or decline it there, once. The shopper is told your answer. Approving does not send any money back: make the refund yourself with the Refund button on your Payouts page, within 30 days of approving.',
   },
 
   // Item Management FAQs
@@ -321,7 +331,21 @@ const Support: React.FC = () => {
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState('');
-  const [remainingRequests, setRemainingRequests] = useState(20);
+  // null until the server says it. Questions asked before this page was opened count too.
+  const [remainingRequests, setRemainingRequests] = useState<number | null>(null);
+  const messageList = useRef<HTMLDivElement>(null);
+  const newestMessage = useRef<HTMLDivElement>(null);
+
+  // Show the newest question or answer from its first line. Only the list moves, never the page.
+  useEffect(() => {
+    const list = messageList.current;
+    const newest = newestMessage.current;
+    if (!list || !newest) return;
+    list.scrollTo({
+      top: list.scrollTop + newest.getBoundingClientRect().top - list.getBoundingClientRect().top - 12,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+  }, [chatMessages, showChat, chatError]); // a message below the list makes it shorter
 
   // Fetch user on mount
   React.useEffect(() => {
@@ -403,28 +427,7 @@ const Support: React.FC = () => {
     setChatError('');
 
     try {
-      const res = await fetch('/api/support/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          message: chatInput,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        if (res.status === 403) {
-          setChatError('Chat is available for PRO and TEAMS tiers only.');
-        } else if (res.status === 429) {
-          setChatError('Daily chat limit reached (20 requests). Try again tomorrow.');
-        } else {
-          setChatError(data.message || 'Failed to get response');
-        }
-        return;
-      }
+      const { data } = await api.post('/support/chat', { message: chatInput }, { rateLimitToast: false });
 
       const assistantMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
@@ -434,10 +437,11 @@ const Support: React.FC = () => {
       };
 
       setChatMessages((prev) => [...prev, assistantMessage]);
-      setRemainingRequests(data.remainingRequests || 20);
-    } catch (error) {
+      if (typeof data.remainingRequests === 'number') setRemainingRequests(data.remainingRequests);
+    } catch (error: any) {
       console.error('Chat error:', error);
-      setChatError('Failed to send message. Please try again.');
+      if (typeof error?.response?.data?.remaining === 'number') setRemainingRequests(error.response.data.remaining);
+      setChatError(serverMessage(error, 'Failed to send message. Please try again.'));
     } finally {
       setChatLoading(false);
     }
@@ -523,26 +527,32 @@ const Support: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className={styles.chatMessages}>
+                    <div ref={messageList} className={styles.chatMessages} role="log" aria-live="polite" aria-label="Chat messages" tabIndex={0}>
                       {chatMessages.length === 0 ? (
                         <p className={styles.chatWelcome}>
                           Welcome! How can we help you today?
                         </p>
                       ) : (
-                        chatMessages.map((msg) => (
-                          <div key={msg.id} className={`${styles.chatMessage} ${styles[msg.role]}`}>
-                            <p>{msg.content}</p>
+                        chatMessages.map((msg, i) => (
+                          <div
+                            key={msg.id}
+                            ref={i === chatMessages.length - 1 ? newestMessage : undefined}
+                            className={`${styles.chatMessage} ${styles[msg.role]}`}
+                          >
+                            {msg.role === 'assistant' ? <ChatAnswer text={msg.content} /> : <p>{msg.content}</p>}
                           </div>
                         ))
                       )}
                       {chatLoading && <div className={styles.chatSpinner}>Thinking...</div>}
                     </div>
 
-                    {chatError && <div className={styles.chatError}>{chatError}</div>}
+                    {chatError && <div role="alert" className={styles.chatError}>{chatError}</div>}
 
                     <div className={styles.chatFooter}>
                       <p className={styles.requestsLeft}>
-                        {remainingRequests} requests left today
+                        {remainingRequests === null
+                          ? 'Up to 10 questions an hour and 20 a day'
+                          : `${remainingRequests} ${remainingRequests === 1 ? 'question' : 'questions'} left today`}
                       </p>
                       <form onSubmit={handleChatSubmit} className={styles.chatForm}>
                         <input

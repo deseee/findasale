@@ -39,7 +39,7 @@ The full list lives in [/shopper/achievements](/shopper/achievements). You'll se
 
 These are not the same thing and they don't control each other.
 
-**Rank** is a continuous measure. It goes up when your XP balance reaches the next rank's threshold, and it never goes down, even after you spend XP.
+**Rank** is a continuous measure. It goes up when your XP balance reaches the next rank's threshold, and it does not go down when you spend XP. Only XP from a purchase that was refunded or charged back goes back, with a rank that only it reached.
 
 **Achievements** are discrete unlocks. You can have a high rank with very few achievements (if you earned your XP through actions that don't hit achievement thresholds) or you can have many achievements with a lower rank (if you spread your activity across many different action types without stacking XP in one area).
 
@@ -61,7 +61,7 @@ The Hall of Fame is at [/shopper/hall-of-fame](/shopper/hall-of-fame). It's a pu
 
 **Grandmasters (all time):** Every member who has reached the Grandmaster rank, listed by total guild XP with the highest first. Grandmaster is the top of the ladder, so this board is short and hard to join.
 
-**This Season's Leaders:** Members at Sage or Grandmaster, ranked by the XP they have earned this season. A season runs from January 1 to December 31 (UTC). The board starts fresh every January 1, so everyone begins the season at zero and a newer member can outrank a long-time one with a strong year. Your rank is permanent and never resets; only the season board starts over. Early in a season it may be empty or short.
+**This Season's Leaders:** Members at Sage or Grandmaster, ranked by the XP they have earned this season. A season runs from January 1 to December 31 (UTC). The board starts fresh every January 1, so everyone begins the season at zero and a newer member can outrank a long-time one with a strong year. Your rank never resets; only the season board starts over. Early in a season it may be empty or short.
 
 Names are shown as a first name and last initial, like "Jane D.". If a member has made their collector profile public, their name links to it.
 

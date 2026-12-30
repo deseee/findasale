@@ -249,6 +249,32 @@ describe('tranches C and D by purchases', () => {
     expect(byPurchase()).toEqual([['C', 'p1', 150], ['D', 'p2', 100], ['C', 'p3', 150]]);
   });
 
+  it('a cart that paid for one pays for no other, also when the item named in the ledger was refunded', async () => {
+    for (const id of ['c1', 'c2']) await buy('buyer', id, { squarePaymentId: 'sq_cart' });
+    at('2026-11-17T10:00:00Z');
+    await tranches.releaseWaitingTranches();
+    await refund('c1'); // c2 is still paid for, so tranche C stands
+    expect(byPurchase()).toEqual([['C', 'c1', 150]]);
+    await buy('buyer', 'p2');
+    at('2026-12-02T10:00:00Z');
+    expect(await tranches.releaseWaitingTranches()).toBe(1);
+    expect(byPurchase()).toEqual([['C', 'c1', 150], ['D', 'p2', 100]]);
+  });
+
+  it('an error with one friend does not hold up the others', async () => {
+    await refer('second');
+    await buy('buyer', 'p1');
+    await buy('second', 'p2');
+    Object.defineProperty(table('purchase')[0], 'amount', { get: () => { throw new Error('connection lost'); }, enumerable: true, configurable: true });
+    at('2026-11-17T10:00:00Z');
+    expect(await tranches.releaseWaitingTranches()).toBe(1);
+    expect(byPurchase()).toEqual([['C', 'p2', 150]]);
+    expect(quiet[0]).toHaveBeenCalledTimes(1);
+    quiet[0].mockClear();
+    Object.defineProperty(table('purchase')[0], 'amount', { value: 20, enumerable: true, configurable: true });
+    expect(await tranches.releaseWaitingTranches()).toBe(1);
+  });
+
   it.each([
     ['a test purchase', { isTestTransaction: true }],
     ['a refunded one', { status: 'REFUNDED' }],

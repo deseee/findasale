@@ -132,7 +132,9 @@ async function tellAboutReview(referrerId: string): Promise<void> {
 
 /**
  * Until 2026-12-30 many sign-ups in a week were enough to hold a reward. Those holds are lifted here, and the reward is
- * judged again by today's rule when it is paid. Returns the friends whose reward was cleared. Called daily.
+ * judged again by today's rule when it is paid. Claiming a held one marked it redeemed and never paid it, so that mark goes
+ * and the reward is due now: services/referralRewardService.ts looks in the ledger before it pays, and one that was paid is
+ * only marked again. Returns the friends whose reward was cleared. Called daily.
  */
 export async function clearVelocityOnlyHolds(): Promise<string[]> {
   const held = await prisma.referralReward.findMany({
@@ -142,6 +144,10 @@ export async function clearVelocityOnlyHolds(): Promise<string[]> {
   if (held.length === 0) return [];
   const ids = held.map((reward) => reward.id);
   await prisma.$transaction([
+    prisma.referralReward.updateMany({
+      where: { id: { in: ids }, fraudReviewStatus: 'PENDING_REVIEW', redeemedAt: { not: null } },
+      data: { redeemedAt: null, deferredUntil: new Date() },
+    }),
     prisma.referralReward.updateMany({ where: { id: { in: ids }, fraudReviewStatus: 'PENDING_REVIEW' }, data: { fraudReviewStatus: 'CLEAR' } }),
     prisma.referralFraudSignal.updateMany({
       where: { referralRewardId: { in: ids }, reviewOutcome: 'PENDING' },

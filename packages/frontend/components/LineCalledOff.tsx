@@ -3,10 +3,11 @@
  * On the sale's own page it stands in place of "Sale not found". The page is gone after a reload (visitors go to the
  * city page), so LineCalledOffNotice in the site layout shows the same thing at the top of whatever page they are on.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useAuth } from './AuthContext';
+import ScrollIntoView from './ScrollIntoView';
 import { useLinePlace } from '../hooks/useLinePlace';
 import { isCalledOff, linePlaces, type LineState } from '../lib/linePlace';
 
@@ -43,13 +44,6 @@ export const LineCalledOffCard: React.FC<CardProps> = ({ state, leaving, onLeave
     </button>
   </section>
 );
-
-/** Whoever was reading further down the page would otherwise be left looking at an empty part of the one that took its place. */
-const ScrollIntoView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => box.current?.scrollIntoView?.({ block: 'center' }), []);
-  return <div ref={box}>{children}</div>;
-};
 
 /** The page that says a sale was called off, for anyone who is not in its line (or has just left it). */
 export const SaleCalledOffPage: React.FC<{ heading?: string; text?: string }> = ({

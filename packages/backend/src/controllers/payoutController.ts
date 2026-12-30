@@ -2,9 +2,11 @@
 // Feature #9: getEarningsBreakdown — item-level fee transparency
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { resolveReportingFeeRate, isInclusiveFeeEra, resolveOrganizerFeeReport } from '../utils/feeCalculator'; // 2026-09-30: fee source of truth is the inclusive model; the legacy 10/8 rate only restates pre-2026-09-24 history (resolveReportingFeeRate)
 import { buyCheapestLabel, ShippingLabelPurchaseError } from '../services/shippingLabelService';
+import { REFUND_WINDOW_DAYS } from '../services/returnService';
 import { cnpSurchargeReceiptFields } from '../services/cnpSurcharge'; // CNP surcharge (2026-09-30): refund dialog / refund history amounts
 
 /**
@@ -41,6 +43,9 @@ const SQUARE_ON_DEMAND_PAYOUT_MESSAGE =
   "On-demand payouts aren't available through FindA.Sale for Square accounts. Square settles funds to your bank automatically -- check your Square Dashboard for your payout schedule and history.";
 const NO_PROCESSOR_MESSAGE =
   'No payment processor is connected for this account yet. Complete onboarding first.';
+
+/** How many of the latest purchases the earnings breakdown lists. */
+const LISTED_PURCHASES = 100;
 
 type PayoutProcessor = 'SQUARE' | 'NONE';
 
@@ -314,8 +319,7 @@ export const getEarningsBreakdown = async (req: AuthRequest, res: Response) => {
       whereClause.saleId = saleId;
     }
 
-    const purchases = await prisma.purchase.findMany({
-      where: whereClause,
+    const latestFirst = {
       include: {
         // listingType + auctionStartPrice let resolveOrganizerFeeReport recognise an auction
         // and strip the buyer's 5% premium back out of Purchase.amount; sale.coversFee tells it
@@ -324,8 +328,16 @@ export const getEarningsBreakdown = async (req: AuthRequest, res: Response) => {
         sale: { select: { id: true, title: true, startDate: true, coversFee: true } },
       },
       orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
+    } satisfies Prisma.PurchaseFindManyArgs;
+    const purchases = await prisma.purchase.findMany({ ...latestFirst, where: whereClause, take: LISTED_PURCHASES });
+    // A return can be approved long after the purchase, and its Refund button is here: listed however many came after it
+    if (purchases.length === LISTED_PURCHASES) {
+      const approvedSince = new Date(Date.now() - REFUND_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+      purchases.push(...(await prisma.purchase.findMany({
+        ...latestFirst,
+        where: { ...whereClause, id: { notIn: purchases.map((p) => p.id) }, returnRequests: { some: { status: 'APPROVED', resolvedAt: { gte: approvedSince } } } },
+      })));
+    }
 
     const items: EarningsBreakdownItem[] = purchases.map((p) => {
       // Only used when the row has NO fee snapshot (resolveOrganizerFeeReport prefers the snapshot).

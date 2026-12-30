@@ -204,7 +204,11 @@ describe('XP', () => {
     await awardXp('u1', 'VISIT', 15);
     await awardXp('u1', 'VISIT', 15); // a concurrent award that read the old rank
     expect(mockPrisma.user.updateMany.mock.calls[0][0]).toEqual({
-      where: { id: 'u1', explorerRank: { in: ['INITIATE', 'SCOUT', 'RANGER', 'SAGE'] }, fraudSuspect: false },
+      // The XP is looked at again in the write: a refund may have taken it back since this award read it
+      where: {
+        id: 'u1', explorerRank: { in: ['INITIATE', 'SCOUT', 'RANGER', 'SAGE'] }, fraudSuspect: false,
+        OR: [{ guildXp: { gte: 12000 } }, { lifetimeXpEarned: { gte: 12000 } }],
+      },
       data: { explorerRank: 'GRANDMASTER' },
     });
     expect(mockNotify).toHaveBeenCalledTimes(1);

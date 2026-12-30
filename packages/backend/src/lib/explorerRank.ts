@@ -1,7 +1,8 @@
 /**
  * Explorer rank, one rule for the whole backend:
  *   rank = the higher of the stored rank (User.explorerRank) and the rank the XP ever earned reaches (xpTowardRank).
- * Ranks are permanent: spending XP lowers the balance, never the rank, and spent XP still counts toward the next one.
+ * Spending XP lowers the balance, never the rank, and spent XP still counts toward the next one. Only XP whose purchase was
+ * refunded or charged back stops counting, and a rank that only it reached goes with it (xpService lowerRankAfterClawBack).
  * A stored rank that lags still reads correctly. An account flagged for fraud keeps the rank it has and gets no other.
  * Every select that feeds effectiveRank spreads RANK_SELECT (or loads the whole row).
  * Keep this file free of imports so any module (and any test mock setup) can load it.

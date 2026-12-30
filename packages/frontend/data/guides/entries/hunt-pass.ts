@@ -30,7 +30,7 @@ Hunt Pass is a monthly subscription that unlocks early access to rare and legend
 
 Current pricing is at [finda.sale/pricing](/pricing). Check there: the price may change and that page is always current.
 
-If you reach Grandmaster rank, Hunt Pass is included free. Ranks are permanent, so it does not expire. If you were already paying, your paid subscription keeps renewing until you cancel it on the [Hunt Pass page](/shopper/hunt-pass).
+If you reach Grandmaster rank, Hunt Pass is included free. It lasts as long as your rank, and spending XP or a new year never takes a rank away. If you were already paying, your paid subscription keeps renewing until you cancel it on the [Hunt Pass page](/shopper/hunt-pass).
 
 ---
 

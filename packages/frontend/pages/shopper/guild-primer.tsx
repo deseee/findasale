@@ -920,7 +920,7 @@ const GuildPrimerPage = () => {
                 },
                 {
                   q: 'Can I lose my rank?',
-                  a: 'No. A rank you have reached is yours to keep. Spending XP lowers your balance, not your rank, and nothing resets it: on January 1 your rank and your XP stay exactly as they were. What starts over then (UTC) is the season board in the Hall of Fame, which ranks Sage and Grandmaster members by the XP they earn that year.',
+                  a: 'No. A rank you have reached is yours to keep. Spending XP lowers your balance, not your rank, and nothing resets it: on January 1 your rank and your XP stay exactly as they were. The one exception is XP from a purchase that is refunded or charged back: that XP goes back, and so does a rank that only it reached. What starts over then (UTC) is the season board in the Hall of Fame, which ranks Sage and Grandmaster members by the XP they earn that year.',
                 },
                 {
                   q: "What's the fastest path to Scout?",
@@ -932,7 +932,7 @@ const GuildPrimerPage = () => {
                 },
                 {
                   q: 'What happens when I reach Grandmaster?',
-                  a: 'Hunt Pass is included free with your Grandmaster rank. The rank is permanent, so the pass does not expire and there is nothing to re-qualify for in January. If you already pay for Hunt Pass, that paid subscription keeps renewing until you cancel it on the Hunt Pass page.',
+                  a: 'Hunt Pass is included free with your Grandmaster rank. The pass lasts as long as the rank, so there is nothing to renew or to re-qualify for in January. If you already pay for Hunt Pass, that paid subscription keeps renewing until you cancel it on the Hunt Pass page.',
                 },
               ].map((faq, idx) => (
                 <details key={idx} className="bg-white dark:bg-gray-800 rounded-lg p-6 border border-warm-200 dark:border-gray-700">
