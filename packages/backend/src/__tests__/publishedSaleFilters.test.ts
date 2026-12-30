@@ -12,6 +12,7 @@ const SRC = path.join(__dirname, '..');
 /** File: how many are left, and why. */
 const FINE: Record<string, [number, string]> = {
   'controllers/adminController.ts': [1, 'guide entries, not sales'],
+  'controllers/lineController.ts': [1, 'asBeforeCancel, a copy of a sale already read, not a query'],
   'jobs/organizerOnboardingDripJob.ts': [2, 'IN_APP_SALE, spread into both, has deletedAt: null'],
   'services/commandCenterService.ts': [3, 'the organizerId and deletedAt: null they are spread on'],
   'services/encyclopediaService.ts': [2, 'guide entries, not sales'],

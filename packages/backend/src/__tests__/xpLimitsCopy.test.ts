@@ -45,8 +45,8 @@ it('where the XP for a friend\'s purchase is promised, so is the wait for it', (
   const primer = read('pages/shopper/guild-primer.tsx');
   expect(primer).toContain(`makes their first purchase = ${XP_AWARDS.REFERRAL_FIRST_PURCHASE} XP, enough for Scout. It is added ${SETTLE_DAYS} days after they buy.`);
   expect(primer).toContain(`Added ${SETTLE_DAYS} days after the purchase, if it was not refunded`);
-  expect(guide('refer-a-friend')).toContain(`Your XP is added ${SETTLE_DAYS} days after the purchase`);
-  expect(guide('refer-a-friend')).toContain(`The XP follows ${SETTLE_DAYS} days after that purchase`);
+  expect(guide('refer-a-friend')).toContain(`It is added ${SETTLE_DAYS} days after your friend's purchase`);
+  expect(guide('refer-a-friend')).toContain(`The XP is added ${SETTLE_DAYS} days after your friend's first completed purchase`);
 });
 
 it('holds and early access go by rank, and the guides say so', () => {
