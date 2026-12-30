@@ -14,7 +14,7 @@ import { clearSignedInStorage } from './signedInStorage';
 // on this browser. Used by the 401 interceptor to distinguish "expired session"
 // (attempt refresh, redirect on failure) from "anonymous visitor on a public page"
 // (401 is normal — never redirect). Set on login/session-restore, cleared on logout.
-const SESSION_MARKER_KEY = 'fas_has_session';
+export const SESSION_MARKER_KEY = 'fas_has_session';
 
 export const setSessionMarker = (): void => {
   try { localStorage.setItem(SESSION_MARKER_KEY, '1'); } catch { /* SSR / storage blocked */ }
@@ -26,6 +26,14 @@ export const clearSessionMarker = (): void => {
 
 export const hasSessionMarker = (): boolean => {
   try { return localStorage.getItem(SESSION_MARKER_KEY) === '1'; } catch { return false; }
+};
+
+/** Raised once when the server ends the session, so the page can drop what it loaded as this person (AuthContext). */
+export const SESSION_ENDED_EVENT = 'fasSessionEnded';
+const endSession = (): void => {
+  const wasSignedIn = hasSessionMarker(); // several requests can fail together: only the first one raises it
+  clearSessionMarker();
+  if (wasSignedIn && typeof window !== 'undefined') window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
 };
 
 const api = axios.create({
@@ -129,7 +137,7 @@ let deletedHandled = false;
 const handleAccountDeleted = async (): Promise<void> => {
   if (typeof window === 'undefined' || deletedHandled) return;
   deletedHandled = true;
-  clearSessionMarker();
+  endSession();
   try { localStorage.removeItem('fas_shopper_cart'); } catch { /* storage blocked */ }
   void clearSignedInStorage();
   try {
@@ -201,14 +209,14 @@ api.interceptors.response.use(
         }
         if (refreshKind === 'ACCOUNT_SUSPENDED') {
           // The server ended this session (cookies cleared). Explain instead of a silent redirect to login.
-          clearSessionMarker();
+          endSession();
           handleAccountSuspended((refreshError as any)?.response?.data, 'POST');
           return Promise.reject(refreshError);
         }
         // Refresh failed — session is genuinely dead. Clear the marker so subsequent
         // 401s on public pages don't re-trigger refresh/redirect, then send to login
         // (skip if already on login to prevent reload loop).
-        clearSessionMarker();
+        endSession();
         if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
           // BQ fix (2026-07-29): this redirect fires whenever tokenVersion/organizerTokenVersion
           // no longer matches (password reset, logout-all, suspension, OR a benign tier change --

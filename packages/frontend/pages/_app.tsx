@@ -20,7 +20,7 @@ const SpeedInsights = dynamic(
   () => import('@vercel/speed-insights/next').then((m) => m.SpeedInsights),
   { ssr: false }
 );
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/react-query';
@@ -30,6 +30,7 @@ import { csrfHeaders } from '../lib/csrfHeader';
 import { CLAIM_COPY, classifyClaim, rememberClaim, type ClaimOutcome } from '../lib/claimOutcome';
 import { isLinkingGoogle } from '../lib/linkGoogle';
 import { shouldShowSwUpdateToast } from '../lib/swUpdateToast';
+import { askAgain, forgetAnswers, lookAgainAsMember } from '../lib/sessionAnswers';
 import Layout from '../components/Layout';
 import { AuthProvider, useAuth } from '../components/AuthContext';
 import { ToastProvider, useToast } from '../components/ToastContext';
@@ -560,6 +561,18 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }: AppProps) {
       })
   );
 
+  // Another person, or nobody, from here on: nothing the last one loaded may stay. The effect runs once every page below
+  // has been drawn for the new person, because this state and `user` change together.
+  const [forgottenAt, setForgottenAt] = useState(0);
+  const handlePersonChange = useCallback(() => {
+    forgetAnswers(queryClient);
+    setForgottenAt(Date.now());
+  }, [queryClient]);
+  useEffect(() => {
+    if (forgottenAt) void askAgain(queryClient, forgottenAt);
+  }, [queryClient, forgottenAt]);
+  const handleSessionRenewed = useCallback(() => lookAgainAsMember(queryClient), [queryClient]);
+
   // Support per-page layouts via getLayout function
   const getLayout = (Component as any).getLayout || ((page: React.ReactNode) => <Layout>{page}</Layout>);
 
@@ -594,7 +607,7 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }: AppProps) {
         <meta name="twitter:card" content="summary_large_image" />
       </Head>
       <ToastProvider>
-        <AuthProvider>
+        <AuthProvider onPersonChange={handlePersonChange} onSessionRenewed={handleSessionRenewed}>
           <DegradationProvider>
             <LowBandwidthProvider>
               <QueryClientProvider client={queryClient}>

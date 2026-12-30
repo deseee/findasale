@@ -286,7 +286,7 @@ describe('POST /users/setup-organizer address policy (2026-12-27)', () => {
 
 describe('GET /users/:id/rank-info', () => {
   const INCLUDED = 'Hunt Pass included free: see Rare and Legendary items right away';
-  const perksOf = async (member: any, viewerId: string): Promise<string[]> => {
+  const rankInfo = async (member: any, viewerId: string): Promise<any> => {
     const utils = jest.requireMock('../utils/rankUtils') as { getRankProgressInfo: jest.Mock; getRankBenefits: jest.Mock };
     const real = jest.requireActual('../utils/rankUtils') as Record<string, (...a: any[]) => any>;
     utils.getRankProgressInfo.mockImplementation((...a: any[]) => real.getRankProgressInfo(...a));
@@ -295,8 +295,17 @@ describe('GET /users/:id/rank-info', () => {
     const route = mockRoutes.find((x) => x.method === 'get' && x.path === '/:id/rank-info');
     const res = makeRes();
     await route.handlers[route.handlers.length - 1]({ user: { id: viewerId }, params: { id: 'm1' } }, res);
-    return res.json.mock.calls[0][0].perksUnlocked;
+    return res.json.mock.calls[0][0];
   };
+  const perksOf = async (member: any, viewerId: string): Promise<string[]> => (await rankInfo(member, viewerId)).perksUnlocked;
+
+  it('only the member themself sees their XP', async () => {
+    const member = { explorerRank: 'SCOUT', guildXp: 800 };
+    expect(await rankInfo(member, 'm1')).toMatchObject({ currentRank: 'SCOUT', guildXp: 800, xpToNextRank: 1200 });
+    const other = await rankInfo(member, 'someone');
+    expect(other.currentRank).toBe('SCOUT');
+    for (const key of ['guildXp', 'xpToNextRank', 'percentToNextRank']) expect(other).not.toHaveProperty(key);
+  });
 
   it('other viewers see the same perks for every Grandmaster, so a flag never shows', async () => {
     const plain = await perksOf({ explorerRank: 'GRANDMASTER' }, 'someone');

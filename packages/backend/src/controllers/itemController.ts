@@ -92,6 +92,7 @@ import { effectiveRank } from '../lib/explorerRank';
 import { isOwnSaleForXp, noSaleVisitXpMessage } from '../services/saleVisitXpService';
 import { PHOTO_LIST_IS_NULL } from '../utils/photoList';
 import { PAGE_ITEM_SELECT, refreshItemPages } from '../services/itemPageRefreshService'; // saved item and sale pages when an item goes on hold, off, or back on
+import { parseRarityFilter, rarityWhere, shownRarity } from '../utils/rarityFilter';
 import { isTrustedServerRequest } from '../middleware/rateLimitShared'; // getItemById tells our page renderer when a held item opens
 
 /**
@@ -5996,16 +5997,15 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
     // status in ['LIVE', 'ACTIVE'] matched no sale at all, so this feed was always empty. Items come
     // from published, non-deleted sales. Only Hunt Pass holders get here, and no early-access window applies to them
     // (isItemEmbargoedForViewer).
+    // The page's Rare and Legendary buttons send `rarity`; without it both are listed.
     const rareFindsGate = {
       sale: { status: 'PUBLISHED', deletedAt: null },
+      AND: [rarityWhere(parseRarityFilter(req.query.rarity) ?? 'RARE_OR_LEGENDARY')],
     };
 
     // Get rare/legendary items from active sales
     const rareItems = await prisma.item.findMany({
       where: {
-        rarity: {
-          in: ['RARE', 'LEGENDARY']
-        },
         isActive: true,
         ...PUBLIC_ITEM_FILTER,
         ...rareFindsGate,
@@ -6027,6 +6027,7 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
         ebayCategoryName: true,
         condition: true,
         rarity: true,
+        isLegendary: true,
         listingType: true,
         isAiTagged: true,
         createdAt: true,
@@ -6050,9 +6051,6 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
     // Get total count for pagination
     const total = await prisma.item.count({
       where: {
-        rarity: {
-          in: ['RARE', 'LEGENDARY']
-        },
         isActive: true,
         ...PUBLIC_ITEM_FILTER,
         ...rareFindsGate,
@@ -6060,7 +6058,7 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
     });
 
     res.json({
-      data: rareItems,
+      data: rareItems.map(({ isLegendary, ...item }) => ({ ...item, rarity: shownRarity({ rarity: item.rarity, isLegendary }) })),
       total,
       limit,
       offset,

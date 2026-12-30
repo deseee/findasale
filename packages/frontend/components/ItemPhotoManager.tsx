@@ -187,7 +187,7 @@ const ItemPhotoManager: React.FC<ItemPhotoManagerProps> = ({
               <button
                 type="button"
                 onClick={() => handleDelete(i)}
-                className="absolute top-1 right-1 bg-red-500 hover:bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold opacity-80 hover:opacity-100 transition-opacity"
+                className="absolute top-1 right-1 bg-red-700 hover:bg-red-800 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold transition-colors"
                 aria-label={`Remove photo ${i + 1}`}
               >
                 ×

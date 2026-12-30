@@ -144,7 +144,7 @@ const CheckInPage: React.FC = () => {
         <Head>
           <title>Checking in...</title>
         </Head>
-        <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900">
+        <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900 p-4">
           <div className="text-center">
             <div className="inline-block">
               <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-green-600"></div>
@@ -167,7 +167,7 @@ const CheckInPage: React.FC = () => {
         <Head>
           <title>Check In Error</title>
         </Head>
-        <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900">
+        <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900 p-4">
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg p-8 max-w-md w-full">
             <div className="text-center">
               <div className="text-5xl mb-4">⚠️</div>

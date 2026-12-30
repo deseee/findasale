@@ -31,6 +31,7 @@ export interface ItemSearchResult {
   category: string | null;
   condition: string | null;
   conditionGrade?: string | null;
+  rarity?: string | null;
   saleId: string;
   organizerId: string;
   businessName: string;
@@ -77,7 +78,7 @@ export function itemSearchParams(filters: ItemSearchFilters, saleFilters: SaleFi
 export function useItemSearch(filters: ItemSearchFilters, saleFilters: SaleFilters) {
   const params = itemSearchParams(filters, saleFilters);
   // Results are personal (a pass or a rank opens items early), so one person's list is never shown to the next.
-  const { user } = useAuth();
+  const { user, isLoading: sessionLoading } = useAuth();
 
   return useQuery<ItemSearchResponse>({
     queryKey: ['itemSearch', user?.id ?? null, params],
@@ -85,6 +86,7 @@ export function useItemSearch(filters: ItemSearchFilters, saleFilters: SaleFilte
       const res = await api.get('/items/search', { params });
       return res.data as ItemSearchResponse;
     },
+    enabled: !sessionLoading, // until then a member's list would be kept as the signed-out one
     staleTime: 5 * 60 * 1000, // 5 min
     // Keep showing the previous results while fetching, unless someone else signed in meanwhile
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === (user?.id ?? null) ? prev : undefined),

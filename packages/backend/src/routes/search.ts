@@ -6,7 +6,7 @@ import { getVisionLabels } from '../services/cloudAIService';
 import { upload } from '../controllers/uploadController';
 import { notifyOnSearch } from '../controllers/searchNotificationController'; // #455
 import { notEmbargoedSql, searchItemSaleIds } from '../services/itemSearchService';
-import { parseRarityFilter, rarityWhere } from '../utils/rarityFilter';
+import { parseRarityFilter, rarityWhere, shownRarity } from '../utils/rarityFilter';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { searchLimiter } from '../middleware/rateLimiter';
 import { optionalAuthenticate, AuthRequest } from '../middleware/auth';
@@ -159,6 +159,7 @@ router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, re
               category: true,
               condition: true,
               rarity: true, // the badge on the item card
+              isLegendary: true,
               status: true,
               priceBeforeMarkdown: true,
               markdownApplied: true,
@@ -265,8 +266,9 @@ router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, re
       sales: salesPage.map((sale: any) => withSaleDateFields(sale)),
       hasMoreSales,
       asOf: saleNow.toISOString(),
-      items: itemsResult.map((item: any) => ({
+      items: itemsResult.map(({ isLegendary, ...item }: any) => ({
         ...item,
+        rarity: shownRarity({ rarity: item.rarity, isLegendary }),
         sale: item.sale && withSaleDateFields(item.sale),
         price: item.price != null ? Number(item.price) : null,
       })),
@@ -560,6 +562,8 @@ router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo
         photoUrls: true,
         category: true,
         condition: true,
+        rarity: true, // the badge on the item card
+        isLegendary: true,
         status: true,
         priceBeforeMarkdown: true,
         markdownApplied: true,
@@ -579,8 +583,9 @@ router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo
 
     res.json({
       detectedLabels: labels,
-      results: items.map((item: any) => ({
+      results: items.map(({ isLegendary, ...item }: any) => ({
         ...item,
+        rarity: shownRarity({ rarity: item.rarity, isLegendary }),
         price: item.price != null ? Number(item.price) : null,
       })),
     });

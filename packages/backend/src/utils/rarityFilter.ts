@@ -11,10 +11,15 @@ export function parseRarityFilter(value: unknown): RarityFilter | undefined {
   return RARITY_FILTERS.find((filter) => filter === wanted);
 }
 
-/** Prisma form of the rarity filter, for the item list of GET /api/search. */
+/** The rarity a shopper is shown: Legendary when its organizer marked it so, whatever the price made it. */
+export function shownRarity<T extends string | null | undefined>(item: { rarity?: T; isLegendary?: boolean | null }): T | 'LEGENDARY' {
+  return item.isLegendary ? 'LEGENDARY' : (item.rarity as T);
+}
+
+/** Prisma form of the rarity filter, for the item list of GET /api/search and the Rare Finds feed. */
 export function rarityWhere(filter: RarityFilter): Prisma.ItemWhereInput {
   const legendary: Prisma.ItemWhereInput[] = [{ isLegendary: true }, { rarity: 'LEGENDARY' }];
   if (filter === 'LEGENDARY') return { OR: legendary };
-  if (filter === 'RARE') return { rarity: 'RARE' };
+  if (filter === 'RARE') return { rarity: 'RARE', isLegendary: false };
   return { OR: [...legendary, { rarity: 'RARE' }] };
 }

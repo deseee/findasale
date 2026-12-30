@@ -8,7 +8,7 @@
  */
 
 import { prisma } from '../lib/prisma';
-import type { RarityFilter } from '../utils/rarityFilter';
+import { shownRarity, type RarityFilter } from '../utils/rarityFilter';
 import { conditionFilterValues, canonicalConditionCounts } from '../utils/conditionFilter';
 import {
   LEGENDARY_EARLY_ACCESS_HOURS,
@@ -37,7 +37,7 @@ export function notEmbargoedSql(viewer: unknown): string {
 
 const RARITY_SQL: Record<RarityFilter, string> = {
   LEGENDARY: `AND (i."isLegendary" = true OR i.rarity = 'LEGENDARY')`,
-  RARE: `AND i.rarity = 'RARE'`,
+  RARE: `AND i.rarity = 'RARE' AND i."isLegendary" = false`,
   RARE_OR_LEGENDARY: `AND (i."isLegendary" = true OR i.rarity IN ('RARE', 'LEGENDARY'))`,
 };
 
@@ -70,6 +70,8 @@ export interface ItemSearchResult {
   condition: string | null;
   /** Grade letter for used goods (shown to shoppers as plain words); null when not graded. */
   conditionGrade: string | null;
+  /** The badge on the card. An item its organizer marked Legendary is LEGENDARY here. */
+  rarity: string | null;
   saleId: string;
   organizerId: string;
   businessName: string;
@@ -159,6 +161,8 @@ async function ftsSearch(params: ItemFilters & {
       i.category,
       i.condition,
       i."conditionGrade",
+      i.rarity::text AS rarity,
+      i."isLegendary",
       i."saleId",
       s."organizerId",
       o."businessName",
@@ -228,6 +232,8 @@ async function ilikeSearch(params: ItemFilters & {
       i.category,
       i.condition,
       i."conditionGrade",
+      i.rarity::text AS rarity,
+      i."isLegendary",
       i."saleId",
       s."organizerId",
       o."businessName",
@@ -334,6 +340,8 @@ async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<Sea
       i.category,
       i.condition,
       i."conditionGrade",
+      i.rarity::text AS rarity,
+      i."isLegendary",
       i."saleId",
       s."organizerId",
       o."businessName",
@@ -549,6 +557,7 @@ function mapRow(row: any): ItemSearchResult {
     category: row.category ?? null,
     condition: row.condition ?? null,
     conditionGrade: row.conditionGrade ?? null,
+    rarity: shownRarity(row) ?? null,
     saleId: row.saleId,
     organizerId: row.organizerId,
     businessName: row.businessName,

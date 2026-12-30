@@ -71,6 +71,7 @@ jest.mock('../services/marketplace/reverbConnector', () => ({ withdrawReverbList
 
 import { hasHuntPass, hasPaidHuntPass, hasRankHuntPass, huntPassSource, huntPassHolderWhere, huntPassFields } from '../lib/huntPass';
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
+import { matchesWhere } from './helpers/prismaWhereMatcher';
 import { awardXp, spendXp, applyHuntPassMultiplier, getUserXpProfile } from '../services/xpService';
 
 const streaks = require('../routes/streaks').default;
@@ -311,6 +312,28 @@ describe('perks for a Grandmaster with no pass flags', () => {
     expect(res.code).toBe(200);
     expect(mockPrisma.item.findMany).toHaveBeenCalled();
     expect((await call(getRareFindsItems, { ...GM, explorerRank: 'SAGE' })).code).toBe(403);
+  });
+
+  it('rare finds lists an item its organizer made Legendary, as Legendary, and follows the rarity buttons', async () => {
+    const rows = [
+      { id: 'rare', rarity: 'RARE', isLegendary: false },
+      { id: 'marked', rarity: 'UNCOMMON', isLegendary: true },
+      { id: 'plain', rarity: 'UNCOMMON', isLegendary: false },
+    ];
+    const find = async (rarity?: string) => {
+      const wheres: any[] = [];
+      mockPrisma.item.findMany.mockImplementation(async ({ where }: any) => { wheres.push(where); return rows.filter((r) => matchesWhere(r, { AND: where.AND })); });
+      mockPrisma.item.count.mockImplementation(async ({ where }: any) => { wheres.push(where); return rows.filter((r) => matchesWhere(r, { AND: where.AND })).length; });
+      const res = makeRes();
+      await getRareFindsItems({ user: { ...GM }, body: {}, query: rarity ? { rarity } : {} }, res);
+      expect(wheres[0]).toEqual(wheres[1]); // the pages follow the total
+      return res.body;
+    };
+    const both = await find();
+    expect(both.data).toEqual([{ id: 'rare', rarity: 'RARE' }, { id: 'marked', rarity: 'LEGENDARY' }]);
+    expect(both.total).toBe(2);
+    expect((await find('LEGENDARY')).data.map((r: any) => r.id)).toEqual(['marked']);
+    expect((await find('RARE')).data.map((r: any) => r.id)).toEqual(['rare']);
   });
 
   it('the collector league includes them', async () => {

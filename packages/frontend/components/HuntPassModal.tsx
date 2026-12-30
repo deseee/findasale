@@ -70,7 +70,8 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
       onClose={onClose}
       ariaLabelledBy="hunt-pass-modal-title"
     >
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
+      {/* AccessibleModal is the box: panel, padding and scrolling */}
+      <div>
         <div className="flex justify-between items-center mb-5">
           <h2 id="hunt-pass-modal-title" className="text-xl font-bold text-warm-900 dark:text-gray-100">{included ? 'Hunt Pass Included' : 'Upgrade to Hunt Pass'}</h2>
           <button
@@ -89,6 +90,10 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
             <li className="flex items-start gap-2">
               <span className="text-purple-600 dark:text-purple-300 font-bold">✓</span>
               <span>1.5x XP on every action</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="text-purple-600 dark:text-purple-300 font-bold">✓</span>
+              <span>Early access: see Rare and Legendary items before everyone else</span>
             </li>
             <li className="flex items-start gap-2">
               <span className="text-purple-600 dark:text-purple-300 font-bold">✓</span>
@@ -165,12 +170,12 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
                 </button>
               </>
             ) : (
-              <div className="flex gap-3">
+              <div className="flex flex-col-reverse sm:flex-row gap-3">
                 <button
                   type="button"
                   onClick={onClose}
                   disabled={isSubmitting}
-                  className="flex-1 py-2 px-4 border border-warm-300 dark:border-gray-600 rounded text-warm-700 dark:text-warm-200 hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50"
+                  className="sm:flex-1 py-2 px-4 border border-warm-300 dark:border-gray-600 rounded text-warm-700 dark:text-warm-200 hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -178,7 +183,7 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
                   type="button"
                   onClick={() => setShowCardForm(true)}
                   disabled={isSubmitting}
-                  className="flex-1 py-2 px-4 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="sm:flex-1 py-2 px-4 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Continue to payment
                 </button>

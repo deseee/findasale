@@ -108,7 +108,7 @@ const shopperFAQs: FAQItem[] = [
           <li><strong>Rare</strong>. Vintage, collectible, or high-value items that don't come up often</li>
           <li><strong>Legendary</strong>. Museum-quality, one-of-a-kind, or exceptionally rare finds</li>
         </ul>
-        Higher rarity items are surfaced in the <strong>Rare Finds</strong> feed available to Hunt Pass subscribers. Rarity is set automatically. Organizers can't manually inflate it.
+        Higher rarity items are surfaced in the <strong>Rare Finds</strong> feed available to Hunt Pass subscribers. Rarity is set automatically. An organizer can also mark a special item Legendary, and it then counts as Legendary everywhere.
       </>
     ),
   },

@@ -636,7 +636,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                   <div className="text-center">
                     <button
                       onClick={() => downloadAuthenticatedFile(`${apiBase}/organizers/${saleId}/signs/full-kit`, 'full-kit.pdf')}
-                      className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
+                      className="w-full bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
                     >
                       📦 Full Kit
                     </button>
@@ -731,7 +731,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                               <button
                                 key={clue.id}
                                 onClick={() => printQRPage(`https://finda.sale/sales/${sale?.id}/treasure-hunt-qr/${clue.id}?via=qr`, `🗺️ Clue #${idx + 1}`, `Scan at this location to unlock the clue and earn XP rewards.`, canRemoveWatermark)}
-                                className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded-lg transition-colors text-sm"
+                                className="w-full bg-teal-700 hover:bg-teal-800 text-white font-bold py-2 px-4 rounded-lg transition-colors text-sm"
                               >
                                 🗺️ Clue #{idx + 1}{clue.category ? `. ${clue.category}` : ''}
                               </button>
@@ -743,7 +743,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                         <div className="text-center">
                           <button
                             onClick={() => printQRPage(`https://finda.sale/sales/${sale?.id}/treasure-hunt-qr`, '🗺️ Treasure Hunt', 'Scan at this location to unlock the next clue and earn XP rewards.', canRemoveWatermark)}
-                            className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
+                            className="w-full bg-teal-700 hover:bg-teal-800 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
                           >
                             🗺️ Treasure Hunt
                           </button>

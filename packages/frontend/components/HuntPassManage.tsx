@@ -15,7 +15,7 @@
 
 import React, { useState } from 'react';
 import { useAuth } from './AuthContext';
-import { huntPassIncludedWithRank } from '../lib/huntPass';
+import { huntPassDate, huntPassIncludedWithRank } from '../lib/huntPass';
 import { useToast } from './ToastContext';
 import AccessibleModal from './AccessibleModal';
 import {
@@ -26,13 +26,6 @@ import {
 
 interface Props {
   variant?: 'page' | 'card';
-}
-
-function formatLongDate(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 }
 
 const HuntPassManage: React.FC<Props> = ({ variant = 'card' }) => {
@@ -74,7 +67,7 @@ const HuntPassManage: React.FC<Props> = ({ variant = 'card' }) => {
     );
   }
 
-  const endDate = formatLongDate(status.huntPassExpiry);
+  const endDate = huntPassDate(status.huntPassExpiry);
   const canManage = status.huntPassBillingProcessor === 'square' || !!status.huntPassSubscriptionId;
   const scheduled = !!status.huntPassCancelAtPeriodEnd;
   const includedWithRank = huntPassIncludedWithRank(status) || huntPassIncludedWithRank(user);
@@ -144,12 +137,12 @@ const HuntPassManage: React.FC<Props> = ({ variant = 'card' }) => {
             type="button"
             onClick={handleResume}
             disabled={resume.isPending}
-            className="mt-3 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-60 px-4 py-2 text-sm font-semibold text-white"
+            className="mt-3 rounded-lg bg-green-700 hover:bg-green-800 disabled:opacity-60 px-4 py-2 text-sm font-semibold text-white"
           >
             {resume.isPending ? 'Turning back on...' : 'Keep my Hunt Pass'}
           </button>
           {endDate && (
-            <p className="mt-2 text-xs text-warm-500 dark:text-warm-400">
+            <p className="mt-2 text-xs text-warm-600 dark:text-warm-400">
               Changed your mind? Keep your Hunt Pass any time before {endDate} and it will renew as usual.
             </p>
           )}
@@ -185,7 +178,7 @@ const HuntPassManage: React.FC<Props> = ({ variant = 'card' }) => {
       )}
 
       <AccessibleModal isOpen={confirmOpen} onClose={() => !cancel.isPending && setConfirmOpen(false)} ariaLabelledBy="cancel-hunt-pass-title">
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-md p-6">
+        <div>
           <h2 id="cancel-hunt-pass-title" className="text-xl font-bold text-warm-900 dark:text-warm-100 mb-3">
             Cancel your Hunt Pass?
           </h2>

@@ -8,6 +8,9 @@
 jest.mock('../lib/prisma', () => ({
   prisma: {
     saleCheckin: { findMany: jest.fn() },
+    sale: { findUnique: jest.fn() },
+    organizer: { findUnique: jest.fn() },
+    workspaceMember: { findFirst: jest.fn(), findMany: jest.fn() },
     purchase: { findMany: jest.fn(), findFirst: jest.fn() },
     review: { findFirst: jest.fn() },
     favorite: { count: jest.fn(), findFirst: jest.fn() },
@@ -43,6 +46,10 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
 function resetMocks() {
   jest.clearAllMocks();
   db.saleCheckin.findMany.mockResolvedValue([]);
+  db.sale.findUnique.mockResolvedValue({ organizerId: 'org-x' });
+  db.organizer.findUnique.mockResolvedValue(null);
+  db.workspaceMember.findFirst.mockResolvedValue(null);
+  db.workspaceMember.findMany.mockResolvedValue([]);
   db.purchase.findMany.mockResolvedValue([]);
   db.purchase.findFirst.mockResolvedValue(null);
   db.review.findFirst.mockResolvedValue(null);
@@ -114,6 +121,26 @@ describe('attendance stamps', () => {
     expect(data.placeLabel).toBe('Paw Paw, MI');
     expect(data.saleId).toBe('s1');
     expect(res.newStamps.map((s) => s.key)).toEqual(['FIRST_STEPS']);
+  });
+
+  it.each([
+    ['the organizer', { id: 'org-1' }, []],
+    ['a team member', null, [{ workspace: { ownerId: 'org-1' } }]],
+  ])('%s gets no stamp and no tally at their own sale, and still does at another', async (_who, own, memberships) => {
+    db.organizer.findUnique.mockResolvedValue(own);
+    db.workspaceMember.findMany.mockResolvedValue(memberships);
+    db.workspaceMember.findFirst.mockResolvedValue(memberships.length > 0 ? { id: 'm1' } : null);
+    db.sale.findUnique.mockResolvedValue({ organizerId: 'org-1' });
+    const ownSale = { saleId: 'own', checkinAt: new Date(), sale: { ...pawPaw, organizerId: 'org-1' } };
+    db.saleCheckin.findMany.mockResolvedValue([ownSale]);
+    expect((await awardStampDetailed('u1', 'ATTEND_SALE', 'own', 'own')).newStamps).toEqual([]);
+    expect(db.shopperStamp.upsert).not.toHaveBeenCalled();
+    await evaluatePassport('u1', ['attendance']); // opening the passport later does not add it either
+    expect(createdKeys()).toEqual([]);
+
+    db.saleCheckin.findMany.mockResolvedValue([ownSale, { saleId: 's2', checkinAt: new Date(), sale: { ...pawPaw, organizerId: 'org-2' } }]);
+    await evaluatePassport('u1', ['attendance']);
+    expect(db.shopperPassportStamp.create.mock.calls.map((c: any[]) => c[0].data.saleId)).toEqual(['s2']);
   });
 
   it('records retroactive stamps silently (seenAt set, no toast)', async () => {

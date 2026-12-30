@@ -8,6 +8,7 @@ const mockDebounced = jest.fn();
 const mockSales = jest.fn();
 jest.mock('../lib/prisma', () => ({ prisma: { sale: { findMany: (...a: unknown[]) => mockSales(...a) } } }));
 jest.mock('../services/revalidationService', () => ({
+  MAX_TAKEDOWN_ITEM_PATHS: 100,
   citySlugFromCityState: (city: string, state: string) => (city ? `${city}-${state}`.toLowerCase() : null),
   triggerRevalidation: (...a: unknown[]) => mockTrigger(...a),
   debouncedTriggerSaleAndCityRevalidation: (...a: unknown[]) => mockDebounced(...a),
@@ -23,7 +24,7 @@ const item = (over: Partial<PageItem> = {}): PageItem => ({
   createdAt: at(-100), earlyAccessUntil: null, isLegendary: false, legendaryVisibleAt: at(-90), ...over,
 });
 const HELD = { isLegendary: true, legendaryVisibleAt: at(12) };
-const BOTH = ['/items/i1', '/sales/s1'];
+const BOTH = ['/sales/s1', '/items/i1'];
 
 beforeEach(async () => {
   mockTrigger.mockReset().mockResolvedValue(undefined);
@@ -42,7 +43,7 @@ describe('pagesToRefresh', () => {
     ['hidden', {}, { isActive: false }, BOTH],
     ['unpublished', {}, { draftStatus: 'DRAFT' }, BOTH],
     ['shown again', { isActive: false }, {}, BOTH],
-    ['moved to another sale', {}, { saleId: 's2' }, ['/items/i1', '/sales/s1', '/sales/s2']],
+    ['moved to another sale', {}, { saleId: 's2' }, ['/sales/s1', '/sales/s2', '/items/i1']],
     ['put into inventory', {}, { saleId: null }, BOTH],
     ['a new title or price', {}, {}, []],
     ['made Legendary, already open to everyone', {}, { isLegendary: true }, []],
@@ -61,7 +62,7 @@ describe('pagesToRefresh', () => {
 
   it('names a sale once for many of its items', () => {
     const many = ['a', 'b', 'c'].map((id) => item({ id }));
-    expect(pagesToRefresh(many, [], NOW)).toEqual(['/items/a', '/sales/s1', '/items/b', '/items/c']);
+    expect(pagesToRefresh(many, [], NOW)).toEqual(['/sales/s1', '/items/a', '/items/b', '/items/c']);
   });
 });
 
@@ -83,8 +84,33 @@ describe('refreshItemPages', () => {
   it('sends the pages in groups the page server can finish in time', async () => {
     const many = [...Array(45).keys()].map((i) => item({ id: `i${i}` }));
     await refreshItemPages(many, []);
-    expect(mockTrigger.mock.calls.map((c: any[]) => c[0].length)).toEqual([20, 20, 6]);
+    expect(mockTrigger.mock.calls.map((c: any[]) => c[0].length)).toEqual([...Array(9).fill(5), 1]);
     expect(new Set(mockTrigger.mock.calls.flatMap((c: any[]) => c[0])).size).toBe(46);
+  });
+
+  it('caps the item pages: sale pages first, then what the public may no longer see, and says what waits', async () => {
+    const quiet = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const back = [...Array(60).keys()].map((i) => item({ id: `back${i}`, isActive: false }));
+    const gone = [...Array(70).keys()].map((i) => item({ id: `gone${i}`, saleId: 's2' }));
+    await refreshItemPages([...back, ...gone], [...back.map((lot) => ({ ...lot, isActive: true })), ...gone.map((lot) => ({ ...lot, isActive: false }))]);
+    const sent = mockTrigger.mock.calls.flatMap((c: any[]) => c[0] as string[]);
+    expect(sent.slice(0, 2).sort()).toEqual(['/sales/s1', '/sales/s2']);
+    expect(sent).toHaveLength(102);
+    expect(sent.slice(2, 72).every((path) => path.startsWith('/items/gone'))).toBe(true);
+    expect(quiet.mock.calls[0][0]).toContain('30 of 130 item pages');
+    quiet.mockRestore();
+  });
+
+  it('asks once more for the pages that failed, and only for those', async () => {
+    const quiet = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockTrigger.mockResolvedValueOnce(['/items/i1']);
+    await refreshItemPages([item()], []);
+    expect(mockTrigger.mock.calls.map((c: any[]) => c[0])).toEqual([BOTH, ['/items/i1']]);
+    mockTrigger.mockReset().mockResolvedValue(['/items/i1']); // it fails again: no third try
+    await refreshItemPages([item()], []);
+    expect(mockTrigger).toHaveBeenCalledTimes(2);
+    expect(quiet).toHaveBeenCalled();
+    quiet.mockRestore();
   });
 
   it('asks for the sale page of a new held item, and nothing for a change nobody sees', async () => {

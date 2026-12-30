@@ -129,9 +129,9 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
   const router = useRouter();
   const { category } = router.query as { category: string };
 
-  const { user } = useAuth();
+  const { user, isLoading: sessionLoading } = useAuth();
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isPending: isLoading, isError, refetch } = useQuery({
     // Per person: a pass or a rank opens items early, so one member's list is never shown to the next.
     queryKey: ['category-items', category, user?.id ?? null],
     queryFn: async () => {
@@ -142,7 +142,7 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
         pagination: { total: number; page: number; pages: number };
       };
     },
-    enabled: !!category,
+    enabled: !!category && !sessionLoading, // until then a member's list would be kept as the signed-out one
     staleTime: 60_000,
     // The saved page holds the public list. A member sees it only while their own loads.
     initialData: initialData && category && !user ? initialData : undefined,

@@ -147,10 +147,10 @@ function LeaguePage() {
               <table className="w-full">
                 <thead>
                   <tr className="bg-gray-50 dark:bg-gray-700 border-b border-gray-200 dark:border-gray-600">
-                    <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900 dark:text-white">Rank</th>
-                    <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900 dark:text-white">Name</th>
-                    <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900 dark:text-white">Level</th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-gray-900 dark:text-white">XP</th>
+                    <th className="px-2 sm:px-6 py-3 sm:py-4 text-left text-sm font-semibold text-gray-900 dark:text-white">Rank</th>
+                    <th className="px-2 sm:px-6 py-3 sm:py-4 text-left text-sm font-semibold text-gray-900 dark:text-white">Name</th>
+                    <th className="px-2 sm:px-6 py-3 sm:py-4 text-left text-sm font-semibold text-gray-900 dark:text-white">Level</th>
+                    <th className="px-2 sm:px-6 py-3 sm:py-4 text-right text-sm font-semibold text-gray-900 dark:text-white">XP</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -163,14 +163,14 @@ function LeaguePage() {
                           : 'hover:bg-gray-50 dark:hover:bg-gray-700/50'
                       }`}
                     >
-                      <td className="px-6 py-4 text-lg font-bold text-gray-900 dark:text-white">
+                      <td className="px-2 sm:px-6 py-3 sm:py-4 text-lg font-bold text-gray-900 dark:text-white">
                         {entry.position === 1 && '🥇'}
                         {entry.position === 2 && '🥈'}
                         {entry.position === 3 && '🥉'}
                         {entry.position > 3 && entry.position}
                       </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
+                      <td className="px-2 sm:px-6 py-3 sm:py-4">
+                        <div className="flex flex-wrap items-center gap-1 sm:gap-2">
                           <span className="font-medium text-gray-900 dark:text-white">{entry.name}</span>
                           {userHasHuntPass(entry) && (
                             <span className="inline-flex px-2 py-1 bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-xs font-bold rounded items-center gap-1">
@@ -184,10 +184,10 @@ function LeaguePage() {
                           )}
                         </div>
                       </td>
-                      <td className="px-6 py-4">
-                        <RankBadge rank={entry.explorerRank as ExplorerRank} />
+                      <td className="px-2 sm:px-6 py-3 sm:py-4">
+                        <RankBadge rank={entry.explorerRank as ExplorerRank} size="sm" />
                       </td>
-                      <td className="px-6 py-4 text-right font-semibold text-gray-900 dark:text-white">
+                      <td className="px-2 sm:px-6 py-3 sm:py-4 text-right font-semibold text-gray-900 dark:text-white">
                         {entry.guildXp.toLocaleString()}
                       </td>
                     </tr>

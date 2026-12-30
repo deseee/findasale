@@ -94,14 +94,14 @@ const HuntPassPage = () => {
               <div className="text-center mb-8">
                 <div className="text-5xl mb-4">✓</div>
                 <h2 className="text-3xl font-bold text-green-700 dark:text-green-300 mb-2">Hunt Pass Active</h2>
-                <p className="text-green-600 dark:text-green-400">You're earning 1.5x XP on every action</p>
+                <p className="text-green-800 dark:text-green-300">You're earning 1.5x XP on every action</p>
               </div>
               <div className="mb-6">
                 <HuntPassManage variant="page" />
               </div>
               <Link
                 href="/shopper/dashboard"
-                className="w-full block text-center py-3 px-4 bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg transition-colors"
+                className="w-full block text-center py-3 px-4 bg-green-700 hover:bg-green-800 text-white font-bold rounded-lg transition-colors"
               >
                 Back to Dashboard
               </Link>

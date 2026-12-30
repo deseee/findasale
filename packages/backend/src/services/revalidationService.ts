@@ -34,16 +34,18 @@ export function citySlugFromCityState(city: string | null | undefined, state: st
 /**
  * Fire an on-demand revalidation request for a batch of paths. Never throws —
  * logs and returns on any failure so callers can call this without wrapping
- * every call site in its own try/catch.
+ * every call site in its own try/catch. Returns the paths that were not made
+ * again (all of them when the request itself failed), for a caller that wants
+ * to ask once more.
  */
-export async function triggerRevalidation(paths: string[]): Promise<void> {
+export async function triggerRevalidation(paths: string[]): Promise<string[]> {
   const uniquePaths = Array.from(new Set(paths.filter((p) => typeof p === 'string' && p.startsWith('/'))));
-  if (uniquePaths.length === 0) return;
+  if (uniquePaths.length === 0) return [];
 
   const secret = process.env.REVALIDATE_SECRET;
   if (!secret) {
     console.warn('[revalidationService] REVALIDATE_SECRET not set — skipping on-demand revalidation for', uniquePaths);
-    return;
+    return []; // asking again would not help
   }
 
   // Matches the FRONTEND_URL fallback pattern already used in stripeConnectController.ts.
@@ -74,10 +76,19 @@ export async function triggerRevalidation(paths: string[]): Promise<void> {
         `[revalidationService] Revalidation request failed (status=${response.status}, body=${body || '<empty>'}) for ${uniquePaths.length} path(s):`,
         uniquePaths.slice(0, 5)
       );
-      return;
+      return uniquePaths;
+    }
+
+    // One page can fail while the rest are done: the page server then answers 207 and names it.
+    const answer = (await response.json().catch(() => null)) as { results?: { path: string; revalidated: boolean }[] } | null;
+    const failed = (answer?.results ?? []).filter((result) => !result.revalidated).map((result) => result.path);
+    if (failed.length > 0) {
+      console.error(`[revalidationService] ${failed.length} of ${uniquePaths.length} path(s) were not made again:`, failed.slice(0, 5));
+      return failed;
     }
 
     console.log(`[revalidationService] Revalidated ${uniquePaths.length} path(s):`, uniquePaths);
+    return [];
   } catch (err) {
     // Same diagnostic-message-first fix as the !response.ok branch above, plus
     // err.name so an AbortError (client-side REVALIDATE_TIMEOUT_MS fired) is
@@ -88,6 +99,7 @@ export async function triggerRevalidation(paths: string[]): Promise<void> {
       `[revalidationService] Revalidation request errored (${errName}: ${errMessage}) for ${uniquePaths.length} path(s):`,
       uniquePaths.slice(0, 5)
     );
+    return uniquePaths;
   }
 }
 

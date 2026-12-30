@@ -295,12 +295,12 @@ describe('signed-in shoppers: their own early access, and nobody else gets their
 });
 
 describe('the rarity filter', () => {
-  const rows = [row('common'), row('rare', { rarity: 'RARE' }), row('legendary', { rarity: 'LEGENDARY' }), row('marked', { isLegendary: true })];
+  const rows = [row('common'), row('rare', { rarity: 'RARE' }), row('legendary', { rarity: 'LEGENDARY' }), row('marked', { isLegendary: true }), row('rareMarked', { rarity: 'RARE', isLegendary: true })];
   const cases: Array<[string, string[], string | null]> = [
-    ['RARE', ['rare'], `AND i.rarity = 'RARE'`],
-    ['LEGENDARY', ['legendary', 'marked'], `AND (i."isLegendary" = true OR i.rarity = 'LEGENDARY')`],
-    ['rare_or_legendary', ['legendary', 'marked', 'rare'], `AND (i."isLegendary" = true OR i.rarity IN ('RARE', 'LEGENDARY'))`],
-    ['something else', ['common', 'legendary', 'marked', 'rare'], null],
+    ['RARE', ['rare'], `AND i.rarity = 'RARE' AND i."isLegendary" = false`],
+    ['LEGENDARY', ['legendary', 'marked', 'rareMarked'], `AND (i."isLegendary" = true OR i.rarity = 'LEGENDARY')`],
+    ['rare_or_legendary', ['legendary', 'marked', 'rare', 'rareMarked'], `AND (i."isLegendary" = true OR i.rarity IN ('RARE', 'LEGENDARY'))`],
+    ['something else', ['common', 'legendary', 'marked', 'rare', 'rareMarked'], null],
   ];
 
   it.each(cases)('%s', async (rarity, ids, sqlPart) => {
@@ -316,5 +316,17 @@ describe('the rarity filter', () => {
       if (sqlPart) expect(sql).toContain(sqlPart);
       else expect(sql).not.toContain('something');
     }
+  });
+
+  it('both searches answer Legendary for an item its organizer made Legendary', async () => {
+    const marked = { id: 'm', title: 'Lamp', price: 45, rarity: 'UNCOMMON', isLegendary: true };
+    mockPrisma.item.findMany.mockResolvedValue([marked]);
+    const all = makeRes();
+    await handler('get', '/')({ query: { q: 'lamp' } }, all);
+    expect(all.body.items[0].rarity).toBe('LEGENDARY');
+    expect(all.body.items[0]).not.toHaveProperty('isLegendary');
+
+    mockPrisma.$queryRawUnsafe.mockImplementation(async (sql: string) => (sql.includes('COUNT(*)') ? [{ count: 1 }] : [marked]));
+    expect((await searchItems({ q: 'lamp' })).data[0].rarity).toBe('LEGENDARY');
   });
 });

@@ -17,6 +17,13 @@ export const userHasHuntPass = (u: HuntPassHolder | null | undefined): boolean =
 export const huntPassIncludedWithRank = (u: HuntPassHolder | null | undefined): boolean =>
   u?.huntPassSource === 'rank';
 
+/** The day a pass ends or renews, "October 28, 2026". In UTC, like the server's messages (backend routes/streaks.ts). */
+export function huntPassDate(iso: string | null | undefined): string {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** Grandmaster perk about the included pass. */
 export const INCLUDED_PASS_PERK = 'Hunt Pass included free: see Rare and Legendary items right away';
 

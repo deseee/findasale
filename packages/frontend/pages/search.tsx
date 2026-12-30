@@ -19,7 +19,7 @@ import { SkeletonGrid } from '../components/SkeletonCards';
 // Sprint 4b: FTS item search
 import ItemSearch from '../components/ItemSearch';
 import FilterSidebar from '../components/FilterSidebar';
-import { firstValue, panelFiltersFromQuery, saleTypeLabel, savedFiltersFor } from '../lib/searchFilters';
+import { firstValue, panelFiltersFromQuery, saleTypeLabel, savedFiltersFor, setTabParam, tabFromQuery, type SearchTab } from '../lib/searchFilters';
 import ItemSearchResults from '../components/ItemSearchResults';
 import ItemCard from '../components/ItemCard'; // Feature 67: Use main ItemCard with social proof
 import { getItemImageUrl } from '../lib/imageUtils';
@@ -27,13 +27,12 @@ import {
   useItemSearch,
   useFilterSync,
   filtersFromQuery,
+  queryWithItemFilters,
   type ItemSearchFilters,
 } from '../hooks/useItemSearch';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/ToastContext';
 import { Bookmark, X } from 'lucide-react';
-
-type SearchTab = 'all' | 'sales' | 'items';
 
 const SUGGESTED_CATEGORIES = ['Furniture', 'Antiques', 'Clothing', 'Books', 'Tools', 'Jewelry'];
 
@@ -57,10 +56,11 @@ const CATEGORIES = [
 
 const SearchPage = () => {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isLoading: sessionLoading } = useAuth();
   const { showToast } = useToast();
   const [isSavingSearch, setIsSavingSearch] = useState(false);
-  const [tab, setTab] = useState<SearchTab>('all');
+  const [tab, setTab] = useState<SearchTab>(() => tabFromQuery(router.isReady ? router.query : {}));
+  const openedTab = useRef(tab); // the tab asked for last, ahead of the address
   const [visualResults, setVisualResults] = useState<VisualSearchData | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
@@ -160,7 +160,7 @@ const SearchPage = () => {
   // Each later page sends back the time the first one was made for, so a sale that ends in between hides no other.
   const {
     data,
-    isLoading,
+    isPending: isLoading, // also while the session is not known yet
     isError,
     isRefetching,
     refetch,
@@ -189,7 +189,7 @@ const SearchPage = () => {
     initialPageParam: { page: 1 } as { page: number; asOf?: string },
     getNextPageParam: (lastPage, _pages, lastPageParam) =>
       lastPage.hasMoreSales ? { page: lastPageParam.page + 1, asOf: lastPage.asOf } : undefined,
-    enabled: q.length >= 2,
+    enabled: q.length >= 2 && !sessionLoading, // until then a member's results would be kept as the signed-out ones
     staleTime: 30_000,
   });
 
@@ -211,6 +211,7 @@ const SearchPage = () => {
   }, [isFetchingNextPage, hasNextPage]);
 
   // Update URL when filters change
+  const addressMoved = useRef(false); // set when a filter change has just written the address
   const handleFiltersChange = (newFilters: SearchFilters) => {
     setFilters(newFilters);
 
@@ -227,7 +228,9 @@ const SearchPage = () => {
     // The Items tab's order stays in the address for when the shopper goes back to it
     const itemSort = firstValue(router.query.sort);
     if (itemSort) queryParams.set('sort', itemSort);
+    setTabParam(queryParams, openedTab.current);
 
+    addressMoved.current = true;
     router.push(`/search?${queryParams.toString()}`, undefined, { shallow: true });
   };
 
@@ -249,6 +252,7 @@ const SearchPage = () => {
     if (filters.saleSubtype) queryParams.set('saleSubtype', filters.saleSubtype);
     const itemSort = firstValue(router.query.sort);
     if (itemSort) queryParams.set('sort', itemSort);
+    setTabParam(queryParams, openedTab.current);
 
     router.push(`/search?${queryParams.toString()}`);
   };
@@ -298,11 +302,30 @@ const SearchPage = () => {
   // The other tabs change the address, so the Items tab starts from it. A price still being typed goes into the address
   // now, and useFilterSync hands it over from there.
   const applyTypedPriceRef = useRef<() => void>(null);
+  // The open tab stays in the address, so a reload or a shared link comes back to it.
   const openTab = (next: SearchTab) => {
+    if (next === openedTab.current) return;
+    openedTab.current = next;
+    addressMoved.current = false;
     applyTypedPriceRef.current?.();
+    if (!addressMoved.current) {
+      // Leaving the Items tab, a filter chosen a moment ago may not be the address yet, so it is written again
+      const params = tab === 'items' ? queryWithItemFilters(router.query, itemFilters) : queryWithItemFilters(router.query, filtersFromQuery(router.query));
+      router.replace(`/search?${setTabParam(params, next).toString()}`, undefined, { shallow: true });
+    }
     if (next === 'items' && tab !== 'items') setItemFilters(filtersFromQuery(router.query));
     setTab(next);
   };
+
+  // Back, a link or a reload brings another tab. Its item filters come from the same address.
+  const addressTab = tabFromQuery(router.query);
+  useEffect(() => {
+    if (!router.isReady || addressTab === openedTab.current) return;
+    openedTab.current = addressTab;
+    if (addressTab === 'items') setItemFilters(filtersFromQuery(router.query));
+    setTab(addressTab);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router.isReady, addressTab]);
 
   const updateItemFilters = (next: Partial<ItemSearchFilters>) =>
     setItemFilters((prev) => ({ ...prev, ...next }));
@@ -312,7 +335,7 @@ const SearchPage = () => {
 
   const {
     data: itemData,
-    isLoading: itemLoading,
+    isPending: itemLoading,
     isError: itemError,
     isPlaceholderData: itemsAreForOldSearch,
     refetch: itemRefetch,
@@ -450,7 +473,7 @@ const SearchPage = () => {
               </div>
             ) : (
               <div className="text-center py-8 mb-12">
-                <p className="text-warm-500 dark:text-warm-400">No items found matching your photo. Try searching by text.</p>
+                <p className="text-warm-600 dark:text-warm-400">No items found matching your photo. Try searching by text.</p>
               </div>
             )}
 
@@ -488,7 +511,7 @@ const SearchPage = () => {
             {/* Empty / short query state: inside flex so sidebar stays top-aligned */}
             {!q && !isShowingVisualResults && (
               <div className="text-center py-16">
-                <p className="text-warm-500 dark:text-warm-400 text-lg mb-6">What are you looking for?</p>
+                <p className="text-warm-600 dark:text-warm-400 text-lg mb-6">What are you looking for?</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {SUGGESTED_CATEGORIES.map((cat) => (
                     <Link
@@ -504,7 +527,7 @@ const SearchPage = () => {
             )}
 
             {q && q.length < 2 && (
-              <p className="text-center text-warm-500 dark:text-warm-400 py-8">Please enter at least 2 characters.</p>
+              <p className="text-center text-warm-600 dark:text-warm-400 py-8">Please enter at least 2 characters.</p>
             )}
 
             {q && q.length >= 2 && (
@@ -538,7 +561,7 @@ const SearchPage = () => {
                       <section className="mb-10">
                         {tab === 'all' && (
                           <h2 className="text-lg font-semibold text-warm-900 dark:text-warm-100 mb-4">
-                            Sales <span className="text-warm-400 font-normal">({salesCountLabel})</span>
+                            Sales <span className="text-warm-600 dark:text-warm-400 font-normal">({salesCountLabel})</span>
                           </h2>
                         )}
                         {salesCount > 0 ? (
@@ -602,7 +625,7 @@ const SearchPage = () => {
                             </p>
                           </>
                         ) : (
-                          <p className="text-warm-400 text-sm py-4">No sales found for "{q}".</p>
+                          <p className="text-warm-600 dark:text-warm-400 text-sm py-4">No sales found for "{q}".</p>
                         )}
                       </section>
                     )}
@@ -611,7 +634,7 @@ const SearchPage = () => {
                     {tab === 'all' && (
                       <section>
                         <h2 className="text-lg font-semibold text-warm-900 dark:text-warm-100 mb-4">
-                          Items <span className="text-warm-400 font-normal">({itemsCount})</span>
+                          Items <span className="text-warm-600 dark:text-warm-400 font-normal">({itemsCount})</span>
                         </h2>
                         {itemsCount > 0 ? (
                           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -620,7 +643,7 @@ const SearchPage = () => {
                             ))}
                           </div>
                         ) : (
-                          <p className="text-warm-400 text-sm py-4">No items found for &ldquo;{q}&rdquo;.</p>
+                          <p className="text-warm-600 dark:text-warm-400 text-sm py-4">No items found for &ldquo;{q}&rdquo;.</p>
                         )}
                       </section>
                     )}

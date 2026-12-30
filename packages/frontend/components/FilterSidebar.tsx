@@ -7,6 +7,7 @@ import React from 'react';
 import { SearchFacets, ItemSearchFilters } from '../hooks/useItemSearch';
 import { SHOPPER_CONDITION_FILTER_OPTIONS, normalizeConditionFilterValue } from '../lib/shopperCondition';
 import { RARITY_FILTER_OPTIONS } from '../lib/rarityFilter';
+import { formatCategoryLabel } from '../lib/itemConstants';
 
 const CATEGORIES = [
   'furniture', 'decor', 'vintage', 'textiles', 'collectibles',
@@ -65,7 +66,7 @@ const CheckRow = ({
       onChange={onToggle}
       className="w-4 h-4 rounded border-warm-300 dark:border-gray-600 text-amber-600 focus:ring-amber-500"
     />
-    <span className="flex-1 text-sm text-warm-800 dark:text-gray-200 capitalize group-hover:text-warm-900 dark:group-hover:text-gray-100">
+    <span className="flex-1 text-sm text-warm-800 dark:text-gray-200 group-hover:text-warm-900 dark:group-hover:text-gray-100">
       {label}
     </span>
     {count !== null && (
@@ -110,7 +111,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
           return (
             <CheckRow
               key={cat}
-              label={cat}
+              label={formatCategoryLabel(cat)}
               value={cat}
               selected={selected}
               count={countFor(facets, 'categories', cat)}
@@ -222,7 +223,7 @@ const FilterSidebar: React.FC<FilterSidebarProps> = ({
     {/* Mobile: full-screen drawer */}
     {mobileOpen && (
       <div
-        className="fixed inset-0 z-40 flex flex-col md:hidden"
+        className="fixed inset-0 z-50 flex flex-col md:hidden"
         role="dialog"
         aria-modal="true"
         aria-label="Search filters"

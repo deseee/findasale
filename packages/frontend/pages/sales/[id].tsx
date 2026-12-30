@@ -72,6 +72,7 @@ import ClaimListingModal from '../../components/ClaimListingModal'; // Feature #
 import ClaimListingBanner from '../../components/ClaimListingBanner'; // Feature #443: 1-Click OAuth Claim
 import SaleFloorMap from '../../components/SaleFloorMap'; // #416: Floor Map
 import ReviewsSection from '../../components/ReviewsSection';
+import { shownRarity } from '../../lib/rarityFilter';
 
 // M-005: Sale-type display labels (shared by badge + meta copy): audit 2026-05-30
 // 2026-10-23 (first-sale QA): hero status and sale-type pills sit on the cover photo, or on the light
@@ -214,6 +215,7 @@ interface Sale {
     markdownApplied?: boolean; // Feature #91: Whether auto-markdown has been applied
     roomTag?: string | null; // #416: Floor map room routing
     rarity?: string | null; // Explorer Guild rarity tier
+    isLegendary?: boolean; // only the organizer's own view has it; for a shopper the rarity already says so
     tags?: string[] | null; // searched when present on the payload
   }[];
   isAuctionSale: boolean;
@@ -631,7 +633,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
     };
   }, [id, user]);
 
-  const { data: sale, isLoading, isError, error: queryError } = useQuery({
+  const { data: sale, isPending: isLoading, isError, error: queryError } = useQuery({
     queryKey: ['sale', id],
     queryFn: async () => {
       if (!id || typeof id !== 'string') throw new Error('No sale ID provided');
@@ -2068,9 +2070,9 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                               )}
                             </Link>
                             {/* Rarity badge */}
-                            {item.listingType && ['RARE','LEGENDARY'].includes(item.rarity ?? '') && (
-                              <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wide" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 10, backdropFilter: 'blur(4px)', background: isDarkMode ? 'rgba(25,32,47,0.85)' : 'rgba(255,248,235,0.92)', color: item.rarity === 'LEGENDARY' ? (isDarkMode ? '#E0A85B' : '#8A5A12') : (isDarkMode ? '#9DB7E8' : '#3B5A9A') }}>
-                                {item.rarity === 'LEGENDARY' ? 'Legendary' : 'Rare'}
+                            {item.listingType && ['RARE','LEGENDARY'].includes(shownRarity(item) ?? '') && (
+                              <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wide" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 10, backdropFilter: 'blur(4px)', background: isDarkMode ? 'rgba(25,32,47,0.85)' : 'rgba(255,248,235,0.92)', color: shownRarity(item) === 'LEGENDARY' ? (isDarkMode ? '#E0A85B' : '#8A5A12') : (isDarkMode ? '#9DB7E8' : '#3B5A9A') }}>
+                                {shownRarity(item) === 'LEGENDARY' ? 'Legendary' : 'Rare'}
                               </div>
                             )}
                             {/* Listing type badge (non-fixed) */}

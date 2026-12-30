@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import FilterSidebar from '../../components/FilterSidebar';
 import type { SearchFilters } from '../../components/SearchFilterPanel';
 import { filtersFromQuery, itemSearchParams, queryWithItemFilters } from '../../hooks/useItemSearch';
-import { buildSearchHref, centsToDollars, describeFilters, dollarsToCents, panelFiltersFromQuery, savedFiltersFor } from '../searchFilters';
+import { buildSearchHref, centsToDollars, describeFilters, dollarsToCents, panelFiltersFromQuery, savedFiltersFor, setTabParam, tabFromQuery } from '../searchFilters';
 
 const NO_FILTERS: SearchFilters = {
   priceMin: null, priceMax: null, condition: '', rarity: '', category: '', saleStatus: 'all', sortBy: 'recent', saleType: '', saleSubtype: '',
@@ -69,6 +69,17 @@ test('the first value counts for a key that is in the address twice, on every ta
   assert.deepEqual(panelFiltersFromQuery(address), {
     priceMin: 2000, priceMax: 5000, condition: 'USED', rarity: 'RARE', category: 'art', saleStatus: 'active', sortBy: 'ending_soon', saleType: 'YARD', saleSubtype: 'moving',
   });
+});
+
+test('the open tab stays in the address, beside every filter', () => {
+  assert.deepEqual([tabFromQuery({}), tabFromQuery({ tab: 'items' }), tabFromQuery({ tab: ['sales', 'items'] }), tabFromQuery({ tab: 'maps' })], ['all', 'items', 'sales', 'all']);
+  const address = { q: 'chair', saleType: 'YARD', rarity: 'RARE' };
+  const items = setTabParam(queryWithItemFilters(address, filtersFromQuery(address)), 'items');
+  assert.deepEqual(queryOf(`/search?${items}`), { ...address, tab: 'items' });
+  // A filter chosen on the Items tab keeps the tab, and going back to All leaves the filter
+  const filtered = queryWithItemFilters(queryOf(`/search?${items}`), { ...filtersFromQuery(address), category: 'tools' });
+  assert.equal(filtered.get('tab'), 'items');
+  assert.deepEqual(queryOf(`/search?${setTabParam(filtered, 'all')}`), { ...address, category: 'tools' });
 });
 
 test('a category from the other tabs is ticked on the Items tab, also one it does not list', () => {

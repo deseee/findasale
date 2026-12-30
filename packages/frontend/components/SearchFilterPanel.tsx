@@ -225,7 +225,7 @@ const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
         <select
           id="rarity-select"
           value={filters.rarity}
-          onChange={(e) => onFiltersChange({ ...filters, rarity: parseRarityFilterValue(e.target.value) })}
+          onChange={(e) => change({ rarity: parseRarityFilterValue(e.target.value) })}
           className="w-full px-3 py-2 border border-warm-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 text-sm bg-white dark:bg-gray-700 text-warm-900 dark:text-warm-100"
         >
           <option value="">Any</option>

@@ -455,6 +455,7 @@ export const getLineStatus = async (req: AuthRequest, res: Response) => {
     res.json(
       req.query?.detail
         ? {
+            saleTitle: ctx.sale.title,
             open: !!line,
             acceptingJoins: !!line?.acceptingJoins,
             closesAt: line?.window.endsAt ?? null,
