@@ -41,6 +41,14 @@ main(async () => {
     check('4.1', 'published as LEGENDARY with a 12 hour hold', r.draftStatus === 'PUBLISHED' && r.rarity === 'LEGENDARY' && Math.abs(hoursLeft(r.legendaryVisibleAt) - 12) < 0.1, JSON.stringify({ ...r, left: hoursLeft(r.legendaryVisibleAt), ea: hoursLeft(r.earlyAccessUntil) }), await shoot(page, 'edit-item-published-gold-desk-light', { full: false }));
     await page.close();
   });
+  const SALE = '/sales/cqamain000000000000000000';
+  const raw = async (url) => (await fetch(L.BASE + url)).text(); // what a link preview or a search engine gets
+  const og = (h) => [...h.matchAll(/<meta property="og:title" content="([^"]*)"/g)].map((m) => m[1]).join(' + ') || 'no og:title';
+  await step('4.2', 'pages opened before the switch', async () => {
+    const ctx = await context('desk', 'light'); const p = await open(ctx, SALE); await open(ctx, '/items/qa-switch', { page: p }); await ctx.close();
+    const s = await raw(SALE), i = await raw('/items/qa-switch');
+    check('4.2', 'before the switch both pages name the vase', s.includes(VASE) && i.includes(VASE), `sale page source ${s.includes(VASE)} ; item ${og(i)}`);
+  });
   await step('4.2', "the organizer's Legendary switch on a public item", async () => {
     const page = await open(org, '/organizer/edit-item/qa-switch');
     const box = page.locator('#isLegendary');
@@ -63,7 +71,9 @@ main(async () => {
   });
   await step('4.3', 'the switch on a live auction', async () => {
     const page = await open(org, '/organizer/edit-item/qa-auction');
-    await page.locator('#isLegendary').check(); await page.getByRole('button', { name: 'Save Changes' }).click(); await settle(page, 1800);
+    const box = page.locator('#isLegendary');
+    if (!(await box.isVisible().catch(() => false))) for (const b of await page.locator('button[aria-expanded="false"]').all()) await b.click().catch(() => {});
+    await box.check(); await page.getByRole('button', { name: 'Save Changes' }).click(); await settle(page, 1800);
     const r = await row('qa-auction');
     const anon = await context('desk', 'light');
     const p = await open(anon, '/items/qa-auction');
@@ -110,6 +120,11 @@ main(async () => {
     check('4.4', `${label}: item list on the sale page`, !wrong.sale.length, wrong.sale.join(' ; '));
     check('4.4', `${label}: search`, !wrong.search.length, wrong.search.join(' ; '));
     check('4.4', `${label}: the page source of a hidden item holds no title`, !wrong.html.length, wrong.html.join(' ; '));
+    const [rs, ri, rg] = [await raw(SALE), await raw('/items/qa-switch'), await raw('/items/qa-draft-gold')];
+    const pub = hours >= 12;
+    check('4.10', `${label}: sale page source without signing in ${pub ? 'names' : 'does not name'} the held items`, rs.includes(VASE) === pub && rs.includes(GOLD) === pub, `vase ${rs.includes(VASE)}, watch ${rs.includes(GOLD)}`);
+    check('4.10', `${label}: link preview of the switched item ${pub ? 'shows' : 'hides'} it`, ri.includes(VASE) === pub, `${og(ri)} ; price in source ${/"price":"?60/.test(ri)} ; photo in source ${ri.includes('qa-item.jpg')}`);
+    check('4.10', `${label}: link preview of the new listing ${pub ? 'shows' : 'hides'} it`, rg.includes(GOLD) === pub, og(rg));
     const favs = await go(pages.scout.page, '/shopper/favorites', hours > 11 ? VASE : 'a');
     check('4.5', `${label}: Scout's older favorite is ${hours + 1 >= 12 ? 'shown' : 'left out'}`, favs.includes(VASE) === hours + 1 >= 12, '', hours === 0.01 ? await shoot(pages.scout.page, 'favorites-held-desk-light', { full: false }) : '');
     if (hours === 0.01) {

@@ -26,7 +26,7 @@ const check = (id, what, ok, detail = '', shot = '') => {
 };
 /** Runs a step; a thrown error is a recorded failure of the step, never the end of the journey. */
 const step = async (id, what, fn) => {
-  try { await fn(); } catch (e) { check(id, `${what} (step did not finish)`, false, e.message.split('\n').slice(0, 6).join(' ')); }
+  try { await fn(); } catch (e) { check(id, `${what} (step did not finish)`, false, e.message.split('\n').slice(0, 40).join(' ')); }
 };
 
 const states = {};

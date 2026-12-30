@@ -45,7 +45,11 @@ main(async () => {
     check('2.2', 'viewing it again adds nothing', (await xp('new')) === 5, await ledger('new')); await r.ctx.close();
     r = await checkin('new', 'cqaxp10000000000000000000');
     check('2.2', 'check-in at the same sale adds 5 more', /\+5 XP/.test(r.body) && (await xp('new')) === 10, `${await xp('new')}`); await r.ctx.close();
-    r = await visit('new', '/sales/cqaxp10000000000000000000/photo-station');
+    const pctx = await context('phone', 'light', 'new', geo), pp = await pctx.newPage(), scans = [];
+    pp.on('response', async (q) => { if (/photo-station-scan/.test(q.url()) && q.request().method() === 'POST') { const n = scans.length; scans.push(''); scans[n] = `${q.status()} ${(await q.text().catch(() => '')).slice(0, 160)}`; } });
+    await open(pctx, '/sales/cqaxp10000000000000000000/photo-station', { page: pp }); await settle(pp, 2500);
+    check('2.2', 'one visit to the photo station sends one scan', scans.length === 1, `${scans.length}: ${scans.join(' || ')}`);
+    r = { ctx: pctx, page: pp, body: await text(pp) };
     check('2.2', 'photo station adds 5 with the right number on screen', /You Earned 5 XP!/.test(r.body) && (await xp('new')) === 15, `${await xp('new')} | ${r.body.slice(0, 300)}`, await shoot(r.page, 'photo-station-earned-phone-light', { full: false }));
     await r.page.reload(); await settle(r.page, 1500);
     check('2.2', 'photo station again: already scanned', /Already Scanned/.test(await text(r.page)) && (await xp('new')) === 15, (await text(r.page)).slice(0, 200)); await r.ctx.close();
@@ -54,6 +58,14 @@ main(async () => {
     const p = await open(far, '/sales/cqaxp20000000000000000000/checkin'); await p.waitForTimeout(1500);
     check('2.2', 'check-in from far away is refused with a reason', /Check In Failed/.test(await text(p)) && /at the sale location/.test(await text(p)) && (await xp('new')) === 15, (await text(p)).slice(0, 300), await shoot(p, 'checkin-far-phone-light', { full: false }));
     await far.close();
+  });
+
+  await step('2.6', 'photo station with location refused', async () => {
+    const ctx = await context('phone', 'light', 'simple', { permissions: [] }); const p = await open(ctx, '/sales/cqaline000000000000000000/photo-station'); await settle(p, 1500);
+    check('2.6', 'says location is needed', /Location Access Required/.test(await text(p)), (await text(p)).slice(0, 250), await shoot(p, 'photo-station-no-location-phone-light', { full: false }));
+    await ctx.grantPermissions(['geolocation']); await ctx.setGeolocation(geo.geolocation);
+    await p.getByRole('button', { name: 'Allow Location' }).click(); await settle(p, 6000);
+    check('2.6', 'Allow Location then scans', !(await p.locator('.animate-spin').count()) && /Earned|No XP This Time/.test(await text(p)), `spinner ${await p.locator('.animate-spin').count()} | ${(await text(p)).slice(0, 250)}`); await ctx.close();
   });
 
   await step('2.3', 'own sale and team member', async () => {
