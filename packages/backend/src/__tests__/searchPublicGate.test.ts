@@ -1,10 +1,12 @@
 /**
  * 2026-10-13 public gates on the anonymous search surfaces:
- *  - GET /api/search, GET /api/search/categories/:category, POST /api/search/visual: item lists AND counts
- *    exclude items still inside an early-access window (evaluated against sample rows with the real where),
- *    and no sale select carries a street address, exact coordinates or entrance pin.
- *  - GET /api/search/random: SQL carries the embargo gates, and the radius filter runs on coarse coordinates.
- *  - itemSearchService (GET /api/items/search): every raw query carries the embargo gates, facets/categories too.
+ *  - POST /api/search/visual: the item list excludes items still inside an early-access window (evaluated against
+ *    sample rows with the real where).
+ *  - GET /api/search, GET /api/search/categories/:category, GET /api/items/search, GET /api/items/categories and
+ *    GET /api/search/random: every raw query carries the embargo gates, for the lists, the counts and the filter counts,
+ *    and only items those queries found are loaded. The radius filter of random runs on coarse coordinates.
+ *  - A signed-in shopper gets their own rule in every one of those queries, and an answer no cache keeps.
+ *  - No sale select carries a street address, exact coordinates or entrance pin.
  * Express Router is a recording stub; handlers are invoked directly. Prisma is a jest stand-in.
  */
 const mockRoutes: Array<{ method: string; path: string; handlers: any[] }> = [];
@@ -23,7 +25,7 @@ jest.mock('express', () => {
 });
 
 const mockPrisma: any = {
-  item: { findMany: jest.fn(), count: jest.fn(), groupBy: jest.fn(), aggregate: jest.fn() },
+  item: { findMany: jest.fn() },
   sale: { findMany: jest.fn() },
   organizer: { findMany: jest.fn() },
   $queryRaw: jest.fn(),
@@ -38,15 +40,19 @@ jest.mock('../services/cloudAIService', () => ({
 jest.mock('../controllers/uploadController', () => ({ __esModule: true, upload: { single: () => (_q: unknown, _r: unknown, n: () => void) => n() } }));
 jest.mock('../controllers/searchNotificationController', () => ({ __esModule: true, notifyOnSearch: jest.fn() }));
 jest.mock('../services/unmetDemandService', () => ({ __esModule: true, captureUnmetDemand: jest.fn().mockResolvedValue(undefined) }));
+const mockSearchLimiter = (_q: unknown, _r: unknown, n: () => void) => n();
 jest.mock('../middleware/rateLimiter', () => ({
   __esModule: true,
-  searchLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+  get searchLimiter() {
+    return mockSearchLimiter;
+  },
 }));
 
 import searchRouter from '../routes/search';
-import { searchItems, getItemCategories } from '../services/itemSearchService';
+import { getItemCategories, notEmbargoedSql, publicItemsSql, searchItems } from '../services/itemSearchService';
 import { searchItemsHandler } from '../controllers/searchController';
 import { optionalAuthenticate } from '../middleware/auth';
+import { parseRarityFilter, rarityWhere } from '../utils/rarityFilter';
 import { matchesWhere } from './helpers/prismaWhereMatcher';
 
 void searchRouter;
@@ -106,22 +112,33 @@ const expectNoLocation = (select: any) => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockPrisma.item.findMany.mockResolvedValue([]);
-  mockPrisma.item.count.mockResolvedValue(0);
-  mockPrisma.item.groupBy.mockResolvedValue([]);
-  mockPrisma.item.aggregate.mockResolvedValue({ _min: { price: null }, _max: { price: null } });
   mockPrisma.sale.findMany.mockResolvedValue([]);
   mockPrisma.organizer.findMany.mockResolvedValue([]);
   mockPrisma.$queryRaw.mockResolvedValue([]);
-  mockPrisma.$queryRawUnsafe.mockResolvedValue([{ count: 0 }]);
+  mockPrisma.$queryRawUnsafe.mockImplementation(async (sql: string) => (/GROUP BY/.test(sql) ? [] : [{ id: 'found', count: 1, saleId: 's' }]));
 });
+
+const embargoBits = [
+  '"earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= NOW()',
+  "i.rarity = 'LEGENDARY'",
+  "i.rarity = 'RARE'",
+  '"legendaryVisibleAt" > NOW()',
+];
+/** Every raw query so far carries the gates. */
+const expectGated = (atLeast: number) => {
+  const sqls = mockPrisma.$queryRawUnsafe.mock.calls.map((c: any[]) => c[0] as string);
+  expect(sqls.length).toBeGreaterThanOrEqual(atLeast);
+  for (const sql of sqls) for (const bit of embargoBits) expect(sql).toContain(bit);
+};
 
 describe('GET /api/search (anonymous)', () => {
   it('item list excludes embargoed items and the sale selects carry no street-level location', async () => {
     const res = makeRes();
     await handler('get', '/')({ query: { q: 'chair' } }, res);
     expect(res.statusCode).toBe(200);
+    expectGated(4); // the test for the words, the list, the total and the sales
     const itemArgs = mockPrisma.item.findMany.mock.calls[0][0];
-    expect(visibleIds(itemArgs.where)).toEqual(['oldRare', 'visible']);
+    expect(itemArgs.where).toEqual({ id: { in: ['found'] } });
     expectNoLocation(itemArgs.select.sale.select);
     expectNoLocation(mockPrisma.sale.findMany.mock.calls[0][0].select);
   });
@@ -130,11 +147,27 @@ describe('GET /api/search (anonymous)', () => {
     const res = makeRes();
     await handler('get', '/categories/:category')({ params: { category: 'Furniture' }, query: {} }, res);
     expect(res.statusCode).toBe(200);
-    const listWhere = mockPrisma.item.findMany.mock.calls[0][0].where;
-    const countWhere = mockPrisma.item.count.mock.calls[0][0].where;
-    expect(visibleIds(listWhere)).toEqual(['oldRare', 'visible']);
-    expect(visibleIds(countWhere)).toEqual(['oldRare', 'visible']);
+    expectGated(2);
+    expect(mockPrisma.item.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['found'] } });
     expectNoLocation(mockPrisma.item.findMany.mock.calls[0][0].select.sale.select);
+    expect(res.body.pagination).toEqual({ page: 1, limit: 20, total: 1, pages: 1 });
+  });
+
+  it('category browse opens every category a card stands for', async () => {
+    const res = makeRes();
+    await handler('get', '/categories/:category')({ params: { category: 'Kitchen:Tins' }, query: { also: 'Tins, Other|Art', page: '2' } }, res);
+    expect(res.statusCode).toBe(200);
+    for (const [, ...params] of mockPrisma.$queryRawUnsafe.mock.calls) for (const name of ['Kitchen:Tins', 'Tins, Other', 'Art']) expect(params).toContain(name);
+  });
+
+  it('category browse asks for each name once, a bounded number of them, and is rate limited', async () => {
+    const also = [...Array.from({ length: 300 }, (_, i) => `Path ${i}`), 'path 1'].join('|');
+    await handler('get', '/categories/:category')({ params: { category: 'PATH 0' }, query: { also } }, makeRes());
+    const [, ...params] = mockPrisma.$queryRawUnsafe.mock.calls.find(([sql]: [string]) => sql.includes('COUNT('));
+    const names = params.filter((value: string) => !/[:&,]%$/.test(value));
+    expect(names).toHaveLength(100);
+    expect(names.slice(0, 3)).toEqual(['PATH 0', 'Path 1', 'Path 2']);
+    expect(mockRoutes.find((route) => route.path === '/categories/:category')!.handlers[0]).toBe(mockSearchLimiter);
   });
 
   it('visual search excludes embargoed items', async () => {
@@ -164,35 +197,17 @@ describe('GET /api/search (anonymous)', () => {
 });
 
 describe('itemSearchService (GET /api/items/search)', () => {
-  const embargoBits = [
-    '"earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= NOW()',
-    "i.rarity = 'LEGENDARY'",
-    "i.rarity = 'RARE'",
-    '"legendaryVisibleAt" > NOW()',
-  ];
-
   it.each([
     ['full-text search', { q: 'lamp' }],
     ['filter-only listing', {}],
-  ])('%s: the list query and the count query both carry the embargo gates', async (_label, query) => {
-    mockPrisma.$queryRawUnsafe.mockImplementation((sql: string) =>
-      Promise.resolve(sql.includes('COUNT(*)') ? [{ count: 0 }] : [])
-    );
+  ])('%s: the list, the count and every filter count carry the embargo gates', async (_label, query) => {
     await searchItems(query as any);
-    const sqls = mockPrisma.$queryRawUnsafe.mock.calls.map((c: any[]) => c[0] as string);
-    expect(sqls.length).toBeGreaterThanOrEqual(2);
-    for (const sql of sqls) for (const bit of embargoBits) expect(sql).toContain(bit);
+    expectGated(5);
   });
 
-  it('facets and the category list count only non-embargoed items', async () => {
-    await searchItems({});
+  it('the category list counts only non-embargoed items', async () => {
     await getItemCategories();
-    const wheres = [
-      ...mockPrisma.item.groupBy.mock.calls.map((c: any[]) => c[0].where),
-      ...mockPrisma.item.aggregate.mock.calls.map((c: any[]) => c[0].where),
-    ];
-    expect(wheres.length).toBe(4);
-    for (const w of wheres) expect(visibleIds(w)).toEqual(['oldRare', 'visible']);
+    expectGated(1);
   });
 });
 
@@ -204,15 +219,41 @@ describe('signed-in shoppers: their own early access, and nobody else gets their
   const PUBLIC = ['oldRare', 'visible'];
   const PRIVATE = ['Cache-Control', 'private, no-store'];
 
+  /** The raw queries of one request, all of them about the items this shopper may see and nobody else's. */
+  const sqlsFor = (user: unknown) => {
+    const sqls: string[] = mockPrisma.$queryRawUnsafe.mock.calls.map((c: any[]) => c[0]);
+    for (const sql of sqls) {
+      expect(sql).toContain(publicItemsSql(user));
+      if (user === PASS) expect(sql).not.toMatch(/earlyAccessUntil|legendaryVisibleAt|INTERVAL/);
+    }
+    return sqls;
+  };
+
+  it('waits as long as the pass and the rank say (searchEarlyAccessDb.test.ts runs these on a real Postgres)', () => {
+    expect(notEmbargoedSql(PASS)).toBe('');
+    expect(notEmbargoedSql(NEWCOMER)).toBe(notEmbargoedSql());
+    const sage = notEmbargoedSql(SAGE);
+    expect(sage).toContain(`"legendaryVisibleAt" > NOW() + INTERVAL '4 hours'`);
+    expect(sage).toContain(`i."legendaryVisibleAt" IS NULL AND i."createdAt" > NOW() - INTERVAL '8 hours'`);
+    expect(sage).toContain(`i.rarity = 'RARE' AND i."createdAt" > NOW() - INTERVAL '6 hours'`);
+    const nobody = notEmbargoedSql();
+    expect(nobody).toContain('"legendaryVisibleAt" > NOW())');
+    expect(nobody).toContain(`i."legendaryVisibleAt" IS NULL AND i."createdAt" > NOW() - INTERVAL '12 hours'`);
+    // The time can be another than now, for the alerts
+    expect(notEmbargoedSql(SAGE, '$1::timestamp')).toBe(sage.replace(/NOW\(\)/g, '$1::timestamp'));
+  });
+
   it.each([
-    ['a Hunt Pass', PASS, ALL],
-    ['Sage rank', SAGE, ['legendaryNotYet', 'oldRare', 'visible']],
-    ['no early access', NEWCOMER, PUBLIC],
-  ])('GET /api/search with %s', async (_label, user, ids) => {
+    ['a Hunt Pass', PASS],
+    ['Sage rank', SAGE],
+    ['no early access', NEWCOMER],
+    ['nobody signed in', undefined],
+  ])('GET /api/search with %s: the test for the words, the list, the total and the sales', async (_label, user) => {
     const res = makeRes();
     await handler('get', '/')({ query: { q: 'chair' }, user }, res);
-    expect(visibleIds(mockPrisma.item.findMany.mock.calls[0][0].where)).toEqual(ids);
-    expect(res.set).toHaveBeenCalledWith(...PRIVATE);
+    expect(res.statusCode).toBe(200);
+    expect(sqlsFor(user)).toHaveLength(4);
+    expect(res.set.mock.calls).toEqual(user ? [PRIVATE] : []);
     expect(mockPrisma.item.findMany.mock.calls[0][0].select.rarity).toBe(true); // the badge on the card
   });
 
@@ -222,18 +263,18 @@ describe('signed-in shoppers: their own early access, and nobody else gets their
     ['no early access', NEWCOMER, PUBLIC],
     ['nobody signed in', undefined, PUBLIC],
   ])('category browse and photo search with %s', async (_label, user, ids) => {
-    for (const [method, path, req] of [
-      ['get', '/categories/:category', { params: { category: 'Furniture' }, query: {} }],
-      ['post', '/visual', { file: { buffer: Buffer.from('x') } }],
-    ] as const) {
-      mockPrisma.item.findMany.mockClear();
-      const res = makeRes();
-      await handler(method, path)({ ...req, user }, res);
-      expect(res.statusCode).toBe(200);
-      expect(visibleIds(mockPrisma.item.findMany.mock.calls[0][0].where)).toEqual(ids);
-      expect(res.set.mock.calls).toEqual(user ? [PRIVATE] : []);
-    }
-    expect(visibleIds(mockPrisma.item.count.mock.calls[0][0].where)).toEqual(ids); // the total too
+    const browse = makeRes();
+    await handler('get', '/categories/:category')({ params: { category: 'Furniture' }, query: {}, user }, browse);
+    expect(browse.statusCode).toBe(200);
+    expect(sqlsFor(user)).toHaveLength(2); // the list and the total
+    expect(browse.set.mock.calls).toEqual(user ? [PRIVATE] : []);
+
+    mockPrisma.item.findMany.mockClear();
+    const photo = makeRes();
+    await handler('post', '/visual')({ file: { buffer: Buffer.from('x') }, user }, photo);
+    expect(photo.statusCode).toBe(200);
+    expect(visibleIds(mockPrisma.item.findMany.mock.calls[0][0].where)).toEqual(ids);
+    expect(photo.set.mock.calls).toEqual(user ? [PRIVATE] : []);
   });
 
   it('GET /api/search/random uses the rule of item search for whoever asks', async () => {
@@ -254,37 +295,20 @@ describe('signed-in shoppers: their own early access, and nobody else gets their
     expect(visitor.cache).toEqual([]);
   });
 
-  it('GET /api/items/search passes the shopper to the list, the count and the facets', async () => {
-    const seen = async (user?: unknown) => {
-      jest.clearAllMocks();
-      mockPrisma.$queryRawUnsafe.mockImplementation((sql: string) => Promise.resolve(sql.includes('COUNT(*)') ? [{ count: 0 }] : []));
+  it('GET /api/items/search passes the shopper to the test for the words, the list, the count and every filter count', async () => {
+    for (const user of [PASS, SAGE, NEWCOMER, undefined]) {
+      mockPrisma.$queryRawUnsafe.mockClear();
       const res = makeRes();
       await searchItemsHandler({ query: { q: 'lamp' }, user } as any, res);
       expect(res.statusCode).toBe(200);
-      return {
-        cache: res.set.mock.calls,
-        sqls: mockPrisma.$queryRawUnsafe.mock.calls.map((c: any[]) => c[0] as string) as string[],
-        facets: mockPrisma.item.groupBy.mock.calls.map((c: any[]) => visibleIds(c[0].where)),
-      };
-    };
-    const pass = await seen(PASS);
-    expect(pass.cache).toEqual([PRIVATE]);
-    expect(pass.sqls).toHaveLength(2);
-    for (const sql of pass.sqls) expect(sql).not.toMatch(/earlyAccessUntil|INTERVAL/);
-    expect(pass.facets).toEqual([ALL, ALL]);
-
-    const sage = await seen(SAGE);
-    expect(sage.cache).toEqual([PRIVATE]);
-    for (const sql of sage.sqls) {
-      expect(sql).toContain(`"legendaryVisibleAt" > NOW() + INTERVAL '4 hours'`);
-      expect(sql).toContain(`INTERVAL '8 hours'`);
-      expect(sql).toContain(`i.rarity = 'RARE' AND i."createdAt" > NOW() - INTERVAL '6 hours'`);
+      expect(sqlsFor(user)).toHaveLength(6);
+      expect(res.set.mock.calls).toEqual(user ? [PRIVATE] : []); // the public answer keeps whatever caching the page asks for
     }
+  });
 
-    const visitor = await seen();
-    expect(visitor.cache).toEqual([]); // the public answer keeps whatever caching the page asks for
-    for (const sql of visitor.sqls) expect(sql).toContain('"legendaryVisibleAt" > NOW())');
-    expect(visitor.facets).toEqual([PUBLIC, PUBLIC]);
+  it('the category list is the same for everyone, so it holds what the public may see', async () => {
+    await getItemCategories();
+    expect(sqlsFor(undefined)).toHaveLength(1);
   });
 
   it('every search reads who is asking', () => {
@@ -295,6 +319,7 @@ describe('signed-in shoppers: their own early access, and nobody else gets their
 });
 
 describe('the rarity filter', () => {
+  // searchEarlyAccessDb.test.ts runs the SQL parts; rarityWhere is the same rule for the saved search alerts
   const rows = [row('common'), row('rare', { rarity: 'RARE' }), row('legendary', { rarity: 'LEGENDARY' }), row('marked', { isLegendary: true }), row('rareMarked', { rarity: 'RARE', isLegendary: true })];
   const cases: Array<[string, string[], string | null]> = [
     ['RARE', ['rare'], `AND i.rarity = 'RARE' AND i."isLegendary" = false`],
@@ -304,29 +329,39 @@ describe('the rarity filter', () => {
   ];
 
   it.each(cases)('%s', async (rarity, ids, sqlPart) => {
-    await handler('get', '/')({ query: { q: 'chair', rarity } }, makeRes());
-    const { where } = mockPrisma.item.findMany.mock.calls[0][0];
-    expect(rows.filter((r) => matchesWhere(r, { AND: where.AND })).map((r) => r.id).sort()).toEqual(ids);
+    const filter = parseRarityFilter(rarity);
+    expect(rows.filter((r) => !filter || matchesWhere(r, rarityWhere(filter))).map((r) => r.id).sort()).toEqual(ids);
 
-    mockPrisma.$queryRawUnsafe.mockClear();
+    const parts = cases.flatMap(([, , part]) => part ?? []);
+    const narrowed = (queries: number) => {
+      // The test for the words asks about the text alone, so no filter is in it
+      const sqls: string[] = mockPrisma.$queryRawUnsafe.mock.calls.map((c: any[]) => c[0]).filter((sql: string) => !sql.includes('SELECT EXISTS'));
+      expect(sqls).toHaveLength(queries);
+      for (const sql of sqls) {
+        expect(parts.filter((part) => sql.includes(part))).toEqual(sqlPart ? [sqlPart] : []);
+        expect(sql).not.toContain('something');
+      }
+      mockPrisma.$queryRawUnsafe.mockClear();
+    };
+    await handler('get', '/')({ query: { q: 'chair', rarity } }, makeRes());
+    narrowed(3); // the list, the total and the sales
     await searchItemsHandler({ query: { rarity } } as any, makeRes());
-    const sqls: string[] = mockPrisma.$queryRawUnsafe.mock.calls.map((c: any[]) => c[0]);
-    expect(sqls.length).toBeGreaterThan(0);
-    for (const sql of sqls) {
-      if (sqlPart) expect(sql).toContain(sqlPart);
-      else expect(sql).not.toContain('something');
-    }
+    narrowed(5); // the list, the total and the three filter counts
   });
 
-  it('both searches answer Legendary for an item its organizer made Legendary', async () => {
-    const marked = { id: 'm', title: 'Lamp', price: 45, rarity: 'UNCOMMON', isLegendary: true };
+  it('every search answers Legendary for an item its organizer made Legendary', async () => {
+    const marked = { id: 'found', title: 'Lamp', price: 45, rarity: 'UNCOMMON', isLegendary: true };
     mockPrisma.item.findMany.mockResolvedValue([marked]);
     const all = makeRes();
     await handler('get', '/')({ query: { q: 'lamp' } }, all);
     expect(all.body.items[0].rarity).toBe('LEGENDARY');
     expect(all.body.items[0]).not.toHaveProperty('isLegendary');
 
-    mockPrisma.$queryRawUnsafe.mockImplementation(async (sql: string) => (sql.includes('COUNT(*)') ? [{ count: 1 }] : [marked]));
+    const browse = makeRes();
+    await handler('get', '/categories/:category')({ params: { category: 'Lamps' }, query: {} }, browse);
+    expect(browse.body.items[0].rarity).toBe('LEGENDARY');
+
+    mockPrisma.$queryRawUnsafe.mockImplementation(async (sql: string) => (/GROUP BY/.test(sql) ? [] : sql.includes('COUNT(*)') ? [{ count: 1 }] : [marked]));
     expect((await searchItems({ q: 'lamp' })).data[0].rarity).toBe('LEGENDARY');
   });
 });

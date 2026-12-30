@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
 import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
+import { newestRequest } from '../../lib/newestRequest';
 
 interface Item {
   id: string;
@@ -33,6 +34,7 @@ const AdminItems = () => {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const nextRequest = useRef(newestRequest()).current;
   const [searchTimeout, setSearchTimeout] = useState<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
@@ -42,6 +44,7 @@ const AdminItems = () => {
   }, [user, isLoading, router]);
 
   const fetchItems = useCallback(async (p = 1, searchTerm = '', statusFilter = '') => {
+    const isNewest = nextRequest(); // an answer that a newer one has overtaken is dropped
     try {
       setLoading(true);
       const params = new URLSearchParams();
@@ -50,17 +53,19 @@ const AdminItems = () => {
       if (statusFilter) params.append('status', statusFilter);
 
       const res = await api.get(`/admin/items?${params.toString()}`);
+      if (!isNewest()) return;
       setItems(res.data.items || []);
       setPagination(res.data.pagination || { page: p, total: 0, pages: 1 });
       setPage(p);
       setError('');
     } catch (err) {
+      if (!isNewest()) return;
       console.error('Error fetching items:', err);
       setError('Failed to load items');
     } finally {
-      setLoading(false);
+      if (isNewest()) setLoading(false);
     }
-  }, []);
+  }, [nextRequest]);
 
   useEffect(() => {
     if (user?.roles?.includes('ADMIN')) {
@@ -84,6 +89,7 @@ const AdminItems = () => {
   const handleStatusChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = e.target.value;
     setStatus(value);
+    if (searchTimeout) clearTimeout(searchTimeout); // it would ask with the old status
     fetchItems(1, search, value);
   };
 
@@ -119,7 +125,8 @@ const AdminItems = () => {
     }
   };
 
-  if (isLoading || loading) {
+  // Only the first load takes the whole page. After that the search box and the filters stay where they are.
+  if (isLoading || (loading && !pagination)) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="text-center text-warm-600 dark:text-warm-400">Loading items...</div>

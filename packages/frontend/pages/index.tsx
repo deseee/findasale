@@ -9,6 +9,8 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../lib/api';
 import { getItemImageUrl } from '../lib/imageUtils';
 import { getSubtypesFor } from '../lib/sale-subtypes';
+import { buildSearchHref } from '../lib/searchFilters';
+import { MORE_BUTTON } from '../components/moreButton';
 import SaleMap, { SalePin } from '../components/SaleMap';
 import SaleCard from '../components/SaleCard';
 import Skeleton from '../components/Skeleton';
@@ -64,6 +66,8 @@ interface SearchResults {
   query: string;
   sales: Sale[];
   items: SearchItem[];
+  totalItems?: number; // all that match; items holds the first of them
+  hasMoreSales?: boolean;
 }
 
 type DateFilter = 'all' | 'upcoming' | 'this-weekend' | 'this-month';
@@ -101,7 +105,7 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
 
   const router = useRouter();
   const { showToast } = useToast();
-  const { user } = useAuth();
+  const { user, isLoading: sessionLoading } = useAuth();
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
@@ -164,8 +168,9 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
   const hasMapPins = mapPins.length > 0;
 
   // Search API query: call backend FTS when searchQuery is >= 2 chars
-  const { data: searchResults, isLoading: isSearching, isError: isSearchError } = useQuery({
-    queryKey: ['search', searchQuery, saleTypeFilter, saleSubtypeFilter],
+  const { data: searchResults, isPending: isSearching, isError: isSearchError } = useQuery({
+    // Per person: a pass or a rank opens items early, so one member's results are never shown to the next.
+    queryKey: ['search', user?.id ?? null, searchQuery, saleTypeFilter, saleSubtypeFilter],
     queryFn: async () => {
       const params: any = { q: searchQuery, type: 'all', limit: 20 };
       if (saleTypeFilter) params.saleType = saleTypeFilter;
@@ -173,9 +178,14 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
       const res = await api.get('/search', { params });
       return res.data as SearchResults;
     },
-    enabled: searchQuery.trim().length >= 2,
+    enabled: searchQuery.trim().length >= 2 && !sessionLoading, // until then a member's results would be kept as the signed-out ones
     staleTime: 30_000,
   });
+
+  const itemsShown = searchResults?.items?.length ?? 0;
+  const itemsFound = searchResults?.totalItems ?? itemsShown;
+  const salesShown = searchResults?.sales?.length ?? 0;
+  const moreSales = searchResults?.hasMoreSales === true;
 
   useEffect(() => {
     // Auto-locate only when permission is already granted.
@@ -519,7 +529,7 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
               <>
                 <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
                   <h2 ref={resultsRef} className="font-heading text-3xl font-bold text-warm-900 dark:text-gray-100">
-                    {isSearching ? 'Searching…' : `${(searchResults?.items?.length ?? 0) + (searchResults?.sales?.length ?? 0)} results for "${searchQuery}"`}
+                    {isSearching ? 'Searching…' : `${itemsFound + salesShown}${moreSales ? '+' : ''} results for "${searchQuery}"`}
                   </h2>
                 </div>
 
@@ -533,7 +543,7 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
                       Search unavailable. Try again.
                     </p>
                   </div>
-                ) : (searchResults?.items?.length ?? 0) + (searchResults?.sales?.length ?? 0) > 0 ? (
+                ) : itemsShown + salesShown > 0 ? (
                   <>
                     {searchResults?.items && searchResults.items.length > 0 && (
                       <div className="mb-12">
@@ -585,6 +595,18 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
                             <SaleCard key={sale.id} sale={sale} priority={index < 4} />
                           ))}
                         </div>
+                      </div>
+                    )}
+
+                    {/* This page shows the first of them; the search page has the rest */}
+                    {(itemsFound > itemsShown || moreSales) && (
+                      <div className="mt-8 text-center">
+                        <Link
+                          href={buildSearchHref({ q: searchQuery, saleType: saleTypeFilter, saleSubtype: saleSubtypeFilter })}
+                          className={`inline-flex items-center justify-center ${MORE_BUTTON}`}
+                        >
+                          See all results
+                        </Link>
                       </div>
                     )}
                   </>

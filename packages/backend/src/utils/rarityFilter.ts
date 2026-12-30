@@ -16,7 +16,7 @@ export function shownRarity<T extends string | null | undefined>(item: { rarity?
   return item.isLegendary ? 'LEGENDARY' : (item.rarity as T);
 }
 
-/** Prisma form of the rarity filter, for the item list of GET /api/search and the Rare Finds feed. */
+/** Prisma form of the rarity filter, for the saved search alerts and the Rare Finds feed. RARITY_SQL in itemSearchService is the same rule. */
 export function rarityWhere(filter: RarityFilter): Prisma.ItemWhereInput {
   const legendary: Prisma.ItemWhereInput[] = [{ isLegendary: true }, { rarity: 'LEGENDARY' }];
   if (filter === 'LEGENDARY') return { OR: legendary };

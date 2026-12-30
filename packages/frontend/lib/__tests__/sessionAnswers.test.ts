@@ -93,11 +93,11 @@ test('a list that names the person is asked once, and a switched-off one not at 
 test('the public list a page was served with comes back at sign-out', async (t) => {
   const { client, show } = open();
   t.after(() => client.clear());
-  const page = show(['category-items', 'tools', null], { initialData: 'public list' });
+  const page = show(['category-items', 'tools', '', null], { initialData: 'public list' });
   await client.refetchQueries({ queryKey: ['category-items'] });
   assert.equal(page.seen().data, 'for member');
   forgetAnswers(client);
-  assert.equal(client.getQueryData(['category-items', 'tools', null]), 'public list');
+  assert.equal(client.getQueryData(['category-items', 'tools', '', null]), 'public list');
   page.leave();
 });
 
@@ -132,7 +132,7 @@ test('sign-in, sign-out and an ended session all empty the store, before the per
 });
 
 test('lists that open items early wait until it is known who is asking', () => {
-  for (const file of ['pages/search.tsx', 'hooks/useItemSearch.ts', 'pages/surprise-me.tsx', 'pages/categories/[category].tsx']) {
+  for (const file of ['pages/search.tsx', 'hooks/useItemSearch.ts', 'pages/surprise-me.tsx', 'pages/categories/[category].tsx', 'pages/index.tsx']) {
     assert.match(read(file), /enabled: [^\n]*!sessionLoading/, file);
   }
 });

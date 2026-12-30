@@ -434,6 +434,8 @@ describe('check-in', () => {
     expect(res.body.noXpMessage).toMatch(/You run this sale/);
     expect(mockJoinOpenLine).toHaveBeenCalledWith(expect.objectContaining({ id: 'own', organizerId: 'org_own' }), null, userId, false);
     expect(db.saleCheckin.upsert).toHaveBeenCalledTimes(1);
+    expect(checkAndAwardLocalLegend).not.toHaveBeenCalled(); // working there is no visit
+    expect(res.body.localLegendBadge).toBeUndefined();
     const again = await send(checkInToSale, userId, { saleId: 'own' });
     expect(again.body).toMatchObject({ alreadyCheckedIn: true, queuePosition: null });
     expect(again.body.noXpMessage).toMatch(/You run this sale/);

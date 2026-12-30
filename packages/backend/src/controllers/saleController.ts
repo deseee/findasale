@@ -2823,7 +2823,8 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
           checkinAt: new Date(),
         },
       });
-      if (recorded) localLegendAwarded = await checkAndAwardLocalLegend(userId, saleId);
+      // Working at a sale they run, or their team runs, is not a visit: no XP, no stamp, no place in line, no badge
+      if (recorded && award.reason !== 'OWN_SALE') localLegendAwarded = await checkAndAwardLocalLegend(userId, saleId);
     } catch (err) {
       console.error('[Local Legend] Error during badge check:', err);
     }

@@ -2,6 +2,8 @@ import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
 import type { Prisma } from '@prisma/client';
+import { newItemIdsFor } from '../services/itemSearchService';
+import { categoryWhere } from '../utils/categoryFilter';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { parseRarityFilter, rarityWhere } from '../utils/rarityFilter';
 import { notEmbargoedForViewerWhere, viewerEarlyAccess } from '../lib/saleLocationPrivacy';
@@ -180,24 +182,26 @@ export const updateSavedSearch = async (req: AuthRequest, res: Response) => {
 
 // Early access (2026-12-30): an item is announced only once this member can see it, by their own pass or rank. An item
 // that was still held for them at the last check and is open now counts as new too. Its createdAt lies before the cursor
-// by then, so without that rule no Rare or Legendary item would ever be announced to a member who waits for them.
+// by then, so without that rule no Rare or Legendary item would ever be announced to a member who waits for them. A member
+// whose pass was still running at the last check had nothing held then. itemSearchService's newItemIdsFor holds a search
+// text to the same rule.
 const newForMemberWhere = (member: unknown, since: Date): Prisma.ItemWhereInput => ({
   OR: [
     { createdAt: { gt: since } },
-    ...(viewerEarlyAccess(member).everything ? [] : [{ NOT: notEmbargoedForViewerWhere(member, since) }]),
+    ...(viewerEarlyAccess(member, since).everything ? [] : [{ NOT: notEmbargoedForViewerWhere(member, since) }]),
   ],
 });
 
 // GET /api/saved-searches/check-new — poll for items matching notify-enabled saved searches
 // Feature #595: Saved-Search Desktop Deal Alerts. Called periodically by the browser extension's
 // background alarm (extension/background.js) so it can fire a chrome.notifications desktop alert.
-// Only searches with notifyOnNew=true are checked. "New" means Item.createdAt is after the
+// Only searches with notifyOnNew=true are checked. "New" means new to this member (newForMemberWhere) since the
 // search's lastNotifiedAt cursor — or the search's own createdAt on the very first check, so a
 // freshly-saved search doesn't immediately dump its entire historical backlog as "new". The cursor
 // advances to now() on every check regardless of whether a match was found, so re-polling never
-// re-scans the same window twice. Filter mapping mirrors GET /api/search's itemWhere construction
-// (packages/backend/src/routes/search.ts) so an alert only ever matches what that saved search
-// would actually return if re-run.
+// re-scans the same window twice. The search text is looked for by itemSearchService and the filters
+// below mean the same as there, so an alert only ever matches what that saved search would actually
+// return if re-run.
 export const checkNewMatches = async (req: AuthRequest, res: Response) => {
   try {
     if (!req.user) {
@@ -244,22 +248,19 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
         AND: [
           PUBLIC_ITEM_FILTER,
           { status: 'AVAILABLE' },
+          // early-access / embargoed items are not announced before they open for this member
           notEmbargoedForViewerWhere(req.user, now),
           newForMemberWhere(req.user, since),
+          // the rest of what the search never shows
+          { inInventory: false, deletedAt: null, sale: { deletedAt: null } },
           ...(rarity ? [rarityWhere(rarity)] : []),
         ],
       };
 
       const q = typeof filters.q === 'string' ? filters.q.trim() : '';
-      if (q) {
-        itemWhere.OR = [
-          { title: { contains: q, mode: 'insensitive' } },
-          { description: { contains: q, mode: 'insensitive' } },
-        ];
-      }
-      if (filters.category) {
-        itemWhere.category = { equals: String(filters.category), mode: 'insensitive' };
-      }
+      if (q) itemWhere.AND.push({ id: { in: await newItemIdsFor(q, since, req.user) } });
+      const category = String(filters.category ?? '');
+      if (category.trim()) itemWhere.AND.push(categoryWhere(category));
       const conditionValues = conditionFilterValues(filters.condition == null ? undefined : String(filters.condition));
       if (conditionValues) {
         itemWhere.condition = { in: conditionValues, mode: 'insensitive' };
