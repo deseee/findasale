@@ -314,3 +314,37 @@ export async function chargeStoredCard(params: ChargeStoredCardParams): Promise<
     return { ok: false, message, code, ...(answered ? {} : { unanswered: true as const }) };
   }
 }
+
+/**
+ * Asks Square what became of a stored-card charge it never answered. READS ONLY: nothing is created or sent again.
+ * `since` is when the charge was recorded as unanswered. Null: Square has no such payment. A payment that failed, was
+ * canceled or was refunded in full is NOT_CHARGED. Throws when Square cannot be read to the end, or while the payment
+ * is still open. Same approach as findVendorBoothFeePayment.
+ */
+export async function findStoredCardPayment(
+  charge: ChargeStoredCardParams,
+  since: Date
+): Promise<{ outcome: 'PAID'; paymentId: string } | { outcome: 'NOT_CHARGED' } | null> {
+  const page: any = await getSquarePlatformClient().payments.list({
+    beginTime: new Date(since.getTime() - 15 * 60 * 1000).toISOString(),
+    locationId: getPlatformBillingLocationId(),
+    limit: 100,
+    sortOrder: 'DESC',
+  });
+  let read = 0;
+  let notCharged = false;
+  for await (const payment of page) {
+    if (++read > 5000) throw new Error('Too many payments to look through');
+    if (payment?.referenceId !== charge.referenceId.slice(0, 40)) continue;
+    // Other charges of the same person carry the same reference: they have another customer or another note.
+    if (payment.customerId && payment.customerId !== charge.customerId) continue;
+    if (payment.note && payment.note !== charge.note) continue;
+    if (payment.status === 'COMPLETED' || payment.status === 'APPROVED') {
+      if (Number(payment.refundedMoney?.amount ?? 0) < charge.amountCents) return { outcome: 'PAID', paymentId: payment.id };
+    } else if (payment.status !== 'FAILED' && payment.status !== 'CANCELED') {
+      throw new Error(`Payment ${payment.id} is still ${payment.status}`);
+    }
+    notCharged = true;
+  }
+  return notCharged ? { outcome: 'NOT_CHARGED' } : null;
+}

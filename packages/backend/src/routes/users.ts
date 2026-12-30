@@ -30,7 +30,8 @@ import { organizerHasTier } from '../utils/tierAccess';
 import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 import { hasQaBypass, isEmailRefusedForSignup, SIGNUP_EMAIL_REFUSED } from '../lib/signupEmailPolicy';
 import { withSaleDateFields } from '../utils/saleTimeZone';
-import { huntPassFields, hasRankHuntPass } from '../lib/huntPass';
+import { huntPassFields, hasRankHuntPass, RANK_PASS_SELECT } from '../lib/huntPass';
+import { effectiveRank } from '../lib/explorerRank';
 import { organizerPinToSave } from '../lib/addressPin';
 import { lookUpOrganizerPin } from '../services/pinLookupService';
 
@@ -211,7 +212,7 @@ router.get('/xp-status', authenticate, async (req: AuthRequest, res: Response) =
 
     res.json({
       guildXp: user.guildXp,
-      explorerRank: user.explorerRank,
+      explorerRank: effectiveRank(user),
     });
   } catch (error) {
     console.error('Error fetching user XP status:', error);
@@ -947,8 +948,7 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
       where: { id },
       select: {
         id: true,
-        guildXp: true,
-        explorerRank: true,
+        ...RANK_PASS_SELECT,
         rankUpHistory: true,
       },
     });
@@ -957,8 +957,9 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
       return res.status(404).json({ message: 'User not found' });
     }
 
-    const progressInfo = getRankProgressInfo(user.guildXp);
-    const benefits = getRankBenefits(user.explorerRank);
+    const rank = effectiveRank(user);
+    const progressInfo = getRankProgressInfo(user.guildXp, rank);
+    const benefits = getRankBenefits(rank);
 
     // Build list of human-readable perks
     const perksUnlocked: string[] = [];
@@ -990,7 +991,7 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
     }
 
     res.json({
-      currentRank: user.explorerRank,
+      currentRank: rank,
       guildXp: user.guildXp,
       nextRankXp: progressInfo.nextRankXp,
       xpToNextRank: progressInfo.xpToNextRank,

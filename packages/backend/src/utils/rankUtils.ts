@@ -4,7 +4,9 @@
  * No DB calls — pure functions for rank calculation and benefits lookup
  */
 
-export type ExplorerRank = 'INITIATE' | 'SCOUT' | 'RANGER' | 'SAGE' | 'GRANDMASTER';
+import { higherRank, rankForXp, RANK_ORDER, RANK_THRESHOLDS, type ExplorerRankName } from '../lib/explorerRank';
+
+export type ExplorerRank = ExplorerRankName;
 
 export interface RankBenefits {
   rank: ExplorerRank;
@@ -26,13 +28,7 @@ export interface RankBenefits {
   };
 }
 
-export const RANK_THRESHOLDS: Record<ExplorerRank, number> = {
-  INITIATE: 0,
-  SCOUT: 500,
-  RANGER: 2000,
-  SAGE: 5000,
-  GRANDMASTER: 12000,
-};
+export { RANK_THRESHOLDS };
 
 /**
  * Calculate explorer rank from XP
@@ -40,11 +36,7 @@ export const RANK_THRESHOLDS: Record<ExplorerRank, number> = {
  * @returns Explorer rank
  */
 export function calculateRankFromXp(guildXp: number): ExplorerRank {
-  if (guildXp < 500) return 'INITIATE';
-  if (guildXp < 1200) return 'SCOUT';
-  if (guildXp < 5000) return 'RANGER';
-  if (guildXp < 12000) return 'SAGE';
-  return 'GRANDMASTER';
+  return rankForXp(guildXp);
 }
 
 /**
@@ -156,32 +148,16 @@ export interface RankProgressInfo {
 
 /**
  * Get rank progression info for UI (next rank threshold, XP remaining)
+ * @param heldRank the rank the member holds; spending XP can leave the balance below it
  */
-export function getRankProgressInfo(guildXp: number): RankProgressInfo {
-  const currentRank = calculateRankFromXp(guildXp);
-
-  const thresholds: Record<ExplorerRank, number> = {
-    INITIATE: 0,
-    SCOUT: 500,
-    RANGER: 2000,
-    SAGE: 5000,
-    GRANDMASTER: 12000,
-  };
-
-  const nextRankMap: Record<ExplorerRank, ExplorerRank | null> = {
-    INITIATE: 'SCOUT',
-    SCOUT: 'RANGER',
-    RANGER: 'SAGE',
-    SAGE: 'GRANDMASTER',
-    GRANDMASTER: null,
-  };
-
-  const nextRank = nextRankMap[currentRank];
-  const nextRankXp = nextRank ? thresholds[nextRank] : Infinity;
+export function getRankProgressInfo(guildXp: number, heldRank?: ExplorerRank): RankProgressInfo {
+  const currentRank = higherRank(heldRank, rankForXp(guildXp));
+  const nextRank = RANK_ORDER[RANK_ORDER.indexOf(currentRank) + 1] ?? null;
+  const nextRankXp = nextRank ? RANK_THRESHOLDS[nextRank] : Infinity;
   const xpToNextRank = Math.max(0, nextRankXp - guildXp);
-  const currentRankXp = thresholds[currentRank];
+  const currentRankXp = RANK_THRESHOLDS[currentRank];
   const percentToNextRank = nextRank
-    ? Math.round(((guildXp - currentRankXp) / (nextRankXp - currentRankXp)) * 100)
+    ? Math.max(0, Math.round(((guildXp - currentRankXp) / (nextRankXp - currentRankXp)) * 100))
     : 100;
 
   return {

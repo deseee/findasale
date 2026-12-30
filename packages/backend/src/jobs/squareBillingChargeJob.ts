@@ -45,7 +45,15 @@ import { addDaysUtc, renewalPeriodKey } from '../utils/billingPeriod';
 import { TIER_LIMITS } from '../constants/tierLimits'; // ADR-teams-extra-seat-billing-square-fix-2026-10-10: TEAMS renewal charge must include purchased extra seats
 import { reserveRenewalCredit, voidRenewalCredit } from '../services/subscriptionCreditService'; // roadmap #661: referral credit applied to renewals
 import { dropUserSockets } from '../lib/dropUserSockets';
-import { hasRankHuntPass } from '../lib/huntPass';
+import {
+  HUNT_PASS_INCLUDED_NOTICE,
+  PAID_PASS_STILL_RENEWS,
+  RANK_PASS_SELECT,
+  hasRankHuntPass,
+  rankHuntPassWhere,
+  type HuntPassUser,
+} from '../lib/huntPass';
+import { settleIncludedMembersSignups } from '../services/huntPassSignupSettlement';
 
 // 2026-09-30: periods advance by exact UTC milliseconds (utils/billingPeriod.ts), the same arithmetic the
 // subscribe path uses. The old local-time setDate here landed 23 or 25 hours off across a DST change and
@@ -504,7 +512,8 @@ export async function processFrozenMigrationDeadlines(): Promise<void> {
 // 3. Hunt Pass renewals
 // ---------------------------------------------------------------------------
 
-type DueHuntPassUser = {
+// The rank columns only change the wording of notifications, never what is charged.
+type DueHuntPassUser = Pick<HuntPassUser, keyof typeof RANK_PASS_SELECT> & {
   id: string;
   email: string;
   name: string | null;
@@ -514,11 +523,10 @@ type DueHuntPassUser = {
   huntPassDunningFailCount: number;
   huntPassGraceEndsAt: Date | null;
   huntPassCancelAtPeriodEnd: boolean;
-  explorerRank?: string | null; // only changes the wording of notifications, never what is charged
 };
 
 async function sendHuntPassNotification(
-  u: Pick<DueHuntPassUser, 'id' | 'explorerRank'>,
+  u: Pick<DueHuntPassUser, 'id' | keyof typeof RANK_PASS_SELECT>,
   stage: 'first_failure' | 'retry_failure' | 'dunning_exhausted',
   reason: string
 ): Promise<void> {
@@ -636,7 +644,7 @@ export async function processHuntPassBilling(): Promise<void> {
       huntPassDunningFailCount: true,
       huntPassGraceEndsAt: true,
       huntPassCancelAtPeriodEnd: true,
-      explorerRank: true,
+      ...RANK_PASS_SELECT,
     },
   });
 
@@ -764,6 +772,62 @@ export async function processHuntPassBilling(): Promise<void> {
   }
 }
 
+/**
+ * Tell a Grandmaster who still pays for Hunt Pass that their rank includes it. In-app only, once per person ever, and
+ * nothing about the subscription is changed: it renews until they cancel it. Covers the payment retry window too (the
+ * pass stays active in it). Whoever was already told in their rank-up notice is skipped.
+ */
+export async function notifyPayingGrandmasters(): Promise<void> {
+  const payers = await prisma.user.findMany({
+    where: {
+      ...rankHuntPassWhere(),
+      huntPassActive: true,
+      huntPassBillingProcessor: 'square',
+      huntPassSquareCardId: { not: null },
+      huntPassCancelAtPeriodEnd: false,
+    },
+    select: { id: true },
+  });
+  if (payers.length === 0) return;
+
+  const told = await prisma.notification.findMany({
+    where: {
+      userId: { in: payers.map((u) => u.id) },
+      OR: [{ type: HUNT_PASS_INCLUDED_NOTICE }, { type: 'RANK_UP', body: { contains: PAID_PASS_STILL_RENEWS } }],
+    },
+    select: { userId: true },
+  });
+  const toldIds = new Set(told.map((n) => n.userId));
+  const toTell = payers.filter((u) => !toldIds.has(u.id));
+  if (toTell.length === 0) return;
+
+  // The id is fixed per person, so two runs at the same time cannot tell anyone twice.
+  await prisma.notification.createMany({
+    data: toTell.map((u) => ({
+      id: `huntpass-included-${u.id}`,
+      userId: u.id,
+      type: HUNT_PASS_INCLUDED_NOTICE,
+      title: 'Hunt Pass is included with your rank',
+      body: `Your Grandmaster rank includes Hunt Pass at no cost, and it does not expire. ${PAID_PASS_STILL_RENEWS} a month until you cancel it on the Hunt Pass page. You keep every perk if you cancel.`,
+      link: '/shopper/hunt-pass',
+      channel: 'OPERATIONAL',
+    })),
+    skipDuplicates: true,
+  });
+  console.log(`[squareBillingChargeJob] Told ${toTell.length} paying Grandmaster(s) that Hunt Pass is included with their rank`);
+}
+
+/** The Hunt Pass follow-ups that charge nobody. One failing never stops the other, or the billing above. */
+export async function runHuntPassFollowUps(): Promise<void> {
+  for (const step of [settleIncludedMembersSignups, notifyPayingGrandmasters]) {
+    try {
+      await step();
+    } catch (err) {
+      console.error('[squareBillingChargeJob] Hunt Pass follow-up failed:', err);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Registration -- daily at 01:00 UTC, ahead of the 02:00-03:10 UTC job cluster
 // (tierGraceCronJob/xpExpiryCron/huntPassExpiryCron/etc.) so a successful renewal here
@@ -776,6 +840,7 @@ cron.schedule('0 1 * * *', cronGuard({ jobName: 'squareBillingChargeJob' }, asyn
   await processOrganizerBilling();
   await processFrozenMigrationDeadlines();
   await processHuntPassBilling();
+  await runHuntPassFollowUps();
 }));
 
 console.log('[squareBillingChargeJob] Registered -- runs daily at 01:00 UTC');

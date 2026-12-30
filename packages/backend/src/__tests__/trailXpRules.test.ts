@@ -32,7 +32,7 @@ const mockPrisma: any = {
   treasureTrail: {
     findUnique: jest.fn(async ({ where }: any) => {
       const t = db.trails.find((x) => x.id === where.id);
-      return t ? { ...t, stops: db.stops.filter((s) => s.trailId === t.id).map((s) => ({ order: s.order ?? 0 })) } : null;
+      return t ? { ...t, organizer: db.organizers.find((o) => o.id === t.organizerId) ?? null, stops: db.stops.filter((s) => s.trailId === t.id).map((s) => ({ order: s.order ?? 0 })) } : null;
     }),
     create: jest.fn(async ({ data }: any) => ({ id: 'new-trail', ...data, stops: [] })),
     update: jest.fn(async () => ({})),
@@ -87,6 +87,8 @@ const mockAwardXp = jest.fn(async (userId: string, type: string, points: number)
 });
 jest.mock('../services/xpService', () => ({
   awardXp: (...a: any[]) => (mockAwardXp as any)(...a),
+  awardCappedXp: (...a: any[]) => (mockAwardXp as any)(...a),
+  XP_AWARDS: { ORG_TRAIL_COMPLETION: 15 },
   applyHuntPassMultiplier: jest.fn(async (_u: string, base: number) => base),
   spendXp: jest.fn(async () => true),
   getSpendableXp: jest.fn(async () => 500),
@@ -148,7 +150,9 @@ describe('legit path', () => {
     expect(r3.body).toEqual(expect.objectContaining({ completionTriggered: true, completionBonusXp: 40 }));
     expect(pointsFor('shopper')).toEqual(['TRAIL_STOP_CHECKIN:3', 'TRAIL_STOP_CHECKIN:3', 'TRAIL_STOP_CHECKIN:3', 'TRAIL_COMPLETION:40']);
     expect(db.completions[0]).toEqual(expect.objectContaining({ completionBonusXp: 40, totalXpEarned: 49 }));
-    expect(pointsFor('org1')).toEqual(['TRAIL_COMPLETION:15']); // the organizer's per-completion reward is unchanged
+    // The organizer's per-completion reward goes to their account (never to the Organizer row id), as its own type.
+    expect(pointsFor('owner-user')).toEqual(['ORG_TRAIL_COMPLETION:15']);
+    expect(pointsFor('org1')).toEqual([]);
   });
 });
 

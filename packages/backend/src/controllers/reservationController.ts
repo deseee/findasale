@@ -14,7 +14,8 @@ import { pushEvent } from '../services/liveFeedService';
 import { pushSaleStatus } from '../services/saleStatusService';
 import { sendHoldPlacedAlert, sendHoldPlacedToShopper, sendHoldStatusToShopper } from '../services/saleAlertEmailService';
 import { checkForFraud, calculateConfidenceScore } from '../services/fraudDetectionService';
-import { getRankBenefits, calculateRankFromXp } from '../utils/rankUtils';
+import { getRankBenefits } from '../utils/rankUtils';
+import { effectiveRank, withHeldRank } from '../lib/explorerRank';
 import { endEbayListingIfExists } from './ebayController'; // Feature #244 Phase 2: eBay direct push — withdraw on sale
 import { markShopifyItemSold } from '../services/shopifyService';
 import { withdrawDiscogsListingIfExists } from '../services/marketplace/discogsListingConnector';
@@ -210,9 +211,9 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
     // Fetch user with explorerRank for rank-based logic
     const user = await prisma.user.findUnique({
       where: { id: req.user!.id },
-      select: { id: true, explorerRank: true },
+      select: { id: true, explorerRank: true, guildXp: true },
     });
-    const explorerRank = (user?.explorerRank as string) ?? 'INITIATE';
+    const explorerRank = effectiveRank(user);
 
     // Phase 2a: Enforce max concurrent holds based on rank
     const rankBenefits = getRankBenefits(explorerRank);
@@ -782,7 +783,7 @@ export const getOrganizerHolds = async (req: AuthRequest, res: Response) => {
       prisma.itemReservation.findMany({
         where,
         include: {
-          user: { select: { id: true, name: true, email: true, explorerRank: true } },
+          user: { select: { id: true, name: true, email: true, explorerRank: true, guildXp: true } },
           item: {
             select: {
               id: true,
@@ -819,6 +820,7 @@ export const getOrganizerHolds = async (req: AuthRequest, res: Response) => {
     }
     const holdsWithPaymentLinkFlag = reservations.map((r) => ({
       ...r,
+      user: r.user && withHeldRank(r.user),
       hasActivePaymentLink: activeLinkItemIds.has(r.item.id),
     }));
 
@@ -1203,7 +1205,7 @@ export const batchUpdateHolds = async (req: AuthRequest, res: Response) => {
       const holds = await tx.itemReservation.findMany({
         where: { id: { in: ids }, status: { in: ['PENDING', 'CONFIRMED'] } },
         include: {
-          user: { select: { id: true, name: true, email: true, explorerRank: true } },
+          user: { select: { id: true, name: true, email: true, explorerRank: true, guildXp: true } },
           item: {
             include: { sale: true },
           },
@@ -1282,7 +1284,7 @@ export const batchUpdateHolds = async (req: AuthRequest, res: Response) => {
         // Extend each hold by rank-based duration from now
         const extendedHolds: Array<{ hold: typeof validHolds[0]; newExpiry: Date }> = [];
         for (const h of validHolds) {
-          const rank = (h.user as any)?.explorerRank ?? 'INITIATE';
+          const rank = effectiveRank(h.user);
           const rankBenefits = getRankBenefits(rank);
           const holdMinutes = rankBenefits.holdDurationMinutes;
           const newExpiry = new Date(Date.now() + holdMinutes * 60000);

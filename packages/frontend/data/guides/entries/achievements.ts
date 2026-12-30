@@ -39,7 +39,7 @@ The full list lives in [/shopper/achievements](/shopper/achievements). You'll se
 
 These are not the same thing and they don't control each other.
 
-**Rank** is a continuous measure. It goes up as your lifetime XP grows. You can't have a high rank with no XP. They're the same thing.
+**Rank** is a continuous measure. It goes up when your XP balance reaches the next rank's threshold, and it never goes down, even after you spend XP.
 
 **Achievements** are discrete unlocks. You can have a high rank with very few achievements (if you earned your XP through actions that don't hit achievement thresholds) or you can have many achievements with a lower rank (if you spread your activity across many different action types without stacking XP in one area).
 

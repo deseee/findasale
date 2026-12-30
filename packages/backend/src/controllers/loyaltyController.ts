@@ -3,7 +3,8 @@ import { getPassport, getUnseenUnlocks, markPassportSeen } from '../services/loy
 import { prisma } from '../index';
 import { opaqueUserId } from '../utils/opaqueUserId';
 import { publicMemberLabel } from '../utils/publicDisplayName';
-import { hasHuntPass, huntPassHolderWhere } from '../lib/huntPass';
+import { HUNT_PASS_SELECT, goodStandingWhere, hasHuntPass, huntPassHolderWhere } from '../lib/huntPass';
+import { effectiveRank } from '../lib/explorerRank';
 
 /**
  * GET /api/loyalty/passport
@@ -123,7 +124,8 @@ export async function getLootLegend(req: Request, res: Response) {
 /**
  * Hunt Pass Feature: Collector's League Leaderboard
  * GET /api/loyalty/collector-league
- * Returns top 50 Hunt Pass holders (paid, trial or included with Grandmaster) by guildXp
+ * Returns top 50 Hunt Pass holders (paid, trial or included with Grandmaster) by guildXp. Deleted, suspended and
+ * fraud-flagged accounts are left out, paying or not.
  */
 export async function getCollectorLeague(req: Request, res: Response) {
   try {
@@ -131,14 +133,11 @@ export async function getCollectorLeague(req: Request, res: Response) {
 
     const now = new Date();
     const topUsers = await prisma.user.findMany({
-      where: huntPassHolderWhere(now),
+      where: { ...huntPassHolderWhere(now), ...goodStandingWhere() },
       select: {
         id: true,
         name: true,
-        explorerRank: true,
-        guildXp: true,
-        huntPassActive: true,
-        huntPassExpiry: true,
+        ...HUNT_PASS_SELECT,
         notificationPrefs: true
       },
       orderBy: {
@@ -155,7 +154,7 @@ export async function getCollectorLeague(req: Request, res: Response) {
       position: index + 1,
       id: opaqueUserId(user.id),
       name: publicMemberLabel(user.name, user.notificationPrefs),
-      explorerRank: user.explorerRank,
+      explorerRank: effectiveRank(user),
       guildXp: user.guildXp,
       huntPassActive: user.huntPassActive,
       hasHuntPass: hasHuntPass(user, now),

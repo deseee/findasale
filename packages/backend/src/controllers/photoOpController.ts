@@ -10,7 +10,8 @@ import { z } from 'zod';
 import { AuthRequest, optionalAuthenticate } from '../middleware/auth';
 import { saleAddressGateForViewer, coarseCoord } from '../lib/saleLocationPrivacy';
 import { prisma } from '../lib/prisma';
-import { awardXp, XP_AWARDS } from '../services/xpService';
+import { XP_AWARDS } from '../services/xpService';
+import { awardSaleVisitXp } from '../services/saleVisitXpService';
 import { haversineDistance } from '../lib/placesService';
 
 // Validation schemas
@@ -372,7 +373,7 @@ export const photoStationScan = async (req: AuthRequest, res: Response) => {
     // Verify sale exists and fetch location for geofencing
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true, lat: true, lng: true },
+      select: { id: true, organizerId: true, lat: true, lng: true },
     });
 
     if (!sale) {
@@ -393,17 +394,17 @@ export const photoStationScan = async (req: AuthRequest, res: Response) => {
     }
     // Sale has no coordinates set — allow scan without coords (graceful fallback)
 
-    // Check if user has already scanned this photo station
-    const existingScan = await prisma.pointsTransaction.findFirst({
-      where: {
-        userId: req.user.id,
-        saleId,
-        type: 'PHOTO_STATION_SCAN',
-      },
+    // One award per member and sale, inside the shared visit budget
+    const award = await awardSaleVisitXp({
+      userId: req.user.id,
+      sale,
+      type: 'PHOTO_STATION_SCAN',
+      baseXp: XP_AWARDS.PHOTO_STATION_SCAN,
+      description: `Photo station scan at sale: ${saleId}`,
+      once: 'ever',
     });
 
-    if (existingScan) {
-      // Already scanned, return 200 with alreadyScanned flag
+    if (award.reason === 'ALREADY_EARNED') {
       return res.json({
         alreadyScanned: true,
         xpAwarded: 0,
@@ -412,26 +413,13 @@ export const photoStationScan = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    // Award 5 XP for photo station scan (PHOTO_STATION_SCAN: 5 XP per S500 game design decision)
-    let xpAwarded = 0;
-    try {
-      const xpResult = await awardXp(req.user.id, 'PHOTO_STATION_SCAN', XP_AWARDS.PHOTO_STATION_SCAN, {
-        saleId,
-        description: `Photo station scan at sale: ${saleId}`,
-      });
-      if (xpResult) {
-        xpAwarded = xpResult.xpAwarded;
-      }
-    } catch (err) {
-      console.warn('[photoOp] Failed to award photo station scan XP:', err);
-    }
-
     // Return XP awarded + shareXp for social share award
     res.status(200).json({
       alreadyScanned: false,
-      xpAwarded,
+      xpAwarded: award.xpAwarded,
       shareXp: XP_AWARDS.SHARE,
-      message: `You earned ${xpAwarded} XP! Share to earn ${XP_AWARDS.SHARE} more.`,
+      ...(award.reason ? { noXpReason: award.reason } : {}),
+      message: award.message ?? `You earned ${award.xpAwarded} XP! Share to earn ${XP_AWARDS.SHARE} more.`,
     });
   } catch (error) {
     console.error('[photoOp] photoStationScan error:', error);
@@ -456,24 +444,24 @@ export const awardShareXp = async (req: AuthRequest, res: Response) => {
     // Verify sale exists
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true },
+      select: { id: true, organizerId: true },
     });
 
     if (!sale) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
-    // Check if user has already earned SHARE XP for this sale (idempotency)
-    const existingShare = await prisma.pointsTransaction.findFirst({
-      where: {
-        userId: req.user.id,
-        saleId,
-        type: 'SHARE',
-      },
+    // One award per member and sale, inside the shared visit budget
+    const award = await awardSaleVisitXp({
+      userId: req.user.id,
+      sale,
+      type: 'SHARE',
+      baseXp: XP_AWARDS.SHARE,
+      description: `Social share of sale: ${saleId}`,
+      once: 'ever',
     });
 
-    if (existingShare) {
-      // Already earned, return idempotent 200 response
+    if (award.reason === 'ALREADY_EARNED') {
       return res.json({
         xpAwarded: 0,
         alreadyShared: true,
@@ -481,26 +469,11 @@ export const awardShareXp = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    // Award XP for share
-    let xpAwarded = 0;
-    try {
-      const xpResult = await awardXp(req.user.id, 'SHARE', XP_AWARDS.SHARE, {
-        saleId,
-        description: `Social share of sale: ${saleId}`,
-      });
-      if (xpResult) {
-        xpAwarded = xpResult.xpAwarded;
-      }
-    } catch (err) {
-      console.warn('[photoOp] Failed to award share XP:', err);
-      // Don't fail the request — return what we tried
-    }
-
-    // Return success with awarded amount
     res.status(200).json({
-      xpAwarded,
+      xpAwarded: award.xpAwarded,
       alreadyShared: false,
-      message: `You earned ${xpAwarded} XP for sharing!`,
+      ...(award.reason ? { noXpReason: award.reason } : {}),
+      message: award.message ?? `You earned ${award.xpAwarded} XP for sharing!`,
     });
   } catch (error) {
     console.error('[photoOp] awardShareXp error:', error);

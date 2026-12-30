@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma';
-import { hasRankHuntPass } from '../lib/huntPass';
+import { HUNT_PASS_SELECT, hasRankHuntPass } from '../lib/huntPass';
 
 /**
  * Loyalty + Sale Passport service (feature #29).
@@ -1020,7 +1020,7 @@ export async function checkEarlyAccess(userId: string, itemId: string): Promise<
   // Item is embargoed; check if user has active Hunt Pass
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { huntPassActive: true, huntPassExpiry: true, explorerRank: true },
+    select: HUNT_PASS_SELECT,
   });
 
   if (!user) {

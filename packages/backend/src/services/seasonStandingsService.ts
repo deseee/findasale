@@ -18,9 +18,10 @@
  * grouped query for clawbacks over that bounded candidate set. No full-table load.
  */
 import { prisma } from '../lib/prisma';
+import { rankAtLeastWhere, type ExplorerRankName } from '../lib/explorerRank';
 
 /** Members eligible for the seasonal board (documented as "Sage+" in ADR-EXPLORER_GUILD_RANK_ARCHITECTURE s8.2). */
-export const SEASON_BOARD_RANKS = ['SAGE', 'GRANDMASTER'] as const;
+export const SEASON_BOARD_MIN_RANK: ExplorerRankName = 'SAGE';
 
 /** Extra candidates fetched so clawbacks can not push a full page below the cut. */
 const CLAWBACK_BUFFER = 50;
@@ -43,10 +44,8 @@ export async function getSeasonXpLeaders(opts: {
   start: Date;
   end?: Date;
   limit?: number;
-  ranks?: readonly string[];
 }): Promise<SeasonLeader[]> {
   const limit = Math.max(1, Math.min(opts.limit ?? 100, 500));
-  const ranks = opts.ranks ?? SEASON_BOARD_RANKS;
   const createdAt = opts.end ? { gte: opts.start, lt: opts.end } : { gte: opts.start };
 
   const grouped: any[] = await (prisma.pointsTransaction as any).groupBy({
@@ -54,7 +53,8 @@ export async function getSeasonXpLeaders(opts: {
     where: {
       createdAt,
       points: { gt: 0 },
-      user: { explorerRank: { in: [...ranks] }, fraudSuspect: false },
+      type: { not: 'BOOST_REFUND' }, // XP given back was not earned
+      user: { ...rankAtLeastWhere(SEASON_BOARD_MIN_RANK), fraudSuspect: false },
     },
     _sum: { points: true },
     orderBy: { _sum: { points: 'desc' } },

@@ -32,7 +32,8 @@ import { getIO } from '../lib/socket'; // V1: Socket.io instance
 import { checkAlertsForNewSale } from '../services/wishlistAlertService'; // Feature #32: Wishlist Alerts
 import { checkFollowsForNewSale } from '../services/smartFollowService'; // Feature #32: Smart Follow
 import { checkPassportMatchForNewSale } from '../services/collectorPassportService'; // Feature #45: Collector Passport
-import { awardXp, XP_AWARDS, applyHuntPassMultiplier, RANK_EARLY_ACCESS_HOURS } from '../services/xpService'; // Explorer's Guild XP awards
+import { awardXp, XP_AWARDS, RANK_EARLY_ACCESS_HOURS } from '../services/xpService'; // Explorer's Guild XP awards
+import { awardSaleVisitXp, isOwnSaleForXp, noSaleVisitXpMessage } from '../services/saleVisitXpService'; // one budget for all sale visit XP
 import { checkAndAwardLocalLegend } from '../services/badgeService'; // Feature #399: Local Legend badge
 import { awardStampDetailed } from '../services/loyaltyService'; // Feature #29: Sale Passport (check-in stamps)
 import { referralTrancheService } from '../services/referralTrancheService'; // Feature: Referral tranche system
@@ -2587,7 +2588,7 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
 };
 
 /**
- * Phase 2a: Record a visit to a sale and award 10 XP (daily cap enforced)
+ * Phase 2a: Record a visit to a sale and award visit XP (once per sale per day, inside the shared visit budget)
  * POST /api/sales/:id/visit
  */
 export const recordVisit = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -2610,113 +2611,22 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    // Award visit XP with daily and monthly caps
-    const { awardXp, checkDailyXpCap, XP_AWARDS } = await import('../services/xpService');
-
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-
-    // Use transaction to serialize visit checks for this user — prevents race condition
-    // where two concurrent requests both see "not visited yet" before either creates the record
-    const xpResult = await prisma.$transaction(async (tx) => {
-      // Check if user already recorded a visit to this sale today (prevent duplicate visits)
-      const alreadyVisitedToday = await tx.pointsTransaction.findFirst({
-        where: {
-          userId,
-          type: 'VISIT',
-          saleId,
-          createdAt: {
-            gte: today,
-          },
-        },
-      });
-
-      if (alreadyVisitedToday) {
-        return null; // Already visited, will return early below
-      }
-
-      // Check daily cap (max 2 unique sales per day)
-      const visitCountToday = await tx.pointsTransaction.count({
-        where: {
-          userId,
-          type: 'VISIT',
-          createdAt: { gte: today },
-        },
-      });
-
-      if (visitCountToday >= 2) {
-        return 'daily_cap'; // Daily cap reached
-      }
-
-      // Check monthly cap (max 100 XP from visits)
-      const monthStart = new Date();
-      monthStart.setUTCHours(0, 0, 0, 0);
-      monthStart.setDate(1);
-      const monthlyVisitXp = await tx.pointsTransaction.aggregate({
-        where: {
-          userId,
-          type: 'VISIT',
-          createdAt: { gte: monthStart },
-        },
-        _sum: { points: true },
-      });
-      const visitedXpThisMonth = monthlyVisitXp._sum.points || 0;
-
-      if (visitedXpThisMonth >= 100) {
-        return 'monthly_cap'; // Monthly cap reached
-      }
-
-      // All checks passed within the transaction, eligible to award XP
-      return 'proceed';
+    const award = await awardSaleVisitXp({
+      userId,
+      sale,
+      type: 'VISIT',
+      baseXp: XP_AWARDS.VISIT,
+      description: `Visited sale: ${sale.title}`,
+      once: 'day',
     });
 
-    // Handle transaction result outside the transaction block
-    if (xpResult === null) {
+    if (award.reason) {
       res.status(200).json({
-        message: 'Sale already visited today.',
+        message: award.reason === 'ALREADY_EARNED' ? 'Sale already visited today.' : `Visit recorded. ${award.message}`,
+        xpAwarded: 0,
+        noXpReason: award.reason,
         guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
       });
-      return;
-    }
-
-    if (xpResult === 'daily_cap') {
-      res.status(200).json({
-        message: 'Daily visit XP limit reached (2 sales per day).',
-        guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
-      });
-      return;
-    }
-
-    if (xpResult === 'monthly_cap') {
-      res.status(200).json({
-        message: 'Monthly visit XP limit reached (100 XP per month).',
-        guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
-      });
-      return;
-    }
-
-    // Award XP (outside transaction to avoid long lock hold)
-    const awardResult = await awardXp(userId, 'VISIT', XP_AWARDS.VISIT, { saleId, description: `Visited sale: ${sale.title}` });
-
-    if (!awardResult) {
-      // awardXp() returns null both when its internal fraud check blocks the
-      // award (Platform Safety #118) and on a genuine unexpected failure --
-      // those need different HTTP responses. Re-check the fraud flag here
-      // (cheap, only hit on this rare null path) rather than changing
-      // awardXp()'s return contract, which 40+ other call sites across the
-      // codebase depend on as a simple truthy/falsy check.
-      // Audit finding 2026-09-26: this branch was unconditionally returning
-      // 500 for fraud-blocked visits, mislabeling a working fraud check as a
-      // server crash. Fixed 2026-09-27.
-      const awardingUser = await prisma.user.findUnique({ where: { id: userId }, select: { fraudSuspect: true, guildXp: true } });
-      if (awardingUser?.fraudSuspect) {
-        res.status(200).json({
-          message: 'Visit recorded, but XP was not awarded.',
-          guildXp: awardingUser.guildXp,
-        });
-        return;
-      }
-      res.status(500).json({ message: 'Failed to award XP.' });
       return;
     }
 
@@ -2740,9 +2650,9 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
 
     res.json({
       message: 'Visit recorded. XP awarded!',
-      guildXp: awardResult.newXp,
-      explorerRank: awardResult.newRank,
-      rankIncreased: awardResult.rankIncreased,
+      guildXp: award.newXp,
+      explorerRank: award.newRank,
+      rankIncreased: award.rankIncreased,
     });
   } catch (error) {
     console.error('Record visit error:', error);
@@ -2753,7 +2663,8 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
 /**
  * POST /api/sales/:saleId/checkin
  * Award XP when a shopper checks in via QR code
- * Prevents duplicate check-ins on the same day (max 10 XP/day)
+ * Prevents duplicate check-ins on the same day. The XP comes out of the shared visit budget (saleVisitXpService);
+ * a check-in that earns none still counts and still joins the line.
  */
 export const checkInToSale = async (req: AuthRequest, res: Response) => {
   try {
@@ -2829,30 +2740,21 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
         alreadyCheckedIn: true,
         saleTitle: sale.title,
         message: 'Already checked in today',
+        // Do not promise XP tomorrow at a sale they run themself.
+        ...((await isOwnSaleForXp(userId, { id: saleId })) ? { noXpMessage: noSaleVisitXpMessage('OWN_SALE') } : {}),
       });
     }
 
-    // Award VISIT XP (5 base, 7 with Hunt Pass — same as sale visit per guild-primer)
-    let baseXp = XP_AWARDS.VISIT;
-
-    // Apply Hunt Pass multiplier (1.5x)
-    let finalXp = await applyHuntPassMultiplier(userId, baseXp);
-
-    // Apply crew visit bonus (1.25x) if user's crew visited together
-    const crewBonus = await checkCrewVisitBonus(userId, saleId);
-    if (crewBonus > 1.0) {
-      finalXp = Math.round(finalXp * crewBonus);
-    }
-
-    const awardResult = await awardXp(userId, 'SALE_CHECKIN', finalXp, {
-      saleId,
+    // Same XP as a sale visit, times the Hunt Pass multiplier and the crew bonus (1.25x if the crew visited together).
+    const award = await awardSaleVisitXp({
+      userId,
+      sale: { id: saleId },
+      type: 'SALE_CHECKIN',
+      baseXp: XP_AWARDS.VISIT,
       description: `Checked in to sale: ${sale.title}`,
-      preMultipliedHuntPassXp: true,
+      once: 'day',
+      multiplier: await checkCrewVisitBonus(userId, saleId),
     });
-
-    if (!awardResult) {
-      return res.status(500).json({ message: 'Failed to award XP' });
-    }
 
     // Attempt to join the virtual queue if one exists for this sale
     let queuePosition: number | null = null;
@@ -2926,12 +2828,13 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
 
     res.json({
       success: true,
-      xpEarned: finalXp,
-      alreadyCheckedIn: false,
+      xpEarned: award.xpAwarded,
+      ...(award.reason ? { noXpReason: award.reason, noXpMessage: award.message } : {}),
+      alreadyCheckedIn: award.reason === 'ALREADY_EARNED',
       saleTitle: sale.title,
-      guildXp: awardResult.newXp,
-      explorerRank: awardResult.newRank,
-      rankIncreased: awardResult.rankIncreased,
+      guildXp: award.newXp,
+      explorerRank: award.newRank,
+      rankIncreased: award.rankIncreased,
       queuePosition,
       ...(localLegendAwarded ? { localLegendBadge: localLegendAwarded } : {}),
       ...(passportUnlocks ? { passportUnlocks } : {}),

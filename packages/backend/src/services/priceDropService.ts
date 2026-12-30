@@ -3,6 +3,7 @@
 
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
 import { prisma } from '../lib/prisma';
+import { HUNT_PASS_SELECT } from '../lib/huntPass';
 import { buildEmail } from './emailTemplateService';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
@@ -166,7 +167,7 @@ export async function notifyPriceDropAlerts(
       where: { itemId },
       include: {
         user: {
-          select: { id: true, email: true, name: true, huntPassActive: true, huntPassExpiry: true, explorerRank: true },
+          select: { id: true, email: true, name: true, ...HUNT_PASS_SELECT },
         },
       },
     });

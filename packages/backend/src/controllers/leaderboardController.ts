@@ -3,7 +3,8 @@ import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { publicMemberLabel } from '../utils/publicDisplayName';
 import { opaqueUserId } from '../utils/opaqueUserId';
-import { hasHuntPass } from '../lib/huntPass';
+import { HUNT_PASS_SELECT, hasHuntPass } from '../lib/huntPass';
+import { effectiveRank } from '../lib/explorerRank';
 
 /**
  * Get top shoppers by guildXp
@@ -19,10 +20,7 @@ export const getShopperLeaderboard = async (req: Request, res: Response) => {
         id: true,
         name: true,
         notificationPrefs: true, // read for the public-name choice only, never sent
-        guildXp: true,
-        explorerRank: true,
-        huntPassActive: true,
-        huntPassExpiry: true,
+        ...HUNT_PASS_SELECT,
         userBadges: {
           select: {
             id: true,
@@ -53,7 +51,7 @@ export const getShopperLeaderboard = async (req: Request, res: Response) => {
       userId: opaqueUserId(user.id), // stable list key, not the account id
       name: publicMemberLabel(user.name, user.notificationPrefs, 'Shopper'),
       score: user.guildXp ?? 0,
-      explorerRank: user.explorerRank,
+      explorerRank: effectiveRank(user),
       huntPassActive: user.huntPassActive ?? false,
       hasHuntPass: hasHuntPass(user),
       badges: user.userBadges.map((ub) => ({

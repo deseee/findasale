@@ -136,7 +136,7 @@ describe('getHallOfFame', () => {
 
     expect(res.body.seasonalTop100[0].userId).toBe(gm2.userId);
     // The seasonal score is the season XP (800), not the lifetime balance (13000).
-    expect(res.body.seasonalTop100[0]).toMatchObject({ rank: 1, guildXp: 800, seasonXp: 800, totalGuildXp: 13000, explorerRank: 'SAGE' });
+    expect(res.body.seasonalTop100[0]).toMatchObject({ rank: 1, guildXp: 800, seasonXp: 800, totalGuildXp: 13000, explorerRank: 'GRANDMASTER' }); // same rank on both boards
     const serialized = JSON.stringify(res.body);
     expect(serialized).not.toContain('Doe');
     expect(serialized).not.toContain('Roe');
@@ -206,7 +206,8 @@ describe('getHallOfFame seasonal board (season XP earned)', () => {
     expect(q.by).toEqual(['userId']);
     expect(q.where.points).toEqual({ gt: 0 });
     expect(q.where.createdAt.gte.toISOString()).toBe(seasonStartFor(new Date()).toISOString());
-    expect(q.where.user).toEqual({ explorerRank: { in: ['SAGE', 'GRANDMASTER'] }, fraudSuspect: false });
+    expect(q.where.type).toEqual({ not: 'BOOST_REFUND' }); // given back, not earned
+    expect(q.where.user).toEqual({ OR: [{ explorerRank: { in: ['SAGE', 'GRANDMASTER'] } }, { guildXp: { gte: 5000 } }], fraudSuspect: false });
     expect(q.orderBy).toEqual({ _sum: { points: 'desc' } });
     expect(q.take).toBeGreaterThanOrEqual(100);
   });

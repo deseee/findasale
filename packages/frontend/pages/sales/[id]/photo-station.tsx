@@ -12,6 +12,7 @@ interface PhotoStationScanResponse {
   alreadyScanned: boolean;
   xpAwarded: number;
   shareXp?: number;
+  noXpReason?: string; // set when the scan added no XP; message then says why
   message: string;
 }
 
@@ -81,6 +82,8 @@ const PhotoStationPage = () => {
           `You earned ${data.xpAwarded} XP!`,
           'success'
         );
+      } else {
+        showToast(data.message, 'info');
       }
     },
     onError: (error: any) => {
@@ -147,12 +150,12 @@ const PhotoStationPage = () => {
         });
         // Share succeeded — XP awarded server-side on click
         setSharedOnce(true);
-        showToast('Link shared! Earn XP when others click it.', 'success');
+        showToast(scanData.noXpReason ? 'Link shared!' : 'Link shared! Earn XP when others click it.', 'success');
       } else {
         // Fallback: copy to clipboard
         await navigator.clipboard.writeText(shareUrl);
         setSharedOnce(true);
-        showToast('Link copied! Share it to earn XP.', 'success');
+        showToast(scanData.noXpReason ? 'Link copied!' : 'Link copied! Share it to earn XP.', 'success');
       }
     } catch (error: any) {
       // User cancelled share dialog — don't set sharedOnce, don't show error
@@ -236,25 +239,37 @@ const PhotoStationPage = () => {
                   ) : (
                     <div className="space-y-6">
                       {/* Success Message */}
-                      <div className="text-center">
-                        <div className="text-5xl mb-3">🎉</div>
-                        <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-100">
-                          You Earned {scanData.xpAwarded} XP!
-                        </h2>
-                        <p className="text-gray-600 dark:text-gray-400 mt-2">
-                          Now share the sale to earn {scanData.shareXp} more XP
-                        </p>
-                      </div>
+                      {scanData.xpAwarded > 0 ? (
+                        <>
+                          <div className="text-center">
+                            <div className="text-5xl mb-3">🎉</div>
+                            <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-100">
+                              You Earned {scanData.xpAwarded} XP!
+                            </h2>
+                            <p className="text-gray-600 dark:text-gray-400 mt-2">
+                              Now share the sale to earn more XP
+                            </p>
+                          </div>
 
-                      {/* XP Display */}
-                      <div className="p-5 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 rounded-xl text-center border border-amber-200 dark:border-amber-700">
-                        <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">
-                          XP Earned at Station
-                        </p>
-                        <p className="text-4xl font-bold text-amber-600 dark:text-amber-400">
-                          +{scanData.xpAwarded}
-                        </p>
-                      </div>
+                          {/* XP Display */}
+                          <div className="p-5 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 rounded-xl text-center border border-amber-200 dark:border-amber-700">
+                            <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">
+                              XP Earned at Station
+                            </p>
+                            <p className="text-4xl font-bold text-amber-600 dark:text-amber-400">
+                              +{scanData.xpAwarded}
+                            </p>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-center" role="status">
+                          <div className="text-5xl mb-3">📸</div>
+                          <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-100">
+                            No XP This Time
+                          </h2>
+                          <p className="text-gray-600 dark:text-gray-400 mt-2">{scanData.message}</p>
+                        </div>
+                      )}
 
                       {/* Share Button */}
                       <button
@@ -266,7 +281,7 @@ const PhotoStationPage = () => {
                             : 'bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:hover:bg-amber-600 text-white'
                         }`}
                       >
-                        {sharedOnce ? '✓ Shared' : 'Share Your Link (+2 XP per verified click)'}
+                        {sharedOnce ? '✓ Shared' : scanData.noXpReason ? 'Share Your Link' : 'Share Your Link (+2 XP per verified click)'}
                       </button>
 
                       {/* Share Link Stats */}
@@ -290,7 +305,8 @@ const PhotoStationPage = () => {
                       {/* Info */}
                       <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-200 dark:border-blue-800">
                         <p className="text-sm text-blue-800 dark:text-blue-200">
-                          <strong>Tip:</strong> Share on social media, text, or email to spread the word and earn rewards!
+                          <strong>Tip:</strong> Share on social media, text, or email to spread the word
+                          {scanData.noXpReason ? '.' : ' and earn rewards!'}
                         </p>
                       </div>
                     </div>

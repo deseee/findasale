@@ -87,6 +87,8 @@ import { normalizeTextField } from '../services/textHomoglyphs'; // 2026-10-27: 
 import { recordItemPriceHistory, markdownRestorePrice, MANUAL_PRICE_MARKDOWN_CLEAR, EXCLUDE_MARKDOWN_RESET } from '../utils/itemPriceHistory'; // 2026-10-29: price audit trail + markdown state rules
 import { hideSourceName, saleDateFields } from '../utils/saleTimeZone';
 import { hasHuntPass } from '../lib/huntPass';
+import { effectiveRank } from '../lib/explorerRank';
+import { isOwnSaleForXp, noSaleVisitXpMessage } from '../services/saleVisitXpService';
 import { PHOTO_LIST_IS_NULL } from '../utils/photoList';
 
 /**
@@ -5618,7 +5620,7 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
       include: {
         sale: {
           select: {
-            id: true, lat: true, lng: true, status: true, deletedAt: true, startDate: true, endDate: true,
+            id: true, organizerId: true, lat: true, lng: true, status: true, deletedAt: true, startDate: true, endDate: true,
             organizer: { select: { timezone: true } },
           },
         },
@@ -5682,7 +5684,9 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
     today.setUTCHours(0, 0, 0, 0);
     const scanLockKey = buildQrScanLockKey(userId, itemId, today);
 
-    const scanOutcome = await prisma.$transaction(
+    // Scanning at a sale you run yourself is recorded, but earns nothing.
+    const ownSale = await isOwnSaleForXp(userId, item.sale);
+    const scanOutcome = ownSale ? { kind: 'awarded' as const, xpResult: null } : await prisma.$transaction(
       async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${scanLockKey}))`;
 
@@ -5694,11 +5698,11 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
         if (alreadyScannedToday) return { kind: 'duplicate' as const };
 
         // Get user's current rank for XP multiplier calculation
-        const scanUser = await tx.user.findUnique({ where: { id: userId }, select: { explorerRank: true } });
+        const scanUser = await tx.user.findUnique({ where: { id: userId }, select: { explorerRank: true, guildXp: true } });
         if (!scanUser) return { kind: 'no_user' as const };
 
         // Shared helper: rank multiplier + Hunt Pass +10% bonus (fetches Hunt Pass status fresh)
-        const multipliedXp = await computeTreasureHuntScanXp(userId, scanUser.explorerRank);
+        const multipliedXp = await computeTreasureHuntScanXp(userId, effectiveRank(scanUser));
 
         // Check daily cap for TREASURE_HUNT_SCAN XP
         const dailyRemaining = await checkDailyXpCap(userId, 'TREASURE_HUNT_SCAN');
@@ -5817,9 +5821,9 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
     }
 
     res.json({
-      message: 'QR scan recorded successfully.',
+      message: ownSale ? `QR scan recorded. ${noSaleVisitXpMessage('OWN_SALE')}` : 'QR scan recorded successfully.',
       xpAwarded: xpResult?.xpAwarded || 0,
-      newRank: updatedUser?.explorerRank,
+      newRank: updatedUser ? effectiveRank(updatedUser) : undefined,
       rankIncreased: xpResult?.rankIncreased || false,
       totalXp: updatedUser?.guildXp,
       badgeAwarded: !existingBadge ? badge.name : null,

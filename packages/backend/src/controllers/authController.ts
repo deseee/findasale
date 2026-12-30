@@ -10,7 +10,7 @@ import { ipKeyGenerator } from 'express-rate-limit';
 import { handleReferralBadge } from './userController';
 import { addShopperSubscriber, addOrganizerSubscriber, isTestOrSyntheticEmail } from '../services/mailerliteService';
 import { processReferral } from '../services/referralService';
-import { awardXp, XP_AWARDS } from '../services/xpService';
+import { awardCappedXp, XP_AWARDS } from '../services/xpService';
 import { referralTrancheService } from '../services/referralTrancheService';
 import { checkRegistrationLimit, recordRegistration } from '../lib/registrationRateLimiter';
 import { issueChallenge, verifyChallenge } from '../lib/registrationChallenge';
@@ -490,8 +490,8 @@ export const register = async (req: Request, res: Response) => {
       });
 
       if (referrer) {
-        // Award XP to referrer for signup (non-blocking, after transaction)
-        awardXp(referrer.id, 'REFERRAL_SIGNUP', XP_AWARDS.REFERRAL_SIGNUP).catch((err) =>
+        // Award XP to referrer for signup, at most 100 a month (non-blocking, after transaction)
+        awardCappedXp(referrer.id, 'REFERRAL_SIGNUP', XP_AWARDS.REFERRAL_SIGNUP).catch((err) =>
           console.error('[referral] Failed to award signup XP to referrer:', err)
         );
 

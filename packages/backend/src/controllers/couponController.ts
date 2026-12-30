@@ -10,7 +10,7 @@ import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { XP_SINKS } from '../services/xpService';
 import { issueOrganizerXpCoupon, issueShopperXpCoupon, XpCouponError } from '../services/xpCouponService';
-import { hasHuntPass } from '../lib/huntPass';
+import { HUNT_PASS_SELECT, hasHuntPass } from '../lib/huntPass';
 
 // ---------------------------------------------------------------------------
 // GET /api/coupons — list authenticated user's active, non-expired coupons
@@ -211,7 +211,7 @@ export const generateShopperCoupon = async (req: AuthRequest, res: Response) => 
     // D-XP-001: Check if user has active Hunt Pass
     const user = await prisma.user.findUnique({
       where: { id: shopperId },
-      select: { huntPassActive: true, huntPassExpiry: true, explorerRank: true },
+      select: HUNT_PASS_SELECT,
     });
 
     const hasActiveHuntPass = hasHuntPass(user);

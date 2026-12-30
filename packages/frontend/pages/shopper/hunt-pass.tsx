@@ -15,6 +15,7 @@ import { useAuth } from '../../components/AuthContext';
 import { userHasHuntPass, huntPassIncludedWithRank } from '../../lib/huntPass';
 import HuntPassModal from '../../components/HuntPassModal';
 import HuntPassManage from '../../components/HuntPassManage'; // Self-serve cancel / undo (FTC click-to-cancel)
+import { useHuntPassStatus } from '../../hooks/useHuntPassSubscription';
 
 const HuntPassPage = () => {
   const router = useRouter();
@@ -26,7 +27,13 @@ const HuntPassPage = () => {
   // Check if user has active Hunt Pass
   const includedWithRank = huntPassIncludedWithRank(user);
   const hasActiveHuntPass = userHasHuntPass(user);
-  const isPaying = user?.huntPassActive === true;
+  // A pass of their own next to the included one: bought, or a free trial that costs nothing and ends by itself
+  const hasOwnPass = user?.huntPassActive === true;
+  const { data: passStatus } = useHuntPassStatus(hasOwnPass);
+  const isPaying =
+    hasOwnPass &&
+    (passStatus?.huntPassBillingProcessor === 'square' || !!passStatus?.huntPassSubscriptionId) &&
+    !passStatus?.huntPassCancelAtPeriodEnd;
 
   const handleSubscribeClick = () => {
     if (!user) {
@@ -70,7 +77,7 @@ const HuntPassPage = () => {
                   </p>
                 )}
               </div>
-              {isPaying && (
+              {hasOwnPass && (
                 <div className="mb-6">
                   <HuntPassManage variant="page" />
                 </div>

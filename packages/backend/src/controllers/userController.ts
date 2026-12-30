@@ -8,7 +8,8 @@ import { stripSensitiveUserFields } from '../utils/authSecurity';
 import { firstNameLastInitial, publicMemberLabel } from '../utils/publicDisplayName';
 import { handOffCrewsBeforeUserDeletion } from '../services/crewService'; // crew founder/memberCount handoff before user.delete
 import { withSaleDateFields } from '../utils/saleTimeZone';
-import { HUNT_PASS_INCLUDED_CODE, hasRankHuntPass, huntPassFields } from '../lib/huntPass';
+import { HUNT_PASS_INCLUDED_CODE, HUNT_PASS_SELECT, hasRankHuntPass, huntPassFields } from '../lib/huntPass';
+import { effectiveRank } from '../lib/explorerRank';
 
 // Helper function to convert Decimal values to numbers recursively
 const convertDecimalsToNumbers = (obj: any) => {
@@ -160,6 +161,7 @@ export const getUserProfile = async (req: AuthRequest, res: Response) => {
     const safeUser = stripSensitiveUserFields(user);
     res.json({
       ...safeUser,
+      explorerRank: effectiveRank(user),
       ...huntPassFields(user),
       organizer: user.organizer ? withoutConnectedAccountKeys(user.organizer) : null,
     });
@@ -593,7 +595,7 @@ export const activateHuntPassTrial = async (req: AuthRequest, res: Response) => 
     // Check if user has ever had Hunt Pass (huntPassExpiry is null if never had it)
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { huntPassActive: true, huntPassExpiry: true, explorerRank: true },
+      select: HUNT_PASS_SELECT,
     });
 
     if (!user) {
@@ -624,10 +626,7 @@ export const activateHuntPassTrial = async (req: AuthRequest, res: Response) => 
         huntPassActive: true,
         huntPassExpiry: trialExpiryDate,
       },
-      select: {
-        huntPassActive: true,
-        huntPassExpiry: true,
-      },
+      select: HUNT_PASS_SELECT,
     });
 
     res.json({
@@ -886,7 +885,7 @@ export const exportMyData = async (req: AuthRequest, res: Response) => {
 
     const exportData = {
       exportedAt: new Date().toISOString(),
-      userProfile: userData,
+      userProfile: userData && { ...userData, explorerRank: effectiveRank(userData) },
       organizedSales: sales,
       itemsListed: items,
       bids: bids,

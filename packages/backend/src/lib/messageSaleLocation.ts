@@ -7,6 +7,7 @@
 //  - everyone else gets "City, ST 12345" plus a short line pointing to the sale page.
 // Items: messages never list an item still inside an early-access / rarity / Legendary window.
 // ---------------------------------------------------------------------------------------------
+import type { HuntPassUser } from './huntPass';
 import { getSaleAddressGate, isItemEmbargoedForViewer, type GatedSaleDates } from './saleLocationPrivacy';
 
 export interface MessageSaleLike extends GatedSaleDates {
@@ -71,11 +72,7 @@ export function addressNoteHtml(loc: MessageSaleLocation, saleUrl: string, style
 }
 
 /** Recipient fields the item embargo check understands (anything missing = treated as anonymous). */
-export interface MessageRecipient {
-  huntPassActive?: boolean | null;
-  huntPassExpiry?: Date | string | null;
-  explorerRank?: string | null;
-}
+export type MessageRecipient = HuntPassUser;
 
 /** Drops items the recipient may not see yet. Pass null for an unknown / guest recipient. */
 export function visibleItemsForRecipient<T>(items: T[], recipient: MessageRecipient | null | undefined, now: Date = new Date()): T[] {

@@ -43,7 +43,7 @@ Share your referral link. When the person signs up and completes their first int
 Know someone running estate sales, yard sales, auctions, or flea markets who isn't on FindA.Sale yet? Introduce them using your organizer referral link. XP awarded when they list their first sale.
 
 **9. Share a sale.**
-Use the built-in share button on any sale page to post it to social media or send it to a contact. XP awarded per share.
+Use the built-in share button on any sale page to post it to social media or send it to a contact. XP awarded once per sale, within the limits listed in the Guild Primer.
 
 **10. RSVP to an upcoming sale.**
 Find a sale that hasn't started yet and tap RSVP. Lets the organizer know you're coming and earns you XP.

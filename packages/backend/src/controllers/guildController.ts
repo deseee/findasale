@@ -5,7 +5,7 @@
 
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
-import { RANK_THRESHOLDS } from '../services/xpService';
+import { effectiveRank, RANK_THRESHOLDS } from '../lib/explorerRank';
 import { getSeasonXpLeaders, seasonStartFor } from '../services/seasonStandingsService';
 import { opaqueUserId } from '../utils/opaqueUserId';
 import { publicMemberLabel } from '../utils/publicDisplayName';
@@ -157,7 +157,7 @@ export const getHallOfFame = async (req: Request, res: Response) => {
         guildXp: u.seasonXp, // the season score (see docblock); the page labels this column "XP"
         seasonXp: u.seasonXp,
         totalGuildXp: u.guildXp,
-        explorerRank: u.explorerRank,
+        explorerRank: effectiveRank(u),
       })),
     });
   } catch (error) {

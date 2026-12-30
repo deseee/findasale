@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { effectiveRank } from '../lib/explorerRank';
 import { spendXp, getSpendableXp, XP_SINKS } from '../services/xpService';
 import {
   MAX_CREW_MEMBERS,
@@ -427,7 +428,7 @@ export async function getCrew(req: any, res: Response) {
         profileSlug: ident.profileSlug,
         profilePublic: ident.profilePublic,
         guildXp: u.guildXp,
-        explorerRank: u.explorerRank,
+        explorerRank: effectiveRank(u),
       };
     };
 
@@ -499,7 +500,7 @@ export async function getCrewLeaderboard(req: any, res: Response) {
             profileSlug: ident.profileSlug,
             profilePublic: ident.profilePublic,
             guildXp: m.user?.guildXp ?? 0,
-            explorerRank: m.user?.explorerRank ?? 'INITIATE',
+            explorerRank: effectiveRank(m.user),
           },
         };
       }),
@@ -785,7 +786,7 @@ export async function getCrewFeed(req: any, res: Response) {
       },
       include: {
         user: {
-          select: { id: true, name: true, profileSlug: true, explorerRank: true, notificationPrefs: true },
+          select: { id: true, name: true, profileSlug: true, explorerRank: true, guildXp: true, notificationPrefs: true },
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -810,7 +811,7 @@ export async function getCrewFeed(req: any, res: Response) {
             name: ident.name,
             profileSlug: ident.profileSlug,
             profilePublic: ident.profilePublic,
-            explorerRank: p.user?.explorerRank,
+            explorerRank: p.user ? effectiveRank(p.user) : undefined,
           },
         };
       }),

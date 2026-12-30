@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { searchNearbyPlaces, haversineDistance, completionBonus } from '../lib/placesService';
-import { spendXp, getSpendableXp, awardXp, applyHuntPassMultiplier } from '../services/xpService';
+import { spendXp, getSpendableXp, awardXp, awardCappedXp, applyHuntPassMultiplier, XP_AWARDS } from '../services/xpService';
 import { qrScanConfig } from '../services/qrScanGuardService'; // #188: same impossible-speed thresholds as QR scans
 import { referralTrancheService } from '../services/referralTrancheService'; // Feature: Referral tranche system
 import { GATE_ORGANIZER_SELECT } from '../lib/publicSaleGate';
@@ -427,7 +427,10 @@ export const checkInAtStop = async (req: AuthRequest, res: Response) => {
 
     const trail = await prisma.treasureTrail.findUnique({
       where: { id: trailId },
-      select: { minStopsRequired: true, windowDays: true, organizerId: true, userId: true, isActive: true, isPublic: true },
+      select: {
+        minStopsRequired: true, windowDays: true, organizerId: true, userId: true, isActive: true, isPublic: true,
+        organizer: { select: { userId: true } },
+      },
     });
     if (!trail) return res.status(404).json({ message: 'Trail not found.' });
     const { owner: callerIsOwner, team: callerIsTeam } = await isTrailOwnerOrTeam(trail, userId);
@@ -557,13 +560,11 @@ export const checkInAtStop = async (req: AuthRequest, res: Response) => {
             // Never fail the trail completion due to tranche logic
           }
 
-          // Award organizer 15 XP per unique completion.
-          // 2026-08-08 fix (roadmap #268): same fraud-gate-bypass fix -- routed through the
-          // shared awardXp() helper.
-          if (trail?.organizerId) {
-            const organizerId = trail.organizerId;
-            await awardXp(organizerId, 'TRAIL_COMPLETION', 15, {
-              description: `Trail completion reward (shopper completed)`,
+          // Award the organizer 15 XP per unique completion, at most 100 a month. Paid to their account: trail.organizerId
+          // is the Organizer row, which no XP can be paid to. Its own type, so it never mixes with what they earn as a shopper.
+          if (trail.organizer?.userId) {
+            await awardCappedXp(trail.organizer.userId, 'ORG_TRAIL_COMPLETION', XP_AWARDS.ORG_TRAIL_COMPLETION, {
+              description: 'Trail completion reward (shopper completed)',
             });
           }
 

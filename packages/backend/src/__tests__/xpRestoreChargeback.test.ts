@@ -4,27 +4,39 @@
  */
 const ledger: Array<{ userId: string; type: string; points: number; purchaseId: string | null; description?: string }> = [];
 const guildXp: Record<string, number> = { u1: 100 };
-jest.mock('../lib/prisma', () => ({
-  prisma: {
+const lifetime: Record<string, number> = { u1: 100 };
+jest.mock('../lib/prisma', () => {
+  const prisma: any = {
+    $transaction: jest.fn(async (fn: any) => fn(prisma)),
+    $executeRaw: jest.fn(),
     pointsTransaction: {
       findMany: jest.fn(async ({ where }: any) =>
-        ledger.filter((l) => l.userId === where.userId && l.purchaseId === where.purchaseId && where.type.in.includes(l.type)).map((l) => ({ type: l.type, points: l.points }))),
+        ledger.filter((l) => l.userId === where.userId && l.purchaseId === where.purchaseId && (!where.type || where.type.in.includes(l.type)))),
       create: jest.fn(async ({ data }: any) => { ledger.push(data); return data; }),
     },
     user: {
-      update: jest.fn(async ({ where, data }: any) => { guildXp[where.id] += data.guildXp.increment ?? 0; return {}; }),
+      findUnique: jest.fn(async ({ where }: any) => ({ lifetimeXpEarned: lifetime[where.id] })),
+      update: jest.fn(async ({ where, data }: any) => {
+        const move = (change: any) => (change?.increment ?? 0) - (change?.decrement ?? 0);
+        guildXp[where.id] += move(data.guildXp);
+        lifetime[where.id] += move(data.lifetimeXpEarned);
+        return {};
+      }),
+      updateMany: jest.fn(),
     },
-  },
-}));
+  };
+  return { prisma };
+});
 
 import { prisma } from '../lib/prisma';
-import { restoreChargebackXp } from '../services/xpService';
+import { clawBackChargebackXp, restoreChargebackXp } from '../services/xpService';
 
 const db: any = prisma;
 
 beforeEach(() => {
   ledger.length = 0;
   guildXp.u1 = 100;
+  lifetime.u1 = 100;
   jest.clearAllMocks();
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
@@ -58,5 +70,42 @@ describe('restoreChargebackXp', () => {
     ledger.push({ userId: 'u1', type: 'CHARGEBACK_XP_CLAWBACK', points: -30, purchaseId: 'other' });
     ledger.push({ userId: 'u2', type: 'CHARGEBACK_XP_CLAWBACK', points: -99, purchaseId: 'p1' });
     expect(await restoreChargebackXp('p1', 'u1', 'disp_9')).toBe(0);
+  });
+});
+
+describe('claw-back and lifetime XP', () => {
+  const award = (points: number) => ledger.push({ userId: 'u1', type: 'PURCHASE_COMPLETED', points, purchaseId: 'p1' });
+
+  it('takes the disputed XP out of the balance and the lifetime total, and a won dispute puts exactly that back', async () => {
+    award(30);
+    expect(await clawBackChargebackXp('p1', 'u1')).toBe(30);
+    expect([guildXp.u1, lifetime.u1]).toEqual([70, 70]);
+    expect(await restoreChargebackXp('p1', 'u1', 'disp_9')).toBe(30);
+    expect([guildXp.u1, lifetime.u1]).toEqual([100, 100]);
+  });
+
+  it('never takes the lifetime total below 0, and restores only what it took', async () => {
+    award(30);
+    lifetime.u1 = 12;
+    await clawBackChargebackXp('p1', 'u1');
+    expect([guildXp.u1, lifetime.u1]).toEqual([70, 0]);
+    await restoreChargebackXp('p1', 'u1', 'disp_9');
+    expect([guildXp.u1, lifetime.u1]).toEqual([100, 12]);
+  });
+
+  it('adds no lifetime XP for an older claw-back that never took any', async () => {
+    ledger.push({ userId: 'u1', type: 'CHARGEBACK_XP_CLAWBACK', points: -30, purchaseId: 'p1', description: 'Chargeback dispute: XP reversed from purchase p1' });
+    expect(await restoreChargebackXp('p1', 'u1', 'disp_9')).toBe(30);
+    expect([guildXp.u1, lifetime.u1]).toEqual([130, 100]);
+  });
+
+  it('a second claw-back finds nothing left, and never touches the rank', async () => {
+    award(30);
+    lifetime.u1 = 50000;
+    await clawBackChargebackXp('p1', 'u1');
+    expect(await clawBackChargebackXp('p1', 'u1')).toBe(0);
+    expect(guildXp.u1).toBe(70);
+    expect(db.user.updateMany).not.toHaveBeenCalled();
+    expect(db.user.update.mock.calls.every((c: any[]) => !('explorerRank' in c[0].data))).toBe(true);
   });
 });

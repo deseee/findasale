@@ -26,11 +26,12 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showCardForm, setShowCardForm] = useState(false);
-  const [serverSaysIncluded, setServerSaysIncluded] = useState(false);
+  // What the server said when it refused the sign-up, including what became of an earlier unanswered charge
+  const [includedMessage, setIncludedMessage] = useState<string | null>(null);
   const { showToast } = useToast();
   const { user } = useAuth();
   // Grandmasters are never sold a Hunt Pass: it is included with the rank.
-  const included = serverSaysIncluded || huntPassIncludedWithRank(user);
+  const included = includedMessage !== null || huntPassIncludedWithRank(user);
   const price = 4.99;
 
   const handleTokenized = async (sourceId: string) => {
@@ -43,7 +44,7 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
       onClose();
     } catch (err: any) {
       if (err.response?.data?.code === 'HUNT_PASS_INCLUDED') {
-        setServerSaysIncluded(true);
+        setIncludedMessage(err.response.data.message ?? '');
         return;
       }
       setErrorMessage(
@@ -103,8 +104,8 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
         {included ? (
           <>
             <p className="mb-5 text-sm text-warm-700 dark:text-warm-200">
-              Hunt Pass is included free with your Grandmaster rank and does not expire. There is nothing to buy, and
-              your card has not been charged.
+              {includedMessage ||
+                'Hunt Pass is included free with your Grandmaster rank and does not expire. There is nothing to buy.'}
             </p>
             <button
               type="button"

@@ -1,20 +1,49 @@
 /**
  * Hunt Pass entitlement, derived at read time. One rule for the whole backend:
- *   entitled = a paid (or trial) pass that has not expired, OR explorerRank GRANDMASTER.
+ *   entitled = a paid (or trial) pass that has not expired, OR Grandmaster rank (lib/explorerRank) on an account
+ *   in good standing (not deleted, suspended or flagged for fraud).
  * Ranks are permanent, so a Grandmaster's included pass is permanent too. Nothing here writes anything:
  * reaching Grandmaster never sets huntPass* columns and never touches a subscription or a charge.
- * Every select that feeds these helpers needs huntPassActive, huntPassExpiry AND explorerRank.
- * Keep this file free of imports so any module (and any test mock setup) can load it.
+ * Every select that feeds these helpers spreads HUNT_PASS_SELECT (or loads the whole row).
+ * It only imports lib/explorerRank, which imports nothing, so any module and any test mock setup can load it.
  */
+import { effectiveRank, RANK_THRESHOLDS } from './explorerRank';
+
 export interface HuntPassUser {
   huntPassActive?: boolean | null;
   huntPassExpiry?: Date | string | null;
   explorerRank?: string | null;
+  guildXp?: number | null;
+  fraudSuspect?: boolean | null;
+  suspendedAt?: Date | string | null;
+  deletedAt?: Date | string | null;
 }
 
 export type HuntPassSource = 'rank' | 'paid' | null;
 
 export const HUNT_PASS_INCLUDED_CODE = 'HUNT_PASS_INCLUDED';
+
+/** Notification type of the one-time "you pay for a pass your rank includes" notice (jobs/squareBillingChargeJob.ts). */
+export const HUNT_PASS_INCLUDED_NOTICE = 'HUNT_PASS_INCLUDED_NOTICE';
+
+/** Also in the rank-up notice of someone who pays (services/xpService.ts), so nobody is told twice. */
+export const PAID_PASS_STILL_RENEWS = 'Your paid Hunt Pass subscription still renews at $4.99';
+
+/** The columns behind the rank-included pass. Read them, never send them on. */
+export const RANK_PASS_SELECT = {
+  explorerRank: true,
+  guildXp: true,
+  fraudSuspect: true,
+  suspendedAt: true,
+  deletedAt: true,
+} as const;
+
+/** Every column hasHuntPass reads. */
+export const HUNT_PASS_SELECT = {
+  huntPassActive: true,
+  huntPassExpiry: true,
+  ...RANK_PASS_SELECT,
+} as const;
 
 /** A bought or trial pass whose period has not ended. */
 export function hasPaidHuntPass(user: HuntPassUser | null | undefined, now: Date = new Date()): boolean {
@@ -23,7 +52,8 @@ export function hasPaidHuntPass(user: HuntPassUser | null | undefined, now: Date
 
 /** Included at no cost with the Grandmaster rank. */
 export function hasRankHuntPass(user: HuntPassUser | null | undefined): boolean {
-  return user?.explorerRank === 'GRANDMASTER';
+  if (!user || user.fraudSuspect || user.suspendedAt || user.deletedAt) return false;
+  return effectiveRank(user) === 'GRANDMASTER';
 }
 
 export function hasHuntPass(user: HuntPassUser | null | undefined, now: Date = new Date()): boolean {
@@ -36,13 +66,28 @@ export function huntPassSource(user: HuntPassUser | null | undefined, now: Date 
   return hasPaidHuntPass(user, now) ? 'paid' : null;
 }
 
+/** XP with the Hunt Pass 1.5x applied when the user holds one. */
+export function withHuntPassBonus(user: HuntPassUser | null | undefined, xp: number): number {
+  return hasHuntPass(user) ? Math.round(xp * 1.5) : xp;
+}
+
+/** Prisma User where-fragment: accounts that are not deleted, suspended or flagged for fraud. */
+export function goodStandingWhere() {
+  return { fraudSuspect: false, suspendedAt: null, deletedAt: null };
+}
+
+/** Prisma User where-fragment matching hasRankHuntPass. */
+export function rankHuntPassWhere() {
+  return {
+    OR: [{ explorerRank: 'GRANDMASTER' as const }, { guildXp: { gte: RANK_THRESHOLDS.GRANDMASTER } }],
+    ...goodStandingWhere(),
+  };
+}
+
 /** Prisma User where-fragment for "everyone who holds a Hunt Pass". */
 export function huntPassHolderWhere(now: Date = new Date()) {
   return {
-    OR: [
-      { huntPassActive: true, huntPassExpiry: { gt: now } },
-      { explorerRank: 'GRANDMASTER' as const },
-    ],
+    OR: [{ huntPassActive: true, huntPassExpiry: { gt: now } }, rankHuntPassWhere()],
   };
 }
 

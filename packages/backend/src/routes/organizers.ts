@@ -55,7 +55,8 @@ import { approveClaim, approvedClaimFor, claimProof, listClaims, rejectClaim } f
 import { foreignOnlyOrganizerWhere } from '../lib/foreignListings';
 import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 import { withSaleDateFields } from '../utils/saleTimeZone';
-import { hasRankHuntPass, huntPassFields } from '../lib/huntPass';
+import { HUNT_PASS_SELECT, hasRankHuntPass, huntPassFields } from '../lib/huntPass';
+import { effectiveRank } from '../lib/explorerRank';
 
 const router = Router();
 
@@ -1847,10 +1848,7 @@ router.get('/smart-buyers/:saleId', authenticate, async (req: AuthRequest, res: 
           select: {
             id: true,
             name: true,
-            guildXp: true,
-            explorerRank: true,
-            huntPassActive: true,
-            huntPassExpiry: true,
+            ...HUNT_PASS_SELECT,
           },
         },
       },
@@ -1863,10 +1861,7 @@ router.get('/smart-buyers/:saleId', authenticate, async (req: AuthRequest, res: 
           select: {
             id: true,
             name: true,
-            guildXp: true,
-            explorerRank: true,
-            huntPassActive: true,
-            huntPassExpiry: true,
+            ...HUNT_PASS_SELECT,
           },
         },
       },
@@ -1897,7 +1892,7 @@ router.get('/smart-buyers/:saleId', authenticate, async (req: AuthRequest, res: 
         // The paid flag stays on through payment grace, so it is read as is; Grandmasters hold the pass by rank.
         tier: user.huntPassActive || hasRankHuntPass(user) ? 'HUNT_PASS' : 'FREE',
         xp: user.guildXp || 0,
-        rank: user.explorerRank || 'INITIATE',
+        rank: effectiveRank(user),
         isFollowing: followerSet.has(user.id),
       }));
 

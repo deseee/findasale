@@ -32,27 +32,39 @@ export async function canAccessOrganizerSales(
   if (user.organizerProfile?.id && user.organizerProfile.id === organizerId) return true;
 
   try {
-    let ownOrganizerId: string | null = user.organizerProfile?.id ?? null;
-    if (!ownOrganizerId) {
-      const own = await prisma.organizer.findUnique({ where: { userId: user.id }, select: { id: true } });
-      ownOrganizerId = own?.id ?? null;
-    }
-    if (ownOrganizerId === organizerId) return true;
-
-    const member = await prisma.workspaceMember.findFirst({
-      where: {
-        acceptedAt: { not: null },
-        graceRemovedAt: null,
-        workspace: { ownerId: organizerId },
-        OR: [{ userId: user.id }, ...(ownOrganizerId ? [{ organizerId: ownOrganizerId }] : [])],
-      },
-      select: { id: true },
-    });
-    return Boolean(member);
+    return await runsOrganizerSales(user.id, organizerId, user.organizerProfile?.id);
   } catch (error) {
     console.error('[saleStaffAccess] Error resolving sale staff access (denying):', error);
     return false;
   }
+}
+
+/**
+ * Is this account the organizer, or an accepted and not grace-removed member of that organizer's workspace? Throws on a
+ * database error, for callers where "no" is not the safe answer (services/saleVisitXpService.ts).
+ */
+export async function runsOrganizerSales(
+  userId: string,
+  organizerId: string,
+  knownOrganizerId?: string | null
+): Promise<boolean> {
+  let ownOrganizerId: string | null = knownOrganizerId ?? null;
+  if (!ownOrganizerId) {
+    const own = await prisma.organizer.findUnique({ where: { userId }, select: { id: true } });
+    ownOrganizerId = own?.id ?? null;
+  }
+  if (ownOrganizerId === organizerId) return true;
+
+  const member = await prisma.workspaceMember.findFirst({
+    where: {
+      acceptedAt: { not: null },
+      graceRemovedAt: null,
+      workspace: { ownerId: organizerId },
+      OR: [{ userId }, ...(ownOrganizerId ? [{ organizerId: ownOrganizerId }] : [])],
+    },
+    select: { id: true },
+  });
+  return Boolean(member);
 }
 
 /**

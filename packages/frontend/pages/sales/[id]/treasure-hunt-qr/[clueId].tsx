@@ -21,6 +21,7 @@ interface FoundResponse {
   bonus: number;
   completed: boolean;
   totalProgress: string;
+  noXpMessage?: string; // set at a sale you run yourself
 }
 
 const CluePage = () => {
@@ -106,6 +107,8 @@ const CluePage = () => {
             'success'
           );
         }
+      } else if (data.noXpMessage) {
+        showToast(`Clue found (${data.totalProgress}). ${data.noXpMessage}`, 'info');
       } else {
         showToast(`You already found this clue! (${data.totalProgress})`, 'info');
       }

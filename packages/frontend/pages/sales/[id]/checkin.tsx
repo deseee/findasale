@@ -12,6 +12,7 @@ interface CheckInResponse {
   success: boolean;
   xpEarned: number;
   alreadyCheckedIn: boolean;
+  noXpMessage?: string; // why this check-in added no XP: your own sale, or a limit reached
   saleTitle: string;
   guildXp?: number;
   explorerRank?: string;
@@ -72,6 +73,8 @@ const CheckInPage: React.FC = () => {
           showToast(`Checked in! +${data.xpEarned} XP earned`, 'success');
         } else if (data.alreadyCheckedIn) {
           showToast('Already checked in today', 'info');
+        } else {
+          showToast('Checked in!', 'success');
         }
 
         // Feature #399: Local Legend badge toast
@@ -205,7 +208,7 @@ const CheckInPage: React.FC = () => {
     return null;
   }
 
-  const isNewCheckIn = checkInResult.xpEarned > 0 && !checkInResult.alreadyCheckedIn;
+  const isNewCheckIn = !checkInResult.alreadyCheckedIn;
 
   return (
     <>
@@ -221,9 +224,15 @@ const CheckInPage: React.FC = () => {
                 <h1 className="text-3xl font-bold text-green-600 dark:text-green-400 mb-2">
                   Checked In!
                 </h1>
-                <p className="text-xl font-semibold text-warm-900 dark:text-warm-100 mb-1">
-                  +{checkInResult.xpEarned} XP Earned
-                </p>
+                {checkInResult.xpEarned > 0 ? (
+                  <p className="text-xl font-semibold text-warm-900 dark:text-warm-100 mb-1">
+                    +{checkInResult.xpEarned} XP Earned
+                  </p>
+                ) : (
+                  <p className="text-base text-warm-700 dark:text-warm-300 mb-2">
+                    {checkInResult.noXpMessage ?? 'This check-in added no XP.'}
+                  </p>
+                )}
                 {checkInResult.rankIncreased && (
                   <p className="text-lg text-amber-600 dark:text-amber-400 mb-2">
                     🎉 Rank up: {checkInResult.explorerRank}
@@ -273,7 +282,7 @@ const CheckInPage: React.FC = () => {
                   Already Checked In
                 </h1>
                 <p className="text-warm-600 dark:text-warm-400 mb-4">
-                  Come back tomorrow to earn more XP!
+                  {checkInResult.noXpMessage ?? 'Come back tomorrow to earn more XP!'}
                 </p>
               </>
             )}

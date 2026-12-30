@@ -221,7 +221,7 @@ const GuildPrimerPage = () => {
                   Visits + purchases
                 </p>
                 <p className="text-xs text-warm-600 dark:text-warm-400">
-                  Visit 20 sales per month? You'll hit Ranger via visits alone.
+                  Visit 20 sales a month and you earn 100 XP from visits alone, the monthly limit. Purchases come on top.
                 </p>
               </div>
 
@@ -245,7 +245,7 @@ const GuildPrimerPage = () => {
                   Referrals + shares
                 </p>
                 <p className="text-xs text-warm-600 dark:text-warm-400">
-                  Bring 10 friends = 500 XP toward Scout.
+                  A friend you referred makes their first purchase = 500 XP, enough for Scout.
                 </p>
               </div>
             </div>
@@ -267,8 +267,8 @@ const GuildPrimerPage = () => {
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Sale visit</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">7</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per unique sale per day. No cap</td>
+                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
+                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">A page visit or a check-in, once per sale per day. Visits, check-ins, Photo Station scans and shares together earn XP at 2 sales a day, up to 100 XP a month. A sale you run yourself does not count</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Comeback bonus</td>
@@ -322,13 +322,13 @@ const GuildPrimerPage = () => {
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Item review</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">7</td>
+                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
                       <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per review left on a purchased item</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Fulfill a bounty</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">25</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">37</td>
+                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">38</td>
                       <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">When you deliver on an organizer's find request</td>
                     </tr>
                   </tbody>
@@ -353,25 +353,25 @@ const GuildPrimerPage = () => {
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Haul post</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">22</td>
+                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">23</td>
                       <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">In-app haul documentation. Max 4/month earn XP</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Haul post hits 10+ likes</td>
+                      <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Haul post gets 2 likes from other people</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">7</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per haul post when it reaches 10 likes</td>
+                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
+                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per haul post. Max 4 posts/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Social share</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">7</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Share a sale externally. Honor system</td>
+                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
+                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Share a sale externally, once per sale. Counts toward the daily and monthly limits for sale visits</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Community valuation</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">7</td>
+                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
                       <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Price opinion on an item. Max 20/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
@@ -421,7 +421,7 @@ const GuildPrimerPage = () => {
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Friend signs up</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">30</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Awarded when referred user creates an account</td>
+                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Awarded when referred user creates an account. Max 100 XP/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Friend's first purchase</td>
@@ -475,8 +475,8 @@ const GuildPrimerPage = () => {
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Photo Station scan</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">5</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">7</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per scan at organizer photo stations</td>
+                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">8</td>
+                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per sale. Counts toward the daily and monthly limits for sale visits</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Treasure Hunt clue scan</td>
@@ -487,7 +487,7 @@ const GuildPrimerPage = () => {
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Treasure Hunt completion</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
-                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">22</td>
+                      <td className="px-4 py-3 text-right font-bold text-purple-400 dark:text-purple-300">23</td>
                       <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Bonus for finding all clues</td>
                     </tr>
                   </tbody>
@@ -578,12 +578,12 @@ const GuildPrimerPage = () => {
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Shopper completes your Treasure Trail</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">15</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per unique shopper who finishes your trail</td>
+                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per unique shopper who finishes your trail. Max 100 XP/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Receive 5-star review</td>
                       <td className="px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">10</td>
-                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per verified 5-star rating from a shopper</td>
+                      <td className="px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Per verified 5-star rating from a shopper. Max 100 XP/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-4 py-3 text-warm-900 dark:text-warm-100">Shopper condition rating received</td>

@@ -7,7 +7,8 @@ import { GATE_ORGANIZER_SELECT, gateNestedSales } from '../lib/publicSaleGate';
 import { hideSourceName } from '../utils/saleTimeZone';
 import { createNotification } from '../services/notificationService';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
-import { awardXp, spendXp, getSpendableXp, XP_AWARDS } from '../services/xpService';
+import { HUNT_PASS_SELECT } from '../lib/huntPass';
+import { awardXp, awardCappedXp, spendXp, getSpendableXp, XP_AWARDS } from '../services/xpService';
 import { getInclusivePlatformFeeRate, calculateInclusiveCommissionCents, MIN_CARD_SALE_CENTS, SubscriptionTier } from '../utils/feeCalculator'; // Fee-precedence bug fix (2026-08-24): this file had its OWN local getPlatformFeeRate; inclusive-fee migration (2026-09-24, Patrick ruling) -- bounty Square purchase is buyer-initiated online checkout
 // shadow (hardcoded 0.10 for PRO/TEAMS too) that was never touched by the 2026-08-22 fee-precedence
 // fix applied everywhere else (stripeController.ts, terminalController.ts, jobs/auctionJob.ts,
@@ -250,7 +251,7 @@ export const fulfillBounty = async (req: AuthRequest, res: Response) => {
     if (updated.item) {
       const shopper = await prisma.user.findUnique({
         where: { id: bounty.userId },
-        select: { huntPassActive: true, huntPassExpiry: true, explorerRank: true },
+        select: HUNT_PASS_SELECT,
       });
       if (isItemEmbargoedForViewer(updated.item, shopper)) itemLink = '/shopper/bounties';
     }
@@ -266,7 +267,7 @@ export const fulfillBounty = async (req: AuthRequest, res: Response) => {
     // Award XP to the bounty creator (shopper) for the bounty being fulfilled
     // Only applies to shopper-first bounties (no saleId), which don't pay cash rewards
     if (!bounty.saleId) {
-      awardXp(bounty.userId, 'BOUNTY_FULFILLMENT_SHOPPER', XP_AWARDS.BOUNTY_FULFILLMENT_SHOPPER, {
+      awardCappedXp(bounty.userId, 'BOUNTY_FULFILLMENT_SHOPPER', XP_AWARDS.BOUNTY_FULFILLMENT_SHOPPER, {
         description: 'Bounty fulfilled'
       }).catch(err => console.error('[bountyController] XP award failed:', err));
     }

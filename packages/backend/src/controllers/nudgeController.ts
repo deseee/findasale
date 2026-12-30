@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { generateNudges, shouldDispatchNudges, Nudge, UserState } from '../services/nudgeService';
-import { hasRankHuntPass } from '../lib/huntPass';
+import { HUNT_PASS_SELECT, hasRankHuntPass } from '../lib/huntPass';
 
 /**
  * GET /api/nudges
@@ -30,8 +30,7 @@ export const getNudges = async (req: AuthRequest, res: Response): Promise<void> 
       select: {
         id: true,
         visitStreak: true,
-        huntPassActive: true,
-        explorerRank: true,
+        ...HUNT_PASS_SELECT,
       },
     });
 

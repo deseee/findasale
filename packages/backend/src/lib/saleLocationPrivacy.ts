@@ -11,6 +11,7 @@
 import { datesAreDayOnly, knownSaleTimeZone } from '../utils/saleTimeZone';
 import { getRankBenefits } from '../utils/rankUtils';
 import { hasHuntPass } from './huntPass';
+import { effectiveRank } from './explorerRank';
 
 /** How long after publish a shopper with no early access (anonymous / Initiate, no Hunt Pass) waits. */
 export const RARE_EARLY_ACCESS_HOURS = 6;
@@ -110,7 +111,7 @@ export function isItemEmbargoedForViewer(item: any, viewer: any, now: Date = new
   if (isLegendaryItem(item)) {
     const endsAt = legendaryHoldEndsAt(item);
     if (!endsAt) return false;
-    const headStartHours = viewer ? getRankBenefits(viewer.explorerRank ?? 'INITIATE').legendaryEarlyAccessHours : 0;
+    const headStartHours = viewer ? getRankBenefits(effectiveRank(viewer)).legendaryEarlyAccessHours : 0;
     return now.getTime() < endsAt.getTime() - headStartHours * 3600000;
   }
   return Boolean(item.earlyAccessUntil && new Date(item.earlyAccessUntil) > now);

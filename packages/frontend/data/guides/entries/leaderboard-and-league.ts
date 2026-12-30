@@ -83,7 +83,7 @@ Exact bonus amounts and tier cutoffs are listed at [/shopper/league](/shopper/le
 ## Common questions
 
 **Does my monthly XP reset affect my permanent rank?**
-No. Monthly XP reset only affects your standing on the Monthly leaderboard tab and in the monthly league. Your all-time XP total (which determines your rank) never decreases. You can only go up in rank, never down.
+No. Monthly XP reset only affects your standing on the Monthly leaderboard tab and in the monthly league. You can only go up in rank, never down, even when you spend XP.
 
 **Can I see my own all-time leaderboard position?**
 Yes. Open the All-Time tab and scroll, or tap your avatar in the top right of the leaderboard page to jump to your position on any tab.

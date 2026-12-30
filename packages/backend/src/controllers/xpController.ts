@@ -10,6 +10,7 @@ import {
 } from '../services/xpService';
 import { issueOrganizerXpCoupon, XpCouponError } from '../services/xpCouponService';
 import { prisma } from '../lib/prisma';
+import { effectiveRank, higherRank } from '../lib/explorerRank';
 const router = Router();
 
 /**
@@ -125,14 +126,15 @@ router.post(
         return res.status(400).json({ error: 'Failed to spend XP. Please try again.' });
       }
 
-      // Get updated user — explorerRank already correctly written by spendXp (uses lifetimeXpEarned ratchet)
+      // Get updated user — spendXp already raised the stored rank where it lagged the balance
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
         select: { guildXp: true, explorerRank: true },
       });
 
-      const newRank = userAfter?.explorerRank ?? userBefore?.explorerRank ?? 'INITIATE';
-      const rankChanged = newRank !== userBefore?.explorerRank;
+      const rankBefore = effectiveRank(userBefore);
+      const newRank = higherRank(rankBefore, effectiveRank(userAfter)); // spending never lowers a rank
+      const rankChanged = newRank !== rankBefore;
 
       // Create rarity boost
       const rarityBoost = await prisma.rarityBoost.create({
@@ -185,19 +187,20 @@ router.post(
 
       const userBefore = await prisma.user.findUnique({
         where: { id: userId },
-        select: { explorerRank: true },
+        select: { guildXp: true, explorerRank: true },
       });
 
       // Same coupon, same monthly limit as POST /api/coupons/generate: services/xpCouponService.ts
       const { coupon } = await issueOrganizerXpCoupon(userId);
 
-      // explorerRank is already written by spendXp (uses the lifetimeXpEarned ratchet)
+      // spendXp already raised the stored rank where it lagged the balance
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
         select: { guildXp: true, explorerRank: true },
       });
-      const newRank = userAfter?.explorerRank ?? userBefore?.explorerRank ?? 'INITIATE';
-      const rankChanged = newRank !== userBefore?.explorerRank;
+      const rankBefore = effectiveRank(userBefore);
+      const newRank = higherRank(rankBefore, effectiveRank(userAfter)); // spending never lowers a rank
+      const rankChanged = newRank !== rankBefore;
 
       return res.status(201).json({
         ...coupon,
@@ -296,14 +299,15 @@ router.post(
         return res.status(400).json({ error: 'Failed to spend XP. Please try again.' });
       }
 
-      // Get updated user — explorerRank already correctly written by spendXp (uses lifetimeXpEarned ratchet)
+      // Get updated user — spendXp already raised the stored rank where it lagged the balance
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
         select: { guildXp: true, explorerRank: true },
       });
 
-      const newRank = userAfter?.explorerRank ?? userBefore?.explorerRank ?? 'INITIATE';
-      const rankChanged = newRank !== userBefore?.explorerRank;
+      const rankBefore = effectiveRank(userBefore);
+      const newRank = higherRank(rankBefore, effectiveRank(userAfter)); // spending never lowers a rank
+      const rankChanged = newRank !== rankBefore;
 
       // Record the reveal in the item (or create a temporary tracking record)
       // For MVP, we'll update any haul post linked to this item
@@ -436,14 +440,15 @@ router.post(
         return res.status(400).json({ error: 'Failed to spend XP. Please try again.' });
       }
 
-      // Get updated user — explorerRank already correctly written by spendXp (uses lifetimeXpEarned ratchet)
+      // Get updated user — spendXp already raised the stored rank where it lagged the balance
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
         select: { guildXp: true, explorerRank: true },
       });
 
-      const newRank = userAfter?.explorerRank ?? userBefore?.explorerRank ?? 'INITIATE';
-      const rankChanged = newRank !== userBefore?.explorerRank;
+      const rankBefore = effectiveRank(userBefore);
+      const newRank = higherRank(rankBefore, effectiveRank(userAfter)); // spending never lowers a rank
+      const rankChanged = newRank !== rankBefore;
 
       // Update haul post
       await prisma.uGCPhoto.update({
@@ -539,14 +544,15 @@ router.post(
         return res.status(400).json({ error: 'Failed to spend XP. Please try again.' });
       }
 
-      // Get updated user — explorerRank already correctly written by spendXp (uses lifetimeXpEarned ratchet)
+      // Get updated user — spendXp already raised the stored rank where it lagged the balance
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
         select: { guildXp: true, explorerRank: true },
       });
 
-      const newRank = userAfter?.explorerRank ?? userBefore?.explorerRank ?? 'INITIATE';
-      const rankChanged = newRank !== userBefore?.explorerRank;
+      const rankBefore = effectiveRank(userBefore);
+      const newRank = higherRank(rankBefore, effectiveRank(userAfter)); // spending never lowers a rank
+      const rankChanged = newRank !== rankBefore;
 
       // Calculate 24 hours from now
       const bumpedUntil = new Date(Date.now() + 24 * 60 * 60 * 1000);
