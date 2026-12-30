@@ -117,14 +117,6 @@ main(async () => {
       await shoot(o, 'F2-time-over-desk-light', { full: false, at: li }); await o.close();
       const strange = await open(shopper, '/'), mine = await sold(n, 'mine', 'Not For The Shopper', 'CASH', 31, { asked: 2, answered: 0.1 }), r = await call(strange, 'POST', `/stripe/refund/${mine}`); check('F3', 'the shopper cannot refund it themselves', r.status === 403 && (await get(mine)).status === 'PAID', `${r.status} ${r.data?.message}`); await strange.close();
     });
-    if (i === 0) await step('F4', 'an approved return below the latest 100 sales', async () => {
-      const id = await sold(n, 'deep', 'Old Clock Under A Hundred Sales', 'SQUARE', 45, { asked: 16, answered: 10 });
-      await db.purchase.createMany({ data: Array.from({ length: 100 }, (_, k) => ({ id: `qa-new-${n}-${k}`, amount: 1, platformFeeAmount: 0.75, status: 'PAID', saleId: `cqartshop${n}`.padEnd(25, '0'), createdAt: new Date(Date.now() - H), processor: 'SQUARE', squarePaymentId: `qa-new-${n}-${k}` })) });
-      const p = await payouts(seller), count = await p.locator(`${EARN} tbody tr`).count(), t = await text(p);
-      check('F4', 'it is listed after the latest 100, and the note says so', (await line(p, 'Old Clock Under A Hundred Sales').count()) === 1 && count > 100 && /Showing your latest 100 items and any older one with a return approved in the last 30 days\./.test(t), `${count} rows`);
-      await L.pix(p, 'F4-older-approved-desk-light', line(p, 'Old Clock Under A Hundred Sales'));
-      const no = await press(p, 'Old Clock Under A Hundred Sales'); check('F4', 'and can be refunded there', !no && (await get(id)).status === 'REFUNDED' && square(id).length === 1, no); await p.close();
-    });
     // The FAQ sends sellers to the Refund button on Orders too: an order that still has to be handed over.
     if (i === 0 || i === 3) await step('F5', `a late refund from the Orders page ${tag}`, async () => {
       const title = `Ladder To Be Picked Up ${n}`, id = await sold(n, 'orders', title, 'SQUARE', 31, { asked: 2, answered: 0.1 }), no = await sold(n, 'ordersno', `Stepstool To Be Picked Up ${n}`, 'SQUARE', 31);
@@ -135,6 +127,14 @@ main(async () => {
       const said = await go(`Stepstool To Be Picked Up ${n}`); check('F5', `Orders, day 31 without a request: refused with the same words ${tag}`, said.includes(`${DASH} ${INSTEAD.SQUARE}`) && (await get(no)).status === 'PAID' && !square(no).length, said);
       await shoot(p, `F5-orders-refused-${tag}`, { full: false }); await p.locator('div.fixed.inset-0').getByRole('button', { name: 'Cancel' }).last().click();
       const left = await go(title); check('F5', `Orders, day 31 with an approved request: refunded once ${tag}`, !left && (await get(id)).status === 'REFUNDED' && (await get(id)).refundedAmount === 40 && square(id).length === 1, left); await p.close();
+    });
+    if (i === 0) await step('F4', 'an approved return below the latest 100 sales', async () => {
+      const id = await sold(n, 'deep', 'Old Clock Under A Hundred Sales', 'SQUARE', 45, { asked: 16, answered: 10 });
+      await db.purchase.createMany({ data: Array.from({ length: 100 }, (_, k) => ({ id: `qa-new-${n}-${k}`, amount: 1, platformFeeAmount: 0.75, status: 'PAID', saleId: `cqartshop${n}`.padEnd(25, '0'), createdAt: new Date(Date.now() - H), processor: 'SQUARE', squarePaymentId: `qa-new-${n}-${k}` })) });
+      const p = await payouts(seller), count = await p.locator(`${EARN} tbody tr`).count(), t = await text(p);
+      check('F4', 'it is listed after the latest 100, and the note says so', (await line(p, 'Old Clock Under A Hundred Sales').count()) === 1 && count > 100 && /Showing your latest 100 items and any older one with a return approved in the last 30 days\./.test(t), `${count} rows`);
+      await L.pix(p, 'F4-older-approved-desk-light', line(p, 'Old Clock Under A Hundred Sales'));
+      const no = await press(p, 'Old Clock Under A Hundred Sales'); check('F4', 'and can be refunded there', !no && (await get(id)).status === 'REFUNDED' && square(id).length === 1, no); await p.close();
     });
     await shopper.close(); await seller.close();
   }
