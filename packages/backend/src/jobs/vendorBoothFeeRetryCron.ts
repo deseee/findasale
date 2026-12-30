@@ -25,6 +25,7 @@
  * - Any row whose agreement ended (booth no longer confirmed, automatic payment off or started again later): UNPAID. The days were
  *   used, so vendor and organizer are told once and the organizer marks it as paid by hand.
  * Every row is claimed before it is charged, so two servers running this together make one attempt.
+ * - In the first days of a month, whatever the monthly run did not get to: the server may have been restarting at that hour.
  */
 
 import cron from 'node-cron';
@@ -36,6 +37,7 @@ import {
   notifyBoothRentChargeFailed,
   notifyBoothRentChargeFailedFinal,
   notifyBoothRentCharged,
+  notifyBoothRentUnanswered,
   retryShareRaiseNotices,
 } from '../services/vendorBoothLifecycleNotificationService';
 import { resolveOrganizerSquareAccessToken, SquareOnboardingIncompleteError } from '../services/squarePaymentService';
@@ -45,10 +47,10 @@ import {
   isSquareKeyReused,
   type SquareBoothFeeChargeResult,
 } from '../services/squareVendorBoothCartService';
-import { utcDay } from '../services/boothRentPeriod';
-import { NOW_UNPAID, noticesSince, sendUnpaidRentNotices } from '../services/boothRentOwed';
+import { utcDay, utcMonth } from '../services/boothRentPeriod';
+import { NOW_UNPAID, canMarkRentPaid, noticesSince, sendUnpaidRentNotices } from '../services/boothRentOwed';
 import { isPayoutFlaggedForReview } from '../services/connectAccountGuard';
-import { computeNextBoothFeeRetryAt, MAX_BOOTH_FEE_ATTEMPTS } from './vendorBoothFeeBillingCron';
+import { computeNextBoothFeeRetryAt, MAX_BOOTH_FEE_ATTEMPTS, runBoothFeeBilling } from './vendorBoothFeeBillingCron';
 
 // P1 fix (2026-09-14 security review): a VendorBoothFeeCharge row is set to PROCESSING
 // immediately before the Square call in vendorBoothFeeBillingCron.ts (and again, on retry,
@@ -169,7 +171,10 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
       // because only Square can say whether it went through.
       if (!hubOwnerAccessToken) {
         summary.pendingOnboarding += 1;
-        if (unanswered) continue;
+        if (unanswered) {
+          if (canMarkRentPaid(charge, now)) await notifyBoothRentUnanswered(charge.id);
+          continue;
+        }
         if (charge.status !== 'PENDING_SQUARE_ONBOARDING') {
           const moved = await prisma.vendorBoothFeeCharge.updateMany({
             where: { id: charge.id, status: charge.status },
@@ -201,9 +206,10 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
           since: charge.attemptStartedAt ?? charge.createdAt,
         });
         // The organizer's Square location is another one than the payment was sent to, so this may be another account, and "not found"
-        // there says nothing about the first one. The row stays as it is; the organizer can close it by hand.
+        // there says nothing about the first one. The row stays as it is; the organizer is told and can close it by hand.
         if (!found && charge.attemptLocationId && charge.attemptLocationId !== hubOwnerOrganizer.squareLocationId) {
           console.warn(`[vendor-booth-fee-retry] Charge ${charge.id} left open: the hub owner's Square location changed since the payment was sent`);
+          if (canMarkRentPaid(charge, now)) await notifyBoothRentUnanswered(charge.id);
           continue;
         }
         if (found?.outcome === 'PAID') answer = { ok: true, paymentId: found.paymentId, status: 'COMPLETED' };
@@ -238,7 +244,7 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
           data: {
             status: 'PROCESSING',
             lastAttemptAt: now,
-            ...(unanswered ? {} : { attemptStartedAt: now, attemptCardId: cardId, attemptLocationId: hubOwnerOrganizer.squareLocationId }),
+            ...(unanswered ? {} : { attemptStartedAt: now, attemptCardId: cardId, attemptLocationId: hubOwnerOrganizer.squareLocationId, noticeTriedAt: null }),
           },
         });
         if (claim.count !== 1) continue; // taken by another server, marked as paid, or automatic payment just ended
@@ -320,6 +326,23 @@ export async function runBoothFeeRetrySweep(now: Date = new Date()): Promise<Boo
   return summary;
 }
 
+/** How long after the 1st a monthly run that was missed or cut off is still made up for. */
+const MONTHLY_RUN_CATCH_UP_DAYS = 7;
+
+/**
+ * Bills what is left of last month. Nothing is left when the monthly run was complete: a booth and month that have a row are skipped,
+ * and the unique key on them keeps two runs from both making one.
+ */
+export async function catchUpMonthlyRun(now: Date): Promise<void> {
+  if (now.getUTCDate() > MONTHLY_RUN_CATCH_UP_DAYS) return;
+  try {
+    const { start, end } = utcMonth(now, -1);
+    console.log('[vendor-booth-fee-retry] Last month, booths the monthly run did not get to:', await runBoothFeeBilling(start, end));
+  } catch (err) {
+    console.error('[vendor-booth-fee-retry] Catching up on the monthly run failed:', err);
+  }
+}
+
 /** Register the daily dunning sweep: 07:00 UTC, an hour after the monthly billing run. */
 export function scheduleVendorBoothFeeRetryCron(): void {
   cron.schedule(
@@ -327,6 +350,7 @@ export function scheduleVendorBoothFeeRetryCron(): void {
     cronGuard({ jobName: 'vendorBoothFeeRetryCron' }, async () => {
       const now = new Date();
       console.log(`[vendor-booth-fee-retry] Starting daily dunning sweep at ${now.toISOString()}`);
+      await catchUpMonthlyRun(now);
       const summary = await runBoothFeeRetrySweep(now);
       console.log('[vendor-booth-fee-retry] Sweep complete:', summary);
       await retryShareRaiseNotices();
