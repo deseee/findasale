@@ -154,7 +154,7 @@ describe('the other writers of explorerRank', () => {
     expect(await rankUps(id)).toEqual([]);
     expect(await prisma.pointsTransaction.findMany({ where: { userId: id, type: 'BOOST_REFUND' }, select: { points: true } })).toEqual([{ points: 80 }]);
     expect(await prisma.boostPurchase.findUnique({ where: { id: boost.id } })).toMatchObject({ status: 'REFUNDED', refundReason: 'test' });
-    const leaders = await getSeasonXpLeaders({ start: new Date(Date.now() - 86_400_000), ranks: ['SCOUT'], limit: 500 });
+    const leaders = await getSeasonXpLeaders({ start: new Date(Date.now() - 86_400_000), minRank: 'SCOUT', limit: 500 });
     expect(leaders.map((leader) => leader.userId)).not.toContain(id); // not XP earned this season either
   });
 

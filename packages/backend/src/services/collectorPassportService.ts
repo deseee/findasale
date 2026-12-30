@@ -11,7 +11,7 @@
 
 import { prisma } from '../lib/prisma';
 import { HUNT_PASS_SELECT } from '../lib/huntPass';
-import { effectiveRank } from '../lib/explorerRank';
+import { RANK_SELECT, withHeldRank } from '../lib/explorerRank';
 import { publicItemWhere } from '../lib/publicSaleGate';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { visibleItemsForRecipient } from '../lib/messageSaleLocation';
@@ -112,7 +112,7 @@ export const getPublicPassport = async (userId: string): Promise<any> => {
       isPublic: true,
       createdAt: true,
       user: {
-        select: { id: true, name: true, explorerRank: true, guildXp: true },
+        select: { id: true, name: true, ...RANK_SELECT },
       },
     },
   });
@@ -122,7 +122,7 @@ export const getPublicPassport = async (userId: string): Promise<any> => {
   // Check if public
   if (!passport.isPublic) return null;
 
-  return { ...passport, user: { ...passport.user, explorerRank: effectiveRank(passport.user) } };
+  return { ...passport, user: { ...withHeldRank(passport.user), guildXp: passport.user.guildXp } };
 };
 
 /**

@@ -293,7 +293,8 @@ function RanksPage() {
     );
   }
 
-  const currentXp = xpProfile?.guildXp ?? 0;
+  const currentXp = xpProfile?.guildXp ?? 0; // the balance
+  const rankXp = xpProfile?.rankProgress.currentXp ?? 0; // XP earned toward the next rank, spent XP included
   const currentRank = xpProfile?.explorerRank ?? 'INITIATE';
 
   return (
@@ -348,8 +349,9 @@ function RanksPage() {
             {RANK_ORDER.map((rank) => {
               const config = RANK_CONFIG[rank];
               const isCurrentRank = rank === currentRank;
-              const isLocked = currentXp < config.threshold;
-              const xpToUnlock = isLocked ? config.threshold - currentXp : 0;
+              // A rank they hold stays unlocked after they spend XP
+              const isLocked = RANK_ORDER.indexOf(rank) > RANK_ORDER.indexOf(currentRank);
+              const xpToUnlock = isLocked ? Math.max(0, config.threshold - rankXp) : 0;
 
               return (
                 <RankCard

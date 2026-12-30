@@ -10,9 +10,12 @@ jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService
 jest.mock('../services/achievementService', () => ({ checkAndAward: jest.fn(async () => []) }));
 
 import { PassThrough } from 'stream';
+import { LINE_OPEN_MARKER, writeLineMarker } from '../lib/lineQueue';
 import { prisma } from '../lib/prisma';
 import { createDonation, generateReceipt, getDonations } from '../controllers/donationController';
-import { broadcastPositionUpdates, callNext, getLineStatus, getMyPosition, joinLine, leaveLine, markAsEntered, startLine } from '../controllers/lineController';
+import {
+  broadcastPositionUpdates, callNext, closeLine, getLineStatus, getMyPosition, joinLine, leaveLine, markAsEntered, removeEntry, skipEntry, startLine,
+} from '../controllers/lineController';
 import { getSmsAudienceSummary, getUserSubscriptions, sendSMSUpdate, subscribeToSale, unsubscribeFromSale } from '../controllers/notificationController';
 import { awardShareXp, createStation, deleteStation, likeShare, listShares, listStations, photoStationScan, submitShare, updateStation } from '../controllers/photoOpController';
 import { bookSlot, cancelBooking, createSlot, createSlotsBatch, deleteSlot, getMyBookings, getSlots } from '../controllers/pickupController';
@@ -45,7 +48,7 @@ async function call(handler: any, over: any = {}) {
   res.status = (c: number) => { res.statusCode = c; return res; };
   res.json = (b: any) => { res.body = JSON.parse(JSON.stringify(b)); return res; };
   res.redirect = (c: number) => { res.statusCode = c; return res; };
-  await handler({ params: { id: SALE, saleId: SALE, ...over.params }, headers: {}, query: {}, body: over.body ?? {}, user: over.user, get: () => undefined }, res, () => undefined);
+  await handler({ params: { id: SALE, saleId: SALE, ...over.params }, headers: {}, query: over.query ?? {}, body: over.body ?? {}, user: over.user, get: () => undefined }, res, () => undefined);
   return res;
 }
 const deleted = (yes: boolean) => prisma.sale.update({ where: { id: SALE }, data: { deletedAt: yes ? new Date() : null } });
@@ -73,7 +76,7 @@ beforeAll(async () => {
   await prisma.sale.create({
     data: {
       id: SALE, title: 'Yard sale', organizerId: ORG, status: 'PUBLISHED', saleType: 'YARD', address: '1 Main St', city: 'Paw Paw', state: 'MI', zip: '49079',
-      startDate: new Date(Date.now() - 3_600_000), endDate: new Date(Date.now() + 86_400_000), photoUrls: [],
+      startDate: new Date(Date.now() - 3_600_000), endDate: new Date(Date.now() + 43_200_000), photoUrls: [],
     } as any,
   });
 });
@@ -83,6 +86,7 @@ beforeEach(async () => {
   await prisma.saleRSVP.create({ data: { saleId, userId } });
   await prisma.saleWaitlist.create({ data: { saleId, userId } });
   await prisma.saleSubscriber.create({ data: { saleId, userId, phone: '+12695550100', email: 'a@deleted.test', smsConsentAt: new Date() } });
+  await writeLineMarker(prisma as any, ORG, SALE, LINE_OPEN_MARKER); // a line exists only once the organizer opened it
   await prisma.lineEntry.create({ data: { id: id('entry'), saleId, userId, position: 1 } });
   await prisma.saleShareLink.create({ data: { saleId, userId, code: id('code') } });
   await prisma.photoOpStation.create({ data: { id: id('station'), saleId, name: 'Porch', lat: 42.2, lng: -85.9, shares: { create: { id: id('share'), photoUrl: PHOTO, likesCount: 3 } } } });
@@ -100,7 +104,7 @@ beforeEach(async () => {
 const clear = async () => {
   const saleId = SALE;
   await prisma.donatedItem.deleteMany({ where: { donation: { saleId } } });
-  for (const table of ['saleDonation', 'purchase', 'item', 'saleRSVP', 'saleWaitlist', 'saleSubscriber', 'lineEntry', 'saleShareLink', 'photoOpStation', 'treasureHuntQRClue', 'pickupSlot', 'saleRipple', 'testimonial'] as const) {
+  for (const table of ['saleDonation', 'purchase', 'item', 'saleRSVP', 'saleWaitlist', 'saleSubscriber', 'lineEntry', 'smsSendLog', 'saleShareLink', 'photoOpStation', 'treasureHuntQRClue', 'pickupSlot', 'saleRipple', 'testimonial'] as const) {
     await (prisma[table] as any).deleteMany({ where: { saleId } });
   }
   await prisma.pointsTransaction.deleteMany({ where: { userId: { startsWith: RUN } } });
@@ -133,6 +137,9 @@ describe('a deleted sale starts nothing new', () => {
     ['calling the next in line', callNext, { user: organizer }],
     ['texting the line', broadcastPositionUpdates, { user: organizer }],
     ['letting someone in', markAsEntered, { user: organizer, params: { lineEntryId: id('entry') } }],
+    ['closing its line', closeLine, { user: organizer }],
+    ['moving someone back in its line', skipEntry, { user: organizer, params: { lineEntryId: id('entry') } }],
+    ['taking someone out of its line', removeEntry, { user: organizer, params: { lineEntryId: id('entry') } }],
     ['joining its line', joinLine, { user: stranger }],
     ['joining its waitlist', joinSaleWaitlist, { user: stranger }],
     ['mailing its waitlist', notifySaleWaitlist, { user: organizer }],
@@ -184,7 +191,7 @@ describe('a deleted sale starts nothing new', () => {
 describe('a deleted sale lets what was there end well', () => {
   it('lets a shopper look up and leave the line, the waitlist, the RSVP and the texts', async () => {
     const user = regular;
-    expect((await call(getMyPosition, { user })).body).toMatchObject({ position: 1, status: 'WAITING' });
+    expect((await call(getMyPosition, { user })).body).toMatchObject({ position: 1, status: 'WAITING', open: false, canJoin: false });
     expect((await call(leaveLine, { user })).statusCode).toBe(200);
     expect((await call(getSaleWaitlistStatus, { user })).body.onWaitlist).toBe(true);
     expect((await call(leaveSaleWaitlist, { user })).statusCode).toBe(200);
@@ -221,6 +228,7 @@ describe('a deleted sale lets what was there end well', () => {
   it('still reports to the organizer, and lets them clear up', async () => {
     const user = organizer;
     expect((await call(getLineStatus, { user })).body).toHaveLength(1);
+    expect((await call(getLineStatus, { user, query: { detail: '1' } })).body).toMatchObject({ acceptingJoins: false, entries: [{ id: id('entry') }] });
     expect((await call(getRSVPAttendees, { user })).body).toMatchObject({ audience: 'organizer', count: 1 });
     expect((await call(getRippleSummaryHandler)).body.views).toBe(1);
     expect((await call(getRippleTrendHandler)).body.totalRipples).toBe(1);

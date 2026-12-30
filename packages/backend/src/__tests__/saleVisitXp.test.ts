@@ -511,7 +511,7 @@ describe('share link clicks', () => {
   let link: Row;
   let clicks: Row[];
   beforeEach(() => {
-    link = { id: 'l1', saleId: 'a', userId: SHOPPER, totalClicks: 0, uniqueClicks: 0, totalXpAwarded: 0 };
+    link = { id: 'l1', saleId: 'a', userId: SHOPPER, totalClicks: 0, uniqueClicks: 0, totalXpAwarded: 0, sale: { deletedAt: null } };
     clicks = [];
     db.saleShareLink = {
       findUnique: jest.fn(async () => ({ ...link })),

@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
-import { effectiveRank } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT } from '../lib/explorerRank';
 import { spendXp, getSpendableXp, XP_SINKS } from '../services/xpService';
 import {
   MAX_CREW_MEMBERS,
@@ -49,8 +49,7 @@ const USER_PUBLIC_SELECT = {
   id: true,
   name: true,
   profileSlug: true,
-  guildXp: true,
-  explorerRank: true,
+  ...RANK_SELECT, // guildXp is shown, the rest only gives the rank
   notificationPrefs: true, // only read to apply the public-name opt-in gate; never returned
 } as const;
 
@@ -786,7 +785,7 @@ export async function getCrewFeed(req: any, res: Response) {
       },
       include: {
         user: {
-          select: { id: true, name: true, profileSlug: true, explorerRank: true, guildXp: true, notificationPrefs: true },
+          select: { id: true, name: true, profileSlug: true, ...RANK_SELECT, notificationPrefs: true },
         },
       },
       orderBy: { createdAt: 'desc' },

@@ -10,7 +10,7 @@ import { handOffCrewsBeforeUserDeletion } from '../services/crewService'; // cre
 import { deleteQueuedEmails } from '../services/deferredEmailQueue';
 import { withSaleDateFields } from '../utils/saleTimeZone';
 import { HUNT_PASS_INCLUDED_CODE, HUNT_PASS_SELECT, hasRankHuntPass, huntPassFields } from '../lib/huntPass';
-import { effectiveRank } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT, withHeldRank } from '../lib/explorerRank';
 
 // Helper function to convert Decimal values to numbers recursively
 const convertDecimalsToNumbers = (obj: any) => {
@@ -799,8 +799,7 @@ export const exportMyData = async (req: AuthRequest, res: Response) => {
         referralCode: true,
         categoryInterests: true,
         organizerCredits: true,
-        guildXp: true,
-        explorerRank: true,
+        ...RANK_SELECT,
         streakPoints: true,
         visitStreak: true,
         profileSlug: true,
@@ -886,7 +885,7 @@ export const exportMyData = async (req: AuthRequest, res: Response) => {
 
     const exportData = {
       exportedAt: new Date().toISOString(),
-      userProfile: userData && { ...userData, explorerRank: effectiveRank(userData) },
+      userProfile: userData && { ...withHeldRank(userData), guildXp: userData.guildXp },
       organizedSales: sales,
       itemsListed: items,
       bids: bids,
