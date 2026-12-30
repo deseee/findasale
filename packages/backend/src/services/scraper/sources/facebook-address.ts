@@ -13,6 +13,9 @@
  * discovery now imports these from here.
  */
 
+import { tidyCity } from '../../../utils/tidyCity';
+import { nonUsCaReason } from '../countryGuard';
+
 // US state + DC 2-letter codes -- validates a candidate token so we never treat
 // "US", "Rd", "St" etc. as a state.
 export const US_STATE_CODES = new Set([
@@ -114,7 +117,8 @@ const CITY_STREET_SPLIT_RE =
  * so the caller does not store a street as a city. Pure + exported for tests.
  */
 export function cleanCityToken(token: string): string | null {
-  const t = (token || '').trim();
+  // "Suite 101 Carlsbad" and "PO Box 220 Great Neck" without the address in front (utils/tidyCity.ts)
+  const t = tidyCity(token || '', '').city;
   if (!t) return null;
   if (!/^\d/.test(t)) return t;
   const m = t.match(CITY_STREET_SPLIT_RE);
@@ -125,6 +129,8 @@ export function deriveCityStateFromDisplay(
   display: string
 ): { city: string; state: string; country: 'US' | 'CA' } | null {
   if (!display || typeof display !== 'string') return null;
+  // "Perth, WA, Australia": the WA in it is not Washington. The import turns such a listing away (countryGuard.ts).
+  if (nonUsCaReason({ placeText: display })) return null;
   const tokens = display
     .split(',')
     .map((t) => t.trim())
@@ -333,6 +339,8 @@ const TITLE_CITY_STOPWORDS = new Set([
   'november', 'december', 'sale!', 'sale:', 'sale-',
 ]);
 
+const TITLE_STREET_WORD = /^(?:avenue|ave|boulevard|blvd|parkway|pkwy|road|rd|street|highway|hwy|drive|lane|ln)\.?$/i;
+
 /**
  * Derive the event's OWN city + state from its title when the title names them
  * ("Estate Sale Marshall, MI", "Garage Sale Dallas Texas 75227",
@@ -361,6 +369,8 @@ export function deriveCityStateFromTitle(
       const w = toks[i].replace(/^[("'\u2018\u201c]+/, '');
       if (!/^[A-Z][A-Za-z.'\u2019-]*$/.test(w)) break;
       if (TITLE_CITY_STOPWORDS.has(w.toLowerCase().replace(/[.!:]+$/, ''))) break;
+      // "5th Avenue Philadelphia, PA" is in Philadelphia, not in Avenue Philadelphia.
+      if (out.length > 0 && TITLE_STREET_WORD.test(w)) break;
       out.unshift(w);
       if (/,$/.test(toks[i - 1] ?? '')) break; // a comma before this token ends the city
     }

@@ -28,7 +28,7 @@ import { useClientNow } from '@/hooks/useClientNow';
 import ListingPhoto from '@/components/ListingPhoto';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import { buildFaqJsonLd, getCityMeta, getNearbyLinks, hasCuratedCityMeta } from '@/lib/seo/cityData';
-import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { cityFromSlug, cityLookup, missingCity } from '@/lib/seo/cityPage';
 import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import CityLiveStats from '@/components/CityLiveStats';
 // ADR-074 city cluster, static parts only. CityTopFinds and CityDirectorySection (shown on the
@@ -465,7 +465,7 @@ export const getServerSideProps: GetServerSideProps<CityPageProps> = async ({ pa
 
   const lookup = cityLookup(data);
   if (lookup === 'not-found') {
-    return { notFound: true };
+    return missingCity(data, (slug) => `/city/${slug}`);
   }
   if (lookup === 'unavailable') {
     return unavailable(`[internal-ssr/city/[slug]] no usable answer for ${citySlug}`);

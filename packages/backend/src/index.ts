@@ -1287,6 +1287,14 @@ httpServer.listen(PORT, '0.0.0.0', () => {
     console.error('[cityCoordinateBackfill] Non-fatal startup error — cron not scheduled:', err?.message);
   }
 
+  // 2026-12-30: puts imported sales whose town isn't one ("Suite 101 Carlsbad", "Fort Myers, TX", "Perth, WA") in the right place.
+  try {
+    const { scheduleImportedPlaceRepairCron } = require('./jobs/importedPlaceRepairJob');
+    scheduleImportedPlaceRepairCron();
+  } catch (err: any) {
+    console.error('[importedPlaceRepair] Non-fatal startup error — cron not scheduled:', err?.message);
+  }
+
   // Feature #75: Tier grace period finalization cron
   startTierGraceCron();
 

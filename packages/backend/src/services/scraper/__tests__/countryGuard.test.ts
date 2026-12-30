@@ -44,3 +44,17 @@ describe('nonUsCaReason', () => {
     expect(nonUsCaReason(listing)).toBeNull();
   });
 });
+
+describe('Western Australia', () => {
+  it.each([
+    [{ state: 'WA', placeText: 'Perth, WA, Australia' }], [{ state: 'WA', placeText: 'Mount Helena WA 6082' }],
+    [{ state: 'WA', address: '12 Elliott Rd, Mount Helena, WA 6082' }], [{ state: 'WA', title: 'Garage sale Mount Helena, Western Australia' }],
+    [{ state: 'WA', address: '3 King St, Newtown NSW 2042' }],
+  ])('turns away %j', (input) => expect(nonUsCaReason(input)).toBeTruthy());
+
+  it.each([
+    [{ state: 'WA', placeText: 'Seattle, WA' }], [{ state: 'WA', placeText: 'Seattle, WA 98101' }], [{ state: 'WA', title: 'Seattle, WA 2026 yard sale' }],
+    [{ state: 'WA', title: 'Yard sale Tacoma, WA 6100 Main St' }], [{ state: 'WA', address: 'Tacoma, WA 98406-6100' }], [{ state: 'IN', placeText: 'Peru, IN' }],
+    [{ state: 'ME', placeText: 'Mexico' }], [{ state: 'TX', title: 'Act 2 resale, SA 2026 tour' }],
+  ])('keeps %j', (input) => expect(nonUsCaReason(input)).toBeNull());
+});

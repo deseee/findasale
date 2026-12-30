@@ -16,6 +16,15 @@ import { NominatimUnavailableError, pagePatienceMs, searchNominatim, type Nomina
 
 /** CityCoordinate.source of a centre whose match was checked to be a town of the name asked for (pickCityHit). */
 export const CHECKED_PLACE_SOURCE = 'nominatim-place';
+/**
+ * Before this moment nothing was looked up as a checked place. A row that says so but is older was only marked: it has a listing
+ * with that name, which can be "Suite 101 Carlsbad". Since 2026-12-30 those are marked KEPT_FOR_LISTING_SOURCE.
+ */
+const CHECKED_SINCE = new Date('2026-12-28T01:00:00Z');
+export const KEPT_FOR_LISTING_SOURCE = 'own-listing';
+/** CityCoordinate rows that are certainly a town of that name in that state. */
+export const checkedPlaceWhere = { source: CHECKED_PLACE_SOURCE, geocodedAt: { gte: CHECKED_SINCE } };
+export const isCheckedPlace = (row: { source: string; geocodedAt: Date }): boolean => row.source === CHECKED_PLACE_SOURCE && !(row.geocodedAt < CHECKED_SINCE);
 
 export interface GeocodedResult {
   lat: number;
@@ -462,3 +471,49 @@ async function lookUpCity(city: string, state: string, priority: NominatimPriori
   noSuchCity.set(memoryKey, Date.now() + NO_SUCH_CITY_TTL_MS);
   return { result: null, status: 'not_found' };
 }
+
+const stateCodeOf = new Map(Object.entries({ ...US_STATE_NAMES, ...CA_PROVINCE_NAMES }).map(([code, name]) => [normalizeRegionName(name), code]));
+
+/** Every town of this name in the US and Canada. Null when the geocoder couldn't be asked. For background jobs. */
+export async function townsNamed(city: string): Promise<{ state: string; lat: number; lng: number; isCity: boolean }[] | null> {
+  try {
+    const hits = await searchNominatim({ city, countrycodes: 'us,ca', addressdetails: 1, namedetails: 1, limit: 40 }, 'job');
+    return towns(hits, city).flatMap((hit) => {
+      const state = stateCodeOf.get(normalizeRegionName(String(hit.address?.state ?? hit.address?.province ?? hit.address?.territory ?? '')));
+      // A hamlet or a part of a city has its own name under another key.
+      const isCity = [hit.address?.city, hit.address?.town].some((n) => typeof n === 'string' && isNamed(city, n, true) && isNamed(n, city, true));
+      return state ? [{ state, lat: parseFloat(hit.lat), lng: parseFloat(hit.lon), isCity }] : [];
+    });
+  } catch (err) {
+    if (!(err instanceof NominatimUnavailableError)) logLookupError('townsNamed', err);
+    return null;
+  }
+}
+
+/** Regions abroad that importers shorten to one of our codes, for an answer without the ISO code. */
+const REGIONS_ABROAD: Record<string, string> = { 'western australia': 'WA', aragon: 'AR', 'baja california': 'BC' };
+
+/**
+ * The town abroad that shares this name and this state's code: "Perth, WA" is in Western Australia and "Zaragoza, AR" in
+ * Aragon. Undefined when there is none, null when the geocoder couldn't be asked. For background jobs.
+ */
+export async function townAbroad(city: string, state: string): Promise<{ country: string; displayName: string } | null | undefined> {
+  try {
+    const hits = await searchNominatim({ q: city, addressdetails: 1, namedetails: 1, limit: 40 }, 'job');
+    const hit = towns(hits, city).find((h) => {
+      if (['us', 'ca'].includes(String(h.address?.country_code ?? '').toLowerCase())) return false;
+      const code = String(h.address?.['ISO3166-2-lvl4'] ?? '').toUpperCase().split('-')[1];
+      return (code ?? REGIONS_ABROAD[normalizeRegionName(String(h.address?.state ?? ''))]) === state.toUpperCase();
+    });
+    return hit && { country: String(hit.address.country_code).toUpperCase(), displayName: String(hit.display_name) };
+  } catch (err) {
+    if (!(err instanceof NominatimUnavailableError)) logLookupError('townAbroad', err);
+    return null;
+  }
+}
+
+/** The hits that are a town with exactly this name. */
+const towns = (hits: unknown, city: string): any[] =>
+  (Array.isArray(hits) ? hits : []).filter(
+    (hit) => PLACE_CLASSES.has(String(hit?.class ?? hit?.category ?? '')) && [hit.name, ...Object.values(hit.namedetails ?? {})].some((n) => typeof n === 'string' && isNamed(city, n, true) && isNamed(n, city, true))
+  );

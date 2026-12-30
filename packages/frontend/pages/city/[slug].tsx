@@ -19,7 +19,7 @@ import { useClientNow } from '@/hooks/useClientNow';
 import ListingPhoto from '@/components/ListingPhoto';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import { buildFaqJsonLd } from '@/lib/seo/cityData';
-import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { cityFromSlug, cityLookup, missingCity } from '@/lib/seo/cityPage';
 import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import CityLiveStats from '@/components/CityLiveStats';
 // ADR-074 city cluster (wired 2026-09-29): fresh finds, editorial tips, public directory, internal links.
@@ -474,7 +474,7 @@ export const getStaticProps: GetStaticProps<CityPageProps> = async ({ params }) 
   // Geocoder confirmed this slug isn't a real place -- a genuine not-found.
   const lookup = cityLookup(data);
   if (lookup === 'not-found') {
-    return { notFound: true, revalidate: 86400 };
+    return { ...missingCity(data, (slug) => `/city/${slug}`), revalidate: 86400 };
   }
   // Geocoder call itself failed -- unknown either way, never 404 on this.
   if (lookup === 'unavailable') {
