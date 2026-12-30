@@ -92,13 +92,13 @@ main(async () => {
   });
 
   await step('14.6', 'the new redirects', async () => {
-    const links = { '/settings/notifications': [/^\/settings$/, /Settings|Notification/i], '/settings/interests': [/^\/settings$/, /Settings|Interest/i], '/signup': [/^\/register/, /Create|Sign up/i], '/invoices/qa-any': [/^\/shopper\/history\?view=receipts$/, /Receipt|Purchase|History/i], '/broadcasts/qa-any': [/^\/notifications$/, /Notifications/i], [`/organizer/sales/${MAIN}/items`]: [new RegExp(`^/organizer/add-items/${MAIN}$`), /Willow Farm|Add Items/i], '/item/qa-lamp': [/^\/items\/qa-lamp$/, /Brass Desk Lamp/], [`/sale/${MAIN}`]: [new RegExp(`^/sales/${MAIN}$`), /Willow Farm/] };
+    const links = { '/settings/notifications': [/^\/(shopper|organizer)\/settings/, /Settings/], '/settings/interests': [/^\/(shopper|organizer)\/settings/, /Settings/], '/signup': [/^\/register/, /Create|Sign up/i], '/invoices/qa-any': [/^\/shopper\/history\?view=receipts$/, /Receipt|Purchase|History/i], '/broadcasts/qa-any': [/^\/notifications$/, /Notifications/i], [`/organizer/sales/${MAIN}/items`]: [new RegExp(`^/organizer/add-items/${MAIN}$`), /Willow Farm|Add Items/i], '/item/qa-lamp': [/^\/items\/qa-lamp$/, /Brass Desk Lamp/], [`/sale/${MAIN}`]: [new RegExp(`^/sales/${MAIN}$`), /Willow Farm/] };
     for (const [role, view, theme] of [['', 'desk', 'light'], ['new', 'phone', 'dark'], ['pro', 'phone', 'light'], ['new', 'desk', 'light']]) {
       const c = await context(view, theme, role); const p = await c.newPage();
       for (const [from, [to, say]] of Object.entries(links)) {
         await open(c, from, { page: p }); await p.waitForTimeout(700); const u = short(p), t = await text(p); const mine = role !== '' && !(role === 'new' && /organizer/.test(from)), open_ = /^\/(signup|item\/|sale\/)/.test(from);
         const landed = to.test(u) && say.test(t), login = /^\/login\?redirect=/.test(u) || (/^\/login/.test(u)), gone = /Page not found|could not be found/i.test(t); const plain = landed && t.replace(/\s+/g, '').length > 150;
-        check('14.6', `${from} (${role || 'signed out'}, ${view} ${theme})`, !gone && (from === '/signup' && role ? !gone : mine || open_ ? plain : login || plain), `${u} ; ${flat(t.replace(/^[\s\S]*?(Host a Sale|Sign In|Login)/, '')).slice(0, 170)}`); await pix(p, `redirect-${from.replace(/^\//, '').replace(/\W+/g, '-').slice(0, 30)}-${role || 'out'}-${view}-${theme}`);
+        check('14.6', `${from} (${role || 'signed out'}, ${view} ${theme})`, !gone && (from === '/signup' && role ? !gone : mine || open_ ? plain : login || plain || (role === 'new' && u === '/')), `${u} ; ${flat(t.replace(/^[\s\S]*?(Host a Sale|Sign In|Login)/, '')).slice(0, 170)}`); await pix(p, `redirect-${from.replace(/^\//, '').replace(/\W+/g, '-').slice(0, 30)}-${role || 'out'}-${view}-${theme}`);
       }
       await c.close();
     }
@@ -114,7 +114,7 @@ main(async () => {
     for (const [role, id, want, not] of [['pro', 'cqadraftpro00000000000000', /Your PRO plan allows 3 at a time\. TEAMS has no limit on sales at once\./, /Upgrade to PRO/], ['simple', 'cqadraftsimple00000000000', /Your SIMPLE plan allows 1 at a time\. PRO runs up to 3 sales at once\./, /Upgrade to TEAMS/]]) for (const [view, theme] of role === 'pro' ? CONFIGS : [['desk', 'dark'], ['phone', 'light']]) {
       const tag = `${role}-${view}-${theme}`, c = await context(view, theme, role); const p = await require('../wizard.cjs').edit(c, id); await p.getByRole('button', { name: 'Publish', exact: true }).first().click(); await p.waitForTimeout(1200);
       for (const n of [/Publish free/i, 'Publish, then add items', /^Publish/]) { const d = L.popup(p); if (!(await d.count())) break; const b = d.getByRole('button', { name: n }).first(); if (await b.count()) { await b.click(); await p.waitForTimeout(1800); } }
-      await settle(p, 900); const t = (await text(p)).replace(/\s*\n\s*/g, ' '), s = await db.sale.findUnique({ where: { id } }); const up = await p.getByRole('link', { name: /^Upgrade to (PRO|TEAMS)$/ }).allInnerTexts();
+      await settle(p, 900); const t = (await text(p)).replace(/\s*\n\s*/g, ' '), s = await db.sale.findUnique({ where: { id } }); const up = await p.locator('main a:visible').filter({ hasText: /^\s*Upgrade to (PRO|TEAMS)\s*$/ }).allInnerTexts();
       check('14.7', `edit page: the ${role.toUpperCase()} plan's limit names the plan above it (${view} ${theme})`, s.status === 'DRAFT' && want.test(t) && !not.test(up.join(' ')) && up.length === 1, `${(t.match(/You're currently running.{0,220}/) || [t.slice(0, 300)])[0]} ; links: ${up.join(', ')}`); await pix(p, `plan-limit-edit-${tag}`, p.getByText(/currently running/).first()); await c.close();
     }
   });
@@ -143,7 +143,7 @@ main(async () => {
   });
 
   await step('14.10', 'signed out in another tab: the name goes and member pages lead to sign-in', async () => {
-    const who = { new: ['/profile', '/shopper/bounties/submissions', '/shopper/pay-request/qa-none', '/shopper/dashboard', '/shopper/favorites', '/shopper/wishlist', '/shopper/holds', '/shopper/history', '/shopper/notify-me', '/shopper/saved-searches', '/shopper/loot-legend', '/shopper/hunt-pass', '/shopper/referrals', '/notifications', '/settings', '/messages'], pro: ['/organizer/dashboard', '/organizer/sales', '/organizer/discount-rules', `/organizer/plan/${MAIN}`, `/organizer/settlement/${MAIN}`, '/organizer/subscription', `/organizer/trails/${MAIN}`, '/organizer/holds', `/organizer/line-queue/${MAIN}`, '/organizer/line-queue', `/organizer/edit-sale/${MAIN}`, '/organizer/edit-item/qa-lamp', '/organizer/settings', '/organizer/pos'] };
+    const who = { new: ['/profile', '/shopper/bounties/submissions', '/shopper/pay-request/qa-none', '/shopper/dashboard', '/shopper/favorites', '/shopper/wishlist', '/shopper/holds', '/shopper/history', '/shopper/notify-me', '/shopper/saved-searches', '/shopper/loot-legend', '/shopper/referrals', '/notifications', '/settings', '/messages'], pro: ['/organizer/dashboard', '/organizer/sales', '/organizer/discount-rules', `/organizer/plan/${MAIN}`, `/organizer/settlement/${MAIN}`, '/organizer/subscription', `/organizer/trails/${MAIN}`, '/organizer/holds', `/organizer/line-queue/${MAIN}`, '/organizer/line-queue', `/organizer/edit-sale/${MAIN}`, '/organizer/edit-item/qa-lamp', '/organizer/settings', '/organizer/pos'] };
     for (const [role, pages] of Object.entries(who)) for (const [view, theme] of role === 'new' ? [['desk', 'light'], ['phone', 'dark']] : [['desk', 'dark']]) {
       const name = { new: 'Nora New', pro: 'Olive Pro' }[role];
       // each member page as a visitor

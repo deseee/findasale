@@ -56,15 +56,16 @@ main(async () => {
       const e = await ctx.newPage(); await W.listen(e); await W.edit(ctx, id, e);
       await e.getByRole('button', { name: 'Close Early' }).click(); await e.waitForTimeout(500);
       const ask = await L.popup(e).innerText().catch(() => 'no question'); await shoot(e, `C4-close-question-${tag}`, { full: false, health: false });
-      check('C4', `closing warns first that reopening needs TEAMS (${plan})`, /Reopening it needs the TEAMS plan/.test(ask), ask.replace(/\n+/g, ' | '));
+      check('C4', `closing asks first and says it can be reopened, whatever the plan (${plan})`, /You can reopen it later from your dashboard/.test(ask) && !/TEAMS/.test(ask), ask.replace(/\n+/g, ' | '));
       await L.popup(e).getByRole('button', { name: 'Confirm' }).click(); await e.waitForTimeout(2500);
       const ended = await W.stored(id); check('C4', `it closes (${plan})`, ended.status === 'ENDED', ended.status);
       await W.edit(ctx, id, e); await e.getByRole('button', { name: 'Reopen', exact: true }).click(); await e.waitForTimeout(1500);
       const seen = [];
       for (let k = 0; k < 2; k++) { const go = L.popup(e).getByRole('button', { name: /Reopen sale|Publish, then add items|Confirm/ }).first(); if (await go.isVisible().catch(() => false)) { seen.push((await L.popup(e).innerText()).replace(/\n+/g, ' | ')); await go.click(); await e.waitForTimeout(2000); } }
       const notice = await e.locator('form [role="alert"], [role="alert"]').allInnerTexts(); const s = await W.stored(id);
-      check('C4', `reopening on the ${plan} is refused with the plan message and the shop stays closed`, s.status === 'ENDED' && s.type === 'RETAIL' && notice.some((x) => /Storefront requires TEAMS/.test(x)), `asked: ${seen.join(' // ') || 'nothing'} ; notice: ${notice.join(' / ').replace(/\n+/g, ' | ')} ; stored ${s.status}`);
-      await shoot(e, `C4-reopen-refused-${tag}`, { full: false, at: 'form [role="alert"]' });
+      check('C4', `a storefront they already have reopens on the ${plan}, unchanged and with no plan message`, s.status === 'PUBLISHED' && s.type === 'RETAIL' && !notice.some((x) => /TEAMS/.test(x)), `asked: ${seen.join(' // ') || 'nothing'} ; notice: ${notice.join(' / ').replace(/\n+/g, ' | ')} ; stored ${s.status}`);
+      await shoot(e, `C4-reopened-${tag}`, { full: false });
+      await W.edit(ctx, id, e); await e.getByRole('button', { name: 'Close Early' }).click(); await e.waitForTimeout(500); await L.popup(e).getByRole('button', { name: 'Confirm' }).click(); await e.waitForTimeout(2500); // and closed again
       let v = await W.visit(anon, id); console.log('ENDED STOREFRONT PAGE', tag, v.status, (await text(v.page)).slice(0, 400).replace(/\n+/g, ' | ')); await L.pix(v.page, `C4-ended-storefront-page-${tag}`); await v.page.close();
       // The way out without another plan: an ordinary sale with dates.
       await W.edit(ctx, id, e); await e.locator('#edit-saleType').selectOption({ value: 'YARD:yard' }); await e.waitForTimeout(300);

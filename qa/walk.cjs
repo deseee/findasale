@@ -29,7 +29,7 @@ const faint = (page) => page.evaluate(() => {
     let bgs = [[255, 255, 255]]; for (const stops of layers.reverse()) bgs = bgs.flatMap((bg) => stops.map((x) => mix(x, bg, x.length > 3 ? x[3] : 1))).slice(0, 27);
     const fg = rgb(cs.color), fa = (fg.length > 3 ? fg[3] : 1) * faded; const ratio = Math.min(...bgs.map((bg) => { const [x, y] = [lum(mix(fg, bg, fa)), lum(bg)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }));
     const size = parseFloat(cs.fontSize), large = size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700), need = large ? 3 : 4.5;
-    if (ratio < need - 0.05) out.push({ r: Math.round(ratio * 100) / 100, s: s.slice(0, 40), c: String(el.className).slice(0, 90) || el.tagName.toLowerCase(), st: (el.getAttribute('style') || '').slice(0, 60) });
+    if (ratio < need - 0.05) out.push({ frame: !!el.closest('header, body > div > nav, footer') && !el.closest('main'), r: Math.round(ratio * 100) / 100, s: s.slice(0, 40), c: String(el.className).slice(0, 90) || el.tagName.toLowerCase(), st: (el.getAttribute('style') || '').slice(0, 60) });
   }
   return { out: out.sort((a, b) => a.r - b.r), n, pictures };
 });
@@ -46,19 +46,25 @@ async function sheets(name, list, views, cols) {
 /** `groups`: [role, [paths]]. A path may be ['/path', { to: /where it may lead/ }]. */
 async function walk(name, groups) {
   fs.mkdirSync(DIR, { recursive: true }); const tally = new Map(); const all = [];
+  const frame = new Map();
   for (const [role, pages] of groups) await Promise.all(CONFIGS.map(async ([view, theme]) => {
-    const ctx = await context(view, theme, role); let page = await ctx.newPage(); await page.close(); page = null; const tag = `${view} ${theme}`;
+    // a sign-in of its own for each window size and theme, and a pass through the site's request limits: a person does not open 200 pages in ten minutes
+    const ctx = role ? (await L.signIn(role, view, theme)).ctx : await context(view, theme); await ctx.setExtraHTTPHeaders({ 'x-qa-bypass': process.env.QA_RATE_LIMIT_BYPASS_SECRET || '' }); for (const p of ctx.pages()) await p.close(); let page = null; const tag = `${view} ${theme}`;
     for (const entry of pages) { const [u, o] = Array.isArray(entry) ? entry : [entry, {}]; if (view === 'desk' && theme === 'light') all.push(u);
       await step('W', `${u} (${role || 'signed out'}, ${tag})`, async () => {
         page = await open(ctx, u); await page.waitForFunction(() => !document.querySelector('main .animate-pulse, main .animate-spin'), null, { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300);
         const t = await text(page), at = page.url().replace(BASE, ''), inside = t.replace(/\s+/g, ' '); const f = await faint(page), wide = await overflow(page), c = await cut(page); const stay = at.split('?')[0] === u.split('?')[0] || (o.to && o.to.test(at));
         const broken = /Application error|Something went wrong|Page not found|500 - |Failed to load|Couldn't load/i.exec(inside); const err = broken && !o.may?.test(broken[0]);
+        for (const x of f.out.filter((y) => y.frame)) { const key = `${theme} | ${x.r} "${x.s}" [${x.c}]`; frame.set(key, (frame.get(key) || 0) + 1); } f.out = f.out.filter((y) => !y.frame);
+        console.log('FJ', JSON.stringify([u, role, view, theme, at, f.n, [...new Set(f.out.map((x) => `${x.r}|${x.c}|${x.s}`))]]));
         for (const x of f.out) { const key = `${theme} | ${x.c}${x.st ? ` {${x.st}}` : ''}`; const e = tally.get(key) || { r: x.r, s: x.s, where: new Set() }; e.r = Math.min(e.r, x.r); e.where.add(`${u} ${view}`); tally.set(key, e); }
-        check('W', `${u} (${role || 'signed out'}, ${tag})`, stay && !err && !f.out.length && !wide && !c.length && inside.length > 200, `${stay ? '' : `went to ${at} ; `}${err ? `says "${broken[0]}" ; ` : ''}${f.n} texts, ${f.pictures} on pictures${f.out.length ? ` ; too faint: ${f.out.slice(0, 6).map((x) => `${x.r} "${x.s}" [${x.c}]`).join(' | ')}` : ''}${wide ? ` ; ${wide}` : ''}${c.length ? ` ; cut: ${c.join(', ')}` : ''}`);
+        check('W', `${u} opens and fits (${role || 'signed out'}, ${tag})`, stay && !err && !wide && !c.length && inside.length > 200, `${stay ? '' : `went to ${at} ; `}${err ? `says "${broken[0]}" ; ` : ''}${wide || ''}${c.length ? ` ; cut: ${c.join(', ')}` : ''}`);
+        check('C', `${u} is readable (${role || 'signed out'}, ${tag})`, !f.out.length, `${f.n} texts, ${f.pictures} on pictures${f.out.length ? ` ; too faint: ${f.out.slice(0, 6).map((x) => `${x.r} "${x.s}" [${x.c}]`).join(' | ')}` : ''}`);
         await page.evaluate(() => window.scrollTo(0, 0)); const hgt = Math.min(1560, await page.evaluate(() => document.documentElement.scrollHeight)); const buf = await page.screenshot({ animations: 'disabled', scale: 'css', fullPage: true, clip: { x: 0, y: 0, width: page.viewportSize().width, height: Math.max(500, hgt) } }); await sharp(buf).jpeg({ quality: 75 }).toFile(path.join(DIR, `${slug(u)}-${view}-${theme}.jpg`));
         if (!stay || err || f.out.length || wide || c.length) { const mark = f.out[0]; const el = mark && page.getByText(mark.s.slice(0, 30)).first(); await pix(page, `walk-${slug(u)}-${view}-${theme}`, mark && (await el.isVisible().catch(() => false)) ? el : ''); }
         await page.close(); }); if (page && !page.isClosed()) await page.close(); }
     await ctx.close(); }));
+  for (const theme of ['light', 'dark']) { const rows = [...frame].filter(([k]) => k.startsWith(theme)); check('C', `the header, menu and footer are readable on every page (${theme})`, !rows.length, rows.map(([k, n]) => `${n}x ${k.slice(theme.length + 3)}`).slice(0, 8).join(' ; ')); }
   console.log('FAINT CLASSES'); for (const [k, e] of [...tally].sort((a, b) => b[1].where.size - a[1].where.size).slice(0, 90)) console.log(`  ${e.r} ${k} "${e.s}" <- ${e.where.size}: ${[...e.where].slice(0, 4).join(' ; ')}`);
   await sheets(name, all, ['desk', 'phone']);
 }
