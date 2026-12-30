@@ -157,6 +157,22 @@ function agreedListing(listings: any[]): { listing: any; agreeing: number } | nu
   return best && best.agreeing > listings.length / 2 ? best : null;
 }
 
+/**
+ * Of the listings of that same product, the one whose title has the words most of them use and few others: a bundle names
+ * an extra game, say. It has to have its own majority too.
+ */
+function plainestListing(listings: any[], agreed: { listing: any; agreeing: number }): { listing: any; agreeing: number } {
+  const epid = agreed.listing.epid ? String(agreed.listing.epid) : null;
+  const same = listings.filter((l) => l === agreed.listing || (sameProduct(agreed.listing, l) && (!epid || String(l.epid) === epid)));
+  const words = same.map((l) => titleWords(l.title));
+  const score = (l: any): number =>
+    Array.from(titleWords(l.title)).reduce((n, w) => n + (words.filter((other) => other.has(w)).length > same.length / 2 ? 1 : -1), 0);
+  return same
+    .map((listing) => ({ listing, agreeing: 1 + listings.filter((other) => other !== listing && sameProduct(listing, other)).length }))
+    .filter((c) => c.agreeing > listings.length / 2)
+    .reduce((a, b) => (score(b.listing) > score(a.listing) ? b : a), agreed);
+}
+
 // ── eBay calls ──────────────────────────────────────────────────────────────
 
 /** One Browse API read through the proxy, counted against the daily allowance. Null when no usable answer came back. */
@@ -252,8 +268,9 @@ export async function lookupByBarcode(
   if (!found) return null;
   const listings: any[] = (Array.isArray(found.itemSummaries) ? found.itemSummaries : []).filter((l: any) => l?.itemId && l?.title);
 
-  const agreed = agreedListing(listings);
-  if (!agreed) return remember(cacheKey, null);
+  const most = agreedListing(listings);
+  if (!most) return remember(cacheKey, null);
+  const agreed = number ? plainestListing(listings, most) : most; // a text search is held to the words of the one listing it matched
   if (!number) {
     const sameEpid = agreed.listing.epid ? listings.filter((l) => l.epid && String(l.epid) === String(agreed.listing.epid)).length : 0;
     const named = titleWords(agreed.listing.title);

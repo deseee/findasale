@@ -259,6 +259,56 @@ async function ilikeSearch(params: {
 }
 
 // ---------------------------------------------------------------------------
+// searchItemSaleIds: every sale with an item that searchItems would find, without the rows, the count or the facets
+// ---------------------------------------------------------------------------
+// The ids go back into one `id IN (...)`, and Postgres allows 32767 bound values in a statement.
+const MAX_ITEM_SALE_IDS = 5000;
+
+export async function searchItemSaleIds(
+  query: Pick<SearchQuery, 'q' | 'category' | 'condition' | 'priceMin' | 'priceMax'>,
+): Promise<string[]> {
+  const q = (query.q ?? '').trim();
+  if (!q) return [];
+
+  const run = async (textMatch: string): Promise<string[]> => {
+    const sqlParts: string[] = [`
+    SELECT DISTINCT i."saleId"
+    FROM "Item" i
+    JOIN "Sale" s ON i."saleId" = s.id
+    JOIN "Organizer" o ON s."organizerId" = o.id
+    WHERE i.status = 'AVAILABLE'
+      AND s.status = 'PUBLISHED'
+      AND i."isActive" = true
+      AND i."draftStatus" = 'PUBLISHED'
+      AND i."inInventory" = false
+      AND i."saleId" IS NOT NULL${NOT_EMBARGOED_SQL}
+      AND (
+        ${textMatch}
+        OR o."businessName" ILIKE '%' || $1 || '%'
+        OR i.tags @> ARRAY[$1]
+        OR s.tags @> ARRAY[$1]
+      )
+  `];
+    const sqlParams: (string | number)[] = [q];
+    const idx = appendFilters(sqlParts, sqlParams, 2, query);
+    // A fixed order, so every page of one search works from the same sales if there are ever more than the bound
+    sqlParts.push(`ORDER BY i."saleId" DESC LIMIT $${idx}`);
+    sqlParams.push(MAX_ITEM_SALE_IDS);
+    const rows = await prisma.$queryRawUnsafe<{ saleId: string }[]>(sqlParts.join('\n'), ...sqlParams);
+    return rows.map((row) => row.saleId);
+  };
+
+  try {
+    return await run(`i."searchVector" @@ plainto_tsquery('english', $1)`);
+  } catch (err) {
+    console.warn('[itemSearch] FTS failed, falling back to ILIKE:', (err as Error).message);
+    return run(`i.title ILIKE '%' || $1 || '%'
+        OR i.description ILIKE '%' || $1 || '%'
+        OR i.category ILIKE '%' || $1 || '%'`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // filteredSearch — no q, return all items matching filters
 // ---------------------------------------------------------------------------
 async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<SearchQuery, 'limit' | 'offset' | 'sort'>>) {
