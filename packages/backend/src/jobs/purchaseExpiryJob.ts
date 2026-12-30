@@ -5,6 +5,7 @@ import { cronGuard } from '../utils/cronGuard';
 import { createNotification } from '../lib/notificationService';
 import { fireSquarePurchaseEngagement } from '../services/squarePurchaseEngagementService'; // Wave 2 (2026-09-29): reclaimed-PAID rows earn the same XP, milestones, achievement and Sale Passport stamp as a webhook-settled purchase (shared, idempotent, never throws)
 import { getSquareOrderPaymentStatus } from '../services/squareCheckoutLinkService'; // Square reconciliation follow-up (2026-09-09): reuses the shared Orders-API lookup built for posStrandedSaleReconcileCron.ts's Square branch -- see that file's own getSquareOrderPaymentStatus usage.
+import { generateReceipt } from '../services/receiptService';
 
 /**
  * purchaseExpiryJob.ts
@@ -215,6 +216,7 @@ export const reclaimStalePurchases = async (): Promise<void> => {
             if (result.count > 0) {
               paidCount += result.count;
               fireReclaimEngagement(group.ids, group.userIds);
+              for (const id of group.ids) await generateReceipt(id); // when it was paid, for the return window (never throws)
               const msg = `[purchaseExpiryJob] SQUARE-STRANDED-PAID-RECLAIMED order=${orderId} rows=${result.count} purchaseIds=${group.ids.join(',')} -- Square shows COMPLETED but still PENDING past ${PENDING_EXPIRY_HOURS}h (webhook missed). Flipped to PAID. NOTE: does not replay stock-decrement/eBay-sync side effects -- verify downstream state if this fires often.`;
               console.error(msg);
               try { Sentry.captureMessage(msg, 'error'); } catch { /* Sentry may not be initialized */ }

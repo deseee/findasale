@@ -4,6 +4,7 @@ import { restockKitIfKit, recomputeKitsForComponents } from './itemKitStock'; //
 import * as Sentry from '@sentry/node';
 import { SquareClient, SquareEnvironment } from 'square';
 import { RefundError } from './refundService'; // SAME error class Stripe's refund path throws -- see file comment below for why this is not redeclared here.
+import { refundTooLate } from './returnService'; // the 30-day limit, and the approved return that has its own
 import { notifyVendorBoothSaleRefunded } from './vendorBoothSaleNotificationService';
 import { createNotification } from '../lib/notificationService';
 import { noteRefundAfterPaidPayout } from './consignorPayoutRefundNotice'; // a refund or dispute on a sale already paid out to a consignor
@@ -667,19 +668,10 @@ export async function executeVerifiedSquareRefund(
   // sentinel convention. No such path exists yet, so this branch is inert today.
   const isCashPurchase = !purchase.squarePaymentId || purchase.squarePaymentId.startsWith('cash_');
 
-  const purchaseAgeMs = Date.now() - purchase.createdAt.getTime();
-  const purchaseAgeDays = purchaseAgeMs / (1000 * 60 * 60 * 24);
   // The 30-day window is a policy for refunds someone asks for; money owed for an item that never sold has no window.
-  if (purchaseAgeDays > 30 && !isStockUnavailable) {
-    throw new RefundError(
-      'Refunds can only be issued within 30 days of purchase',
-      400,
-      { purchaseAgeDays: Math.floor(purchaseAgeDays) }
-    );
-  }
-  // Square's own hard limit is 1 year (developer.squareup.com/docs/payments-api/refund-payments)
-  // -- FindA.Sale's 30-day policy above is always the binding constraint, so no separate check
-  // is needed for Square's limit; noted here so a future policy change doesn't silently exceed it.
+  // An approved return has 30 days of its own, within Square's limit of a year (returnService.ts, refundDeadline).
+  const tooLate = isStockUnavailable ? null : await refundTooLate(purchase, initiatedBy);
+  if (tooLate) throw new RefundError(tooLate.message, 400, { purchaseAgeDays: tooLate.purchaseAgeDays });
 
   // PARTIAL REFUNDS (2026-09-29, money review P1-14): the cap is the REMAINING balance, not the
   // original amount, because a partial refund now leaves the purchase PAID with refundedAmount tracked

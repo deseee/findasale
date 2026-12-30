@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
-import { requestReturn, resolveReturn } from '../services/returnService';
+import { MAX_RETURN_REASON, listOrganizerReturns, requestReturn, resolveReturn } from '../services/returnService';
 
 export const requestReturnHandler = async (req: AuthRequest, res: Response) => {
   try {
@@ -9,65 +9,73 @@ export const requestReturnHandler = async (req: AuthRequest, res: Response) => {
       return res.status(401).json({ message: 'Authentication required' });
     }
 
-    const { purchaseId, reason } = req.body;
+    const { purchaseId, reason } = req.body ?? {};
 
-    if (!purchaseId || !reason) {
+    if (typeof purchaseId !== 'string' || typeof reason !== 'string' || !purchaseId || !reason.trim()) {
       return res.status(400).json({ message: 'purchaseId and reason are required' });
     }
-
-    const result = await requestReturn(purchaseId, reason, req.user.id);
-
-    if (!result) {
-      return res.status(400).json({
-        message: 'Cannot create return request: purchase not found, return window closed, or request already exists',
-      });
+    if (reason.trim().length > MAX_RETURN_REASON) {
+      return res.status(400).json({ message: `Please keep the reason under ${MAX_RETURN_REASON} characters.` });
     }
 
-    res.status(201).json({ returnRequest: result });
+    const result = await requestReturn(purchaseId, reason.trim(), req.user.id);
+
+    if (!result.ok) {
+      const { code } = result.refusal;
+      const status = code === 'PURCHASE_NOT_FOUND' ? 404 : code === 'RETURN_ALREADY_REQUESTED' || code === 'RETURN_ALREADY_APPROVED' ? 409 : 400;
+      return res.status(status).json(result.refusal);
+    }
+
+    res.status(201).json({ returnRequest: result.returnRequest });
   } catch (error) {
     console.error('requestReturn error:', error);
     res.status(500).json({ message: 'Failed to create return request' });
   }
 };
 
+/** The caller's own organizer, or undefined after a refusal was sent. The Orders page and its refunds are the owner's alone. */
+const ownOrganizer = async (req: AuthRequest, res: Response) => {
+  const hasOrganizerRole = req.user?.roles?.includes('ORGANIZER') || req.user?.role === 'ORGANIZER';
+  if (!req.user || !hasOrganizerRole) {
+    res.status(403).json({ message: 'Organizer access required' });
+    return;
+  }
+  const organizer = await prisma.organizer.findUnique({ where: { userId: req.user.id }, select: { id: true } });
+  if (!organizer) res.status(404).json({ message: 'Organizer profile not found' });
+  return organizer ?? undefined;
+};
+
 export const resolveReturnHandler = async (req: AuthRequest, res: Response) => {
   try {
-    const hasOrganizerRole = req.user?.roles?.includes('ORGANIZER') || req.user?.role === 'ORGANIZER';
-    if (!req.user || !hasOrganizerRole) {
-      return res.status(403).json({ message: 'Organizer access required' });
-    }
+    const organizer = await ownOrganizer(req, res);
+    if (!organizer) return;
 
-    const { id } = req.params;
-    const { status } = req.body;
-
-    if (!id || !status) {
-      return res.status(400).json({ message: 'id and status are required' });
-    }
-
-    if (!['APPROVED', 'DENIED'].includes(status)) {
+    const status = req.body?.status;
+    if (status !== 'APPROVED' && status !== 'DENIED') {
       return res.status(400).json({ message: 'status must be APPROVED or DENIED' });
     }
-
-    const organizer = await prisma.organizer.findUnique({
-      where: { userId: req.user.id },
-    });
-
-    if (!organizer) {
-      return res.status(404).json({ message: 'Organizer profile not found' });
+    if (!/^[1-9]\d{0,8}$/.test(req.params.id)) {
+      return res.status(404).json({ message: 'Return request not found' });
     }
 
-    const success = await resolveReturn(parseInt(id), status, organizer.id);
+    const result = await resolveReturn(Number(req.params.id), status, organizer.id);
+    if (!result.ok) return res.status(result.status).json({ message: result.message });
 
-    if (!success) {
-      return res.status(400).json({
-        message: 'Cannot resolve return request: not found or unauthorized',
-      });
-    }
-
-    res.json({ message: `Return request ${status.toLowerCase()}` });
+    res.json({ message: status === 'APPROVED' ? 'Return approved' : 'Return declined' });
   } catch (error) {
     console.error('resolveReturn error:', error);
     res.status(500).json({ message: 'Failed to resolve return request' });
+  }
+};
+
+export const getOrganizerReturns = async (req: AuthRequest, res: Response) => {
+  try {
+    const organizer = await ownOrganizer(req, res);
+    if (!organizer) return;
+    res.json(await listOrganizerReturns(organizer.id));
+  } catch (error) {
+    console.error('getOrganizerReturns error:', error);
+    res.status(500).json({ message: 'Failed to fetch return requests' });
   }
 };
 
@@ -89,6 +97,7 @@ export const getReturnRequests = async (req: AuthRequest, res: Response) => {
           select: {
             id: true,
             amount: true,
+            status: true,
             createdAt: true,
             item: {
               select: {

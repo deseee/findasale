@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { RETURN_RULE_SELECT, returnState } from '../services/returnService';
 import { cnpSurchargeReceiptFields } from '../services/cnpSurcharge'; // CNP surcharge (2026-09-30): own receipt line + refunded share
 
 export const getMyReceipts = async (req: AuthRequest, res: Response) => {
@@ -16,39 +17,26 @@ export const getMyReceipts = async (req: AuthRequest, res: Response) => {
     const purchases = await prisma.purchase.findMany({
       where: {
         userId: req.user.id,
-        status: 'PAID',
+        status: { in: ['PAID', 'REFUNDED'] }, // a refunded purchase keeps its receipt, which says so
         isTestTransaction: false,
       },
       select: {
-        id: true,
+        // id, status, createdAt, and whether it can still be returned: one rule for the button and for the request
+        ...RETURN_RULE_SELECT,
         amount: true,
-        createdAt: true,
         stripePaymentIntentId: true,
         // Square migration Wave 1 #1 (Checkout, 2026-09-07): needed to group a Square
         // multi-item cart purchase into one receipt card -- see getBasePIId's comment
         // below for why the Stripe-only PI-suffix-stripping trick doesn't apply to Square.
         processor: true,
         squarePaymentId: true,
-        boothCartTransactionId: true,
         // Card-not-present surcharge (2026-09-30): charged on top of `amount`, shown as its own receipt
         // line; the refund columns let the receipt show how much of it has been returned.
-        status: true,
         cnpSurchargeCents: true,
         cashLegAmount: true,
         refundedAmount: true,
         refundCashPortion: true,
-        sale: {
-          select: {
-            id: true,
-            title: true,
-            organizer: {
-              select: {
-                id: true,
-                businessName: true,
-              },
-            },
-          },
-        },
+        sale: { select: { ...RETURN_RULE_SELECT.sale.select, id: true } },
         item: {
           select: {
             id: true,
@@ -138,6 +126,7 @@ export const getMyReceipts = async (req: AuthRequest, res: Response) => {
             }
           : {}),
         items: group.map((p) => ({
+          itemId: p.item?.id ?? null,
           itemTitle: p.item?.title ?? (p.sale?.title ? `${p.sale.title} Purchase` : 'POS Purchase'),
           photoUrl: undefined,
           price: p.amount,
@@ -147,8 +136,22 @@ export const getMyReceipts = async (req: AuthRequest, res: Response) => {
           vendorBoothName: p.item?.vendorBooth
             ? `${p.item.vendorBooth.vendorName}${p.item.vendorBooth.boothNumber ? ` (Booth ${p.item.vendorBooth.boothNumber})` : ''}`
             : undefined,
+          // Each item is a purchase of its own, so each is returned on its own
+          purchaseId: p.id,
+          ...returnState(p),
         })),
-        purchase: first,
+        purchase: {
+          id: first.id,
+          amount: first.amount,
+          createdAt: first.createdAt,
+          status: first.status,
+          sale: first.sale && {
+            id: first.sale.id,
+            title: first.sale.title,
+            organizer: { id: first.sale.organizer.id, businessName: first.sale.organizer.businessName },
+          },
+          item: first.item,
+        },
       };
     });
 

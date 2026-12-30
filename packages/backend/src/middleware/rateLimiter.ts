@@ -245,7 +245,7 @@ export const supportChatLimiter = rateLimit({
   max: 10,
   keyGenerator: getKeyGenerator,
   validate: false,
-  message: 'Too many support requests, please try again later.',
+  message: { message: 'That is a lot of questions in one hour. Please try again a little later, or email support@finda.sale.' },
   standardHeaders: false,
   legacyHeaders: false,
 });
@@ -312,7 +312,7 @@ export const consignorIntakeSubmitLimiter = rateLimit({
   max: 5,
   keyGenerator: getKeyGenerator,
   validate: false,
-  message: 'Too many requests submitted. Please try again later.',
+  message: { error: 'Too many requests were sent from your connection. Please wait an hour and try again, or contact the organizer directly.' },
   standardHeaders: true,
   legacyHeaders: false,
 });

@@ -51,12 +51,29 @@ test('middleware signs the payment, contact, claim, photo search and sign-up for
     '/api/auth/register', '/api/square-payment/create-payment', '/api/square-payment/create-cart-payment', '/api/contact',
     '/api/organizers/abc123/claim', '/api/organizers/abc123/claim-oauth', '/api/search/visual', '/api/search/notify',
     '/api/planner/chat', '/api/digest/subscribe', '/api/notifications/subscribe', '/api/notifications/subscribe-guest',
+    // Every public write of a consignor link (backend routes/consignorIntake.ts and routes/consignors.ts)
+    '/api/consignor-intake/tok/submit', '/api/consignors/payout-account/confirm',
+    ...['square/start', 'square/callback', 'square/refresh', 'square/disconnect', 'square/resend-confirmation', 'data-removal-request', 'agreement/accept']
+      .map((action) => `/api/consignors/portal/tok/${action}`),
   ]) assert.ok(runs(path), path);
   for (const path of [
     '/api/auth/refresh', '/api/auth/me', '/api/extension/items', '/api/extension/logs', '/api/users/me', '/api/search',
+    '/api/consignors/portal/tok', '/api/consignors/portal/tok/square', '/api/consignors/abc123', '/api/consignors/abc123/payout-account/confirm',
     '/api/notifications/inbox', '/api/organizers/me', '/api/square/webhook', '/api/webhooks/square', '/api/items/abc123',
   ]) assert.ok(!runs(path), path);
   assert.ok(src.includes("if (/^\\/api\\//i.test(pathname)) {"), 'a listed /api path must reach the signing step');
+});
+
+test('no public consignor write is left out: the backend routes that need no login are the ones listed', () => {
+  const read = (...parts: string[]) => readFileSync(join(__dirname, '..', '..', '..', ...parts), 'utf8');
+  const { pathToRegexp } = require('next/dist/compiled/path-to-regexp');
+  const sources = Array.from(read('frontend', 'middleware.ts').matchAll(/\{ source: '(\/api\/consignor[^']+)' \}/g)).map((m) => pathToRegexp(m[1]) as RegExp);
+  const consignors = read('backend', 'src', 'routes', 'consignors.ts');
+  const publicWrites = Array.from(consignors.matchAll(/router\.post\(\s*'(\/(?:portal\/:token|payout-account)[^']*)'/g)).map((m) => `/api/consignors${m[1]}`);
+  assert.equal(publicWrites.length, 8);
+  for (const path of [...publicWrites, '/api/consignor-intake/:token/submit']) {
+    assert.ok(sources.some((re) => re.test(path.replace(':token', 'cm123abc'))), path);
+  }
 });
 
 test('middleware also signs account and admin calls, but only ones no current browser sent', () => {

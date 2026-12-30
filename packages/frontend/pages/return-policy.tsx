@@ -3,7 +3,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 
 const ReturnPolicyPage = () => {
-  const effectiveDate = 'June 17, 2026';
+  const effectiveDate = 'December 30, 2026';
 
   return (
     <>
@@ -30,17 +30,29 @@ const ReturnPolicyPage = () => {
           <section className="mb-8">
             <h2 className="text-2xl font-semibold text-warm-800 dark:text-warm-200 mb-4">1. How Returns Work on FindA.Sale</h2>
             <p className="text-warm-700 dark:text-warm-300 leading-relaxed mb-4">
-              If you would like to return an item or request a refund, you must contact the individual seller or
-              organizer directly. Each seller's contact information is listed on their sale page.
+              If you bought the item while signed in to FindA.Sale, open the receipt under{' '}
+              <Link href="/shopper/history?view=receipts" className="text-amber-600 hover:underline">Purchase History, Receipts</Link>{' '}
+              and choose <strong>Request Return</strong>. Your request goes to the seller, who approves or declines it. You
+              get the answer by email and in your notifications.
             </p>
             <p className="text-warm-700 dark:text-warm-300 leading-relaxed mb-4">
-              Whether a return is accepted And under what conditions depends entirely on the seller's own
+              You can send a return request until 48 hours after the sale ends. If you paid after the sale ended (an auction
+              win, for example), you have 48 hours from your payment. If you bought from a storefront that is always open, or
+              at a register shared by several booths, you have 30 days from your payment. If a sale has a window of its own, its
+              page says so. Your receipt shows the exact deadline. You can ask up to 3 times for the same purchase.
+            </p>
+            <p className="text-warm-700 dark:text-warm-300 leading-relaxed mb-4">
+              If you bought without an account, or the deadline has passed, contact the seller directly. Each
+              seller's contact information is listed on their sale page.
+            </p>
+            <p className="text-warm-700 dark:text-warm-300 leading-relaxed mb-4">
+              Whether a return is accepted, and under what conditions, depends entirely on the seller's own
               policy. Some sellers accept returns within a short window; others sell all items as final sale. If no
               return policy is stated in the listing, reach out to the seller before purchasing to ask.
             </p>
             <p className="text-warm-700 dark:text-warm-300 leading-relaxed">
-              FindA.Sale does not process returns or issue refunds on behalf of sellers. Any approved refund is
-              arranged directly between you and the seller.
+              FindA.Sale does not decide on returns or issue refunds on behalf of sellers. An approved request does not
+              move any money by itself: the seller makes the refund, and you agree with them how to hand the item back.
             </p>
           </section>
 
