@@ -67,9 +67,9 @@ export function conditionFilterValues(raw: unknown): string[] | null {
 }
 
 /**
- * Fold raw per-value counts (a groupBy on Item.condition) onto the canonical conditions. A recognized legacy
- * value counts toward its canonical condition; an unrecognized value keeps its own name. Canonical conditions
- * come first in a fixed order, then any unrecognized names by count.
+ * Fold raw per-value counts (a group by on Item.condition) onto the canonical conditions. A value counts toward the
+ * condition whose filter finds it, so a count is what the filter returns; any other value keeps its own name. Canonical
+ * conditions come first in a fixed order, then the other names by count.
  */
 export function canonicalConditionCounts(
   rows: ReadonlyArray<{ name: string; count: number }>,
@@ -77,7 +77,7 @@ export function canonicalConditionCounts(
   const canonicalTotals = new Map<CanonicalCondition, number>();
   const other = new Map<string, number>();
   for (const row of rows) {
-    const canonical = normalizeCondition(row.name).condition;
+    const canonical = CANONICAL_CONDITIONS.find((c) => conditionFilterValues(c)?.includes(row.name.toUpperCase()));
     if (canonical) canonicalTotals.set(canonical, (canonicalTotals.get(canonical) ?? 0) + row.count);
     else other.set(row.name, (other.get(row.name) ?? 0) + row.count);
   }

@@ -157,6 +157,67 @@ function agreedListing(listings: any[]): { listing: any; agreeing: number } | nu
   return best && best.agreeing > listings.length / 2 ? best : null;
 }
 
+/** The listings of that same product. */
+function listingsOf(listings: any[], listing: any): any[] {
+  const epid = listing.epid ? String(listing.epid) : null;
+  return listings.filter((l) => l === listing || (sameProduct(listing, l) && (!epid || String(l.epid) === epid)));
+}
+
+/** What sellers add to a title about their own copy: its grade, its state, the shipping. */
+const SELLER_WORDS = new Set((
+  'psa cgc cbcs bgs wata vga graded sealed unopened nib bnib nisb misb nwt nwot bnwt nos htf rare tested working used'
+).split(' '));
+
+/**
+ * A title without what its seller put before or after the product's name ("PSA graded 9.8 A+ ...", "...-NIB-C250").
+ * Only a seller word at an end, that most listings of the product don't use, is cut, with what stands outside it.
+ * Everything else stays exactly as written, because other sellers may write the same name in another way.
+ */
+function withoutSellerWords(title: string, listings: any[]): string {
+  const wordsIn = (t: unknown) => Array.from(String(t ?? '').matchAll(/[\p{L}\p{M}\p{N}]+/gu));
+  const all = listings.map((l) => new Set(wordsIn(l.title).map((m) => m[0].toLowerCase())));
+  const words = wordsIn(title);
+  const text = words.map((m) => m[0].toLowerCase());
+  const isShared = text.map((w) => all.filter((other) => other.has(w)).length > all.length / 2);
+  if (all.length < 3 || isShared.filter(Boolean).length < 2) return title;
+  const first = isShared.indexOf(true);
+  const last = isShared.lastIndexOf(true);
+  // "free" and "ship" alone can be the product ("Fragrance Free", "Pirate Ship"), so those only count as a pair
+  const pairAt = (n: number): boolean => /^(brand new|(free|fast) (ship|ships|shipping)|ships (free|fast))$/.test(`${text[n]} ${text[n + 1]}`);
+  const sellers = (n: number): boolean => SELLER_WORDS.has(text[n]) || pairAt(n);
+
+  // Before the name: up to the last seller word, and the grade or "new" that belongs to it
+  let from = 0;
+  for (let n = 0; n < first; n++) if (sellers(n)) from = Math.min(n + (pairAt(n) ? 2 : 1), first);
+  while (from > 0 && from < first && /^(\d+|.|new)$/u.test(text[from])) from++;
+  // After the name: from the first seller word on, with a "new" in front of it
+  let end = words.length;
+  for (let n = words.length - 1; n > last; n--) if (sellers(n) || (text[n] === 'new' && (n === words.length - 1 || end === n + 1))) end = n;
+
+  let kept = title;
+  if (end < words.length) kept = kept.slice(0, words[end].index ?? 0).replace(/[\s,:;|/([*~!-]+$/, '');
+  if (from > 0) {
+    const start = words[from].index ?? 0;
+    kept = kept.slice(/["\u201c([#$]/.test(title[start - 1]) ? start - 1 : start);
+  }
+  return kept.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Of the listings of that same product, the one whose title has the words most of them use and few others: a bundle names
+ * an extra game, say. It has to have its own majority too.
+ */
+function plainestListing(listings: any[], agreed: { listing: any; agreeing: number }): { listing: any; agreeing: number } {
+  const same = listingsOf(listings, agreed.listing);
+  const words = same.map((l) => titleWords(l.title));
+  const score = (l: any): number =>
+    Array.from(titleWords(l.title)).reduce((n, w) => n + (words.filter((other) => other.has(w)).length > same.length / 2 ? 1 : -1), 0);
+  return same
+    .map((listing) => ({ listing, agreeing: 1 + listings.filter((other) => other !== listing && sameProduct(listing, other)).length }))
+    .filter((c) => c.agreeing > listings.length / 2)
+    .reduce((a, b) => (score(b.listing) > score(a.listing) ? b : a), agreed);
+}
+
 // ── eBay calls ──────────────────────────────────────────────────────────────
 
 /** One Browse API read through the proxy, counted against the daily allowance. Null when no usable answer came back. */
@@ -252,8 +313,9 @@ export async function lookupByBarcode(
   if (!found) return null;
   const listings: any[] = (Array.isArray(found.itemSummaries) ? found.itemSummaries : []).filter((l: any) => l?.itemId && l?.title);
 
-  const agreed = agreedListing(listings);
-  if (!agreed) return remember(cacheKey, null);
+  const most = agreedListing(listings);
+  if (!most) return remember(cacheKey, null);
+  const agreed = number ? plainestListing(listings, most) : most; // a text search is held to the words of the one listing it matched
   if (!number) {
     const sameEpid = agreed.listing.epid ? listings.filter((l) => l.epid && String(l.epid) === String(agreed.listing.epid)).length : 0;
     const named = titleWords(agreed.listing.title);
@@ -266,7 +328,9 @@ export async function lookupByBarcode(
     const stated = typeof item.gtin === 'string' && item.gtin.trim() ? normalizeGtin(item.gtin) : null;
     if (stated ? stated !== number.gtin : agreed.agreeing < 2) return remember(cacheKey, null);
   }
-  return remember(cacheKey, toCatalogResult(item, agreed.listing, number?.printed ?? null, !!opts.includeItemMeasures));
+  const result = toCatalogResult(item, agreed.listing, number?.printed ?? null, !!opts.includeItemMeasures);
+  if (number) result.title = withoutSellerWords(result.title, listingsOf(listings, agreed.listing));
+  return remember(cacheKey, result);
 }
 
 /** The product fields of a listing read in full. */

@@ -297,10 +297,18 @@ export function handleListSaleTypes(): { types: Array<{ id: string; displayName:
 export async function handleListCategories(): Promise<{ categories: Array<{ name: string; itemCount: number }>; total: number }> {
   const raw = await getJSON<any>('/api/items/categories', undefined, LONG_TTL_MS);
   const map = raw?.categories && typeof raw.categories === 'object' ? raw.categories : {};
-  const categories = Object.entries(map)
-    .map(([name, count]) => ({ name, itemCount: Number(count) || 0 }))
+  const stored = Object.entries(map).map(([name, count]) => ({ name, itemCount: Number(count) || 0 }));
+  // search_items with a category also finds the longer names that start with it ("Home" finds "Home & Garden" and
+  // "Home:Lamps"), so the count does too. Same rule as packages/backend/src/utils/categoryFilter.ts.
+  const covers = (short: string, long: string) =>
+    long === short || [':', ' &', ','].some((ending) => long.startsWith(short + ending));
+  const categories = stored
     // Top-level categories only (the backend also returns full eBay category paths).
     .filter((c) => !c.name.includes(':') && !c.name.includes('&amp;'))
+    .map(({ name }) => ({
+      name,
+      itemCount: stored.reduce((sum, c) => (covers(name.toLowerCase(), c.name.toLowerCase()) ? sum + c.itemCount : sum), 0),
+    }))
     .sort((a, b) => b.itemCount - a.itemCount);
   return { categories, total: categories.length };
 }

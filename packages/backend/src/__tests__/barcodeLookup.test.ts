@@ -101,6 +101,74 @@ describe('a product number', () => {
     expect(askedPath(1)).toBe('/buy/browse/v1/item/v1%7C10%7C0');
   });
 
+  it('of the listings that agree, reads the one with the plainest full title, not the first one', async () => {
+    ebaySays([
+      listing({ itemId: 'v1|20|0', title: 'Acme pumps. Acme AP-40 Water Pump/Garden Hose set' }),
+      listing({ itemId: 'v1|21|0', title: 'Acme Pump' }),
+      listing({ itemId: 'v1|22|0', title: 'Acme AP-40 Water Pump' }),
+      listing({ itemId: 'v1|23|0', title: 'Water Pump Acme AP-40 NEW' }),
+    ]);
+    await lookupByBarcode(UPC, 'UPC');
+    expect(askedPath(1)).toBe('/buy/browse/v1/item/v1%7C22%7C0');
+  });
+
+  it('leaves out what the seller put before or after the name the other listings use', async () => {
+    const titleFor = async (chosen: string, others: string[]) => {
+      _clearBarcodeAnswers();
+      // Every other listing is worse, so the chosen one is read
+      ebaySays([listing({ itemId: 'v1|40|0', title: chosen }), ...others.map((title, i) => listing({ itemId: `v1|4${i + 1}|0`, title }))], full({ title: chosen }));
+      return (await lookupByBarcode(UPC, 'UPC'))?.title;
+    };
+    const worse = ['Acme AP-40 Water Pump (Red) aa bb cc dd ee', 'Acme AP-40 Water Pump (Red) ff gg hh ii jj', 'Acme AP-40 Water Pump (Red) kk ll mm nn oo'];
+    for (const [chosen, name] of [
+      ['PSA Graded 9.8 A+ Acme AP-40 Water Pump', 'Acme AP-40 Water Pump'],
+      ['Brand New Sealed Acme AP-40 Water Pump', 'Acme AP-40 Water Pump'],
+      ['Rare "Acme AP-40" Water Pump', '"Acme AP-40" Water Pump'],
+      ['Acme  AP-40 Water Pump 2-NIB-C250', 'Acme AP-40 Water Pump 2'],
+      ['Acme AP-40 Water Pump Brand New Factory Sealed', 'Acme AP-40 Water Pump'],
+      ['Acme AP-40 Water Pump (Red) (New, Sealed)', 'Acme AP-40 Water Pump (Red)'],
+      ['Acme AP-40 Water Pump NEW', 'Acme AP-40 Water Pump'],
+      ['Acme AP-40 Water Pump NEW FREE SHIPPING', 'Acme AP-40 Water Pump'],
+      ['Free Shipping! Acme AP-40 Water Pump', 'Acme AP-40 Water Pump'],
+      ['Acme AP-40 Water Pump BPA Free', 'Acme AP-40 Water Pump BPA Free'],
+      ['Acme AP-40 Water Pump Pirate Ship', 'Acme AP-40 Water Pump Pirate Ship'],
+    ]) expect(await titleFor(chosen, worse)).toBe(name);
+    expect(await titleFor('Sealed Acme AP-40 Water Pump', worse.slice(0, 1))).toBe('Sealed Acme AP-40 Water Pump'); // two listings say too little
+  });
+
+  it('leaves a good title exactly as written: accents, signs, other scripts, and a number other sellers write differently', async () => {
+    const titleFor = async (chosen: string, others: string[]) => {
+      _clearBarcodeAnswers();
+      ebaySays([chosen, ...others].map((title, i) => listing({ itemId: `v1|5${i}|0`, title })), full({ title: chosen }));
+      return (await lookupByBarcode(UPC, 'UPC'))?.title;
+    };
+    for (const title of ['Édith Piaf Greatest Hits by Beyoncé', 'A Tour of C++', '#1 Dad Mug Ages 3+', '$100 Startup Book', '"Weird Al" Yankovic Alapalooza', '東京 Tokyo Guide Map 地図']) {
+      expect(await titleFor(title, [title, title, title])).toBe(title);
+    }
+    // Others write the name in another way
+    for (const [title, ...others] of [
+      ['DVD Breaking Bad Season 2', 'Breaking Bad Second Season aa bb', 'Breaking Bad Season Two cc dd', 'Breaking Bad Season Two ee ff'],
+      ['Final Fantasy VII', 'Final Fantasy 7 aa bb', 'Final Fantasy 7 cc dd', 'Final Fantasy ee ff'],
+      ['Pok\u00e9mon Scarlet Nintendo Switch', 'Pok\u00e9mon Scarlet Nintendo Switch aa', 'Pokemon Scarlet Nintendo Switch bb', 'Pokemon Scarlet Nintendo Switch cc'],
+      ['7 Wonders Duel Board Game', 'Seven Wonders Duel Board Game aa', 'Wonders Duel Board Game bb', 'Seven Wonders Duel Board Game cc'],
+      ['The $100 Startup Book 1/2" x 30', 'Startup Book aa bb', 'Startup Book cc dd', 'Startup Book ee ff'],
+      ['New Balance 990 Shoes', 'NB 990 Shoes aa', 'NB 990 Shoes bb', 'NB 990 Shoes cc'],
+    ]) expect(await titleFor(title, others)).toBe(title);
+  });
+
+  it('a plainer title needs a majority of its own: two listings that state no number are not enough', async () => {
+    const five = [
+      listing({ itemId: 'v1|30|0', epid: undefined, title: 'Acme AP-40 Water Pump NEW' }),
+      listing({ itemId: 'v1|31|0', epid: '111', title: 'Acme AP-40 Water Pump sealed' }),
+      listing({ itemId: 'v1|32|0', epid: '222', title: 'Acme AP-40 Water Pump' }),
+      listing({ itemId: 'v1|33|0', epid: '333', title: 'Red wool scarf' }),
+      listing({ itemId: 'v1|34|0', epid: '444', title: 'Blue glass vase' }),
+    ];
+    ebaySays(five, full({ gtin: undefined }));
+    await lookupByBarcode(UPC, 'UPC');
+    expect(askedPath(1)).toBe('/buy/browse/v1/item/v1%7C30%7C0');
+  });
+
   it('an EAN or ISBN comes back as an EAN; an ISBN-10 is asked for as its ISBN-13', async () => {
     ebaySays([listing()], full({ gtin: EAN }));
     expect(await lookupByBarcode(EAN, 'EAN-13')).toMatchObject({ ean: EAN, upc: undefined });

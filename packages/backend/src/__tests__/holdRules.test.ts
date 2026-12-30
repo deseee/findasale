@@ -81,9 +81,14 @@ it('with no rule on, a hold needs neither a location nor a scan', async () => {
 it('both people get an in-app notice, also when no email goes out', async () => {
   await rules({});
   const made = await hold();
-  await new Promise((r) => setTimeout(r, 50));
-  expect((await prisma.notification.findMany({ where: { userId: SHOPPER } })).map((x) => [x.title, x.link])).toEqual([['Hold placed', `/items/${made.itemId}`]]);
-  expect((await prisma.notification.findMany({ where: { userId: OWNER } })).map((x) => x.title)).toEqual(['New hold placed']);
+  const { title } = await prisma.item.findUniqueOrThrow({ where: { id: made.itemId }, select: { title: true } });
+  // Notices are written after the answer, so wait for this hold's own; one from the test before can still arrive late.
+  const notices = async (userId: string) => (await prisma.notification.findMany({ where: { userId, body: { contains: `"${title}"` } } })).map((x) => [x.title, x.link]);
+  for (let i = 0; i < 100 && ((await notices(SHOPPER)).length === 0 || (await notices(OWNER)).length === 0 || !mockPlacedToShopper.mock.calls.length); i++) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  expect(await notices(SHOPPER)).toEqual([['Hold placed', `/items/${made.itemId}`]]);
+  expect(await notices(OWNER)).toEqual([['New hold placed', '/organizer/holds']]);
   expect([mockPlacedAlert, mockPlacedToShopper].map((m) => m.mock.calls.length > 0)).toEqual([true, true]);
 });
 

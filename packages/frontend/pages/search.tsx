@@ -4,11 +4,11 @@
  * Searches across published sales and available items with tabbed results.
  * Advanced filters: price range, condition, category, sale status, sort
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import api from '../lib/api';
 import SaleCard from '../components/SaleCard';
 import VisualSearchButton from '../components/VisualSearchButton';
@@ -19,10 +19,12 @@ import { SkeletonGrid } from '../components/SkeletonCards';
 // Sprint 4b: FTS item search
 import ItemSearch from '../components/ItemSearch';
 import FilterSidebar from '../components/FilterSidebar';
-import { normalizeConditionFilterValue } from '../lib/shopperCondition';
+import HeldRow from '../components/HeldRow';
+import { firstValue, panelFiltersFromQuery, saleStatusLabel, saleTypeLabel, savedFiltersFor } from '../lib/searchFilters';
 import ItemSearchResults from '../components/ItemSearchResults';
 import ItemCard from '../components/ItemCard'; // Feature 67: Use main ItemCard with social proof
 import { getItemImageUrl } from '../lib/imageUtils';
+import { MORE_BUTTON } from '../components/moreButton';
 import {
   useItemSearch,
   useFilterSync,
@@ -31,11 +33,20 @@ import {
 } from '../hooks/useItemSearch';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/ToastContext';
-import { Bookmark } from 'lucide-react';
+import { Bookmark, X } from 'lucide-react';
 
 type SearchTab = 'all' | 'sales' | 'items';
 
 const SUGGESTED_CATEGORIES = ['Furniture', 'Antiques', 'Clothing', 'Books', 'Tools', 'Jewelry'];
+
+interface SearchPageData {
+  query: string;
+  sales: any[];
+  items: any[]; // one page of them
+  totalItems?: number; // all that match; left out when the search was for sales only
+  hasMoreSales?: boolean;
+  asOf?: string;
+}
 
 interface VisualSearchData {
   detectedLabels: string[];
@@ -74,9 +85,10 @@ const SearchPage = () => {
     saleStatus: 'all',
     sortBy: 'recent',
     saleType: '',
+    saleSubtype: '',
   });
 
-  const q = ((router.query.q as string) || '').trim();
+  const q = firstValue(router.query.q).trim();
 
   // #455: Notify Me handler
   // Logged-in shoppers save to their account waitlist (POST /shopper/waitlist, manageable at
@@ -136,16 +148,7 @@ const SearchPage = () => {
   useEffect(() => {
     if (!router.isReady) return;
 
-    const priceMin = router.query.priceMin ? parseInt(router.query.priceMin as string) : null;
-    const priceMax = router.query.priceMax ? parseInt(router.query.priceMax as string) : null;
-    // Old bookmarked values (excellent, Very Good, poor ...) read as the condition they mean today.
-    const condition = normalizeConditionFilterValue(router.query.condition);
-    const category = (router.query.category as string) || '';
-    const saleStatus = (router.query.saleStatus as string || 'all') as any;
-    const sortBy = (router.query.sortBy as string || 'recent') as any;
-    const saleType = (router.query.saleType as string) || '';
-
-    setFilters({ priceMin, priceMax, condition, category, saleStatus, sortBy, saleType });
+    setFilters(panelFiltersFromQuery(router.query));
 
     // Detect mobile
     setIsMobile(window.innerWidth < 768);
@@ -154,10 +157,23 @@ const SearchPage = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, [router.isReady, router.query]);
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['search', q, tab, filters],
-    queryFn: async () => {
-      const params: any = { q, type: tab };
+  // Page 1 is the search itself. "Show more sales" adds the next pages of sales only. A change of search, tab or
+  // filter is a new key, so it starts at page 1 and a late answer to the old search is never shown.
+  // Each later page sends back the time the first one was made for, so a sale that ends in between hides no other.
+  const {
+    data,
+    isLoading,
+    isError,
+    isRefetching,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useInfiniteQuery({
+    queryKey: ['search-pages', q, tab, filters],
+    queryFn: async ({ pageParam }) => {
+      const params: any = pageParam.page > 1 ? { q, type: 'sales', ...pageParam } : { q, type: tab };
       if (filters.priceMin !== null) params.priceMin = filters.priceMin;
       if (filters.priceMax !== null) params.priceMax = filters.priceMax;
       if (filters.condition) params.condition = filters.condition;
@@ -165,13 +181,34 @@ const SearchPage = () => {
       if (filters.saleStatus !== 'all') params.saleStatus = filters.saleStatus;
       if (filters.sortBy !== 'recent') params.sortBy = filters.sortBy;
       if (filters.saleType) params.saleType = filters.saleType;
+      if (filters.saleSubtype) params.saleSubtype = filters.saleSubtype;
 
       const res = await api.get('/search', { params });
-      return res.data as { query: string; sales: any[]; items: any[] };
+      return res.data as SearchPageData;
     },
+    initialPageParam: { page: 1 } as { page: number; asOf?: string },
+    getNextPageParam: (lastPage, _pages, lastPageParam) =>
+      lastPage.hasMoreSales ? { page: lastPageParam.page + 1, asOf: lastPage.asOf } : undefined,
     enabled: q.length >= 2,
     staleTime: 30_000,
   });
+
+  // The last page takes the "Show more sales" button away, and keyboard focus with it. Move focus to the first sale
+  // that press added, or to the status line when it added none, unless the shopper has moved on meanwhile.
+  const salesGridRef = useRef<HTMLDivElement>(null);
+  const salesStatusRef = useRef<HTMLParagraphElement>(null);
+  const shownBeforePress = useRef<number | null>(null);
+  useEffect(() => {
+    shownBeforePress.current = null; // another search: the press was for the old one
+  }, [q, tab, filters]);
+  useEffect(() => {
+    const shown = shownBeforePress.current;
+    if (shown === null || isFetchingNextPage) return;
+    shownBeforePress.current = null;
+    if (hasNextPage || document.activeElement !== document.body) return;
+    const firstNew = salesGridRef.current?.children[shown]?.querySelector('a');
+    (firstNew ?? salesStatusRef.current)?.focus({ preventScroll: true });
+  }, [isFetchingNextPage, hasNextPage]);
 
   // Update URL when filters change
   const handleFiltersChange = (newFilters: SearchFilters) => {
@@ -185,6 +222,10 @@ const SearchPage = () => {
     if (newFilters.saleStatus !== 'all') queryParams.set('saleStatus', newFilters.saleStatus);
     if (newFilters.sortBy !== 'recent') queryParams.set('sortBy', newFilters.sortBy);
     if (newFilters.saleType) queryParams.set('saleType', newFilters.saleType);
+    if (newFilters.saleSubtype) queryParams.set('saleSubtype', newFilters.saleSubtype);
+    // The Items tab's order stays in the address for when the shopper goes back to it
+    const itemSort = firstValue(router.query.sort);
+    if (itemSort) queryParams.set('sort', itemSort);
 
     router.push(`/search?${queryParams.toString()}`, undefined, { shallow: true });
   };
@@ -203,6 +244,9 @@ const SearchPage = () => {
     if (filters.saleStatus !== 'all') queryParams.set('saleStatus', filters.saleStatus);
     if (filters.sortBy !== 'recent') queryParams.set('sortBy', filters.sortBy);
     if (filters.saleType) queryParams.set('saleType', filters.saleType);
+    if (filters.saleSubtype) queryParams.set('saleSubtype', filters.saleSubtype);
+    const itemSort = firstValue(router.query.sort);
+    if (itemSort) queryParams.set('sort', itemSort);
 
     router.push(`/search?${queryParams.toString()}`);
   };
@@ -224,16 +268,9 @@ const SearchPage = () => {
       return;
     }
 
-    const savedFilters: Record<string, unknown> = { q };
-    if (filters.category) savedFilters.category = filters.category;
-    if (filters.condition) savedFilters.condition = filters.condition;
-    if (filters.saleStatus && filters.saleStatus !== 'all') savedFilters.saleStatus = filters.saleStatus;
-    if (filters.priceMin !== null) savedFilters.priceMin = filters.priceMin;
-    if (filters.priceMax !== null) savedFilters.priceMax = filters.priceMax;
-
     setIsSavingSearch(true);
     try {
-      await api.post('/saved-searches', { name: q, filters: savedFilters });
+      await api.post('/saved-searches', { name: q, filters: savedFiltersFor(q, filters) });
       showToast('Search saved! View it under Saved Searches.', 'success');
     } catch (error) {
       console.error('Error saving search:', error);
@@ -256,6 +293,16 @@ const SearchPage = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router.isReady]);
 
+  // The other tabs change the address, so the Items tab starts from it. A price still being typed goes into the address
+  // now, and useFilterSync hands it over from there.
+  const applyTypedPriceRef = useRef<() => void>(null);
+  const itemsTabRef = useRef<HTMLButtonElement>(null);
+  const openTab = (next: SearchTab) => {
+    applyTypedPriceRef.current?.();
+    if (next === 'items' && tab !== 'items') setItemFilters(filtersFromQuery(router.query));
+    setTab(next);
+  };
+
   const updateItemFilters = (next: Partial<ItemSearchFilters>) =>
     setItemFilters((prev) => ({ ...prev, ...next }));
 
@@ -266,16 +313,45 @@ const SearchPage = () => {
     data: itemData,
     isLoading: itemLoading,
     isError: itemError,
+    isPlaceholderData: itemsAreForOldSearch,
     refetch: itemRefetch,
-  } = useItemSearch(itemFilters);
+  } = useItemSearch(itemFilters, {
+    saleType: firstValue(router.query.saleType),
+    saleSubtype: firstValue(router.query.saleSubtype),
+    saleStatus: firstValue(router.query.saleStatus),
+    sortBy: firstValue(router.query.sortBy),
+  });
 
-  useFilterSync(itemFilters, tab === 'items');
+  useFilterSync(itemFilters, tab === 'items', setItemFilters);
 
   const itemHasActiveFilters = !!(itemFilters.category || itemFilters.condition || itemFilters.priceMin || itemFilters.priceMax);
 
+  const endingSoon = filters.sortBy === 'ending_soon';
+  // Chosen on the other tabs, but they narrow the Items tab too, so it says so and lets each one go
+  const saleFilterChips: { label: string; without: Partial<SearchFilters> }[] = [
+    { label: saleTypeLabel(filters.saleType, filters.saleSubtype), without: { saleType: '', saleSubtype: '' } },
+    { label: saleStatusLabel(filters.saleStatus), without: { saleStatus: 'all' as const } },
+    // Not only an order: it leaves out the items of sales that are over
+    { label: endingSoon ? 'Ending Soon' : '', without: { sortBy: 'recent' as const } },
+  ].filter((chip) => chip.label);
   const isShowingVisualResults = visualResults && visualResults.results.length > 0;
-  const salesCount = data?.sales?.length ?? 0;
-  const itemsCount = data?.items?.length ?? 0;
+  // A sale listed between two loads moves the pages along, so the next one can repeat a sale already shown.
+  const loadedSales = data?.pages.flatMap((page) => page.sales ?? []) ?? [];
+  const sales = loadedSales.filter((sale, i) => loadedSales.findIndex((s) => s.id === sale.id) === i);
+  const items = data?.pages[0]?.items;
+  const totalItems = data?.pages[0]?.totalItems ?? items?.length;
+  const salesCount = sales.length;
+  const salesCountLabel = `${salesCount}${hasNextPage ? '+' : ''}`;
+  // The Items tab has its own search, so there its own total counts
+  const itemsCount = (tab === 'items' ? itemData?.total : totalItems) ?? 0;
+  // The Sales tab looks for no items, so its panel says nothing about them
+  const panelItemCount = tab === 'sales' ? undefined : totalItems ?? null;
+  const nothingFound =
+    tab === 'items'
+      ? itemData?.total === 0 && !itemError && !itemsAreForOldSearch
+      : salesCount === 0 && itemsCount === 0;
+  // The "Show more sales" button reports its own failure, beside the sales that are still on the page.
+  const searchFailed = isError && !isFetchNextPageError && !isRefetching;
 
   return (
     <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
@@ -336,7 +412,7 @@ const SearchPage = () => {
         )}
 
         {/* Error message: shows when main search API fails */}
-        {q && q.length >= 2 && isError && (
+        {q && q.length >= 2 && searchFailed && (
           <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-300 dark:border-red-700 rounded-lg text-center">
             <p className="text-red-800 dark:text-red-300 font-semibold mb-3">Search failed. Please check your connection and try again.</p>
             <button onClick={() => refetch()} className="bg-red-600 hover:bg-red-700 text-white font-semibold px-4 py-2 rounded-lg transition-colors text-sm">Try again</button>
@@ -349,8 +425,9 @@ const SearchPage = () => {
             filters={filters}
             onFiltersChange={handleFiltersChange}
             categories={CATEGORIES}
-            resultCount={data?.items?.length}
+            resultCount={panelItemCount}
             isMobile={true}
+            applyTypedPriceRef={applyTypedPriceRef}
           />
         )}
 
@@ -397,12 +474,14 @@ const SearchPage = () => {
         )}
 
         {/* Two-column layout: desktop sidebar always visible, results gated by query length */}
-        <div className="flex gap-6">
+        <HeldRow className="flex gap-6">
           {/* Desktop filter sidebar: FTS facets on items tab, generic panel elsewhere */}
           {!isMobile && tab === 'items' ? (
             <FilterSidebar
               filters={itemFilters}
               facets={itemData?.facets ?? null}
+              facetsAreOld={itemsAreForOldSearch}
+              endingSoon={endingSoon}
               onChange={updateItemFilters}
               onClear={clearItemFilters}
             />
@@ -411,13 +490,15 @@ const SearchPage = () => {
               filters={filters}
               onFiltersChange={handleFiltersChange}
               categories={CATEGORIES}
-              resultCount={data?.items?.length}
+              resultCount={panelItemCount}
               isMobile={false}
+              applyTypedPriceRef={applyTypedPriceRef}
             />
           ) : null}
 
-          {/* Main content area: results gated by query */}
-          <div className="flex-1 min-w-0">
+          {/* Main content area: results gated by query. Beside the panel it sticks too, so results that are shorter than
+              the row (see HeldRow) stay on the screen. */}
+          <div className="flex-1 min-w-0 md:self-start md:sticky md:top-24 lg:top-20">
             {/* Empty / short query state: inside flex so sidebar stays top-aligned */}
             {!q && !isShowingVisualResults && (
               <div className="text-center py-16">
@@ -447,21 +528,30 @@ const SearchPage = () => {
                   {(['all', 'sales', 'items'] as SearchTab[]).map((t) => (
                     <button
                       key={t}
-                      onClick={() => setTab(t)}
-                      className={`pb-2 font-medium capitalize transition-colors ${
+                      ref={t === 'items' ? itemsTabRef : undefined}
+                      onClick={() => openTab(t)}
+                      className={`pb-2 scroll-mt-28 font-medium capitalize transition-colors ${
                         tab === t
                           ? 'border-b-2 border-amber-600 text-amber-600'
                           : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-200'
                       }`}
                     >
                       {t}
-                      {!isLoading && t === 'sales' && ` (${salesCount})`}
-                      {!isLoading && t === 'items' && ` (${itemsCount})`}
+                      {/* A tab only knows the counts it has searched for */}
+                      {!isLoading && t === 'sales' && tab !== 'items' && ` (${salesCountLabel})`}
+                      {!(tab === 'items' ? itemLoading : isLoading) && t === 'items' && tab !== 'sales' && (
+                        <span
+                          className={`transition-opacity ${tab === 'items' && itemsAreForOldSearch ? 'opacity-30' : ''}`}
+                          aria-hidden={(tab === 'items' && itemsAreForOldSearch) || undefined}
+                        >
+                          {` (${itemsCount})`}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
 
-                {isLoading ? (
+                {isLoading && tab !== 'items' ? (
                   <SkeletonGrid count={6} variant="sale" columns="grid-cols-2 md:grid-cols-3" />
                 ) : (
                   <>
@@ -470,7 +560,7 @@ const SearchPage = () => {
                       <section className="mb-10">
                         {tab === 'all' && (
                           <h2 className="text-lg font-semibold text-warm-900 dark:text-warm-100 mb-4">
-                            Sales <span className="text-warm-400 font-normal">({salesCount})</span>
+                            Sales <span className="text-warm-400 font-normal">({salesCountLabel})</span>
                           </h2>
                         )}
                         {salesCount > 0 ? (
@@ -479,15 +569,16 @@ const SearchPage = () => {
                               <div className="mb-4 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700/50 rounded-lg">
                                 <button
                                   onClick={() => {
-                                    const addresses = data!.sales
-                                      .filter((s: any) => s.address && s.city && s.state)
-                                      .map((s: any) => `${s.address}, ${s.city}, ${s.state}`)
-                                      .slice(0, 10);
+                                    // Search results carry a city, not a street address, so the route goes city to city.
+                                    const stops = Array.from(
+                                      new Set(sales.filter((s: any) => s.city && s.state).map((s: any) => `${s.city}, ${s.state}`))
+                                    ).slice(0, 10);
 
-                                    if (addresses.length > 0) {
-                                      const waypointsParam = addresses.slice(1).map(a => encodeURIComponent(a)).join('|');
-                                      const mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(addresses[0])}${waypointsParam ? `&waypoints=${waypointsParam}` : ''}`;
-                                      window.open(mapsUrl, '_blank');
+                                    if (stops.length > 0) {
+                                      // Maps needs a destination; with no origin it starts from where the shopper is
+                                      const params = new URLSearchParams({ api: '1', destination: stops[stops.length - 1] });
+                                      if (stops.length > 1) params.set('waypoints', stops.slice(0, -1).join('|'));
+                                      window.open(`https://www.google.com/maps/dir/?${params.toString()}`, '_blank');
                                     }
                                   }}
                                   className="w-full px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium flex items-center justify-center gap-2 transition-colors text-sm"
@@ -499,11 +590,36 @@ const SearchPage = () => {
                                 </button>
                               </div>
                             )}
-                            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                              {data!.sales.map((sale: any) => (
+                            <div ref={salesGridRef} className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                              {sales.map((sale: any) => (
                                 <SaleCard key={sale.id} sale={sale} />
                               ))}
                             </div>
+                            {hasNextPage && (
+                              <div className="mt-6 text-center">
+                                {isFetchNextPageError && !isFetchingNextPage && (
+                                  <p role="alert" className="mb-3 text-sm text-red-700 dark:text-red-300">
+                                    Could not load more sales. Please try again.
+                                  </p>
+                                )}
+                                {/* aria-disabled, not disabled: a keyboard user keeps their place while it loads */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isFetchingNextPage) return;
+                                    shownBeforePress.current = salesCount;
+                                    fetchNextPage();
+                                  }}
+                                  aria-disabled={isFetchingNextPage}
+                                  className={`${MORE_BUTTON} ${isFetchingNextPage ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                >
+                                  {isFetchingNextPage ? 'Loading more sales...' : 'Show more sales'}
+                                </button>
+                              </div>
+                            )}
+                            <p ref={salesStatusRef} role="status" tabIndex={-1} className="sr-only">
+                              {isFetchingNextPage ? 'Loading more sales' : `Showing ${salesCount} sales`}
+                            </p>
                           </>
                         ) : (
                           <p className="text-warm-400 text-sm py-4">No sales found for "{q}".</p>
@@ -517,12 +633,29 @@ const SearchPage = () => {
                         <h2 className="text-lg font-semibold text-warm-900 dark:text-warm-100 mb-4">
                           Items <span className="text-warm-400 font-normal">({itemsCount})</span>
                         </h2>
-                        {itemsCount > 0 ? (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                            {data!.items.map((item: any) => (
-                              <ItemCard key={item.id} item={item} />
-                            ))}
-                          </div>
+                        {items && items.length > 0 ? (
+                          <>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                              {items.map((item: any) => (
+                                <ItemCard key={item.id} item={item} />
+                              ))}
+                            </div>
+                            {itemsCount > items.length && (
+                              <div className="mt-6 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    openTab('items');
+                                    // This button goes away with the tab. The focus moves up to the tab, and the page with it.
+                                    itemsTabRef.current?.focus();
+                                  }}
+                                  className={MORE_BUTTON}
+                                >
+                                  See all {itemsCount} items
+                                </button>
+                              </div>
+                            )}
+                          </>
                         ) : (
                           <p className="text-warm-400 text-sm py-4">No items found for &ldquo;{q}&rdquo;.</p>
                         )}
@@ -543,15 +676,36 @@ const SearchPage = () => {
                           />
                         </div>
 
-                        {/* Mobile filter drawer */}
-                        <FilterSidebar
-                          filters={itemFilters}
-                          facets={itemData?.facets ?? null}
-                          onChange={updateItemFilters}
-                          onClear={clearItemFilters}
-                          mobileOpen={mobileFiltersOpen}
-                          onMobileClose={() => setMobileFiltersOpen(false)}
-                        />
+                        {saleFilterChips.length > 0 && (
+                          <div className="mb-4 flex flex-wrap gap-2">
+                            {saleFilterChips.map(({ label, without }) => (
+                              <button
+                                key={label}
+                                type="button"
+                                onClick={() => handleFiltersChange({ ...filters, ...without })}
+                                aria-label={`Remove the filter ${label}`}
+                                className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-full border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-warm-900 dark:text-warm-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                              >
+                                {label}
+                                <X className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Mobile filter drawer: on a wide screen the sidebar on the left has these filters */}
+                        {isMobile && (
+                          <FilterSidebar
+                            filters={itemFilters}
+                            facets={itemData?.facets ?? null}
+                            facetsAreOld={itemsAreForOldSearch}
+                            endingSoon={endingSoon}
+                            onChange={updateItemFilters}
+                            onClear={clearItemFilters}
+                            mobileOpen={mobileFiltersOpen}
+                            onMobileClose={() => setMobileFiltersOpen(false)}
+                          />
+                        )}
 
                         {/* FTS results */}
                         <ItemSearchResults
@@ -560,16 +714,20 @@ const SearchPage = () => {
                           limit={itemData?.limit ?? 20}
                           offset={itemData?.offset ?? 0}
                           isLoading={itemLoading}
+                          isOld={itemsAreForOldSearch}
                           isError={itemError}
                           query={itemFilters.q}
-                          onPageChange={(newOffset) => updateItemFilters({ offset: newOffset })}
+                          onPageChange={(newOffset) => {
+                            updateItemFilters({ offset: newOffset });
+                            itemsTabRef.current?.scrollIntoView(); // a new page of items is read from its top
+                          }}
                           onRetry={() => itemRefetch()}
                         />
                       </section>
                     )}
 
                     {/* All empty */}
-                    {salesCount === 0 && itemsCount === 0 && (
+                    {nothingFound && (
                       <div>
                         <EmptyState
                           icon="🔍"
@@ -636,7 +794,7 @@ const SearchPage = () => {
               </>
             )}
           </div>
-        </div>
+        </HeldRow>
       </main>
     </div>
   );

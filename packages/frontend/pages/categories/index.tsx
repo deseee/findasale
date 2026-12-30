@@ -10,6 +10,7 @@ import type { GetStaticProps } from 'next';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { formatCategoryLabel } from '../../lib/itemConstants';
+import { categoryHref, coinsPath, countInCategory } from '../../lib/categoryMatch';
 import { serverFetch } from '@/lib/serverFetch';
 
 const CATEGORY_ICONS: Record<string, string> = {
@@ -381,29 +382,23 @@ const PARENT_FALLBACK_ICONS: Array<[RegExp, string]> = [
  * parent. Detection: a year-range in parentheses "(YYYY-YY)" or "(YYYY-YYYY)",
  * or known numismatic series names paired with a parenthetical date.
  *
- * Returns the rollup label if the leaf should be rolled up, otherwise null.
+ * Returns the parent's label if the leaf should be rolled up, otherwise null. A name filed under something else
+ * ("Comics:Golden Age (1938-56)") is no coin, whatever years it holds.
  */
 const COIN_YEAR_RANGE = /\(\s*\d{4}\s*[-–]\s*\d{2,4}\s*\)/;
 const NUMISMATIC_SERIES = /(eisenhower|morgan|peace dollar|sacagawea|kennedy half|franklin half|walking liberty|barber|seated liberty|mercury dime|roosevelt dime|washington quarter|standing liberty|buffalo nickel|jefferson nickel|lincoln cent|wheat (cent|penny)|indian head|flying eagle|liberty head|saint[- ]gaudens|double eagle|gold eagle|silver eagle|draped bust|capped bust|large cent|half cent|two cent|three cent|twenty cent|trade dollar)/i;
 
-interface Rollup {
-  label: string;
-  /** Where the rolled-up card should link, since no single raw category holds all members. */
-  href: string;
-}
-
-function rollupLabel(rawCategory: string, formattedLabel: string): Rollup | null {
+function rollupLabel(rawCategory: string, formattedLabel: string): string | null {
   // A parenthetical year-range is the strongest grading/series signal; a known
   // coin series name (with or without a date) is also numismatic noise at top level.
+  if (coinsPath(rawCategory) === null) return null;
   if (
     COIN_YEAR_RANGE.test(formattedLabel) ||
     COIN_YEAR_RANGE.test(rawCategory) ||
     NUMISMATIC_SERIES.test(formattedLabel) ||
     NUMISMATIC_SERIES.test(rawCategory)
   ) {
-    // No single raw DB category aggregates every coin series, so link the
-    // rolled-up parent card to a full-text search that surfaces all of them.
-    return { label: 'Coins & Currency', href: '/search?q=coins' };
+    return 'Coins & Currency';
   }
   return null;
 }
@@ -432,8 +427,7 @@ function resolveIcon(displayLabel: string, normalizedDisplay: string, rawCategor
 
 interface GroupedCategory {
   displayLabel: string;
-  count: number;
-  href: string; // fully-resolved href (already path-encoded) for the card link
+  names: string[]; // the stored categories this card stands for; its page lists the items of all of them
   icon: string;
 }
 
@@ -442,6 +436,7 @@ interface GroupedCategory {
  * Keys are the LOWERCASE formatted label (after formatCategoryLabel).
  */
 const DISPLAY_NAME_OVERRIDES: Record<string, string> = {
+  'coins & paper money': 'Coins & Currency', // one card with the coin series, which opens all of it too
   'comics & graphic novels': 'Comics',
   'action figures & accessories': 'Action Figures',
   'diecast & toy vehicles': 'Toy Vehicles',
@@ -518,43 +513,46 @@ const CategoriesIndexPage = ({ initialData }: Props) => {
 
   // M-008 + L-003: Dedupe identical leaf names (case/whitespace) and roll up
   // hyper-specific numismatic/grading labels under a "Coins & Currency" parent.
-  // Group by a normalized key, sum counts, keep a clean display label, and pick
-  // a representative raw category for the detail-page link.
+  // Group by a normalized key and keep a clean display label. The card counts and
+  // opens every stored category of its group.
   const grouped = new Map<string, GroupedCategory>();
 
   if (data) {
-    for (const [rawCat, count] of Object.entries(data.categories)) {
+    for (const rawCat of Object.keys(data.categories)) {
       const label = formatCategoryLabel(rawCat);
       const normalizedLabel = normalizeKey(label);
       // Apply display-name override, then check for numismatic rollup (L-003).
       const overridden = DISPLAY_NAME_OVERRIDES[normalizedLabel] ?? label;
       const rolledUp = rollupLabel(rawCat, overridden);
-      const displayLabel = rolledUp ? rolledUp.label : overridden;
+      const displayLabel = rolledUp ?? overridden;
       const groupKey = normalizeKey(displayLabel);
-      // Rolled-up groups link to an aggregate search; normal cards link to the
-      // raw category detail page (matched case-insensitively by the backend).
-      const href = rolledUp ? rolledUp.href : `/categories/${encodeURIComponent(rawCat)}`;
+      // A rolled-up card's page carries the parent's name; where the coin series are filed follows it
+      const names = rolledUp ? [rolledUp, coinsPath(rawCat) ?? rawCat] : [rawCat];
 
       const existing = grouped.get(groupKey);
       if (existing) {
-        // M-008: identical leaf names (case/whitespace) merge into one card
-        // with a summed item count. Keep the first (highest-count) member's href.
-        existing.count += count;
+        // M-008: identical leaf names (case/whitespace) merge into one card.
+        existing.names.push(...names);
       } else {
         grouped.set(groupKey, {
           displayLabel,
-          count,
-          href,
+          names,
           icon: resolveIcon(displayLabel, groupKey, rawCat),
         });
       }
     }
   }
 
-  // Sort by summed count descending so most-stocked categories appear first.
-  const entries: GroupedCategory[] = Array.from(grouped.values()).sort(
-    (a, b) => b.count - a.count,
-  );
+  // Each count is what the card's page lists. Sorted so most-stocked categories appear first.
+  const stored = Object.entries(data?.categories ?? {}).map(([name, count]) => ({ name, count }));
+  const entries = Array.from(grouped.values())
+    .map(({ displayLabel, names, icon }) => ({
+      displayLabel,
+      icon,
+      count: countInCategory(stored, ...names),
+      href: categoryHref(names[0], ...names.slice(1)),
+    }))
+    .sort((a, b) => b.count - a.count);
 
   return (
     <>

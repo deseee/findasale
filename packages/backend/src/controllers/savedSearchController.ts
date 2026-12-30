@@ -1,6 +1,8 @@
 import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
+import { newItemIdsFor } from '../services/itemSearchService';
+import { categoryWhere } from '../utils/categoryFilter';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Feature #595: match same public-item visibility rules as /api/search
@@ -11,10 +13,12 @@ export interface SearchFilters {
   radius?: number;
   lat?: number;
   lng?: number;
-  priceMin?: number;
-  priceMax?: number;
+  priceMin?: number; // cents, like the /search address
+  priceMax?: number; // cents
   condition?: string;
   saleStatus?: string;
+  saleType?: string;
+  saleSubtype?: string;
   dateFrom?: string;
   dateTo?: string;
 }
@@ -24,6 +28,18 @@ export interface SearchFilters {
 // min per user) — an unbounded count per user is a real cost/abuse vector. 25 is generous for a
 // real shopper, bounded for abuse.
 const MAX_SAVED_SEARCHES_PER_USER = 25;
+
+// Saved prices are cents, like the /search address. The Items tab used to save the dollars that were typed, while the
+// other tabs saved cents in whole hundreds, so in a search from before `pricesIn` was saved, a price that isn't a
+// multiple of 100 is dollars. The alert check, the saved list and the link in it all read their prices through here.
+const withPricesInCents = <T extends { filters: any }>(search: T): T => {
+  const filters = { ...(search.filters || {}) };
+  for (const key of ['priceMin', 'priceMax']) {
+    const price = Number(filters[key]);
+    if (filters.pricesIn !== 'cents' && price % 100) filters[key] = Math.round(price * 100);
+  }
+  return { ...search, filters };
+};
 
 // POST /api/saved-searches — create a new saved search
 export const createSavedSearch = async (req: AuthRequest, res: Response) => {
@@ -81,7 +97,7 @@ export const getUserSavedSearches = async (req: AuthRequest, res: Response) => {
     });
 
     res.json({
-      savedSearches,
+      savedSearches: savedSearches.map(withPricesInCents),
       total: savedSearches.length,
     });
   } catch (error) {
@@ -154,7 +170,7 @@ export const updateSavedSearch = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    res.json({ message: 'Saved search updated successfully', savedSearch: updated });
+    res.json({ message: 'Saved search updated successfully', savedSearch: withPricesInCents(updated) });
   } catch (error) {
     console.error('Update saved search error:', error);
     res.status(500).json({ message: 'Server error while updating saved search' });
@@ -168,9 +184,9 @@ export const updateSavedSearch = async (req: AuthRequest, res: Response) => {
 // search's lastNotifiedAt cursor — or the search's own createdAt on the very first check, so a
 // freshly-saved search doesn't immediately dump its entire historical backlog as "new". The cursor
 // advances to now() on every check regardless of whether a match was found, so re-polling never
-// re-scans the same window twice. Filter mapping mirrors GET /api/search's itemWhere construction
-// (packages/backend/src/routes/search.ts) so an alert only ever matches what that saved search
-// would actually return if re-run.
+// re-scans the same window twice. The search text is looked for by itemSearchService and the filters
+// below mean the same as there, so an alert only ever matches what that saved search would actually
+// return if re-run.
 export const checkNewMatches = async (req: AuthRequest, res: Response) => {
   try {
     if (!req.user) {
@@ -190,16 +206,17 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
     }> = [];
 
     for (const search of searches) {
-      const filters: any = (search.filters as any) || {};
+      const filters: any = withPricesInCents(search).filters;
       const since = search.lastNotifiedAt || search.createdAt;
 
       // Mirror /api/search's saleStatus mapping (active|upcoming|all) so an alert only fires for
-      // sales the saved search would actually surface if re-run on the /search page.
+      // sales the saved search would actually surface if re-run on the /search page. A permanent shop's dates are
+      // frozen, so it is always active and never upcoming.
       let saleStatusWhere: any = {};
       if (filters.saleStatus === 'active') {
-        saleStatusWhere = { startDate: { lte: now }, OR: [{ isOngoing: true }, { endDate: { gte: now } }] };
+        saleStatusWhere = { OR: [{ isOngoing: true }, { startDate: { lte: now }, endDate: { gte: now } }] };
       } else if (filters.saleStatus === 'upcoming') {
-        saleStatusWhere = { startDate: { gt: now } };
+        saleStatusWhere = { isOngoing: false, startDate: { gt: now } };
       }
 
       // 2026-10-13 (security): PUBLIC_ITEM_FILTER carries its own `status` key, so spreading it after
@@ -207,34 +224,36 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
       // announced as new matches. Every condition is AND-ed instead so none can overwrite another.
       const itemWhere: any = {
         createdAt: { gt: since },
-        sale: { status: 'PUBLISHED', ...saleStatusWhere },
+        sale: {
+          status: 'PUBLISHED',
+          ...(filters.saleType ? { saleType: String(filters.saleType) } : {}),
+          ...(filters.saleSubtype ? { saleSubtype: String(filters.saleSubtype) } : {}),
+          ...saleStatusWhere,
+        },
         AND: [
           PUBLIC_ITEM_FILTER,
           { status: 'AVAILABLE' },
           // early-access / embargoed items are not announced before their public window
           notEmbargoedForPublicWhere(now),
+          // the rest of what the search never shows
+          { inInventory: false, deletedAt: null, sale: { deletedAt: null } },
         ],
       };
 
       const q = typeof filters.q === 'string' ? filters.q.trim() : '';
-      if (q) {
-        itemWhere.OR = [
-          { title: { contains: q, mode: 'insensitive' } },
-          { description: { contains: q, mode: 'insensitive' } },
-        ];
-      }
-      if (filters.category) {
-        itemWhere.category = { equals: String(filters.category), mode: 'insensitive' };
-      }
+      if (q) itemWhere.AND.push({ id: { in: await newItemIdsFor(q, since) } });
+      const category = String(filters.category ?? '');
+      if (category.trim()) itemWhere.AND.push(categoryWhere(category));
       const conditionValues = conditionFilterValues(filters.condition == null ? undefined : String(filters.condition));
       if (conditionValues) {
         itemWhere.condition = { in: conditionValues, mode: 'insensitive' };
       }
+      // Saved prices are cents, like the /search address they come from; Item.price is dollars.
       if (filters.priceMin != null && filters.priceMin !== '') {
-        itemWhere.price = { ...(itemWhere.price || {}), gte: Number(filters.priceMin) };
+        itemWhere.price = { ...(itemWhere.price || {}), gte: Number(filters.priceMin) / 100 };
       }
       if (filters.priceMax != null && filters.priceMax !== '') {
-        itemWhere.price = { ...(itemWhere.price || {}), lte: Number(filters.priceMax) };
+        itemWhere.price = { ...(itemWhere.price || {}), lte: Number(filters.priceMax) / 100 };
       }
 
       let matches = await prisma.item.findMany({
