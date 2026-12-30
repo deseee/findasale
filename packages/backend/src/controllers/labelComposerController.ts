@@ -101,15 +101,17 @@ interface StoredBatch {
 
 const batchStore = new Map<string, StoredBatch>();
 
-// Cleanup batches older than 2 hours
-const batchSweepTimer = setInterval(() => {
-  const cutoff = Date.now() - 2 * 60 * 60 * 1000;
-  for (const [id, batch] of batchStore) {
-    if (batch.createdAt < cutoff) batchStore.delete(id);
-  }
-}, 15 * 60 * 1000);
-// Do not keep the process (or a test runner) alive just for the sweep.
-if (typeof batchSweepTimer.unref === 'function') batchSweepTimer.unref();
+/** Drops batches older than 2 hours, every 15 minutes. Called by index.ts, never on import. */
+export function startLabelBatchSweep(): void {
+  const timer = setInterval(() => {
+    const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+    for (const [id, batch] of batchStore) {
+      if (batch.createdAt < cutoff) batchStore.delete(id);
+    }
+  }, 15 * 60 * 1000);
+  // Do not keep the process alive just for the sweep.
+  timer.unref();
+}
 
 /** A finite, non-negative price within range, rounded to cents; null when invalid. */
 function parsePresetPrice(value: unknown): number | null {

@@ -3,7 +3,7 @@
  * opaque id and "First L." only; the viewer is flagged with isCurrentUser. No real ids, no full names.
  */
 const mockUserFindMany = jest.fn();
-jest.mock('../index', () => ({ prisma: { user: { findMany: (...a: any[]) => mockUserFindMany(...a) } } }));
+jest.mock('../lib/prisma', () => ({ prisma: { user: { findMany: (...a: any[]) => mockUserFindMany(...a) } } }));
 jest.mock('../services/loyaltyService', () => ({
   getPassport: jest.fn(),
   getUnseenUnlocks: jest.fn(),

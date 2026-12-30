@@ -79,7 +79,8 @@ export function zonedWallTimeToUtc(
 }
 
 const MAX_DERIVED_DAYS = 14;
-const MAX_EXPLICIT_DAYS = 31;
+/** KEEP IN SYNC with MAX_SALE_DAYS in packages/frontend/lib/saleDateForm.ts (checked by its test). */
+export const MAX_EXPLICIT_DAYS = 31;
 
 function isMidnightUtc(d: Date): boolean {
   return d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0;
@@ -213,6 +214,25 @@ export async function replaceSaleDays(saleId: string, days: SaleDayWindow[]): Pr
     handleSaleDayDbError(err, 'replaceSaleDays');
     return 'unavailable';
   }
+}
+
+/**
+ * These days at the sale's new dates, each with its own hours: the first on the new first day, and so on. Empty when they
+ * don't fit, because the sale got shorter or longer. The clock at the sale stays the same when the clocks change in between.
+ */
+export function moveSaleDays(days: SaleDayWindow[], start: Date, end: Date, timeZone: string): SaleDayWindow[] {
+  if (days.length === 0) return [];
+  const dayNumber = (d: Date) => {
+    const p = localParts(d, timeZone);
+    return Math.round(Date.UTC(p.year, p.month - 1, p.day) / 86400000);
+  };
+  const shift = dayNumber(start) - dayNumber(days[0].startsAt);
+  const move = (d: Date) => {
+    const p = localParts(d, timeZone);
+    return zonedWallTimeToUtc(p.year, p.month, p.day + shift, p.hour, p.minute, timeZone);
+  };
+  const moved = days.map((w) => ({ startsAt: move(w.startsAt), endsAt: move(w.endsAt) }));
+  return dayNumber(moved[moved.length - 1].endsAt) === dayNumber(end) ? moved : [];
 }
 
 export interface SaleForDays {

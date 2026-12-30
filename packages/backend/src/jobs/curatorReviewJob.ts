@@ -366,9 +366,12 @@ export async function runCuratorReviewSingle(entryId: string): Promise<{
 /**
  * Schedule the curator review job to run weekly on Sunday at 3am UTC.
  */
-cron.schedule('0 3 * * 0', cronGuard({ jobName: 'curatorReviewJob' }, async () => {
-  console.log('[curatorReview] Scheduled job triggered');
-  await runCuratorReview();
-}));
+/** Called by index.ts, never when this file is imported: a controller imports it too, and so does every test of its routes. */
+export function scheduleCuratorReviewCron(): void {
+  cron.schedule('0 3 * * 0', cronGuard({ jobName: 'curatorReviewJob' }, async () => {
+    console.log('[curatorReview] Scheduled job triggered');
+    await runCuratorReview();
+  }));
 
-console.log('[curatorReview] Curator review job scheduled (Sunday 3am UTC)');
+  console.log('[curatorReview] Curator review job scheduled (Sunday 3am UTC)');
+}

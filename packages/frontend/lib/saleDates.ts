@@ -112,8 +112,15 @@ export function isOneDaySale(sale: SaleDates): boolean {
   return start !== '' && start === saleDayKey(sale, 'endDate');
 }
 
-/** Every calendar day of the sale, first to last: ["2026-12-18", "2026-12-19"]. A one-day sale has one. */
-export function saleDayKeys(sale: SaleDates): string[] {
+/**
+ * Every calendar day the sale is open, first to last: ["2026-12-18", "2026-12-19"]. A one-day sale has one. When the days
+ * have their own hours, a day between them can be closed.
+ */
+export function saleDayKeys(sale: SaleDates & { saleDays?: { startsAt: string }[] | null; saleDaysSource?: string | null }): string[] {
+  if (sale.saleDaysSource === 'explicit' && sale.saleDays?.length) {
+    const zone = saleTimeZoneOf(sale);
+    return sale.saleDays.map((d) => dayKeyIn(new Date(d.startsAt), zone)).filter((day, i, all) => all.indexOf(day) === i);
+  }
   const last = saleDayKey(sale, 'endDate');
   const days: string[] = [];
   for (let day = saleDayKey(sale, 'startDate'); day && day <= last; ) {

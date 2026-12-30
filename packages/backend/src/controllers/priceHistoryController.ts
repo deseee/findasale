@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
 import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy'; // 2026-10-13 early-access embargo
 

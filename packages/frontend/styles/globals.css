@@ -24,6 +24,14 @@
     line-height: 1.7;
   }
 
+  /* A date or time box has a fixed width of its own (about 160px for a date) and pushes its column wider than the screen. */
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'] {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   h1, h2, h3, h4, h5, h6 {
     font-family: 'Montserrat', ui-sans-serif, system-ui, sans-serif;
   }

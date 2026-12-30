@@ -21,9 +21,9 @@ import { generateSaleDescription, isAnthropicAvailable } from '../services/cloud
 import { PUBLIC_ITEM_FILTER, isPublicItem } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { canRemoveWatermark } from '../utils/watermarkPolicy'; // #27b: iCal watermark footer
 import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET /sales/:id/calendar.ics
-import { SALE_ENDS_BEFORE_START, endsAfterStart } from '../utils/saleDateOrder';
-import { datesAreDayOnly, saleDateFields, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
-import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
+import { SALE_DATES_REQUIRED, SALE_DAYS_INVALID, SALE_ENDS_BEFORE_START, endsAfterStart } from '../utils/saleDateOrder';
+import { datesAreDayOnly, saleDateFields, saleTimeZone, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
+import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, moveSaleDays, MAX_EXPLICIT_DAYS, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
 import { citySpellings } from '../utils/citySlug';
@@ -190,7 +190,7 @@ export const saleCreateSchema = z.object({
   // parsed body before spreading the body into prisma.sale.create/update.
   saleDays: z
     .array(z.object({ startsAt: z.string().datetime({ offset: true }), endsAt: z.string().datetime({ offset: true }) }))
-    .max(31)
+    .max(MAX_EXPLICIT_DAYS)
     .optional()
     .nullable(),
 });
@@ -200,23 +200,23 @@ export const saleUpdateSchema = saleCreateSchema.partial();
 /**
  * The `saleDays` value of a parsed create/update body (it is not a Sale column, so callers destructure it
  * out before spreading the body into Prisma): undefined = not sent (leave stored days alone), null or [] =
- * clear them, otherwise the cleaned windows.
+ * clear them, otherwise the windows in order. 'invalid' when one closes before it opens, lasts over 24 hours or overlaps
+ * another: storing the rest would drop a day without anyone noticing.
  */
-function normalizeRequestedSaleDays(raw: unknown): SaleDayWindow[] | undefined {
+function normalizeRequestedSaleDays(raw: unknown[] | null | undefined): SaleDayWindow[] | undefined | 'invalid' {
   if (raw === undefined) return undefined;
   if (raw === null) return [];
-  return sanitizeSaleDays(raw);
+  const days = sanitizeSaleDays(raw);
+  return days.length === raw.length ? days : 'invalid';
 }
 
-/** Keeps Sale.startDate/endDate equal to the first opening and last closing of its stored days. */
-async function alignSaleWindowToDays(saleId: string, days: SaleDayWindow[], current: { startDate: Date; endDate: Date }) {
-  if (days.length === 0) return current;
-  const first = days[0].startsAt;
-  const last = days[days.length - 1].endsAt;
-  if (current.startDate.getTime() === first.getTime() && current.endDate.getTime() === last.getTime()) return current;
-  await prisma.sale.update({ where: { id: saleId }, data: { startDate: first, endDate: last } });
-  return { startDate: first, endDate: last };
+/** Sale.startDate/endDate of a sale with per-day hours: its first opening and its last closing. */
+function windowOfDays(days: SaleDayWindow[]): { startDate: Date; endDate: Date } {
+  return { startDate: days[0].startsAt, endDate: days[days.length - 1].endsAt };
 }
+
+/** A sale created without dates (online only, dorm, a half-finished draft) gets some, because the database needs them. */
+const defaultEndDate = (startDate: Date | string) => new Date(new Date(startDate).getTime() + 3 * 24 * 60 * 60 * 1000);
 
 // ADR 2026-08-10 (Vercel Hobby-cap cost pass, see revalidationService.ts /
 // updateSale below): fields on Sale that are actually rendered on the public
@@ -867,7 +867,9 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     // A new sale is always a DRAFT (the schema never accepts a client status).
 
     const { saleDays: rawSaleDays, ...saleData } = saleCreateSchema.parse(req.body);
-    const requestedSaleDays = normalizeRequestedSaleDays(rawSaleDays);
+    // A storefront is always open, so it has no days of its own.
+    const requestedSaleDays = saleData.saleType === 'RETAIL' ? [] : normalizeRequestedSaleDays(rawSaleDays);
+    if (requestedSaleDays === 'invalid') return res.status(400).json(SALE_DAYS_INVALID);
 
     // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
     if (saleData.saleType === 'BOOTH') {
@@ -930,10 +932,11 @@ export const createSale = async (req: AuthRequest, res: Response) => {
       saleData.endDate = calculatedEndDate.toISOString();
     }
 
-    // Dates may be left open (online-only and dorm sales, a half-finished draft); the database needs some, so fill them in.
-    const startDate = saleData.startDate ?? new Date().toISOString();
-    const endDate = saleData.endDate ?? new Date(Date.parse(startDate) + 3 * 24 * 60 * 60 * 1000);
-    if (!requestedSaleDays?.length && !endsAfterStart(startDate, endDate)) return res.status(400).json(SALE_ENDS_BEFORE_START);
+    const openDates = saleData.startDate ?? new Date().toISOString();
+    const { startDate, endDate } = requestedSaleDays?.length
+      ? windowOfDays(requestedSaleDays)
+      : { startDate: openDates, endDate: saleData.endDate ?? defaultEndDate(openDates) };
+    if (!endsAfterStart(startDate, endDate)) return res.status(400).json(SALE_ENDS_BEFORE_START);
 
     // Feature #249: Check concurrent sales gate before creating draft
     let isFirstSaleFreePro = false;
@@ -1001,14 +1004,7 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     });
 
     // 2026-12-17: per-day hours, when the organizer set different hours for different days.
-    if (requestedSaleDays && requestedSaleDays.length > 0) {
-      const stored = await replaceSaleDays(sale.id, requestedSaleDays);
-      if (stored === 'replaced') {
-        const aligned = await alignSaleWindowToDays(sale.id, requestedSaleDays, sale);
-        sale.startDate = aligned.startDate;
-        sale.endDate = aligned.endDate;
-      }
-    }
+    if (requestedSaleDays?.length) await replaceSaleDays(sale.id, requestedSaleDays);
 
     // Check achievements and award XP (first sale creation)
     let newlyUnlockedAchievements: Array<{ id: string; key: string; name: string; icon?: string }> = [];
@@ -1051,7 +1047,6 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
 
     const { id } = req.params;
     const { saleDays: rawSaleDays, ...saleData } = saleUpdateSchema.parse(req.body);
-    const requestedSaleDays = normalizeRequestedSaleDays(rawSaleDays);
 
     const existingSale = await prisma.sale.findUnique({ where: { id } });
     if (!existingSale) return res.status(404).json({ message: 'Sale not found' });
@@ -1084,12 +1079,8 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       if (newAddress) Object.assign(saleUpdate, { entranceLat: null, entranceLng: null });
     }
 
-    // Permanent storefront: keep isOngoing in sync with RETAIL type on edits.
-    // If the (effective) sale type is RETAIL, it is an always-live storefront.
     const effectiveSaleType = saleData.saleType ?? existingSale.saleType;
-    if (effectiveSaleType === 'RETAIL') {
-      saleUpdate.isOngoing = true;
-    }
+    const isStorefront = effectiveSaleType === 'RETAIL';
 
     // ADR vendor-booth-sale-onboarding-gate (2026-09-25): same booth-ownership gate as
     // createSale, keyed off the resolved (existing-or-incoming) saleType so an edit to an
@@ -1100,15 +1091,37 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       saleUpdate.vendorBoothId = boothResult.vendorBoothId;
     }
 
-    // Only when the dates change, so an old sale with odd dates can still get a new title. Per-day hours set the window themselves.
+    // A storefront is always open: days it had as another kind of sale go away.
+    const requestedSaleDays = isStorefront ? [] : normalizeRequestedSaleDays(rawSaleDays);
+    if (requestedSaleDays === 'invalid') return res.status(400).json(SALE_DAYS_INVALID);
+    if (requestedSaleDays?.length) Object.assign(saleUpdate, windowOfDays(requestedSaleDays));
+
+    const newDates = {
+      startDate: new Date((saleUpdate.startDate ?? existingSale.startDate) as Date | string),
+      endDate: new Date((saleUpdate.endDate ?? existingSale.endDate) as Date | string),
+    };
     const datesMoved =
-      (saleData.startDate !== undefined && new Date(saleData.startDate).getTime() !== existingSale.startDate.getTime()) ||
-      (saleData.endDate !== undefined && new Date(saleData.endDate).getTime() !== existingSale.endDate.getTime());
-    if (
-      datesMoved && effectiveSaleType !== 'RETAIL' && !requestedSaleDays?.length &&
-      !endsAfterStart(saleData.startDate ?? existingSale.startDate, saleData.endDate ?? existingSale.endDate)
-    ) {
+      newDates.startDate.getTime() !== existingSale.startDate.getTime() || newDates.endDate.getTime() !== existingSale.endDate.getTime();
+    // Only when the dates change, so an old sale with odd dates can still get a new title.
+    if (datesMoved && !isStorefront && !endsAfterStart(newDates.startDate, newDates.endDate)) {
       return res.status(400).json(SALE_ENDS_BEFORE_START);
+    }
+
+    // Permanent storefront: isOngoing follows the RETAIL type both ways. The dates of a storefront are placeholders (the day
+    // it was made and some weeks later), so a sale that stops being one needs real dates.
+    if (isStorefront) {
+      saleUpdate.isOngoing = true;
+    } else if (existingSale.saleType === 'RETAIL') {
+      const hasNewDates = datesMoved && saleUpdate.startDate !== undefined && saleUpdate.endDate !== undefined;
+      if (existingSale.status === 'PUBLISHED' && !(hasNewDates && newDates.endDate > new Date())) {
+        return res.status(400).json(SALE_DATES_REQUIRED);
+      }
+      // Nobody sees it yet: the same dates as a new sale without any, until the organizer sets them.
+      if (!hasNewDates) Object.assign(saleUpdate, { startDate: new Date(), endDate: defaultEndDate(new Date()) });
+      saleUpdate.isOngoing = false;
+    } else if (existingSale.isOngoing && !existingSale.sourceName && datesMoved) {
+      // Stopped being a storefront before this was switched back, and has real dates now. Imported venues stay always open.
+      saleUpdate.isOngoing = false;
     }
 
     const sale = await prisma.sale.update({ where: { id }, data: saleUpdate });
@@ -1119,11 +1132,6 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
     if (requestedSaleDays !== undefined) {
       const stored = await replaceSaleDays(id, requestedSaleDays);
       saleDaysChanged = stored === 'replaced' || stored === 'cleared';
-      if (stored === 'replaced') {
-        const aligned = await alignSaleWindowToDays(id, requestedSaleDays, sale);
-        sale.startDate = aligned.startDate;
-        sale.endDate = aligned.endDate;
-      }
     } else if (datesMoved) {
       if ((await loadSaleDays(id)).length > 0) {
         const stored = await replaceSaleDays(id, []);
@@ -1457,7 +1465,7 @@ export const redateSale = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ message: parsed.error.errors[0]?.message || 'Invalid dates.' });
     }
     const { id } = req.params;
-    const existing = await prisma.sale.findUnique({ where: { id } });
+    const existing = await prisma.sale.findUnique({ where: { id }, include: { organizer: { select: { timezone: true } } } });
     if (!existing || existing.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (!isAdmin) {
       const organizerProfile = await prisma.organizer.findUnique({ where: { userId: req.user.id }, select: { id: true } });
@@ -1468,10 +1476,15 @@ export const redateSale = async (req: AuthRequest, res: Response) => {
     if (existing.status === 'ENDED') {
       return res.status(400).json({ message: 'Reopen this sale before picking new dates.' });
     }
+    const dates = { startDate: new Date(parsed.data.startDate), endDate: new Date(parsed.data.endDate) };
+    // Days with their own hours move along. They would still show the old dates on the sale page otherwise.
+    const days = await loadSaleDays(id);
+    const movedDays = moveSaleDays(days, dates.startDate, dates.endDate, saleTimeZone(existing.state, existing.organizer?.timezone));
     const sale = await prisma.sale.update({
       where: { id },
-      data: { startDate: new Date(parsed.data.startDate), endDate: new Date(parsed.data.endDate) },
+      data: movedDays.length ? windowOfDays(movedDays) : dates,
     });
+    if (days.length) await replaceSaleDays(id, movedDays);
     if (sale.status === 'PUBLISHED') {
       const citySlug = citySlugFromCityState(sale.city, sale.state);
       triggerSaleAndCityRevalidation([sale.id], citySlug ? [citySlug] : []).catch(() => {});
@@ -2139,6 +2152,7 @@ export const cloneSale = async (req: AuthRequest, res: Response) => {
         photoUrls: sourceSale.photoUrls,
         tags: sourceSale.tags,
         saleType: sourceSale.saleType,
+        isOngoing: sourceSale.saleType === 'RETAIL', // a storefront is always open, its copy too
         status: 'DRAFT',
         startDate: new Date(), // Organizer will fill in dates
         endDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Default: 7 days from now

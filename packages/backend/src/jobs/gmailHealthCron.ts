@@ -96,11 +96,6 @@ export async function runGmailOAuthHealthCheck(): Promise<void> {
   }
 }
 
-cron.schedule(
-  '30 6 * * *',
-  cronGuard({ jobName: 'gmailOAuthHealthCheck' }, runGmailOAuthHealthCheck)
-);
-
 // ---------------------------------------------------------------------------
 // 2. Daily send summary — daily 08:00 UTC
 // ---------------------------------------------------------------------------
@@ -154,11 +149,6 @@ export async function runDailySendSummary(): Promise<void> {
   await sendResendAlert(subject, html);
   console.log(`[DailySendSummary] Digest sent for ${yesterday}: ${sent}/${HARD_LIMIT} (${pct}%)`);
 }
-
-cron.schedule(
-  '0 8 * * *',
-  cronGuard({ jobName: 'dailySendSummary' }, runDailySendSummary)
-);
 
 // ---------------------------------------------------------------------------
 // 3. Suspension detect — every 2 hours
@@ -214,7 +204,9 @@ export async function runSuspensionDetect(): Promise<void> {
   console.log(`[SuspensionDetect] Suspension alert sent for ${today} — ${log.count}/${HARD_LIMIT}`);
 }
 
-cron.schedule(
-  '0 */2 * * *',
-  cronGuard({ jobName: 'suspensionDetect' }, runSuspensionDetect)
-);
+/** Called by index.ts, never when this file is imported: a controller imports it too, and so does every test of its routes. */
+export function scheduleGmailHealthCrons(): void {
+  cron.schedule('30 6 * * *', cronGuard({ jobName: 'gmailOAuthHealthCheck' }, runGmailOAuthHealthCheck));
+  cron.schedule('0 8 * * *', cronGuard({ jobName: 'dailySendSummary' }, runDailySendSummary));
+  cron.schedule('0 */2 * * *', cronGuard({ jobName: 'suspensionDetect' }, runSuspensionDetect));
+}

@@ -11,8 +11,10 @@ jest.mock('@sentry/node', () => {
   mockSentry = { captureMessage: jest.fn(), captureException: jest.fn() };
   return { __esModule: true, ...mockSentry };
 });
-jest.mock('../index', () => {
+jest.mock('../lib/prisma', () => {
+  mockSuppressionFind = jest.fn();
   mockPrisma = {
+    emailSuppression: { findUnique: (...a: unknown[]) => mockSuppressionFind(...a) },
     user: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     organizer: { findUnique: jest.fn() },
     refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -22,10 +24,6 @@ jest.mock('../index', () => {
   return { prisma: mockPrisma };
 });
 // The real suppressionService runs against this one lookup.
-jest.mock('../lib/prisma', () => {
-  mockSuppressionFind = jest.fn();
-  return { prisma: { emailSuppression: { findUnique: (...a: unknown[]) => mockSuppressionFind(...a) } } };
-});
 jest.mock('../lib/transactionalEmailService', () => {
   mockSend = jest.fn();
   return { transactionalEmailService: { emails: { send: (...a: unknown[]) => mockSend(...a) } } };

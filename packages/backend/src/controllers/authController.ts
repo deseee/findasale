@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import * as Sentry from '@sentry/node';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { randomUUID } from 'crypto';
 import { isIPv6 } from 'net';
 import { ipKeyGenerator } from 'express-rate-limit';

@@ -20,12 +20,13 @@ import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import Tooltip from '../../components/Tooltip';
 import AddressAutocomplete from '../../components/AddressAutocomplete';
+import SaleDayHoursFields, { TIME_PAIR } from '../../components/SaleDayHoursFields';
 import SaleNameHint from '../../components/SaleNameHint';
 import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialog';
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
 import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
-import { describeSaleDates, firstSaleDateProblem, localDateString, parseLocalDate, saleDateProblems, shownSaleDateProblems } from '../../lib/saleDateForm';
+import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, type SaleHoursFields } from '../../lib/saleDateForm';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -78,13 +79,6 @@ const LIGHT = {
 
 type SaleTypeKey = 'ESTATE' | 'YARD' | 'AUCTION' | 'FLEA_MARKET' | 'RETAIL' | 'DORM_DASH' | 'BOOTH';
 
-interface DayHours {
-  date: string; // ISO date
-  label: string;
-  startTime: string;
-  endTime: string;
-}
-
 // ADR vendor-booth-sale-onboarding-gate (2026-09-25): shape returned by
 // GET /api/vendor-booth/my-booths (vendorBoothController.ts listMyVendorBooths), narrowed to
 // the fields this wizard actually needs. Mirrors MyVendorBoothsCard.tsx's MyVendorBooth type.
@@ -114,7 +108,7 @@ interface VendorBoothOption {
   } | null;
 }
 
-interface WizardFormData {
+interface WizardFormData extends SaleHoursFields {
   // Step 1
   saleType: SaleTypeKey | '';
   saleSubtype: string;
@@ -133,13 +127,7 @@ interface WizardFormData {
   title: string;
   description: string;
   isCharitySale: boolean;
-  // Step 2
-  startDate: string;
-  endDate: string;
-  startTime: string;
-  endTime: string;
-  sameHoursEachDay: boolean;
-  dayHours: DayHours[];
+  // Step 2: the dates and hours are those of SaleHoursFields
   address: string;
   city: string;
   state: string;
@@ -401,13 +389,15 @@ interface ToggleSwitchProps {
   onToggle: () => void;
   accent: string;
   borderStrong: string;
+  label?: string;
 }
-function ToggleSwitch({ on, onToggle, accent, borderStrong }: ToggleSwitchProps) {
+function ToggleSwitch({ on, onToggle, accent, borderStrong, label }: ToggleSwitchProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
+      aria-label={label}
       onClick={onToggle}
       style={{
         width: 36, height: 20, borderRadius: 999,
@@ -764,7 +754,7 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
       {/* 2×2 tile grid */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
         gap: 14, marginBottom: 28,
       }}>
         {SALE_TYPE_TILES.map(tile => {
@@ -1136,7 +1126,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
   const shownProblems = shownSaleDateProblems(validationErrors, dateProblems);
 
   const inputStyle: React.CSSProperties = {
-    padding: '11px 14px', borderRadius: 8, width: '100%', boxSizing: 'border-box',
+    padding: '11px 14px', borderRadius: 8, width: '100%', minWidth: 0, boxSizing: 'border-box',
     background: c.surfaceElevated, border: `1.5px solid ${c.border}`,
     fontSize: 14, color: c.text, fontFamily: 'Inter, sans-serif', outline: 'none',
   };
@@ -1175,7 +1165,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
 
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
         gap: 20,
       }}>
         {/* DATES panel */}
@@ -1190,7 +1180,8 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
               color: c.textFaint, marginBottom: 14,
             }}>Dates</div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
+            {/* A date box needs about 160px. On a phone two don't fit beside each other, so the end date goes below. */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 12, marginBottom: 16 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontFamily: 'Inter, sans-serif' }}>
                 <span style={{ fontSize: 12, fontWeight: 500, color: c.text }}>Start date</span>
                 <input
@@ -1234,19 +1225,33 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                   Same each day
                   <ToggleSwitch
                     on={form.sameHoursEachDay}
-                    onToggle={() => setForm(f => ({ ...f, sameHoursEachDay: !f.sameHoursEachDay }))}
+                    onToggle={() => {
+                      setForm(f => ({ ...f, sameHoursEachDay: !f.sameHoursEachDay }));
+                      setValidationErrors({});
+                    }}
                     accent={c.accent}
                     borderStrong={c.borderStrong}
+                    label="Same hours each day"
                   />
                 </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              {!form.sameHoursEachDay ? (
+                <SaleDayHoursFields
+                  rows={saleDayRows(form)}
+                  hasDates={!!form.startDate && form.endDate >= form.startDate}
+                  onChange={dayHours => setForm(f => ({ ...f, dayHours }))}
+                  onBlur={validateDates}
+                  problem={shownProblems.hours}
+                  input={{ style: { ...inputStyle, fontFamily: '"JetBrains Mono", monospace' } }}
+                />
+              ) : (
+              <div style={TIME_PAIR}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontFamily: 'Inter, sans-serif' }}>
                   <span style={{ fontSize: 11.5, color: c.textDim }}>Open</span>
                   <input
                     type="time"
                     value={form.startTime}
-                    onChange={e => setForm(f => ({ ...f, startTime: e.target.value }))}
+                    onChange={e => setForm(f => ({ ...f, startTime: e.target.value, dayHours: [] }))}
                     onBlur={validateDates}
                     style={{ ...inputStyle, fontFamily: '"JetBrains Mono", monospace' }}
                   />
@@ -1256,13 +1261,14 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                   <input
                     type="time"
                     value={form.endTime}
-                    onChange={e => setForm(f => ({ ...f, endTime: e.target.value }))}
+                    onChange={e => setForm(f => ({ ...f, endTime: e.target.value, dayHours: [] }))}
                     onBlur={validateDates}
                     style={{ ...inputStyle, fontFamily: '"JetBrains Mono", monospace' }}
                   />
                 </label>
               </div>
-              {shownProblems.hours && (
+              )}
+              {form.sameHoursEachDay && shownProblems.hours && (
                 <p role="alert" style={{ fontSize: 11, color: '#D44', marginTop: 8, fontFamily: 'Inter, sans-serif' }}>
                   {shownProblems.hours}
                 </p>
@@ -1324,8 +1330,8 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
               />
             </label>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px 80px', gap: 10, marginBottom: 16 }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontFamily: 'Inter, sans-serif' }}>
+            <div className="grid grid-cols-2 min-[360px]:grid-cols-[minmax(0,1fr)_80px_80px]" style={{ gap: 10, marginBottom: 16 }}>
+              <label className="col-span-2 min-[360px]:col-span-1" style={{ display: 'flex', flexDirection: 'column', gap: 5, fontFamily: 'Inter, sans-serif' }}>
                 <span style={{ fontSize: 11.5, color: c.textDim }}>City</span>
                 <input
                   type="text"
@@ -1939,7 +1945,7 @@ function Step4({ c, form, setForm }: Step4Props) {
         <div style={{
           background: c.surface, border: `1px solid ${c.border}`,
           borderRadius: 14, padding: 22, marginBottom: 16,
-          display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16,
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 16,
         }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'Inter, sans-serif' }}>
             <span style={{ fontSize: 13, fontWeight: 500, color: c.text }}>Approximate vendors</span>
@@ -2087,7 +2093,7 @@ function Step5({
       value: form.saleType === 'RETAIL'
         ? 'Retail. Always live'
         : (form.startDate && form.endDate
-          ? describeSaleDates(form)
+          ? [describeSaleDates(form), ...describeSaleDays(form)].map(line => <div key={line}>{line}</div>)
           : '(dates not set)'),
     },
     {
@@ -2898,16 +2904,14 @@ const CreateSalePage: React.FC = () => {
       title: f.title,
       description: f.description || undefined,
       saleType: f.saleType,
-      startDate: isRetail
-        ? new Date().toISOString()
-        : f.startDate
-          ? new Date(`${f.startDate}T${f.startTime}`).toISOString()
-          : undefined,
-      endDate: isRetail
-        ? new Date(Date.now() + f.retailAutoRenewDays * 24 * 60 * 60 * 1000).toISOString()
-        : f.endDate
-          ? new Date(`${f.endDate}T${f.endTime}`).toISOString()
-          : undefined,
+      // A storefront is always open: its dates are placeholders and it has no days with hours.
+      ...(isRetail
+        ? {
+            startDate: new Date().toISOString(),
+            endDate: new Date(Date.now() + f.retailAutoRenewDays * 24 * 60 * 60 * 1000).toISOString(),
+            saleDays: null,
+          }
+        : saleDatesToSave(f, {})),
       // Always all four, also when empty: a part left out would keep what the saved draft had.
       address, city, state, zip,
       lat: pin?.lat ?? null,
@@ -3179,7 +3183,7 @@ const CreateSalePage: React.FC = () => {
       ...form,
       saleType: 'YARD',
       saleSubtype: 'yard',
-      ...(keepDates ? {} : defaults),
+      ...(keepDates ? {} : { ...defaults, sameHoursEachDay: true, dayHours: [] }),
       ...hours,
     };
     setForm(updatedForm);

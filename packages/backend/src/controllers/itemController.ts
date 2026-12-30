@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { parse } from 'csv-parse';
 import { AuthRequest } from '../middleware/auth';
 import { Readable } from 'stream';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { actualDiscountPct, loadStickerContext, resolveStickerPct } from '../utils/markdownSticker';
 import { v2 as cloudinary } from 'cloudinary';
 import { isOwnCloudinaryImageUrl, cloudinaryPublicIdIfDeletable } from '../utils/cloudinaryOwnership'; // security fix 2026-11-04 (#110)

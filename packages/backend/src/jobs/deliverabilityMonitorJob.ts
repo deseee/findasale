@@ -169,9 +169,6 @@ export async function runDeliverabilityMonitor(): Promise<void> {
   }
 }
 
-// Weekly Sunday 19:00 UTC
-cron.schedule('0 19 * * 0', cronGuard({ jobName: 'deliverabilityMonitor' }, runDeliverabilityMonitor));
-
 /**
  * runSpamBlockTripwire — immediate alert on any explicit provider-side spam-block
  * or complaint signal, independent of the weekly rate check above.
@@ -294,6 +291,11 @@ export async function runSpamBlockTripwire(): Promise<void> {
   }
 }
 
-// Spam-block tripwire — every 6 hours (independent of the weekly rate check above)
-cron.schedule('0 */6 * * *', cronGuard({ jobName: 'deliverabilitySpamTripwire' }, runSpamBlockTripwire));
+/** Called by index.ts, never when this file is imported: a controller imports it too, and so does every test of its routes. */
+export function scheduleDeliverabilityMonitorCrons(): void {
+  // Weekly Sunday 19:00 UTC
+  cron.schedule('0 19 * * 0', cronGuard({ jobName: 'deliverabilityMonitor' }, runDeliverabilityMonitor));
+  // Spam-block tripwire — every 6 hours (independent of the weekly rate check above)
+  cron.schedule('0 */6 * * *', cronGuard({ jobName: 'deliverabilitySpamTripwire' }, runSpamBlockTripwire));
+}
 

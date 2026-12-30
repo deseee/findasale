@@ -1554,8 +1554,8 @@ const OrganizerSettingsPage = () => {
                         const isClosed = hours[index]?.openTime === '' && hours[index]?.closeTime === '';
 
                         return (
-                          <div key={index} className="flex items-center gap-3">
-                            <label className="w-24 text-sm font-medium text-warm-700 dark:text-gray-300">
+                          <div key={index} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <label className="w-full sm:w-24 text-sm font-medium text-warm-700 dark:text-gray-300">
                               {dayNames[hour.dayOfWeek]}
                             </label>
                             {!isClosed ? (

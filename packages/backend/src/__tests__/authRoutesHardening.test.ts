@@ -6,7 +6,7 @@
 var mockPrisma: any;
 var mockSend: jest.Mock;
 var mockLogin: jest.Mock;
-jest.mock('../index', () => {
+jest.mock('../lib/prisma', () => {
   mockPrisma = {
     user: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     organizer: { findUnique: jest.fn() },

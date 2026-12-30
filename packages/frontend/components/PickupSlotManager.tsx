@@ -21,6 +21,8 @@ interface Sale {
   saleTimeZone?: string;
   datesAreDayOnly?: boolean;
   state?: string | null;
+  saleDays?: { startsAt: string; endsAt: string }[];
+  saleDaysSource?: string;
 }
 
 interface Props {
@@ -323,7 +325,7 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
           </div>
 
           {/* Start and End Times */}
-          <div className="grid grid-cols-2 gap-4 mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
             <div>
               <label htmlFor="slot-start-time" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">Start time</label>
               <input
@@ -456,7 +458,7 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
         <form onSubmit={handleManualSubmit} className="bg-warm-50 dark:bg-gray-700 border border-warm-200 dark:border-gray-600 rounded-lg p-6">
           <h3 className="text-lg font-semibold text-warm-800 dark:text-gray-200 mb-4">Add a Single Slot</h3>
 
-          <div className="grid grid-cols-2 gap-4 mb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
             <div>
               <label htmlFor="manual-start-date" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">Start Date</label>
               <input
@@ -479,7 +481,7 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 mb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
             <div>
               <label htmlFor="manual-end-date" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">End Date</label>
               <input

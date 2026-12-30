@@ -19,7 +19,7 @@
  * Sender: "The FindA.Sale Team" — never a personal name.
  */
 
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import {
   baseWrapper,
   buildHero,

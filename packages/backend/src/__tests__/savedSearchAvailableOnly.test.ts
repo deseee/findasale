@@ -6,7 +6,7 @@
 const mockSearchFindMany = jest.fn();
 const mockSearchUpdate = jest.fn();
 const mockItemFindMany = jest.fn();
-jest.mock('../index', () => ({
+jest.mock('../lib/prisma', () => ({
   prisma: {
     savedSearch: {
       findMany: (...a: any[]) => mockSearchFindMany(...a),
@@ -15,7 +15,6 @@ jest.mock('../index', () => ({
     item: { findMany: (...a: any[]) => mockItemFindMany(...a) },
   },
 }));
-jest.mock('../lib/prisma', () => ({ prisma: {} }));
 jest.mock('../middleware/auth', () => ({}));
 
 import { checkNewMatches } from '../controllers/savedSearchController';

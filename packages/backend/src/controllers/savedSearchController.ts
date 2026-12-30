@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';

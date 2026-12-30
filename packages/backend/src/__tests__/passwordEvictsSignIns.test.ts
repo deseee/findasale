@@ -11,7 +11,7 @@ var mockTx: any;
 var mockUser: any;
 const mockStartSession = jest.fn();
 const mockNotify = jest.fn();
-jest.mock('../index', () => {
+jest.mock('../lib/prisma', () => {
   mockTx = { user: { update: jest.fn(), updateMany: jest.fn() }, passkeyCredential: { deleteMany: jest.fn() } };
   mockPrisma = {
     user: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },

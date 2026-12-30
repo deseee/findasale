@@ -34,7 +34,8 @@ import SaleItemsNudgeBanner from '../../../components/SaleItemsNudgeBanner';
 import RedateSalePrompt from '../../../components/RedateSalePrompt';
 import VerifyEmailToPublishBanner from '../../../components/VerifyEmailToPublishBanner'; // 2026-10-23: verify to publish // 2026-10-23: one-click re-date when the dates have passed
 import { saleDatesHavePassed } from '../../../lib/saleRedate';
-import { firstSaleDateProblem, saleDateFieldsOf, saleDateProblems, saleDatesToSave, saleDatesTouched } from '../../../lib/saleDateForm';
+import { firstSaleDateProblem, hasNoRealDates, saleDateProblems, saleDatesToSave, saleDatesTouched, saleDayRows, saleHoursFieldsOf, type SaleDayHours } from '../../../lib/saleDateForm';
+import SaleDayHoursFields from '../../../components/SaleDayHoursFields';
 import { useSaleItemStatus, getSaleItemState, isSecondSaleOrLater } from '../../../hooks/useSaleItemStatus';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../../lib/platformFees'; // platform-set auction buyer premium — not organizer-configurable
 
@@ -127,6 +128,9 @@ const EditSalePage = () => {
     // Sale times
     startTime: '09:00' as string,
     endTime: '15:00' as string,
+    // Off when every day has its own hours (dayHours)
+    sameHoursEachDay: true,
+    dayHours: [] as SaleDayHours[],
     // S696 Wave 2 features
     safetyNotes: '' as string,
     coversFee: false,
@@ -232,7 +236,7 @@ const EditSalePage = () => {
     setFormData({
       title: sale.title,
       description: sale.description ?? '',
-      ...saleDateFieldsOf(sale),
+      ...saleHoursFieldsOf(sale), // no dates for a storefront: what it has are placeholders
       address: sale.address,
       city: sale.city,
       state: sale.state,
@@ -336,7 +340,7 @@ const EditSalePage = () => {
       // Feature #91: Exclude markdown fields from main update (they go to separate endpoint)
       // Feature #85: Include treasure hunt fields in main update
       // Feature #121: Include holdsEnabled in main update
-      const { markdownEnabled, markdownFloor, startTime, endTime, ...rest } = formDataRef.current;
+      const { markdownEnabled, markdownFloor, startDate, endDate, startTime, endTime, sameHoursEachDay, dayHours, ...rest } = formDataRef.current;
 
       // Recombine date + time into UTC ISO strings before submitting
       const newAddress = addressToSave(rest);
@@ -344,7 +348,10 @@ const EditSalePage = () => {
       const saleData = {
         ...rest,
         ...newAddress,
-        ...saleDatesToSave({ startDate: rest.startDate, endDate: rest.endDate, startTime, endTime }, sale ?? {}),
+        // A storefront is always open, so its dates stay as they are.
+        ...(rest.saleType === 'RETAIL'
+          ? {}
+          : saleDatesToSave({ startDate, endDate, startTime, endTime, sameHoursEachDay, dayHours }, sale ?? {})),
         // Feature #411: Dorm Dash: convert date-only string to ISO datetime for backend
         moveOutDate: rest.moveOutDate ? new Date(`${rest.moveOutDate}T23:59:59`).toISOString() : undefined,
       };
@@ -717,15 +724,20 @@ const EditSalePage = () => {
   });
 
   // After a one-click re-date, show the new dates in the form (it only initialises once) and refetch.
-  const handleRedated = (dates: { startDate: string; endDate: string }) => {
-    setFormData(prev => ({ ...prev, ...saleDateFieldsOf({ ...dates, datesAreDayOnly: false }) }));
-    refetch();
+  // Hours per day move along on the server, so they come from there too.
+  const handleRedated = async (dates: { startDate: string; endDate: string }) => {
+    const { data: moved } = await refetch();
+    setFormData(prev => ({ ...prev, ...saleHoursFieldsOf(moved ?? { ...dates, datesAreDayOnly: false }) }));
   };
 
   // Same rule as the create-sale form. A sale that exists may lie in the past, and one day is fine if it closes after it opens.
+  // A storefront that becomes another kind of sale has had no dates so far, so it needs new ones that aren't over.
+  const needsNewDates = !!sale && hasNoRealDates(sale);
   const dateProblem = !formData.startDate || !formData.endDate
     ? 'Set a start date and an end date'
-    : firstSaleDateProblem(saleDateProblems(formData, { allowPast: true }));
+    : firstSaleDateProblem(needsNewDates ? saleDateProblems(formData) : saleDateProblems(formData, { allowPast: true }));
+  const canShowProblem = needsNewDates ? !!(formData.startDate && formData.endDate) : saleDatesTouched(formData, sale ?? {});
+  const shownDateProblem = (canShowProblem && dateProblem) || undefined;
 
   const focusDateFields = () => {
     const el = document.getElementById('edit-startDate');
@@ -1028,7 +1040,7 @@ const EditSalePage = () => {
                 }
               }
               // Odd dates from an import don't stand in the way of a new title.
-              if (dateProblem && formData.saleType !== 'RETAIL' && saleDatesTouched(formData, sale ?? {})) {
+              if (dateProblem && formData.saleType !== 'RETAIL' && (needsNewDates || saleDatesTouched(formData, sale ?? {}))) {
                 showToast(`Please fix the dates. ${dateProblem}`, 'error');
                 focusDateFields();
                 return;
@@ -1177,7 +1189,14 @@ const EditSalePage = () => {
 
             {formData.saleType !== 'RETAIL' && (
               <>
-                <div className="grid grid-cols-2 gap-4">
+                {needsNewDates && (
+                  <p className="text-sm text-warm-700 dark:text-gray-300">
+                    {sale.saleType === 'RETAIL'
+                      ? 'A storefront is always open. This kind of sale has dates, so set them here.'
+                      : 'This sale used to be a storefront and still shows as always open. Set its dates to change that.'}
+                  </p>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="edit-startDate" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">Start Date</label>
                     <input
@@ -1200,6 +1219,27 @@ const EditSalePage = () => {
                   </div>
                 </div>
 
+                <label className="flex items-center gap-2 min-h-[44px] text-sm font-medium text-warm-700 dark:text-gray-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.sameHoursEachDay}
+                    onChange={(e) => setFormData(prev => ({ ...prev, sameHoursEachDay: e.target.checked }))}
+                    className="w-4 h-4 accent-amber-600"
+                  />
+                  Same hours each day
+                </label>
+
+                {!formData.sameHoursEachDay ? (
+                  <div className="text-warm-700 dark:text-gray-300">
+                    <SaleDayHoursFields
+                      rows={saleDayRows(formData)}
+                      hasDates={!!formData.startDate && formData.endDate >= formData.startDate}
+                      onChange={(dayHours) => setFormData(prev => ({ ...prev, dayHours }))}
+                      problem={shownDateProblem}
+                      input={{ className: 'w-full px-4 py-2 border border-warm-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-amber-500 dark:bg-gray-700 dark:text-warm-100' }}
+                    />
+                  </div>
+                ) : (
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="edit-startTime" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">Start Time</label>
@@ -1207,7 +1247,7 @@ const EditSalePage = () => {
                       id="edit-startTime"
                       type="time"
                       value={formData.startTime}
-                      onChange={(e) => setFormData(prev => ({ ...prev, startTime: e.target.value }))}
+                      onChange={(e) => setFormData(prev => ({ ...prev, startTime: e.target.value, dayHours: [] }))}
                       className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-amber-500 dark:bg-gray-700 dark:text-warm-100"
                     />
                   </div>
@@ -1217,13 +1257,14 @@ const EditSalePage = () => {
                       id="edit-endTime"
                       type="time"
                       value={formData.endTime}
-                      onChange={(e) => setFormData(prev => ({ ...prev, endTime: e.target.value }))}
+                      onChange={(e) => setFormData(prev => ({ ...prev, endTime: e.target.value, dayHours: [] }))}
                       className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-amber-500 dark:bg-gray-700 dark:text-warm-100"
                     />
                   </div>
                 </div>
-                {dateProblem && saleDatesTouched(formData, sale ?? {}) && (
-                  <p role="alert" className="text-sm text-red-600 dark:text-red-400">{dateProblem}</p>
+                )}
+                {formData.sameHoursEachDay && shownDateProblem && (
+                  <p role="alert" className="text-sm text-red-600 dark:text-red-400">{shownDateProblem}</p>
                 )}
               </>
             )}
