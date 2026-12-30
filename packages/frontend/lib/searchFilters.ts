@@ -105,6 +105,13 @@ export const buildSearchHref = (filters: SavedSearchFilters): string => {
   return qs ? `/search?${qs}` : '/search';
 };
 
+/** The name of a sale type filter. A subtype's name says the type too ("Moving Sale"). '' when there is none. */
+export const saleTypeLabel = (saleType?: string, saleSubtype?: string): string => {
+  if (saleSubtype) return getSubtypesFor(saleType).find((o) => o.value === saleSubtype)?.label ?? String(saleSubtype);
+  if (saleType) return SALE_TYPE_OPTIONS.find((o) => o.value === saleType)?.label ?? String(saleType);
+  return '';
+};
+
 /** Human-readable summary of the active filters for display under the name. */
 export const describeFilters = (filters: SavedSearchFilters): string => {
   const parts: string[] = [];
@@ -112,10 +119,8 @@ export const describeFilters = (filters: SavedSearchFilters): string => {
   if (filters.category) parts.push(String(filters.category));
   if (filters.condition) parts.push(conditionFilterLabel(filters.condition));
   if (filters.saleStatus && filters.saleStatus !== 'all') parts.push(String(filters.saleStatus));
-  const { saleType, saleSubtype } = filters;
-  // A subtype's name says the type too ("Moving Sale")
-  if (saleSubtype) parts.push(getSubtypesFor(saleType).find((o) => o.value === saleSubtype)?.label ?? String(saleSubtype));
-  else if (saleType) parts.push(SALE_TYPE_OPTIONS.find((o) => o.value === saleType)?.label ?? String(saleType));
+  const type = saleTypeLabel(filters.saleType, filters.saleSubtype);
+  if (type) parts.push(type);
   const min = centsToDollars(filters.priceMin);
   const max = centsToDollars(filters.priceMax);
   if (min && max) parts.push(`$${min}–$${max}`);

@@ -128,6 +128,19 @@ describe('a product number', () => {
     expect(await titleFor('NEW Acme AP-40 Water Pump', worse.slice(0, 1))).toBe('NEW Acme AP-40 Water Pump'); // two listings say too little
   });
 
+  it('leaves a good title exactly as written: accents, signs, other scripts, and a number other sellers write differently', async () => {
+    const titleFor = async (chosen: string, others: string[]) => {
+      _clearBarcodeAnswers();
+      ebaySays([chosen, ...others].map((title, i) => listing({ itemId: `v1|5${i}|0`, title })), full({ title: chosen }));
+      return (await lookupByBarcode(UPC, 'UPC'))?.title;
+    };
+    for (const title of ['Édith Piaf Greatest Hits by Beyoncé', 'A Tour of C++', '#1 Dad Mug Ages 3+', '$100 Startup Book', '"Weird Al" Yankovic Alapalooza', '東京 Tokyo Guide Map 地図']) {
+      expect(await titleFor(title, [title, title, title])).toBe(title);
+    }
+    expect(await titleFor('DVD Breaking Bad Season 2', ['Breaking Bad Second Season aa bb cc', 'Breaking Bad Season Two dd ee ff', 'Breaking Bad Season Two gg hh ii'])).toBe('Breaking Bad Season 2');
+    expect(await titleFor('Final Fantasy VII', ['Final Fantasy 7 aa bb cc', 'Final Fantasy 7 dd ee ff', 'Final Fantasy gg hh ii'])).toBe('Final Fantasy VII');
+  });
+
   it('a plainer title needs a majority of its own: two listings that state no number are not enough', async () => {
     const five = [
       listing({ itemId: 'v1|30|0', epid: undefined, title: 'Acme AP-40 Water Pump NEW' }),

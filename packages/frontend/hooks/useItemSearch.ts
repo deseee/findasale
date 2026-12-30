@@ -145,7 +145,7 @@ export function useFilterSync(
   useEffect(() => {
     const moved = address !== seen.current;
     seen.current = address;
-    const pushed = onTheWay.current.indexOf(address);
+    const pushed = onTheWay.current.lastIndexOf(address);
     if (moved) onTheWay.current = pushed < 0 ? [] : onTheWay.current.slice(pushed + 1);
     if (!enabled || !router.isReady) return;
 

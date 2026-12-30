@@ -165,23 +165,27 @@ function listingsOf(listings: any[], listing: any): any[] {
 
 /**
  * A title without what its seller put before or after the product's name ("PSA graded 9.8 ...", "... brand new sealed"):
- * words at either end that most listings of the product don't use. With fewer than three listings to go by, or fewer
- * than two words left, the title stays as it is.
+ * words at either end that most listings of the product don't use. An end that already is a shared word is left exactly
+ * as written, and a number after the name stays, because sellers write it in different ways (Season 2, Second Season).
+ * With fewer than three listings to go by, or fewer than two words left, the title stays as it is.
  */
 function withoutSellerWords(title: string, listings: any[]): string {
-  const wordsOf = (t: unknown): string[] => String(t ?? '').toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  const all = listings.map((l) => new Set(wordsOf(l.title)));
-  if (all.length < 3) return title;
-  const shared = Array.from(title.matchAll(/[a-z0-9]+/gi)).filter((m) => all.filter((words) => words.has(m[0].toLowerCase())).length > all.length / 2);
-  if (shared.length < 2) return title;
-  const last = shared[shared.length - 1];
-  const from = shared[0].index ?? 0;
-  const upTo = (last.index ?? 0) + last[0].length;
-  let kept = title.slice(/[([]/.test(title[from - 1] ?? '') ? from - 1 : from, upTo) + (title.slice(upTo).match(/^[)\]"'!?]+/)?.[0] ?? '');
+  const wordsIn = (t: unknown) => Array.from(String(t ?? '').matchAll(/[\p{L}\p{M}\p{N}]+/gu));
+  const all = listings.map((l) => new Set(wordsIn(l.title).map((m) => m[0].toLowerCase())));
+  const words = wordsIn(title);
+  const isShared = words.map((m) => all.filter((w) => w.has(m[0].toLowerCase())).length > all.length / 2);
+  if (all.length < 3 || isShared.filter(Boolean).length < 2) return title;
+  const first = isShared.indexOf(true);
+  let last = isShared.lastIndexOf(true);
+  if (last + 1 < words.length && /^(\d.*|[ivx]+)$/i.test(words[last + 1][0])) last++;
+
+  const startOf = (n: number): number => words[n].index ?? 0;
+  const from = first === 0 ? 0 : startOf(first) - (/[([]/.test(title[startOf(first) - 1]) ? 1 : 0);
+  const upTo = startOf(last) + words[last][0].length;
+  let kept = last === words.length - 1 ? title.slice(from) : title.slice(from, upTo) + (title.slice(upTo).match(/^[)\]"'!?+]+/)?.[0] ?? '');
   // A bracket that lost its other half goes, with what is in it
-  for (const [open, close] of ['()', '[]']) if (kept.lastIndexOf(open) > kept.lastIndexOf(close)) kept = kept.slice(0, kept.lastIndexOf(open));
-  kept = kept.replace(/\s+/g, ' ').trim();
-  return titleWords(kept).size >= 2 ? kept : title;
+  for (const [open, close] of ['()', '[]']) if (kept.lastIndexOf(open) > kept.lastIndexOf(close)) kept = kept.slice(0, kept.lastIndexOf(open)).replace(/[\s,:|-]+$/, '');
+  return kept.replace(/\s+/g, ' ').trim();
 }
 
 /**

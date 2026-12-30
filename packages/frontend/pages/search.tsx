@@ -19,7 +19,7 @@ import { SkeletonGrid } from '../components/SkeletonCards';
 // Sprint 4b: FTS item search
 import ItemSearch from '../components/ItemSearch';
 import FilterSidebar from '../components/FilterSidebar';
-import { firstValue, panelFiltersFromQuery, savedFiltersFor } from '../lib/searchFilters';
+import { firstValue, panelFiltersFromQuery, saleTypeLabel, savedFiltersFor } from '../lib/searchFilters';
 import ItemSearchResults from '../components/ItemSearchResults';
 import ItemCard from '../components/ItemCard'; // Feature 67: Use main ItemCard with social proof
 import { getItemImageUrl } from '../lib/imageUtils';
@@ -31,7 +31,7 @@ import {
 } from '../hooks/useItemSearch';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/ToastContext';
-import { Bookmark } from 'lucide-react';
+import { Bookmark, X } from 'lucide-react';
 
 type SearchTab = 'all' | 'sales' | 'items';
 
@@ -320,6 +320,7 @@ const SearchPage = () => {
 
   const itemHasActiveFilters = !!(itemFilters.category || itemFilters.condition || itemFilters.priceMin || itemFilters.priceMax);
 
+  const saleTypeName = saleTypeLabel(filters.saleType, filters.saleSubtype);
   const isShowingVisualResults = visualResults && visualResults.results.length > 0;
   // A sale listed between two loads moves the pages along, so the next one can repeat a sale already shown.
   const loadedSales = data?.pages.flatMap((page) => page.sales ?? []) ?? [];
@@ -631,6 +632,19 @@ const SearchPage = () => {
                             placeholder="Search items… (chair, vintage, lamp)"
                           />
                         </div>
+
+                        {/* The sale type is chosen on the other tabs and narrows these items too, so say so and let it go */}
+                        {saleTypeName && (
+                          <button
+                            type="button"
+                            onClick={() => handleFiltersChange({ ...filters, saleType: '', saleSubtype: '' })}
+                            aria-label={`Remove the filter ${saleTypeName}`}
+                            className="mb-4 inline-flex items-center gap-2 min-h-[44px] px-4 rounded-full border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-warm-900 dark:text-warm-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                          >
+                            {saleTypeName}
+                            <X className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        )}
 
                         {/* Mobile filter drawer */}
                         <FilterSidebar
