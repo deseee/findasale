@@ -3545,11 +3545,18 @@ export const markItemSoldOffPlatform = async (req: AuthRequest, res: Response) =
     // sendItemSoldAlert call in stripeController.ts ~line 2144) rather than inventing a new
     // notification mechanism -- same service, same dedup guard (15-min Redis cooldown keyed on
     // organizerEmail+saleId+itemTitle in saleAlertEmailService.ts), same fire-and-forget shape.
-    // No separate in-app Notification row is created here: the on-platform Stripe path this
-    // mirrors doesn't create one either (confirmed by reading it end-to-end -- only
-    // sendItemSoldAlert fires there), so parity with the existing pattern means email-only here.
+    // 2026-12-30: also an in-app notice, because this email has a daily limit and may be skipped.
+    const alertPrice = reportedAmountValue ?? item.price ?? 0;
+    if (organizer.userId) {
+      void createNotification(
+        organizer.userId,
+        'item_sold',
+        'Item sold',
+        `"${item.title}" was marked sold for $${Number(alertPrice).toFixed(2)}.`,
+        `/items/${id}`,
+      );
+    }
     if (organizer.user?.email) {
-      const alertPrice = reportedAmountValue ?? item.price ?? 0;
       sendItemSoldAlert({
         organizerEmail: organizer.user.email,
         organizerName: organizer.user.name || 'there',

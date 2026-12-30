@@ -106,6 +106,8 @@ export async function createNotification(
       subject: emailSubject || title,
       html: `<p>Hi ${escapeHtml(user.name || 'there')},</p><p>${escapeHtml(body)}</p>${detailsUrl ? `<p><a href="${escapeHtml(detailsUrl)}">View Details</a></p>` : ''}`,
       jobName: `notification_${type}`,
+      // One auction can cause many of these, and each is in the app too, so they have a daily budget of their own.
+      ...(type === 'OUTBID' ? { category: 'notice' as const } : {}),
     });
     // The Resend rail returns { sent:false, reason } when it skipped the send (hard suppression /
     // blocked domain, or RESEND_API_KEY missing) and throws on a genuine Resend rejection. Log
