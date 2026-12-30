@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma';
 import { opaqueUserId } from '../utils/opaqueUserId';
 import { publicMemberLabel } from '../utils/publicDisplayName';
 import { HUNT_PASS_SELECT, goodStandingWhere, hasHuntPass, huntPassHolderWhere } from '../lib/huntPass';
-import { effectiveRank } from '../lib/explorerRank';
+import { effectiveRank, shownXp } from '../lib/explorerRank';
 import { rarityWhere, shownRarity } from '../utils/rarityFilter';
 
 /**
@@ -158,7 +158,7 @@ export async function getCollectorLeague(req: Request, res: Response) {
       id: opaqueUserId(user.id),
       name: publicMemberLabel(user.name, user.notificationPrefs),
       explorerRank: effectiveRank(user),
-      guildXp: user.guildXp,
+      guildXp: shownXp(user.guildXp),
       huntPassActive: user.huntPassActive,
       hasHuntPass: hasHuntPass(user, now),
       isCurrentUser: userId ? user.id === userId : false

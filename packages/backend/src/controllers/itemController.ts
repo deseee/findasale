@@ -88,7 +88,8 @@ import { normalizeTextField } from '../services/textHomoglyphs'; // 2026-10-27: 
 import { recordItemPriceHistory, markdownRestorePrice, MANUAL_PRICE_MARKDOWN_CLEAR, EXCLUDE_MARKDOWN_RESET } from '../utils/itemPriceHistory'; // 2026-10-29: price audit trail + markdown state rules
 import { hideSourceName, saleDateFields } from '../utils/saleTimeZone';
 import { hasHuntPass } from '../lib/huntPass';
-import { effectiveRank, RANK_SELECT } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT, shownXp } from '../lib/explorerRank';
+import { answeredBusy } from '../utils/busyAnswer';
 import { isOwnSaleForXp, noSaleVisitXpMessage } from '../services/saleVisitXpService';
 import { isOwnLocation, LOCATION_NOT_THEIRS } from '../utils/ownLocation';
 import { PHOTO_LIST_IS_NULL } from '../utils/photoList';
@@ -5765,7 +5766,7 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
       if (!scanUser) return { kind: 'no_user' as const };
 
       // Shared helper: rank multiplier + Hunt Pass +10% bonus (fetches Hunt Pass status fresh)
-      const multipliedXp = await computeTreasureHuntScanXp(userId, effectiveRank(scanUser));
+      const multipliedXp = await computeTreasureHuntScanXp(userId, effectiveRank(scanUser), tx);
       const awarded = await awardCappedXpLocked(tx, userId, 'TREASURE_HUNT_SCAN', multipliedXp, { itemId, preMultipliedHuntPassXp: true });
       const limit = awarded || scanUser.fraudSuspect ? null : await xpLimitMessage(userId, 'TREASURE_HUNT_SCAN', tx);
       return limit ? { kind: 'capped' as const, message: limit } : { kind: 'awarded' as const, xpResult: awarded };
@@ -5774,7 +5775,7 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
     if (scanOutcome.kind === 'duplicate') {
       res.status(200).json({
         message: 'Item already scanned today.',
-        guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
+        guildXp: shownXp((await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp),
       });
       return;
     }
@@ -5785,7 +5786,7 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
     if (scanOutcome.kind === 'capped') {
       res.status(200).json({
         message: scanOutcome.message,
-        guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
+        guildXp: shownXp((await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp),
       });
       return;
     }
@@ -5804,8 +5805,10 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
 
     if (!badge) {
       // Create badge if it doesn't exist
-      badge = await prisma.badge.create({
-        data: {
+      badge = await prisma.badge.upsert({
+        where: { name: 'Item Scout' },
+        update: {},
+        create: {
           name: 'Item Scout',
           description: 'Scanned an item\'s QR code',
           criteria: { type: 'qr_scan' },
@@ -5813,21 +5816,9 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
       });
     }
 
-    // Award badge to user (upsert to avoid duplicates)
-    const existingBadge = await prisma.userBadge.findUnique({
-      where: {
-        userId_badgeId: { userId, badgeId: badge.id },
-      },
-    });
-
-    if (!existingBadge) {
-      await prisma.userBadge.create({
-        data: {
-          userId,
-          badgeId: badge.id,
-        },
-      });
-    }
+    // Award badge to user. One write that skips an existing row: looking first and writing after makes one of two first
+    // scans at the same moment fail on the unique key.
+    const { count: newBadges } = await prisma.userBadge.createMany({ data: [{ userId, badgeId: badge.id }], skipDuplicates: true });
 
     // Fetch updated user profile
     const updatedUser = await prisma.user.findUnique({
@@ -5879,11 +5870,12 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
       xpAwarded: xpResult?.xpAwarded || 0,
       newRank: updatedUser ? effectiveRank(updatedUser) : undefined,
       rankIncreased: xpResult?.rankIncreased || false,
-      totalXp: updatedUser?.guildXp,
-      badgeAwarded: !existingBadge ? badge.name : null,
+      totalXp: shownXp(updatedUser?.guildXp),
+      badgeAwarded: newBadges > 0 ? badge.name : null,
       scanAndSplitTriggered,
     });
   } catch (error) {
+    if (answeredBusy(error, res, 'record this scan')) return;
     console.error('QR scan recording error:', error);
     res.status(500).json({ message: 'Failed to record QR scan.' });
   }

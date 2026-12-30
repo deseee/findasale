@@ -13,7 +13,9 @@ const mockMemory = memoryPrisma({
     treasureHuntQRScan: [['userId', 'clueId']],
   },
   relations: {
-    referralTranche: { referrer: (row) => find('user', row.referrerId) },
+    referralTranche: { referrer: (row) => find('user', row.referrerId), referredUser: (row) => withPurchases(row.referredUserId) },
+    referralReward: { referredUser: (row) => withPurchases(row.referredUserId) },
+    organizerReferral: { referrer: (row) => find('user', row.referrerId), referee: (row) => withPurchases(row.refereeId) },
     item: { sale: (row) => find('sale', row.saleId) },
     sale: { organizer: (row) => find('organizer', row.organizerId) },
     treasureTrail: { organizer: (row) => find('organizer', row.organizerId) },
@@ -28,6 +30,10 @@ const mockMemory = memoryPrisma({
   },
 });
 const find = (name: string, id: string): Row | null => mockMemory.table(name).find((row) => row.id === id) ?? null;
+const withPurchases = (id: string): Row | null => {
+  const member = find('user', id);
+  return member && { ...member, purchases: mockMemory.table('purchase').filter((row) => row.userId === id) };
+};
 
 jest.mock('../lib/prisma', () => ({ prisma: mockMemory.db }));
 jest.mock('../index', () => ({ prisma: mockMemory.db }));
@@ -40,6 +46,12 @@ jest.mock('../services/qrScanGuardService', () => ({
   qrScanRejectionBody: () => ({}),
   qrScanConfig: () => ({ minSpeedCheckDistanceM: 1e12, maxSpeedMps: 1e12 }),
 }));
+jest.mock('node-cron', () => ({ __esModule: true, default: { schedule: () => undefined } }));
+jest.mock('../utils/cronGuard', () => ({ cronGuard: (_opts: unknown, fn: unknown) => fn }));
+// What a purchase does besides XP
+jest.mock('../services/loyaltyService', () => ({ awardStamp: async () => undefined, awardReferralStampForReferee: async () => undefined }));
+jest.mock('../services/badgeService', () => ({ checkAndAwardOgBuyer: async () => null }));
+jest.mock('../services/affiliateService', () => ({ fireReferralCreditCheck: () => undefined }));
 // itemController is big; what a scan does not use stays empty
 [
   'csv-parse', '../middleware/auth', '../utils/markdownSticker', '../utils/cloudinaryWatermark', 'cloudinary',
@@ -65,6 +77,8 @@ const { awardSaleVisitXp } = require('../services/saleVisitXpService') as typeof
 const { calculateConsensus } = require('../services/appraisalService') as typeof import('../services/appraisalService');
 const { checkCrewInvasion } = require('../services/crewInvasionService') as typeof import('../services/crewInvasionService');
 const { payReferralPurchaseReward } = require('../services/referralRewardService') as typeof import('../services/referralRewardService');
+const { awardSquarePurchaseEngagement } = require('../services/squarePurchaseEngagementService') as typeof import('../services/squarePurchaseEngagementService');
+const { processDeferredReferralRewards } = require('../jobs/referralRewardAgeGateJob') as typeof import('../jobs/referralRewardAgeGateJob');
 const { recordQrScan } = require('../controllers/itemController');
 const { markClueFound } = require('../controllers/treasureHuntQRController');
 const { checkInAtStop } = require('../controllers/trailController');
@@ -119,7 +133,7 @@ const FARMS: Record<string, { day: (day: number) => Promise<void>; type: string 
         if (day === 1) {
           addUser(friend);
           await tranches.createTrancheRecord(FARMER, friend);
-          table('referralReward').push({ id: `reward_${friend}`, referrerId: FARMER, referredUserId: friend, fraudReviewStatus: 'CLEAR', createdAt: new Date(), redeemedAt: null });
+          table('referralReward').push({ id: `reward_${friend}`, referrerId: FARMER, referredUserId: friend, fraudReviewStatus: 'CLEAR', createdAt: new Date(), awardedAt: new Date(), redeemedAt: null });
         }
         for (let i = 0; i < 3; i++) await tranches.recordLogin(friend);
         for (let i = 0; i < 3; i++) {
@@ -301,6 +315,34 @@ describe('moving XP round in circles', () => {
     expect([user().guildXp, user().lifetimeXpEarned]).toEqual([1000, 1000]);
   });
 
+  it('a partial refund takes back its share of the purchase XP, added up over several, and the rest when nothing is left', async () => {
+    table('purchase').push({ id: 'p', userId: FARMER, status: 'PAID', amount: 100, refundedAmount: null, squarePaymentId: 'sq_p', stripePaymentIntentId: null });
+    await xp.awardXp(FARMER, 'PURCHASE_COMPLETED', 15, { purchaseId: 'p', preMultipliedHuntPassXp: true });
+    await xp.awardXp(FARMER, 'FIRST_PURCHASE_EVER', 50, { purchaseId: 'p', preMultipliedHuntPassXp: true });
+    const refundTo = async (refundedAmount: number, status = 'PAID') => {
+      Object.assign(find('purchase', 'p')!, { refundedAmount, status });
+      for (let i = 0; i < 2; i++) await xp.takeBackRefundedPurchaseXp('p');
+      return [user().guildXp, user().lifetimeXpEarned].map((total) => total - 1000);
+    };
+    expect(await refundTo(20)).toEqual([62, 62]); // 3 of 15
+    expect(await refundTo(80)).toEqual([53, 53]); // 12 of 15, and it was a first purchase all the same
+    expect(await refundTo(99.5)).toEqual([0, 0]); // less than $1 left is no purchase
+    expect(await refundTo(100, 'REFUNDED')).toEqual([0, 0]);
+  });
+
+  it('XP that was spent before the refund leaves a debt: the ledger keeps it, nobody is shown or can spend less than 0', async () => {
+    addPurchase('p');
+    await xp.awardXp(FARMER, 'PURCHASE_COMPLETED', 15, { purchaseId: 'p', preMultipliedHuntPassXp: true });
+    expect(await xp.spendXp(FARMER, 1010, 'EARLY_ACCESS_BOOST')).toBe(true);
+    find('purchase', 'p')!.status = 'REFUNDED';
+    await xp.takeBackRefundedPurchaseXp('p');
+    expect(user().guildXp).toBe(-10);
+    expect(await xp.getUserXpProfile(FARMER)).toMatchObject({ guildXp: 0, spendableXp: 0 });
+    expect(await xp.spendXp(FARMER, 1, 'EARLY_ACCESS_BOOST')).toBe(false);
+    expect(await xp.awardXp(FARMER, 'VISIT', 4, { preMultipliedHuntPassXp: true })).toMatchObject({ newXp: 0 });
+    expect(await xp.awardXp(FARMER, 'VISIT', 10, { preMultipliedHuntPassXp: true })).toMatchObject({ newXp: 4 });
+  });
+
   it('a dispute that is won gives back what it took, once, however often it is told', async () => {
     addPurchase('p');
     await xp.awardXp(FARMER, 'PURCHASE_COMPLETED', 15, { purchaseId: 'p', preMultipliedHuntPassXp: true });
@@ -317,5 +359,58 @@ describe('moving XP round in circles', () => {
     await everyDay(FARMS["six people valuing each other's lamps"].day);
     expect(towardRank()).toBe(1000 + MONTHLY_XP_CAPS.APPRAISAL_SELECTED);
     expect(towardRank('ring_1')).toBeLessThanOrEqual(MONTHLY_XP_CAPS.APPRAISAL_SELECTED);
+  });
+});
+
+describe('card payments that are refunded afterwards', () => {
+  const FRIENDS = Array.from({ length: 40 }, (_, i) => `friend_${i}`);
+  const pay = async (userId: string, id: string) => {
+    table('purchase').push({
+      id, userId, amount: 100, refundedAmount: null, status: 'PAID', source: 'ONLINE', isTestTransaction: false, saleId: null, sale: { organizerId: 'org' },
+      squarePaymentId: `sq_${id}`, stripePaymentIntentId: null, createdAt: new Date(),
+    });
+    await awardSquarePurchaseEngagement(id);
+  };
+  const dailyJobs = async () => {
+    await tranches.recomputeAllScores();
+    await tranches.releaseWaitingTranches();
+    await processDeferredReferralRewards();
+  };
+  const refund = async (row: Row, all: boolean) => {
+    Object.assign(row, all ? { status: 'REFUNDED', refundedAmount: 100 } : { refundedAmount: 99.01 }); // the second stays PAID
+    await xp.takeBackRefundedPurchaseXp(row.id);
+  };
+  beforeEach(async () => {
+    for (const friend of FRIENDS) {
+      addUser(friend);
+      await tranches.createTrancheRecord(FARMER, friend);
+      table('referral').push({ referrerId: FARMER, referredUserId: friend });
+      table('referralReward').push({ id: `reward_${friend}`, referrerId: FARMER, referredUserId: friend, fraudReviewStatus: 'CLEAR', createdAt: new Date(), awardedAt: new Date(), redeemedAt: null });
+      table('organizerReferral').push({ id: `org_${friend}`, referrerId: FARMER, refereeId: friend, status: 'PENDING' });
+    }
+  });
+
+  it('many at once reach no rank at their peak and leave none, whether refunded whole or all but 99 cents', async () => {
+    // Paid on the spot this was 40 friends x 1,875 XP on day one
+    await Promise.all(FRIENDS.flatMap((friend) => [1, 2, 3].map((i) => pay(friend, `${friend}_${i}`))));
+    for (let i = 0; i < 20; i++) await pay(FARMER, `own_${i}`);
+    let peak = 0;
+    await everyDay(async (day) => {
+      await dailyJobs();
+      if (day === 14) for (const [i, row] of [...table('purchase')].entries()) await refund(row, i % 2 === 0);
+      peak = Math.max(peak, towardRank());
+    });
+    expect(peak).toBeLessThan(RANK_THRESHOLDS.RANGER);
+    expect(earned(['REFERRAL_TRANCHE_C', 'REFERRAL_TRANCHE_D', 'REFERRAL_FIRST_PURCHASE', 'ORGANIZER_REFERRAL_PURCHASE'])).toBeLessThanOrEqual(MONTHLY_XP_CAPS.REFERRAL_ACTIVITY);
+    expect(user().explorerRank).not.toBe('GRANDMASTER');
+    expect(user().guildXp).toBeLessThanOrEqual(MONTHLY_XP_CAPS.REFERRAL_ACTIVITY);
+  });
+
+  it('purchases that stand pay the referrer everything, once', async () => {
+    await pay('friend_0', 'real_1');
+    await pay('friend_0', 'real_2');
+    await everyDay(dailyJobs);
+    const at = (points: number) => Math.round(points * 1.5); // the farmer holds a Hunt Pass
+    expect(earned(['REFERRAL_TRANCHE_C', 'REFERRAL_TRANCHE_D', 'REFERRAL_FIRST_PURCHASE', 'ORGANIZER_REFERRAL_PURCHASE'])).toBe(at(150) + at(100) + at(500) + at(500));
   });
 });

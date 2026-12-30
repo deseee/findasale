@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma';
 import { publicMemberLabel } from '../utils/publicDisplayName';
 import { opaqueUserId } from '../utils/opaqueUserId';
 import { HUNT_PASS_SELECT, goodStandingWhere, hasHuntPass } from '../lib/huntPass';
-import { effectiveRank } from '../lib/explorerRank';
+import { effectiveRank, shownXp } from '../lib/explorerRank';
 
 /**
  * Get top shoppers by guildXp
@@ -52,7 +52,7 @@ export const getShopperLeaderboard = async (req: Request, res: Response) => {
       rank: index + 1,
       userId: opaqueUserId(user.id), // stable list key, not the account id
       name: publicMemberLabel(user.name, user.notificationPrefs, 'Shopper'),
-      score: user.guildXp ?? 0,
+      score: shownXp(user.guildXp),
       explorerRank: effectiveRank(user),
       huntPassActive: user.huntPassActive ?? false,
       hasHuntPass: hasHuntPass(user),

@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import { AuthRequest } from '../middleware/auth';
 import {
   createRequest,
@@ -61,10 +62,10 @@ export const createAppraisalRequest = async (req: AuthRequest, res: Response) =>
 
     if (user.guildXp < appraisalXpCost) {
       return res.status(402).json({
-        message: `Insufficient XP. You offered ${appraisalXpCost} XP but only have ${user.guildXp} XP.`,
+        message: `Insufficient XP. You offered ${appraisalXpCost} XP but only have ${shownXp(user.guildXp)} XP.`,
         required: appraisalXpCost,
         minimum: MIN_APPRAISAL_XP,
-        current: user.guildXp,
+        current: shownXp(user.guildXp),
         cost: appraisalXpCost,
       });
     }

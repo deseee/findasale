@@ -245,7 +245,7 @@ const GuildPrimerPage = () => {
                   Referrals + shares
                 </p>
                 <p className="text-xs text-warm-600 dark:text-warm-400">
-                  A friend you referred makes their first purchase = 500 XP, enough for Scout.
+                  A friend you referred makes their first purchase = 500 XP, enough for Scout. It is added 14 days after they buy.
                 </p>
               </div>
             </div>
@@ -436,7 +436,7 @@ const GuildPrimerPage = () => {
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Friend's first purchase</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">500</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">750</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">The big payout. When they actually buy, by card and not at your own sale. No monthly limit</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">The big payout. When they actually buy, by card and not at your own sale. Added 14 days after the purchase, if it was not refunded. No monthly limit</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Referral. Organizer's first sale</td>

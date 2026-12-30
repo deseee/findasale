@@ -25,17 +25,21 @@ export async function peopleInLine(sale: LineSaleRecord): Promise<string[]> {
   }
 }
 
-/** In the app, by email and on phones with notifications on. Best effort, one failure never stops the others. */
+/** How many people are told at once: each one takes a few queries and an email, and everybody else needs the database too. */
+const PEOPLE_AT_ONCE = 20;
+
+/** In the app, by email and on phones with notifications on, first in line first. Best effort, one failure never stops the others. */
 export async function tellPeopleInLine(userIds: string[], sale: { id: string; title: string }, what: 'deleted' | 'cancelled'): Promise<void> {
   const title = 'The sale you are in line for was called off';
   const body = `The organizer ${what} "${sale.title}", so nobody will be called from its line.`;
   const link = `/sales/${sale.id}`;
-  await Promise.allSettled(
-    userIds.map(async (userId) => {
-      await createNotification({ userId, type: 'sale_called_off_line', title, body, link, channel: 'OPERATIONAL', sendEmail: true })
-        .catch((err) => console.error(`[lineSaleOff] notification failed for sale ${sale.id}:`, err));
-      const phones = await prisma.pushSubscription.findMany({ where: { userId } });
-      await Promise.allSettled(phones.map((phone) => sendPushNotification(phone, { title, body, url: link }, { userId, type: 'LINE_QUEUE' })));
-    }),
-  );
+  const tell = async (userId: string) => {
+    await createNotification({ userId, type: 'sale_called_off_line', title, body, link, channel: 'OPERATIONAL', sendEmail: true })
+      .catch((err) => console.error(`[lineSaleOff] notification failed for sale ${sale.id}:`, err));
+    const phones = await prisma.pushSubscription.findMany({ where: { userId } });
+    await Promise.allSettled(phones.map((phone) => sendPushNotification(phone, { title, body, url: link }, { userId, type: 'LINE_QUEUE' })));
+  };
+  for (let i = 0; i < userIds.length; i += PEOPLE_AT_ONCE) {
+    await Promise.allSettled(userIds.slice(i, i + PEOPLE_AT_ONCE).map(tell));
+  }
 }

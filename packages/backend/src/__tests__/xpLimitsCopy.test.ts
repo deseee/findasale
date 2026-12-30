@@ -9,6 +9,7 @@ jest.mock('../lib/prisma', () => ({ prisma: {} }));
 jest.mock('../services/notificationService', () => ({ createNotification: jest.fn() }));
 
 import { DAILY_XP_CAPS, MONTHLY_XP_CAPS, RANK_EARLY_ACCESS_HOURS, XP_AWARDS } from '../services/xpService';
+import { SETTLE_DAYS } from '../services/referralPurchaseProof';
 import { getRankBenefits } from '../utils/rankUtils';
 
 const frontend = path.join(__dirname, '../../../frontend');
@@ -38,6 +39,14 @@ it('and so do the guides', () => {
   expect(guide('treasure-trails-shopper')).toContain(`up to 150 XP a day and ${m.TRAIL} XP a month`);
   expect(guide('earn-xp-for-free')).toContain(`up to ${DAILY_XP_CAPS.TREASURE_HUNT_SCAN} XP a day, and Treasure Trails up to 150`);
   expect(read('components/TreasureHuntQRManager.tsx')).toContain(`earns a ${XP_AWARDS.TREASURE_HUNT_COMPLETION} XP bonus`);
+});
+
+it('where the XP for a friend\'s purchase is promised, so is the wait for it', () => {
+  const primer = read('pages/shopper/guild-primer.tsx');
+  expect(primer).toContain(`makes their first purchase = ${XP_AWARDS.REFERRAL_FIRST_PURCHASE} XP, enough for Scout. It is added ${SETTLE_DAYS} days after they buy.`);
+  expect(primer).toContain(`Added ${SETTLE_DAYS} days after the purchase, if it was not refunded`);
+  expect(guide('refer-a-friend')).toContain(`Your XP is added ${SETTLE_DAYS} days after the purchase`);
+  expect(guide('refer-a-friend')).toContain(`The XP follows ${SETTLE_DAYS} days after that purchase`);
 });
 
 it('holds and early access go by rank, and the guides say so', () => {

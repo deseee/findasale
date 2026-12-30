@@ -1,17 +1,22 @@
 /**
  * What counts as a purchase that proves a referral, for the first-purchase bonus (services/referralRewardService.ts) and
  * the purchase tranches (services/referralTrancheService.ts):
- *  - PAID (a refunded or disputed payment proves nothing), $1 or more, and not a test transaction;
+ *  - PAID (a refunded or disputed payment proves nothing), with $1 or more of it not refunded, and not a test transaction;
  *  - paid through a card processor: a sale an organizer recorded by hand is not verified by anybody;
  *  - not at a sale that the buyer or the referrer runs, themself or on its organizer's team.
  * One payment is one purchase, however many items were in the cart.
+ * XP is only paid for a settled one, SETTLE_DAYS old: a rank once reached is kept, so XP for a payment that is refunded the
+ * next day would buy Grandmaster and its free Hunt Pass for nothing.
  */
 import { prisma } from '../lib/prisma';
+import { MIN_PURCHASE_CENTS, keptCents } from '../lib/purchaseValue';
 import { organizerIdsRunBy } from '../utils/saleStaffAccess';
 
 /** Payment references our own code makes up: cash, test and QR rows. No processor stands behind them. */
 export const SYNTHETIC_PAYMENT_REF = /^(cash_|sq_test_|pos_)/;
-const MIN_PURCHASE_DOLLARS = 1;
+/** How long a purchase has to stand before it pays referral XP. */
+export const SETTLE_DAYS = 14;
+const SETTLE_MS = SETTLE_DAYS * 24 * 60 * 60 * 1000;
 
 export interface ProvenPurchase {
   /** The rows of this payment, oldest first. */
@@ -19,13 +24,20 @@ export interface ProvenPurchase {
   paidAt: Date;
 }
 
+export const settlesAt = (purchase: ProvenPurchase): Date => new Date(purchase.paidAt.getTime() + SETTLE_MS);
+
+/** Prisma User where-fragment for the daily jobs: someone with a purchase old enough to look at with settledPurchases. */
+export const hasSettledPurchaseWhere = (now: Date = new Date()) => ({
+  purchases: { some: { status: 'PAID', isTestTransaction: false, createdAt: { lte: new Date(now.getTime() - SETTLE_MS) } } },
+});
+
 /** The buyer's proven purchases, oldest first. Throws on a database error. */
 export async function provenPurchases(buyerId: string, referrerId: string): Promise<ProvenPurchase[]> {
   const [rows, buyerRuns, referrerRuns] = await Promise.all([
     prisma.purchase.findMany({
       where: { userId: buyerId, status: 'PAID', isTestTransaction: false },
       select: {
-        id: true, amount: true, createdAt: true, squarePaymentId: true, stripePaymentIntentId: true,
+        id: true, amount: true, refundedAmount: true, createdAt: true, squarePaymentId: true, stripePaymentIntentId: true,
         sale: { select: { organizerId: true } },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -33,18 +45,24 @@ export async function provenPurchases(buyerId: string, referrerId: string): Prom
     organizerIdsRunBy(buyerId),
     organizerIdsRunBy(referrerId),
   ]);
-  const payments = new Map<string, ProvenPurchase & { dollars: number }>();
+  const payments = new Map<string, ProvenPurchase & { cents: number }>();
   for (const row of rows) {
     const ref = row.squarePaymentId ?? row.stripePaymentIntentId;
     if (!ref || SYNTHETIC_PAYMENT_REF.test(ref)) continue;
     const organizerId = row.sale?.organizerId;
     if (organizerId && (buyerRuns.has(organizerId) || referrerRuns.has(organizerId))) continue;
-    const payment: ProvenPurchase & { dollars: number } = payments.get(ref) ?? { purchaseIds: [], paidAt: row.createdAt, dollars: 0 };
+    const payment: ProvenPurchase & { cents: number } = payments.get(ref) ?? { purchaseIds: [], paidAt: row.createdAt, cents: 0 };
     payment.purchaseIds.push(row.id);
-    payment.dollars += Number(row.amount);
+    payment.cents += keptCents(row);
     payments.set(ref, payment);
   }
   return [...payments.values()]
-    .filter(({ dollars }) => dollars >= MIN_PURCHASE_DOLLARS)
+    .filter(({ cents }) => cents >= MIN_PURCHASE_CENTS)
     .map(({ purchaseIds, paidAt }) => ({ purchaseIds, paidAt }));
+}
+
+/** The proven purchases that have stood for SETTLE_DAYS, oldest first: the ones that pay. Throws on a database error. */
+export async function settledPurchases(buyerId: string, referrerId: string): Promise<ProvenPurchase[]> {
+  const now = Date.now();
+  return (await provenPurchases(buyerId, referrerId)).filter((purchase) => settlesAt(purchase).getTime() <= now);
 }

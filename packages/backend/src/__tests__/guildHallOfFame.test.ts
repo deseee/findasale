@@ -243,7 +243,7 @@ describe('getSeasonXpLeaders', () => {
       { userId: 'b', seasonXp: 500 },
       { userId: 'c', seasonXp: 450 },
     ]);
-    expect(mockGroupBy.mock.calls[1][0].where.type).toBe('CHARGEBACK_XP_CLAWBACK');
+    expect(mockGroupBy.mock.calls[1][0].where.type).toEqual({ in: ['CHARGEBACK_XP_CLAWBACK', 'REFUND_XP_CLAWBACK', 'PARTIAL_REFUND_XP_CLAWBACK'] });
     expect(mockGroupBy.mock.calls[1][0].where.userId).toEqual({ in: ['b', 'a', 'c', 'd'] });
   });
 

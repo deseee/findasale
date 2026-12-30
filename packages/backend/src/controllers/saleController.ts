@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import { getSaleAddressGate, isItemEmbargoedForViewer, nextPublicReleaseAt, SaleAddressGate, redactSalesForViewer, notEmbargoedForPublicWhere, hasNoLocationToProtect, publicScrapedMetadata } from '../lib/saleLocationPrivacy';
 import { addSaleDateFields, stripInternalSaleFields } from '../lib/publicSaleGate'; // 2026-12-27: one list of owner/admin-only Sale fields
 import { canAccessOrganizerSales, isOrganizerStaff, runsOrganizerSales } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff see the street address
@@ -1356,7 +1357,9 @@ export const deleteSale = async (req: AuthRequest, res: Response) => {
       select: { id: true, title: true },
     });
 
-    await prisma.sale.update({ where: { id }, data: { deletedAt: new Date() } });
+    // Of two requests at the same moment one deletes the sale; the other finds it gone and tells nobody again.
+    const { count } = await prisma.sale.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: new Date() } });
+    if (count === 0) return res.status(404).json({ message: 'Sale not found' });
 
     const holdsReleasedCount = await releaseActiveHoldsAndNotify({
       saleId: id,
@@ -1367,7 +1370,9 @@ export const deleteSale = async (req: AuthRequest, res: Response) => {
     });
 
     // Read after the delete, which nobody joins the line after. In the background: a long line must not hold up the answer.
-    const waitingInLine = await peopleInLine(existingSale);
+    // The status is read again: a cancel that came in between has told them already.
+    const status = (await prisma.sale.findUnique({ where: { id }, select: { status: true } }))?.status ?? existingSale.status;
+    const waitingInLine = await peopleInLine({ ...existingSale, status });
     void tellPeopleInLine(waitingInLine, existingSale, 'deleted');
 
     // ADR 2026-07-11: on-demand ISR revalidation. 2026-10-23 (first-sale QA): the sale's
@@ -2626,13 +2631,16 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
     // #120: Store cancellation reason and mark as cancelled
     const reason = cancellationReason || 'NOT_PROVIDED';
     const waitingInLine = await peopleInLine(existingSale); // read first: a cancelled sale has no line any more
-    const cancelled = await prisma.sale.update({
-      where: { id },
+    // Of two requests at the same moment one cancels the sale; the other tells nobody again.
+    const { count } = await prisma.sale.updateMany({
+      where: { id, deletedAt: null, status: existingSale.status },
       data: {
         status: 'CANCELLED',
         cancellationReason: reason
       }
     });
+    if (count === 0) return res.status(409).json({ message: 'This sale was just changed or already cancelled. Reload the page to see it.' });
+    const cancelled = await prisma.sale.findUniqueOrThrow({ where: { id } });
 
     // Bug fix (S1195, 2026-08-08, notification-gap dispatch): cancelSale previously ended
     // here with only the organizer notified below -- any shopper with an active hold
@@ -2729,7 +2737,7 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
           award.reason === 'ALREADY_EARNED' ? 'Sale already visited today.' : ['Visit recorded.', noXpMessage].filter(Boolean).join(' '),
         xpAwarded: 0,
         ...(noXpReason ? { noXpReason } : {}),
-        guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
+        guildXp: shownXp((await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp),
       });
       return;
     }

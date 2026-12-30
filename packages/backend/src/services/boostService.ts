@@ -17,6 +17,7 @@
  */
 
 import { prisma } from '../lib/prisma';
+import { shownXp } from '../lib/explorerRank';
 import { spendXp, refundSpentXp, getSpendableXp } from './xpService';
 import { isUniqueViolation } from '../utils/uniqueViolation';
 import { getBoostPrice, getEffectiveDurationDays } from './boostPricing';
@@ -156,7 +157,7 @@ export async function purchaseBoost(
         select: { id: true, boostType: true, status: true, expiresAt: true, activatedAt: true },
       });
 
-      return { boost, newXpBalance: updatedUser?.guildXp };
+      return { boost, newXpBalance: shownXp(updatedUser?.guildXp) };
     });
 
     return {

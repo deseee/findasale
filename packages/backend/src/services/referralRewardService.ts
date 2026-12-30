@@ -1,11 +1,14 @@
 /**
- * The referral bonus: 500 XP for the referrer once a friend made a first purchase. payReferralPurchaseReward is the only
- * place that pays it. The purchase itself, the daily age-gate job, an admin's approval and POST /api/referrals/claim/:id
- * all come through here, so whoever asks first gets it paid and nobody gets it paid twice.
+ * The referral bonus: 500 XP for the referrer once a friend's first purchase has stood for 14 days (SETTLE_DAYS).
+ * payReferralPurchaseReward is the only place that pays it. The daily job, an admin's approval and
+ * POST /api/referrals/claim/:id all come through here, so whoever asks first gets it paid and nobody gets it paid twice.
+ * The purchase itself only has the reward reviewed and scheduled.
+ * payOrganizerReferralPurchases does the same for an organizer's referral of another organizer.
  */
 import type { Prisma, ReferralReward } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { provenPurchases, type ProvenPurchase } from './referralPurchaseProof';
+import { goodStandingWhere } from '../lib/huntPass';
+import { hasSettledPurchaseWhere, provenPurchases, SETTLE_DAYS, settledPurchases, settlesAt } from './referralPurchaseProof';
 import { evaluateReferralFraud, getAccountAgeDays, MIN_ACCOUNT_AGE_DAYS } from './referralFraudService';
 import { REFUND_XP_CLAWBACK, awardXp, withUserXpLock, XP_AWARDS } from './xpService';
 
@@ -15,7 +18,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export type ReferralRewardResult =
   | { state: 'PAID'; xpAwarded: number }
   /** NOT_FOUND also stands for a reward whose friend's account is gone. UNAVAILABLE: nothing was decided, ask again later. */
-  | { state: 'ALREADY_PAID' | 'NO_PURCHASE' | 'TOO_NEW' | 'IN_REVIEW' | 'NOT_FOUND' | 'UNAVAILABLE'; xpAwarded: 0 };
+  | { state: 'ALREADY_PAID' | 'NO_PURCHASE' | 'SETTLING' | 'TOO_NEW' | 'IN_REVIEW' | 'NOT_FOUND' | 'UNAVAILABLE'; xpAwarded: 0 };
 
 const not = (state: Exclude<ReferralRewardResult['state'], 'PAID'>): ReferralRewardResult => ({ state, xpAwarded: 0 });
 
@@ -41,8 +44,9 @@ async function alreadyPaid(db: Pick<Prisma.TransactionClient, 'pointsTransaction
 }
 
 /**
- * Pays the bonus if it is due: the friend has a proven purchase (services/referralPurchaseProof.ts), their account is old
- * enough, and the fraud review is clear or approved. Safe to call any number of times. Never throws.
+ * Pays the bonus if it is due: the friend has a proven purchase that has settled (services/referralPurchaseProof.ts), their
+ * account is old enough, and the fraud review is clear or approved. Safe to call any number of times. Never throws.
+ * The review comes before the wait, so what has to be looked at by hand is looked at while the purchase settles.
  */
 export async function payReferralPurchaseReward(rewardId: string): Promise<ReferralRewardResult> {
   try {
@@ -52,8 +56,8 @@ export async function payReferralPurchaseReward(rewardId: string): Promise<Refer
     if (!reward?.referredUser) return not('NOT_FOUND');
     if (await alreadyPaid(prisma as unknown as Prisma.TransactionClient, reward)) return not('ALREADY_PAID');
 
-    const [purchase]: ProvenPurchase[] = await provenPurchases(reward.referredUserId, reward.referrerId);
-    if (!purchase) return not('NO_PURCHASE');
+    const [first] = await provenPurchases(reward.referredUserId, reward.referrerId);
+    if (!first) return not('NO_PURCHASE');
 
     if (reward.fraudReviewStatus === 'CLEAR') {
       // This can put the reward up for review, so the status is read again after it
@@ -62,6 +66,15 @@ export async function payReferralPurchaseReward(rewardId: string): Promise<Refer
       if (!reward?.referredUser) return not('NOT_FOUND');
     }
     if (!['CLEAR', 'APPROVED'].includes(reward.fraudReviewStatus)) return not('IN_REVIEW');
+
+    const [purchase] = await settledPurchases(reward.referredUserId, reward.referrerId);
+    if (!purchase) {
+      await prisma.referralReward.update({
+        where: { id: reward.id },
+        data: { deferredUntil: settlesAt(first), deferredReason: 'PURCHASE_SETTLING' },
+      });
+      return not('SETTLING');
+    }
 
     const ageDays = getAccountAgeDays(reward.referredUser.createdAt);
     if (ageDays < MIN_ACCOUNT_AGE_DAYS) {
@@ -77,7 +90,6 @@ export async function payReferralPurchaseReward(rewardId: string): Promise<Refer
       if (await alreadyPaid(tx, due)) return not('ALREADY_PAID');
       const award = await awardXp(due.referrerId, TYPE, XP_AWARDS.REFERRAL_FIRST_PURCHASE, {
         purchaseId: purchase.purchaseIds[0],
-        holdUntil: new Date(purchase.paidAt.getTime() + DAY_MS),
         description: 'First purchase referral bonus',
       }, tx);
       if (!award) return not('UNAVAILABLE');
@@ -90,6 +102,43 @@ export async function payReferralPurchaseReward(rewardId: string): Promise<Refer
   }
 }
 
+/**
+ * Pays organizers the 500 XP for an organizer they referred who bought something at a sale of somebody else: once, and only
+ * when the purchase has settled. The PENDING referral is what waits, so nothing is lost between runs. Called daily. Never
+ * throws. Returns how many were paid.
+ */
+export async function payOrganizerReferralPurchases(): Promise<number> {
+  let paid = 0;
+  try {
+    const waiting = await prisma.organizerReferral.findMany({
+      where: { status: 'PENDING', referrer: goodStandingWhere(), referee: hasSettledPurchaseWhere() },
+      select: { id: true, referrerId: true, refereeId: true },
+    });
+    for (const { id, referrerId, refereeId } of waiting) {
+      try {
+        const [purchase] = await settledPurchases(refereeId, referrerId);
+        if (!purchase) continue;
+        const done = await withUserXpLock(referrerId, async (tx) => {
+          if ((await tx.organizerReferral.findUnique({ where: { id }, select: { status: true } }))?.status !== 'PENDING') return false;
+          const award = await awardXp(referrerId, 'ORGANIZER_REFERRAL_PURCHASE', XP_AWARDS.ORGANIZER_REFERRAL_PURCHASE, {
+            purchaseId: purchase.purchaseIds[0],
+            description: 'Referred organizer completed external purchase',
+          }, tx);
+          if (!award) return false;
+          await tx.organizerReferral.update({ where: { id }, data: { status: 'CREDITED' } });
+          return true;
+        });
+        if (done) paid++;
+      } catch (error) {
+        console.error(`[referralReward] could not pay organizer referral ${id}, nothing paid:`, error);
+      }
+    }
+  } catch (error) {
+    console.error('[referralReward] could not read the organizer referrals:', error);
+  }
+  return paid;
+}
+
 /** What the referrer reads when they claim a reward and nothing is paid now. */
 export function noReferralRewardMessage(state: ReferralRewardResult['state']): string {
   switch (state) {
@@ -97,6 +146,8 @@ export function noReferralRewardMessage(state: ReferralRewardResult['state']): s
       return 'The XP for this friend is already in your balance.';
     case 'NO_PURCHASE':
       return 'You get this XP once your friend makes their first purchase of $1 or more, paid by card, at a sale you do not run.';
+    case 'SETTLING':
+      return `Your friend bought something less than ${SETTLE_DAYS} days ago. The XP is added on its own once the purchase is ${SETTLE_DAYS} days old and was not refunded.`;
     case 'TOO_NEW':
       return `Your friend's account is less than ${MIN_ACCOUNT_AGE_DAYS} days old. The XP is added on its own after that.`;
     case 'IN_REVIEW':

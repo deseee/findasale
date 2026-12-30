@@ -31,7 +31,7 @@ import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 import { hasQaBypass, isEmailRefusedForSignup, SIGNUP_EMAIL_REFUSED } from '../lib/signupEmailPolicy';
 import { withSaleDateFields } from '../utils/saleTimeZone';
 import { huntPassFields, hasRankHuntPass, RANK_PASS_SELECT } from '../lib/huntPass';
-import { effectiveRank, RANK_SELECT, xpTowardRank } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT, xpTowardRank, shownXp } from '../lib/explorerRank';
 import { organizerPinToSave } from '../lib/addressPin';
 import { lookUpOrganizerPin } from '../services/pinLookupService';
 
@@ -210,7 +210,7 @@ router.get('/xp-status', authenticate, async (req: AuthRequest, res: Response) =
     }
 
     res.json({
-      guildXp: user.guildXp,
+      guildXp: shownXp(user.guildXp),
       explorerRank: effectiveRank(user),
     });
   } catch (error) {
@@ -382,7 +382,7 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
           subscriptionLapsed: subscriptionLapsed,
           organizerTokenVersion: updated?.tokenVersion ?? 0,
           onboardingComplete: updated?.onboardingComplete ?? false,
-          guildXp: updatedUser.guildXp || 0,
+          guildXp: shownXp(updatedUser.guildXp),
           huntPassActive: updatedUser.huntPassActive,
           huntPassExpiry: updatedUser.huntPassExpiry,
           ...huntPassFields(updatedUser),
@@ -459,7 +459,7 @@ router.post('/setup-organizer', authenticate, async (req: AuthRequest, res: Resp
         subscriptionLapsed: subscriptionLapsed, // Feature #75: Tier lapse state
         organizerTokenVersion: organizer?.tokenVersion ?? 0,
         onboardingComplete: organizer?.onboardingComplete ?? false,
-        guildXp: updatedUser.guildXp || 0, // Phase 2a: Explorer's Guild XP
+        guildXp: shownXp(updatedUser.guildXp), // Phase 2a: Explorer's Guild XP
         huntPassActive: updatedUser.huntPassActive,
         huntPassExpiry: updatedUser.huntPassExpiry,
         ...huntPassFields(updatedUser),
@@ -700,7 +700,7 @@ router.patch('/me', authenticate, async (req: AuthRequest, res: Response) => {
       updated = await prisma.user.update(updateArgs);
     }
 
-    res.json(updated);
+    res.json({ ...updated, guildXp: shownXp(updated.guildXp) });
   } catch (error: any) {
     console.error('Error updating user preferences:', error);
     if (error instanceof SlugXpError) {
@@ -752,7 +752,7 @@ router.post('/me/custom-map-pin', authenticate, async (req: AuthRequest, res: Re
     });
 
     if (!user || user.guildXp < 75) {
-      const currentXp = user?.guildXp || 0;
+      const currentXp = shownXp(user?.guildXp);
       return res.status(400).json({
         message: `Custom Map Pin costs 75 XP. You have ${currentXp} XP.`,
       });
@@ -810,7 +810,7 @@ router.post('/me/showcase-slot/unlock', authenticate, async (req: AuthRequest, r
 
     if (user.guildXp < costXp) {
       return res.status(400).json({
-        message: `Unlocking next showcase slot costs ${costXp} XP. You have ${user.guildXp} XP.`,
+        message: `Unlocking next showcase slot costs ${costXp} XP. You have ${shownXp(user.guildXp)} XP.`,
       });
     }
 
@@ -998,7 +998,7 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
       // A member's XP is theirs to see. The percentage goes with it, since it gives the same number away, and so does the
       // history, which holds the balance and the time of every rank up.
       ...(isSelf ? {
-        guildXp: user.guildXp,
+        guildXp: shownXp(user.guildXp),
         xpToNextRank: progressInfo.xpToNextRank,
         percentToNextRank: progressInfo.percentToNextRank,
         rankUpHistory: user.rankUpHistory || [],
