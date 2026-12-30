@@ -27,6 +27,7 @@ import {
 } from './emailTemplateService';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 const GBP_REVIEW_URL = process.env.GBP_REVIEW_URL || '';
@@ -59,7 +60,8 @@ function buildOrganizerTestimonialHtml(opts: {
   testimonialUrl: string;
   unsubUrl: string;
 }): string {
-  const { saleTitle, testimonialUrl, unsubUrl } = opts;
+  const { testimonialUrl, unsubUrl } = opts;
+  const saleTitle = escapeHtml(opts.saleTitle);
 
   const googleButton = GBP_REVIEW_URL
     ? `<tr><td align="center" style="padding:0 28px 8px;">
@@ -164,7 +166,8 @@ function buildShopperReviewHtml(opts: {
   reviewUrl: string;
   unsubUrl: string;
 }): string {
-  const { organizerName, reviewUrl, unsubUrl } = opts;
+  const { reviewUrl, unsubUrl } = opts;
+  const organizerName = escapeHtml(opts.organizerName);
 
   const content = `
     ${buildHero({

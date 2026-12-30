@@ -67,7 +67,7 @@ const BulkConsignorModal: React.FC<BulkConsignorModalProps> = ({
         <h3 id="bulk-consignor-modal-title" className="text-lg font-bold text-warm-900 dark:text-gray-100 mb-4">Attach Consignor</h3>
 
         {/* Info */}
-        <p className="text-warm-700 mb-4 text-sm">
+        <p className="text-warm-700 dark:text-warm-300 mb-4 text-sm">
           Attach a consignor to <span className="font-semibold">{selectedCount}</span> item
           {selectedCount !== 1 ? 's' : ''}. Items already attributed to a vendor booth will be
           skipped.
@@ -75,7 +75,7 @@ const BulkConsignorModal: React.FC<BulkConsignorModalProps> = ({
 
         {/* Consignor Dropdown */}
         <div className="mb-4">
-          <label className="block text-sm font-medium text-warm-700 mb-2">
+          <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
             Consignor
           </label>
           <select
@@ -101,7 +101,7 @@ const BulkConsignorModal: React.FC<BulkConsignorModalProps> = ({
 
         {/* Error Message */}
         {error && (
-          <div id="consignor-error" role="alert" className="mb-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+          <div id="consignor-error" role="alert" className="mb-4 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded text-sm text-red-700 dark:text-red-300">
             {error}
           </div>
         )}
@@ -111,7 +111,7 @@ const BulkConsignorModal: React.FC<BulkConsignorModalProps> = ({
           <button
             onClick={onClose}
             disabled={isApplying || loading}
-            className="px-4 py-2 border border-warm-300 text-warm-700 rounded hover:bg-warm-50 disabled:opacity-50 transition-colors"
+            className="px-4 py-2 border border-warm-300 dark:border-warm-600 text-warm-700 dark:text-warm-300 rounded hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
           >
             Cancel
           </button>

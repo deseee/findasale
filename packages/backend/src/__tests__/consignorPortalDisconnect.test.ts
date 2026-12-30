@@ -48,6 +48,7 @@ import {
   PortalSquareError,
   requestPortalDataRemoval,
 } from '../services/consignorSquareConnectService';
+import { revokeForgottenPayoutAccount } from '../services/consignorSquareDisconnectService';
 import { CONSIGNOR_SQUARE_CLEARED_FIELDS } from '../utils/consignorSquareStatus';
 import {
   sendConsignorSquareDisconnectedNotice,
@@ -116,6 +117,39 @@ afterEach(() => {
 });
 
 const flush = () => new Promise((r) => setImmediate(r));
+
+describe('revokeForgottenPayoutAccount', () => {
+  const change = { consignorId: 'con1', squareAccountId: 'MERCH2', squareAccessTokenEncrypted: 'enc:v1:waiting-plain' };
+
+  it('revokes the forgotten account at Square', async () => {
+    expect(await revokeForgottenPayoutAccount(change)).toEqual({ revoked: true, skippedSharedMerchant: false });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).access_token).toBe('waiting-plain');
+  });
+
+  it("leaves a merchant alone that anyone still uses, this consignor's own connection included", async () => {
+    for (const model of [db.consignor, db.organizer, db.vendorBooth, db.consignorPayoutAccountChange]) {
+      model.count.mockResolvedValueOnce(1);
+      expect(await revokeForgottenPayoutAccount(change)).toEqual({ revoked: false, skippedSharedMerchant: true });
+    }
+    expect(db.consignor.count.mock.calls[0][0].where).toEqual({ squareAccountId: 'MERCH2', squareAccessTokenEncrypted: { not: null } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('never throws: a failed lookup, a refusal, a network error, or nothing to revoke', async () => {
+    db.organizer.count.mockRejectedValueOnce(new Error('db down'));
+    expect(await revokeForgottenPayoutAccount(change)).toMatchObject({ revoked: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
+    expect(await revokeForgottenPayoutAccount(change)).toMatchObject({ revoked: false });
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    expect(await revokeForgottenPayoutAccount(change)).toMatchObject({ revoked: false });
+    fetchMock.mockClear();
+    expect(await revokeForgottenPayoutAccount(null)).toMatchObject({ revoked: false });
+    expect(await revokeForgottenPayoutAccount({ ...change, squareAccessTokenEncrypted: null })).toMatchObject({ revoked: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(logged.join(' ')).not.toContain('waiting-plain');
+  });
+});
 
 describe('disconnectPortalSquare', () => {
   it('unknown portal token: 404 PORTAL_NOT_FOUND, nothing revoked or written', async () => {

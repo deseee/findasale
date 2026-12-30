@@ -56,7 +56,9 @@ describe('accountWatch', () => {
     app.use('/api/items', (_req, res) => { res.status(404).json({}); });
     app.use('/api/old', (_req, res) => { res.locals.noRoute = true; res.status(404).json({}); });
     app.post('/api/auth/register', (_req, res) => { res.locals.heldSignup = true; res.status(201).json({ distrusted: res.locals.fromBlockedAddress }); });
-    app.use((_req, res) => { res.json({}); });
+    app.use('/api', (_req, res) => { res.json({}); });
+    app.get('/health', (_req, res) => { res.json({}); });
+    app.use((_req, res) => { res.locals.noRoute = true; res.status(404).json({}); });
     await new Promise<void>((r) => { server = app.listen(0, '127.0.0.1', () => r()); });
     base = `http://127.0.0.1:${(server.address() as any).port}`;
   });
@@ -174,6 +176,45 @@ describe('accountWatch', () => {
     const bot = { 'user-agent': 'Mozilla/5.0 (compatible; SomeBot/2.1; +https://example.com/bot.html)' };
     expect(await call('/api/sales', '198.51.100.5', bot)).toBe(403);
     expect(await call('/api/sales', '198.51.100.6', bot)).toBe(200);
+  });
+
+  describe('addresses outside the API that do not exist', () => {
+    const names = (n: number) => Array.from({ length: n }, (_, i) => `/page-${'abcdefghijklmnop'[i]}`);
+    const askFor = async (from: string, headers: (i: number) => Record<string, string>, n = 10) => {
+      for (const [i, p] of names(n).entries()) await call(p, from, headers(i));
+      await new Promise((r) => setTimeout(r, 20));
+    };
+    const oldBrowser = (i: number) => ({ 'user-agent': `Mozilla/5.0 (Windows NT 6.1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${60 + i}.0.0.0 Safari/537.36` });
+
+    it('acts on an address that asks for many, under a new browser name each time', async () => {
+      await askFor('198.51.100.30', oldBrowser, 9);
+      expect(blockSource).not.toHaveBeenCalled();
+      await call('/page-z', '198.51.100.30', BROWSER);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(blockSource).toHaveBeenCalledWith('198.51.100.30', expect.objectContaining({ reasons: ["10 addresses outside the API that don't exist"] }));
+    });
+
+    it('is not put off by a header that says the request came through the site, which only passes on /api', async () => {
+      await askFor('198.51.100.31', (i) => ({ ...oldBrowser(i), 'x-vercel-id': 'test' }));
+      expect(blockSource).toHaveBeenCalledWith('198.51.100.31', expect.anything());
+    });
+
+    it('leaves search engines, link previewers and our own proxies alone', async () => {
+      await askFor('198.51.100.32', () => ({ 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' }), 16);
+      await askFor('198.51.100.33', () => ({ 'user-agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)' }), 16);
+      mockOwn.add('192.0.2.97');
+      await askFor('192.0.2.97', () => SCRIPT, 16);
+      expect(blockSource).not.toHaveBeenCalled();
+    });
+
+    it('refuses them to a blocked address whatever browser it names, and people there keep the API', async () => {
+      mockBlocked.add('198.51.100.34');
+      expect(await call('/page-a', '198.51.100.34', BROWSER)).toBe(403);
+      expect(await call('/page-a', '198.51.100.35', BROWSER)).toBe(404);
+      expect(await call('/api/sales', '198.51.100.34', BROWSER)).toBe(200);
+      expect(await call('/health', '198.51.100.34', BROWSER)).toBe(200);
+      expect(await call('/favicon.ico', '198.51.100.34', BROWSER)).toBe(404);
+    });
   });
 
   it('never watches or refuses payment notices, the extension, session renewal or our own server', async () => {

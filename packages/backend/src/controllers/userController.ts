@@ -7,6 +7,7 @@ import { isAdminViewer } from '../utils/saleStaffAccess';
 import { stripSensitiveUserFields } from '../utils/authSecurity';
 import { firstNameLastInitial, publicMemberLabel } from '../utils/publicDisplayName';
 import { handOffCrewsBeforeUserDeletion } from '../services/crewService'; // crew founder/memberCount handoff before user.delete
+import { deleteQueuedEmails } from '../services/deferredEmailQueue';
 import { withSaleDateFields } from '../utils/saleTimeZone';
 
 // Helper function to convert Decimal values to numbers recursively
@@ -1001,8 +1002,10 @@ export const deleteAccount = async (req: AuthRequest, res: Response) => {
     // CrewMember.userId cascade, so hand off founded crews and fix memberCount in the SAME
     // transaction immediately before the delete (all-or-nothing).
     const deletingUserId = req.user.id;
+    const deletingEmail: string = req.user.email;
     await prisma.$transaction(async (tx) => {
       await handOffCrewsBeforeUserDeletion(deletingUserId, tx);
+      await deleteQueuedEmails(deletingEmail, tx);
       await tx.user.delete({
         where: { id: deletingUserId }
       });

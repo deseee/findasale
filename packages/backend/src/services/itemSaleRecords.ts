@@ -75,6 +75,31 @@ export interface NewItemSale {
 /** Names one marketplace order. An order fills at most one sale, whichever way we hear of it. */
 export const saleOrderKey = (channel: string, orderId: string): string => `${channel}:${orderId.trim().slice(0, 120)}`;
 
+/**
+ * An order key is unique in the whole table, but an order only says something about the shop that reported it. When another
+ * shop's sale already has the key, this shop's sale gets the same key with the shop in it. Look an order up by both forms.
+ */
+export const shopOrderKey = (orderKey: string, organizerId: string): string => `${orderKey}@shop:${organizerId}`;
+export const orderKeysOfShop = (orderKey: string, organizerId: string): string[] => [orderKey, shopOrderKey(orderKey, organizerId)];
+
+export const SHOP_OF_ITEM = { select: { organizerId: true, sale: { select: { organizerId: true } } } } as const;
+export const shopOfItem = (item: { organizerId: string | null; sale: { organizerId: string } | null } | null | undefined): string | null =>
+  item?.sale?.organizerId ?? item?.organizerId ?? null;
+
+/** The key for a sale whose order's own key is taken: the shop's form when another shop has it, null when this shop has. */
+export async function keyBesideOtherShop(itemId: string, orderKey: string, db: any): Promise<string | null> {
+  try {
+    const [item, holder] = await Promise.all([
+      db.item.findUnique({ where: { id: itemId }, ...SHOP_OF_ITEM }),
+      db.itemSaleRecord.findUnique({ where: { orderKey }, select: { item: SHOP_OF_ITEM } }),
+    ]);
+    const shop = shopOfItem(item);
+    return shop && holder && shopOfItem(holder.item) !== shop ? shopOrderKey(orderKey, shop) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Saves one sale. A sale already saved under the same key is left as it is. Never throws. */
 export async function recordItemSale(sale: NewItemSale, db: any = prisma): Promise<void> {
   const table = db.itemSaleRecord;
@@ -98,8 +123,12 @@ export async function recordItemSale(sale: NewItemSale, db: any = prisma): Promi
     });
   } catch (err: any) {
     if (err?.code === 'P2002') {
-      // Another sale already carries this order's id. The sale itself is still a sale, so it is saved without the id.
-      if (sale.orderKey && String(err?.meta?.target ?? '').includes('orderKey')) return recordItemSale({ ...sale, orderKey: null }, db);
+      // Another sale already carries this order's id. The sale itself is still a sale, so it is saved without the id, or
+      // with the shop's own form of it when the other sale is another shop's.
+      if (sale.orderKey && String(err?.meta?.target ?? '').includes('orderKey')) {
+        const orderKey = sale.orderKey.includes('@shop:') ? null : await keyBesideOtherShop(sale.itemId, sale.orderKey, db);
+        return recordItemSale({ ...sale, orderKey }, db);
+      }
       return;
     }
     console.warn(`[ItemSale] could not record the sale of item ${sale.itemId}:`, err?.message || err);

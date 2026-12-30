@@ -15,11 +15,12 @@ var mockPrisma: any = {
   organizer: { findUnique: jest.fn() },
   organizerWorkspace: { findFirst: jest.fn() },
   consignor: { findFirst: jest.fn(), update: jest.fn() },
-  consignorPayoutAccountChange: { deleteMany: jest.fn() },
+  consignorPayoutAccountChange: { findUnique: jest.fn(), deleteMany: jest.fn() },
 };
 var mockRevoke: any = jest.fn();
+var mockRevokeForgotten: any = jest.fn();
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
-jest.mock('../services/consignorSquareDisconnectService', () => ({ revokeConsignorSquareConnection: mockRevoke }));
+jest.mock('../services/consignorSquareDisconnectService', () => ({ revokeConsignorSquareConnection: mockRevoke, revokeForgottenPayoutAccount: mockRevokeForgotten }));
 jest.mock('@sentry/node', () => ({ captureException: jest.fn() }));
 jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService: {} }));
 jest.mock('../services/consignorEmailService', () => ({}));
@@ -71,6 +72,18 @@ describe('archive removes the Square connection, keeps the records', () => {
     mockPrisma.consignor.findFirst.mockResolvedValue(connected());
     mockPrisma.consignor.update.mockImplementation(async ({ data }: any) => ({ id: 'con1', archivedAt: data.archivedAt }));
     mockRevoke.mockResolvedValue({ revoked: true, skippedSharedMerchant: false });
+    mockPrisma.consignorPayoutAccountChange.findUnique.mockResolvedValue(null);
+  });
+
+  it('a payout account still waiting for confirmation is dropped, then revoked at Square too', async () => {
+    const waiting = { consignorId: 'con1', squareAccountId: 'MERCH2', squareAccessTokenEncrypted: 'enc:v1:xyz' };
+    mockPrisma.consignorPayoutAccountChange.findUnique.mockResolvedValue(waiting);
+    const res = makeRes();
+    await ctl.archiveConsignor(req(), res);
+    expect(mockPrisma.consignorPayoutAccountChange.findUnique.mock.calls[0][0].where).toEqual({ pendingKey: 'con1' });
+    expect(mockRevokeForgotten).toHaveBeenCalledWith(waiting);
+    expect(mockPrisma.consignorPayoutAccountChange.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(mockRevokeForgotten.mock.invocationCallOrder[0]);
+    expect(res.status).toHaveBeenCalledWith(200);
   });
 
   it('archiving a connected consignor revokes at Square, nulls every Square field in the same write, and flags it for the UI', async () => {

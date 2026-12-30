@@ -47,7 +47,8 @@ beforeEach(() => {
 it('sends on the Resend rail with a finda.sale From and does not alert when the send succeeds', async () => {
   mockSend.mockResolvedValue({ sent: true });
   await call();
-  expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({ jobName: 'notification_OUTBID', to: 'real@gmail.com' }));
+  // In the app as well, so its mail has a daily budget of its own.
+  expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({ jobName: 'notification_OUTBID', to: 'real@gmail.com', category: 'notice' }));
   const from: string = mockSend.mock.calls[0][0].from;
   expect(from).toMatch(/@finda\.sale>?$/);
   expect(from).not.toMatch(/outreach\.finda\.sale/);
