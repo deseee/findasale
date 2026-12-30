@@ -304,7 +304,7 @@ export const getAffiliateReferrals = async (req: AuthRequest, res: Response) => 
           select: { name: true, email: true },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit,
       skip: offset,
     });

@@ -282,7 +282,7 @@ export async function listCrews(req: AuthRequest, res: Response) {
       prisma.crew.count({ where }),
       prisma.crew.findMany({
         where,
-        orderBy: [{ memberCount: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ memberCount: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         select: {

@@ -305,7 +305,7 @@ export const getMyTrails = async (req: AuthRequest, res: Response) => {
         include: {
           stops: { orderBy: { order: 'asc' } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
       }),

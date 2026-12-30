@@ -678,6 +678,7 @@ export async function emailDiscoveryBatchJob(
             { websiteEnrichmentExhausted: false },
           ],
         },
+        orderBy: { id: 'asc' },
         take: batchSize,
         ...(cursor && { skip: 1, cursor: { id: cursor } }),
         select: { id: true },

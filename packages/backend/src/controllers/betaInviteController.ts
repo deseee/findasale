@@ -60,9 +60,9 @@ export const listInvites = async (req: AuthRequest, res: Response) => {
             }
           }
         },
-        orderBy: {
+        orderBy: [{
           createdAt: 'desc'
-        },
+        }, { id: 'desc' }],
         skip,
         take: limit,
       }),

@@ -141,7 +141,7 @@ export async function getWidgetInventory(req: Request, res: Response): Promise<v
     }),
     prisma.item.findMany({
       where: itemWhere,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit,
       skip: offset,
       select: {

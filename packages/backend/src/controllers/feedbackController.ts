@@ -135,7 +135,7 @@ export const listFeedback = async (req: AuthRequest, res: Response) => {
         },
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
       prisma.feedback.count({ where }),
     ]);

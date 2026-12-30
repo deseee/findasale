@@ -356,7 +356,7 @@ export const listSales = async (req: Request, res: Response) => {
         where,
         skip,
         take: limit,
-        orderBy: [{ isPinned: 'desc' }, { startDate: 'asc' }],
+        orderBy: [{ isPinned: 'desc' }, { startDate: 'asc' }, { id: 'asc' }],
         include: {
           organizer: {
             // userId + timezone: address gate inputs only (removed from the response by gateSalesForViewer)
@@ -1618,6 +1618,8 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
     }
 
     if (status === 'PUBLISHED' && lacksCity(existingSale)) return res.status(400).json(ADDRESS_LACKS_CITY);
+    // Creating and editing refuse this too. An older sale, or an import they claimed, can still hold it.
+    if (status === 'PUBLISHED' && !existingSale.isOngoing && existingSale.endDate < existingSale.startDate) return res.status(400).json(SALE_ENDS_BEFORE_START);
 
     // Feature #249: Check concurrent sales gate when transitioning DRAFT → PUBLISHED or ENDED → PUBLISHED
     if ((status === 'PUBLISHED' && existingSale.status === 'DRAFT') || (status === 'PUBLISHED' && existingSale.status === 'ENDED')) {
@@ -2131,7 +2133,7 @@ export const getSalesByCity = async (req: Request, res: Response) => {
         // Anonymous-level public count (see publicItemCountWhere): never counts hidden or embargoed items.
         _count: { select: { items: { where: publicItemCountWhere(now) } } },
       },
-      orderBy: { startDate: 'asc' },
+      orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
     });
 
     const total = await prisma.sale.count({

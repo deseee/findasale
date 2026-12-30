@@ -287,7 +287,7 @@ export const getRequestsBySubmitter = async (
     const [requests, total] = await Promise.all([
       prisma.appraisalRequest.findMany({
         where: { submittedByUserId: userId },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: offset,
         take: limit,
         include: {
@@ -332,7 +332,7 @@ export const getOpenRequests = async (limit: number = 20, offset: number = 0) =>
             in: ['PENDING', 'IN_REVIEW'],
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: offset,
         take: limit,
         include: {

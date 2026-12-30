@@ -5398,7 +5398,7 @@ export const getDraftItemsBySaleId = async (req: AuthRequest, res: Response) => 
         // (enrichment and card suggestions) is not sent to the page.
         catalogSuggestions: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: (pageNum - 1) * limitNum,
       take: limitNum,
     });
@@ -6038,9 +6038,9 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
         ...PUBLIC_ITEM_FILTER,
         ...rareFindsGate,
       },
-      orderBy: {
+      orderBy: [{
         createdAt: 'desc'
-      },
+      }, { id: 'desc' }],
       take: limit,
       skip: offset,
       select: {
@@ -6902,7 +6902,7 @@ export const getMarkdownRetagQueue = async (req: AuthRequest, res: Response) => 
           markdownStepIndexApplied: true,
           markdownTierApplied: true,
         },
-        orderBy: { updatedAt: 'desc' },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         skip: (pageNum - 1) * limitNum,
         take: limitNum,
       }),

@@ -1196,7 +1196,7 @@ router.get('/off-platform-sales', authenticate, async (req: AuthRequest, res: Re
     const [items, total] = await Promise.all([
       prisma.offPlatformSale.findMany({
         where: { organizerId: organizer.id },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         select: {
@@ -1609,7 +1609,7 @@ router.get('/:id/followers', publicDirectoryRateLimiter, authenticate, async (re
       prisma.follow.findMany({
         where: { organizerId },
         include: { user: { select: { name: true } } },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),

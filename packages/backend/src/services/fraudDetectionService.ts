@@ -253,7 +253,7 @@ export async function getSaleFraudSignals(
             select: { id: true, title: true },
           },
         },
-        orderBy: { confidenceScore: 'desc' },
+        orderBy: [{ confidenceScore: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
       }),

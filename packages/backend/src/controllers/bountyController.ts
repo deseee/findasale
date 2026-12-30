@@ -305,12 +305,12 @@ export const getLocalBounties = async (req: AuthRequest, res: Response) => {
     const organizerSaleIds = organizerSales.map((s: any) => s.id);
 
     // Build query for OPEN bounties not from organizer's sales
-    let orderBy: any = { createdAt: 'desc' };
+    let orderBy: any = [{ createdAt: 'desc' }, { id: 'desc' }];
     if (sortBy === 'offer_price_desc') {
-      orderBy = { offerPrice: 'desc' };
+      orderBy = [{ offerPrice: 'desc' }, { id: 'desc' }];
     } else if (sortBy === 'distance_asc') {
       // NOTE (deferred): implement distance sorting once Sales have consistent lat/lng
-      orderBy = { createdAt: 'desc' };
+      orderBy = [{ createdAt: 'desc' }, { id: 'desc' }];
     }
 
     const bounties = await prisma.missingListingBounty.findMany({
@@ -466,9 +466,9 @@ export const getMySubmissions = async (req: AuthRequest, res: Response) => {
     const { status, sort, limit } = req.query;
     const limitNum = Math.min(100, Math.max(1, parseInt(limit as string) || 20));
 
-    let orderBy: any = { submittedAt: 'desc' };
+    let orderBy: any = [{ submittedAt: 'desc' }, { id: 'desc' }];
     if (sort === 'expiring_soonest') {
-      orderBy = { expiresAt: 'asc' };
+      orderBy = [{ expiresAt: 'asc' }, { id: 'asc' }];
     }
 
     const submissions = await prisma.bountySubmission.findMany({
@@ -783,7 +783,7 @@ export const getCommunityBounties = async (req: AuthRequest, res: Response) => {
       prisma.missingListingBounty.findMany({
         where,
         include: { user: { select: { id: true, name: true } } },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: Number(offset),
         take: Math.min(100, Number(limit) || 20),
       }),

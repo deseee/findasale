@@ -73,7 +73,7 @@ export const getCreators = async (req: AuthRequest, res: Response) => {
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: offset,
         take: limit,
       }),

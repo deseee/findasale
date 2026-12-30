@@ -337,7 +337,7 @@ router.get('/demand-signals', async (req: any, res: any) => {
       WHERE 1=1 ${cityFilter}
       GROUP BY query, city
       HAVING COUNT(*) >= ${minCount}
-      ORDER BY "searchCount" DESC, "lastSearched" DESC
+      ORDER BY "searchCount" DESC, "lastSearched" DESC, query, city
       LIMIT ${limit} OFFSET ${offset}
     `);
 
@@ -390,14 +390,14 @@ router.get('/waitlist', async (req: any, res: any) => {
         (prisma as any).shopperWaitlistEntry.findMany({
           where,
           include: { user: { select: { email: true, name: true } } },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip: (page - 1) * limit,
           take: limit,
         }),
         (prisma as any).shopperWaitlistEntry.count({ where }),
         (prisma as any).searchNotification.findMany({
           where: { ...where, ...NOTIFY_ME_ONLY },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip: (page - 1) * limit,
           take: limit,
         }),
@@ -454,7 +454,7 @@ router.get('/organizers/confidence', async (req: any, res: any) => {
           directoryConfidenceScore: true,
           confidenceLastCalculated: true,
         },
-        orderBy: { directoryConfidenceScore: 'asc' },
+        orderBy: [{ directoryConfidenceScore: 'asc' }, { id: 'asc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),

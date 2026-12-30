@@ -25,7 +25,7 @@ export const listHaulPosts = async (req: Request, res: Response) => {
       orderBy: [
         { bumpedUntil: 'desc' },
         { likesCount: 'desc' },
-        { createdAt: 'desc' }
+        { createdAt: 'desc' }, { id: 'desc' }
       ],
       skip,
       take: limit,
