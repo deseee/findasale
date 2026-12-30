@@ -8,10 +8,17 @@
  * from outside. A first publish has no old copy to correct; only when the new item may be held is the sale page made
  * again (within a minute, once per sale), so that it knows to come back when the hold ends. Runs in the background and
  * never throws.
+ *
+ * Four more pages print items in their saved source: the city page (its "Fresh finds"), the category page, the tag page
+ * and /inspiration. The home page and organizer pages print sales only, and the category index prints counts. Those four
+ * hold many items each, so they are collected for a short while and each is made again once, whatever number of items
+ * changed. Pages beyond the limit wait for their own timer (1 hour for tags, 3 for categories, 24 for cities).
  */
+import { prisma } from '../lib/prisma';
+import { CURATED_TAGS } from '../lib/curatedTags';
 import { isPublicItem } from '../helpers/itemQueries';
 import { isItemEmbargoedForViewer, isLegendaryItem } from '../lib/saleLocationPrivacy';
-import { debouncedTriggerSaleAndCityRevalidation, triggerRevalidation } from './revalidationService';
+import { citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation, triggerRevalidation } from './revalidationService';
 
 export interface PageItem {
   id: string;
@@ -25,6 +32,8 @@ export interface PageItem {
   earlyAccessUntil?: Date | string | null;
   isLegendary?: boolean | null;
   legendaryVisibleAt?: Date | string | null;
+  category?: string | null;
+  tags?: string[] | null;
 }
 
 /** The columns refreshItemPages reads, for callers that select what they load. */
@@ -40,6 +49,8 @@ export const PAGE_ITEM_SELECT = {
   earlyAccessUntil: true,
   isLegendary: true,
   legendaryVisibleAt: true,
+  category: true,
+  tags: true,
 } as const;
 
 /** The frontend makes the pages of one request one after the other, inside a 10 second limit. */
@@ -47,22 +58,87 @@ const PATHS_PER_REQUEST = 20;
 
 const isOnPublicPages = (item: PageItem, now: Date): boolean => isPublicItem(item) && !isItemEmbargoedForViewer(item, null, now);
 
-/** The pages whose saved copy is wrong after this change. */
-export function pagesToRefresh(before: PageItem[], after: PageItem[], now: Date = new Date()): string[] {
+/** The changes that make a saved copy wrong: each item as it was and, unless it was deleted, as it is now. */
+function publicChanges(before: PageItem[], after: PageItem[], now: Date): PageItem[][] {
   const afterById = new Map(after.map((item) => [item.id, item]));
-  const paths = new Set<string>();
-  for (const old of before) {
+  return before.flatMap((old) => {
     const current = afterById.get(old.id);
     const was = isOnPublicPages(old, now);
     const is = current ? isOnPublicPages(current, now) : false;
     const moved = Boolean(current) && (current?.saleId ?? null) !== (old.saleId ?? null);
     // Every item that was ever public carries legendaryVisibleAt (database trigger), so without it there is no old copy.
     const cameBack = is && !was && Boolean(old.legendaryVisibleAt);
-    if (!(was && (!is || moved)) && !cameBack) continue;
-    paths.add(`/items/${old.id}`);
-    for (const saleId of [old.saleId, current?.saleId]) if (saleId) paths.add(`/sales/${saleId}`);
+    if (!(was && (!is || moved)) && !cameBack) return [];
+    return [current ? [old, current] : [old]];
+  });
+}
+
+/** The item and sale pages whose saved copy is wrong after this change. */
+export function pagesToRefresh(before: PageItem[], after: PageItem[], now: Date = new Date()): string[] {
+  const paths = new Set<string>();
+  for (const versions of publicChanges(before, after, now)) {
+    paths.add(`/items/${versions[0].id}`);
+    for (const { saleId } of versions) if (saleId) paths.add(`/sales/${saleId}`);
   }
   return [...paths];
+}
+
+/** Changes that arrive within this time are answered together. */
+const LIST_PAGE_WINDOW_MS = 15000;
+/** These pages take longer to make than an item page. */
+const LIST_PATHS_PER_REQUEST = 4;
+export const MAX_LIST_PATHS = 60;
+
+/** /categories/[category] pages linked in lower case (frontend CATEGORIES). Any other is linked by the item's own category. */
+const LOWERCASE_CATEGORY_PAGES = ['furniture', 'clothing', 'electronics', 'books', 'antiques', 'tools', 'kitchen', 'art', 'jewelry', 'other'];
+
+let waiting: { saleIds: Set<string>; categories: Set<string>; tags: Set<string> } | null = null;
+
+function refreshListPagesSoon(changes: PageItem[][]): void {
+  if (changes.length === 0) return;
+  if (!waiting) {
+    waiting = { saleIds: new Set(), categories: new Set(), tags: new Set() };
+    setTimeout(() => void refreshListPages(), LIST_PAGE_WINDOW_MS).unref?.();
+  }
+  for (const item of changes.flat()) {
+    if (item.saleId) waiting.saleIds.add(item.saleId);
+    if (item.category) waiting.categories.add(item.category);
+    for (const tag of item.tags ?? []) if ((CURATED_TAGS as readonly string[]).includes(tag)) waiting.tags.add(tag);
+  }
+}
+
+async function cityPages(saleIds: string[]): Promise<string[]> {
+  try {
+    const sales = await prisma.sale.findMany({ where: { id: { in: saleIds } }, select: { city: true, state: true } });
+    const slugs = sales.map((sale) => citySlugFromCityState(sale.city, sale.state)).filter((slug): slug is string => !!slug);
+    return slugs.map((slug) => `/city/${slug}`);
+  } catch (err) {
+    console.error('[itemPageRefresh] could not look up the city pages:', err);
+    return [];
+  }
+}
+
+/** Makes the collected city, category, tag and inspiration pages again. Never throws. */
+export async function refreshListPages(): Promise<void> {
+  if (!waiting) return;
+  const { saleIds, categories, tags } = waiting;
+  waiting = null;
+  try {
+    const paths = new Set(await cityPages([...saleIds]));
+    paths.add('/inspiration');
+    for (const category of categories) {
+      const lower = category.toLowerCase();
+      if (LOWERCASE_CATEGORY_PAGES.includes(lower)) paths.add(`/categories/${lower}`);
+      paths.add(`/categories/${encodeURIComponent(category)}`);
+    }
+    for (const tag of tags) paths.add(`/tags/${tag}`);
+    const wanted = [...paths].slice(0, MAX_LIST_PATHS);
+    for (let i = 0; i < wanted.length; i += LIST_PATHS_PER_REQUEST) {
+      await triggerRevalidation(wanted.slice(i, i + LIST_PATHS_PER_REQUEST));
+    }
+  } catch (err) {
+    console.error('[itemPageRefresh] could not refresh the list pages:', err);
+  }
 }
 
 /** Sales that a possibly held item was just published to. Whether it is held is for the page itself to ask. */
@@ -78,7 +154,9 @@ export function salesWithNewHeldItem(before: PageItem[], after: PageItem[]): str
 export async function refreshItemPages(before: PageItem[], after: PageItem[]): Promise<void> {
   try {
     for (const saleId of salesWithNewHeldItem(before, after)) debouncedTriggerSaleAndCityRevalidation(saleId, null);
-    const paths = pagesToRefresh(before, after);
+    const now = new Date();
+    refreshListPagesSoon(publicChanges(before, after, now));
+    const paths = pagesToRefresh(before, after, now);
     for (let i = 0; i < paths.length; i += PATHS_PER_REQUEST) {
       await triggerRevalidation(paths.slice(i, i + PATHS_PER_REQUEST));
     }

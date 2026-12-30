@@ -37,7 +37,7 @@ import { closeAuction } from '../services/auctionService'; // Auction close flow
 import { haversineDistance } from '../lib/placesService'; // Geofencing for QR scans
 import { resetRapidDraftDebounce, rapidfireAIDebounce, heldAnalysisItems } from './uploadController'; // Rapidfire Mode: AI analysis debounce
 import { evaluateAutoHighValueFlag, shouldRetainAutoFlag } from '../utils/highValueFlagging'; // Feature #371: Auto high-value flagging
-import { awardXp, applyHuntPassMultiplier, XP_AWARDS, spendXp, getSpendableXp, checkMonthlyXpCap } from '../services/xpService'; // Phase 2a: XP awards
+import { awardCappedXp, XP_AWARDS, spendXp, getSpendableXp } from '../services/xpService'; // Phase 2a: XP awards
 import { getRankBenefits } from '../utils/rankUtils'; // Phase 2b: Legendary early access filtering
 import { enqueueFetchEbayComps } from '../jobs/fetchEbayComps'; // ADR-069 Phase 2: Async eBay comps
 import { enqueueMarketplacePostJob } from '../services/marketplace/marketplacePosterService'; // ADR-083
@@ -3096,48 +3096,22 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     // Feature #145: Award XP for condition rating (once per item, when organizer submits a grade)
     // Bug #280 (S720): Previously gated on `!item.conditionGrade`, which blocked the award
     // whenever AI auto-populated conditionGrade (via processRapidDraft) before the
-    // organizer's first manual save. The pointsTransaction lookup below is the
+    // organizer's first manual save. The ledger lookup in awardCappedXp is the
     // authoritative "once per item" guard, so the in-memory check is unnecessary
     // and was suppressing the legitimate award.
     if (gradeFromBody) {
-      try {
-        // Check if this item has already earned CONDITION_RATING XP
-        const existingConditionXp = await prisma.pointsTransaction.findFirst({
-          where: {
-            userId: req.user.id,
-            type: 'CONDITION_RATING',
-            itemId: id,
-          },
-        });
-
-        if (!existingConditionXp) {
-          // Check monthly XP cap for CONDITION_RATING (50 XP/month max)
-          const monthlyRemaining = await checkMonthlyXpCap(req.user.id, 'CONDITION_RATING');
-          if (monthlyRemaining > 0) {
-            // Award XP to the organizer (Hunt Pass 1.5x applied pre-cap, capped at remaining monthly allowance)
-            const baseXp = XP_AWARDS.CONDITION_RATING;
-            const multipliedXp = await applyHuntPassMultiplier(req.user.id, baseXp);
-            const xpToAward = Math.min(multipliedXp, monthlyRemaining);
-            const xpResult = await awardXp(
-              req.user.id,
-              'CONDITION_RATING',
-              xpToAward,
-              {
-                itemId: id,
-                saleId: item.saleId ?? '',
-                description: `Condition rating S-D for item "${updatedItem.title}"`,
-                preMultipliedHuntPassXp: true,
-              }
-            );
-            // Include rank change in response if available
-            if (xpResult?.rankIncreased) {
-              (updatedItem as any).rankIncreased = true;
-              (updatedItem as any).newRank = xpResult.newRank;
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('[xpService] Failed to award condition rating XP:', err);
+      // Once per item, up to MONTHLY_XP_CAPS.CONDITION_RATING a month. Never throws, so it cannot fail the save.
+      const xpResult = await awardCappedXp(
+        req.user.id,
+        'CONDITION_RATING',
+        XP_AWARDS.CONDITION_RATING,
+        { itemId: id, saleId: item.saleId ?? undefined, description: `Condition rating S-D for item "${updatedItem.title}"` },
+        'item'
+      );
+      // Include rank change in response if available
+      if (xpResult?.rankIncreased) {
+        (updatedItem as any).rankIncreased = true;
+        (updatedItem as any).newRank = xpResult.newRank;
       }
     }
 

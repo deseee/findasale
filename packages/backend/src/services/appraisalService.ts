@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma';
-import { awardXp, checkDailyXpCap, XP_AWARDS } from './xpService';
+import { awardXp, withUserXpLock, XP_AWARDS } from './xpService';
 import { createNotification } from '../lib/notificationService';
 import { publicShopperLabel } from '../utils/publicDisplayName';
 
@@ -196,28 +196,18 @@ export const calculateConsensus = async (requestId: string) => {
 
     for (const response of responses) {
       try {
-        // Count how many appraisal selections this user has already had awarded today
-        const todaySelections = await prisma.pointsTransaction.count({
-          where: {
-            userId: response.responderId,
-            type: 'APPRAISAL_SELECTED',
-            createdAt: {
-              gte: today,
-            },
-          },
+        // Counted and paid under the responder's XP lock, so two requests finishing together cannot pay a sixth time
+        const underCap = await withUserXpLock(response.responderId, async (tx) => {
+          const todaySelections = await tx.pointsTransaction.count({
+            where: { userId: response.responderId, type: 'APPRAISAL_SELECTED', createdAt: { gte: today } },
+          });
+          if (todaySelections >= MAX_SELECTIONS_PER_DAY) return false;
+          await awardXp(response.responderId, 'APPRAISAL_SELECTED', XP_AWARD_AMOUNT, {
+            description: `Appraisal response selected in consensus for request ${requestId}`,
+          }, tx);
+          return true;
         });
-
-        // Check if user has already reached the 5-selection cap for today
-        if (todaySelections >= MAX_SELECTIONS_PER_DAY) {
-          cappedResponders.push(response.responderId);
-          continue;
-        }
-
-        // Award XP
-        await awardXp(response.responderId, 'APPRAISAL_SELECTED', XP_AWARD_AMOUNT, {
-          description: `Appraisal response selected in consensus for request ${requestId}`,
-        });
-        awardedResponders.push(response.responderId);
+        (underCap ? awardedResponders : cappedResponders).push(response.responderId);
       } catch (xpError) {
         console.error(
           `[AppraisalService] Failed to award XP to responder ${response.responderId}:`,

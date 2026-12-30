@@ -250,7 +250,6 @@ jobs:
           fi
           exit $STATUS
 
-      # BLOCKING (2026-12-29): the frontend lib tests (node test runner through tsx). They never ran in CI before.
       - name: Frontend tests
         run: |
           set +e
@@ -261,7 +260,7 @@ jobs:
             {
               echo "## ❌ Frontend tests failed"
               echo '```'
-              grep -E "✖|Error" /tmp/frontend-tests.log | sed -E 's/^[[:space:]]+//' | sort -u | head -50
+              grep -E "^\s*(not ok|✖)" /tmp/frontend-tests.log | sort -u | head -50
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi

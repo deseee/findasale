@@ -53,6 +53,7 @@ const makeRes = () => {
   const res: any = {};
   res.status = jest.fn().mockReturnValue(res);
   res.json = jest.fn().mockReturnValue(res);
+  res.set = jest.fn().mockReturnValue(res);
   return res;
 };
 const outcome = (res: any) => ({ code: res.status.mock.calls[0]?.[0] ?? 200, body: res.json.mock.calls[0][0] });

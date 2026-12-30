@@ -10,7 +10,7 @@ import { parseRarityFilter } from '../utils/rarityFilter';
 
 // ---------------------------------------------------------------------------
 // GET /api/items/search
-// Query params: q, category, condition, rarity, saleId, priceMin, priceMax, sort, limit, offset
+// Query params: q, category, condition, rarity, saleId, saleType, saleSubtype, priceMin, priceMax, sort, limit, offset
 // Signed-in shoppers also find the held items their pass or rank opens early.
 // ---------------------------------------------------------------------------
 export const searchItemsHandler = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -19,6 +19,8 @@ export const searchItemsHandler = async (req: AuthRequest, res: Response): Promi
     const category = (req.query.category as string | undefined)?.trim() || undefined;
     const condition = (req.query.condition as string | undefined)?.trim() || undefined;
     const saleId = (req.query.saleId as string | undefined)?.trim() || undefined;
+    const saleType = (req.query.saleType as string | undefined)?.trim() || undefined;
+    const saleSubtype = (req.query.saleSubtype as string | undefined)?.trim() || undefined;
 
     const priceMin = req.query.priceMin !== undefined
       ? parseFloat(req.query.priceMin as string)
@@ -55,7 +57,7 @@ export const searchItemsHandler = async (req: AuthRequest, res: Response): Promi
     const viewer = req.user ?? undefined;
     if (viewer) res.set('Cache-Control', 'private, no-store'); // their own results, never for a shared cache
 
-    const result = await searchItems({ q, category, condition, rarity, saleId, priceMin, priceMax, sort, limit, offset, viewer });
+    const result = await searchItems({ q, category, condition, rarity, saleId, saleType, saleSubtype, priceMin, priceMax, sort, limit, offset, viewer });
 
     res.json(result);
   } catch (err) {

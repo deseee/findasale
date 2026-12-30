@@ -12,13 +12,14 @@
  * WHAT COUNTS: positive ledger rows created on or after the season start (Jan 1 00:00 UTC).
  * Spends are negative rows and are ignored (spending never lowers a season score). Chargeback
  * clawbacks (type CHARGEBACK_XP_CLAWBACK) ARE subtracted so a disputed purchase does not keep a
- * place. Members flagged fraudSuspect never appear.
+ * place. Flagged, suspended and deleted accounts never appear (lib/huntPass goodStandingWhere, as on every other board).
  *
  * QUERY SHAPE: one grouped query (GROUP BY userId, SUM(points), ORDER BY sum DESC, LIMIT) plus one
  * grouped query for clawbacks over that bounded candidate set. No full-table load.
  */
 import { prisma } from '../lib/prisma';
 import { rankAtLeastWhere, type ExplorerRankName } from '../lib/explorerRank';
+import { goodStandingWhere } from '../lib/huntPass';
 
 /** Members eligible for the seasonal board (documented as "Sage+" in ADR-EXPLORER_GUILD_RANK_ARCHITECTURE s8.2). */
 export const SEASON_BOARD_MIN_RANK: ExplorerRankName = 'SAGE';
@@ -54,7 +55,7 @@ export async function getSeasonXpLeaders(opts: {
       createdAt,
       points: { gt: 0 },
       type: { not: 'BOOST_REFUND' }, // XP given back was not earned
-      user: { ...rankAtLeastWhere(SEASON_BOARD_MIN_RANK), fraudSuspect: false },
+      user: { ...rankAtLeastWhere(SEASON_BOARD_MIN_RANK), ...goodStandingWhere() },
     },
     _sum: { points: true },
     orderBy: { _sum: { points: 'desc' } },

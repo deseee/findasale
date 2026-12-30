@@ -575,6 +575,12 @@ describe('treasure hunt', () => {
     expect(huntXp(RUNNER)).toBe(0);
   });
 
+  it('the last clue sent three times at once pays the completion bonus once', async () => {
+    currentSale = 'a';
+    await Promise.all([1, 2, 3].map(() => send(markClueFound, SHOPPER, { saleId: 'a', clueId: 'q1' })));
+    expect(ledger.filter((r) => r.type === 'TREASURE_HUNT_COMPLETION')).toHaveLength(1);
+  });
+
   it('a clue at another sale pays both', async () => {
     currentSale = 'a';
     const res = await send(markClueFound, SHOPPER, { saleId: 'a', clueId: 'q1' });
@@ -601,6 +607,22 @@ describe('monthly caps', () => {
     expect((await awardCappedXp(SHOPPER, type, base))?.xpAwarded).toBe(base);
   });
 
+  it('auction wins count toward their cap under the name they are written with', async () => {
+    addUser(SHOPPER, PASS);
+    await Promise.all([...Array(8).keys()].map((i) => awardCappedXp(SHOPPER, 'AUCTION', 20, { itemId: `i${i}`, saleId: 'a' })));
+    expect(ledger.map((r) => [r.type, r.points])).toEqual([['AUCTION_WIN', 30], ['AUCTION_WIN', 30], ['AUCTION_WIN', 30], ['AUCTION_WIN', 10]]);
+    expect(await awardCappedXp(SHOPPER, 'AUCTION', 20)).toBeNull();
+  });
+
+  it('condition grades: once per item, 50 XP a month, also when they land at once', async () => {
+    const grade = (i: number) => awardCappedXp(SHOPPER, 'CONDITION_RATING', 5, { itemId: `i${i}` }, 'item');
+    await Promise.all([1, 1, 1, 1].map(grade));
+    expect(ledger).toHaveLength(1);
+    await Promise.all([...Array(14).keys()].map(grade));
+    expect(ledger).toHaveLength(10);
+    expect(new Set(ledger.map((r) => r.itemId)).size).toBe(10);
+  });
+
   it('the cap holds with a Hunt Pass, and nothing is awarded when it cannot be read', async () => {
     addUser(SHOPPER, PASS);
     for (let i = 0; i < 5; i++) await awardCappedXp(SHOPPER, 'REFERRAL_SIGNUP', 20);
@@ -620,6 +642,7 @@ describe('RSVPs and haul posts sent at the same moment stay inside their monthly
     db.saleRSVP = {
       findUnique: jest.fn(async ({ where }: any) => (going.has(where.saleId_userId.saleId) ? { id: 'r' } : null)),
       create: jest.fn(async ({ data }: any) => { going.add(data.saleId); return data; }),
+      delete: jest.fn(async () => { going.delete('r0'); return {}; }), // only r0 is ever taken back here
     };
     db.uGCPhoto = { create: jest.fn(async ({ data }: any) => ({ id: 1, ...data })) };
     for (let i = 0; i < 14; i++) sales.set(`r${i}`, { ...sales.get('a')!, id: `r${i}`, organizer: { userId: RUNNER } });
@@ -635,6 +658,17 @@ describe('RSVPs and haul posts sent at the same moment stay inside their monthly
     expect(rowsOf('RSVP')).toHaveLength(paid as number);
     expect(points('RSVP')).toBe(20);
     expect(users.get(SHOPPER)!.guildXp).toBe(20);
+  });
+
+  it('an RSVP taken back and given again pays once per sale, ever', async () => {
+    for (let i = 0; i < 5; i++) await send(toggleSaleRSVP, SHOPPER, { id: 'r0' }); // on, off, on, off, on
+    expect(rowsOf('RSVP')).toHaveLength(1);
+    await send(toggleSaleRSVP, SHOPPER, { id: 'r1' });
+    expect(rowsOf('RSVP').map((r) => r.saleId)).toEqual(['r0', 'r1']);
+    jest.setSystemTime(new Date('2026-12-02T12:00:00Z'));
+    await send(toggleSaleRSVP, SHOPPER, { id: 'r0' });
+    expect((await send(toggleSaleRSVP, SHOPPER, { id: 'r0' })).body.isGoing).toBe(true);
+    expect(rowsOf('RSVP')).toHaveLength(2);
   });
 
   it('haul posts: the author is paid for 4 a month, the organizer up to their cap', async () => {

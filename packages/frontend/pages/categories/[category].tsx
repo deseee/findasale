@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { GetStaticProps, GetStaticPaths } from 'next';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
+import { useAuth } from '../../components/AuthContext';
 import { formatCategoryLabel } from '../../lib/itemConstants';
 import { SkeletonCard } from '../../components/SkeletonCards';
 import { getItemImageUrl } from '../../lib/imageUtils';
@@ -128,8 +129,11 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
   const router = useRouter();
   const { category } = router.query as { category: string };
 
+  const { user } = useAuth();
+
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['category-items', category],
+    // Per person: a pass or a rank opens items early, so one member's list is never shown to the next.
+    queryKey: ['category-items', category, user?.id ?? null],
     queryFn: async () => {
       const res = await api.get(`/search/categories/${category}`);
       return res.data as {
@@ -140,7 +144,9 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
     },
     enabled: !!category,
     staleTime: 60_000,
-    initialData: initialData && category ? initialData : undefined,
+    // The saved page holds the public list. A member sees it only while their own loads.
+    initialData: initialData && category && !user ? initialData : undefined,
+    placeholderData: user ? initialData : undefined,
   });
 
   const label = category
@@ -342,9 +348,11 @@ export const getStaticProps: GetStaticProps = async ({ params }) => {
     const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || process.env.INTERNAL_API_URL || 'http://localhost:4000/api';
     const res = await serverFetch(`${apiBaseUrl}/search/categories/${category}`);
 
-    if (!res.ok) {
-      return { notFound: true };
+    if (res.status === 404) {
+      return { notFound: true, revalidate: 3600 };
     }
+    // Any other failure is ours, not a missing category: the catch below retries it instead of saving a 404.
+    if (!res.ok) throw new Error(`/search/categories returned ${res.status}`);
 
     const data = await res.json() as {
       category: string;

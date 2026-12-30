@@ -29,15 +29,18 @@ const ItemSearch: React.FC<ItemSearchProps> = ({
 }) => {
   const [localValue, setLocalValue] = useState(value);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typed = useRef(value);
 
-  // Sync external value changes (e.g. URL navigation)
+  // Sync external value changes (e.g. URL navigation). What was being typed then no longer counts.
   useEffect(() => {
     setLocalValue(value);
+    if (value !== typed.current && debounceRef.current) clearTimeout(debounceRef.current);
   }, [value]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const next = e.target.value;
     setLocalValue(next);
+    typed.current = next;
     onChange(next);
 
     if (debounceRef.current) clearTimeout(debounceRef.current);

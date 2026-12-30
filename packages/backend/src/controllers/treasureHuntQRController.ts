@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
-import { awardXp, XP_AWARDS, checkDailyXpCap, computeTreasureHuntScanXp } from '../services/xpService';
+import { awardXp, XP_AWARDS, checkDailyXpCap, computeTreasureHuntScanXp, withUserXpLock } from '../services/xpService';
 import { isOwnSaleForXp, noSaleVisitXpMessage } from '../services/saleVisitXpService';
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // sale window, rate limits, radius and impossible-speed guard (2026-09-29)
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
@@ -333,17 +333,20 @@ export async function markClueFound(req: AuthRequest, res: Response) {
     let rankIncreased = false;
     let newRank: string | undefined;
     try {
-      const dailyRemaining = await checkDailyXpCap(req.user.id, 'TREASURE_HUNT_SCAN');
-      const multipliedXp = await computeTreasureHuntScanXp(req.user.id, req.user.explorerRank ?? 'INITIATE');
-      const xpToAward = ownSale ? 0 : Math.min(multipliedXp, dailyRemaining);
-      if (xpToAward > 0) {
-        const xpResult = await awardXp(req.user.id, 'TREASURE_HUNT_SCAN', xpToAward, {
-          saleId,
-          description: `Treasure Hunt QR Clue found: ${clueId}`,
-          preMultipliedHuntPassXp: true,
+      if (!ownSale) {
+        const userId = req.user.id;
+        const multipliedXp = await computeTreasureHuntScanXp(userId, req.user.explorerRank ?? 'INITIATE');
+        const xpResult = await withUserXpLock(userId, async (tx) => {
+          const xpToAward = Math.min(multipliedXp, await checkDailyXpCap(userId, 'TREASURE_HUNT_SCAN', tx));
+          if (xpToAward <= 0) return null;
+          return awardXp(userId, 'TREASURE_HUNT_SCAN', xpToAward, {
+            saleId,
+            description: `Treasure Hunt QR Clue found: ${clueId}`,
+            preMultipliedHuntPassXp: true,
+          }, tx);
         });
-        xpEarned = xpToAward;
         if (xpResult) {
+          xpEarned = xpResult.xpAwarded;
           rankIncreased = xpResult.rankIncreased;
           newRank = xpResult.newRank;
         }
@@ -370,34 +373,26 @@ export async function markClueFound(req: AuthRequest, res: Response) {
     const completed = userScans >= totalClues;
 
     if (completed && !ownSale) {
-      // Check if user has already received completion bonus for this sale
-      const alreadyCompleted = await prisma.pointsTransaction.findFirst({
-        where: {
-          userId: req.user.id,
-          type: 'TREASURE_HUNT_COMPLETION',
-          saleId,
-        },
-      });
-
-      if (!alreadyCompleted) {
-        // Award completion bonus XP (one-time per hunt, subject to daily cap)
-        try {
-          const dailyRemaining = await checkDailyXpCap(req.user.id, 'TREASURE_HUNT_COMPLETION');
-          const bonusToAward = Math.min(XP_AWARDS.TREASURE_HUNT_COMPLETION, dailyRemaining);
-          if (bonusToAward > 0) {
-            bonusXp = bonusToAward;
-            const bonusResult = await awardXp(req.user.id, 'TREASURE_HUNT_COMPLETION', bonusToAward, {
-              saleId,
-              description: `Treasure Hunt QR completed: ${saleId}`,
-            });
-            if (bonusResult) {
-              bonusRankIncreased = bonusResult.rankIncreased;
-              bonusNewRank = bonusResult.newRank;
-            }
-          }
-        } catch (err) {
-          console.warn('[treasureHuntQR] Failed to award completion bonus XP:', err);
+      // Completion bonus: once per hunt, checked under the member's XP lock so two last clues at once cannot pay it twice
+      try {
+        const userId = req.user.id;
+        const bonusResult = await withUserXpLock(userId, async (tx) => {
+          const alreadyCompleted = await tx.pointsTransaction.findFirst({ where: { userId, type: 'TREASURE_HUNT_COMPLETION', saleId } });
+          if (alreadyCompleted) return null;
+          const bonusToAward = Math.min(XP_AWARDS.TREASURE_HUNT_COMPLETION, await checkDailyXpCap(userId, 'TREASURE_HUNT_COMPLETION', tx));
+          if (bonusToAward <= 0) return null;
+          return awardXp(userId, 'TREASURE_HUNT_COMPLETION', bonusToAward, {
+            saleId,
+            description: `Treasure Hunt QR completed: ${saleId}`,
+          }, tx);
+        });
+        if (bonusResult) {
+          bonusXp = bonusResult.xpAwarded;
+          bonusRankIncreased = bonusResult.rankIncreased;
+          bonusNewRank = bonusResult.newRank;
         }
+      } catch (err) {
+        console.warn('[treasureHuntQR] Failed to award completion bonus XP:', err);
       }
     }
 

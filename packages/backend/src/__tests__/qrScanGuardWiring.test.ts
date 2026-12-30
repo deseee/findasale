@@ -19,7 +19,7 @@ function fnBody(src: string, name: string): string {
 
 const cases: Array<{ file: string; fn: string; awardMarkers: string[] }> = [
   { file: 'controllers/itemController.ts', fn: 'recordQrScan', awardMarkers: ["awardXp(userId, 'TREASURE_HUNT_SCAN'", 'prisma.userBadge'] },
-  { file: 'controllers/treasureHuntQRController.ts', fn: 'markClueFound', awardMarkers: ['treasureHuntQRScan.create', "awardXp(req.user.id, 'TREASURE_HUNT_SCAN'"] },
+  { file: 'controllers/treasureHuntQRController.ts', fn: 'markClueFound', awardMarkers: ['treasureHuntQRScan.create', "awardXp(userId, 'TREASURE_HUNT_SCAN'"] },
   { file: 'controllers/saleController.ts', fn: 'checkInToSale', awardMarkers: ['awardSaleVisitXp({', "awardStampDetailed(userId, 'ATTEND_SALE'"] },
   // 2026-09-30: the second check-in path (POST /api/reservations/checkin) runs the same guard before it writes or stamps.
   { file: 'controllers/reservationController.ts', fn: 'checkinAtSale', awardMarkers: ['prisma.saleCheckin.create', "awardStamp(userId, 'ATTEND_SALE'"] },

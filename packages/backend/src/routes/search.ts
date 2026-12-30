@@ -5,7 +5,7 @@ import { prisma } from '../lib/prisma';
 import { getVisionLabels } from '../services/cloudAIService';
 import { upload } from '../controllers/uploadController';
 import { notifyOnSearch } from '../controllers/searchNotificationController'; // #455
-import { searchItemSaleIds } from '../services/itemSearchService';
+import { notEmbargoedSql, searchItemSaleIds } from '../services/itemSearchService';
 import { parseRarityFilter, rarityWhere } from '../utils/rarityFilter';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { searchLimiter } from '../middleware/rateLimiter';
@@ -18,6 +18,13 @@ import { saleDateFields, withSaleDateFields } from '../utils/saleTimeZone';
 import { notEmbargoedForPublicWhere, notEmbargoedForViewerWhere } from '../lib/saleLocationPrivacy'; // 2026-10-13: public lists never show items still in an early-access window
 
 const router = Router();
+
+/** The early access rule for whoever asks: a member's own, or the public one. A member's answer is kept by no cache. */
+function earlyAccessFor(req: AuthRequest, res: Response, now: Date): Prisma.ItemWhereInput {
+  if (!req.user) return notEmbargoedForPublicWhere(now);
+  res.set('Cache-Control', 'private, no-store');
+  return notEmbargoedForViewerWhere(req.user, now);
+}
 
 // Search query validation schemas
 const searchQuerySchema = z.object({
@@ -64,7 +71,6 @@ const randomQuerySchema = z.object({
 router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, res: Response) => {
   try {
     const viewer = req.user ?? undefined;
-    if (viewer) res.set('Cache-Control', 'private, no-store');
     const validatedQuery = searchQuerySchema.parse(req.query);
     const { q, type, page, limit, priceMin, priceMax, condition, rarity, category, saleStatus, sortBy, saleType, saleSubtype, asOf } = validatedQuery;
     const skip = (page - 1) * limit;
@@ -96,12 +102,17 @@ router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, re
         { title: { contains: q, mode: 'insensitive' } },
         { description: { contains: q, mode: 'insensitive' } },
       ],
-      sale: { status: 'PUBLISHED', ...(itemSaleGates.length > 0 ? { AND: itemSaleGates } : {}) },
+      sale: {
+        status: 'PUBLISHED',
+        ...(saleType ? { saleType } : {}),
+        ...(saleSubtype ? { saleSubtype } : {}),
+        ...(itemSaleGates.length > 0 ? { AND: itemSaleGates } : {}),
+      },
       // AND-ed, not spread: PUBLIC_ITEM_FILTER's own `status` key used to overwrite status: 'AVAILABLE' (2026-10-13)
       AND: [
         PUBLIC_ITEM_FILTER,
         { status: 'AVAILABLE' },
-        viewer ? notEmbargoedForViewerWhere(viewer, now) : notEmbargoedForPublicWhere(now),
+        earlyAccessFor(req, res, now),
         ...(rarity ? [rarityWhere(rarity)] : []),
       ],
     };
@@ -272,9 +283,11 @@ router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, re
 /**
  * GET /api/search/categories/:category?page=&limit=
  * Phase 29: Browse available items by category across all published sales.
+ * A signed-in shopper also gets the held items their pass or rank opens early.
  */
-router.get('/categories/:category', async (req: Request, res: Response) => {
+router.get('/categories/:category', optionalAuthenticate, async (req: AuthRequest, res: Response) => {
   try {
+    const earlyAccess = earlyAccessFor(req, res, new Date());
     const { category } = req.params;
     const validatedQuery = categoriesQuerySchema.parse(req.query);
     const { page, limit } = validatedQuery;
@@ -284,7 +297,7 @@ router.get('/categories/:category', async (req: Request, res: Response) => {
       category: { equals: category, mode: 'insensitive' as const },
       sale: { status: 'PUBLISHED' },
       // AND-ed, not spread: PUBLIC_ITEM_FILTER's own `status` key used to overwrite status: 'AVAILABLE' (2026-10-13)
-      AND: [PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }, notEmbargoedForPublicWhere(new Date())],
+      AND: [PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }, earlyAccess],
     };
 
     const [items, total] = await Promise.all([
@@ -348,9 +361,12 @@ router.get('/categories/:category', async (req: Request, res: Response) => {
  * Feature #10: Serendipity Search — returns random available items from active sales.
  * All query params are optional. If lat/lng/radiusMiles provided, filters by proximity.
  * Uses ORDER BY RANDOM() for genuine serendipity on every request.
+ * A signed-in shopper also gets the held items their pass or rank opens early.
  */
-router.get('/random', async (req: Request, res: Response) => {
+router.get('/random', optionalAuthenticate, async (req: AuthRequest, res: Response) => {
   try {
+    const viewer = req.user ?? undefined;
+    if (viewer) res.set('Cache-Control', 'private, no-store');
     const validatedQuery = randomQuerySchema.parse(req.query);
     const { limit, maxPrice, category, lat, lng, radiusMiles } = validatedQuery;
 
@@ -401,18 +417,13 @@ router.get('/random', async (req: Request, res: Response) => {
         ) <= ${radiusKm}`
       : Prisma.empty;
 
-    // Same gates as PUBLIC_ITEM_FILTER + notEmbargoedForPublicWhere, in SQL: no hidden, grace-locked, consignor-tag
-    // or soft-deleted items, and nothing still inside an early-access window (Hunt Pass embargo, fresh RARE /
-    // LEGENDARY rarity delay, Legendary before legendaryVisibleAt).
+    // Same gates as PUBLIC_ITEM_FILTER, in SQL: no hidden, grace-locked, consignor-tag or soft-deleted items. Plus the
+    // early access rule of item search: nothing this viewer has to wait for (built from constants, never from the request).
     const embargoCondition = Prisma.sql`
         AND i."isActive" = true
         AND i."listingType" IS DISTINCT FROM 'CONSIGNOR_TAG'
         AND i."deletedAt" IS NULL
-        AND s."deletedAt" IS NULL
-        AND (i."earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= NOW())
-        AND NOT (i.rarity = 'LEGENDARY' AND i."legendaryVisibleAt" IS NULL AND i."createdAt" > NOW() - INTERVAL '12 hours')
-        AND NOT (i.rarity = 'RARE' AND i."createdAt" > NOW() - INTERVAL '6 hours')
-        AND NOT ((i."isLegendary" = true OR i.rarity = 'LEGENDARY') AND i."legendaryVisibleAt" IS NOT NULL AND i."legendaryVisibleAt" > NOW())`;
+        AND s."deletedAt" IS NULL${Prisma.raw(notEmbargoedSql(viewer))}`;
 
     // #105: SQL Injection hardening - already using Prisma.sql template with Prisma.raw conditions
     const rows = await prisma.$queryRaw<RawItem[]>(Prisma.sql`
@@ -488,6 +499,7 @@ router.get('/random', async (req: Request, res: Response) => {
  * CD2 Phase 3: Visual search — upload photo, extract Vision API labels, search items.
  * Accepts: multipart form data with image file
  * Returns: { detectedLabels: string[], results: Item[] }
+ * A signed-in shopper also gets the held items their pass or rank opens early.
  */
 router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo'), async (req: Request, res: Response) => { // public, no auth needed — visual search is open to guests
   try {
@@ -538,7 +550,7 @@ router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo
         ],
         sale: { status: 'PUBLISHED' },
         // AND-ed, not spread: PUBLIC_ITEM_FILTER's own `status` key used to overwrite status: 'AVAILABLE' (2026-10-13)
-        AND: [PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }, notEmbargoedForPublicWhere(new Date())],
+        AND: [PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }, earlyAccessFor(req as AuthRequest, res, new Date())],
       },
       select: {
         id: true,

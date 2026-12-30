@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
-import { awardXp, checkMonthlyXpCap, applyHuntPassMultiplier, XP_AWARDS } from './xpService';
+import { awardXp, checkMonthlyXpCap, applyHuntPassMultiplier, withUserXpLock, XP_AWARDS } from './xpService';
 import { checkAndAward } from './achievementService'; // Feature #58: Achievement tracking
 
 const REWARD_POINTS_PER_REFERRAL = 50;
@@ -165,62 +165,41 @@ export async function awardOrganizerClaimedXp(
   organizerId: string,
 ): Promise<{ success: boolean; xpAwarded: number; capRemaining: number } | null> {
   try {
-    // Find matching introduction record
-    const introduction = await prisma.shopperOrganizerIntroduction.findUnique({
-      where: {
-        shopperId_organizerId: {
-          shopperId,
-          organizerId,
+    const introductionKey = { shopperId_organizerId: { shopperId, organizerId } };
+    // Hunt Pass multiplier first, the monthly cap after it
+    const xpToAward = await applyHuntPassMultiplier(shopperId, XP_AWARDS.SHOPPER_INTRODUCED_ORGANIZER_CLAIMED);
+
+    // The introduction, the cap, the award and the claimed mark all happen under the shopper's XP lock, so one claim
+    // reported twice pays once and two claims at the same moment stay inside the cap.
+    const outcome = await withUserXpLock(shopperId, async (tx) => {
+      const introduction = await tx.shopperOrganizerIntroduction.findUnique({ where: introductionKey });
+      // Not found or already claimed
+      if (!introduction || introduction.claimedAt) return null;
+
+      const capRemaining = await checkMonthlyXpCap(shopperId, 'ORGANIZER_CLAIMED_MONTHLY', tx);
+      if (capRemaining <= 0) return { awardAmount: 0, capRemaining: 0 };
+
+      const awardAmount = Math.min(capRemaining, xpToAward);
+      const result = await awardXp(
+        shopperId,
+        'SHOPPER_INTRODUCED_ORGANIZER_CLAIMED',
+        awardAmount,
+        {
+          description: `Organizer claim by organizer ${organizerId}`,
+          preMultipliedHuntPassXp: true,
         },
-      },
+        tx,
+      );
+      if (!result) return null;
+
+      await tx.shopperOrganizerIntroduction.update({ where: introductionKey, data: { claimedAt: new Date() } });
+      return { awardAmount, capRemaining: capRemaining - awardAmount };
     });
 
-    // Not found or already claimed
-    if (!introduction || introduction.claimedAt) {
-      return null;
+    if (!outcome) return null;
+    if (outcome.awardAmount === 0) {
+      return { success: false, xpAwarded: 0, capRemaining: 0 };
     }
-
-    // Check monthly XP cap
-    const capRemaining = await checkMonthlyXpCap(shopperId, 'ORGANIZER_CLAIMED_MONTHLY');
-    if (capRemaining <= 0) {
-      return {
-        success: false,
-        xpAwarded: 0,
-        capRemaining: 0,
-      };
-    }
-
-    // Award XP with Hunt Pass multiplier
-    const baseXp = XP_AWARDS.SHOPPER_INTRODUCED_ORGANIZER_CLAIMED;
-    const xpToAward = await applyHuntPassMultiplier(shopperId, baseXp);
-    const awardAmount = Math.min(capRemaining, xpToAward);
-
-    const result = await awardXp(
-      shopperId,
-      'SHOPPER_INTRODUCED_ORGANIZER_CLAIMED',
-      awardAmount,
-      {
-        description: `Organizer claim by organizer ${organizerId}`,
-        preMultipliedHuntPassXp: true,
-      },
-    );
-
-    if (!result) {
-      return null;
-    }
-
-    // Mark introduction as claimed
-    await prisma.shopperOrganizerIntroduction.update({
-      where: {
-        shopperId_organizerId: {
-          shopperId,
-          organizerId,
-        },
-      },
-      data: {
-        claimedAt: new Date(),
-      },
-    });
 
     // Feature #58: Award ORGANIZER_CLAIMED achievement (fire-and-forget)
     checkAndAward(shopperId, 'ORGANIZER_CLAIMED').catch(err =>
@@ -229,8 +208,8 @@ export async function awardOrganizerClaimedXp(
 
     return {
       success: true,
-      xpAwarded: awardAmount,
-      capRemaining: capRemaining - awardAmount,
+      xpAwarded: outcome.awardAmount,
+      capRemaining: outcome.capRemaining,
     };
   } catch (error) {
     console.error('[referralService] awardOrganizerClaimedXp error:', error);

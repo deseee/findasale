@@ -107,11 +107,8 @@ jest.mock('../services/suppressionService', () => ({
 // every award and would have hidden an XP-parity regression entirely). Individual tests
 // override it to assert the exhausted-cap branch.
 var mockAwardXp = jest.fn();
-var mockCheckMonthlyXpCap = jest.fn();
 jest.mock('../services/xpService', () => ({
-  awardXp: mockAwardXp,
-  applyHuntPassMultiplier: jest.fn(async (_u: string, xp: number) => xp),
-  checkMonthlyXpCap: mockCheckMonthlyXpCap,
+  awardCappedXp: mockAwardXp, // multiplier, monthly cap and lock are tested in saleVisitXp.test.ts
   XP_AWARDS: { AUCTION_WIN: 20 },
 }));
 
@@ -186,8 +183,6 @@ describe('Auction close — configured premium & reserve parity', () => {
     mockCreateSquareCheckoutLink.mockReset();
     mockAwardXp.mockReset();
     mockAwardXp.mockResolvedValue(undefined);
-    mockCheckMonthlyXpCap.mockReset();
-    mockCheckMonthlyXpCap.mockResolvedValue(1000); // permissive unless a test says otherwise
     // Not @unique on Purchase (see file header) -- one shared resolved value for every call.
     mockCreateSquareCheckoutLink.mockResolvedValue({
       ok: true,
@@ -390,10 +385,9 @@ describe('Auction close — configured premium & reserve parity', () => {
 
       await endAuctions();
 
-      expect(mockAwardXp).toHaveBeenCalledWith(bidder.id, 'AUCTION_WIN', 20, {
+      expect(mockAwardXp).toHaveBeenCalledWith(bidder.id, 'AUCTION', 20, {
         itemId: item.id,
         saleId: sale.id,
-        preMultipliedHuntPassXp: true,
       });
       console.log('✓ auctionJob: AUCTION_WIN XP awarded — the baseline the manual close now mirrors');
     });
@@ -519,10 +513,9 @@ describe('Auction close — configured premium & reserve parity', () => {
 
       expect(result.outcome).toBe('SOLD');
       expect(mockAwardXp).toHaveBeenCalledTimes(1);
-      expect(mockAwardXp).toHaveBeenCalledWith(bidder.id, 'AUCTION_WIN', 20, {
+      expect(mockAwardXp).toHaveBeenCalledWith(bidder.id, 'AUCTION', 20, {
         itemId: item.id,
         saleId: sale.id,
-        preMultipliedHuntPassXp: true,
       });
       console.log('✓ manual close: AUCTION_WIN XP awarded, identical call shape to the cron');
     });
@@ -544,8 +537,8 @@ describe('Auction close — configured premium & reserve parity', () => {
       console.log('✓ manual close double-fire: one XP award, not two');
     });
 
-    it('should award NO XP when the monthly AUCTION cap is exhausted', async () => {
-      mockCheckMonthlyXpCap.mockResolvedValue(0);
+    it('should close the auction as usual when the monthly AUCTION cap is exhausted', async () => {
+      mockAwardXp.mockResolvedValue(null);
       const { item } = await makeEndedLot({
         title: 'manual xp capped',
         bidAmount: 45,
@@ -555,8 +548,7 @@ describe('Auction close — configured premium & reserve parity', () => {
       const result = await closeAuction(item.id);
 
       expect(result.outcome).toBe('SOLD');
-      expect(mockAwardXp).not.toHaveBeenCalled();
-      console.log('✓ manual close: monthly cap respected, no XP awarded');
+      console.log('✓ manual close: no XP left this month, auction still closed');
     });
 
     it('should still close the auction when the XP service throws', async () => {
