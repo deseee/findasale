@@ -4,8 +4,8 @@
  */
 import { prisma } from '../lib/prisma';
 import { MIN_CARD_SALE_CENTS } from '../utils/feeCalculator';
-import { latestUtcDay, nextUtcDay, prorateRentCents, utcMonth } from './boothRentPeriod';
-import { notifyBoothRentUnpaid } from './vendorBoothLifecycleNotificationService';
+import { latestUtcDay, nextUtcDay, prorateRentCents, utcMonth, type RentChange } from './boothRentPeriod';
+import { notifyBoothRentUnpaid, type RentSoFar } from './vendorBoothLifecycleNotificationService';
 
 /** Statuses the organizer can turn into PAID_BY_HAND. */
 const MARK_PAID_STATUSES = [
@@ -79,6 +79,38 @@ export async function endRentAutoPay(boothId: string): Promise<void> {
 }
 
 type EndingBooth = { id: string; hubId: string; boothFee: unknown; confirmedAt: Date | null; createdAt: Date };
+type RecordedDays = { periodStart: Date; periodEnd: Date };
+
+/** The days of one month up to `to` (not counted) that the booth was used and no row holds yet, with their rent. Null when there are none. */
+function openDays(booth: EndingBooth, month: { start: Date; end: Date }, to: Date, changes: RentChange[], rows: RecordedDays[]): { from: Date; to: Date; amountCents: number } | null {
+  const recorded = rows.filter((r) => r.periodStart >= month.start && r.periodStart < month.end).map((r) => r.periodEnd);
+  const from = latestUtcDay(month.start, booth.confirmedAt ?? booth.createdAt, ...recorded);
+  if (from >= to) return null;
+  const amountCents = prorateRentCents(Math.round(Number(booth.boothFee) * 100), from, month.start, month.end, changes, to);
+  return amountCents > 0 ? { from, to, amountCents } : null;
+}
+
+/** Rent changes and recorded days of a booth since `since`. */
+const rentHistory = (boothId: string, since: Date) =>
+  Promise.all([
+    prisma.vendorBoothRentChange.findMany({ where: { vendorBoothId: boothId, changedAt: { gte: since } } }),
+    prisma.vendorBoothFeeCharge.findMany({ where: { vendorBoothId: boothId, periodStart: { gte: since } }, select: { periodStart: true, periodEnd: true } }),
+  ]);
+
+/**
+ * For the organizer's notice when automatic payment ends: this month's rent for the days used so far, today included. Nothing is
+ * recorded or charged here; the monthly run records the whole month. Null when there is none. Never throws.
+ */
+export async function rentSoFarThisMonth(booth: EndingBooth, now: Date = new Date()): Promise<RentSoFar | null> {
+  try {
+    const month = utcMonth(now);
+    const [changes, rows] = await rentHistory(booth.id, month.start);
+    return openDays(booth, month, nextUtcDay(now), changes, rows);
+  } catch (err) {
+    console.error(`[booth-rent] Could not work out this month's rent so far for booth ${booth.id}:`, err);
+    return null;
+  }
+}
 
 /** A confirmed booth was cancelled, rejected or removed: its used days are recorded as unpaid and nothing is charged any more. */
 export async function endBoothRent(booth: EndingBooth, now: Date = new Date()): Promise<void> {
@@ -94,21 +126,15 @@ export async function endBoothRent(booth: EndingBooth, now: Date = new Date()): 
 async function recordRentAtBoothEnd(booth: EndingBooth, now: Date): Promise<void> {
   try {
     const months = [utcMonth(now, -1), utcMonth(now)];
-    const [changes, rows] = await Promise.all([
-      prisma.vendorBoothRentChange.findMany({ where: { vendorBoothId: booth.id, changedAt: { gte: months[0].start } } }),
-      prisma.vendorBoothFeeCharge.findMany({ where: { vendorBoothId: booth.id, periodStart: { gte: months[0].start } }, select: { periodStart: true, periodEnd: true } }),
-    ]);
-    const rentCents = Math.round(Number(booth.boothFee) * 100);
+    const [changes, rows] = await rentHistory(booth.id, months[0].start);
     const used = nextUtcDay(now);
     for (const month of months) {
-      const to = used < month.end ? used : month.end;
-      const recorded = rows.filter((r) => r.periodStart >= month.start && r.periodStart < month.end).map((r) => r.periodEnd);
-      const from = latestUtcDay(month.start, booth.confirmedAt ?? booth.createdAt, ...recorded);
-      if (from >= to) continue;
-      const amountCents = prorateRentCents(rentCents, from, month.start, month.end, changes, to);
-      if (amountCents <= 0) continue;
+      const open = openDays(booth, month, used < month.end ? used : month.end, changes, rows);
+      if (!open) continue;
       try {
-        await prisma.vendorBoothFeeCharge.create({ data: unpaidRentRow(booth, { periodStart: month.start, periodEnd: to, from, amountCents }) });
+        await prisma.vendorBoothFeeCharge.create({
+          data: unpaidRentRow(booth, { periodStart: month.start, periodEnd: open.to, from: open.from, amountCents: open.amountCents }),
+        });
       } catch (err: any) {
         if (err?.code !== 'P2002') throw err; // recorded by another request
       }

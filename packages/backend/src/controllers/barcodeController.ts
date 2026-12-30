@@ -8,7 +8,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { lookupByBarcode, EbayCatalogResult } from '../services/ebayCatalogLookup';
-import { isEbayRateLimited, trackEbayCall } from '../lib/ebayRateLimiter';
+import { isEbayRateLimited } from '../lib/ebayRateLimiter';
 
 const MAX_CODE_LENGTH = 64;
 
@@ -39,8 +39,8 @@ export const lookupBarcode = async (req: AuthRequest, res: Response): Promise<vo
   }
   const upperType = codeType.toUpperCase();
 
-  // Numeric barcode types must consist solely of digits
-  if (NUMERIC_CODE_TYPES.has(upperType) && !/^\d+$/.test(trimmedCode)) {
+  // Numeric barcode types must consist solely of digits (an ISBN-10 may end in X)
+  if (NUMERIC_CODE_TYPES.has(upperType) && !(upperType === 'ISBN' ? /^\d+X?$/i : /^\d+$/).test(trimmedCode)) {
     res.status(400).json({ message: `Invalid ${codeType} barcode. Expected digits only.` });
     return;
   }
@@ -53,8 +53,8 @@ export const lookupBarcode = async (req: AuthRequest, res: Response): Promise<vo
 
   let result: EbayCatalogResult | null;
   try {
-    trackEbayCall(); // counted for every attempt: a lookup with no match still uses the daily allowance
-    result = await lookupByBarcode(trimmedCode, codeType);
+    // lookupByBarcode counts its own eBay calls. The seller reviews this form, so the item's own weight and size are shown too.
+    result = await lookupByBarcode(trimmedCode, codeType, { includeItemMeasures: true });
   } catch (err: any) {
     console.error('[barcodeController] Lookup error:', err?.message ?? err);
     res.status(500).json({ message: 'Lookup failed. Try again or fill in manually.' });

@@ -13,6 +13,7 @@ import { maskEmail } from '../utils/logMask';
 import { saleBelongsToOrganizer } from '../lib/workspaceSales';
 import { claimBillingCharge, completeBillingCharge, failBillingCharge, noteUnansweredCharge, UNANSWERED_PREFIX } from '../services/organizerBillingLedger';
 import { saleDateFields } from '../utils/saleTimeZone';
+import { WAITING_PAYOUT_ACCOUNT_SELECT } from '../utils/consignorSquareStatus';
 
 // Joining a workspace needs an address the person has shown is theirs.
 const VERIFY_EMAIL_FIRST = {
@@ -850,8 +851,27 @@ export const deleteWorkspace = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    // The consignors go with the workspace, so read which Square accounts they connected while the rows are still there.
+    const [connected, waiting] = await Promise.all([
+      prisma.consignor.findMany({
+        where: { workspaceId, squareAccessTokenEncrypted: { not: null } },
+        select: { id: true, squareAccountId: true, squareAccessTokenEncrypted: true },
+      }),
+      prisma.consignorPayoutAccountChange.findMany({
+        where: { consignor: { workspaceId }, pendingKey: { not: null } },
+        select: WAITING_PAYOUT_ACCOUNT_SELECT,
+      }),
+    ]);
+
     // Cascading delete is handled by Prisma schema
     await prisma.organizerWorkspace.delete({ where: { id: workspaceId } });
+
+    if (connected.length + waiting.length > 0) {
+      // Lazy import: loads the Square SDK. Neither call throws; a merchant still connected elsewhere is left alone.
+      const { revokeConsignorSquareConnection, revokeForgottenPayoutAccount } = await import('../services/consignorSquareDisconnectService');
+      for (const row of connected) await revokeConsignorSquareConnection(row);
+      for (const row of waiting) await revokeForgottenPayoutAccount(row);
+    }
 
     return res.json({ message: 'Workspace deleted successfully' });
   } catch (error) {
