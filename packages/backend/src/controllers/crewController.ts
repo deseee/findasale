@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
-import { effectiveRank, RANK_SELECT } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT, shownXp } from '../lib/explorerRank';
 import { spendXp, getSpendableXp, XP_SINKS } from '../services/xpService';
 import {
   MAX_CREW_MEMBERS,
@@ -251,7 +251,7 @@ export async function createCrew(req: AuthRequest, res: Response) {
       memberCount: crew.memberCount,
       createdAt: crew.createdAt,
       xpSpent: cost,
-      remainingXp: after?.guildXp ?? null,
+      remainingXp: after ? shownXp(after.guildXp) : null,
     });
   } catch (error: any) {
     if (sendRuleError(res, error)) return;
@@ -382,7 +382,7 @@ export async function getMyCrews(req: AuthRequest, res: Response) {
         creationCost: XP_SINKS.CREW_CREATION,
       },
       xp: {
-        guildXp: me?.guildXp ?? 0,
+        guildXp: shownXp(me?.guildXp),
         spendable,
       },
     });
@@ -426,7 +426,7 @@ export async function getCrew(req: any, res: Response) {
         name: ident.name,
         profileSlug: ident.profileSlug,
         profilePublic: ident.profilePublic,
-        guildXp: u.guildXp,
+        guildXp: shownXp(u.guildXp),
         explorerRank: effectiveRank(u),
       };
     };
@@ -498,7 +498,7 @@ export async function getCrewLeaderboard(req: any, res: Response) {
             name: ident.name,
             profileSlug: ident.profileSlug,
             profilePublic: ident.profilePublic,
-            guildXp: m.user?.guildXp ?? 0,
+            guildXp: shownXp(m.user?.guildXp),
             explorerRank: effectiveRank(m.user),
           },
         };

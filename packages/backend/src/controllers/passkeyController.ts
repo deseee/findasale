@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { createNotification } from '../lib/notificationService';
@@ -482,7 +483,7 @@ export const authenticateComplete = async (req: Request, res: Response) => {
           huntPassActive: user.huntPassActive,
           huntPassExpiry: user.huntPassExpiry,
           ...huntPassFields(user),
-          guildXp: user.guildXp || 0, // Phase 2a: Explorer's Guild XP
+          guildXp: shownXp(user.guildXp), // Phase 2a: Explorer's Guild XP
         },
         jwtSecret,
         { expiresIn: '1h' } // matches authController.ts login() — was '7d'

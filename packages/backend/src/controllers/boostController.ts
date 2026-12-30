@@ -4,6 +4,7 @@
  */
 
 import { Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import { AuthRequest } from '../middleware/auth';
 import { purchaseBoost, getActiveBoosts } from '../services/boostService';
 import { getBoostPrice, BOOST_PRICING } from '../services/boostPricing';
@@ -32,7 +33,7 @@ export const getBoostQuote = async (req: AuthRequest, res: Response) => {
     select: { guildXp: true },
   });
 
-  const userXpBalance = user?.guildXp ?? 0;
+  const userXpBalance = shownXp(user?.guildXp);
 
   return res.json({
     boostType,

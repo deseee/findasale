@@ -103,6 +103,7 @@ describe('profileSlug', () => {
     mockPrisma.user.findUnique.mockResolvedValue({ profileSlug: null, guildXp: 5000 });
     mockGetSpendableXp.mockResolvedValue(5000);
     mockTx.user.findUnique.mockResolvedValue({ profileSlug: null });
+    mockTx.user.update.mockResolvedValue({ id: 'u1', profileSlug: 'cool-slug', guildXp: -20 }); // a refund came after the XP was spent
     mockSpendXp.mockResolvedValue(true);
     const res = await call({ profileSlug: 'cool-slug' });
     expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
@@ -113,7 +114,7 @@ describe('profileSlug', () => {
     expect(mockSpendXp.mock.calls[0][4]).toBe(mockTx); // 5th arg is the transaction client
     expect(mockTx.user.update).toHaveBeenCalledTimes(1);
     expect(mockPrisma.user.update).not.toHaveBeenCalled(); // no separate, non-transactional write
-    expect(res.json).toHaveBeenCalledWith({ id: 'u1', profileSlug: 'cool-slug' });
+    expect(res.json).toHaveBeenCalledWith({ id: 'u1', profileSlug: 'cool-slug', guildXp: 0 }); // nobody is shown less than 0
   });
 
   it('a taken slug (P2002 inside the transaction) is a 409 and the spend only ever ran on the tx client, so it rolls back', async () => {

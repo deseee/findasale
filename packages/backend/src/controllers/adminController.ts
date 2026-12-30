@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import jwt from 'jsonwebtoken';
 import * as Sentry from '@sentry/node';
 import { AuthRequest } from '../middleware/auth';
@@ -2792,7 +2793,7 @@ export const impersonateUser = async (req: AuthRequest, res: Response) => {
         huntPassActive: targetUser.huntPassActive,
         huntPassExpiry: targetUser.huntPassExpiry,
         ...huntPassFields(targetUser),
-        guildXp: targetUser.guildXp || 0,
+        guildXp: shownXp(targetUser.guildXp),
         impersonatedBy: adminUserId, // trace claim — any action taken during this session is attributable
         // 2026-09-25 (exit-impersonation-adr): req.user here IS the admin (this whole router
         // requires authenticate+requireAdmin before this handler runs), so no extra DB lookup
