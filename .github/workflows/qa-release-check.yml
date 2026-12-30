@@ -145,7 +145,7 @@ jobs:
       - run: pnpm --filter ./packages/backend exec playwright install --with-deps chromium
       - run: sudo bash qa/isolate.sh
       - run: sg qanet -c "bash qa/build.sh"
-      - run: sg qanet -c "pkill -f src/index.ts || true"
+      - run: sg qanet -c "pkill -f [s]rc/index.ts || true"
       - name: Run
         run: sg qanet -c "QA_ONLY=17.3,17.8,17.9,17.10,17.11 bash qa/run.sh proof"
       - name: Pictures
