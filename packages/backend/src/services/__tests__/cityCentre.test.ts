@@ -7,7 +7,7 @@ jest.mock('../geocodingService', () => ({
   geocodeCityStateWithStatus: (...a: unknown[]) => geocode(...a),
 }));
 
-import { pickCityHit, withApostrophe, CHECKED_PLACE_SOURCE } from '../geocodingService';
+import { pickCityHit, otherWaysToWrite, CHECKED_PLACE_SOURCE } from '../geocodingService';
 import { recheckSavedCity, resolveCityCentre } from '../cityCentreService';
 
 const hit = (cls: string, name: string, state: string, cc = 'us', extra = {}) => ({
@@ -44,10 +44,28 @@ describe('pickCityHit', () => {
   });
 });
 
-it('puts back the apostrophe a slug loses, for the last look-up only', () => {
-  expect(withApostrophe('Ofallon')).toEqual(["O'Fallon"]);
-  expect(withApostrophe('Coeur Dalene')).toEqual(["Coeur D'Alene"]);
-  expect(withApostrophe('Troy')).toEqual([]);
+it.each([
+  ['Ofallon', ["O'Fallon"]],
+  ['Coeur Dalene', ["Coeur D'Alene", 'Coeurdalene']],
+  ['Mc Leansville', ['McLeansville']],
+  ['Mc Calla', ['McCalla']],
+  ['Beaver Creek', ['Beavercreek']],
+  ['Desplaines', ["D'Esplaines", 'Des Plaines']],
+  ['South Brunswick Township', ['South Brunswick']],
+  ['Township Of Edison', ['Edison']],
+  ['Troy', []],
+])('asks for %s as %p when the geocoder does not know it', (city, spellings) => {
+  expect(otherWaysToWrite(city)).toEqual(spellings);
+});
+
+it.each([
+  ['Mc Donald', 'McDonald', 'TN', 'Tennessee'], ['Beaver Creek', 'Beavercreek', 'OH', 'Ohio'], ['Desplaines', 'Des Plaines', 'IL', 'Illinois'],
+  ['South Brunswick Township', 'South Brunswick', 'NJ', 'New Jersey'],
+])('takes %s for %s, and no other town', (asked, name, code, state) => {
+  expect(pickCityHit([hit('boundary', name, state)], asked, code, 'us')?.name).toBe(name);
+  for (const other of ['Beaver', 'Creek', 'Brunswick', 'North Brunswick', 'Plaines', 'Donald', 'Mc']) {
+    expect(pickCityHit([hit('boundary', other, state)], asked, code, 'us')).toBeNull();
+  }
 });
 
 describe('cityCentreService', () => {

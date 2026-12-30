@@ -23,6 +23,8 @@ test('the other spelling goes to the one page with a 308, on every kind of city 
     ['/companies/saint-louis-mo?utm_source=x', '/companies/st-louis-mo?utm_source=x'],
     ['/companies/ft-worth-tx', '/companies/fort-worth-tx'],
     ['/city/mt-vernon-ny', '/city/mount-vernon-ny'],
+    ['/city/mc-donald-tn', '/city/mcdonald-tn'],
+    ['/companies/mc-kees-rocks-pa', '/companies/mckees-rocks-pa'],
     ['/city/sault-sainte-marie-mi', '/city/sault-ste-marie-mi'],
   ]) {
     assert.deepEqual(await visit(from), { status: 308, to: `https://finda.sale${to}`, served: null }, from);
