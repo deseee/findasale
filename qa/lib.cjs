@@ -19,7 +19,7 @@ let browser, lastPage;
 const PIXDIR = path.join(process.env.QA_OUT || '/tmp', 'pix');
 const PIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'pix.json'), 'utf8')); // screenshot name -> what to scroll to ('' = as it is)
 // These journeys print every screenshot in the log; the others only the ones named in pix.json.
-const ALL_PIX = ['dates', 'photos', 'storefront', 'ordinary', 'release', 'camera', 'limits', 'linedel'].includes(process.env.QA_JOURNEY);
+const ALL_PIX = ['dates', 'photos', 'storefront', 'ordinary', 'release', 'camera', 'limits', 'linedel', 'proof', 'refunds'].includes(process.env.QA_JOURNEY);
 const PIC = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#b9a68a"/><circle cx="200" cy="150" r="70" fill="#7d6a4f"/></svg>';
 
 const save = () => fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ results, health, outside }, null, 1));

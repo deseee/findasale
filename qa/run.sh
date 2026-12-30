@@ -18,7 +18,7 @@ node qa/cities.cjs
 # built against an empty database and kept for six hours: made anew at the first visit here
 rm -f packages/frontend/.next/server/pages/leaderboard.html packages/frontend/.next/server/pages/leaderboard.json
 export QA_ROOT=$ROOT
-case $J in walk*) export QA_RATE_LIMIT_BYPASS_SECRET=qa-throwaway-bypass; export RATE_LIMIT_WHITELIST_IPS=127.0.0.1,::1,::ffff:127.0.0.1,$(seq -s, -f '198.51.100.%g' 0 250) ;; esac
+case $J in walk*|proof) export QA_RATE_LIMIT_BYPASS_SECRET=qa-throwaway-bypass; export RATE_LIMIT_WHITELIST_IPS=127.0.0.1,::1,::ffff:127.0.0.1,$(seq -s, -f '198.51.100.%g' 0 250) ;; esac
 if [ "$J" = camera ]; then
   # the picture service is a stand-in on the server side (qa/outside.cjs), and visitors get eight photo searches a day
   (cd packages/backend && NODE_OPTIONS="$NODE_OPTIONS --require $ROOT/qa/outside.cjs" GOOGLE_VISION_API_KEY=qa-no-key VISITOR_AI_DAILY_CAP=8 NODE_ENV=development PORT=3001 npx tsx src/index.ts >"$OUT/backend.log" 2>&1) &

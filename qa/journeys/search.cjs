@@ -74,7 +74,8 @@ main(async () => {
       const ctx = await context('desk', 'light', 'payer'); const page = await ctx.newPage();
       await page.route('**/api/auth/me', async (route) => { await new Promise((r) => setTimeout(r, 3500)); return route.fallback(); });
       await page.goto(L.BASE + url); await page.waitForTimeout(t ? 1500 : 6500); if (t) { await tab(page, t); await page.waitForTimeout(5000); }
-      const member = await inTab(page);
+      let member = await inTab(page);
+      for (let i = 0; i < 12 && !member && what === 'Surprise me'; i++) { await page.getByRole('button', { name: /Surprise me!|Show me more/ }).first().click().catch(() => {}); await page.waitForTimeout(700); member = await inTab(page); } // it picks at random
       await page.unroute('**/api/auth/me');
       const out = page.locator('button:visible').filter({ hasText: /^\s*Logout\s*$/ }).first();
       for (let i = 0; i < 5 && !(await out.count()); i++) { await page.locator('button[aria-label^="User menu"]:visible').first().click(); await page.waitForTimeout(600); }
