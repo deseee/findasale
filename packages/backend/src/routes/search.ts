@@ -57,6 +57,27 @@ async function loadItems(ids: string[]) {
   }));
 }
 
+// Above this many sellers the name is an everyday word ("estate"), and the newest sales already fill the page.
+const MAX_SELLERS = 200;
+
+/**
+ * The sales whose seller has q in their name. The sellers are looked up first, on their own index: asked as part of one big
+ * OR, Postgres joined every organizer (106,000) and every user to answer a search (Sentry FINDASALE-NODEJS-68, up to 3.5 s).
+ * With the ids in hand every part of the OR has an index.
+ */
+async function sellersNamed(q: string): Promise<Prisma.SaleWhereInput[]> {
+  const named = { businessName: { contains: q, mode: 'insensitive' as const }, user: { role: 'ORGANIZER' as const } };
+  const sellers = await prisma.organizer.findMany({ where: named, select: { id: true }, take: MAX_SELLERS + 1 });
+  if (sellers.length > MAX_SELLERS) return [{ organizer: named }];
+  return sellers.length > 0 ? [{ organizerId: { in: sellers.map((s) => s.id) } }] : [];
+}
+
+/** The sellers called exactly q, whatever the case. */
+async function sellersExactlyNamed(q: string): Promise<string[]> {
+  const where = { businessName: { equals: escapeLike(q), mode: 'insensitive' as const } };
+  return (await prisma.organizer.findMany({ where, select: { id: true }, take: MAX_SELLERS })).map((s) => s.id);
+}
+
 // Search query validation schemas
 const searchQuerySchema = z.object({
   q: z.string().trim().min(2, 'Search query must be at least 2 characters'),
@@ -145,11 +166,16 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
 
     // One query for every way a sale can match (its own text, its seller's name, an item in it), so the filters,
     // the order and the paging hold for all of them.
+    const exactFirst = type !== 'items' && page === 1 && !endingSoon;
+    const [sellers, exactSellerIds] = await Promise.all([
+      type !== 'items' ? sellersNamed(q) : [],
+      exactFirst ? sellersExactlyNamed(q) : [],
+    ]);
     const saleMatches: Prisma.SaleWhereInput[] = [
       { title: { contains: q, mode: 'insensitive' } },
       { description: { contains: q, mode: 'insensitive' } },
       { city: { contains: cityQuery, mode: 'insensitive' } },
-      { organizer: { businessName: { contains: q, mode: 'insensitive' }, user: { role: 'ORGANIZER' } } },
+      ...sellers,
       ...(found.saleIds.length > 0 ? [{ id: { in: found.saleIds } }] : []),
     ];
     const findSales = (also: Prisma.SaleWhereInput[], take: number, skipSales: number) =>
@@ -189,8 +215,8 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
     const [salesResult, exactSales] = await Promise.all([
       type !== 'items' ? findSales([], limit + 1, type === 'sales' ? skip : 0) : [], // one more than a page, to know if there is another
       // A sale or seller with exactly this name comes first, however old it is
-      type !== 'items' && page === 1 && !endingSoon
-        ? findSales([{ OR: [{ title: exactName }, { organizer: { businessName: exactName } }] }], 5, 0)
+      exactFirst
+        ? findSales([{ OR: [{ title: exactName }, ...(exactSellerIds.length > 0 ? [{ organizerId: { in: exactSellerIds } }] : [])] }], 5, 0)
         : [],
     ]);
     const hasMoreSales = salesResult.length > limit;

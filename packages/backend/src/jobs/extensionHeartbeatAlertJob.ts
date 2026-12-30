@@ -32,12 +32,14 @@ export const EXTENSION_SILENT_LINK = '/organizer/marketplace-extension#auto-queu
 
 export async function runExtensionHeartbeatAlert(now: number = Date.now()): Promise<{ candidates: number; notified: number }> {
   const flagOr = Object.values(AUTO_QUEUE_FLAG_BY_PLATFORM).map((f) => ({ [f]: true }));
+  // Heartbeats first: only an organizer who has one can be due, and there are a handful. Asking for the switches first
+  // read all 106,000 organizers every hour (Sentry FINDASALE-NODEJS-9V).
+  const heartbeats = await loadExtensionHeartbeats();
+  if (!heartbeats.size) return { candidates: 0, notified: 0 };
   const organizers = await prisma.organizer.findMany({
-    where: { OR: flagOr as Prisma.OrganizerWhereInput[] },
+    where: { id: { in: [...heartbeats.keys()] }, OR: flagOr as Prisma.OrganizerWhereInput[] },
     select: { id: true, userId: true },
   });
-  if (!organizers.length) return { candidates: 0, notified: 0 };
-  const heartbeats = await loadExtensionHeartbeats(organizers.map((o) => o.id));
   const due = organizers.filter((o) => {
     const hb = heartbeats.get(o.id);
     return !!o.userId && !!hb && shouldAlertHeartbeat(hb.record, true, now);
