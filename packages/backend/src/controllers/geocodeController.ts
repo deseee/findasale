@@ -1,23 +1,6 @@
 import { Request, Response } from 'express';
-import axios from 'axios';
-import { US_STATE_NAMES } from '../services/geocodingService';
-
-// In-memory cache: key = normalized address string, value = { lat, lng, cachedAt }
-interface GeoResult {
-  lat: number;
-  lng: number;
-  displayName: string;
-  cachedAt: number;
-}
-
-const geocodeCache = new Map<string, GeoResult>();
-const CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
-
-// Rate limiting: track last Nominatim request time
-let lastRequestTime = 0;
-const MIN_REQUEST_INTERVAL_MS = 1100; // Nominatim requires 1 req/sec
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+import { geocodeAddressWithStatus, US_STATE_NAMES } from '../services/geocodingService';
+import { NominatimUnavailableError, searchNominatim } from '../services/nominatimClient';
 
 // Reverse lookup: full state name -> USPS 2-letter code, built once from the
 // existing US_STATE_NAMES map (geocodingService.ts) so we don't hand-maintain
@@ -44,112 +27,12 @@ export const geocodeAddress = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'address, city, and state are required' });
     }
 
-    const fullAddress = `${address}, ${city}, ${state}${zip ? ' ' + zip : ''}`;
-    const cacheKey = fullAddress.toLowerCase().trim();
-
-    // Return cached result if fresh
-    const cached = geocodeCache.get(cacheKey);
-    if (cached && Date.now() - cached.cachedAt < CACHE_TTL_MS) {
-      return res.json({ lat: cached.lat, lng: cached.lng, displayName: cached.displayName, fromCache: true });
-    }
-
-    // Strategy 1: Structured query (street, city, state, zip)
-    const now = Date.now();
-    const timeSinceLastRequest = now - lastRequestTime;
-    if (timeSinceLastRequest < MIN_REQUEST_INTERVAL_MS) {
-      await sleep(MIN_REQUEST_INTERVAL_MS - timeSinceLastRequest);
-    }
-    lastRequestTime = Date.now();
-
-    let response = await axios.get('https://nominatim.openstreetmap.org/search', {
-      params: {
-        street: address,
-        city: city,
-        state: state,
-        postalcode: zip || undefined,
-        country: 'us',
-        format: 'json',
-        limit: 1,
-      },
-      headers: {
-        'User-Agent': 'FindA.Sale/1.0 (contact@finda.sale)',
-      },
-      timeout: 8000,
-    });
-
-    // Strategy 2: Free-text fallback if Strategy 1 returns 0 results
-    if (!response.data || response.data.length === 0) {
-      // Wait for rate limit before second attempt
-      const now2 = Date.now();
-      const timeSinceLastRequest2 = now2 - lastRequestTime;
-      if (timeSinceLastRequest2 < MIN_REQUEST_INTERVAL_MS) {
-        await sleep(MIN_REQUEST_INTERVAL_MS - timeSinceLastRequest2);
-      }
-      lastRequestTime = Date.now();
-
-      response = await axios.get('https://nominatim.openstreetmap.org/search', {
-        params: {
-          q: fullAddress,
-          format: 'json',
-          limit: 1,
-          countrycodes: 'us',
-        },
-        headers: {
-          'User-Agent': 'FindA.Sale/1.0 (contact@finda.sale)',
-        },
-        timeout: 8000,
-      });
-    }
-
-    // Strategy 3: US Census Geocoder (authoritative for US addresses)
-    if (!response.data || response.data.length === 0) {
-      try {
-        const censusBenchmark = 'Public_AR_Current';
-        const censusResponse = await axios.get('https://geocoding.geo.census.gov/geocoder/locations/address', {
-          params: {
-            street: address,
-            city: city,
-            state: state,
-            zip: zip || undefined,
-            benchmark: censusBenchmark,
-            format: 'json',
-          },
-          timeout: 8000,
-        });
-
-        if (censusResponse.data?.result?.addressMatches && censusResponse.data.result.addressMatches.length > 0) {
-          const match = censusResponse.data.result.addressMatches[0];
-          const geoResult: GeoResult = {
-            lat: match.coordinates.y,
-            lng: match.coordinates.x,
-            displayName: match.matchedAddress,
-            cachedAt: Date.now(),
-          };
-
-          geocodeCache.set(cacheKey, geoResult);
-
-          return res.json({ lat: geoResult.lat, lng: geoResult.lng, displayName: geoResult.displayName, fromCache: false });
-        }
-      } catch (censuError) {
-        console.error('Strategy 3 Census Geocoder error:', censuError);
-        // Continue to 404 if Census fails
-      }
-
-      // All three strategies failed
+    const { result, status } = await geocodeAddressWithStatus(String(address), String(city), String(state), zip ? String(zip) : null);
+    if (result) return res.json({ lat: result.lat, lng: result.lng, displayName: result.displayName });
+    if (status === 'not_found') {
       return res.status(404).json({ message: 'Address not found. Please check the address and try again.' });
     }
-
-    const result = response.data[0];
-    const geoResult: GeoResult = {
-      lat: parseFloat(result.lat),
-      lng: parseFloat(result.lon),
-      displayName: result.display_name,
-      cachedAt: Date.now(),
-    };
-
-    geocodeCache.set(cacheKey, geoResult);
-
-    return res.json({ lat: geoResult.lat, lng: geoResult.lng, displayName: geoResult.displayName, fromCache: false });
+    return res.status(500).json({ message: 'Geocoding service temporarily unavailable. Please try again.' });
   } catch (error: any) {
     console.error('Geocoding error:', error.message);
     res.status(500).json({ message: 'Geocoding service temporarily unavailable. Please try again.' });
@@ -161,38 +44,39 @@ export const geocodeAddress = async (req: Request, res: Response) => {
 // create-sale wizard address step). This route did not previously exist --
 // every request 404'd and the frontend silently swallowed the error, so no
 // AddressAutocomplete picker on the site has ever returned real suggestions.
+//
+// OpenStreetMap's usage policy doesn't allow autocomplete on its public server (operations.osmfoundation.org/policies/
+// nominatim), so until this has a provider of its own it asks as little as it can: AddressAutocomplete.tsx asks only after
+// a pause in the typing, and the same text is never asked twice in a week, whoever types it.
+const SUGGESTION_MIN_LENGTH = 6; // the same as in AddressAutocomplete.tsx
+const SUGGESTION_PATIENCE_MS = 4000;
+const SUGGESTION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SUGGESTION_CACHE_MAX = 5000;
+/** Promises, so that a question still being answered is shared too. Failed ones are taken out again. */
+const suggestionCache = new Map<string, { at: number; hits: Promise<any[]> }>();
+
+function suggestionHits(q: string, countrycodes: string): Promise<any[]> {
+  const key = `${countrycodes}|${q}`.toLowerCase();
+  const cached = suggestionCache.get(key);
+  if (cached && Date.now() - cached.at < SUGGESTION_TTL_MS) return cached.hits;
+  const hits = searchNominatim({ q, addressdetails: 1, limit: 5, countrycodes }, 'page', SUGGESTION_PATIENCE_MS);
+  suggestionCache.delete(key); // so that it goes to the end of the map: the first key is always the oldest
+  if (suggestionCache.size >= SUGGESTION_CACHE_MAX) suggestionCache.delete(suggestionCache.keys().next().value as string);
+  suggestionCache.set(key, { at: Date.now(), hits });
+  hits.catch(() => suggestionCache.delete(key));
+  return hits;
+}
+
 export const autocompleteAddress = async (req: Request, res: Response) => {
   try {
     const { q, countrycodes } = req.query;
 
-    if (!q || typeof q !== 'string' || q.trim().length < 3) {
+    const text = typeof q === 'string' ? q.trim().replace(/\s+/g, ' ') : '';
+    if (text.length < SUGGESTION_MIN_LENGTH) {
       return res.json([]);
     }
 
-    // Shared Nominatim rate limit (module-level state, same as geocodeAddress above --
-    // Nominatim's 1 req/sec policy applies across the whole process, not per-endpoint).
-    const now = Date.now();
-    const timeSinceLastRequest = now - lastRequestTime;
-    if (timeSinceLastRequest < MIN_REQUEST_INTERVAL_MS) {
-      await sleep(MIN_REQUEST_INTERVAL_MS - timeSinceLastRequest);
-    }
-    lastRequestTime = Date.now();
-
-    const response = await axios.get('https://nominatim.openstreetmap.org/search', {
-      params: {
-        q,
-        format: 'json',
-        addressdetails: 1,
-        limit: 5,
-        countrycodes: typeof countrycodes === 'string' && countrycodes ? countrycodes : 'us',
-      },
-      headers: {
-        'User-Agent': 'FindA.Sale/1.0 (contact@finda.sale)',
-      },
-      timeout: 8000,
-    });
-
-    const results = Array.isArray(response.data) ? response.data : [];
+    const results = await suggestionHits(text, typeof countrycodes === 'string' && countrycodes ? countrycodes : 'us');
 
     const suggestions = results.map((item: any) => {
       const addr = item.address || {};
@@ -213,10 +97,8 @@ export const autocompleteAddress = async (req: Request, res: Response) => {
 
     return res.json(suggestions);
   } catch (error: any) {
-    // Match the frontend's existing catch-and-clear behavior: on any failure
-    // (timeout, Nominatim down, etc.) return an empty list rather than a 500,
-    // since AddressAutocomplete.tsx already treats a thrown error as "no suggestions."
-    console.error('Autocomplete error:', error.message);
-    return res.json([]);
+    // Not an empty list: that reads as "No addresses found". AddressAutocomplete.tsx says to type the address instead.
+    if (!(error instanceof NominatimUnavailableError)) console.error('Autocomplete error:', error.message);
+    return res.status(503).json({ code: 'ADDRESS_SUGGESTIONS_BUSY', message: 'Address suggestions are busy right now. You can type the address yourself.' });
   }
 };

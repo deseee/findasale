@@ -33,7 +33,7 @@ afterAll(() => { delete process.env.INTERNAL_SCRAPER_KEY; });
 it('fills every missing field on an unclaimed scraped sale', async () => {
   mockSale.findUnique.mockResolvedValue({ ...empty });
   const res = await send([{ id: 's1', ...incoming }]);
-  expect(mockSale.update.mock.calls[0][0]).toEqual({ where: { id: 's1' }, data: incoming });
+  expect(mockSale.update.mock.calls[0][0]).toEqual({ where: { id: 's1' }, data: { ...incoming, lat: null, lng: null } });
   expect(res.json.mock.calls[0][0]).toEqual({ updated: 1, addressFilled: 1, failed: 0 });
 });
 

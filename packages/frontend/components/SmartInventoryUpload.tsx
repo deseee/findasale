@@ -15,6 +15,9 @@ import Link from 'next/link';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
 import { CATEGORIES, CONDITIONS } from '../lib/itemConstants';
+import PersonNotice from './PersonNotice';
+import { usePersonCheck } from '../hooks/usePersonCheck';
+import { getThumbnailUrl } from '../lib/imageUtils';
 
 interface AIAnalysis {
   photoUrl: string;
@@ -33,6 +36,13 @@ interface AnalysisItem extends AIAnalysis {
   include: boolean;
   photoFile: File;
   isRetrying?: boolean;
+}
+
+/** Photos the server put on no item, and why. */
+interface LeftOutPhotos {
+  photoUrls: string[];
+  reason: string;
+  upgradeRequired?: boolean;
 }
 
 type WizardStep = 'upload' | 'review' | 'complete';
@@ -71,8 +81,13 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
   const [analyses, setAnalyses] = useState<AnalysisItem[]>([]);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [saveProgress, setSaveProgress] = useState(0);
+  // "There may be a person in this photo", asked while the photos are still only on this device.
+  const personCheck = usePersonCheck();
+  const photoKeys = useRef(new Map<File, string>());
   // Server message for a Smart tagging limit refusal (429 AI_QUOTA_EXCEEDED); drives the upgrade banner.
   const [quotaMessage, setQuotaMessage] = useState<string | null>(null);
+  // Shown before going on to the review page, which knows nothing about these photos.
+  const [leftOut, setLeftOut] = useState<LeftOutPhotos[]>([]);
 
   // Mutation: Upload to Cloudinary first
   const uploadPhotosMutation = useMutation({
@@ -114,12 +129,12 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
 
   // Mutation: Batch AI analysis
   const batchAnalyzeMutation = useMutation({
-    mutationFn: async (imageUrls: string[]) => {
+    mutationFn: async (imageUrls: string[]): Promise<{ clusters: any[]; leftOut?: LeftOutPhotos[] }> => {
       const response = await api.post('/upload/batch-analyze', {
         imageUrls,
         saleId,
       });
-      return response.data.clusters;
+      return response.data;
     },
     onError: (error: any) => {
       const surfaced = surfaceServerError(error);
@@ -170,7 +185,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
       showToast(`✓ ${created.length} item${created.length !== 1 ? 's' : ''} added!`, 'success');
       queryClient.invalidateQueries({ queryKey: ['items', saleId] });
       setSaveProgress(0);
-      setPhotoFiles([]);
+      selectPhotos([]);
       setAnalyses([]);
       onComplete?.();
       router.push(`/organizer/add-items/${saleId}/review`);
@@ -180,6 +195,27 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
       setSaveProgress(0);
     },
   });
+
+  // Every change to the selected photos goes through here, so the person check follows the selection.
+  const selectPhotos = (files: File[]) => {
+    photoKeys.current.forEach((key, file) => {
+      if (files.includes(file)) return;
+      photoKeys.current.delete(file);
+      personCheck.forget(key);
+    });
+    files.forEach((file) => {
+      if (photoKeys.current.has(file)) return;
+      const key = `batch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      photoKeys.current.set(file, key);
+      personCheck.check(key, file);
+    });
+    setPhotoFiles(files);
+  };
+
+  const handlePersonRemove = (key: string) => {
+    personCheck.retake(key);
+    selectPhotos(photoFiles.filter((file) => photoKeys.current.get(file) !== key));
+  };
 
   // Handle file selection
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -191,7 +227,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
       return;
     }
 
-    setPhotoFiles(files);
+    selectPhotos(files);
   };
 
   // Handle drag and drop
@@ -208,7 +244,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
       showToast('Maximum 20 photos per batch', 'error');
       return;
     }
-    setPhotoFiles(files);
+    selectPhotos(files);
   };
 
   // Analyze selected photos — skip review step, auto-save and navigate to review page
@@ -219,6 +255,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
     }
 
     setQuotaMessage(null);
+    setLeftOut([]);
     setUploadProgress(25);
 
     try {
@@ -234,7 +271,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
       }
 
       // Step 2: Batch AI analysis
-      const aiResults = await batchAnalyzeMutation.mutateAsync(uploadedUrls);
+      const { clusters: aiResults, leftOut: notAdded = [] } = await batchAnalyzeMutation.mutateAsync(uploadedUrls);
       setUploadProgress(75);
 
       // Guard: aiResults may be undefined/null if the analysis request failed
@@ -274,10 +311,11 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
       // Items already created + AI-enriched by batch-analyze — redirect to review
       showToast(`✓ ${itemsToCreate.length} item${itemsToCreate.length !== 1 ? 's' : ''} added!`, 'success');
       queryClient.invalidateQueries({ queryKey: ['items', saleId] });
-      setPhotoFiles([]);
+      selectPhotos([]);
       setAnalyses([]);
       onComplete?.();
-      router.push(`/organizer/add-items/${saleId}/review`);
+      if (notAdded.length > 0) setLeftOut(notAdded);
+      else router.push(`/organizer/add-items/${saleId}/review`);
     } catch (err: any) {
       // mutateAsync re-throws after onError fires — reset progress so UI doesn't stay stuck.
       // When onError already showed the server's own message (429 limit / 400), do not replace it
@@ -388,7 +426,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
 
     setUploadProgress(50);
     try {
-      const aiResults = await batchAnalyzeMutation.mutateAsync(failedUrls);
+      const { clusters: aiResults } = await batchAnalyzeMutation.mutateAsync(failedUrls);
 
       // Update failed items with new results
       const updated = [...analyses];
@@ -424,6 +462,39 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
             >
               See upgrade options
             </Link>
+          </div>
+        )}
+        {leftOut.length > 0 && (
+          <div
+            role="alert"
+            className="space-y-4 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-4 text-sm text-amber-900 dark:text-amber-100"
+          >
+            <p className="font-semibold">Your items were added, but without these photos:</p>
+            {leftOut.map(({ photoUrls, reason, upgradeRequired }) => (
+              <div key={photoUrls[0]}>
+                <p>
+                  {reason}{' '}
+                  {upgradeRequired && (
+                    <Link href="/organizer/subscription" className="font-semibold underline hover:no-underline">
+                      See upgrade options
+                    </Link>
+                  )}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {photoUrls.map((url) => (
+                    // eslint-disable-next-line @next/next/no-img-element -- a small Cloudinary thumbnail already
+                    <img key={url} src={getThumbnailUrl(url)} alt="Not added" className="h-20 w-20 rounded object-cover" />
+                  ))}
+                </div>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => router.push(`/organizer/add-items/${saleId}/review`)}
+              className="min-h-[44px] rounded-lg bg-amber-700 hover:bg-amber-800 px-4 font-medium text-white transition-colors"
+            >
+              Review your items
+            </button>
           </div>
         )}
         <div className="bg-blue-50 dark:bg-gray-800 border border-blue-200 dark:border-gray-700 rounded-lg p-8 text-center">
@@ -482,6 +553,16 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
             </div>
           )}
 
+          {/* Once the batch is on its way, removing a photo here would change nothing. */}
+          {uploadProgress === 0 && !uploadPhotosMutation.isPending && !batchAnalyzeMutation.isPending && (
+            <PersonNotice
+              check={personCheck}
+              onRetake={handlePersonRemove}
+              retakeLabel="Remove photo"
+              className="mt-4 mx-auto max-w-md"
+            />
+          )}
+
           {uploadProgress > 0 && (
             <div className="mt-6">
               <div className="w-full bg-warm-200 dark:bg-gray-700 rounded-full h-2 overflow-hidden">
@@ -504,7 +585,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                setPhotoFiles([]);
+                selectPhotos([]);
                 setUploadProgress(0);
               }}
               disabled={uploadPhotosMutation.isPending || batchAnalyzeMutation.isPending}
@@ -756,7 +837,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
             onClick={() => {
               setStep('upload');
               setAnalyses([]);
-              setPhotoFiles([]);
+              selectPhotos([]);
             }}
             disabled={createItemsMutation.isPending}
             className="px-6 py-3 border border-warm-300 dark:border-gray-600 rounded-lg text-warm-900 dark:text-warm-100 hover:bg-warm-100 dark:hover:bg-gray-700 disabled:opacity-50"
