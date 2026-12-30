@@ -13,6 +13,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import axios from 'axios';
+import api from '../../../lib/api';
 import {
   PORTAL_SQUARE_ANCHOR,
   PortalSquarePending,
@@ -202,7 +203,7 @@ const ConsignorPortalPage: React.FC = () => {
     setSquareError(null);
     setSquareNotice(null);
     try {
-      const response = await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(tokenStr)}/square/start`, { change });
+      const response = await api.post(`/consignors/portal/${encodeURIComponent(tokenStr)}/square/start`, { change });
       const url = response.data?.onboardingUrl;
       if (typeof url !== 'string' || !url.startsWith('https://')) {
         throw new Error('bad url');
@@ -226,7 +227,7 @@ const ConsignorPortalPage: React.FC = () => {
     setSquareBusy('refresh');
     setSquareError(null);
     try {
-      const response = await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(tokenStr)}/square/refresh`);
+      const response = await api.post(`/consignors/portal/${encodeURIComponent(tokenStr)}/square/refresh`);
       setSquare(response.data);
       setSquareNotice(response.data?.status === 'ACTIVE' ? 'connected' : null);
     } catch (err: any) {
@@ -241,7 +242,7 @@ const ConsignorPortalPage: React.FC = () => {
     setSquareBusy('resend');
     setSquareError(null);
     try {
-      await resendPortalPayoutConfirmation(apiBase, tokenStr);
+      await resendPortalPayoutConfirmation(tokenStr);
       setSquareNotice('link-sent');
       fetchSquareStatus();
     } catch (err: any) {
@@ -259,7 +260,7 @@ const ConsignorPortalPage: React.FC = () => {
     setSquareError(null);
     setSquareNotice(null);
     try {
-      const result = await disconnectPortalSquare(apiBase, tokenStr);
+      const result = await disconnectPortalSquare(tokenStr);
       setSquare({ status: result.status, canConnect: result.canConnect, payoutsFlaggedForReview: result.payoutsFlaggedForReview, pending: result.pending });
       setSquareNotice('disconnected');
     } catch (err: any) {
@@ -276,7 +277,7 @@ const ConsignorPortalPage: React.FC = () => {
     setRemovalBusy(true);
     setRemovalError(null);
     try {
-      await requestPortalDataRemoval(apiBase, tokenStr);
+      await requestPortalDataRemoval(tokenStr);
       setRemovalSent(true);
     } catch (err: any) {
       setRemovalError(err.response?.data?.error || 'Could not send your request right now. Please try again later.');
@@ -303,8 +304,8 @@ const ConsignorPortalPage: React.FC = () => {
       setAccepting(true);
       setAcceptError(null);
 
-      const response = await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL || '/api'}/consignors/portal/${token}/agreement/accept`,
+      const response = await api.post(
+        `/consignors/portal/${token}/agreement/accept`,
         { termsKey: data?.agreement?.termsKey }
       );
 

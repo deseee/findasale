@@ -245,7 +245,7 @@ export const supportChatLimiter = rateLimit({
   max: 10,
   keyGenerator: getKeyGenerator,
   validate: false,
-  message: 'Too many support requests, please try again later.',
+  message: { message: 'That is a lot of questions in one hour. Please try again a little later, or email support@finda.sale.' },
   standardHeaders: false,
   legacyHeaders: false,
 });

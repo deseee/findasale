@@ -12,7 +12,7 @@
  * HMAC signature, expiry, consignor binding and single-use nonce; nothing here is trusted for that.
  */
 
-import axios from 'axios';
+import api from './api';
 
 const KEY = 'fas_portal_square_pending';
 const MAX_AGE_MS = 30 * 60 * 1000;
@@ -88,18 +88,21 @@ export interface PortalSquareDisconnectResponse {
   disconnected: boolean;
 }
 
+// The writes go through the api instance like every other one: a request straight to the API address carries neither
+// the csrf-token cookie nor its header, and the server refuses it.
+
 /** Consignor disconnects Square from their portal (public, capability-token endpoint; records are kept). */
-export async function disconnectPortalSquare(apiBase: string, portalToken: string): Promise<PortalSquareDisconnectResponse> {
-  const response = await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(portalToken)}/square/disconnect`);
+export async function disconnectPortalSquare(portalToken: string): Promise<PortalSquareDisconnectResponse> {
+  const response = await api.post(`/consignors/portal/${encodeURIComponent(portalToken)}/square/disconnect`);
   return response.data;
 }
 
 /** Mails the consignor a fresh link to confirm the payout account that is waiting. */
-export async function resendPortalPayoutConfirmation(apiBase: string, portalToken: string): Promise<void> {
-  await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(portalToken)}/square/resend-confirmation`);
+export async function resendPortalPayoutConfirmation(portalToken: string): Promise<void> {
+  await api.post(`/consignors/portal/${encodeURIComponent(portalToken)}/square/resend-confirmation`);
 }
 
 /** Consignor asks their organizer to remove or review their personal data. Deletes nothing by itself. */
-export async function requestPortalDataRemoval(apiBase: string, portalToken: string): Promise<void> {
-  await axios.post(`${apiBase}/consignors/portal/${encodeURIComponent(portalToken)}/data-removal-request`);
+export async function requestPortalDataRemoval(portalToken: string): Promise<void> {
+  await api.post(`/consignors/portal/${encodeURIComponent(portalToken)}/data-removal-request`);
 }

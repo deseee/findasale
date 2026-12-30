@@ -9,6 +9,7 @@ import {
   skipIfJustRefreshed,
 } from './authRefresh';
 import { clearSignedInStorage } from './signedInStorage';
+import { csrfHeaders, isCsrfRejection, readCsrfToken } from './csrfHeader';
 
 // EPN review fix: lightweight client-side marker indicating a user has logged in
 // on this browser. Used by the 401 interceptor to distinguish "expired session"
@@ -51,14 +52,7 @@ api.interceptors.request.use(
     if (typeof window !== 'undefined') {
       // #104: CSRF Protection - include CSRF token from cookie in header for state-mutating requests
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(config.method?.toUpperCase() || '')) {
-        const csrfToken = document.cookie
-          .split('; ')
-          .find(row => row.startsWith('csrf-token='))
-          ?.split('=')[1];
-
-        if (csrfToken) {
-          config.headers['x-csrf-token'] = csrfToken;
-        }
+        Object.assign(config.headers, csrfHeaders());
       }
     }
     return config;
@@ -151,6 +145,18 @@ api.interceptors.response.use(
     // Guard: never retry the refresh endpoint itself — prevents infinite 401 loops
     if (originalRequest.url?.includes('/auth/refresh')) {
       return Promise.reject(error);
+    }
+
+    // The csrf-token cookie lives an hour, so the first write on a page left open longer is refused. That refusal sets a
+    // new cookie and comes before any handler runs, so send the request once more with it.
+    if (
+      typeof document !== 'undefined' &&
+      !originalRequest._csrfRetry &&
+      isCsrfRejection(error.response?.status, error.response?.data) &&
+      readCsrfToken(document.cookie)
+    ) {
+      originalRequest._csrfRetry = true;
+      return api(originalRequest);
     }
 
     // Account state codes from the backend (2026-09-30): a suspended account and a removed account are not an expired

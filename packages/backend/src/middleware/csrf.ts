@@ -214,6 +214,7 @@ export const validateCsrfToken = (req: Request, res: Response, next: NextFunctio
   // Both must exist and match
   if (!cookieToken || !headerToken || cookieToken !== headerToken) {
     return res.status(403).json({
+      code: 'CSRF_FAILED', // packages/frontend/lib/csrfHeader.ts sends the request once more on this
       message: 'CSRF token validation failed. Please refresh the page and try again.'
     });
   }
