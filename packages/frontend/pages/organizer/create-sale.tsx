@@ -27,14 +27,15 @@ import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialo
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
 import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
-import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, withSameHoursEachDay, type SaleHoursFields } from '../../lib/saleDateForm';
+import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, moveOutInstant, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, withSameHoursEachDay, type SaleHoursFields } from '../../lib/saleDateForm';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import Head from 'next/head';
 import Link from 'next/link';
 import { getSubtypesFor } from '../../lib/sale-subtypes';
-import { SALE_TYPES, type SaleTypeKey } from '../../lib/saleTypeChoice';
+import { SALE_TYPES, switchSaleType, type PickedSubtypes, type SaleTypeKey } from '../../lib/saleTypeChoice';
+import { withBoothVenue, withoutBoothVenue, type BeforeBooth, type BoothHub } from '../../lib/boothVenue';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../lib/platformFees'; // platform-set auction buyer premium — not organizer-configurable
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -49,7 +50,7 @@ const DARK = {
   borderStrong: 'rgba(255,255,255,0.14)',
   text: '#F2F0EA',
   textDim: 'rgba(242,240,234,0.62)',
-  textFaint: 'rgba(242,240,234,0.4)',
+  textFaint: 'rgba(242,240,234,0.4)', // 3.4:1, for buttons that are off. Text to read is textDim: 5.6:1 or more
   accent: '#E97C4D',
   accentSoft: 'rgba(233,124,77,0.14)',
   accentInk: '#0B0F17',
@@ -67,7 +68,7 @@ const LIGHT = {
   borderStrong: 'rgba(20,18,14,0.18)',
   text: '#1A1814',
   textDim: 'rgba(26,24,20,0.62)',
-  textFaint: 'rgba(26,24,20,0.4)',
+  textFaint: 'rgba(26,24,20,0.4)', // 2.5:1, for buttons that are off. Text to read is textDim: 4.5:1 or more
   accent: '#C2410C', // brand CTA orange (2026-10-23, Patrick-approved): accentInk #FBF8F2 on it = 4.89:1, white = 5.18:1 (WCAG AA). Was #B34A22, then #C8552B.
   accentSoft: 'rgba(194,65,12,0.10)',
   accentInk: '#FBF8F2',
@@ -87,33 +88,14 @@ const LIGHT = {
 interface VendorBoothOption {
   id: string;
   vendorName: string;
-  // Venue-details fields added 2026-09-25 (vendor-booth-hub-autofill-adr) so the wizard
-  // can auto-fill Step 2's address/lat/lng from the booth's hub and show hoursText as a
-  // read-only hint. Nullable -- older hubs may not have all of these saved yet.
-  hub?: {
-    id: string;
-    name: string;
-    address: string | null;
-    city: string | null;
-    state: string | null;
-    zip: string | null;
-    lat: number;
-    lng: number;
-    hoursText: string | null;
-    // organizer.hours added 2026-09-25 (structured-hours-preference follow-up): the mall's
-    // own structured Business Hours, when set and unambiguous, take precedence over
-    // hoursText -- see resolveStructuredHours below. May be missing on older API responses
-    // (defensive '?'), and is commonly an empty array (no Business Hours saved yet).
-    organizer?: {
-      hours: Array<{ dayOfWeek: number; openTime: string; closeTime: string }>;
-    } | null;
-  } | null;
+  hub?: (BoothHub & { id: string; name: string }) | null;
 }
 
 interface WizardFormData extends SaleHoursFields {
   // Step 1
   saleType: SaleTypeKey | '';
   saleSubtype: string;
+  pickedSubtypes: PickedSubtypes;
   // ADR vendor-booth-sale-onboarding-gate (2026-09-25): which of the user's own claimed
   // vendor booths a BOOTH-type sale is for. Null for every other saleType. Auto-filled
   // silently when the user has exactly one claimed booth; otherwise picked via Step1's
@@ -121,11 +103,12 @@ interface WizardFormData extends SaleHoursFields {
   vendorBoothId: string | null;
   // vendor-booth-hub-autofill-adr (2026-09-25) / S-stale-draft-blocks-autofill fix: which
   // booth id the hub auto-fill has already completed for, persisted into the draft (not
-  // just an in-memory ref) so a restored localStorage draft can tell "address the organizer
+  // just in memory) so a restored localStorage draft can tell "address the organizer
   // actually confirmed" apart from "stale leftover from an abandoned attempt". Null means
   // the auto-fill has never completed for the booth currently in vendorBoothId, so any
   // existing address/city/state/zip is untrusted and safe to overwrite fresh from the hub.
   hubAutoFillAppliedForBoothId: string | null;
+  beforeBooth: BeforeBooth | null; // what the mall's address and hours replaced
   title: string;
   description: string;
   isCharitySale: boolean;
@@ -242,12 +225,14 @@ const TITLE_SUGGESTIONS: Record<SaleTypeKey, string[]> = {
 
 /**
  * Another kind of sale. A suggested name goes with the old kind, a name the organizer typed stays: the arrow keys pass
- * through several kinds on the way to the right one. Picking the same kind again changes nothing.
+ * through several kinds on the way to the right one. So does the closest fit picked before, and the address and hours from
+ * before a vendor booth got those of its mall. Picking the same kind again changes nothing.
  */
 function pickSaleType(form: WizardFormData, saleType: SaleTypeKey): WizardFormData {
   if (form.saleType === saleType) return form;
   const suggested = Object.values(TITLE_SUGGESTIONS).some(names => names.includes(form.title));
-  return { ...form, saleType, saleSubtype: getSubtypesFor(saleType)[0]?.value ?? '', title: suggested ? '' : form.title };
+  const left = form.saleType === 'BOOTH' ? withoutBoothVenue(form) : form;
+  return { ...left, ...switchSaleType(form, saleType), title: suggested ? '' : form.title };
 }
 
 const TAG_OPTIONS = [
@@ -259,8 +244,10 @@ const TAG_OPTIONS = [
 const DEFAULT_FORM: WizardFormData = {
   saleType: '',
   saleSubtype: '',
+  pickedSubtypes: {},
   vendorBoothId: null,
   hubAutoFillAppliedForBoothId: null,
+  beforeBooth: null,
   title: '',
   description: '',
   isCharitySale: false,
@@ -329,65 +316,6 @@ function clearStoredWizardDraft() {
     localStorage.removeItem(DRAFT_SERVER_SALE_KEY);
     localStorage.removeItem(DRAFT_OWNER_KEY);
   } catch { /* ignore */ }
-}
-
-// vendor-booth-hub-autofill-adr follow-up (2026-09-25): best-effort parser for a hub's
-// freeform hoursText (e.g. "Tue - Sat 11 am - 6 pm", "Sat-Sun 9am-4pm", "9:00 AM - 5:00 PM")
-// into a single open/close time pair for the wizard's Step 2 time fields. Deliberately
-// conservative: a hub describes one set of hours covering all its open days, not per-day
-// variation, so this only succeeds when the text contains EXACTLY two time-of-day tokens
-// (the open time and the close time) -- day names/ranges ("Tue - Sat") contain no time
-// tokens and are ignored naturally. Any other shape (zero tokens, e.g. "By appointment
-// only"; more than two, e.g. per-day-variable hours) returns null and the caller leaves
-// the existing read-only hint text as the fallback rather than guessing. A wrong auto-fill
-// is worse than no auto-fill.
-function parseHoursTextToRange(hoursText: string): { startTime: string; endTime: string } | null {
-  const TIME_TOKEN = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)/gi;
-  // Fixed 2026-09-25 (CI ci-typecheck run): tsconfig target is es5 with no
-  // downlevelIteration, so spreading a RegExpStringIterator ([...x.matchAll(...)]) fails
-  // TS2802. Array.from(iterable) compiles fine under es5 -- it's a normal function call,
-  // not a language-level iteration the compiler needs to transpile.
-  const matches = Array.from(hoursText.matchAll(TIME_TOKEN));
-  if (matches.length !== 2) return null;
-
-  const toMinutes24 = (m: RegExpMatchArray): string | null => {
-    let hour = parseInt(m[1], 10);
-    const minute = m[2] ? parseInt(m[2], 10) : 0;
-    const meridiem = m[3].toLowerCase();
-    if (hour < 1 || hour > 12 || minute < 0 || minute > 59) return null;
-    if (meridiem === 'am') {
-      if (hour === 12) hour = 0;
-    } else {
-      if (hour !== 12) hour += 12;
-    }
-    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-  };
-
-  const startTime = toMinutes24(matches[0]);
-  const endTime = toMinutes24(matches[1]);
-  if (!startTime || !endTime || startTime === endTime) return null;
-  return { startTime, endTime };
-}
-
-// structured-hours-preference follow-up (2026-09-25): resolves the mall's own structured
-// Business Hours (OrganizerHours -- per-day-of-week, HH:MM 24h strings, empty string means
-// closed that day) into a single open/close pair, when unambiguous. Takes precedence over
-// parseHoursTextToRange in the auto-fill effect below, per Patrick's direction: prefer
-// structured Business Hours when set and unambiguous, else fall back to the hoursText
-// parser, else leave the fields blank with the existing read-only hint. Same conservative
-// principle as parseHoursTextToRange -- a wrong auto-fill is worse than no auto-fill, so a
-// venue with genuinely different hours on different open days (per-day-variable) returns
-// null rather than guessing which day's hours to use.
-function resolveStructuredHours(
-  hours: Array<{ dayOfWeek: number; openTime: string; closeTime: string }> | undefined
-): { startTime: string; endTime: string } | null {
-  if (!hours || hours.length === 0) return null;
-  const openDays = hours.filter((h) => h.openTime !== '' && h.closeTime !== '');
-  if (openDays.length === 0) return null;
-  const first = openDays[0];
-  const allSame = openDays.every((h) => h.openTime === first.openTime && h.closeTime === first.closeTime);
-  if (!allSame) return null;
-  return { startTime: first.openTime, endTime: first.closeTime };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -493,7 +421,7 @@ function WizardSidebar({ current, c, lastSaved, savedToAccount }: SidebarProps) 
           marginLeft: 8,
           fontFamily: '"JetBrains Mono", monospace',
           fontSize: 9, letterSpacing: '0.08em',
-          color: c.textFaint, padding: '2px 6px',
+          color: c.textDim, padding: '2px 6px',
           border: `1px solid ${c.border}`, borderRadius: 4,
         }}>ORG</span>
       </div>
@@ -517,7 +445,7 @@ function WizardSidebar({ current, c, lastSaved, savedToAccount }: SidebarProps) 
               <div style={{
                 width: 24, height: 24, borderRadius: 999, flexShrink: 0,
                 background: done ? c.success : (active ? c.accent : c.surfaceElevated),
-                color: done || active ? c.accentInk : c.textFaint,
+                color: done || active ? c.accentInk : c.textDim,
                 border: done || active ? 'none' : `1.5px solid ${c.borderStrong}`,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 fontFamily: '"JetBrains Mono", monospace', fontSize: 11, fontWeight: 600,
@@ -526,7 +454,7 @@ function WizardSidebar({ current, c, lastSaved, savedToAccount }: SidebarProps) 
               </div>
               <span style={{
                 fontSize: 13, fontFamily: 'Inter, sans-serif',
-                color: active ? c.text : (done ? c.textDim : c.textFaint),
+                color: active ? c.text : c.textDim,
                 fontWeight: active ? 500 : 400,
               }}>{s.label}</span>
             </div>
@@ -570,7 +498,7 @@ function MobileStepBar({ current, c }: { current: number; c: typeof LIGHT }) {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         marginBottom: 8, fontFamily: 'Inter, sans-serif',
       }}>
-        <span style={{ fontSize: 12, color: c.textFaint }}>
+        <span style={{ fontSize: 12, color: c.textDim }}>
           Step {current} of {WIZARD_STEPS.length}
         </span>
         <span style={{ fontSize: 13, fontWeight: 500, color: c.text }}>{step.label}</span>
@@ -647,7 +575,7 @@ function WizardFooter({ c, onBack, onNext, onSaveDraft, nextLabel = 'Continue', 
         onClick={onSaveDraft}
         disabled={saveDraftBusy}
         style={{
-          fontSize: 13, color: c.textFaint, cursor: saveDraftBusy ? 'wait' : 'pointer',
+          fontSize: 13, color: c.textDim, cursor: saveDraftBusy ? 'wait' : 'pointer',
           background: 'none', border: 'none', padding: '6px 0', minHeight: 44,
           fontFamily: 'Inter, sans-serif',
         }}
@@ -852,7 +780,7 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'Inter, sans-serif' }}>
             <span style={{ fontSize: 13, fontWeight: 500, color: c.text }}>
               Which vendor booth is this sale for?{' '}
-              <span style={{ fontSize: 11, color: c.textFaint, fontWeight: 400 }}>Required: you operate more than one</span>
+              <span style={{ fontSize: 11, color: c.textDim, fontWeight: 400 }}>Required: you operate more than one</span>
             </span>
             <select
               value={form.vendorBoothId ?? ''}
@@ -884,7 +812,7 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
         <div style={{
           fontFamily: '"JetBrains Mono", monospace',
           fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase',
-          color: c.textFaint, marginBottom: 14,
+          color: c.textDim, marginBottom: 14,
         }}>Name your sale</div>
 
         <label style={{
@@ -925,7 +853,7 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
         {selectedTile && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
             <span style={{
-              fontSize: 10.5, color: c.textFaint, alignSelf: 'center',
+              fontSize: 10.5, color: c.textDim, alignSelf: 'center',
               fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.05em',
               marginRight: 4, textTransform: 'uppercase',
             }}>Suggestions</span>
@@ -954,7 +882,7 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
               display: 'flex', alignItems: 'center', gap: 8,
               padding: '11px 14px', background: c.surfaceElevated,
               border: `1px dashed ${c.border}`, borderRadius: 8,
-              color: c.textFaint, fontSize: 13.5, cursor: 'pointer',
+              color: c.textDim, fontSize: 13.5, cursor: 'pointer',
               fontFamily: 'Inter, sans-serif', width: '100%',
             }}
           >
@@ -963,7 +891,7 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
         ) : (
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'Inter, sans-serif' }}>
             <span style={{ fontSize: 13, fontWeight: 500, color: c.text }}>
-              Description <span style={{ fontSize: 11, color: c.textFaint, fontWeight: 400 }}>Optional</span>
+              Description <span style={{ fontSize: 11, color: c.textDim, fontWeight: 400 }}>Optional</span>
             </span>
             <textarea
               value={form.description}
@@ -1067,7 +995,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
             <div style={{
               fontFamily: '"JetBrains Mono", monospace',
               fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase',
-              color: c.textFaint, marginBottom: 14,
+              color: c.textDim, marginBottom: 14,
             }}>Dates</div>
 
             {/* A date box needs about 160px. On a phone two don't fit beside each other, so the end date goes below. */}
@@ -1163,7 +1091,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                   {shownProblems.hours}
                 </p>
               )}
-              <p style={{ fontSize: 11, color: c.textFaint, marginTop: 8, fontFamily: 'Inter, sans-serif' }}>
+              <p style={{ fontSize: 11, color: c.textDim, marginTop: 8, fontFamily: 'Inter, sans-serif' }}>
                 Times are in your local timezone.
               </p>
               {/* vendor-booth-hub-autofill-adr (2026-09-25): hoursText is freeform text the
@@ -1188,7 +1116,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
             <div style={{
               fontFamily: '"JetBrains Mono", monospace',
               fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase',
-              color: c.textFaint, marginBottom: 14,
+              color: c.textDim, marginBottom: 14,
             }}>Location</div>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14, fontFamily: 'Inter, sans-serif' }}>
@@ -1596,7 +1524,7 @@ function Step3({ c, photoUrls, setPhotoUrls }: Step3Props) {
               {uploading ? 'Uploading…' : 'Add photos'}
             </div>
             <div style={{
-              fontSize: 11, color: c.textFaint,
+              fontSize: 11, color: c.textDim,
               fontFamily: '"JetBrains Mono", monospace',
             }}>JPG · PNG · HEIC · up to 20</div>
           </div>
@@ -1726,7 +1654,7 @@ function Step4({ c, form, setForm }: Step4Props) {
         <label style={{ display: 'flex', flexDirection: 'column', gap: 8, fontFamily: 'Inter, sans-serif' }}>
           <span style={{ fontSize: 13, fontWeight: 500, color: c.text }}>
             Tags. What you'll find{' '}
-            <span style={{ fontSize: 11, color: c.textFaint, fontWeight: 400 }}>Pick a few or type your own.</span>
+            <span style={{ fontSize: 11, color: c.textDim, fontWeight: 400 }}>Pick a few or type your own.</span>
           </span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {TAG_OPTIONS.map(tag => (
@@ -1769,7 +1697,7 @@ function Step4({ c, form, setForm }: Step4Props) {
                 placeholder="+ Add custom"
                 style={{
                   padding: '6px 10px', borderRadius: '999px 0 0 999px',
-                  background: 'transparent', color: c.textFaint,
+                  background: 'transparent', color: c.textDim,
                   border: `1px dashed ${c.borderStrong}`,
                   fontSize: 12.5, fontFamily: 'Inter, sans-serif',
                   width: 120,
@@ -1881,7 +1809,7 @@ function Step4({ c, form, setForm }: Step4Props) {
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'Inter, sans-serif' }}>
             <span style={{ fontSize: 13, fontWeight: 500, color: c.text }}>
               Dorm building{' '}
-              <span style={{ fontSize: 11, color: c.textFaint, fontWeight: 400 }}>e.g., North Hall, Room 204</span>
+              <span style={{ fontSize: 11, color: c.textDim, fontWeight: 400 }}>e.g., North Hall, Room 204</span>
             </span>
             <input
               type="text"
@@ -1895,7 +1823,7 @@ function Step4({ c, form, setForm }: Step4Props) {
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'Inter, sans-serif' }}>
             <span style={{ fontSize: 13, fontWeight: 500, color: c.text }}>
               Move-out deadline{' '}
-              <span style={{ fontSize: 11, color: c.textFaint, fontWeight: 400 }}>When you must be out. Shoppers see urgency</span>
+              <span style={{ fontSize: 11, color: c.textDim, fontWeight: 400 }}>When you must be out. Shoppers see urgency</span>
             </span>
             <input
               type="date"
@@ -1915,7 +1843,7 @@ function Step4({ c, form, setForm }: Step4Props) {
         <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'Inter, sans-serif' }}>
           <span style={{ fontSize: 13, fontWeight: 500, color: c.text }}>
             Day-of notes for shoppers{' '}
-            <span style={{ fontSize: 11, color: c.textFaint, fontWeight: 400 }}>Parking, entrance, sale rules. Public.</span>
+            <span style={{ fontSize: 11, color: c.textDim, fontWeight: 400 }}>Parking, entrance, sale rules. Public.</span>
           </span>
           <textarea
             value={form.notes}
@@ -2123,7 +2051,7 @@ function Step5({
               }}>{row.icon}</div>
               <div style={{ flex: 1 }}>
                 <div style={{
-                  fontSize: 10.5, color: c.textFaint,
+                  fontSize: 10.5, color: c.textDim,
                   fontFamily: '"JetBrains Mono", monospace',
                   letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: 3,
                 }}>{row.label}</div>
@@ -2196,7 +2124,7 @@ function Step5({
                 style={{
                   width: '100%', padding: '10px', borderRadius: 8,
                   background: canSchedule ? c.chipBg : 'transparent',
-                  color: canSchedule ? c.text : c.textFaint,
+                  color: canSchedule ? c.text : c.textDim,
                   border: `1px solid ${c.borderStrong}`,
                   fontSize: 13, cursor: canSchedule ? 'pointer' : 'not-allowed',
                   fontFamily: 'Inter, sans-serif',
@@ -2231,7 +2159,7 @@ function Step5({
             padding: '14px', borderRadius: 10,
             border: `1px dashed ${c.borderStrong}`,
             display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-            fontSize: 13, fontWeight: 500, color: c.textFaint,
+            fontSize: 13, fontWeight: 500, color: c.textDim,
             cursor: 'default', fontFamily: 'Inter, sans-serif',
           }}>
             👁 Preview available after you save as draft or publish
@@ -2354,13 +2282,13 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
 
         <div style={{
           marginTop: 18, display: 'flex', alignItems: 'center', gap: 16,
-          justifyContent: 'center', fontSize: 13, color: c.textFaint,
+          justifyContent: 'center', fontSize: 13, color: c.textDim,
         }}>
-          <Link href="/organizer/dashboard" style={{ color: c.textFaint }}>
+          <Link href="/organizer/dashboard" style={{ color: c.textDim }}>
             I&apos;ll add items later
           </Link>
           <span>·</span>
-          <Link href={`/sales/${saleId}`} style={{ color: c.textFaint }}>
+          <Link href={`/sales/${saleId}`} style={{ color: c.textDim }}>
             View your sale page
           </Link>
         </div>
@@ -2541,58 +2469,11 @@ const CreateSalePage: React.FC = () => {
     }
   }, [form.saleType, vendorBooths, form.vendorBoothId]);
 
-  // vendor-booth-hub-autofill-adr (2026-09-25): one-time copy of the selected booth's hub
-  // location into Step 2, for BOTH the silent single-booth auto-select above and the
-  // multi-booth picker (Step1's dropdown, ~line 765) -- both paths only ever set
-  // form.vendorBoothId, so a single effect keyed on it covers both. The ref (not a state
-  // check) is what makes this fire-once: feedback_organizer_intent_wins.md is explicit that
-  // organizer-entered values always win, no exceptions, so once applied for a given booth
-  // this must never re-apply even if the organizer later clears the field back to empty.
-  const hubAutoFillAppliedForBoothIdRef = useRef<string | null>(null);
+  // Past step 1 the kind of sale is chosen, so a booth sale gets the address and hours of its mall, once (lib/boothVenue.ts).
+  // Continue does it itself; this is for a restored draft that goes on to step 2 before the booths are here.
   useEffect(() => {
-    if (!form.vendorBoothId || !vendorBooths) return;
-    if (hubAutoFillAppliedForBoothIdRef.current === form.vendorBoothId) return;
-    const booth = vendorBooths.find(b => b.id === form.vendorBoothId);
-    const hub = booth?.hub;
-    if (!hub) return;
-    hubAutoFillAppliedForBoothIdRef.current = form.vendorBoothId;
-    // S-stale-draft-blocks-autofill fix (2026-09-25): trust an existing address only if
-    // it's known to have come from a completed hub auto-fill for THIS SAME booth (this
-    // session, or a restored draft that already ran this effect for this booth) -- the
-    // organizer may have since edited it, and that edit must still win, per
-    // feedback_organizer_intent_wins.md. Anything else -- including a non-empty address
-    // left over from a different, abandoned draft -- is untrusted and gets overwritten
-    // fresh from the hub, exactly like a first-time fill. Root cause: findasale_create_sale_draft
-    // is a single global localStorage key that's never cleared except on a successful
-    // publish/save, so a stale address from any earlier abandoned attempt silently blocked
-    // every later hub auto-fill forever under the old `form.address.trim() !== ''` guard.
-    const addressIsTrusted = form.address.trim() !== '' && form.hubAutoFillAppliedForBoothId === form.vendorBoothId;
-    if (addressIsTrusted) return;
-
-    // structured-hours-preference follow-up (2026-09-25): prefer the mall's own structured
-    // Business Hours (OrganizerHours) when set and unambiguous; else fall back to parsing
-    // hub.hoursText; else leave startTime/endTime untouched (existing read-only hint stays
-    // as the final fallback). Patrick's explicit direction after confirming Business Hours
-    // is currently empty for most organizers -- the hoursText parser must keep working
-    // until organizers actually fill in Business Hours.
-    const resolvedHours = resolveStructuredHours(hub.organizer?.hours) ?? (hub.hoursText ? parseHoursTextToRange(hub.hoursText) : null);
-
-    const hubAddress = hub.address
-      ? { address: hub.address, city: hub.city ?? '', state: hub.state ?? '', zip: hub.zip ?? '' }
-      : null;
-    setForm(f => ({
-      ...f,
-      hubAutoFillAppliedForBoothId: form.vendorBoothId,
-      // All of the hub's address or nothing: its position must not end up with a city left over from another draft.
-      ...(hubAddress ? { ...hubAddress, placed: { ...hubAddress, lat: hub.lat, lng: hub.lng } } : {}),
-      // Best-effort hours auto-fill (S-hours-never-autofill fix, 2026-09-25; precedence
-      // updated same day, structured-hours-preference follow-up): only applied when
-      // resolvedHours above found an unambiguous pair, structured or parsed. Otherwise
-      // startTime/endTime are left untouched and the existing "Venue hours on file"
-      // read-only hint remains the fallback so the organizer can still copy it by eye.
-      ...(resolvedHours ? { startTime: resolvedHours.startTime, endTime: resolvedHours.endTime, ...(f.sameHoursEachDay ? { dayHours: [] } : {}) } : {}),
-    }));
-  }, [form.vendorBoothId, vendorBooths, form.address, form.hubAutoFillAppliedForBoothId]);
+    if (currentStep > 1) setForm(f => withBoothVenue(f, vendorBooths));
+  }, [currentStep, form.saleType, form.vendorBoothId, vendorBooths]);
 
   useEffect(() => { setIsClient(true); }, []);
 
@@ -2661,7 +2542,6 @@ const CreateSalePage: React.FC = () => {
   const handleStartFresh = () => {
     clearStoredWizardDraft();
     setRestoredFromDraft(false);
-    hubAutoFillAppliedForBoothIdRef.current = null;
     setForm(DEFAULT_FORM);
     setPhotoUrls([]);
     setServerSale(null);
@@ -2753,6 +2633,7 @@ const CreateSalePage: React.FC = () => {
   const handleNext = () => {
     if (!validateStep(currentStep)) return;
     saveDraft();
+    if (currentStep === 1) setForm(f => withBoothVenue(f, vendorBooths));
     setCurrentStep(s => Math.min(s + 1, 5));
     window.scrollTo(0, 0);
   };
@@ -2792,9 +2673,10 @@ const CreateSalePage: React.FC = () => {
     // null is sent too: it tells the server to drop the position of an address saved before and look this one up.
     const pin = pinFor(f, f.placed);
 
+    // Text the organizer emptied goes as empty: left out, the draft saved before would keep it.
     return {
       title: f.title,
-      description: f.description || undefined,
+      description: f.description,
       saleType: f.saleType,
       // A storefront is always open: its dates are placeholders and it has no days with hours.
       ...(isRetail
@@ -2810,9 +2692,9 @@ const CreateSalePage: React.FC = () => {
       lng: pin?.lng ?? null,
       photoUrls,
       tags: f.tags,
-      notes: f.notes || undefined,
+      notes: f.notes,
       ...(f.locationId ? { locationId: f.locationId } : {}),
-      ...(f.entranceNote ? { entranceNote: f.entranceNote } : {}),
+      entranceNote: f.entranceNote,
       ...(entranceLat !== null ? { entranceLat } : {}),
       ...(entranceLng !== null ? { entranceLng } : {}),
       retailAutoRenewDays: f.retailAutoRenewDays,
@@ -2822,8 +2704,7 @@ const CreateSalePage: React.FC = () => {
       // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
       ...(f.saleType === 'BOOTH' && f.vendorBoothId ? { vendorBoothId: f.vendorBoothId } : {}),
       // Feature #411: Dorm Dash Phase 2
-      ...(f.saleType === 'DORM_DASH' && f.dormBuilding ? { dormBuilding: f.dormBuilding } : {}),
-      ...(f.saleType === 'DORM_DASH' && f.moveOutDate ? { moveOutDate: new Date(`${f.moveOutDate}T23:59:59`).toISOString() } : {}),
+      ...(f.saleType === 'DORM_DASH' ? { dormBuilding: f.dormBuilding || null, moveOutDate: moveOutInstant(f.moveOutDate) } : {}),
       status: 'DRAFT',
     };
   };
@@ -2991,7 +2872,7 @@ const CreateSalePage: React.FC = () => {
         // pick a different sale type without restarting the wizard.
         const data = err.response.data;
         setRetailTierError({
-          message: data.message ?? 'Retail Mode requires TEAMS tier',
+          message: data.message ?? 'Storefront requires TEAMS tier',
           upgradeUrl: data.upgradeUrl ?? '/pricing',
         });
         showToast('Storefront requires TEAMS. Upgrade or switch sale type below.', 'error');
@@ -3098,11 +2979,12 @@ const CreateSalePage: React.FC = () => {
   // created) and opens add-items. Shared by Step 5 "Save as draft", the footer "Save draft & exit"
   // and the dialog's "Add items first". On failure the local draft is kept and an error is shown.
   const handleSaveAsDraft = async () => {
+    const toSave = withBoothVenue(form, vendorBooths); // from step 1 too, before Continue filled in the mall
     // Past dates are fine in a draft. An end before the start isn't: the server refuses it too.
-    const problem = form.saleType === 'RETAIL' ? null : firstSaleDateProblem(saleDateProblems(form, { allowPast: true }));
+    const problem = toSave.saleType === 'RETAIL' ? null : firstSaleDateProblem(saleDateProblems(toSave, { allowPast: true }));
     if (problem) {
       saveDraft();
-      setValidationErrors({ ...saleDateProblems(form) });
+      setValidationErrors({ ...saleDateProblems(toSave) });
       setCurrentStep(2);
       window.scrollTo(0, 0);
       showToast(`Please fix the dates. ${problem.replace(/\.$/, '')}. Your draft is still saved on this device.`, 'error');
@@ -3110,7 +2992,7 @@ const CreateSalePage: React.FC = () => {
     }
     setIsSubmitting(true);
     try {
-      const { id } = await ensureServerSale(buildPayload());
+      const { id } = await ensureServerSale(buildPayload(toSave));
       clearStoredWizardDraft();
       setServerSale(null);
       showToast('Draft saved. Add items next.', 'success');

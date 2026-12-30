@@ -23,7 +23,7 @@ import { canRemoveWatermark } from '../utils/watermarkPolicy'; // #27b: iCal wat
 import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET /sales/:id/calendar.ics
 import { SALE_DATES_REQUIRED, SALE_DAYS_INVALID, SALE_ENDS_BEFORE_START, endsAfterStart } from '../utils/saleDateOrder';
 import { datesAreDayOnly, saleDateFields, saleTimeZone, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
-import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, moveSaleDays, MAX_EXPLICIT_DAYS, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
+import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, moveSaleDays, moveSaleDaysToStart, MAX_EXPLICIT_DAYS, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
 import { citySpellings } from '../utils/citySlug';
@@ -856,7 +856,7 @@ async function resolveVendorBoothIdForSale(
 
 /** A storefront that never closes is for the TEAMS plan. On create, on edit when a sale becomes one, on a copy and on publish. */
 const STOREFRONT_NEEDS_TEAMS = {
-  message: 'Retail Mode requires TEAMS tier',
+  message: 'Storefront requires TEAMS tier',
   code: 'RETAIL_MODE_REQUIRES_TEAMS',
   upgradeUrl: '/pricing',
 };
@@ -1088,8 +1088,15 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
 
     const effectiveSaleType = saleData.saleType ?? existingSale.saleType;
     const isStorefront = effectiveSaleType === 'RETAIL';
+    const typeChanged = effectiveSaleType !== existingSale.saleType;
     // "Moving sale" says nothing about an auction: another type without a subtype of its own has none.
-    if (effectiveSaleType !== existingSale.saleType && saleData.saleSubtype === undefined) saleUpdate.saleSubtype = null;
+    if (typeChanged && saleData.saleSubtype === undefined) saleUpdate.saleSubtype = null;
+    // The booth belongs to a booth sale, the dorm and its move-out date to a dorm sale. Nothing reads them on another kind
+    // (markdownCycleCron looks at the date of a DORM_DASH only), so they don't stay behind or come back later.
+    if (effectiveSaleType !== 'BOOTH' && (typeChanged || saleData.vendorBoothId !== undefined)) saleUpdate.vendorBoothId = null;
+    if (effectiveSaleType !== 'DORM_DASH' && (typeChanged || saleData.dormBuilding !== undefined || saleData.moveOutDate !== undefined)) {
+      Object.assign(saleUpdate, { dormBuilding: null, moveOutDate: null });
+    }
 
     // ADR vendor-booth-sale-onboarding-gate (2026-09-25): same booth-ownership gate as
     // createSale, keyed off the resolved (existing-or-incoming) saleType so an edit to an
@@ -1105,11 +1112,23 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
     if (requestedSaleDays === 'invalid') return res.status(400).json(SALE_DAYS_INVALID);
     if (requestedSaleDays?.length) Object.assign(saleUpdate, windowOfDays(requestedSaleDays));
 
-    // Only a new start: the sale moves and stays as long as it was.
+    // Only a new start: the sale moves and stays as long as it was. Days with their own hours move along.
     const bothDatesSent = saleUpdate.startDate !== undefined && saleUpdate.endDate !== undefined;
+    let movedSaleDays: SaleDayWindow[] = [];
     if (saleUpdate.startDate !== undefined && saleUpdate.endDate === undefined) {
+      const newStart = new Date(saleUpdate.startDate as Date | string);
+      const days = requestedSaleDays === undefined && newStart.getTime() !== existingSale.startDate.getTime() ? await loadSaleDays(id) : [];
       const length = existingSale.endDate.getTime() - existingSale.startDate.getTime();
-      if (length > 0) saleUpdate.endDate = new Date(new Date(saleUpdate.startDate as Date | string).getTime() + length);
+      if (days.length > 0) {
+        const organizer = await prisma.organizer.findUnique({ where: { id: existingSale.organizerId }, select: { timezone: true } });
+        const onlyADay = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.startDate));
+        movedSaleDays = moveSaleDaysToStart(days, newStart, saleTimeZone(existingSale.state, organizer?.timezone), onlyADay);
+        // A day of 24 hours that lands on the night the clocks go back: storing it would drop that day.
+        if (sanitizeSaleDays(movedSaleDays).length !== days.length) return res.status(400).json(SALE_DAYS_INVALID);
+        Object.assign(saleUpdate, windowOfDays(movedSaleDays));
+      } else if (length > 0) {
+        saleUpdate.endDate = new Date(newStart.getTime() + length);
+      }
     }
 
     const newDates = {
@@ -1142,17 +1161,12 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
 
     const sale = await prisma.sale.update({ where: { id }, data: saleUpdate });
 
-    // 2026-12-17: per-day hours. Sent => store exactly these (empty clears). Not sent but the overall
-    // dates moved => stored days no longer match the sale, so clear them (same hours each day again).
+    // 2026-12-17: per-day hours. Sent => store exactly these (empty clears). Only a new start sent => the days that moved
+    // with it. Else, when the overall dates moved, stored days no longer match the sale, so clear them (same hours each day).
     let saleDaysChanged = false;
-    if (requestedSaleDays !== undefined) {
-      const stored = await replaceSaleDays(id, requestedSaleDays);
+    if (requestedSaleDays !== undefined || datesMoved) {
+      const stored = await replaceSaleDays(id, requestedSaleDays ?? movedSaleDays);
       saleDaysChanged = stored === 'replaced' || stored === 'cleared';
-    } else if (datesMoved) {
-      if ((await loadSaleDays(id)).length > 0) {
-        const stored = await replaceSaleDays(id, []);
-        saleDaysChanged = stored === 'cleared';
-      }
     }
 
     // ADR 2026-07-11: on-demand ISR revalidation — only PUBLISHED sales are on

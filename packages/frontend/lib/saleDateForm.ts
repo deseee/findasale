@@ -331,6 +331,20 @@ export function saleDatesToSave(fields: FormFields, stored: StoredSale): SaleDat
   };
 }
 
+/**
+ * The move-out date of a dorm sale is a day without a time, stored as the last second of that day where it was typed. In UTC
+ * that is the next day in every US zone, so it is read with the local calendar like the dates of the sale.
+ */
+export const moveOutDateOf = (stored: { moveOutDate?: string | null }): string =>
+  stored.moveOutDate ? localDateString(new Date(stored.moveOutDate)) : '';
+
+/** The instant to store for a typed move-out date. null clears it. */
+export const moveOutInstant = (typed: string): string | null => (typed ? localInstant(typed, '23:59:59').toISOString() : null);
+
+/** What edit-sale sends: nothing while the box still says what is stored. */
+export const moveOutDateToSave = (typed: string, stored: { moveOutDate?: string | null }): { moveOutDate?: string | null } =>
+  typed === moveOutDateOf(stored) ? {} : { moveOutDate: moveOutInstant(typed) };
+
 function clockTime(time: string): string {
   const [h, m] = time.split(':').map(Number);
   return `${h % 12 || 12}:${two(m)} ${h < 12 ? 'AM' : 'PM'}`;

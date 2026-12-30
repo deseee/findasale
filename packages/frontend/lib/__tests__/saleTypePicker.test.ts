@@ -14,7 +14,7 @@ import { getSubtypesFor } from '../sale-subtypes';
 import { SALE_TYPES, type SaleTypeKey } from '../saleTypeChoice';
 
 const read = (name: string) => fs.readFileSync(path.join(__dirname, '../..', name), 'utf8');
-const c = { surface: '', surfaceElevated: '', border: '', borderStrong: '', text: '', textDim: '', textFaint: '', accent: '', accentSoft: '', accentInk: '', chipBg: '' };
+const c = { surface: '', surfaceElevated: '', border: '', borderStrong: '', text: '', textDim: '', accent: '', accentSoft: '', accentInk: '', chipBg: '' };
 const tiles = (Object.keys(SALE_TYPES) as SaleTypeKey[]).map((key) => ({
   key, label: SALE_TYPES[key], desc: `About ${key}`, icon: '*', subs: getSubtypesFor(key), hasCharityToggle: key === 'ESTATE',
 }));
@@ -144,6 +144,35 @@ test('error messages on create-sale have a contrast of 4.5 on every background, 
     }
   }
   assert.equal(create.match(/role="alert" style=\{\{ fontSize: 11, color: c\.error/g)!.length, 3);
+});
+
+test('small helper text on create-sale and edit-sale has a contrast of 4.5 on every background, in both themes', () => {
+  const create = read('pages/organizer/create-sale.tsx');
+  const mix = (rgb: number[], a: number, bg: string) =>
+    '#' + rgb.map((v, i) => Math.round(v * a + parseInt(bg.slice(1 + 2 * i, 3 + 2 * i), 16) * (1 - a)).toString(16).padStart(2, '0')).join('');
+  for (const theme of ['DARK', 'LIGHT']) {
+    const block = new RegExp(`const ${theme} = \\{([\\s\\S]*?)\\n\\};`).exec(create)![1];
+    const hex = (name: string) => new RegExp(`\\b${name}: '(#[0-9A-Fa-f]{6})'`).exec(block)![1];
+    const [r, g, b, a] = /textDim: 'rgba\(([^)]+)\)'/.exec(block)![1].split(',').map(Number);
+    const [cr, cg, cb, ca] = /chipBg: 'rgba\(([^)]+)\)'/.exec(block)![1].split(',').map(Number);
+    for (const bg of ['bg', 'surface', 'surfaceElevated']) {
+      for (const under of [hex(bg), mix([cr, cg, cb], ca, hex(bg))]) {
+        const found = contrast(mix([r, g, b], a, under), under);
+        assert.ok(found >= 4.5, `${theme} ${bg}: ${found.toFixed(2)}`);
+      }
+    }
+  }
+  // "Times are in your local timezone." was 2.5 light and 3.5 dark. The faint colour is only for buttons that are off.
+  assert.match(create, /color: c\.textDim[^>]*>\s*Times are in your local timezone\./);
+  const faint = create.split('\n').filter((line) => line.includes('c.textFaint'));
+  assert.deepEqual(faint.map((line) => line.trim()), ['color: nextDisabled ? c.textFaint : c.accentInk,', 'color: isSubmitting ? c.textFaint : c.accentInk,']);
+  assert.doesNotMatch(read('components/SaleTypePicker.tsx'), /textFaint/);
+
+  // edit-sale: "(optional. Helps shoppers find you)" was gray-500, 3.67 on its dark page, and warm-400, 1.99 on white.
+  const edit = read('pages/organizer/edit-sale/[id].tsx');
+  assert.doesNotMatch(edit, /(?<!placeholder-)text-warm-400|dark:text-gray-500/);
+  assert.match(edit, /Neighborhood <span className="text-warm-600 dark:text-gray-400/);
+  assert.ok(contrast('#9ca3af', '#111827') >= 4.5 && contrast('#6B5A42', '#FFFFFF') >= 4.5);
 });
 
 test('every switch on create-sale has a name', () => {

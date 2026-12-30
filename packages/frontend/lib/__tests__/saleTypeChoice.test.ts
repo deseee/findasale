@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SALE_SUBTYPES } from '../sale-subtypes';
-import { parseSaleTypeValue, SALE_TYPES, saleTypeGroups, saleTypeOf, saleTypeToSave, saleTypeValue, type StoredSaleType } from '../saleTypeChoice';
+import { parseSaleTypeValue, SALE_TYPES, saleTypeGroups, saleTypeOf, saleTypeToSave, saleTypeValue, switchSaleType, type StoredSaleType } from '../saleTypeChoice';
 
 const read = (name: string) => fs.readFileSync(path.join(__dirname, name), 'utf8');
 const options = (stored?: StoredSaleType) => saleTypeGroups(stored).flatMap((g) => g.options.map((o) => o.value));
@@ -63,15 +63,43 @@ test('a change sends the type with its subtype, and no subtype from before', () 
   assert.deepEqual(saleTypeToSave({ ...saleTypeOf(stored), isOnlineOnly: true }, stored), { isOnlineOnly: true });
 });
 
-test('changing one part of an older kind sends all of it', () => {
+test('picking another kind for an older one sends all of it', () => {
   const charity = { saleType: 'CHARITY' };
   assert.deepEqual(saleTypeToSave({ ...saleTypeOf(charity), saleSubtype: 'downsizing' }, charity), {
     saleType: 'ESTATE', saleSubtype: 'downsizing', isCharitySale: true, isOnlineOnly: false,
   });
   const moving = { saleType: 'MOVING' };
-  assert.deepEqual(saleTypeToSave({ ...saleTypeOf(moving), isCharitySale: true }, moving), {
-    saleType: 'YARD', saleSubtype: 'moving', isCharitySale: true, isOnlineOnly: false,
+  assert.deepEqual(saleTypeToSave({ ...saleTypeOf(moving), saleSubtype: 'yard', isCharitySale: true }, moving), {
+    saleType: 'YARD', saleSubtype: 'yard', isCharitySale: true, isOnlineOnly: false,
   });
+});
+
+test('a mark alone is sent alone, and never turns an older kind into another', () => {
+  const save = (stored: StoredSaleType, mark: object) => saleTypeToSave({ ...saleTypeOf(stored), ...mark }, stored);
+  for (const saleType of ['CONSIGNMENT', 'MOVING', 'GARAGE', 'DOWNSIZING', 'LIQUIDATION', 'SWAP_MEET', 'POPUP']) {
+    // CONSIGNMENT became a storefront: always open, without dates, and refused below TEAMS.
+    assert.deepEqual(save({ saleType }, { isCharitySale: true }), { isCharitySale: true }, saleType);
+    assert.deepEqual(save({ saleType }, { isOnlineOnly: true }), { isOnlineOnly: true }, saleType);
+    assert.deepEqual(save({ saleType, isOnlineOnly: true }, { isOnlineOnly: false }), { isOnlineOnly: false }, saleType);
+  }
+  assert.deepEqual(save({ saleType: 'CHARITY' }, { isOnlineOnly: true }), { isOnlineOnly: true });
+  // What is saved shows the way it was ticked.
+  assert.deepEqual(saleTypeOf({ saleType: 'CHARITY', isOnlineOnly: true }), { saleType: 'ESTATE', saleSubtype: 'estate', isCharitySale: true, isOnlineOnly: true });
+  // The mark that is the old kind itself can only go together with it: the stored CHARITY would show as charity again.
+  assert.deepEqual(save({ saleType: 'CHARITY' }, { isCharitySale: false }), { saleType: 'ESTATE', saleSubtype: 'estate', isCharitySale: false, isOnlineOnly: false });
+  assert.deepEqual(save({ saleType: 'ONLINE' }, { isOnlineOnly: false }), { saleType: 'ESTATE', saleSubtype: 'estate', isCharitySale: false, isOnlineOnly: false });
+});
+
+test('create-sale: the closest fit comes back with its kind of sale', () => {
+  let form: Parameters<typeof switchSaleType>[0] = { saleType: '', saleSubtype: '', pickedSubtypes: {} };
+  const go = (type: keyof typeof SALE_TYPES) => { form = { ...form, ...switchSaleType(form, type) }; return form.saleSubtype; };
+  assert.equal(go('ESTATE'), 'estate');
+  form = { ...form, saleSubtype: 'downsizing' };
+  assert.equal(go('YARD'), 'yard');
+  form = { ...form, saleSubtype: 'moving' };
+  assert.deepEqual([go('AUCTION') === SALE_SUBTYPES.AUCTION[0].value, go('DORM_DASH'), go('YARD'), go('ESTATE')], [true, '', 'moving', 'downsizing']);
+  assert.equal(switchSaleType({ saleType: 'YARD', saleSubtype: 'moving' }, 'BOOTH').saleSubtype, ''); // a draft from before
+  assert.match(read('../../pages/organizer/create-sale.tsx'), /\.\.\.switchSaleType\(form, saleType\)/);
 });
 
 test('a kind nobody knows stays in the list as it is', () => {

@@ -34,8 +34,10 @@ import SaleItemsNudgeBanner from '../../../components/SaleItemsNudgeBanner';
 import RedateSalePrompt from '../../../components/RedateSalePrompt';
 import VerifyEmailToPublishBanner from '../../../components/VerifyEmailToPublishBanner'; // 2026-10-23: verify to publish // 2026-10-23: one-click re-date when the dates have passed
 import { saleDatesHavePassed } from '../../../lib/saleRedate';
-import { hasNoRealDates, saleDatesToSave, saleDayRows, saleHoursFieldsOf, storedSaleDateProblem, withSameHoursEachDay, type SaleDayHours } from '../../../lib/saleDateForm';
+import { hasNoRealDates, moveOutDateOf, moveOutDateToSave, saleDatesToSave, saleDayRows, saleHoursFieldsOf, storedSaleDateProblem, withSameHoursEachDay, type SaleDayHours } from '../../../lib/saleDateForm';
 import { parseSaleTypeValue, saleTypeGroups, saleTypeOf, saleTypeToSave, saleTypeValue } from '../../../lib/saleTypeChoice';
+import { closeSaleMessage, type StorefrontRefusal } from '../../../lib/storefrontPlan';
+import StorefrontPlanNotice from '../../../components/StorefrontPlanNotice';
 import SaleDayHoursFields, { TIME_PAIR } from '../../../components/SaleDayHoursFields';
 import { useSaleItemStatus, getSaleItemState, isSecondSaleOrLater } from '../../../hooks/useSaleItemStatus';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../../lib/platformFees'; // platform-set auction buyer premium — not organizer-configurable
@@ -77,8 +79,7 @@ const EditSalePage = () => {
   const [isAutoGeocodingOnLoad, setIsAutoGeocodingOnLoad] = useState(false); // Track auto-geocoding in progress
   const [tierLimitError, setTierLimitError] = useState<any>(null); // Feature #249: Concurrent Sales Gate
   // The server says a storefront needs another plan: on Save, Duplicate or Publish.
-  const [storefrontPlanError, setStorefrontPlanError] = useState<{ upgradeUrl: string } | null>(null);
-  const storefrontPlanErrorRef = useRef<HTMLDivElement>(null);
+  const [storefrontPlanError, setStorefrontPlanError] = useState<StorefrontRefusal | null>(null);
   const [suggestions, setSuggestions] = useState<Array<{lat: string, lng: string, displayName: string}>>([]);
   const [isSettingLocation, setIsSettingLocation] = useState(false);
   // A location set for an address that isn't saved yet. Saved with it, as long as the address stays the same (pinFor).
@@ -273,7 +274,7 @@ const EditSalePage = () => {
       coversFee: sale.coversFee ?? false,
       // Feature #411: Dorm Dash Phase 2
       dormBuilding: sale.dormBuilding ?? '',
-      moveOutDate: sale.moveOutDate ? new Date(sale.moveOutDate).toISOString().slice(0, 10) : '',
+      moveOutDate: moveOutDateOf(sale),
     });
 
     // Auto-trigger geocoding if sale has no coordinates but has address fields
@@ -354,9 +355,6 @@ const EditSalePage = () => {
     showToast('Storefront requires TEAMS. Nothing was changed.', 'error');
     return true;
   };
-  useEffect(() => {
-    if (storefrontPlanError) storefrontPlanErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [storefrontPlanError]);
 
   const updateMutation = useMutation({
     mutationFn: async () => {
@@ -367,20 +365,23 @@ const EditSalePage = () => {
         markdownEnabled, markdownFloor, startDate, endDate, startTime, endTime, sameHoursEachDay, dayHours,
         saleType: _saleType, saleSubtype: _saleSubtype, isCharitySale: _isCharitySale, isOnlineOnly: _isOnlineOnly, ...rest
       } = formDataRef.current;
+      const { vendorBoothId, dormBuilding, moveOutDate, ...common } = rest;
 
       // Recombine date + time into UTC ISO strings before submitting
-      const newAddress = addressToSave(rest);
+      const newAddress = addressToSave(common);
       if (newAddress && 'problem' in newAddress) throw { response: { data: { message: newAddress.problem } } };
       const saleData = {
-        ...rest,
+        ...common,
         ...newAddress,
         ...saleTypeToSave(formDataRef.current, sale ?? {}),
         // A storefront is always open, so its dates stay as they are.
         ...(isStorefront
           ? {}
           : saleDatesToSave({ startDate, endDate, startTime, endTime, sameHoursEachDay, dayHours }, sale ?? {})),
-        // Feature #411: Dorm Dash: convert date-only string to ISO datetime for backend
-        moveOutDate: rest.moveOutDate ? new Date(`${rest.moveOutDate}T23:59:59`).toISOString() : undefined,
+        // These belong to one kind of sale. The server drops them when the sale becomes another.
+        ...(_saleType === 'BOOTH' ? { vendorBoothId } : {}),
+        // Feature #411: Dorm Dash. The date goes only when it was changed.
+        ...(_saleType === 'DORM_DASH' ? { dormBuilding, ...moveOutDateToSave(moveOutDate, sale ?? {}) } : {}),
       };
 
       // First update the sale (includes treasure hunt fields and holdsEnabled)
@@ -643,7 +644,7 @@ const EditSalePage = () => {
       }
 
       const getConfirmMessage = (status: string) => {
-        if (status === 'PUBLISHED') return 'Close this sale early? You can reopen it later from your dashboard.';
+        if (status === 'PUBLISHED') return closeSaleMessage(sale.saleType, { hasTeams: canAccess('TEAMS'), tierKnown });
         if (status === 'ENDED') return 'Reopen this sale? It will become visible to shoppers again.';
         return 'Make this sale visible to shoppers on the map?';
       };
@@ -1169,25 +1170,9 @@ const EditSalePage = () => {
 
             {/* The same as on the last step of create-sale */}
             {storefrontPlanError && (
-              <div ref={storefrontPlanErrorRef} role="alert" className="p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg">
-                <p className="font-semibold text-amber-900 dark:text-amber-100 mb-1">Storefront requires TEAMS</p>
-                <p className="text-sm text-amber-800 dark:text-amber-200 mb-3">
-                  An always-on Storefront is a TEAMS-tier feature. Upgrade to have this as a Storefront, or pick another sale type.
-                </p>
-                <Link
-                  href={storefrontPlanError.upgradeUrl}
-                  className="inline-flex items-center min-h-[44px] bg-amber-600 hover:bg-amber-700 text-white font-semibold px-4 rounded-lg transition-colors"
-                >
-                  Upgrade to TEAMS
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setStorefrontPlanError(null)}
-                  className="ml-4 min-h-[44px] text-amber-700 dark:text-amber-300 font-semibold underline hover:no-underline"
-                >
-                  Dismiss
-                </button>
-              </div>
+              <StorefrontPlanNotice refusal={storefrontPlanError} onDismiss={() => setStorefrontPlanError(null)}>
+                Upgrade to have this as a Storefront, or pick another sale type.
+              </StorefrontPlanNotice>
             )}
 
             {/* ADR vendor-booth-sale-onboarding-gate (2026-09-25) */}
@@ -1205,7 +1190,7 @@ const EditSalePage = () => {
             {showBoothPicker && (
               <div>
                 <label htmlFor="edit-vendorBoothId" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">
-                  Which vendor booth is this sale for? <span className="text-warm-400 dark:text-gray-500 font-normal">Required</span>
+                  Which vendor booth is this sale for? <span className="text-warm-600 dark:text-gray-400 font-normal">Required</span>
                 </label>
                 <select
                   id="edit-vendorBoothId"
@@ -1386,7 +1371,7 @@ const EditSalePage = () => {
             {/* Neighborhood \u2014 autocomplete input */}
             <div>
               <label htmlFor="neighborhood" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">
-                Neighborhood <span className="text-warm-400 dark:text-gray-500 font-normal">(optional. Helps shoppers find you)</span>
+                Neighborhood <span className="text-warm-600 dark:text-gray-400 font-normal">(optional. Helps shoppers find you)</span>
               </label>
               <input
                 id="neighborhood"
@@ -1420,7 +1405,7 @@ const EditSalePage = () => {
             {sale?.lat && sale?.lng ? (
               <div className="mt-6">
                 <label className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">
-                  Entrance / Parking Pin <span className="text-warm-400 dark:text-gray-500 font-normal">(optional)</span>
+                  Entrance / Parking Pin <span className="text-warm-600 dark:text-gray-400 font-normal">(optional)</span>
                 </label>
                 <p className="text-sm text-warm-500 dark:text-gray-400 mb-3">
                   Drop a pin to show shoppers exactly where to park or enter. Especially useful for large properties.
@@ -1585,7 +1570,7 @@ const EditSalePage = () => {
             <div className="border-t border-warm-300 dark:border-gray-600 pt-6 mt-6">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <label htmlFor="edit-notes" className="block text-sm font-medium text-warm-700 dark:text-gray-300">
-                  Day-of Approach Notes <span className="text-warm-400 dark:text-gray-500 font-normal">(optional)</span>
+                  Day-of Approach Notes <span className="text-warm-600 dark:text-gray-400 font-normal">(optional)</span>
                 </label>
                 {sale?.status === 'PUBLISHED' && (
                   <button
@@ -1763,7 +1748,7 @@ const EditSalePage = () => {
             {/* S696 Wave 2: Safety Notes */}
             <div className="border-t border-warm-300 dark:border-gray-600 pt-6 mt-6">
               <label htmlFor="safetyNotes" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-1">
-                Safety & Entry Notes <span className="text-warm-400 dark:text-gray-500 font-normal">(optional)</span>
+                Safety & Entry Notes <span className="text-warm-600 dark:text-gray-400 font-normal">(optional)</span>
               </label>
               <p className="text-sm text-warm-500 dark:text-gray-400 mb-3">
                 Share any safety, parking, or entry details shoppers should know. Displayed prominently on your sale page.
@@ -1778,7 +1763,7 @@ const EditSalePage = () => {
                 maxLength={1000}
                 className="w-full px-3 py-2 border border-warm-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-warm-900 dark:text-gray-100 placeholder-warm-400 dark:placeholder-gray-500 focus:ring-2 focus:ring-amber-500 focus:border-transparent"
               />
-              <p className="text-xs text-warm-400 dark:text-gray-500 mt-1 text-right">{formData.safetyNotes.length}/1000</p>
+              <p className="text-xs text-warm-600 dark:text-gray-400 mt-1 text-right">{formData.safetyNotes.length}/1000</p>
             </div>
 
             {/* Feature #411: Dorm Dash Phase 2: dorm-specific fields */}
@@ -1788,7 +1773,7 @@ const EditSalePage = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="dormBuilding" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-1">
-                      Dorm Building <span className="text-warm-400 dark:text-gray-500 font-normal">(optional)</span>
+                      Dorm Building <span className="text-warm-600 dark:text-gray-400 font-normal">(optional)</span>
                     </label>
                     <input
                       type="text"
@@ -1803,7 +1788,7 @@ const EditSalePage = () => {
                   </div>
                   <div>
                     <label htmlFor="moveOutDate" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-1">
-                      Move-Out Deadline <span className="text-warm-400 dark:text-gray-500 font-normal">(optional)</span>
+                      Move-Out Deadline <span className="text-warm-600 dark:text-gray-400 font-normal">(optional)</span>
                     </label>
                     <input
                       type="date"
@@ -1813,7 +1798,7 @@ const EditSalePage = () => {
                       onChange={(e) => setFormData(prev => ({ ...prev, moveOutDate: e.target.value }))}
                       className="w-full px-3 py-2 border border-warm-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-warm-900 dark:text-gray-100 focus:ring-2 focus:ring-amber-500 focus:border-transparent"
                     />
-                    <p className="text-xs text-warm-400 dark:text-gray-500 mt-1">When you must be out. Shoppers see urgency</p>
+                    <p className="text-xs text-warm-600 dark:text-gray-400 mt-1">When you must be out. Shoppers see urgency</p>
                   </div>
                 </div>
               </div>

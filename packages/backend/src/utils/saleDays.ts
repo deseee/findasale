@@ -235,6 +235,26 @@ export function moveSaleDays(days: SaleDayWindow[], start: Date, end: Date, time
   return dayNumber(moved[moved.length - 1].endsAt) === dayNumber(end) ? moved : [];
 }
 
+/**
+ * These days with the first one opening at `start`, for a sale that got only a new start: all of them move by the same days
+ * and hours, on the clock at the sale. `onlyADay`: `start` is midnight UTC of a day sent without a time, so the hours stay.
+ */
+export function moveSaleDaysToStart(days: SaleDayWindow[], start: Date, timeZone: string, onlyADay = false): SaleDayWindow[] {
+  if (days.length === 0) return [];
+  /** What the clock and calendar at the sale say, as a number to count with. */
+  const wall = (d: Date) => {
+    const p = localParts(d, timeZone);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  };
+  const first = wall(days[0].startsAt);
+  const shift = onlyADay ? start.getTime() - (first - (first % 86400000)) : wall(start) - first;
+  const move = (d: Date) => {
+    const to = new Date(wall(d) + shift);
+    return zonedWallTimeToUtc(to.getUTCFullYear(), to.getUTCMonth() + 1, to.getUTCDate(), to.getUTCHours(), to.getUTCMinutes(), timeZone);
+  };
+  return days.map((w, i) => ({ startsAt: i === 0 && !onlyADay ? start : move(w.startsAt), endsAt: move(w.endsAt) }));
+}
+
 export interface SaleForDays {
   id: string;
   startDate: Date | string;

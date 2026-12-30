@@ -19,7 +19,7 @@ export interface SaleTypeTile {
   hasCharityToggle: boolean;
 }
 
-type Color = 'surface' | 'surfaceElevated' | 'border' | 'borderStrong' | 'text' | 'textDim' | 'textFaint' | 'accent' | 'accentSoft' | 'accentInk' | 'chipBg';
+type Color = 'surface' | 'surfaceElevated' | 'border' | 'borderStrong' | 'text' | 'textDim' | 'accent' | 'accentSoft' | 'accentInk' | 'chipBg';
 
 interface Props {
   tiles: SaleTypeTile[];
@@ -144,7 +144,7 @@ export default function SaleTypePicker({ tiles, c, saleType, saleSubtype, isChar
                   <div id={`${tileIds[i]}-fit`} style={{
                     fontFamily: '"JetBrains Mono", monospace',
                     fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase',
-                    color: c.textFaint, marginBottom: 2,
+                    color: c.textDim, marginBottom: 2,
                   }}>Pick the closest fit</div>
                   {tile.subs.map((s, n) => {
                     const picked = n === subIndex;

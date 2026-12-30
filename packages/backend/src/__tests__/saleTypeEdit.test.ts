@@ -26,7 +26,7 @@ const organizer = { id: `${RUN}-u`, role: 'ORGANIZER', roles: ['ORGANIZER'], ema
 const admin = { id: `${RUN}-a`, role: 'ADMIN', roles: ['USER', 'ADMIN'], emailVerified: true };
 const base = { title: 'Yard sale', saleType: 'YARD', address: '1 Main St', city: 'Paw Paw', state: 'MI', zip: '49079', lat: 42.2, lng: -85.9 };
 const DATES = { startDate: new Date('2099-02-20T14:00:00Z'), endDate: new Date('2099-02-21T20:00:00Z') };
-const REFUSED = [403, { message: 'Retail Mode requires TEAMS tier', code: 'RETAIL_MODE_REQUIRES_TEAMS', upgradeUrl: '/pricing' }];
+const REFUSED = [403, { message: 'Storefront requires TEAMS tier', code: 'RETAIL_MODE_REQUIRES_TEAMS', upgradeUrl: '/pricing' }];
 
 async function call(handler: any, body: any, id?: string, user: any = organizer) {
   const res: any = { statusCode: 200, headersSent: false, set: () => res, setHeader: () => res };
@@ -104,6 +104,14 @@ describe('a storefront needs the TEAMS plan', () => {
     expect((await call(updateSaleStatus, { status: 'PUBLISHED', allowEmpty: true }, id, admin)).statusCode).toBe(200);
   });
 
+  it('the command center says which sale is one, so it can warn before closing it', async () => {
+    const shop = await stored({ title: 'Corner shop', saleType: 'RETAIL', isOngoing: true, status: 'PUBLISHED' });
+    const yard = await stored({ status: 'PUBLISHED' });
+    const { getCommandCenterSummary } = jest.requireActual('../services/commandCenterService');
+    const { sales } = await getCommandCenterSummary(`${RUN}-o`, { status: 'all' });
+    expect(Object.fromEntries(sales.map((s: any) => [s.id, s.saleType]))).toEqual({ [shop]: 'RETAIL', [yard]: 'YARD' });
+  });
+
   it('someone else learns nothing about the plan', async () => {
     const id = await stored();
     const res = await call(updateSale, { saleType: 'RETAIL' }, id, { ...organizer, id: `${RUN}-other` });
@@ -129,6 +137,52 @@ describe('the subtype', () => {
   });
 });
 
+describe('what belongs to one kind of sale', () => {
+  const booths = [`${RUN}-b1`, `${RUN}-b2`];
+  const MOVE_OUT = new Date('2099-05-02T03:59:59Z');
+  beforeAll(async () => {
+    await prisma.saleHub.create({ data: { id: `${RUN}-h`, name: 'Mall', slug: `${RUN}-h`, lat: 42.2, lng: -85.9, organizerId: `${RUN}-o` } as any });
+    for (const [i, id] of booths.entries()) {
+      await prisma.vendorBooth.create({ data: { id, hubId: `${RUN}-h`, userId: organizer.id, boothNumber: `${i + 1}`, vendorName: `Booth ${i + 1}`, status: 'CONFIRMED' } as any });
+    }
+  });
+  afterAll(async () => {
+    await prisma.vendorBooth.deleteMany({ where: { hubId: `${RUN}-h` } });
+    await prisma.saleHub.deleteMany({ where: { id: `${RUN}-h` } });
+  });
+
+  it('goes when the kind changes: the booth of a booth sale', async () => {
+    const id = await stored({ saleType: 'BOOTH', vendorBoothId: booths[0] });
+    expect((await call(updateSale, { title: 'Still a booth', saleType: 'BOOTH', vendorBoothId: booths[1] }, id)).statusCode).toBe(200);
+    expect((await row(id)).vendorBoothId).toBe(booths[1]);
+    // edit-sale and older pages send the booth they loaded along with the new kind.
+    expect((await call(updateSale, { saleType: 'YARD', saleSubtype: 'yard', vendorBoothId: booths[1] }, id)).statusCode).toBe(200);
+    expect(await row(id)).toMatchObject({ saleType: 'YARD', vendorBoothId: null });
+    await call(updateSale, { title: 'No booth', vendorBoothId: 'someone-elses' }, id); // was a 500, or anyone's booth
+    expect(await row(id)).toMatchObject({ title: 'No booth', vendorBoothId: null });
+  });
+
+  it('and the building and move-out date of a dorm sale, which stay while it is one', async () => {
+    const id = await stored({ saleType: 'DORM_DASH', dormBuilding: 'North Hall', moveOutDate: MOVE_OUT });
+    await call(updateSale, { title: 'Room 204' }, id);
+    expect(await row(id)).toMatchObject({ title: 'Room 204', dormBuilding: 'North Hall', moveOutDate: MOVE_OUT });
+    await call(updateSale, { dormBuilding: null, moveOutDate: null }, id); // emptied in the form
+    expect(await row(id)).toMatchObject({ dormBuilding: null, moveOutDate: null });
+    await call(updateSale, { dormBuilding: 'East Hall', moveOutDate: MOVE_OUT.toISOString() }, id);
+    await call(updateSale, { saleType: 'ESTATE', saleSubtype: 'estate', dormBuilding: 'East Hall', moveOutDate: MOVE_OUT.toISOString() }, id);
+    expect(await row(id)).toMatchObject({ saleType: 'ESTATE', dormBuilding: null, moveOutDate: null });
+    // So a cleared date doesn't double the markdowns when it becomes a dorm sale again.
+    await call(updateSale, { saleType: 'DORM_DASH' }, id);
+    expect(await row(id)).toMatchObject({ saleType: 'DORM_DASH', dormBuilding: null, moveOutDate: null });
+  });
+});
+
+it('emptied text is taken off a draft, as create-sale sends it', async () => {
+  const id = await stored({ description: 'Lots of tools', notes: 'Park in back', entranceNote: 'Side gate' });
+  expect((await call(updateSale, { description: '', notes: '', entranceNote: '' }, id)).statusCode).toBe(200);
+  expect(await row(id)).toMatchObject({ description: '', notes: '', entranceNote: '' });
+});
+
 it.each(['MOVING', 'GARAGE', 'DOWNSIZING', 'LIQUIDATION', 'SWAP_MEET', 'POPUP', 'CONSIGNMENT', 'CHARITY', 'ONLINE'])(
   'an older sale stored as %s keeps that with a new title, although the server refuses it as a new type',
   async (saleType) => {
@@ -136,5 +190,8 @@ it.each(['MOVING', 'GARAGE', 'DOWNSIZING', 'LIQUIDATION', 'SWAP_MEET', 'POPUP', 
     const id = await stored({ saleType });
     expect((await call(updateSale, { title: 'New title' }, id)).statusCode).toBe(200);
     expect(await row(id)).toMatchObject({ title: 'New title', saleType, saleSubtype: null, isCharitySale: false, isOnlineOnly: false });
+    // And with a mark, which edit-sale sends on its own.
+    expect((await call(updateSale, { isOnlineOnly: true }, id)).statusCode).toBe(200);
+    expect(await row(id)).toMatchObject({ saleType, saleSubtype: null, isOnlineOnly: true, isOngoing: false });
   }
 );

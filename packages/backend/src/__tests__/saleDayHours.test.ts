@@ -123,6 +123,42 @@ describe('hours per day', () => {
     expect(await shown(id)).toMatchObject({ source: 'derived', startDate: '2099-04-03T13:00:00.000Z', endDate: '2099-04-04T19:00:00.000Z' });
   });
 
+  it('move along with only a new start, on the same clock after the clocks change', async () => {
+    const id = await threeDays();
+    // Four weeks later, 9 AM in summer time. This cleared the hours.
+    expect((await call(updateSale, { startDate: '2099-03-20T13:00:00.000Z' }, id)).statusCode).toBe(200);
+    const MARCH = [
+      { startsAt: '2099-03-20T13:00:00.000Z', endsAt: '2099-03-20T17:00:00.000Z' },
+      { startsAt: '2099-03-21T13:00:00.000Z', endsAt: '2099-03-21T20:00:00.000Z' },
+      { startsAt: '2099-03-22T14:00:00.000Z', endsAt: '2099-03-22T18:00:00.000Z' },
+    ];
+    expect(await shown(id)).toMatchObject({ source: 'explicit', days: MARCH, startDate: MARCH[0].startsAt, endDate: MARCH[2].endsAt });
+
+    // Two hours later on the same day moves all of them two hours.
+    await call(updateSale, { startDate: '2099-03-20T15:00:00.000Z' }, id);
+    const later = MARCH.map((w) => ({ startsAt: new Date(Date.parse(w.startsAt) + 7200000).toISOString(), endsAt: new Date(Date.parse(w.endsAt) + 7200000).toISOString() }));
+    expect(await shown(id)).toMatchObject({ source: 'explicit', days: later, startDate: later[0].startsAt, endDate: later[2].endsAt });
+
+    // The start it has already changes nothing, and neither does a title.
+    await call(updateSale, { startDate: later[0].startsAt, title: 'Same start' }, id);
+    expect((await shown(id)).days).toEqual(later);
+  });
+
+  it('keep their clock when the new start is a day without a time', async () => {
+    const id = await threeDays();
+    expect((await call(updateSale, { startDate: '2099-02-27' }, id)).statusCode).toBe(200);
+    const days = [day('2099-02-27 09:00-13:00'), day('2099-02-28 09:00-16:00'), day('2099-03-01 10:00-14:00')];
+    expect(await shown(id)).toMatchObject({ source: 'explicit', days, startDate: days[0].startsAt, endDate: days[2].endsAt });
+  });
+
+  it('are refused instead of losing a day that no longer fits: 24 hours in the night the clocks go back', async () => {
+    const id = (await call(createSale, { ...base, saleDays: [day('2099-02-20 09:00-13:00'), { startsAt: '2099-02-21T14:00:00.000Z', endsAt: '2099-02-22T14:00:00.000Z' }] })).body.id;
+    const now = await shown(id);
+    const res = await call(updateSale, { startDate: '2099-10-30T13:00:00.000Z' }, id); // the clocks go back on Nov 1
+    expect([res.statusCode, res.body.code]).toEqual([400, 'SALE_DAYS_INVALID']);
+    expect(await shown(id)).toEqual(now);
+  });
+
   it('are not kept for a storefront', async () => {
     const made = await call(createSale, { ...base, saleType: 'RETAIL', startDate: new Date().toISOString(), saleDays: WEEKEND });
     expect(made.statusCode).toBe(201);

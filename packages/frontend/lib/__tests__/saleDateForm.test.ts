@@ -12,6 +12,9 @@ import {
   describeSaleDates,
   firstSaleDateProblem,
   localDateString,
+  moveOutDateOf,
+  moveOutDateToSave,
+  moveOutInstant,
   saleDateFieldsOf,
   saleDateProblems,
   saleDatesToSave,
@@ -69,7 +72,7 @@ test('a message goes away once the dates are fine, and none appears while a date
 test('create-sale and edit-sale use this rule and none of their own', () => {
   const page = (name: string) => fs.readFileSync(path.join(__dirname, '../../pages/organizer', name), 'utf8');
   const create = page('create-sale.tsx');
-  assert.equal(create.match(/saleDateProblems\(form\)/g)!.length, 3); // while typing, on Continue, when a draft is refused
+  assert.equal(create.match(/saleDateProblems\((?:form|toSave)\)/g)!.length, 3); // while typing, on Continue, when a draft is refused
   assert.doesNotMatch(create, /ed <= sd|must be after start date/);
   const edit = page('edit-sale/[id].tsx');
   assert.match(edit, /const dateProblem = isStorefront \? null : storedSaleDateProblem\(formData, sale \?\? \{\}\)/); // tested in saleDayHours.test.ts
@@ -107,4 +110,47 @@ test('the review step names one day once', () => {
 
 test('today is the local day in the evening, when UTC is a day ahead', () => {
   assert.equal(localDateString(new Date('2026-12-30T01:00:00Z')), '2026-12-29');
+});
+
+test('the move-out date of a dorm sale stays where it is, however often the sale is saved', () => {
+  const zones = ['America/Detroit', 'America/Los_Angeles', 'Pacific/Honolulu', 'UTC', 'Europe/Berlin', 'Pacific/Auckland'];
+  try {
+    for (const zone of zones) {
+      process.env.TZ = zone;
+      for (const typed of ['2099-05-01', '2099-11-30', '2099-12-31', '2027-03-14']) {
+        let stored: { moveOutDate: string | null } = { moveOutDate: moveOutInstant(typed) };
+        for (let save = 0; save < 3; save++) {
+          assert.equal(moveOutDateOf(stored), typed, `${zone} ${typed}`); // was read in UTC: the day after in every US zone
+          assert.deepEqual(moveOutDateToSave(moveOutDateOf(stored), stored), {}); // a new title sends no date
+          stored = { ...stored, ...moveOutDateToSave(moveOutDateOf(stored), stored) };
+        }
+      }
+    }
+  } finally {
+    process.env.TZ = zones[0];
+  }
+  const stored = { moveOutDate: '2099-05-02T03:59:59.000Z' };
+  assert.equal(moveOutDateOf(stored), '2099-05-01');
+  assert.deepEqual(moveOutDateToSave('2099-05-03', stored), { moveOutDate: '2099-05-04T03:59:59.000Z' });
+  assert.deepEqual(moveOutDateToSave('', stored), { moveOutDate: null }); // emptying the box did nothing
+  assert.deepEqual([moveOutDateOf({}), moveOutDateToSave('', {}), moveOutDateToSave('', { moveOutDate: null })], ['', {}, {}]);
+});
+
+test('no date on create-sale, edit-sale or the pickup slots in it is read or written in UTC', () => {
+  const file = (name: string) => fs.readFileSync(path.join(__dirname, '../..', name), 'utf8');
+  for (const name of ['pages/organizer/create-sale.tsx', 'pages/organizer/edit-sale/[id].tsx', 'components/PickupSlotManager.tsx', 'components/RedateSalePrompt.tsx']) {
+    assert.doesNotMatch(file(name), /toISOString\(\)\s*\.(?:slice|split|substring|substr)/, name);
+  }
+  assert.match(file('pages/organizer/edit-sale/[id].tsx'), /moveOutDate: moveOutDateOf\(sale\)/);
+  assert.match(file('pages/organizer/edit-sale/[id].tsx'), /_saleType === 'DORM_DASH' \? \{ dormBuilding, \.\.\.moveOutDateToSave\(moveOutDate, sale \?\? \{\}\) \}/);
+  assert.match(file('pages/organizer/create-sale.tsx'), /moveOutDate: moveOutInstant\(f\.moveOutDate\)/);
+});
+
+test('create-sale sends emptied text as empty, so a draft saved before loses it too', () => {
+  const create = fs.readFileSync(path.join(__dirname, '../../pages/organizer/create-sale.tsx'), 'utf8');
+  for (const field of ['description', 'notes', 'entranceNote']) {
+    assert.match(create, new RegExp(`\\n      ${field}: f\\.${field},`));
+    assert.doesNotMatch(create, new RegExp(`f\\.${field} (?:\\|\\| undefined|\\?)`));
+  }
+  assert.match(create, /dormBuilding: f\.dormBuilding \|\| null/);
 });
