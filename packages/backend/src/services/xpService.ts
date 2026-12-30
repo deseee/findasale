@@ -1029,19 +1029,22 @@ export async function restoreChargebackXp(
   if (toRestore <= 0) return 0;
 
   const toLifetime = Math.max(0, -rows.reduce((sum, r) => sum + lifetimeChange(r.description), 0));
-  await prisma.user.update({
-    where: { id: userId },
-    data: { guildXp: { increment: toRestore }, lifetimeXpEarned: { increment: toLifetime } },
-  });
-  await prisma.pointsTransaction.create({
-    data: {
-      userId,
-      type: 'CHARGEBACK_XP_RESTORE',
-      points: toRestore,
-      purchaseId,
-      description: `Chargeback dispute ${disputeId} won: XP restored for purchase ${purchaseId} ${lifetimeNote(toLifetime)}`,
-    },
-  });
+  // Together, or a retry after a failed ledger row would restore the XP twice
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: { guildXp: { increment: toRestore }, lifetimeXpEarned: { increment: toLifetime } },
+    }),
+    prisma.pointsTransaction.create({
+      data: {
+        userId,
+        type: 'CHARGEBACK_XP_RESTORE',
+        points: toRestore,
+        purchaseId,
+        description: `Chargeback dispute ${disputeId} won: XP restored for purchase ${purchaseId} ${lifetimeNote(toLifetime)}`,
+      },
+    }),
+  ]);
   console.log(`[xpService] Restored ${toRestore} XP to user ${userId} for purchase ${purchaseId} (dispute ${disputeId} won)`);
   return toRestore;
 }

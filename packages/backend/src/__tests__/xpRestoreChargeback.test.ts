@@ -6,6 +6,7 @@ const ledger: Array<{ userId: string; type: string; points: number; purchaseId: 
 const guildXp: Record<string, number> = { u1: 100 };
 jest.mock('../lib/prisma', () => ({
   prisma: {
+    $transaction: jest.fn((writes: any[]) => Promise.all(writes)),
     pointsTransaction: {
       findMany: jest.fn(async ({ where }: any) =>
         ledger.filter((l) => l.userId === where.userId && l.purchaseId === where.purchaseId && where.type.in.includes(l.type)).map((l) => ({ type: l.type, points: l.points }))),
@@ -38,6 +39,9 @@ describe('restoreChargebackXp', () => {
     const row = ledger[ledger.length - 1];
     expect(row).toMatchObject({ userId: 'u1', type: 'CHARGEBACK_XP_RESTORE', points: 30, purchaseId: 'p1' });
     expect(row.description).toContain('disp_9');
+    // In one transaction, or a retry after a failed ledger row would restore the XP twice
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(db.$transaction.mock.calls[0][0]).toHaveLength(2);
   });
 
   it('is idempotent: a second call finds nothing left to restore', async () => {
