@@ -10,6 +10,7 @@ export QA_OUT=$OUT QA_JOURNEY=$J
 # proof that this group cannot reach the internet
 curl -sS -m 5 https://example.com >/dev/null 2>"$OUT/egress.txt" && { echo "egress is open, stopping"; exit 1; }
 node qa/seed.cjs || exit 1
+node qa/cities.cjs
 (cd packages/backend && NODE_ENV=development PORT=3001 npx tsx src/index.ts >"$OUT/backend.log" 2>&1) &
 if [ "$J" = content ]; then
   (cd packages/frontend && QA_CLOCK_DAYS=60 NODE_OPTIONS="--require $ROOT/qa/clock.cjs" npx next start -p 3000 >"$OUT/frontend.log" 2>&1) &
