@@ -557,7 +557,7 @@ const organizerFAQs: FAQItem[] = [
         that is later), or 30 days after they buy from an always-open storefront. You approve or decline each request and make any
         refund yourself. If there's a genuine issue (item not as described, damage, etc.), you can issue a refund directly from your{' '}
         <Link href="/organizer/orders" className="text-amber-600 hover:underline">Orders page</Link>{' '}
-        within 30 days of purchase. Our support team can also help mediate disputes. Contact us at{' '}
+        within 30 days of purchase, or within 30 days of approving a return request. Our support team can also help mediate disputes. Contact us at{' '}
         <Link href="/contact" className="text-amber-600 hover:underline">support@finda.sale</Link>.
       </>
     ),

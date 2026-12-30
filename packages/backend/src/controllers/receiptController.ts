@@ -126,6 +126,7 @@ export const getMyReceipts = async (req: AuthRequest, res: Response) => {
             }
           : {}),
         items: group.map((p) => ({
+          itemId: p.item?.id ?? null,
           itemTitle: p.item?.title ?? (p.sale?.title ? `${p.sale.title} Purchase` : 'POS Purchase'),
           photoUrl: undefined,
           price: p.amount,
