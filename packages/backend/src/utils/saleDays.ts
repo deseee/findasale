@@ -22,7 +22,7 @@
  * degrades to "no explicit days" instead of failing the request.
  */
 import { prisma } from '../lib/prisma';
-import { datesAreDayOnly, saleTimeZone } from './saleTimeZone';
+import { DAY_ONLY_SOURCES, datesAreDayOnly, saleTimeZone, type DatedSale } from './saleTimeZone';
 
 export { DEFAULT_SALE_DAYS_TIMEZONE, STATE_TIME_ZONES, saleTimeZone } from './saleTimeZone';
 
@@ -81,6 +81,33 @@ export function zonedWallTimeToUtc(
   let result = guess - zoneOffsetMs(new Date(guess), timeZone);
   result = guess - zoneOffsetMs(new Date(result), timeZone);
   return new Date(result);
+}
+
+/** A sale that is open past midnight is open for this long at most. Longer says the end is simply wrong. */
+const MAX_OVERNIGHT_MS = 12 * 3600000;
+
+/**
+ * The end to store for an imported sale whose end is before its start, or null when the end is fine. Sources do send this:
+ * GarageSaleFinder gave Dec 30 as the end of sales on Jan 1 to 6, and saleAutoCloseCron closes a sale by its end.
+ *  - A day without a time ends when that day does, 23:59:59 UTC like every other day.
+ *  - 8 PM to 1 AM on the same date runs past midnight, so it closes the next morning.
+ *  - Anything else ends when its first day does, on the clock at the sale.
+ */
+export function repairedSaleEnd(sale: DatedSale): Date | null {
+  const start = new Date(sale.startDate);
+  const end = new Date(sale.endDate);
+  if (!(end.getTime() < start.getTime())) return null;
+  if (datesAreDayOnly(sale) || (isMidnightUtc(start) && DAY_ONLY_SOURCES.includes(sale.sourceName ?? ''))) {
+    return new Date(start.getTime() + 86399000);
+  }
+  const timeZone = saleTimeZone(sale.state, sale.organizer?.timezone);
+  const s = localParts(start, timeZone);
+  const e = localParts(end, timeZone);
+  if (s.year === e.year && s.month === e.month && s.day === e.day) {
+    const nextMorning = zonedWallTimeToUtc(e.year, e.month, e.day + 1, e.hour, e.minute, timeZone);
+    if (nextMorning.getTime() - start.getTime() <= MAX_OVERNIGHT_MS) return nextMorning;
+  }
+  return new Date(zonedWallTimeToUtc(s.year, s.month, s.day + 1, 0, 0, timeZone).getTime() - 1000);
 }
 
 const MAX_DERIVED_DAYS = 14;
