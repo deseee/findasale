@@ -517,8 +517,9 @@ const SearchPage = () => {
                       }`}
                     >
                       {t}
-                      {!isLoading && t === 'sales' && ` (${salesCountLabel})`}
-                      {!(tab === 'items' ? itemLoading : isLoading) && t === 'items' && ` (${itemsCount})`}
+                      {/* A tab only knows the counts it has searched for */}
+                      {!isLoading && t === 'sales' && tab !== 'items' && ` (${salesCountLabel})`}
+                      {!(tab === 'items' ? itemLoading : isLoading) && t === 'items' && tab !== 'sales' && ` (${itemsCount})`}
                     </button>
                   ))}
                 </div>
@@ -646,15 +647,17 @@ const SearchPage = () => {
                           </button>
                         )}
 
-                        {/* Mobile filter drawer */}
-                        <FilterSidebar
-                          filters={itemFilters}
-                          facets={itemData?.facets ?? null}
-                          onChange={updateItemFilters}
-                          onClear={clearItemFilters}
-                          mobileOpen={mobileFiltersOpen}
-                          onMobileClose={() => setMobileFiltersOpen(false)}
-                        />
+                        {/* Mobile filter drawer: on a wide screen the sidebar on the left has these filters */}
+                        {isMobile && (
+                          <FilterSidebar
+                            filters={itemFilters}
+                            facets={itemData?.facets ?? null}
+                            onChange={updateItemFilters}
+                            onClear={clearItemFilters}
+                            mobileOpen={mobileFiltersOpen}
+                            onMobileClose={() => setMobileFiltersOpen(false)}
+                          />
+                        )}
 
                         {/* FTS results */}
                         <ItemSearchResults
