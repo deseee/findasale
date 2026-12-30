@@ -250,6 +250,22 @@ jobs:
           fi
           exit $STATUS
 
+      - name: Frontend tests
+        run: |
+          set +e
+          pnpm --filter ./packages/frontend test > /tmp/frontend-tests.log 2>&1
+          STATUS=$?
+          cat /tmp/frontend-tests.log
+          if [ "$STATUS" -ne 0 ]; then
+            {
+              echo "## ❌ Frontend tests failed"
+              echo '```'
+              grep -E "^\s*(not ok|✖)" /tmp/frontend-tests.log | sort -u | head -50
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $STATUS
+
       # BLOCKING (S1028): packages/frontend/.eslintrc.json (extends next/core-web-vitals; pre-existing
       # noise downgraded to warn/off: no-unescaped-entities off, rules-of-hooks + no-html-link-for-pages warn).
       # Recon run #27 proved the only 6 errors were stale `// eslint-disable-next-line

@@ -7,6 +7,17 @@ export interface SaleSubtypeOption {
   label: string;
 }
 
+/** The sale types a shopper can filter by. */
+export const SALE_TYPE_OPTIONS = [
+  { value: '', label: 'All Types' },
+  { value: 'ESTATE', label: 'Estate Sale' },
+  { value: 'YARD', label: 'Yard Sale' },
+  { value: 'AUCTION', label: 'Auction' },
+  { value: 'FLEA_MARKET', label: 'Flea Market' },
+  { value: 'RETAIL', label: 'Resale' },
+  { value: 'DORM_DASH', label: 'Dorm Dash' },
+];
+
 export const SALE_SUBTYPES: Record<string, SaleSubtypeOption[]> = {
   ESTATE: [
     { value: 'estate', label: 'Estate Sale' },
