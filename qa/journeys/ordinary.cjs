@@ -57,8 +57,12 @@ main(async () => {
       await e.getByRole('button', { name: 'Delete Sale' }).click(); await e.waitForTimeout(500); await shoot(e, `D3-delete-question-${tag}`, { full: false, health: false });
       await L.popup(e).getByRole('button', { name: /Confirm|Delete/ }).click(); await e.waitForURL(/\/organizer\/sales/, { timeout: 20000 }).catch(() => {}); await settle(e, 1000);
       check('D3', `the organizer's list no longer has it ${tag}`, /organizer\/sales/.test(e.url()) && !(await text(e)).includes(title), e.url().replace(BASE, ''));
-      const v = await W.visit(anon, id, async (_p, r) => r.status() === 404, 90000);
-      check('D3', `the deleted sale's page answers 404 ${tag}`, v.status === 404, `HTTP ${v.status} after ${v.seconds}s ; ${(await text(v.page)).slice(0, 150).replace(/\n+/g, ' | ')}`); await L.pix(v.page, `D3-deleted-page-${tag}`); await v.page.close();
+      // Asked without following a redirect: since 2026-11-19 a removed sale sends its visitors to the page of its city for good.
+      const t0 = Date.now(); let gone; do { gone = await anon.request.get(`${BASE}/sales/${id}`, { maxRedirects: 0 }); if (gone.status() !== 200) break; await p.waitForTimeout(3000); } while (Date.now() - t0 < 90000);
+      check('D3', `the deleted sale's page is gone: 404, or for good to its city ${tag}`, gone.status() === 404 || (gone.status() === 301 && /\/city\/paw-paw-mi$/.test(gone.headers().location || '')), `HTTP ${gone.status()} to ${gone.headers().location || 'nowhere'} after ${Math.round((Date.now() - t0) / 1000)}s`);
+      const v = await W.visit(anon, id, () => true); const vt = await text(v.page);
+      check('D3', `who opens the old link doesn't get to see the sale ${tag}`, !vt.includes(title), `${v.page.url().replace(BASE, '')} HTTP ${v.status} ; ${vt.slice(0, 400).replace(/\n+/g, ' | ')}`); await L.pix(v.page, `D3-deleted-page-${tag}`); await v.page.close();
+      const never = await anon.request.get(`${BASE}/sales/cmy9zzzzz0000zzzzzzzzzzzz`, { maxRedirects: 0 }); check('D3', `a sale that never was answers 404 ${tag}`, never.status() === 404, String(never.status()));
       const api = await anon.request.get(`${BASE}/api/sales/${id}`); check('D3', `the data behind it answers 404 too ${tag}`, api.status() === 404, String(api.status()));
       let left = await find(p); for (let k = 0; k < 6 && left; k++) { await p.waitForTimeout(10000); left = await find(p); }
       check('D3', `search no longer finds it ${tag}`, left === 0, `${left} links`); await L.pix(p, `D3-search-after-${tag}`);
@@ -90,7 +94,7 @@ main(async () => {
       const raw = b.match(/\*\*|\]\(|\[object|undefined|&(amp|quot|#39);/);
       check('D6', `${url} opens, reads clean and fits ${tag}`, r.status() === 200 && head.test(b) && !raw && !wide, `HTTP ${r.status()} ; ${b.length} letters ; raw ${raw?.[0] || 'none'} ; wide ${wide || 'no'}`); await shoot(page, `D6${url.replace('/', '-')}-${tag}`, { full: false });
       if (tag === 'desk-light' && url === '/guide') { // a link in the guide opens its section
-        const p2 = await ctx.newPage(); await p2.goto(`${BASE}/guide#adding-items`); await settle(p2); const h = await p2.locator('main h2, h2').allInnerTexts();
+        const p2 = await ctx.newPage(); await p2.goto(`${BASE}/guide#adding-items`); await settle(p2); const h = await p2.locator('h2').locator('visible=true').allInnerTexts(); await L.pix(p2, 'D6-guide-link-to-section');
         check('D6', 'a link to /guide#adding-items opens that section', h.some((x) => /Adding Items/i.test(x)) && !h.some((x) => /^Getting Started$/i.test(x)), h.join(' / ')); await p2.close();
       } await page.close();
     });
