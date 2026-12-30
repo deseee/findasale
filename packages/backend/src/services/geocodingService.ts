@@ -324,10 +324,30 @@ const noSuchCity = new Map<string, number>();
 const NO_SUCH_CITY_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 const NO_SUCH_CITY_MAX = 5000;
 
-/** A city slug has no apostrophes, and the geocoder can't find O'Fallon as "Ofallon" or Coeur d'Alene as "Coeur Dalene". */
-export function withApostrophe(city: string): string[] {
-  const respelled = city.replace(/\b([ODL])([a-z]{4,})/, (_m, first: string, rest: string) => `${first}'${rest[0].toUpperCase()}${rest.slice(1)}`);
-  return respelled === city ? [] : [respelled];
+// First words that are often written together with the next one, "Desplaines" for Des Plaines. Longest first.
+const RUN_ON = /^(santa|north|south|mount|east|west|fort|lake|port|glen|san|des|los|las|new|la|le|el|du)([a-z]{4,})$/i;
+
+/**
+ * Other ways to write a city that the geocoder didn't know. The answer still has to carry the name asked for (isNamed), so a
+ * spelling that hits another town is turned down:
+ *  - a slug has no apostrophes, and O'Fallon isn't found as "Ofallon" nor Coeur d'Alene as "Coeur Dalene";
+ *  - "Mc Donald" is McDonald; "Beaver Creek, OH" is Beavercreek and "Desplaines, IL" is Des Plaines;
+ *  - "South Brunswick Township" is on the map as South Brunswick.
+ */
+export function otherWaysToWrite(city: string): string[] {
+  const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  const township = /^(.+?)\s+(?:charter\s+)?(?:township|twp\.?)$|^township\s+of\s+(.+)$/i.exec(city);
+  const twoWords = /^([a-z]{3,})\s+([a-z]{3,})$/i.exec(city);
+  const runOn = RUN_ON.exec(city);
+  const spellings = [
+    /\bMc\s/i.test(city)
+      ? city.replace(/\bMc\s+([a-z])/gi, (_m, first: string) => `Mc${first.toUpperCase()}`)
+      : city.replace(/\b([ODL])([a-z]{4,})/, (_m, first: string, rest: string) => `${first}'${capital(rest)}`),
+    ...(township ? [township[1] ?? township[2]] : []),
+    ...(twoWords && !township ? [capital(twoWords[1] + twoWords[2])] : []),
+    ...(runOn ? [`${capital(runOn[1])} ${capital(runOn[2])}`] : []),
+  ];
+  return Array.from(new Set(spellings)).filter((spelling) => spelling !== city).slice(0, 2); // a lookup each, on a page someone waits for
 }
 
 /** Lookups going on now. Visitors to the same new city page share one; a page never waits for a background job's. */
@@ -403,7 +423,7 @@ async function lookUpCity(city: string, state: string, priority: NominatimPriori
   // Free-text fallback (covers small towns Nominatim's structured city/state
   // params sometimes miss, e.g. unincorporated places). This is the strategy that
   // matched wrong-state STREETS, so the same validation applies.
-  for (const spelling of [city, ...withApostrophe(city)]) {
+  for (const spelling of [city, ...otherWaysToWrite(city)]) {
     try {
       const hits = await searchNominatim(
         { q: `${spelling}, ${state}`, addressdetails: 1, namedetails: 1, limit: 5, countrycodes: countryCode },

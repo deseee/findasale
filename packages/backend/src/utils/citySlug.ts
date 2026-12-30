@@ -73,14 +73,15 @@ const MT_AS_MOUNT = new RegExp(`^mt(?=-(?!(?:${MOUNTAIN_NAMES})(?:-|$)))`);
  * One spelling per city (2026-12-29): "Saint Louis" and "St. Louis" were two pages, /city/saint-louis-mo and
  * /city/st-louis-mo. St, Ste, Fort and Mount are the spellings the curated pages and their rankings already use.
  * Only a word with more of the name behind it changes, so a town called just "Fort" or "Saint" keeps its name, and
- * "Saint" and "Sainte" (different towns in Quebec) stay apart. Input is the slug's city part, without the state.
+ * "Saint" and "Sainte" (different towns in Quebec) stay apart. "Mc Donald" is McDonald: no town has a Mc of its own. Input is the slug's city part, without the state.
  */
 function oneSpelling(cityPart: string): string {
   return cityPart
     .replace(/(^|-)saint(?=-)/g, '$1st')
     .replace(/(^|-)sainte(?=-)/g, '$1ste')
     .replace(/^ft(?=-)/, 'fort')
-    .replace(MT_AS_MOUNT, 'mount');
+    .replace(MT_AS_MOUNT, 'mount')
+    .replace(/(^|-)mc-(?=[a-z]{2})/g, '$1mc');
 }
 
 /**
@@ -126,11 +127,14 @@ export function normalizeCitySlug(slug: string | null | undefined): string | nul
   return `${oneSpelling(normalized.slice(0, -3))}${normalized.slice(-3)}`;
 }
 
+/** "mcdonald" as it is also written: ["mc-donald"] or ["mc donald"]. Empty for a word that doesn't start with Mc. */
+const mcApart = (word: string, between: string): string[] => (/^mc[a-z]{2}/.test(word) ? [`mc${between}${word.slice(2)}`] : []);
+
 const OTHER_SPELLINGS: Record<string, string[]> = { st: ['saint'], ste: ['sainte'], fort: ['ft'], mount: ['mt'] };
 
 /** The other slugs that lead to this one: "st-louis-mo" gives ["saint-louis-mo"]. Empty for most cities. */
 export function otherSlugSpellings(slug: string): string[] {
-  return wordSpellings(slug.split('-'), (w) => OTHER_SPELLINGS[w] ?? [])
+  return wordSpellings(slug.split('-'), (w, isState) => (isState ? [] : OTHER_SPELLINGS[w] ?? mcApart(w, '-')))
     .map((words) => words.join('-'))
     .filter((s) => s !== slug && normalizeCitySlug(s) === slug);
 }
@@ -142,17 +146,17 @@ export function otherSlugSpellings(slug: string): string[] {
 export function citySpellings(city: string): string[] {
   const title = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
   const words = oneSpelling(normalizeSlugPart(city)).split('-');
-  return wordSpellings(words, (w) => {
-    const all = OTHER_SPELLINGS[w] ? [w, ...OTHER_SPELLINGS[w]] : [];
-    return all.flatMap((form) => (form.length <= 3 ? [form, `${form}.`] : [form])).filter((form) => form !== w);
-  }).map((mix) => mix.map(title).join(' '));
+  return wordSpellings(words, (w, isLast) => {
+    if (isLast || !OTHER_SPELLINGS[w]) return mcApart(w, ' ');
+    return [w, ...OTHER_SPELLINGS[w]].flatMap((form) => (form.length <= 3 ? [form, `${form}.`] : [form])).filter((form) => form !== w);
+  }).map((mix) => mix.join(' ').split(' ').map(title).join(' '));
 }
 
-/** Every mix of the words and their other spellings. The last word is never respelled. */
-function wordSpellings(words: string[], others: (word: string) => string[]): string[][] {
+/** Every mix of the words and their other spellings. */
+function wordSpellings(words: string[], others: (word: string, isLast: boolean) => string[]): string[][] {
   return words.reduce<string[][]>(
     (mixes, w, i) => {
-      const forms = i === words.length - 1 ? [w] : [w, ...others(w)];
+      const forms = [w, ...others(w, i === words.length - 1)];
       return mixes.flatMap((mix) => forms.map((form) => [...mix, form]));
     },
     [[]]
