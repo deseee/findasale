@@ -57,6 +57,7 @@ import { removeItemFromShopify, updateShopifyProductFields, markShopifyItemSold 
 import { withdrawDiscogsListingIfExists } from '../services/marketplace/discogsListingConnector'; // P0 (S-discogs-sold-parity 2026-09-15): withdraw Discogs listing on SOLD, mirrors endEbayListingIfExists/markShopifyItemSold
 import { evaluateLotItemEdit, lotDeleteBlocker, LOT_INVARIANT_MESSAGES } from '../services/bulkLot/bulkLotInvariants'; // ADR-136 Addendum B (#659): a lot stays a lot through the generic item form
 import { findBulkLotItemIds } from '../services/bulkLot/bulkLotService';
+import { loadPublicItemContents, lotCountNeedsConfirm } from '../services/publicItemContents'; // lot piece count and kit contents for shoppers
 import { isBulkLotsEnabled } from '../services/bulkLot/bulkLotConfig';
 import { prepareItemForDeletion, recordItemDeletion } from '../services/itemDeletionService'; // eBay sync hardening (2026-10-01): shared withdraw+snapshot+audit for every hard delete
 import { reopenEbayCancelledSale as reopenEbayCancelledSaleService } from '../services/ebaySaleReopenService'; // eBay sync hardening (2026-10-01): reopen an item whose eBay sale was cancelled/refunded
@@ -1122,6 +1123,11 @@ export const getItemById = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'Item not found' });
     }
 
+    // A tier-grace locked item is hidden from shoppers, same as viewerMaySeeItem: owner, admin and staff still see it.
+    if (!isOwner && !isAdmin && item.status === 'GRACE_LOCKED' && !(await isItemOwnerSideViewer(item as any, authReq.user))) {
+      return res.status(404).json({ message: 'Item not found' });
+    }
+
     // Public sale privacy gates (2026-10-13, lib/saleLocationPrivacy.ts), parity with GET /sales/:id:
     //  - an item still inside its early-access window is a 404 for viewers without early access;
     //  - the nested sale's street address is shown only to signed-in viewers from the day before the start.
@@ -1160,7 +1166,12 @@ export const getItemById = async (req: Request, res: Response) => {
       viewerUserId: authReq.user?.id,
     });
 
-    res.json({ ...itemWithCounts, sale: publicSale, ...holdFields });
+    // Pieces in this lot / what is in this kit. Only titles and counts; see services/publicItemContents.ts.
+    const contents = await loadPublicItemContents(item, authReq.user, isOwner || isAdmin || isStaff, () =>
+      isOrganizerStaff(authReq.user!.id, item.sale?.organizerId ?? (item as any).organizerId),
+    );
+
+    res.json({ ...itemWithCounts, sale: publicSale, ...holdFields, ...contents });
   } catch (error) {
     console.error('Error fetching item:', error);
     res.status(500).json({ message: 'Server error while fetching item' });
@@ -1203,7 +1214,7 @@ export const getItemForEdit = async (req: AuthRequest, res: Response) => {
       // ADR-134 #640 (B2): the owner's edit read adds lockedFields + catalogPrintingId to the card block (never dedupKey/organizerId).
       // 2026-10-04 (U3): reverbListingId (so the Edit page can show the Reverb chip) and the eBay hold state (U2: the
       // "eBay sync paused" chip) are owner-only reads, added to THIS extra select only, never to the shared ITEM_DETAIL_SELECT.
-      select: { ...ITEM_DETAIL_SELECT, allowBestOffer: true, bestOfferAutoAcceptAmt: true, bestOfferMinimumAmt: true, excludeFromMarkdown: true, consignorId: true, lastEditedAt: true, lastSoldVia: true, reverbListingId: true, ebaySyncHeldAt: true, ebayHeldFields: true, ebayContentDirtyAt: true, card: { select: CARD_EDIT_SELECT } }
+      select: { ...ITEM_DETAIL_SELECT, allowBestOffer: true, bestOfferAutoAcceptAmt: true, bestOfferMinimumAmt: true, excludeFromMarkdown: true, consignorId: true, lastEditedAt: true, lastSoldVia: true, reverbListingId: true, ebaySyncHeldAt: true, ebayHeldFields: true, ebayContentDirtyAt: true, userEditedFields: true, isSet: true, bulkLot: { select: { id: true } }, card: { select: CARD_EDIT_SELECT } }
     });
 
     if (!item) {
@@ -1245,8 +1256,11 @@ export const getItemForEdit = async (req: AuthRequest, res: Response) => {
       }
     }
 
+    // The edit page offers a one-tap confirm when shoppers are not being shown the lot number yet.
+    const { userEditedFields, isSet, bulkLot, ...editItem } = item as any;
     const itemWithCounts = {
-      ...item,
+      ...(editItem as typeof item),
+      lotCountNeedsConfirm: lotCountNeedsConfirm({ ...editItem, userEditedFields, isSet, bulkLot }),
       inStock: inStockOf(item), // 2026-10-13: the one in-stock number (stockTotal / stockSold stay for compatibility)
       cartCount,
       views,
@@ -1314,6 +1328,37 @@ async function loadOwnedItemForMarketplace<S extends Record<string, unknown>>(
   }
   return { item: item as any, owner };
 }
+
+// POST /api/items/:id/confirm-lot-count: the organizer confirms the saved "Pieces in this lot" number, so shoppers see it.
+export const confirmLotCount = async (req: AuthRequest, res: Response) => {
+  try {
+    const loaded = await loadOwnedItemForMarketplace(req, res, { quantity: true, userEditedFields: true });
+    if (!loaded) return;
+    const { item } = loaded;
+    const quantity = (req.body as { quantity?: unknown } | undefined)?.quantity;
+    if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 2) {
+      return res.status(400).json({ message: 'Send the number of pieces you are confirming.' });
+    }
+    if (quantity !== item.quantity) {
+      return res.status(409).json({ message: 'The saved number changed. Reload the item and check it again.' });
+    }
+    if (!(item.userEditedFields ?? []).includes('quantity')) {
+      // push, never a rewrite of the array read above (that would drop a field lock saved in between); the quantity
+      // in the where clause refuses a number that changed in between.
+      const { count } = await prisma.item.updateMany({
+        where: { id: item.id, quantity },
+        data: { userEditedFields: { push: 'quantity' } },
+      });
+      if (count === 0) {
+        return res.status(409).json({ message: 'The saved number changed. Reload the item and check it again.' });
+      }
+    }
+    res.json({ lotCountNeedsConfirm: false });
+  } catch (error) {
+    console.error('Error confirming lot count:', error);
+    res.status(500).json({ message: 'Server error while confirming the number of pieces' });
+  }
+};
 
 // GET /api/items/:id/marketplace-status
 export const getItemMarketplaceStatusHandler = async (req: AuthRequest, res: Response) => {
@@ -2409,6 +2454,8 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
       if (fieldValueChanged(item.brand, brand || null)) fieldsBeingEdited.push('brand');
     }
     if (size !== undefined && fieldValueChanged(item.size, size || null)) fieldsBeingEdited.push('size');
+    // An organizer-changed lot count is what lets shoppers see it on a photo-grouped item (services/publicItemContents.ts).
+    if (quantity !== undefined && fieldValueChanged(item.quantity ?? 1, quantity === null ? 1 : parseInt(quantity, 10))) fieldsBeingEdited.push('quantity');
     if (color !== undefined && fieldValueChanged(item.color, color || null)) fieldsBeingEdited.push('color');
     if (material !== undefined && fieldValueChanged(item.material, material || null)) fieldsBeingEdited.push('material');
 

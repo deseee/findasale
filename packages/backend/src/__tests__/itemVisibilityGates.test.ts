@@ -11,6 +11,7 @@
 
 const mockPrisma: any = {
   item: { findUnique: jest.fn(), findMany: jest.fn() },
+  itemKitComponent: { findMany: jest.fn() },
   organizer: { findUnique: jest.fn(), findFirst: jest.fn() },
   workspaceMember: { findFirst: jest.fn() },
   bid: { findMany: jest.fn() },
@@ -125,6 +126,7 @@ beforeEach(() => {
     isMockData: false, compsRunAt: new Date(),
   });
   mockAssertCheckout.mockReset().mockImplementation(async (Err: any) => { throw new Err('guard reached'); });
+  mockPrisma.itemKitComponent.findMany.mockResolvedValue([]);
   // Staff lookup: only staff_user is an accepted, active member of org_owner's workspace (any role, any tier).
   mockPrisma.organizer.findUnique.mockImplementation(async ({ where }: any) =>
     where.userId === 'owner_user' ? { id: 'org_owner' } : null);
