@@ -85,6 +85,29 @@ test('after logging out a page sends its visitor to /login, otherwise to /access
   assert.equal(accessDeniedPath(), '/access-denied');
 });
 
+test('"access denied" knows the page that was asked for, and its Log In link leads back there', () => {
+  const at = (pathname: string, search = '') => { (globalThis as any).window = { location: { pathname, search } }; };
+  try {
+    at('/admin/users/7', '?tab=xp');
+    assert.equal(accessDeniedPath(), '/access-denied?redirect=%2Fadmin%2Fusers%2F7%3Ftab%3Dxp');
+    assert.equal(loginPath('/admin/users/7?tab=xp'), '/login?redirect=%2Fadmin%2Fusers%2F7%3Ftab%3Dxp');
+    at('/access-denied', '?redirect=%2Fadmin');
+    assert.equal(accessDeniedPath(), '/access-denied');
+    assert.equal(loginPath(), '/login'); // never back to "access denied"
+    assert.equal(loginPath('//evil.example'), '/login');
+  } finally {
+    delete (globalThis as any).window;
+  }
+  // Signed in as someone who may not see it: no link to sign in, so no way round in circles
+  const page = fs.readFileSync(path.join(__dirname, '../../pages/access-denied.tsx'), 'utf8');
+  assert.match(page, /\} else if \(user\) \{[\s\S]*\} else \{\s*\/\/ Not logged in[\s\S]*loginPath\(typeof asked === 'string' \? asked : '\/'\)/);
+  assert.equal(signedInArrivalTarget(shopper, { redirect: '/admin/users/7' }), '/');
+  // The hook works it out in its effect: while rendering, the address would change once "access denied" has opened
+  for (const file of ['organizer/dashboard.tsx', 'organizer/platforms.tsx']) {
+    assert.match(fs.readFileSync(path.join(__dirname, '../../pages', file), 'utf8'), /useRedirectWhen\(noAccess, '\/access-denied'\)/, file);
+  }
+});
+
 test('the public organizer profile is not an organizer page', () => {
   assert.equal(signedInArrivalTarget(shopper, { redirect: '/organizers/abc' }), '/organizers/abc');
 });

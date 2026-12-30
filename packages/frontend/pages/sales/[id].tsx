@@ -22,6 +22,7 @@ import { useAuth } from '../../components/AuthContext';
 import CheckoutModal from '../../components/CheckoutModal';
 import JoinLineCard from '../../components/JoinLineCard';
 import { LineOfMissingSale, SaleCalledOffPage } from '../../components/LineCalledOff';
+import ScrollIntoView from '../../components/ScrollIntoView';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../components/ToastContext';
 import { parseISO } from 'date-fns';
@@ -940,19 +941,21 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
       <SaleCalledOffPage heading="This sale is no longer available" text="The organizer took it down." />
     ) : (
       <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900">
-        <div className="text-center">
-          <h1 className="text-3xl font-bold text-warm-900 dark:text-gray-100 mb-2">
-            {is429 ? 'Too many requests' : 'Sale not found'}
-          </h1>
-          <p className="text-warm-600 dark:text-gray-400 mb-6">
-            {is429
-              ? 'You\'re browsing too fast. Please wait a moment and refresh.'
-              : 'The sale you\'re looking for doesn\'t exist.'}
-          </p>
-          <Link href="/" className="text-amber-600 hover:text-amber-700 font-medium">
-            Back to browse sales
-          </Link>
-        </div>
+        <ScrollIntoView>
+          <div className="text-center">
+            <h1 className="text-3xl font-bold text-warm-900 dark:text-gray-100 mb-2">
+              {is429 ? 'Too many requests' : 'Sale not found'}
+            </h1>
+            <p className="text-warm-600 dark:text-gray-400 mb-6">
+              {is429
+                ? 'You\'re browsing too fast. Please wait a moment and refresh.'
+                : 'The sale you\'re looking for doesn\'t exist.'}
+            </p>
+            <Link href="/" className="text-amber-600 hover:text-amber-700 font-medium">
+              Back to browse sales
+            </Link>
+          </div>
+        </ScrollIntoView>
       </div>
     );
     if (status === 404 && user && typeof id === 'string') {

@@ -630,8 +630,10 @@ export default function POSPage() {
   const [bulkModalLot, setBulkModalLot] = useState<BulkLot | null>(null);
   const cartHasBulk = cart.some((c) => !!c.bulkQuantity);
 
-  // Pending Payments polling
-  const { data: activePendingPayments = [] } = useQuery<PendingPayment[]>({
+  // Pending Payments polling. No `= []` here: without data (signed out, or the request failed) that is a new list on every
+  // render, and the effect below would then set state forever. The page never became idle, so Next.js never got to draw
+  // the page it was going to: the address said /login and the screen stayed empty.
+  const { data: activePendingPayments } = useQuery<PendingPayment[]>({
     queryKey: ['pos-active-payment-requests'],
     queryFn: async () => {
       const res = await api.get<PendingPayment[]>('/pos/payment-requests/active');

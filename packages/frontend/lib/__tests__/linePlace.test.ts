@@ -69,6 +69,15 @@ test('the notice is in the site layout, and the page of a missing sale asks abou
   assert.match(read('components/LineCalledOff.tsx'), /<ScrollIntoView>\s*<LineCalledOffCard/);
 });
 
+test('every page that takes the place of a sale is brought into view, also when the browser goes back down after a reload', () => {
+  assert.match(read('components/LineCalledOff.tsx'), /<ScrollIntoView>\s*<div className="text-center" role="status">/);
+  assert.match(read('pages/sales/[id].tsx'), /<ScrollIntoView>[\s\S]{0,250}'Sale not found'/);
+  assert.match(read('pages/404.tsx'), /<ScrollIntoView>[\s\S]{0,250}Page not found/);
+  const component = read('components/ScrollIntoView.tsx');
+  assert.match(component, /history\.scrollRestoration = 'manual';\s*show\(\);/);
+  assert.match(component, /addEventListener\('load', show/);
+});
+
 test('the organizer page of a deleted sale has no line controls', () => {
   const page = read('pages/organizer/line-queue/[id].tsx');
   const controls = page.slice(page.indexOf('{!isLoading && !saleDeleted && ('), page.indexOf('{isLoading && ('));

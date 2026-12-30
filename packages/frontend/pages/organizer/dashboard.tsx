@@ -14,7 +14,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useRedirectWhen } from '../../hooks/useRedirect';
-import { accessDeniedPath } from '../../lib/loginArrival';
 import { CLAIM_COPY, classifyClaim, forgetClaim, rememberedClaim } from '../../lib/claimOutcome';
 import { useToast } from '../../components/ToastContext';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -634,7 +633,7 @@ const OrganizerDashboard = () => {
 
   // Auth guard: after all hooks
   const noAccess = !authLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER' || user.role === 'ADMIN'));
-  useRedirectWhen(noAccess, accessDeniedPath());
+  useRedirectWhen(noAccess, '/access-denied');
   if (noAccess) return null;
 
   const isLoading = !isClient || authLoading || salesLoading;

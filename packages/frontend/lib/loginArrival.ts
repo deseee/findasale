@@ -95,11 +95,16 @@ export function claimArrivalRedirect(now: number = Date.now()): boolean {
  * Someone who logs out goes to the bare /login: the next person to sign in here may be someone else.
  */
 export function loginPath(from?: string): string {
+  const target = pageToReturnTo(from);
+  return signingOut || !target ? '/login' : `/login?redirect=${encodeURIComponent(target)}`;
+}
+
+/** `from`, or else this page, when it is one to come back to after signing in; '' when it is not. */
+function pageToReturnTo(from?: string): string {
   const here = typeof window === 'undefined' ? '' : `${window.location?.pathname ?? ''}${window.location?.search ?? ''}`;
   const target = safeReturnTo(from ?? here, '');
   const path = target.split(/[?#]/)[0];
-  if (signingOut || !target || path === '/' || isUnder(path, '/login') || isUnder(path, '/register')) return '/login';
-  return `/login?redirect=${encodeURIComponent(target)}`;
+  return path === '/' || ['/login', '/register', '/access-denied'].some((page) => isUnder(path, page)) ? '' : target;
 }
 
 // "Log out" opens /login at once, while the logout request is still running and `user` is still set. Without this
@@ -113,6 +118,11 @@ export const isSigningOut = (): boolean => signingOut;
 
 /**
  * Where a page sends a visitor who may not see it. Someone who has just logged out from it belongs on /login, not on
- * "access denied", which would also replace the /login page that is still loading.
+ * "access denied", which would also replace the /login page that is still loading. That page is told which one was asked
+ * for, so that its "Log In" link leads back there. Call it in an effect, like loginPath.
  */
-export const accessDeniedPath = (): '/login' | '/access-denied' => (signingOut ? '/login' : '/access-denied');
+export function accessDeniedPath(): string {
+  if (signingOut) return '/login';
+  const target = pageToReturnTo();
+  return target ? `/access-denied?redirect=${encodeURIComponent(target)}` : '/access-denied';
+}

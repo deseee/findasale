@@ -1,12 +1,14 @@
 import React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { useAuth } from '../components/AuthContext';
+import { loginPath } from '../lib/loginArrival';
 
 const AccessDenied = () => {
   const { user } = useAuth();
+  const asked = useRouter().query.redirect; // the page they came from (accessDeniedPath)
 
   // Determine context-appropriate messaging based on user role (L-006)
-  const isOrganizer = user?.roles?.includes('ORGANIZER');
   const isShopper = user?.role === 'USER';
 
   let title = 'Access Denied';
@@ -18,14 +20,15 @@ const AccessDenied = () => {
     title = 'Organizer Area';
     message = 'This area is for organizers only. Shoppers can browse sales and make purchases from their dashboard.';
     primaryLink = { href: '/shopper/dashboard', label: 'Go to Shopper Dashboard' };
-  } else if (isOrganizer) {
+  } else if (user) {
+    // Any other account, an organizer's too: signing in again would only lead back here
     title = 'Access Denied';
     message = "You don't have permission to view this page.";
   } else {
     // Not logged in
     title = 'Log In Required';
     message = 'This page requires you to be logged in. Please log in or create an account to continue.';
-    primaryLink = { href: '/login', label: 'Log In' };
+    primaryLink = { href: loginPath(typeof asked === 'string' ? asked : '/'), label: 'Log In' };
     showSecondaryLink = true;
   }
 
