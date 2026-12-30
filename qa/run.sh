@@ -13,14 +13,14 @@ mkdir -p "$OUT/uploads"
 node qa/photohost.cjs >"$OUT/photohost.log" 2>&1 &
 node qa/seed.cjs || exit 1
 node qa/cities.cjs
-if [[ $J == csrf* || $J == returns || $J == touched ]]; then
+if [[ $J == csrf* || $J == returns || $J == touched || $J == late || $J == payouts || $J == haul ]]; then
   # the support chat's assistant and the mail sender are a small server on this machine; both keys are made up here
   node qa/seed-csrf.cjs || exit 1
   node qa/seed-returns.cjs || exit 1
   node qa/standin.cjs >"$OUT/standin.log" 2>&1 &
   export ANTHROPIC_BASE_URL=http://localhost:4020 ANTHROPIC_API_KEY=qa-$(openssl rand -hex 8)
   export RESEND_BASE_URL=http://localhost:4020 RESEND_API_KEY=qa-$(openssl rand -hex 8)
-  export QA_CLOCK=$OUT/clock CLOCK_ARG="--require $ROOT/qa/clock.cjs"
+  export QA_CLOCK=$OUT/clock CLOCK_ARG="--require $ROOT/qa/clock.cjs --require $ROOT/qa/square.cjs"
 fi
 # built against an empty database and kept for six hours: made anew at the first visit here
 rm -f packages/frontend/.next/server/pages/leaderboard.html packages/frontend/.next/server/pages/leaderboard.json

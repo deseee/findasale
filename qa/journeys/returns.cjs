@@ -1,4 +1,4 @@
-// PR 135: a return from the receipt to the seller's answer and back, seen by the shopper, the seller and a stranger.
+// PR 135: a return from the receipt to the seller's answer and back, seen by the shopper, the seller and a stranger. Late refunds: late.cjs. The table on Payouts: payouts.cjs.
 const fs = require('fs');
 const path = require('path');
 const L = require('../lib.cjs');
@@ -22,29 +22,6 @@ async function toastReads(page, want, kind, tag) {
   const c = await L.contrast(page, '[data-qa-toast]'), words = c.find((x) => want.test(x.s)), x = c.find((y) => y.s === '×');
   check('M1', `the ${kind} pop-up can be read ${tag}`, !!words && words.ratio >= 4.5 && x?.ratio >= 3, `"${words?.s}" ${words?.ratio}:1 ; × ${x?.ratio}:1 [${words?.cls || ''}]`);
   await L.pix(page, `M1-toast-${kind}-${tag}`);
-}
-/** Payouts: the Net figure of every row (and its heading) is whole: inside the table's window, not under the Action column. */
-async function netColumn(page, tag, price = '12480.50') {
-  for (const width of tag.startsWith('desk') ? [1440, 1024, 768, 640] : [390, 360]) {
-    await page.setViewportSize({ width, height: page.viewportSize().height }); await page.waitForTimeout(400);
-    const r = await page.evaluate(() => {
-      const table = [...document.querySelectorAll('table')].find((t) => /Net/.test(t.tHead?.innerText)), box = table.parentElement, out = [];
-      const at = [...table.tHead.rows[0].cells].findIndex((c) => c.innerText.trim() === 'Net');
-      for (const row of [table.tHead.rows[0], ...table.tBodies[0].rows]) {
-        const net = row.cells[at], action = row.cells[at + 1]; if (!net || !action) continue;
-        net.scrollIntoView({ block: 'center' });
-        const g = document.createRange(); g.selectNodeContents(net); const n = g.getBoundingClientRect(), a = action.getBoundingClientRect(), b = box.getBoundingClientRect();
-        const hit = [n.left + 1, n.right - 1].every((x) => net.contains(document.elementFromPoint(x, n.top + n.height / 2)));
-        const item = row.cells[0].getBoundingClientRect();
-        out.push({ item: row.cells[0].innerText.slice(0, 22), net: net.innerText.trim(), room: Math.round(a.left - n.right), hit, inside: n.left >= Math.max(0, b.left) && a.right <= Math.min(innerWidth, b.right) + 1, itemWide: Math.round(item.width) });
-      }
-      return { out, slides: box.scrollWidth - box.clientWidth, title: [...table.querySelectorAll('td[title]')].find((e) => /Grand Piano/.test(e.title))?.title.length };
-    });
-    const bad = r.out.filter((o) => !o.hit || !o.inside || o.room < 0), piano = r.out.find((o) => /Grand Piano/.test(o.item));
-    check('P1', `Payouts: every Net figure is whole beside the Action column, dearest item ${price} dollars, at ${width} ${tag}`, r.out.length > 8 && !bad.length && !!piano && /^\$[\d,]+\.\d\d$/.test(piano.net) && !(await overflow(page)), `${r.out.length} rows ; piano ${JSON.stringify(piano)} ; the table slides ${r.slides}px ; ${bad.map((b) => JSON.stringify(b)).join(' ')}`);
-    await L.pix(page, `P1-payouts-net-${width}-price-${price.split('.')[0]}-${tag}`, page.locator('tr').filter({ hasText: 'Grand Piano' }).filter({ visible: true }).first());
-  }
-  await page.setViewportSize(L.VIEWS[tag.split('-')[0]]); await page.waitForTimeout(300);
 }
 const inDetroit = (ms, o) => new Date(ms).toLocaleString('en-US', { timeZone: 'America/Detroit', ...o }).replace(/[\u00a0\u202f]/g, ' ');
 async function watched(ctx, url) {
@@ -222,7 +199,7 @@ async function seller(view, theme, n, tag, was) {
     // Approve, but think twice first.
     await row(page, chair).getByRole('button', { name: 'Approve', exact: true }).click();
     const q = flat(await row(page, chair).innerText());
-    check('S5', `Approve asks first and says that it does not refund ${tag}`, /Approve this return\? The shopper is told by email\. This does not refund them: you do that yourself on Payouts\. You can answer only once\./.test(q), q);
+    check('S5', `Approve asks first and says that it does not refund ${tag}`, /Approve this return\? The shopper is told by email\. This does not refund them: you do that yourself on Payouts, within 30 days\. You can answer only once\./.test(q), q);
     await L.readable(page, 'S5', `the question can be read ${tag}`, '#returns [role="group"]', [/^Approve this return/, /^Yes, approve/, /^Cancel/]);
     await shoot(page, `S5-approve-question-${tag}`, { full: false, at: '#returns [role="group"]' });
     await row(page, chair).getByRole('button', { name: 'Cancel' }).click();
@@ -230,7 +207,7 @@ async function seller(view, theme, n, tag, was) {
     await row(page, chair).getByRole('button', { name: 'Approve', exact: true }).click(); await row(page, chair).getByRole('button', { name: 'Yes, approve' }).click(); await page.waitForTimeout(400);
     const said = await toasts(page); await toastReads(page, /Return approved/, 'success', tag); await settle(page);
     const a = (await rows('one', n))[0], after = flat(await row(page, chair).innerText());
-    check('S6', `approved once, the page says so and where the money is sent back ${tag}`, page.sent.join() === 'PATCH 200' && a.status === 'APPROVED' && !!a.resolvedAt && said.join() === 'Return approved. The shopper has been told.' && /Approved \d.*The money has not been sent back by this\. Refund it with the Refund button on Payouts\./.test(after) && /\(2 waiting\)/i.test(await page.locator('#returns h2').innerText()), `${page.sent.join()} ; ${said.join(' / ')} ; ${after}`);
+    check('S6', `approved once, the page says so and where the money is sent back ${tag}`, page.sent.join() === 'PATCH 200' && a.status === 'APPROVED' && !!a.resolvedAt && said.join() === 'Return approved. The shopper has been told.' && /Approved \d.*The money has not been sent back by this\. Refund it with the Refund button on Payouts until \d+\/\d+\/\d+\./.test(after) && after.includes(`until ${new Date(a.resolvedAt.getTime() + 30 * 24 * H).toLocaleDateString('en-US', { timeZone: 'America/Detroit' })}.`) && /\(2 waiting\)/i.test(await page.locator('#returns h2').innerText()), `${page.sent.join()} ; ${said.join(' / ')} ; ${after}`);
     await shoot(page, `S6-approved-${tag}`, { full: false, at: row(page, chair) });
     // Decline.
     await row(page, brass).getByRole('button', { name: 'Decline', exact: true }).click();
@@ -255,13 +232,6 @@ async function seller(view, theme, n, tag, was) {
     const line = page.locator('tr').filter({ hasText: chair }).filter({ visible: true }).first();
     check('S10', `the Payouts link opens the page with a Refund button for this item ${tag}`, (await line.getByRole('button', { name: 'Refund' }).count()) === 1, page.url().replace(BASE, ''));
     await shoot(page, `S10-payouts-${tag}`, { full: false, at: line });
-    await netColumn(page, tag);
-    const was0 = await db.purchase.findUnique({ where: { id: buyId('grand', n) } });
-    for (const price of [4480.5, 1480.5, 480.5, 40]) {
-      await db.purchase.update({ where: { id: was0.id }, data: { amount: price, platformFeeAmount: Math.round(price * 8) / 100 } });
-      await page.reload(); await line.waitFor({ timeout: 20000 }); await settle(page); await netColumn(page, tag, price.toFixed(2));
-    }
-    await db.purchase.update({ where: { id: was0.id }, data: { amount: was0.amount, platformFeeAmount: was0.platformFeeAmount } });
     const d = await open(ctx, '/organizer/dashboard'); const b = await badge(d);
     check('S11', `the badge went down to the one order and the one request left ${tag}`, b === 2, `badge ${b}`);
     await page.close();
@@ -373,17 +343,6 @@ async function threeTimesNo(ctx, sctx, n, tag, i) {
       await stale.getByRole('button', { name: 'Cancel' }).click(); await settle(stale); check('Q3', `button gone afterwards ${tag}`, (await ask(stale, rug).count()) === 0);
     } else check('Q3n', `the open tab had updated itself ${tag}`, null, '');
     for (const p of [page, stale, seller]) await p.close();
-  });
-  if (i === 0) await step('N1', 'asked on day 30, refunded a day later', async () => {
-    const page = await receipts(ctx, n), cage = `Shop Birdcage ${n}`; await ask(page, cage).click(); await page.locator(MODAL).waitFor(); await send(page, 'It is rusty.'); await page.close();
-    await db.purchase.update({ where: { id: buyId('shop29', n) }, data: { createdAt: new Date(Date.now() - 30.3 * 24 * H) } });
-    const s = await watched(sctx, '/organizer/orders'), li = s.locator('#returns li').filter({ hasText: cage }); await li.waitFor({ timeout: 20000 });
-    await li.getByRole('button', { name: 'Approve', exact: true }).click(); await li.getByRole('button', { name: 'Yes, approve' }).click(); await s.waitForTimeout(700); await settle(s);
-    await li.getByRole('link', { name: 'Payouts' }).click(); await s.waitForURL(/payouts/); const line = s.locator('tr').filter({ hasText: cage }).filter({ visible: true }).first(); await line.waitFor({ timeout: 20000 }); await settle(s);
-    await line.getByRole('button', { name: 'Refund' }).click(); await s.locator('div.fixed.inset-0').getByRole('button', { name: 'Refund', exact: true }).last().click(); await s.waitForTimeout(900);
-    const p = await db.purchase.findUnique({ where: { id: buyId('shop29', n) } }), said = await toasts(s);
-    check('N1', 'a return asked for within the 30 days and approved can still be refunded', p.status === 'REFUNDED', `${p.status} ; ${said.join(' / ')}`);
-    await L.pix(s, 'N1-late-refund-desk-light'); await s.close();
   });
   if (i === 0) await step('N2', 'a disputed purchase', async () => {
     await db.returnRequest.create({ data: { purchaseId: buyId('vase', n), reason: 'Asked, then went to the bank.' } }); await db.purchase.update({ where: { id: buyId('vase', n) }, data: { status: 'DISPUTED' } });
