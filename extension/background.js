@@ -3245,7 +3245,10 @@ async function checkSavedSearchAlerts() {
   for (const m of matches) {
     const firstItem = m.items && m.items[0];
     const notifId = 'fasSavedSearch_' + m.savedSearchId;
-    const url = firstItem ? ('https://finda.sale/sales/' + firstItem.saleId) : 'https://finda.sale/shopper/saved-searches';
+    // One match opens its sale. Several can be in several sales, so they open the search itself, newest first.
+    const searchPath = typeof m.searchPath === 'string' && m.searchPath.startsWith('/search?') ? m.searchPath : null;
+    const url = m.count > 1 && searchPath ? 'https://finda.sale' + searchPath
+      : firstItem ? ('https://finda.sale/sales/' + firstItem.saleId) : 'https://finda.sale/shopper/saved-searches';
     // Remember the click-through URL per saved search (notifications API carries no payload).
     await chrome.storage.local.set({ ['fasSavedSearchUrl_' + m.savedSearchId]: url });
     chrome.notifications.create(notifId, {
@@ -3254,7 +3257,7 @@ async function checkSavedSearchAlerts() {
       title: 'FindA.Sale -- new match for "' + m.name + '"',
       message: m.count === 1 && firstItem
         ? firstItem.title + (firstItem.price != null ? ' -- $' + firstItem.price : '')
-        : m.count + ' new items match your saved search "' + m.name + '"',
+        : (firstItem ? firstItem.title + ' and ' + (m.count - 1) + ' more new item' + (m.count === 2 ? '' : 's') : m.count + ' new items') + '. Click to see them all.',
       priority: 1
     });
   }
