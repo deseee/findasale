@@ -16,8 +16,8 @@ import type { NextApiRequest, NextApiResponse } from 'next';
  *
  * Body: { paths: string[] } — e.g. ["/sales/abc123", "/city/grand-rapids-mi"].
  * Vercel does not guarantee unlimited on-demand revalidations per deploy, so
- * each path is revalidated independently and failures are collected rather
- * than aborting the whole batch.
+ * each path is revalidated independently, a few at the same time, and failures are
+ * collected rather than aborting the whole batch.
  */
 
 interface RevalidateResult {
@@ -29,6 +29,37 @@ interface RevalidateResult {
 interface RevalidateResponseBody {
   ok: boolean;
   results: RevalidateResult[];
+}
+
+/** Pages refreshed at the same time. One after another, 25 city pages took 14 s and the backend had given up by then. */
+const AT_ONCE = 4;
+
+async function revalidateOne(res: NextApiResponse, rawPath: unknown): Promise<RevalidateResult> {
+  if (typeof rawPath !== 'string' || !rawPath.startsWith('/')) {
+    return { path: String(rawPath), revalidated: false, error: 'Invalid path. Must be a string starting with "/"' };
+  }
+  try {
+    await res.revalidate(rawPath);
+    return { path: rawPath, revalidated: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[api/revalidate] Failed to revalidate ${rawPath}:`, message);
+    return { path: rawPath, revalidated: false, error: message };
+  }
+}
+
+/** Runs `work` for every entry, AT_ONCE at a time, and gives the answers in the order of the entries. */
+async function inParallel<T, R>(entries: T[], work: (entry: T) => Promise<R>): Promise<R[]> {
+  const answers: R[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < entries.length) {
+      const i = next++;
+      answers[i] = await work(entries[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, entries.length) }, worker));
+  return answers;
 }
 
 export default async function handler(
@@ -66,23 +97,7 @@ export default async function handler(
   // will actually confirm or refute that next time, not another guess).
   console.log(`[api/revalidate] batch of ${paths.length} path(s) requested`);
 
-  const results: RevalidateResult[] = [];
-
-  for (const rawPath of paths) {
-    if (typeof rawPath !== 'string' || !rawPath.startsWith('/')) {
-      results.push({ path: String(rawPath), revalidated: false, error: 'Invalid path. Must be a string starting with "/"' });
-      continue;
-    }
-
-    try {
-      await res.revalidate(rawPath);
-      results.push({ path: rawPath, revalidated: true });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(`[api/revalidate] Failed to revalidate ${rawPath}:`, message);
-      results.push({ path: rawPath, revalidated: false, error: message });
-    }
-  }
+  const results = await inParallel(paths, (rawPath) => revalidateOne(res, rawPath));
 
   const anyFailed = results.some((r) => !r.revalidated);
   return res.status(anyFailed ? 207 : 200).json({ ok: !anyFailed, results });
