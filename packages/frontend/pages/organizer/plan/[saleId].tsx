@@ -226,9 +226,9 @@ const SalePlanPage = () => {
                 <h3 className="text-sm font-semibold text-gray-600 dark:text-gray-400 mb-4 uppercase tracking-wide">
                   Progress Timeline
                 </h3>
-                <div className="flex items-center justify-between gap-1 mb-8">
+                <div className="flex items-start justify-between gap-1 mb-8">
                   {stageProgress.map((stage, idx) => (
-                    <div key={stage.stageId} className="flex flex-col items-center flex-1">
+                    <div key={stage.stageId} className="relative flex flex-col items-center flex-1 min-w-0">
                       {/* Dot */}
                       <button
                         onClick={() => setExpandedStage(stage.label)}
@@ -259,11 +259,11 @@ const SalePlanPage = () => {
                         {stage.completed}/{stage.total}
                       </p>
 
-                      {/* Connector */}
+                      {/* Connector: from this dot's edge to the next one's, across the gap */}
                       {idx < stageProgress.length - 1 && (
                         <div
                           className={`
-                            absolute w-12 h-0.5 -right-6 top-6
+                            absolute h-0.5 top-6 left-[calc(50%+1.5rem)] right-[calc(-50%+1.25rem)]
                             ${stage.isComplete
                               ? 'bg-green-600 dark:bg-green-400'
                               : currentStage?.label === stage.label || idx < stageProgress.findIndex((s) => !s.isComplete)

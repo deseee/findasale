@@ -296,14 +296,14 @@ const PrintInventoryPage = () => {
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
         {/* Header - Hidden in print */}
         <div className="no-print bg-white dark:bg-gray-800 border-b border-warm-200 dark:border-gray-700 px-4 py-4">
-          <div className="max-w-7xl mx-auto flex items-center justify-between">
+          <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-warm-900 dark:text-warm-100">Print Inventory</h1>
               <p className="text-warm-600 dark:text-warm-400 text-sm mt-1">
                 All items grouped by sale and category
               </p>
             </div>
-            <div className="flex gap-2 items-center">
+            <div className="flex flex-wrap gap-2 items-center">
               <div className="relative">
                 <button
                   onClick={() => setShowExportDropdown(!showExportDropdown)}
@@ -318,7 +318,7 @@ const PrintInventoryPage = () => {
                   📤 Export {isExporting && '...'}
                 </button>
                 {showExportDropdown && tier !== 'SIMPLE' && (
-                  <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-700 rounded-lg shadow-lg z-10">
+                  <div className="absolute left-0 md:left-auto md:right-0 mt-2 w-56 bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-700 rounded-lg shadow-lg z-10">
                     <button
                       onClick={() => handleExport('ebay')}
                       disabled={!selectedSaleId || isExporting}
@@ -346,7 +346,7 @@ const PrintInventoryPage = () => {
                   </div>
                 )}
                 {tier === 'SIMPLE' && (
-                  <div className="absolute right-0 mt-2 w-48 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg shadow-lg z-10 p-3">
+                  <div className="absolute left-0 md:left-auto md:right-0 mt-2 w-48 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg shadow-lg z-10 p-3">
                     <div className="text-sm text-amber-900 dark:text-amber-200">
                       <div className="font-semibold mb-1">Upgrade to PRO</div>
                       <p>CSV export is available for PRO subscribers</p>
@@ -407,7 +407,7 @@ const PrintInventoryPage = () => {
               {/* Summary */}
               <div className="no-print bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md">
                 <h2 className="text-lg font-semibold text-warm-900 dark:text-warm-100 mb-4">Summary</h2>
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                   <div>
                     <p className="text-warm-600 dark:text-warm-400 text-sm">Total Sales</p>
                     <p className="text-3xl font-bold text-warm-900 dark:text-warm-100">
@@ -418,7 +418,7 @@ const PrintInventoryPage = () => {
                     <p className="text-warm-600 dark:text-warm-400 text-sm">Total Items</p>
                     <p className="text-3xl font-bold text-amber-600 dark:text-amber-500">{totalItems}</p>
                   </div>
-                  <div>
+                  <div className="col-span-2 sm:col-span-1 min-w-0 break-words">
                     <p className="text-warm-600 dark:text-warm-400 text-sm">Total Value</p>
                     <p className="text-3xl font-bold text-green-600 dark:text-green-500">
                       $

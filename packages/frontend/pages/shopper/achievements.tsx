@@ -116,18 +116,18 @@ export default function AchievementsPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
               {RANKS.map((rank, idx) => (
                 <div
                   key={idx}
-                  className={`p-2 rounded-lg text-center transition-all ${
+                  className={`px-1 py-2 sm:p-2 rounded-lg text-center transition-all ${
                     idx <= rankIndex
                       ? 'bg-purple-100 dark:bg-purple-900 border-2 border-purple-500'
                       : 'bg-gray-100 dark:bg-gray-700 border-2 border-gray-300 dark:border-gray-600 opacity-50'
                   }`}
                 >
                   <div className="text-2xl mb-1">{rank.icon}</div>
-                  <p className="text-xs font-bold text-gray-700 dark:text-gray-200">{rank.name}</p>
+                  <p className="text-[11px] sm:text-xs font-bold text-gray-700 dark:text-gray-200">{rank.name}</p>
                 </div>
               ))}
             </div>

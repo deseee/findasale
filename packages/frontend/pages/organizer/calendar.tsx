@@ -148,7 +148,7 @@ export default function OrganizerCalendarPage() {
           <div className="lg:col-span-2">
             {/* Month header with navigation */}
             <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-6 mb-8">
-              <div className="flex items-center justify-between mb-6">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 mb-6">
                 <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{monthYear}</h2>
                 <div className="flex gap-2">
                   <button

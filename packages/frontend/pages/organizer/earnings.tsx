@@ -145,8 +145,8 @@ const OrganizerEarningsPage = () => {
           </div>
 
           {/* Year selector and export */}
-          <div className="flex items-center justify-between mb-6 bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6 bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <label htmlFor="year-select" className="text-sm font-medium text-warm-700 dark:text-warm-300">
                 Year:
               </label>

@@ -202,7 +202,7 @@ const OrganizerReputationPage = () => {
           {activeTab === 'reputation' ? (
           <>
           {/* Current Score Card */}
-          <div className={`${scoreBg} rounded-lg border border-gray-200 dark:border-gray-700 p-8 mb-8`}>
+          <div className={`${scoreBg} rounded-lg border border-gray-200 dark:border-gray-700 p-5 sm:p-8 mb-8`}>
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
                 Current Score
@@ -210,7 +210,7 @@ const OrganizerReputationPage = () => {
               <TrendingUp className={`w-6 h-6 ${scoreColor}`} />
             </div>
 
-            <div className="flex items-end gap-6 mb-6">
+            <div className="flex flex-wrap items-end gap-x-6 gap-y-3 mb-6">
               <div>
                 <div className={`text-6xl font-bold ${scoreColor} mb-2`}>
                   {(reputation?.score || 0).toFixed(1)}
@@ -218,7 +218,7 @@ const OrganizerReputationPage = () => {
                 <div className="text-sm text-gray-600 dark:text-gray-400">out of 5.0 stars</div>
               </div>
 
-              <div className="ml-auto">
+              <div className="sm:ml-auto min-w-0">
                 {reputation && (
                   <ReputationBadge
                     score={reputation.score}
