@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/router';
+import { loginPath } from '../lib/loginArrival';
 
 /**
  * Sends the visitor to `url` once `shouldRedirect` is true. Use this in place of calling router.push while rendering,
@@ -11,12 +12,13 @@ import { useRouter } from 'next/router';
  *   useRedirectWhen(needsLogin, '/login');
  *   if (needsLogin) return null;
  *
+ * The bare '/login' brings the visitor back to the page after sign-in (loginPath).
  * It replaces the history entry, so the Back button does not land on the page that just sent the visitor away.
  */
 export function useRedirectWhen(shouldRedirect: boolean, url: string): void {
   const router = useRouter();
 
   useEffect(() => {
-    if (shouldRedirect) router.replace(url);
+    if (shouldRedirect) router.replace(url === '/login' ? loginPath() : url);
   }, [shouldRedirect, url, router]);
 }

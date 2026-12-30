@@ -42,6 +42,7 @@ import { getSubtypesFor } from '../../lib/sale-subtypes';
 import { SALE_TYPES, switchSaleType, type PickedSubtypes, type SaleTypeKey } from '../../lib/saleTypeChoice';
 import { withBoothVenue, withoutBoothVenue, type BeforeBooth, type BoothHub } from '../../lib/boothVenue';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../lib/platformFees'; // platform-set auction buyer premium — not organizer-configurable
+import { loginPath } from '../../lib/loginArrival';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DESIGN TOKENS (from fs-shared.jsx Session 3)
@@ -2533,7 +2534,7 @@ const CreateSalePage: React.FC = () => {
   // Auth guard — after all hooks
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 

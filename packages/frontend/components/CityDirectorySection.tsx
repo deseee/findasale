@@ -118,7 +118,7 @@ export function CityDirectorySection({
                   <span className="text-sm text-slate-600 dark:text-slate-400">
                     {Number(org.googleRating).toFixed(1)}
                     {org.googleRatingCount != null && (
-                      <span className="ml-1 text-slate-400 dark:text-slate-500">
+                      <span className="ml-1 text-slate-500 dark:text-slate-400">
                         ({org.googleRatingCount.toLocaleString()})
                       </span>
                     )}

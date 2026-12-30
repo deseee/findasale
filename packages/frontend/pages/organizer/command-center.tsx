@@ -28,11 +28,12 @@ type StatusFilter = 'active' | 'upcoming' | 'recent' | 'all';
 
 const CommandCenterPage = () => {
   const { user, isLoading: authLoading } = useAuth();
-  const { canAccess } = useOrganizerTier();
+  const { canAccess, tierKnown } = useOrganizerTier();
+  const lockedByPlan = tierKnown && !canAccess('TEAMS'); // the server would only answer 403
   const { showToast } = useToast();
   const [selectedStatus, setSelectedStatus] = useState<StatusFilter>('active');
 
-  const { data, isLoading, error, refetch } = useCommandCenter(selectedStatus);
+  const { data, isLoading, error, refetch } = useCommandCenter(selectedStatus, !lockedByPlan);
 
   // Get sale IDs for activity feed query
   const saleIds = useMemo(() => (data?.sales || []).map((s) => s.id), [data?.sales]);
@@ -57,7 +58,7 @@ const CommandCenterPage = () => {
   if (needsLogin) return null;
 
   // Handle API errors
-  if (error) {
+  if (error && !lockedByPlan) {
     return (
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900 py-8">
         <div className="max-w-6xl mx-auto px-4">
@@ -129,7 +130,7 @@ const CommandCenterPage = () => {
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900 overflow-x-hidden">
         <div className="bg-white dark:bg-gray-800 border-b border-warm-200 dark:border-gray-700 px-4 py-4 mb-8">
           <div className="max-w-6xl mx-auto flex items-center gap-3">
-            <Link href="/organizer/dashboard" className="text-warm-400 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 text-sm">
+            <Link href="/organizer/dashboard" className="text-warm-500 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 text-sm">
               ← Dashboard
             </Link>
             <span className="text-warm-300 dark:text-gray-600">/</span>
@@ -182,40 +183,14 @@ const CommandCenterPage = () => {
                       <Link
                         key={`${alert.saleId}-${alert.alertType}`}
                         href={`/organizer/sales/${alert.saleId}`}
-                        className="block p-3 rounded-lg border-l-4 transition-colors hover:bg-warm-50 dark:hover:bg-gray-700"
-                        style={{
-                          borderLeftColor:
-                            alert.alertType === 'SALE_STARTING_SOON'
-                              ? '#f59e0b'
-                              : alert.alertType === 'EXPIRING_HOLDS'
-                              ? '#f59e0b'
-                              : '#ef4444',
-                          backgroundColor:
-                            alert.alertType === 'SALE_STARTING_SOON'
-                              ? '#fffbeb'
-                              : alert.alertType === 'EXPIRING_HOLDS'
-                              ? '#fffbeb'
-                              : '#fef2f2',
-                        }}
+                        className={`block p-3 rounded-lg border-l-4 transition-colors ${
+                          alert.alertType === 'SALE_STARTING_SOON' || alert.alertType === 'EXPIRING_HOLDS'
+                            ? 'border-amber-500 bg-amber-50 hover:bg-amber-100 dark:bg-amber-900/20 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-200'
+                            : 'border-red-500 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 text-red-900 dark:text-red-200'
+                        }`}
                       >
-                        <p className={`font-semibold text-sm ${
-                          alert.alertType === 'SALE_STARTING_SOON'
-                            ? 'text-amber-900 dark:text-amber-200'
-                            : alert.alertType === 'EXPIRING_HOLDS'
-                            ? 'text-amber-900 dark:text-amber-200'
-                            : 'text-red-900 dark:text-red-200'
-                        }`}>
-                          {alert.saleTitle}
-                        </p>
-                        <p className={`text-xs mt-1 ${
-                          alert.alertType === 'SALE_STARTING_SOON'
-                            ? 'text-amber-700 dark:text-amber-300'
-                            : alert.alertType === 'EXPIRING_HOLDS'
-                            ? 'text-amber-700 dark:text-amber-300'
-                            : 'text-red-700 dark:text-red-300'
-                        }`}>
-                          {alert.detail}
-                        </p>
+                        <p className="font-semibold text-sm">{alert.saleTitle}</p>
+                        <p className="text-xs mt-1">{alert.detail}</p>
                       </Link>
                     ))}
                   </div>
@@ -278,7 +253,7 @@ const CommandCenterPage = () => {
 
             {/* Weather Alert Card (spans 1 col on lg) */}
             <div>
-              <WeatherAlertCard city="Grand Rapids" />
+              <WeatherAlertCard />
             </div>
           </div>
 

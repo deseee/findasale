@@ -681,7 +681,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
                         if (placeholder) placeholder.style.display = 'flex';
                       }}
                     />
-                    <div className="w-full h-32 bg-warm-100 dark:bg-gray-700 rounded flex items-center justify-center text-warm-400 dark:text-gray-400 text-sm" style={{ display: 'none' }}>
+                    <div className="w-full h-32 bg-warm-100 dark:bg-gray-700 rounded flex items-center justify-center text-warm-500 dark:text-gray-400 text-sm" style={{ display: 'none' }}>
                       📷 Preview unavailable
                     </div>
                   </>

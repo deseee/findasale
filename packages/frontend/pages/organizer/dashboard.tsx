@@ -1495,7 +1495,7 @@ const OrganizerDashboard = () => {
                             setDismissedSharePrompts(next);
                             localStorage.setItem(`share-prompt-dismissed-${activeSale.id}`, '1');
                           }}
-                          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors p-0.5"
+                          className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors p-0.5"
                           aria-label="Dismiss"
                         >
                           ✕

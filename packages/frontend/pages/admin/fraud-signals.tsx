@@ -209,7 +209,7 @@ const AdminFraudSignals = () => {
       </div>
 
       {error && (
-        <div className="bg-red-100 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-4">
+        <div className="bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-4">
           {error}
         </div>
       )}
@@ -251,7 +251,7 @@ const AdminFraudSignals = () => {
                           <div className="text-xs text-warm-500 dark:text-warm-400">{record.user.email}</div>
                         </>
                       ) : (
-                        <span className="text-warm-400">(deleted user)</span>
+                        <span className="text-warm-500">(deleted user)</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-warm-900 dark:text-warm-100">
@@ -260,7 +260,7 @@ const AdminFraudSignals = () => {
                           {record.sale.title}
                         </a>
                       ) : (
-                        <span className="text-warm-400">(deleted sale)</span>
+                        <span className="text-warm-500">(deleted sale)</span>
                       )}
                       {record.item && (
                         <div className="text-xs text-warm-500 dark:text-warm-400">

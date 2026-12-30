@@ -174,11 +174,11 @@ const PerSaleAnalyticsPage = () => {
         {/* Header */}
         <div className="bg-white dark:bg-gray-800 border-b border-warm-200 dark:border-gray-700 px-4 py-4">
           <div className="max-w-6xl mx-auto flex items-center gap-3">
-            <Link href="/organizer/dashboard" className="text-warm-400 hover:text-warm-600 dark:text-warm-400 text-sm">
+            <Link href="/organizer/dashboard" className="text-warm-500 hover:text-warm-600 dark:text-warm-400 text-sm">
               ← Dashboard
             </Link>
             <span className="text-warm-300">/</span>
-            <Link href="/organizer/insights" className="text-warm-400 hover:text-warm-600 dark:text-warm-400 text-sm">
+            <Link href="/organizer/insights" className="text-warm-500 hover:text-warm-600 dark:text-warm-400 text-sm">
               Insights
             </Link>
             <span className="text-warm-300">/</span>
@@ -217,7 +217,7 @@ const PerSaleAnalyticsPage = () => {
               <p className="text-warm-600 dark:text-warm-400 text-xs font-semibold uppercase tracking-wide mb-2">
                 Total Revenue
               </p>
-              <p className="text-3xl font-bold text-green-700">${analytics.totalRevenue.toFixed(2)}</p>
+              <p className="text-3xl font-bold text-green-700 dark:text-green-300">${analytics.totalRevenue.toFixed(2)}</p>
               <p className="text-xs text-warm-500 dark:text-warm-400 mt-2">{analytics.purchaseCount} purchases</p>
             </div>
 

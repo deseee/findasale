@@ -1,6 +1,6 @@
 /**
  * A shopper's place in the virtual line of a sale: what the server's answer means, and which lines this browser stands
- * in. The second is for a sale that is deleted while people wait: its page then sends visitors to the city page, so
+ * in. The second is for a sale that is deleted or cancelled while people wait: its page then sends visitors to the city page, so
  * components/LineCalledOff.tsx looks here to tell them there.
  */
 
@@ -10,23 +10,24 @@ export interface LineState {
   position?: number;
   aheadOfYou?: number;
   status?: 'WAITING' | 'NOTIFIED' | 'ENTERED' | 'CANCELLED';
-  saleDeleted?: boolean;
+  saleDeleted?: boolean; // or cancelled
   saleTitle?: string;
 }
 
 export const holdsPlace = (state: LineState | null | undefined): boolean =>
   state?.status === 'WAITING' || state?.status === 'NOTIFIED';
 
-/** The sale was deleted and this shopper is still in its line. */
+/** The sale was deleted or cancelled and this shopper is still in its line. */
 export const isCalledOff = (state: LineState | null | undefined): boolean => !!state?.saleDeleted && holdsPlace(state);
 
 /**
  * GET /lines/:saleId/my-position: 200 for someone in the line, 404 for anyone else (it says whether they can join).
- * Null means there is nothing to show: the line is over.
+ * Null means there is nothing to show: the line is over. For someone outside the line of a sale that was called off, only
+ * that is told.
  */
 export function readLineState(httpStatus: number, data: any): LineState | null {
   if (httpStatus === 404) {
-    if (data?.saleDeleted) return null;
+    if (data?.saleDeleted) return { canJoin: false, saleDeleted: true };
     return { canJoin: !!data?.canJoin, closed: !!data?.closed };
   }
   if (data?.saleDeleted) return holdsPlace(data) ? { ...data, canJoin: false } : null;

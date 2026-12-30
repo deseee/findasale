@@ -317,7 +317,7 @@ function ExplorerProfilePage() {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-gray-400">
+                        <div className="w-full h-full flex items-center justify-center text-gray-500 dark:text-gray-400">
                           No image
                         </div>
                       )}

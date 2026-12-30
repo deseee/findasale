@@ -85,7 +85,7 @@ export default function PurchaseDetailPage() {
                     unoptimized={isCloudinaryUrl(purchase.item.imageUrl)}
                   />
                 ) : (
-                  <div className="w-full h-80 flex items-center justify-center text-warm-400">
+                  <div className="w-full h-80 flex items-center justify-center text-warm-500">
                     No image available
                   </div>
                 )}
@@ -123,7 +123,7 @@ export default function PurchaseDetailPage() {
                 {/* Receipt Badge */}
                 <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 mb-4">
                   <p className="text-sm font-semibold text-green-800 dark:text-green-200">✓ Purchase Complete</p>
-                  <p className="text-xs text-green-700 mt-1">Transaction ID: {purchase?.id}</p>
+                  <p className="text-xs text-green-700 dark:text-green-300 mt-1">Transaction ID: {purchase?.id}</p>
                 </div>
 
                 {/* Share Your Find CTA */}

@@ -2255,7 +2255,7 @@ const OrganizerSettingsPage = () => {
                             <span className="text-green-500">✓</span>
                             <span>Fulfillment, Return & Payment policies synced</span>
                             {ebayStatus.policiesFetchedAt && (
-                              <span className="text-gray-400">· {new Date(ebayStatus.policiesFetchedAt).toLocaleDateString()}</span>
+                              <span className="text-gray-500 dark:text-gray-400">· {new Date(ebayStatus.policiesFetchedAt).toLocaleDateString()}</span>
                             )}
                           </div>
                         </div>

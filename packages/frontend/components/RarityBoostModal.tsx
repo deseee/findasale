@@ -98,7 +98,7 @@ export const RarityBoostModal: React.FC<RarityBoostModalProps> = ({
             </h2>
             <button
               onClick={onClose}
-              className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-2xl leading-none"
+              className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-2xl leading-none"
               aria-label="Close"
             >
               ×

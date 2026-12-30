@@ -20,6 +20,7 @@ import { useToast } from '../../components/ToastContext';
 import Skeleton from '../../components/Skeleton';
 import EmptyState from '../../components/EmptyState';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 // Local type: never import from @findasale/shared (breaks Vercel build).
 interface WaitlistEntry {
@@ -49,7 +50,7 @@ const NotifyMePage = () => {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

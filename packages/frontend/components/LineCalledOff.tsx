@@ -1,9 +1,9 @@
 /**
- * What a shopper sees who is in the line of a sale that was deleted: the sale is off, their place, and Leave.
+ * What a shopper sees who is in the line of a sale that was deleted or cancelled: the sale is off, their place, and Leave.
  * On the sale's own page it stands in place of "Sale not found". The page is gone after a reload (visitors go to the
  * city page), so LineCalledOffNotice in the site layout shows the same thing at the top of whatever page they are on.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useAuth } from './AuthContext';
@@ -26,8 +26,8 @@ export const LineCalledOffCard: React.FC<CardProps> = ({ state, leaving, onLeave
         {state.saleTitle ? `${state.saleTitle} was called off` : 'This sale was called off'}
       </p>
       <p className="text-sm">
-        The organizer deleted the sale{state.position ? `. You are #${state.position} in its line` : ''}, but nobody will
-        be called.{' '}
+        {state.position ? `You are #${state.position} in its line, but the line is over and nobody` : 'Its line is over and nobody'}{' '}
+        will be called.{' '}
         <Link href="/" className="underline font-medium">
           Find another sale
         </Link>
@@ -44,6 +44,31 @@ export const LineCalledOffCard: React.FC<CardProps> = ({ state, leaving, onLeave
   </section>
 );
 
+/** Whoever was reading further down the page would otherwise be left looking at an empty part of the one that took its place. */
+const ScrollIntoView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.scrollIntoView?.({ block: 'center' }), []);
+  return <div ref={box}>{children}</div>;
+};
+
+/** The page that says a sale was called off, for anyone who is not in its line (or has just left it). */
+export const SaleCalledOffPage: React.FC<{ heading?: string; text?: string }> = ({
+  heading = 'This sale was called off',
+  text = 'The organizer took it down, so it will not take place.',
+}) => (
+  <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900 px-4">
+    <ScrollIntoView>
+      <div className="text-center" role="status">
+        <h1 className="text-3xl font-bold text-warm-900 dark:text-gray-100 mb-2">{heading}</h1>
+        <p className="text-warm-600 dark:text-gray-400 mb-6">{text}</p>
+        <Link href="/" className="text-amber-700 dark:text-amber-400 hover:underline font-medium">
+          Find another sale
+        </Link>
+      </div>
+    </ScrollIntoView>
+  </div>
+);
+
 /** On the page of a sale that can't be found: the card for someone in its line, `children` for everyone else. */
 export const LineOfMissingSale: React.FC<{ saleId: string; userId: string; children: React.ReactElement }> = ({
   saleId,
@@ -56,24 +81,15 @@ export const LineOfMissingSale: React.FC<{ saleId: string; userId: string; child
     return (
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
         <div className="max-w-2xl mx-auto px-4 py-12">
-          <LineCalledOffCard state={data} leaving={leave.isPending} onLeave={() => leave.mutate()} />
+          <ScrollIntoView>
+            <LineCalledOffCard state={data} leaving={leave.isPending} onLeave={() => leave.mutate()} />
+          </ScrollIntoView>
         </div>
       </div>
     );
   }
-  if (leave.isSuccess) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900 px-4">
-        <div className="text-center" role="status">
-          <h1 className="text-3xl font-bold text-warm-900 dark:text-gray-100 mb-2">You left the line</h1>
-          <p className="text-warm-600 dark:text-gray-400 mb-6">This sale was called off.</p>
-          <Link href="/" className="text-amber-700 dark:text-amber-400 hover:underline font-medium">
-            Find another sale
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  if (leave.isSuccess) return <SaleCalledOffPage heading="You left the line" text="This sale was called off." />;
+  if (data?.saleDeleted) return <SaleCalledOffPage />;
   return children;
 };
 

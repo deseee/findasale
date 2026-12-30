@@ -76,7 +76,7 @@ const TrendingSection: React.FC<{ categorySlug: string; categoryLabel: string }>
         <h2 className="text-lg font-semibold text-warm-900 dark:text-warm-100">
           Trending in {categoryLabel}
         </h2>
-        <span className="text-xs text-gray-400">via eBay</span>
+        <span className="text-xs text-gray-500 dark:text-gray-400">via eBay</span>
       </div>
 
       {/* Horizontally scrollable cards */}
@@ -244,7 +244,7 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
 
       <main className="container mx-auto px-4 py-8">
         {/* Breadcrumb */}
-        <nav className="text-sm text-warm-400 mb-6 flex items-center gap-2">
+        <nav className="text-sm text-warm-500 mb-6 flex items-center gap-2">
           <Link href="/" className="hover:text-amber-600">Home</Link>
           <span>›</span>
           <span className="text-warm-900 dark:text-warm-100 font-medium">{label}</span>

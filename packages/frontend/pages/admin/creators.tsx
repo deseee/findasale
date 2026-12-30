@@ -145,7 +145,7 @@ const AdminCreators = () => {
       </div>
 
       {error && (
-        <div className="bg-red-100 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
+        <div className="bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
           {error}
         </div>
       )}
@@ -238,7 +238,7 @@ const AdminCreators = () => {
                           {c.affiliateCode}
                         </span>
                       ) : (
-                        <span className="text-warm-400 dark:text-warm-400 text-xs">none</span>
+                        <span className="text-warm-500 dark:text-warm-400 text-xs">none</span>
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm text-center text-warm-600 dark:text-warm-400">{c.totalClicks}</td>
@@ -248,7 +248,7 @@ const AdminCreators = () => {
                       {c.convertedReferrals > 0 ? (
                         <span className="text-green-600 dark:text-green-400 font-medium">{c.convertedReferrals}</span>
                       ) : (
-                        <span className="text-warm-400 dark:text-warm-400">0</span>
+                        <span className="text-warm-500 dark:text-warm-400">0</span>
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm text-right font-medium text-warm-900 dark:text-warm-100">

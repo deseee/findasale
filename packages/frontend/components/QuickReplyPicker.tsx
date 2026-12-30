@@ -133,7 +133,7 @@ const QuickReplyPicker: React.FC<Props> = ({ onSelect }) => {
 
           <div className="max-h-52 overflow-y-auto">
             {filtered.length === 0 ? (
-              <p className="text-xs text-warm-400 text-center py-4">No templates yet</p>
+              <p className="text-xs text-warm-500 text-center py-4">No templates yet</p>
             ) : (
               filtered.map(template => (
                 <div

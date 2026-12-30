@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import { prisma } from '../lib/prisma';
 import { spendXp, getSpendableXp } from '../services/xpService';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
@@ -197,7 +198,7 @@ export const activate = async (req: Request, res: Response) => {
     res.json({
       success: true,
       expiresAt: cache.expiresAt,
-      newXpBalance: updatedUser?.guildXp || 0,
+      newXpBalance: shownXp(updatedUser?.guildXp),
     });
   } catch (error) {
     console.error('[earlyAccessController] Failed to activate:', error);

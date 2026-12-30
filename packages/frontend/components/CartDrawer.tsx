@@ -546,7 +546,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose }) => {
                                     className="w-full h-full object-cover hover:opacity-90 transition-opacity"
                                   />
                                 ) : (
-                                  <span className="text-warm-400 dark:text-gray-600 text-xs text-center px-1">No image</span>
+                                  <span className="text-warm-500 dark:text-gray-400 text-xs text-center px-1">No image</span>
                                 )}
                               </div>
                             </Link>
@@ -785,7 +785,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose }) => {
                 {!squareCartSubmitting && (
                   <button
                     onClick={() => setShowSquareCartCheckout(false)}
-                    className="text-warm-400 hover:text-warm-600 text-2xl leading-none"
+                    className="text-warm-500 hover:text-warm-600 text-2xl leading-none"
                     aria-label="Close"
                   >
                     &times;
@@ -862,7 +862,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose }) => {
                     type="button"
                     onClick={() => setShowSquareCartCheckout(false)}
                     disabled={squareCartSubmitting}
-                    className="w-full mt-3 py-2 px-4 border border-warm-300 rounded text-warm-700 hover:bg-warm-50 disabled:opacity-50"
+                    className="w-full mt-3 py-2 px-4 border border-warm-300 rounded text-warm-700 dark:text-warm-300 hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50"
                   >
                     Cancel
                   </button>

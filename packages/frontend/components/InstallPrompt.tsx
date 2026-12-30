@@ -251,7 +251,7 @@ export default function InstallPrompt() {
           </button>
           <button
             onClick={handleDismiss}
-            className="text-xs text-warm-400 hover:text-warm-600 text-center"
+            className="text-xs text-warm-500 hover:text-warm-600 text-center"
           >
             Not now
           </button>

@@ -44,6 +44,7 @@ import StorefrontPlanNotice from '../../../components/StorefrontPlanNotice';
 import SaleDayHoursFields, { TIME_PAIR } from '../../../components/SaleDayHoursFields';
 import { useSaleItemStatus, getSaleItemState, isSecondSaleOrLater } from '../../../hooks/useSaleItemStatus';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../../lib/platformFees'; // platform-set auction buyer premium — not organizer-configurable
+import { loginPath } from '../../../lib/loginArrival';
 
 // ADR vendor-booth-sale-onboarding-gate (2026-09-25): shape returned by
 // GET /api/vendor-booth/my-booths (vendorBoothController.ts listMyVendorBooths), narrowed to
@@ -168,7 +169,7 @@ const EditSalePage = () => {
   // Auth guard: must live in useEffect to avoid Rules of Hooks violation (early return before useQuery)
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 

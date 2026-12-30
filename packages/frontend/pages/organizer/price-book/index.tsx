@@ -16,6 +16,7 @@ import { linkBtn, readTab } from '../../../components/priceBook/ui';
 import type { TabKey } from '../../../components/priceBook/ui';
 import { PRICE_BOOK_COPY, PRICE_BOOK_UI } from '../../../lib/priceBookCopy';
 import { readUnpricedPreset } from '../../../lib/priceBookWiring';
+import { loginPath } from '../../../lib/loginArrival';
 
 const PriceBookPage: React.FC = () => {
   const router = useRouter();
@@ -25,7 +26,7 @@ const PriceBookPage: React.FC = () => {
 
   useEffect(() => {
     if (!router.isReady || authLoading) return;
-    if (!isOrganizer) router.push('/login');
+    if (!isOrganizer) router.push(loginPath());
   }, [router, authLoading, isOrganizer]);
 
   const selectTab = useCallback(

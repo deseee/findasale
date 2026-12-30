@@ -30,6 +30,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 interface RetagQueueItem {
   id: string;
@@ -173,7 +174,7 @@ const MarkdownRetagPage: React.FC = () => {
   // (team members) do not carry it, and the backend is the real gate (403 handled below).
   useEffect(() => {
     if (!authLoading && !user) {
-      router.replace('/login');
+      router.replace(loginPath());
     }
   }, [authLoading, user, router]);
 
@@ -211,7 +212,7 @@ const MarkdownRetagPage: React.FC = () => {
         {/* Breadcrumb */}
         <div className="bg-white dark:bg-gray-800 border-b border-warm-200 dark:border-gray-700 px-4 py-4 mb-8">
           <div className="max-w-6xl mx-auto flex items-center gap-3">
-            <Link href="/organizer/dashboard" className="text-warm-400 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 text-sm">
+            <Link href="/organizer/dashboard" className="text-warm-500 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 text-sm">
               ← Dashboard
             </Link>
             <span className="text-warm-300 dark:text-gray-600">/</span>

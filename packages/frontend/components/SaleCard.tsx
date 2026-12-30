@@ -301,7 +301,7 @@ const SaleCard: React.FC<SaleCardProps> = ({ sale, priority = false }) => {
           </div>
 
           {sale.sourceName && (
-            <p className="text-xs text-gray-400 dark:text-gray-400 mt-2 border-t border-warm-100 dark:border-gray-700 pt-2">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 border-t border-warm-100 dark:border-gray-700 pt-2">
               Sourced from public records · details may vary
             </p>
           )}

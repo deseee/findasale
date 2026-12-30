@@ -118,14 +118,14 @@ const WITHOUT_AWARD_CAPPED: Record<string, string> = {
   // Capped by the caller, which holds the lock itself
   'controllers/trailController.ts type': 'clamped to the daily and the monthly TRAIL cap under the lock',
   'services/saleVisitXpService.ts type': 'VISIT_XP_LIMITS: 2 sales a day, 100 XP a month, under the lock',
-  'services/referralTrancheService.ts type': 'A, B and D share REFERRAL_ACTIVITY; with a purchase the payment proves it',
+  'services/referralTrancheService.ts type': 'A, B and D share REFERRAL_ACTIVITY; with a purchase, the payment that stood for 14 days proves it',
   'services/referralService.ts SHOPPER_INTRODUCED_ORGANIZER_CLAIMED': 'ORGANIZER_CLAIMED_MONTHLY, under the lock',
   // A real payment by card
-  'services/referralRewardService.ts TYPE': 'one per friend, after a proven payment and a clear review',
+  'services/referralRewardService.ts TYPE': 'one per friend, after a payment that stood for 14 days and a clear review',
+  'services/referralRewardService.ts ORGANIZER_REFERRAL_PURCHASE': 'one per referred organizer, after a payment that stood for 14 days',
   'services/squarePurchaseEngagementService.ts PURCHASE_COMPLETED': 'once per real card payment of $1 or more, taken back on a refund or dispute',
-  'services/squarePurchaseEngagementService.ts FIRST_PURCHASE_EVER': 'once ever, on a real card payment',
+  'services/squarePurchaseEngagementService.ts FIRST_PURCHASE_EVER': 'once, on a real card payment, and again only after a full refund took it back',
   'services/squarePurchaseEngagementService.ts ORG_SHOPPER_SIGNUP': "once per shopper, on that shopper's first real payment",
-  'services/squarePurchaseEngagementService.ts ORGANIZER_REFERRAL_PURCHASE': 'one per referred organizer, on a real payment',
   'services/referralService.ts ORGANIZER_REFERRAL_PRO_UPGRADE': 'one per introduced organizer, who pays for the plan',
   // Once, or bounded by the calendar
   'controllers/saleController.ts FIRST_SALE_CREATED': 'once ever (idempotencyKey)',

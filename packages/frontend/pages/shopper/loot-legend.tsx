@@ -229,7 +229,7 @@ function LootLegendPage() {
                   <p className="text-sm text-gray-600 dark:text-gray-400 mb-2 line-clamp-1">
                     {purchase.item.sale?.title}
                   </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-500">
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
                     {new Date(purchase.purchasedAt).toLocaleDateString()}
                   </p>
                 </div>

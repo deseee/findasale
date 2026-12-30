@@ -10,7 +10,7 @@ import {
 } from '../services/xpService';
 import { issueOrganizerXpCoupon, XpCouponError } from '../services/xpCouponService';
 import { prisma } from '../lib/prisma';
-import { effectiveRank, higherRank, RANK_SELECT } from '../lib/explorerRank';
+import { effectiveRank, higherRank, RANK_SELECT, shownXp } from '../lib/explorerRank';
 const router = Router();
 
 /**
@@ -150,7 +150,7 @@ router.post(
         ...rarityBoost,
         newRank,
         rankChanged,
-        remainingXp: (userAfter?.guildXp || 0),
+        remainingXp: shownXp(userAfter?.guildXp),
       });
     } catch (error) {
       console.error('[xpController] POST /rarity-boost error:', error);
@@ -206,7 +206,7 @@ router.post(
         ...coupon,
         newRank,
         rankChanged,
-        remainingXp: (userAfter?.guildXp || 0),
+        remainingXp: shownXp(userAfter?.guildXp),
       });
     } catch (error) {
       if (error instanceof XpCouponError) {
@@ -463,7 +463,7 @@ router.post(
         animationUnlocked: true,
         newRank,
         rankChanged,
-        remainingXp: (userAfter?.guildXp || 0),
+        remainingXp: shownXp(userAfter?.guildXp),
       });
     } catch (error) {
       console.error('[xpController] POST /haul-unboxing error:', error);
@@ -570,7 +570,7 @@ router.post(
         bumpedUntil: updatedPhoto.bumpedUntil?.toISOString(),
         newRank,
         rankChanged,
-        remainingXp: (userAfter?.guildXp || 0),
+        remainingXp: shownXp(userAfter?.guildXp),
       });
     } catch (error) {
       console.error('[xpController] POST /bump-post error:', error);

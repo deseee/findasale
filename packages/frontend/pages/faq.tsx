@@ -261,7 +261,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'How do I earn XP?',
     answer: (
       <>
-        XP comes from a wide range of activities. Visiting sales, making purchases, winning auctions, posting hauls, leaving item reviews, fulfilling bounties, completing Treasure Trails, referring friends, daily streaks, seasonal challenges, and more. Hunt Pass subscribers earn 1.5× XP on every action. The complete table of XP values per action lives in <Link href="/shopper/guild-primer" className="text-amber-600 hover:underline">the Guild walkthrough</Link> under "How to Earn XP".
+        XP comes from a wide range of activities. Visiting sales, making purchases, winning auctions, posting hauls, leaving item reviews, fulfilling bounties, completing Treasure Trails, referring friends, daily streaks, seasonal challenges, and more. Hunt Pass subscribers earn 1.5× XP on almost every action. The complete table of XP values per action lives in <Link href="/shopper/guild-primer" className="text-amber-600 hover:underline">the Guild walkthrough</Link> under "How to Earn XP".
       </>
     ),
   },

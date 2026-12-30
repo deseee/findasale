@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ARRIVAL_LOOP_WINDOW_MS, accessDeniedPath, isArrivalLoop, setSigningOut, signedInArrivalTarget } from '../loginArrival';
+import { ARRIVAL_LOOP_WINDOW_MS, accessDeniedPath, isArrivalLoop, loginPath, setSigningOut, signedInArrivalTarget } from '../loginArrival';
 
 const shopper = { role: 'USER', roles: ['USER'] };
 const organizer = { role: 'ORGANIZER', roles: ['USER', 'ORGANIZER'] };
@@ -108,4 +108,32 @@ test('a second redirect within the window counts as a loop', () => {
   assert.equal(isArrivalLoop(1_000, 1_000 + ARRIVAL_LOOP_WINDOW_MS - 1), true);
   assert.equal(isArrivalLoop(1_000, 1_000 + ARRIVAL_LOOP_WINDOW_MS), false);
   assert.equal(isArrivalLoop(9_000, 1_000), false); // clock moved back
+});
+
+test('a page that needs a sign-in is where the visitor comes back to', () => {
+  assert.equal(loginPath('/shopper/history?view=disputes'), '/login?redirect=%2Fshopper%2Fhistory%3Fview%3Ddisputes');
+  (globalThis as any).window = { location: { pathname: '/organizer/add-items/s1', search: '' } };
+  assert.equal(loginPath(), '/login?redirect=%2Forganizer%2Fadd-items%2Fs1');
+  assert.equal(signedInArrivalTarget(organizer, { redirect: '/organizer/add-items/s1' }), '/organizer/add-items/s1');
+  setSigningOut(true); // whoever signs in next may be someone else
+  assert.equal(loginPath(), '/login');
+  setSigningOut(false);
+  delete (globalThis as any).window;
+});
+
+test('it never leads off the site, or round in a circle', () => {
+  for (const from of ['', '/', '/?q=lamp', '/login', '/login?message=x', '/register?ref=a', '//evil.example', 'https://evil.example', '/\\evil.example']) {
+    assert.equal(loginPath(from), '/login', from);
+  }
+});
+
+test('no page sends a visitor to sign in without saying where they came from', () => {
+  const root = process.cwd();
+  const files = (dir: string): string[] =>
+    fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory() ? files(`${dir}/${entry.name}`) : entry.name.endsWith('.tsx') ? [`${dir}/${entry.name}`] : []);
+  // These two are no page to come back to: a used email link, and the age question of a sign-up
+  const bare = files('pages').filter((file) => /router\.(push|replace)\('\/login'\)/.test(fs.readFileSync(path.join(root, file), 'utf8')));
+  assert.deepEqual(bare.sort(), ['pages/age-verify.tsx', 'pages/verify-email.tsx']);
+  assert.match(fs.readFileSync(path.join(root, 'hooks/useRedirect.ts'), 'utf8'), /url === '\/login' \? loginPath\(\) : url/);
 });

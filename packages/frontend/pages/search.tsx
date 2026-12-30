@@ -45,6 +45,7 @@ import { usePhotoResults } from '../hooks/usePhotoResults';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/ToastContext';
 import { Bookmark, X } from 'lucide-react';
+import { loginPath } from '../lib/loginArrival';
 
 const SUGGESTED_CATEGORIES = ['Furniture', 'Antiques', 'Clothing', 'Books', 'Tools', 'Jewelry'];
 
@@ -75,6 +76,7 @@ const SearchPage = () => {
   const [tab, setTab] = useState<SearchTab>(() => tabFromQuery(router.isReady ? router.query : {}));
   const openedTab = useRef(tab); // the tab asked for last, ahead of the address
   const { results: visualResults, show: showPhotoResults, clear: clearPhotoResults } = usePhotoResults<VisualSearchData>(user?.id ?? null, sessionLoading);
+  const [wordSearches, setWordSearches] = useState(0); // counts the presses on Search, also for the same words again
   const [isMobile, setIsMobile] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   // #455: Notify Me state
@@ -252,6 +254,7 @@ const SearchPage = () => {
     const fd = new FormData(e.currentTarget);
     const query = (fd.get('q') as string || '').trim();
     if (!query) return;
+    setWordSearches((n) => n + 1);
 
     const queryParams = new URLSearchParams({ q: query });
     if (filters.priceMin !== null) queryParams.set('priceMin', filters.priceMin.toString());
@@ -275,7 +278,7 @@ const SearchPage = () => {
   const handleSaveSearch = async () => {
     if (!user) {
       showToast('Sign in to save this search.', 'info');
-      router.push('/login');
+      router.push(loginPath());
       return;
     }
     if (q.length < 2) {
@@ -369,6 +372,9 @@ const SearchPage = () => {
     { label: endingSoon ? 'Ending Soon' : '', without: { sortBy: 'recent' as const } },
   ].filter((chip) => chip.label);
   const isShowingVisualResults = !!visualResults;
+  // The photo and its results go as soon as the shopper searches by words, changes tab or changes a filter
+  const { offset: _page, ...itemSearch } = itemFilters;
+  const wordSearch = JSON.stringify([wordSearches, q, tab, filters, itemSearch]);
   // A sale listed between two loads moves the pages along, so the next one can repeat a sale already shown.
   const loadedSales = data?.pages.flatMap((page) => page.sales ?? []) ?? [];
   const sales = loadedSales.filter((sale, i) => loadedSales.findIndex((s) => s.id === sale.id) === i);
@@ -401,6 +407,7 @@ const SearchPage = () => {
           <VisualSearchButton
             onResults={showPhotoResults}
             onClear={clearPhotoResults}
+            wordSearch={wordSearch}
             submit={
               <button
                 type="submit"

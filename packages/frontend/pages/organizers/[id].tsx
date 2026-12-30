@@ -340,7 +340,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer, endedSaleIds = [] }:
                       </svg>
                       <span className="absolute text-sm font-bold text-orange-500">28%</span>
                     </div>
-                    <span className="text-xs text-gray-400 text-center leading-tight">Profile<br/>complete</span>
+                    <span className="text-xs text-gray-500 dark:text-gray-400 text-center leading-tight">Profile<br/>complete</span>
                   </div>
                 )}
               </div>
@@ -615,7 +615,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer, endedSaleIds = [] }:
               <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-24 bg-gradient-to-r from-transparent to-white dark:to-gray-800" />
               <div className="absolute right-3 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1">
                 <span className="text-lg">🔒</span>
-                <span className="text-xs text-gray-400 text-center leading-tight">Claim to<br/>unlock</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400 text-center leading-tight">Claim to<br/>unlock</span>
               </div>
             </div>
           </section>
@@ -648,7 +648,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer, endedSaleIds = [] }:
         {organizer.sales.length === 0 && (
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 sm:p-8 text-center">
             <p className="text-warm-500 dark:text-warm-400">No sales listed yet.</p>
-            <p className="text-sm text-warm-400 dark:text-warm-400 mt-2">Check back soon for upcoming sales.</p>
+            <p className="text-sm text-warm-500 dark:text-warm-400 mt-2">Check back soon for upcoming sales.</p>
           </div>
         )}
 
@@ -753,7 +753,7 @@ const UnclaimedReviewsSection = () => (
         </div>
         <div>
           <div className="text-yellow-400 text-sm tracking-wide">★★★★☆</div>
-          <div className="text-xs text-gray-400 mt-0.5">2 weeks ago</div>
+          <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">2 weeks ago</div>
         </div>
       </div>
       <p

@@ -1533,7 +1533,7 @@ const ConsignorsPage: React.FC = () => {
               </h2>
               <button
                 onClick={() => setRapidCaptureTarget(null)}
-                className="text-warm-400 hover:text-warm-600 dark:hover:text-warm-200"
+                className="text-warm-500 hover:text-warm-600 dark:hover:text-warm-200"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />

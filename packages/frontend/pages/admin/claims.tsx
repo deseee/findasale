@@ -8,6 +8,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 interface Claim {
   id: string;
@@ -44,7 +45,7 @@ export default function ClaimsPage() {
       .get('/organizers/admin/claim-requests')
       .then((res) => setClaims(res.data))
       .catch((err) => {
-        if (err.response?.status === 401 || err.response?.status === 403) router.push('/login');
+        if (err.response?.status === 401 || err.response?.status === 403) router.push(loginPath());
         else setError("Couldn't load the claims.");
       });
   };

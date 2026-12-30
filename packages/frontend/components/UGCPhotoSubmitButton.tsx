@@ -78,10 +78,10 @@ export default function UGCPhotoSubmitButton({
           <div className="bg-white dark:bg-warm-800 rounded-lg shadow-xl max-w-md w-full">
             {/* Header */}
             <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-              <h2 className="text-xl font-semibold text-gray-900">Tag Your Find</h2>
+              <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Tag Your Find</h2>
               <button
                 onClick={() => setIsOpen(false)}
-                className="text-gray-400 hover:text-gray-600 text-2xl"
+                className="text-gray-500 dark:text-gray-400 hover:text-gray-600 text-2xl"
               >
                 ×
               </button>
@@ -91,7 +91,7 @@ export default function UGCPhotoSubmitButton({
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               {/* Photo URL */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Photo URL
                 </label>
                 <input
@@ -107,7 +107,7 @@ export default function UGCPhotoSubmitButton({
 
               {/* Caption */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Caption (optional)
                 </label>
                 <textarea
@@ -122,7 +122,7 @@ export default function UGCPhotoSubmitButton({
 
               {/* Tags */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Tags (comma-separated, optional)
                 </label>
                 <input
@@ -148,7 +148,7 @@ export default function UGCPhotoSubmitButton({
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
-                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors font-medium"
+                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
                 >
                   Cancel
                 </button>

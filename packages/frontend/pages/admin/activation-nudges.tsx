@@ -9,6 +9,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 type State = 'EMPTY_PUBLISHED' | 'DRAFT_UNPUBLISHED' | 'STALE_DATES';
 
@@ -76,7 +77,7 @@ export default function ActivationNudgesPage() {
       .get('/admin/activation-nudges')
       .then((res) => setData(res.data))
       .catch((err) => {
-        if (err.response?.status === 401 || err.response?.status === 403) router.push('/login');
+        if (err.response?.status === 401 || err.response?.status === 403) router.push(loginPath());
         else setError("Couldn't load activation nudges.");
       })
       .finally(() => setLoading(false));

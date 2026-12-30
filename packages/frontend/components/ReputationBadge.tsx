@@ -71,7 +71,7 @@ const ReputationBadge: React.FC<ReputationBadgeProps> = ({
   if (isNew) {
     // New organizer badge variant
     return (
-      <div className={`inline-flex items-center gap-2 ${sizeClasses[size]} font-medium`}>
+      <div className={`inline-flex flex-wrap items-center gap-2 ${sizeClasses[size]} font-medium`}>
         <div className="inline-flex gap-0.5">
           {stars}
         </div>

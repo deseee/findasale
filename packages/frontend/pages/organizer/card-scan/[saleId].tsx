@@ -10,6 +10,7 @@ import { useRouter } from 'next/router';
 import { useAuth } from '../../../components/AuthContext';
 import ScanFlow from '../../../components/cardScan/ScanFlow';
 import { SCAN_COPY } from '../../../lib/cardScanCopy';
+import { loginPath } from '../../../lib/loginArrival';
 
 const CardScanPage = () => {
   const router = useRouter();
@@ -21,7 +22,7 @@ const CardScanPage = () => {
   useEffect(() => {
     if (!router.isReady || authLoading) return;
     if (!isOrganizer) {
-      router.push('/login');
+      router.push(loginPath());
     } else if (!saleId) {
       router.replace('/organizer/dashboard');
     }

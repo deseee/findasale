@@ -7,7 +7,10 @@ import { memoryPrisma, type Row } from './helpers/memoryPrisma';
 const mockMemory = memoryPrisma({
   unique: { pointsTransaction: [['idempotencyKey']], referralTranche: [['referrerId', 'referredUserId']] },
   relations: {
-    referralTranche: { referrer: (row) => mockMemory.table('user').find((u) => u.id === row.referrerId) ?? null },
+    referralTranche: {
+      referrer: (row) => mockMemory.table('user').find((u) => u.id === row.referrerId) ?? null,
+      referredUser: (row) => ({ id: row.referredUserId, purchases: mockMemory.table('purchase').filter((p) => p.userId === row.referredUserId) }),
+    },
   },
   defaults: {
     referralTranche: () => ({
@@ -21,7 +24,7 @@ jest.mock('../services/notificationService', () => ({ createNotification: jest.f
 
 import { referralTrancheService as tranches, LOGIN_DAY } from '../services/referralTrancheService';
 import { awardSaleVisitXp } from '../services/saleVisitXpService';
-import { MONTHLY_XP_CAPS } from '../services/xpService';
+import { MONTHLY_XP_CAPS, takeBackRefundedPurchaseXp } from '../services/xpService';
 
 const { table } = mockMemory;
 const at = (iso: string) => jest.setSystemTime(new Date(iso));
@@ -41,11 +44,18 @@ const visit = async (userId: string, saleId: string) => {
   await awardSaleVisitXp({ userId, sale: { id: saleId, organizerId: `org_${saleId}` }, type: 'VISIT', baseXp: 5, description: 'view', once: 'ever' });
   await tranches.recordSaleVisit(userId);
 };
-const buy = (userId: string, id: string, over: Row = {}) =>
+const buy = async (userId: string, id: string, over: Row = {}) => {
   table('purchase').push({
     id, userId, amount: 20, status: 'PAID', isTestTransaction: false, squarePaymentId: `sq_${id}`, stripePaymentIntentId: null,
     createdAt: new Date(), sale: { organizerId: 'org_x' }, ...over,
   });
+  await tranches.recordPurchase(userId, id);
+};
+const refund = async (id: string) => {
+  table('purchase').find((p) => p.id === id)!.status = 'REFUNDED';
+  await takeBackRefundedPurchaseXp(id);
+};
+const byPurchase = () => paid().filter((p) => p.purchaseId).map((p) => [p.type.slice(-1), p.purchaseId, p.points]);
 
 let quiet: jest.SpyInstance[];
 beforeEach(() => {
@@ -127,7 +137,7 @@ describe('what no purchase proves shares one monthly limit', () => {
     }
   };
 
-  it('pays three friends this month; the others are paid in full later, and none is lost', async () => {
+  it('pays three friends this month; the others are paid later, whole, and none is lost', async () => {
     const friends = ['f1', 'f2', 'f3', 'f4', 'f5'];
     for (const friend of friends) { await refer(friend); await threeDays(friend); }
     expect(xp()).toBe(MONTHLY_XP_CAPS.REFERRAL_ACTIVITY);
@@ -160,14 +170,26 @@ describe('what no purchase proves shares one monthly limit', () => {
   it('a purchase pays on top of a used up limit, and uses none of it', async () => {
     for (const friend of ['f1', 'f2', 'f3', 'buyer']) await refer(friend);
     for (const friend of ['f1', 'f2']) await tranches.recordTrailCompletion(friend);
-    buy('buyer', 'p1');
-    await tranches.recordPurchase('buyer', 'p1');
-    buy('buyer', 'p2');
-    await tranches.recordPurchase('buyer', 'p2');
+    await buy('buyer', 'p1');
+    await buy('buyer', 'p2');
+    expect(xp()).toBe(200);
+    at('2026-11-17T02:25:00Z');
+    expect(await tranches.releaseWaitingTranches()).toBe(2);
     expect(xp()).toBe(200 + 150 + 100);
     await tranches.recordTrailCompletion('f3');
     expect(xp()).toBe(550);
-    expect(paid().filter((p) => p.purchaseId).map((p) => [p.type, p.purchaseId])).toEqual([['REFERRAL_TRANCHE_C', 'p1'], ['REFERRAL_TRANCHE_D', 'p2']]);
+    expect(byPurchase()).toEqual([['C', 'p1', 150], ['D', 'p2', 100]]);
+  });
+
+  it('what waits is paid at the reputation of the day it is paid; what a purchase backs is always paid in full', async () => {
+    const friends = ['f1', 'f2', 'f3', 'f4'];
+    for (const friend of friends) { await refer(friend); await tranches.recordTrailCompletion(friend); }
+    await refer('buyer');
+    await buy('buyer', 'p1');
+    table('referrerReputationScore').push({ referrerId: 'referrer', totalReferrals: 5, score: 0.5 });
+    at('2026-12-01T02:25:00Z');
+    expect(await tranches.releaseWaitingTranches()).toBe(2);
+    expect(paid().slice(3).map((p) => [p.type.slice(-1), p.points])).toEqual([['D', 50], ['C', 150]]);
   });
 });
 
@@ -175,14 +197,63 @@ describe('tranches C and D by purchases', () => {
   beforeEach(() => refer('buyer'));
 
   it('a cart of three items is one purchase', async () => {
-    for (const id of ['c1', 'c2', 'c3']) buy('buyer', id, { squarePaymentId: 'sq_cart' });
-    await tranches.recordPurchase('buyer', 'c1');
-    expect(paid().map((p) => p.type)).toEqual(['REFERRAL_TRANCHE_C']);
+    for (const id of ['c1', 'c2', 'c3']) await buy('buyer', id, { squarePaymentId: 'sq_cart' });
+    at('2026-11-17T02:25:00Z');
+    await tranches.releaseWaitingTranches();
+    expect(byPurchase()).toEqual([['C', 'c1', 150]]);
+  });
+
+  it('they wait until the purchase is 14 days old, read from the purchases alone, and are paid once', async () => {
+    await buy('buyer', 'p1');
+    at('2026-11-09T10:00:00Z');
+    table('purchase').push({ ...table('purchase')[0], id: 'p2', squarePaymentId: 'sq_p2', createdAt: new Date() }); // the server went down before recordPurchase
+    at('2026-11-16T09:59:00Z');
+    expect(await tranches.releaseWaitingTranches()).toBe(0);
+    at('2026-11-16T10:00:00Z');
+    expect(await tranches.releaseWaitingTranches()).toBe(1);
+    at('2026-11-23T10:00:00Z');
+    expect(await Promise.all([1, 2, 3].map(() => tranches.releaseWaitingTranches()))).toEqual(expect.arrayContaining([1]));
+    expect(await tranches.releaseWaitingTranches()).toBe(0);
+    expect(byPurchase()).toEqual([['C', 'p1', 150], ['D', 'p2', 100]]);
+  });
+
+  it('a purchase refunded before that pays nothing, and the wait costs the referrer no reputation', async () => {
+    for (const other of ['o1', 'o2']) await refer(other);
+    await buy('buyer', 'p1');
+    await buy('buyer', 'p2');
+    await tranches.recomputeAllScores();
+    expect(table('referrerReputationScore')[0]).toMatchObject({ totalReferrals: 3, fullyEarnedCount: 1 });
+    await refund('p1');
+    await refund('p2');
+    await tranches.recomputeAllScores();
+    expect(table('referrerReputationScore')[0]).toMatchObject({ fullyEarnedCount: 0 });
+    at('2026-11-20T10:00:00Z');
+    expect(await tranches.releaseWaitingTranches()).toBe(0);
+    expect(xp()).toBe(0);
+  });
+
+  it('one taken back by a later refund is earned by the next purchase, never by one that already paid for the other', async () => {
+    const balance = () => table('user')[0].guildXp;
+    await buy('buyer', 'p1');
+    await buy('buyer', 'p2');
+    at('2026-11-17T10:00:00Z');
+    await tranches.releaseWaitingTranches();
+    await refund('p1');
+    expect(balance()).toBe(100);
+    expect(await tranches.releaseWaitingTranches()).toBe(0); // p2 stands for tranche D already
+    await buy('buyer', 'p3');
+    at('2026-12-02T10:00:00Z');
+    expect(await tranches.releaseWaitingTranches()).toBe(1);
+    expect(await tranches.releaseWaitingTranches()).toBe(0);
+    expect(balance()).toBe(250);
+    expect(byPurchase()).toEqual([['C', 'p1', 150], ['D', 'p2', 100], ['C', 'p3', 150]]);
   });
 
   it.each([
     ['a test purchase', { isTestTransaction: true }],
     ['a refunded one', { status: 'REFUNDED' }],
+    ['one in a dispute', { status: 'DISPUTED' }],
+    ['one of which less than a dollar was not refunded', { refundedAmount: 19.01 }],
     ['cash an organizer typed in', { squarePaymentId: 'cash_1' }],
     ['one with no payment behind it', { squarePaymentId: null }],
     ['less than a dollar', { amount: 0.99 }],
@@ -192,12 +263,13 @@ describe('tranches C and D by purchases', () => {
   ])('%s proves nothing', async (_name, over) => {
     table('organizer').push({ id: 'org_referrer', userId: 'referrer' }, { id: 'org_buyer', userId: 'buyer' });
     table('workspaceMember').push({ userId: 'referrer', acceptedAt: new Date(), graceRemovedAt: null, workspace: { ownerId: 'org_team' } });
-    buy('buyer', 'p1', over);
-    await tranches.recordPurchase('buyer', 'p1');
-    expect(xp()).toBe(0);
-    buy('buyer', 'p2');
-    await tranches.recordPurchase('buyer', 'p2');
-    expect(paid().map((p) => p.type)).toEqual(['REFERRAL_TRANCHE_C']); // the first real one
+    await buy('buyer', 'p1', over);
+    at('2026-11-17T10:00:00Z');
+    expect(await tranches.releaseWaitingTranches()).toBe(0);
+    await buy('buyer', 'p2');
+    at('2026-12-02T10:00:00Z');
+    await tranches.releaseWaitingTranches();
+    expect(byPurchase()).toEqual([['C', 'p2', 150]]); // the first real one
   });
 });
 

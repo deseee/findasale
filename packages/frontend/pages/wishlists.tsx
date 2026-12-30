@@ -9,6 +9,7 @@ import { useToast } from '../components/ToastContext';
 import EmptyState from '../components/EmptyState';
 import { getItemImageUrl, getThumbnailUrl } from '../lib/imageUtils';
 import WishlistShareButton from '../components/WishlistShareButton';
+import { loginPath } from '../lib/loginArrival';
 
 interface WishlistItem {
   id: string;
@@ -62,7 +63,7 @@ const WishlistsPage = () => {
   // Redirect if not logged in — wait for auth to resolve before redirecting
   useEffect(() => {
     if (!authLoading && user === null) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 
@@ -201,7 +202,7 @@ const WishlistsPage = () => {
                     setNewOccasion('');
                     setNewIsPublic(false);
                   }}
-                  className="bg-warm-200 hover:bg-warm-300 text-warm-900 dark:text-warm-100 font-semibold py-2 px-6 rounded-lg transition-colors"
+                  className="bg-warm-200 dark:bg-gray-700 hover:bg-warm-300 dark:hover:bg-gray-600 text-warm-900 dark:text-warm-100 font-semibold py-2 px-6 rounded-lg transition-colors"
                 >
                   Cancel
                 </button>
@@ -298,7 +299,7 @@ const WishlistsPage = () => {
                                   loading="lazy"
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center text-warm-400">
+                                <div className="w-full h-full flex items-center justify-center text-warm-500">
                                   No photo
                                 </div>
                               )}

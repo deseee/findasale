@@ -13,7 +13,8 @@ import {
   withHuntPassBonus,
   type HuntPassUser,
 } from '../lib/huntPass';
-import { RANK_ORDER, RANK_SELECT, RANK_THRESHOLDS, effectiveRank, higherRank, rankForXp, xpTowardRank } from '../lib/explorerRank';
+import { RANK_ORDER, RANK_SELECT, RANK_THRESHOLDS, effectiveRank, higherRank, rankForXp, shownXp, xpTowardRank } from '../lib/explorerRank';
+import { MIN_PURCHASE_CENTS, keptCents, refundedCents } from '../lib/purchaseValue';
 import { isUniqueViolation } from '../utils/uniqueViolation'; // 2026-11-05: PointsTransaction.idempotencyKey
 
 /**
@@ -360,7 +361,10 @@ const afterCommit = new WeakMap<object, Array<() => Promise<unknown>>>();
 
 /**
  * Runs fn in a transaction that holds this member's XP lock, so "check what they earned, then award" cannot be raced.
- * Do every read and write of fn through the tx it gets. Throws when the lock or the work fails, and nothing is written.
+ * Do every read and write of fn through the tx it gets, helpers included: one query on the shared client while the lock is
+ * held can wait for a connection that only the callers waiting for this lock could give back.
+ * Throws when the lock or the work fails, and nothing is written; isBusyDatabaseError (lib/prismaErrors) says when it was
+ * only a matter of waiting, and utils/busyAnswer.ts answers the client then.
  */
 export async function withUserXpLock<T>(userId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   const lockKey = `user-xp:${userId}`;
@@ -537,7 +541,7 @@ export async function awardXp(
     const rankIncreased = await raiseStoredRank(userId, newRank, updatedUser, tx);
 
     return {
-      newXp: updatedUser.guildXp,
+      newXp: shownXp(updatedUser.guildXp),
       newRank,
       xpAwarded: finalAmount,
       rankIncreased,
@@ -844,7 +848,7 @@ export async function getUserXpProfile(userId: string) {
     const spendable = await getSpendableXp(userId);
 
     return {
-      guildXp: user.guildXp,
+      guildXp: shownXp(user.guildXp),
       spendableXp: spendable,
       explorerRank: rank,
       huntPassActive: user.huntPassActive,
@@ -907,13 +911,16 @@ export function getRankXpMultiplier(rank: ExplorerRank): number {
  * Fetches Hunt Pass status fresh from the DB (does not trust a passed-in cached value).
  * Callers must pass { preMultipliedHuntPassXp: true } to awardXp() when using this value,
  * since the Hunt Pass adjustment is already applied here.
+ * Inside withUserXpLock pass its tx: a second connection asked for while the lock is held waits for the callers that wait
+ * for that very lock.
  */
-export async function computeTreasureHuntScanXp(userId: string, rank: ExplorerRank): Promise<number> {
+export async function computeTreasureHuntScanXp(userId: string, rank: ExplorerRank, tx?: SpendXpTx): Promise<number> {
   const baseXp = XP_AWARDS.TREASURE_HUNT_SCAN;
   let multiplied = Math.round(baseXp * getRankXpMultiplier(rank));
+  const client: Prisma.TransactionClient = (tx ?? prisma) as Prisma.TransactionClient;
 
   try {
-    const user = await prisma.user.findUnique({
+    const user = await client.user.findUnique({
       where: { id: userId },
       select: HUNT_PASS_SELECT,
     });
@@ -923,6 +930,7 @@ export async function computeTreasureHuntScanXp(userId: string, rank: ExplorerRa
       multiplied = Math.round(multiplied * 1.1);
     }
   } catch (error) {
+    if (tx) throw error; // a failed statement ends the caller's transaction, so there is nothing to carry on with
     console.error(`[xpService] Failed to check Hunt Pass status for Treasure Hunt scan XP, user ${userId}:`, error);
   }
 
@@ -1095,6 +1103,8 @@ export async function clawBackChargebackXp(
 
 /** Ledger type of the XP taken back because the whole payment was refunded. Nothing ever restores it. */
 export const REFUND_XP_CLAWBACK = 'REFUND_XP_CLAWBACK';
+/** Ledger type of the share of the purchase XP taken back because part of the payment was refunded. */
+export const PARTIAL_REFUND_XP_CLAWBACK = 'PARTIAL_REFUND_XP_CLAWBACK';
 
 /** Everyone who earned XP from a purchase: the shopper, and also whoever referred them or sold to them. */
 export async function xpEarnersOfPurchase(purchaseId: string): Promise<string[]> {
@@ -1107,40 +1117,110 @@ export async function xpEarnersOfPurchase(purchaseId: string): Promise<string[]>
 }
 
 /**
- * Takes back what a fully refunded payment earned, from everyone who earned it. XP belongs to the payment, not to one row
- * of its cart, so it stays while any row of the payment stands (paid, or in a dispute, which has its own claw-back). The
- * rank stays too, as always. Call it after the refund is recorded. Never throws.
+ * This member's awards that match `where`, oldest first: the ones that stand, and the ones a full refund took back
+ * (REFUND_XP_CLAWBACK on the same purchase). For a reward that is paid once: one that was taken back can be earned again.
+ */
+export async function awardsAfterRefunds(
+  userId: string,
+  where: Prisma.PointsTransactionWhereInput,
+  tx?: SpendXpTx
+): Promise<{ standing: Array<{ purchaseId: string | null }>; takenBack: Array<{ purchaseId: string | null }> }> {
+  const client: Prisma.TransactionClient = (tx ?? prisma) as Prisma.TransactionClient;
+  const awards = await client.pointsTransaction.findMany({
+    where: { ...where, userId, points: { gt: 0 } },
+    select: { purchaseId: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  const purchaseIds = awards.flatMap((award) => (award.purchaseId ? [award.purchaseId] : []));
+  const refunds = purchaseIds.length === 0 ? [] : await client.pointsTransaction.findMany({
+    where: { userId, type: REFUND_XP_CLAWBACK, purchaseId: { in: purchaseIds } },
+    select: { purchaseId: true },
+  });
+  const refunded = new Set(refunds.map((row) => row.purchaseId));
+  const isTakenBack = (award: { purchaseId: string | null }) => award.purchaseId !== null && refunded.has(award.purchaseId);
+  return { standing: awards.filter((award) => !isTakenBack(award)), takenBack: awards.filter(isTakenBack) };
+}
+
+/**
+ * Takes back what a refunded payment earned. XP belongs to the payment, not to one row of its cart:
+ *  - refunded in full, or less than $1 of it left: everything, from everyone who earned it, and what a referrer earned by it
+ *    can be earned again by another purchase;
+ *  - refunded in part: the same share of the buyer's PURCHASE_COMPLETED XP. The rewards for a real purchase stay, since one
+ *    was made.
+ * A payment in a dispute has its own claw-back. The rank stays, as always. Call it after the refund is recorded. Never throws.
  */
 export async function takeBackRefundedPurchaseXp(purchaseId: string): Promise<void> {
   try {
     const purchase = await prisma.purchase.findUnique({
       where: { id: purchaseId },
-      select: { status: true, squarePaymentId: true, stripePaymentIntentId: true },
+      select: { userId: true, squarePaymentId: true, stripePaymentIntentId: true },
     });
-    if (purchase?.status !== 'REFUNDED') return;
+    if (!purchase) return;
     const payment = purchase.squarePaymentId
       ? { squarePaymentId: purchase.squarePaymentId }
       : purchase.stripePaymentIntentId
         ? { stripePaymentIntentId: purchase.stripePaymentIntentId }
         : { id: purchaseId };
-    const rows = await prisma.purchase.findMany({ where: payment, select: { id: true, status: true } });
-    if (rows.some((row) => ['PAID', 'REFUNDING', 'DISPUTED'].includes(row.status))) return;
+    const rows = await prisma.purchase.findMany({ where: payment, select: { id: true, status: true, amount: true, refundedAmount: true } });
+    if (rows.some((row) => row.status === 'DISPUTED')) return;
+    const refunded = rows.reduce((sum, row) => sum + refundedCents(row), 0);
+    if (refunded <= 0 && !rows.some((row) => row.status === 'REFUNDED')) return;
+
+    const kept = rows.filter((row) => ['PAID', 'REFUNDING'].includes(row.status)).reduce((sum, row) => sum + keptCents(row), 0);
+    const buyerId = purchase.userId;
+    if (kept >= MIN_PURCHASE_CENTS) {
+      if (!buyerId) return;
+      for (const { id } of rows) await takeBackPurchaseXp(id, buyerId, PARTIAL_REFUND_XP_CLAWBACK, 'Partial refund', { share: refunded / (refunded + kept) });
+      return;
+    }
     for (const { id } of rows) {
       for (const userId of await xpEarnersOfPurchase(id)) {
-        await takeBackPurchaseXp(id, userId, REFUND_XP_CLAWBACK, 'Refund');
+        await takeBackPurchaseXp(id, userId, REFUND_XP_CLAWBACK, 'Refund', { buyerId });
       }
+    }
+    // It is no second purchase any more either (services/referralTrancheService.ts recordPurchase)
+    if (buyerId) {
+      await prisma.referralTranche.updateMany({
+        where: { referredUserId: buyerId, secondPurchaseId: { in: rows.map((row) => row.id) } },
+        data: { secondPurchaseId: null },
+      });
     }
   } catch (error) {
     console.error(`[xpService] Failed to take back the XP of refunded purchase ${purchaseId}:`, error);
   }
 }
 
-/** Takes out what is still out there of the XP this member earned from this purchase, and notes it in the ledger. */
-async function takeBackPurchaseXp(purchaseId: string, userId: string, type: string, why: string): Promise<number> {
+/** A referrer whose reward for this buyer's purchase was taken back can earn it again: the daily jobs look for these marks. */
+async function reopenReferralRewards(tx: Prisma.TransactionClient, referrerId: string, buyerId: string, taken: Set<string>): Promise<void> {
+  const where = { referrerId, referredUserId: buyerId };
+  if (taken.has('REFERRAL_TRANCHE_C')) await tx.referralTranche.updateMany({ where, data: { trancheCReleasedAt: null } });
+  if (taken.has('REFERRAL_TRANCHE_D')) await tx.referralTranche.updateMany({ where, data: { trancheDReleasedAt: null } });
+  if (taken.has('REFERRAL_FIRST_PURCHASE')) await tx.referralReward.updateMany({ where, data: { redeemedAt: null } });
+  if (taken.has('ORGANIZER_REFERRAL_PURCHASE')) {
+    await tx.organizerReferral.updateMany({ where: { referrerId, refereeId: buyerId }, data: { status: 'PENDING' } });
+  }
+}
+
+/**
+ * Takes out what is still out there of the XP this member earned from this purchase, and notes it in the ledger. With share,
+ * only that share of its PURCHASE_COMPLETED XP, less what earlier partial refunds took.
+ */
+async function takeBackPurchaseXp(
+  purchaseId: string,
+  userId: string,
+  type: string,
+  why: string,
+  { share, buyerId }: { share?: number; buyerId?: string | null } = {}
+): Promise<number> {
   const removed = await withUserXpLock(userId, async (tx) => {
     // Every XP row of this purchase, earlier claw-backs and restores included, so the sum is what is still out there.
-    const rows = await tx.pointsTransaction.findMany({ where: { purchaseId, userId }, select: { points: true } });
-    const total = rows.reduce((sum, row) => sum + row.points, 0);
+    const rows = await tx.pointsTransaction.findMany({ where: { purchaseId, userId }, select: { type: true, points: true } });
+    const sumOf = (picked: typeof rows) => picked.reduce((sum, row) => sum + row.points, 0);
+    let total = sumOf(rows);
+    if (share !== undefined) {
+      const due = Math.round(sumOf(rows.filter((row) => row.type === 'PURCHASE_COMPLETED')) * share);
+      total = Math.min(total, due + sumOf(rows.filter((row) => row.type === PARTIAL_REFUND_XP_CLAWBACK)));
+    }
     if (total <= 0) return 0;
 
     // The first update locks the row, so the lifetime total it gives back holds until the second one.
@@ -1162,6 +1242,7 @@ async function takeBackPurchaseXp(purchaseId: string, userId: string, type: stri
         description: `${why}: XP reversed from purchase ${purchaseId} ${lifetimeNote(lifetime)}`,
       },
     });
+    if (buyerId) await reopenReferralRewards(tx, userId, buyerId, new Set(rows.filter((row) => row.points > 0).map((row) => row.type)));
     return total;
   });
 

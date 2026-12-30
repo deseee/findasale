@@ -380,14 +380,14 @@ function SendInvoiceForm() {
                 className="w-full rounded-md border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-warm-900 dark:text-warm-100 px-3 py-2"
                 autoComplete="address-line2"
               />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <input
                   type="text"
                   value={shippingCity}
                   onChange={(e) => setShippingCity(e.target.value)}
                   placeholder="City"
                   maxLength={100}
-                  className="flex-1 rounded-md border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-warm-900 dark:text-warm-100 px-3 py-2"
+                  className="basis-full sm:basis-0 flex-1 min-w-0 rounded-md border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-warm-900 dark:text-warm-100 px-3 py-2"
                   autoComplete="address-level2"
                 />
                 <input

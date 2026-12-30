@@ -32,19 +32,19 @@ const HoldMetricsCard: React.FC<HoldMetricsCardProps> = ({ data }) => {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <div className="text-center">
           <p className="text-3xl font-bold text-warm-900 dark:text-warm-100">{data.holdsCreated}</p>
-          <p className="text-xs text-warm-600 mt-1">Created</p>
+          <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">Created</p>
         </div>
         <div className="text-center">
           <p className="text-3xl font-bold text-amber-600">{data.holdsConverted}</p>
-          <p className="text-xs text-warm-600 mt-1">Converted</p>
+          <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">Converted</p>
         </div>
         <div className="text-center">
           <p className="text-3xl font-bold text-orange-600">{data.holdsExpired}</p>
-          <p className="text-xs text-warm-600 mt-1">Expired</p>
+          <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">Expired</p>
         </div>
         <div className="text-center">
-          <p className="text-3xl font-bold text-gray-600">{data.holdsCancelled}</p>
-          <p className="text-xs text-warm-600 mt-1">Cancelled</p>
+          <p className="text-3xl font-bold text-gray-600 dark:text-gray-400">{data.holdsCancelled}</p>
+          <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">Cancelled</p>
         </div>
       </div>
 
@@ -63,7 +63,7 @@ const HoldMetricsCard: React.FC<HoldMetricsCardProps> = ({ data }) => {
       {data.holdsCreated > 0 && (
         <div className="mt-4 pt-4 border-t border-warm-200">
           <div className="flex items-center justify-between text-sm">
-            <span className="text-warm-700">Conversion Rate</span>
+            <span className="text-warm-700 dark:text-warm-300">Conversion Rate</span>
             <span className="font-semibold text-warm-900 dark:text-warm-100">
               {((data.holdsConverted / data.holdsCreated) * 100).toFixed(0)}%
             </span>

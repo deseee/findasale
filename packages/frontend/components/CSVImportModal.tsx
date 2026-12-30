@@ -202,7 +202,7 @@ const CSVImportModal: React.FC<CSVImportModalProps> = ({ isOpen, onClose, saleId
           {(['upload', 'mapping', 'result'] as Step[]).map((s, i) => (
             <React.Fragment key={s}>
               {i > 0 && <div className="h-px flex-1 bg-warm-200 dark:bg-gray-600" />}
-              <span className={`flex items-center gap-1 font-medium ${step === s ? 'text-amber-600' : (step === 'result' && s !== 'result') || (step === 'mapping' && s === 'upload') ? 'text-green-600 dark:text-green-400' : 'text-warm-400 dark:text-warm-400'}`}>
+              <span className={`flex items-center gap-1 font-medium ${step === s ? 'text-amber-600' : (step === 'result' && s !== 'result') || (step === 'mapping' && s === 'upload') ? 'text-green-600 dark:text-green-400' : 'text-warm-500 dark:text-warm-400'}`}>
                 <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs ${step === s ? 'bg-amber-600 text-white' : (step === 'result' && s !== 'result') || (step === 'mapping' && s === 'upload') ? 'bg-green-700 text-white' : 'bg-warm-200 dark:bg-gray-600 text-warm-500'}`}>
                   {((step === 'result' && s !== 'result') || (step === 'mapping' && s === 'upload')) ? '✓' : i + 1}
                 </span>

@@ -45,7 +45,7 @@ const RecentlyViewed: React.FC = () => {
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-warm-400 text-xs">
+                  <div className="w-full h-full flex items-center justify-center text-warm-500 text-xs">
                     No photo
                   </div>
                 )}

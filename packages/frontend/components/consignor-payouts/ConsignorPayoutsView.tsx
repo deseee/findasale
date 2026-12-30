@@ -30,6 +30,7 @@ import ApproveDialog from './ApproveDialog';
 import ExcludedItems from './ExcludedItems';
 import ReasonDialog from './ReasonDialog';
 import StatementPrintDialog from './StatementPrintDialog';
+import { loginPath } from '../../lib/loginArrival';
 import {
   BatchStatusBadge,
   NoMoneyBanner,
@@ -634,7 +635,7 @@ const ConsignorPayoutsView: React.FC<{ saleId?: string }> = ({ saleId }) => {
 
   useEffect(() => {
     if (!authLoading && !isOrganizer) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, isOrganizer, router]);
 

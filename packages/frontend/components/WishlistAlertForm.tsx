@@ -122,14 +122,14 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
           ✕
         </button>
 
-        <h2 className="mb-6 text-2xl font-bold text-gray-900">
+        <h2 className="mb-6 text-2xl font-bold text-gray-900 dark:text-gray-100">
           {alertId ? 'Edit Alert' : 'Create Wishlist Alert'}
         </h2>
 
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Alert Name */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Alert Name *
             </label>
             <input
@@ -144,7 +144,7 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
 
           {/* Keywords */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Keywords (Search Terms)
             </label>
             <input
@@ -158,7 +158,7 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
 
           {/* Tags */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Tags
             </label>
             <div className="flex gap-2 mb-2">
@@ -204,7 +204,7 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
 
           {/* Category */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Category
             </label>
             <div className="grid grid-cols-3 gap-3">
@@ -216,7 +216,7 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
                     onChange={() => handleToggleCategory(cat)}
                     className="rounded border-gray-300 text-[#8fb897] focus:ring-[#8fb897]"
                   />
-                  <span className="text-sm text-gray-700 capitalize">{cat}</span>
+                  <span className="text-sm text-gray-700 dark:text-gray-300 capitalize">{cat}</span>
                 </label>
               ))}
             </div>
@@ -225,7 +225,7 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
           {/* Price Range */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Min Price ($)
               </label>
               <input
@@ -238,7 +238,7 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
                aria-label="0" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Max Price ($)
               </label>
               <input
@@ -254,7 +254,7 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
 
           {/* Radius Slider */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Radius: {radius} miles
             </label>
             <input
@@ -272,7 +272,7 @@ export default function WishlistAlertForm({ isOpen, onClose, alertId, initialDat
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-gray-700 font-medium hover:bg-gray-50"
+              className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-gray-700 dark:text-gray-300 font-medium hover:bg-gray-50 dark:hover:bg-gray-700"
             >
               Cancel
             </button>

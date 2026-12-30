@@ -71,7 +71,7 @@ const ProgressPage = () => {
           {/* Main Card */}
           <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden">
             {/* Header */}
-            <div className="bg-gradient-to-r from-amber-500 to-amber-600 p-6 text-white">
+            <div className="bg-gradient-to-r from-amber-600 to-amber-700 p-6 text-white">
               <h1 className="text-2xl font-bold mb-2">🎯 Treasure Hunt Progress</h1>
               <p className="text-amber-100 text-sm">Track your clue discoveries</p>
             </div>

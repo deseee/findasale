@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
@@ -761,7 +762,7 @@ export const oauthLogin = async (req: Request, res: Response) => {
         huntPassActive: user.huntPassActive,
         huntPassExpiry: user.huntPassExpiry,
         ...huntPassFields(user),
-        guildXp: user.guildXp || 0, // Phase 2a: Explorer's Guild XP
+        guildXp: shownXp(user.guildXp), // Phase 2a: Explorer's Guild XP
         // explorerRank removed: fetch fresh from /api/xp/profile instead of caching stale rank in JWT
       },
       process.env.JWT_SECRET!,
@@ -918,7 +919,7 @@ async function mintSessionTokens(
       huntPassActive: user.huntPassActive,
       huntPassExpiry: user.huntPassExpiry,
       ...huntPassFields(user),
-      guildXp: user.guildXp || 0, // Phase 2a: Explorer's Guild XP
+      guildXp: shownXp(user.guildXp), // Phase 2a: Explorer's Guild XP
       // explorerRank removed: fetch fresh from /api/xp/profile instead of caching stale rank in JWT
     },
     process.env.JWT_SECRET!,
@@ -1274,7 +1275,7 @@ export const redeemInvite = async (req: Request, res: Response) => {
         huntPassActive: updatedUser.huntPassActive,
         huntPassExpiry: updatedUser.huntPassExpiry,
         ...huntPassFields(updatedUser),
-        guildXp: updatedUser.guildXp || 0, // Phase 2a: Explorer's Guild XP
+        guildXp: shownXp(updatedUser.guildXp), // Phase 2a: Explorer's Guild XP
         // explorerRank removed: fetch fresh from /api/xp/profile instead of caching stale rank in JWT
       },
       process.env.JWT_SECRET!,

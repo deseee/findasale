@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { useRouter } from 'next/router';
 import api from '../lib/api';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 import AccessibleModal from './AccessibleModal';
 import { AUCTION_BUYER_PREMIUM_PCT, AUCTION_BUYER_PREMIUM_LABEL } from '../lib/platformFees';
+import { loginPath } from '../lib/loginArrival';
 
 interface Item {
   id: string;
@@ -23,6 +25,7 @@ interface Props {
 }
 
 const BidModal = ({ item, onClose, onBidPlaced }: Props) => {
+  const router = useRouter();
   const { user } = useAuth();
   const { showToast } = useToast();
 
@@ -74,7 +77,7 @@ const BidModal = ({ item, onClose, onBidPlaced }: Props) => {
         <h2 id="bid-modal-title" className="text-xl font-bold text-warm-900 dark:text-gray-100 mb-1">Place a Bid</h2>
         <p className="text-sm text-warm-500 mb-4 line-clamp-2">{item.title}</p>
 
-        <div className="flex justify-between text-sm text-warm-600 mb-4">
+        <div className="flex justify-between text-sm text-warm-600 dark:text-warm-400 mb-4">
           <span>
             Current bid:{' '}
             <strong>
@@ -90,12 +93,12 @@ const BidModal = ({ item, onClose, onBidPlaced }: Props) => {
 
         {!user ? (
           <p className="text-center text-sm text-warm-500 py-4">
-            Please <a href="/login" className="text-amber-600 underline">log in</a> to place a bid.
+            Please <a href={loginPath(router?.asPath)} className="text-amber-600 underline">log in</a> to place a bid.
           </p>
         ) : (
           <form onSubmit={handleSubmit}>
             <div className="mb-4">
-              <label className="block text-sm font-medium text-warm-700 mb-1">
+              <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-1">
                 Your bid ($)
               </label>
               <input
@@ -124,7 +127,7 @@ const BidModal = ({ item, onClose, onBidPlaced }: Props) => {
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 px-4 py-2 border border-warm-300 rounded-lg text-warm-700 hover:bg-warm-50 font-medium"
+                className="flex-1 px-4 py-2 border border-warm-300 rounded-lg text-warm-700 dark:text-warm-300 hover:bg-warm-50 dark:hover:bg-gray-700 font-medium"
               >
                 Cancel
               </button>

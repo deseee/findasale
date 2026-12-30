@@ -38,11 +38,11 @@ const BulkOperationErrorModal: React.FC<BulkOperationErrorModalProps> = ({
         <h3 id="bulk-operation-error-modal-title" className="text-lg font-bold text-red-900 dark:text-red-400 mb-2">{title}</h3>
 
         {/* Message */}
-        <p className="text-warm-700 mb-4 text-sm">{message}</p>
+        <p className="text-warm-700 dark:text-warm-300 mb-4 text-sm">{message}</p>
 
         {/* Item Count Summary */}
         {itemCount !== undefined && (
-          <p className="text-sm text-warm-600 mb-4">
+          <p className="text-sm text-warm-600 dark:text-warm-400 mb-4">
             {itemCount} item{itemCount !== 1 ? 's' : ''} skipped
           </p>
         )}

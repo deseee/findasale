@@ -12,7 +12,7 @@
  *  - "Start Line" opens the line for the sale day (nobody can join before that) and adds checked-in shoppers and
  *    text subscribers who are not in it yet
  *  - Auto-polls every 10 seconds
- *  - A deleted sale keeps its page: who was waiting, with nothing left to press
+ *  - A deleted or cancelled sale keeps its page: who was waiting, with nothing left to press
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -258,7 +258,7 @@ const LineQueuePage = () => {
 
           {saleDeleted && (
             <div role="status" className="mb-6 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 p-4 text-amber-900 dark:text-amber-200">
-              <p className="font-semibold">This sale was deleted</p>
+              <p className="font-semibold">This sale was called off</p>
               <p className="text-sm mt-1">
                 Its line is over, so nobody can join or be called.{' '}
                 {active.length === 0

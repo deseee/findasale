@@ -241,6 +241,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, onPersonCh
         if (change.current !== asked) return;
         if (!me) return leaveSession();
         if (me.id !== personId.current) notify.current.onPersonChange?.();
+        setSigningOut(false); // someone is signed in here again
         hydrateFromMeResponse(me);
       } catch (err: any) {
         if (change.current !== asked) return;

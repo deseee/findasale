@@ -89,6 +89,19 @@ export function claimArrivalRedirect(now: number = Date.now()): boolean {
   }
 }
 
+/**
+ * The sign-in page that brings the visitor back to `from` afterwards: this page, unless a link names another. In an effect
+ * or a press leave it out, because router.asPath is still the bare pattern ("/sales/[id]") while a page opens.
+ * Someone who logs out goes to the bare /login: the next person to sign in here may be someone else.
+ */
+export function loginPath(from?: string): string {
+  const here = typeof window === 'undefined' ? '' : `${window.location?.pathname ?? ''}${window.location?.search ?? ''}`;
+  const target = safeReturnTo(from ?? here, '');
+  const path = target.split(/[?#]/)[0];
+  if (signingOut || !target || path === '/' || isUnder(path, '/login') || isUnder(path, '/register')) return '/login';
+  return `/login?redirect=${encodeURIComponent(target)}`;
+}
+
 // "Log out" opens /login at once, while the logout request is still running and `user` is still set. Without this
 // flag the login page would send the visitor straight back into the account they are leaving. It stays set until the
 // next sign-in, because the logout can also finish first: the page being left then sees no user (see accessDeniedPath).

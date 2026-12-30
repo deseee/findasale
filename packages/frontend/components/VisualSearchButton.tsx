@@ -7,18 +7,20 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Loader2 } from 'lucide-react';
 import api from '../lib/api';
 import { onForgetAnswers } from '../lib/sessionAnswers';
-import { photoProblem, photoSearchError } from '../lib/photoSearch';
+import { PHOTO_SEARCH_DOWN, photoProblem, photoSearchError, photoWasRead } from '../lib/photoSearch';
 
 interface VisualSearchButtonProps {
   onResults: (data: { detectedLabels: string[]; results: any[] }) => void;
   onClear: () => void;
+  /** The search by words, tab and filters. When it changes, the photo goes, with its results. */
+  wordSearch: string;
   /** The text field. It needs room on its right for the camera button (pr-14). */
   children: React.ReactNode;
   /** The Search button beside it. */
   submit: React.ReactNode;
 }
 
-const VisualSearchButton: React.FC<VisualSearchButtonProps> = ({ onResults, onClear, children, submit }) => {
+const VisualSearchButton: React.FC<VisualSearchButtonProps> = ({ onResults, onClear, wordSearch, children, submit }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const latest = useRef(0); // only the photo chosen last is shown
   const [isLoading, setIsLoading] = useState(false);
@@ -33,6 +35,13 @@ const VisualSearchButton: React.FC<VisualSearchButtonProps> = ({ onResults, onCl
   }, []);
   // The photo goes with the results when someone else is here (hooks/usePhotoResults.ts)
   useEffect(() => onForgetAnswers(reset), [reset]);
+  const searched = useRef(wordSearch);
+  useEffect(() => {
+    if (searched.current === wordSearch) return;
+    searched.current = wordSearch;
+    reset();
+    onClear();
+  }, [wordSearch, reset, onClear]);
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
@@ -59,7 +68,9 @@ const VisualSearchButton: React.FC<VisualSearchButtonProps> = ({ onResults, onCl
         headers: { 'Content-Type': 'multipart/form-data' },
         _showRateLimit429Toast: false, // the answer says more than "wait 60 seconds"
       } as any);
-      if (mine === latest.current) onResults(response.data);
+      if (mine !== latest.current) return;
+      if (photoWasRead(response.data)) onResults(response.data);
+      else setError(PHOTO_SEARCH_DOWN);
     } catch (err) {
       if (mine === latest.current) setError(photoSearchError(err));
     } finally {

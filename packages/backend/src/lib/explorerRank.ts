@@ -38,6 +38,14 @@ export function xpTowardRank(user: Pick<RankedUser, 'guildXp' | 'lifetimeXpEarne
   return Math.max(user?.guildXp ?? 0, user?.lifetimeXpEarned ?? 0);
 }
 
+/**
+ * A balance for a response. A refund after the XP was spent leaves the balance below zero until new XP covers it; nobody is
+ * shown less than 0. Only for showing: the ledger and guildXp keep the real number.
+ */
+export function shownXp(balance: number | null | undefined): number {
+  return Math.max(0, balance ?? 0);
+}
+
 /** The rank an XP total reaches. Not a member's rank on its own: use effectiveRank for that. */
 export function rankForXp(xp: number | null | undefined): ExplorerRankName {
   const total = xp ?? 0;

@@ -5,7 +5,7 @@
 
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
-import { effectiveRank, RANK_SELECT, RANK_THRESHOLDS } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT, RANK_THRESHOLDS, shownXp } from '../lib/explorerRank';
 import { goodStandingWhere } from '../lib/huntPass';
 import { getSeasonXpLeaders, seasonStartFor } from '../services/seasonStandingsService';
 import { opaqueUserId } from '../utils/opaqueUserId';
@@ -148,7 +148,7 @@ export const getHallOfFame = async (req: Request, res: Response) => {
       allTimeGrandmasters: grandmasters.map((u, idx) => ({
         rank: idx + 1,
         ...publicIdentity(u),
-        guildXp: u.guildXp,
+        guildXp: shownXp(u.guildXp),
         explorerRank: 'GRANDMASTER',
         achievedAt: findRankAchievedAt(u.rankUpHistory, 'GRANDMASTER')?.toISOString() ?? null,
       })),
@@ -157,7 +157,7 @@ export const getHallOfFame = async (req: Request, res: Response) => {
         ...publicIdentity(u),
         guildXp: u.seasonXp, // the season score (see docblock); the page labels this column "XP"
         seasonXp: u.seasonXp,
-        totalGuildXp: u.guildXp,
+        totalGuildXp: shownXp(u.guildXp),
         explorerRank: effectiveRank(u),
       })),
     });

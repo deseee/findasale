@@ -104,14 +104,14 @@ export default function SyncQueueModal({ isOpen, onClose }: SyncQueueModalProps)
         {/* Header */}
         <div className="border-b border-gray-200 p-6 flex items-center justify-between">
           <div>
-            <h2 id="sync-queue-modal-title" className="text-2xl font-bold text-gray-900">Offline Sync Queue</h2>
+            <h2 id="sync-queue-modal-title" className="text-2xl font-bold text-gray-900 dark:text-gray-100">Offline Sync Queue</h2>
             <p className="text-sm text-gray-500 mt-1">
               {pendingCount} pending • {confirmedCount} confirmed
               {reconciliationCount > 0 && ` • ${reconciliationCount} need${reconciliationCount > 1 ? '' : 's'} reconciliation`}
               {lastSyncTime && ` • Last sync: ${new Date(lastSyncTime).toLocaleTimeString()}`}
             </p>
           </div>
-          <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600">
+          <button aria-label="Close" onClick={onClose} className="text-gray-500 dark:text-gray-400 hover:text-gray-600">
             <X className="w-6 h-6" />
           </button>
         </div>
@@ -147,13 +147,13 @@ export default function SyncQueueModal({ isOpen, onClose }: SyncQueueModalProps)
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
-                      <p className="font-semibold text-gray-900">{item.operation}</p>
-                      <p className="text-sm text-gray-600 mt-1">
+                      <p className="font-semibold text-gray-900 dark:text-gray-100">{item.operation}</p>
+                      <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
                         ID: <code className="bg-gray-200 px-2 py-1 rounded text-xs">{item.localId}</code>
                       </p>
 
                       {item.payload && (
-                        <div className="mt-2 text-sm text-gray-700 space-y-1">
+                        <div className="mt-2 text-sm text-gray-700 dark:text-gray-300 space-y-1">
                           {item.payload.title && <p>Title: {item.payload.title}</p>}
                           {item.payload.price && <p>Price: ${(item.payload.price / 100).toFixed(2)}</p>}
                           {item.payload.category && <p>Category: {item.payload.category}</p>}
@@ -162,7 +162,7 @@ export default function SyncQueueModal({ isOpen, onClose }: SyncQueueModalProps)
                               {(item.payload.items || [])
                                 .filter((i: any) => typeof i.quantity === 'number')
                                 .map((i: any, lineIdx: number) => (
-                                  <p key={`lot-${lineIdx}`} className="text-gray-600">
+                                  <p key={`lot-${lineIdx}`} className="text-gray-600 dark:text-gray-400">
                                     {i.label || 'Bulk lot'}: {formatCardCount(i.quantity)} cards, {formatDollarsFromCents(Math.round((i.amount || 0) * 100))}
                                   </p>
                                 ))}
@@ -174,13 +174,13 @@ export default function SyncQueueModal({ isOpen, onClose }: SyncQueueModalProps)
                       )}
 
                       {needsReconciliation && !isBulkReconcileCode(item.reconcile?.code) && (
-                        <p className="mt-2 text-sm text-red-700 flex items-start gap-1">
+                        <p className="mt-2 text-sm text-red-700 dark:text-red-300 flex items-start gap-1">
                           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                           Needs reconciliation. One or more items in this sale were already sold elsewhere while this device was offline. This sale was NOT recorded; review manually before re-entering it.
                         </p>
                       )}
                       {needsReconciliation && isBulkReconcileCode(item.reconcile?.code) && (
-                        <div className="mt-2 text-sm text-red-700">
+                        <div className="mt-2 text-sm text-red-700 dark:text-red-300">
                           <p className="flex items-start gap-1">
                             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                             {item.operation === 'CHECKOUT_CASH' ? FOLLOWUP_COPY.offlineBulkNeedsReview : (item.reconcile?.message || FOLLOWUP_COPY.offlineLotEditRefused)}
@@ -196,7 +196,7 @@ export default function SyncQueueModal({ isOpen, onClose }: SyncQueueModalProps)
                       )}
 
                       {stale && (
-                        <p className="mt-2 text-xs font-medium text-amber-700 flex items-center gap-1">
+                        <p className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-300 flex items-center gap-1">
                           <AlertTriangle className="w-3.5 h-3.5" />
                           Unsynced 24h+. Will keep retrying, will not expire
                         </p>

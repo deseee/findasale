@@ -6,6 +6,7 @@ import { useMyTrails } from '../../hooks/useTrails';
 import { useAuth } from '../../components/AuthContext';
 import EmptyState from '../../components/EmptyState';
 import Skeleton from '../../components/Skeleton';
+import { loginPath } from '../../lib/loginArrival';
 
 export default function MyTrailsPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -15,7 +16,7 @@ export default function MyTrailsPage() {
   // Redirect if not logged in
   React.useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

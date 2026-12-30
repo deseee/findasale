@@ -60,14 +60,14 @@ const BulkCategoryModal: React.FC<BulkCategoryModalProps> = ({
         <h3 id="bulk-category-modal-title" className="text-lg font-bold text-warm-900 dark:text-gray-100 mb-4">Set Category</h3>
 
         {/* Info */}
-        <p className="text-warm-700 mb-4 text-sm">
+        <p className="text-warm-700 dark:text-warm-300 mb-4 text-sm">
           Update category for <span className="font-semibold">{selectedCount}</span> item
           {selectedCount !== 1 ? 's' : ''}.
         </p>
 
         {/* Category Dropdown */}
         <div className="mb-4">
-          <label className="block text-sm font-medium text-warm-700 mb-2">
+          <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
             Category
           </label>
           <select
@@ -103,7 +103,7 @@ const BulkCategoryModal: React.FC<BulkCategoryModalProps> = ({
           <button
             onClick={onClose}
             disabled={isApplying || loading}
-            className="px-4 py-2 border border-warm-300 text-warm-700 rounded hover:bg-warm-50 disabled:opacity-50 transition-colors"
+            className="px-4 py-2 border border-warm-300 text-warm-700 dark:text-warm-300 rounded hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
           >
             Cancel
           </button>

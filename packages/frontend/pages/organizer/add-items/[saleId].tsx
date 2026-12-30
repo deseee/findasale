@@ -114,6 +114,7 @@ import BulkLotsLink from '../../../components/BulkLotsLink'; // ADR-136 (#659): 
 import PriceBookLink from '../../../components/priceBook/PriceBookLink'; // ADR-140 (B8): link to the price book, rendered only when it is on
 import TcgplayerSyncLink from '../../../components/TcgplayerSyncLink'; // ADR-137 (#660): link to TCGplayer sync, rendered only when the feature is on
 import CardScanLink from '../../../components/cardScan/CardScanLink'; // ADR-138 (B7): link to Scan cards, rendered only when scanning is on
+import { loginPath } from '../../../lib/loginArrival';
 
 // Feature flag: hides "Enhance All" button until backend endpoint exists.
 // Set NEXT_PUBLIC_ENABLE_ENHANCE_ALL=true to enable.
@@ -1579,7 +1580,7 @@ const AddItemsDetailPage = () => {
   // Auth guard: redirect from an effect, never during render
   const isBlocked = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
   useEffect(() => {
-    if (isBlocked) router.push('/login');
+    if (isBlocked) router.push(loginPath());
   }, [isBlocked, router]);
 
   // Early returns after all hooks and mutations
@@ -2479,7 +2480,7 @@ const AddItemsDetailPage = () => {
                         type="button"
                         onClick={() => photoInputRef.current?.click()}
                         disabled={photoUploading}
-                        className="w-20 h-20 rounded-lg border-2 border-dashed border-warm-300 dark:border-gray-600 flex items-center justify-center text-warm-400 dark:text-gray-400 hover:border-amber-400 transition-colors disabled:opacity-50 text-2xl"
+                        className="w-20 h-20 rounded-lg border-2 border-dashed border-warm-300 dark:border-gray-600 flex items-center justify-center text-warm-500 dark:text-gray-400 hover:border-amber-400 transition-colors disabled:opacity-50 text-2xl"
                       >
                         {photoUploading ? '⏳' : '+'}
                       </button>
@@ -2578,7 +2579,7 @@ const AddItemsDetailPage = () => {
                           className={`px-3 py-1.5 rounded text-sm font-semibold transition-all ${
                             isListening
                               ? 'bg-red-600 text-white animate-pulse ring-2 ring-red-400'
-                              : 'bg-warm-200 text-warm-900 dark:text-warm-100 hover:bg-warm-300'
+                              : 'bg-warm-200 dark:bg-gray-700 text-warm-900 dark:text-warm-100 hover:bg-warm-300 dark:hover:bg-gray-600'
                           } disabled:opacity-50`}
                           aria-label={isListening ? 'Stop recording' : 'Start recording'}
                         >
@@ -2873,7 +2874,7 @@ const AddItemsDetailPage = () => {
                   >
                     Clear
                   </button>
-                  <p className="ml-auto text-xs text-warm-400 dark:text-warm-400">Items save directly. No review needed</p>
+                  <p className="ml-auto text-xs text-warm-500 dark:text-warm-400">Items save directly. No review needed</p>
                 </div>
               </form>
             </div>
@@ -3139,7 +3140,7 @@ const AddItemsDetailPage = () => {
                       type="button"
                       onClick={() => setItemSearch('')}
                       aria-label="Clear search"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-warm-400 hover:text-warm-700 dark:text-warm-400 dark:hover:text-warm-200 text-lg leading-none"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-warm-500 hover:text-warm-700 dark:text-warm-400 dark:hover:text-warm-200 text-lg leading-none"
                     >
                       &times;
                     </button>
@@ -3380,7 +3381,7 @@ const AddItemsDetailPage = () => {
                             onClick={(e) => e.stopPropagation()}
                             className="rounded cursor-pointer"
                           />
-                          <span className="text-warm-400 dark:text-gray-400 text-sm">{isExpanded ? '▲' : '▼'}</span>
+                          <span className="text-warm-500 dark:text-gray-400 text-sm">{isExpanded ? '▲' : '▼'}</span>
                         </div>
                         {/* Thumbnail: links to public item page (no target="_blank" to preserve PWA back-navigation) */}
                         <a
@@ -3608,7 +3609,7 @@ const AddItemsDetailPage = () => {
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                               <label htmlFor={`cost-basis-${item.id}`} className="block text-xs font-medium text-warm-700 dark:text-warm-300 mb-1">
-                                Cost basis <span className="font-normal text-warm-400 dark:text-warm-400">(optional)</span>
+                                Cost basis <span className="font-normal text-warm-500 dark:text-warm-400">(optional)</span>
                               </label>
                               <input
                                 id={`cost-basis-${item.id}`}
@@ -3626,7 +3627,7 @@ const AddItemsDetailPage = () => {
                             {orgTier === 'TEAMS' && (
                               <div>
                                 <label htmlFor={`consignor-${item.id}`} className="block text-xs font-medium text-warm-700 dark:text-warm-300 mb-1">
-                                  Consignor <span className="font-normal text-warm-400 dark:text-warm-400">(optional)</span>
+                                  Consignor <span className="font-normal text-warm-500 dark:text-warm-400">(optional)</span>
                                 </label>
                                 <ConsignorSearchSelect
                                   inputId={`consignor-${item.id}`}
@@ -3781,7 +3782,7 @@ const AddItemsDetailPage = () => {
                               className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-warm-700 dark:text-warm-300 hover:bg-warm-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
                             >
                               <span>eBay Category{editState.ebayCategoryName ? `. ${editState.ebayCategoryName}` : ''}</span>
-                              <span className="text-warm-400 dark:text-gray-400">{itemEbaySectionOpen[item.id] ? '▲' : '▼'}</span>
+                              <span className="text-warm-500 dark:text-gray-400">{itemEbaySectionOpen[item.id] ? '▲' : '▼'}</span>
                             </button>
                             {itemEbaySectionOpen[item.id] && (
                               <div className="px-3 pb-3 space-y-3">
@@ -3922,7 +3923,7 @@ const AddItemsDetailPage = () => {
                   </span>
                 )}
               </div>
-              <span className="text-warm-400 dark:text-gray-400 text-sm">{bundlePanelOpen ? '▲' : '▼'}</span>
+              <span className="text-warm-500 dark:text-gray-400 text-sm">{bundlePanelOpen ? '▲' : '▼'}</span>
             </button>
 
             {bundlePanelOpen && (
@@ -4006,7 +4007,7 @@ const AddItemsDetailPage = () => {
                         {bundleItemIds.size > 0 && (() => {
                           const selectedItems = (items as any[]).filter((i: any) => bundleItemIds.has(i.id));
                           const total = selectedItems.reduce((sum: number, i: any) => sum + (Number(i.price) || 0), 0);
-                          return total > 0 ? <span className="ml-2 text-xs text-warm-400 dark:text-gray-400 font-normal">Individual total: ${total.toFixed(2)}</span> : null;
+                          return total > 0 ? <span className="ml-2 text-xs text-warm-500 dark:text-gray-400 font-normal">Individual total: ${total.toFixed(2)}</span> : null;
                         })()}
                       </label>
                       <input
@@ -4036,7 +4037,7 @@ const AddItemsDetailPage = () => {
                       {bundleItemIds.size > 0 && <span className="ml-2 text-amber-600 dark:text-amber-400 font-medium">({bundleItemIds.size} selected)</span>}
                     </label>
                     {(items as any[]).length === 0 ? (
-                      <p className="text-xs text-warm-400 dark:text-gray-400">Add items to your sale first.</p>
+                      <p className="text-xs text-warm-500 dark:text-gray-400">Add items to your sale first.</p>
                     ) : (
                       <div className="max-h-48 overflow-y-auto border border-warm-200 dark:border-gray-700 rounded-lg divide-y divide-warm-100 dark:divide-gray-700">
                         {(items as any[]).map((item: any) => (
@@ -4463,7 +4464,7 @@ const AddItemsDetailPage = () => {
                   }
                   setShowWalkthrough(false);
                 }}
-                className="w-full mt-2 text-sm text-warm-400 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-300 py-1 transition-colors"
+                className="w-full mt-2 text-sm text-warm-500 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-300 py-1 transition-colors"
               >
                 Skip for now
               </button>

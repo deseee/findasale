@@ -98,7 +98,7 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({ onComplete }) => {
         </button>
         <button
           onClick={handleSkip}
-          className="w-full text-warm-400 dark:text-gray-400 hover:text-warm-600 dark:hover:text-gray-300 text-sm py-2 transition-colors"
+          className="w-full text-warm-500 dark:text-gray-400 hover:text-warm-600 dark:hover:text-gray-300 text-sm py-2 transition-colors"
         >
           {current.secondary}
         </button>

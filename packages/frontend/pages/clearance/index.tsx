@@ -103,7 +103,7 @@ function ItemCard({ item }: { item: ClearanceItem }) {
               Contact Organizer
             </Link>
           ) : (
-            <span className="block text-center text-sm text-gray-400 dark:text-gray-400 border border-gray-200 dark:border-gray-700 rounded-md py-1.5">
+            <span className="block text-center text-sm text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 rounded-md py-1.5">
               Unavailable
             </span>
           )}

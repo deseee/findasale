@@ -16,6 +16,7 @@ import { ExplorerRank } from '@/components/RankBadge';
 import { Check } from 'lucide-react';
 import RankLevelingHint from '@/components/RankLevelingHint';
 import { INCLUDED_PASS_PERK, huntPassIncludedWithRank, ownRankPerks } from '@/lib/huntPass';
+import { loginPath } from '../../lib/loginArrival';
 
 // Rank metadata
 const RANK_ORDER: ExplorerRank[] = ['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'];
@@ -167,7 +168,7 @@ const RankCard: React.FC<RankCardProps> = ({
             <h2 className={`text-2xl font-bold ${isLocked ? 'text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-white'}`}>
               {config.label}
             </h2>
-            <p className={`text-sm ${isLocked ? 'text-gray-400 dark:text-gray-400' : 'text-gray-600 dark:text-gray-400'}`}>
+            <p className={`text-sm ${isLocked ? 'text-gray-500 dark:text-gray-400' : 'text-gray-600 dark:text-gray-400'}`}>
               {formatXp(threshold)} XP
             </p>
           </div>
@@ -268,7 +269,7 @@ function RanksPage() {
             Sign in to view your rank and see what it unlocks.
           </p>
           <Link
-            href="/login"
+            href={loginPath(router.asPath)}
             className="inline-block px-6 py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-semibold transition-colors"
           >
             Sign In

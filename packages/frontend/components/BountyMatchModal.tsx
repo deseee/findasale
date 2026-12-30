@@ -57,10 +57,10 @@ const BountyMatchModal: React.FC<Props> = ({ isOpen, matches, itemId, itemTitle,
       <div className="w-full max-w-lg rounded-lg bg-white dark:bg-warm-800 shadow-lg">
         {/* Header */}
         <div className="border-b border-gray-200 px-6 py-4">
-          <h2 id="bounty-match-modal-title" className="text-lg font-semibold text-gray-900">
+          <h2 id="bounty-match-modal-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             Your item matches bounties from shoppers
           </h2>
-          <p className="mt-1 text-sm text-gray-600">
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
             "{itemTitle}" matches {matches.length} {matches.length === 1 ? 'shopper request' : 'shopper requests'}
           </p>
         </div>
@@ -110,7 +110,7 @@ const BountyMatchModal: React.FC<Props> = ({ isOpen, matches, itemId, itemTitle,
         <div className="border-t border-gray-200 px-6 py-4 flex justify-between">
           <button
             onClick={onClose}
-            className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+            className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
           >
             Skip for now
           </button>

@@ -23,6 +23,7 @@ import HaulPostCard from '../../components/HaulPostCard';
 import UGCPhotoSubmitButton from '../../components/UGCPhotoSubmitButton';
 import { getItemImageUrl, isCloudinaryUrl } from '../../lib/imageUtils';
 import { useToast } from '../../components/ToastContext';
+import { loginPath } from '../../lib/loginArrival';
 
 type ViewType = 'list' | 'gallery' | 'receipts' | 'disputes';
 
@@ -96,7 +97,7 @@ const PurchaseHistoryPage = () => {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

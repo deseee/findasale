@@ -37,7 +37,7 @@ Bought something at a sale? Post a photo and caption showing what you found. One
 After visiting a sale (in person or online), leave a review. Rate the organizer and describe what the sale was like. XP awarded per published review.
 
 **7. Refer a friend.**
-Share your referral link. When the person signs up and completes their first interaction, XP is awarded to you. One of the highest single-action XP sources.
+Share your referral link. You get XP when someone signs up with it, and more once they have logged in on three different days or earned XP at three different sales. None of that needs a purchase. Each has a monthly limit.
 
 **8. Introduce an organizer.**
 Know someone running estate sales, yard sales, auctions, or flea markets who isn't on FindA.Sale yet? Introduce them using your organizer referral link. XP awarded when they list their first sale.

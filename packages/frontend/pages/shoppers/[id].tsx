@@ -95,12 +95,12 @@ const ShopperProfilePage = () => {
 
         {/* Profile header */}
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 mb-8">
-          <div className="flex items-start justify-between mb-6">
-            <div className="flex-1">
-              <h1 className="text-4xl font-bold text-warm-900 dark:text-gray-100 mb-2">{profile.name}</h1>
+          <div className="flex flex-col sm:flex-row items-start sm:justify-between gap-4 mb-6">
+            <div className="flex-1 min-w-0 max-w-full">
+              <h1 className="text-3xl sm:text-4xl break-words font-bold text-warm-900 dark:text-gray-100 mb-2">{profile.name}</h1>
               <p className="text-warm-600 dark:text-gray-400 text-sm">Member since {memberSince}</p>
             </div>
-            <div className="text-right">
+            <div className="flex-shrink-0">
               <Link
                 href={`/messages/new?userId=${profile.id}`}
                 className="inline-block bg-amber-600 text-white px-6 py-2 rounded-lg hover:bg-amber-700 transition-colors font-medium"

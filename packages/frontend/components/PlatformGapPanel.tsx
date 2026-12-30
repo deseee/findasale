@@ -223,7 +223,7 @@ export default function PlatformGapPanel({
                         loading="lazy"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-warm-400 dark:text-warm-400 text-xs">
+                      <div className="w-full h-full flex items-center justify-center text-warm-500 dark:text-warm-400 text-xs">
                         No photo
                       </div>
                     )}

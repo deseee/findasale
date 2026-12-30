@@ -169,7 +169,7 @@ export default function BoostPurchaseModal({
           <button
             onClick={onClose}
             aria-label="Close"
-            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-xl leading-none"
+            className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-xl leading-none"
           >
             ×
           </button>
@@ -194,7 +194,7 @@ export default function BoostPurchaseModal({
             <p className="font-semibold text-gray-900 dark:text-warm-100 mb-1">Boost activated!</p>
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">{quote?.description}</p>
             {undoSeconds > 0 && (
-              <p className="text-xs text-gray-400 dark:text-gray-400 mb-3">
+              <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
                 Undo available for {formatSeconds(undoSeconds)}
               </p>
             )}
@@ -250,7 +250,7 @@ export default function BoostPurchaseModal({
                     <div className="text-xs mt-0.5">Need {quote.xpCost - quote.userXpBalance} more</div>
                   )}
                   {quote.canAffordXp && (
-                    <div className="text-xs mt-0.5 text-gray-400 dark:text-gray-400">
+                    <div className="text-xs mt-0.5 text-gray-500 dark:text-gray-400">
                       Balance: {quote.userXpBalance} XP
                     </div>
                   )}
@@ -266,13 +266,13 @@ export default function BoostPurchaseModal({
                 </button>
 
                 {!quote.canAffordXp && quote.cashRailAvailable && (
-                  <p className="text-xs text-center text-gray-400 dark:text-gray-400">
+                  <p className="text-xs text-center text-gray-500 dark:text-gray-400">
                     Short on XP? Switch to &ldquo;Pay ${quote.stripeAmountDollars} by card&rdquo; above.
                   </p>
                 )}
 
                 {/* Transparency */}
-                <p className="text-xs text-center text-gray-400 dark:text-gray-400">
+                <p className="text-xs text-center text-gray-500 dark:text-gray-400">
                   XP cannot be exchanged for cash. No real-money purchase required to earn XP.
                 </p>
               </>

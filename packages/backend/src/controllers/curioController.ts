@@ -15,6 +15,7 @@
  */
 
 import { Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import jwt from 'jsonwebtoken';
 import { issueRefreshToken } from '../services/refreshTokenService';
 import { prisma } from '../lib/prisma';
@@ -580,7 +581,7 @@ export const convertScanToListing = async (req: AuthRequest, res: Response): Pro
           huntPassActive: updatedUser.huntPassActive,
           huntPassExpiry: updatedUser.huntPassExpiry,
           ...huntPassFields(updatedUser),
-          guildXp: updatedUser.guildXp || 0,
+          guildXp: shownXp(updatedUser.guildXp),
         },
         process.env.JWT_SECRET!,
         { expiresIn: '1h' }

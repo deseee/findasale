@@ -525,12 +525,12 @@ export default function PromotePage(): JSX.Element {
 
             {/* Sale link copy */}
             {sale && (
-              <div className="flex gap-3">
+              <div className="flex flex-col sm:flex-row gap-3">
                 <input
                   type="text"
                   readOnly
                   value={`finda.sale/sales/${sale.id}`}
-                  className="flex-1 bg-amber-50 text-amber-900 px-4 py-2 rounded-lg font-mono text-sm"
+                  className="flex-1 min-w-0 bg-amber-50 text-amber-900 px-4 py-2 rounded-lg font-mono text-sm"
                 />
                 <button
                   onClick={async () => {

@@ -10,6 +10,7 @@ import { useRouter } from 'next/router';
 import { useAuth } from '../../../components/AuthContext';
 import SyncPanel from '../../../components/cardTcgplayer/SyncPanel';
 import { TCG_COPY } from '../../../lib/cardTcgplayer';
+import { loginPath } from '../../../lib/loginArrival';
 
 const CardTcgplayerPage = () => {
   const router = useRouter();
@@ -21,7 +22,7 @@ const CardTcgplayerPage = () => {
   useEffect(() => {
     if (!router.isReady || authLoading) return;
     if (!isOrganizer) {
-      router.push('/login');
+      router.push(loginPath());
     } else if (!saleId) {
       router.replace('/organizer/dashboard');
     }

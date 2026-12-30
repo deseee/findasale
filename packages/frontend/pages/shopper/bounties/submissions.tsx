@@ -55,7 +55,7 @@ const STATUS_LABELS: Record<string, { label: string; color: string; bgColor: str
   PENDING_REVIEW: { label: 'Pending Review', color: 'text-amber-600', bgColor: 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800' },
   APPROVED: { label: 'Approved', color: 'text-green-600', bgColor: 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800' },
   REJECTED: { label: 'Declined', color: 'text-red-600', bgColor: 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800' },
-  EXPIRED: { label: 'Expired', color: 'text-gray-600', bgColor: 'bg-gray-50 dark:bg-gray-900/20 border-gray-200 dark:border-gray-800' },
+  EXPIRED: { label: 'Expired', color: 'text-gray-600 dark:text-gray-400', bgColor: 'bg-gray-50 dark:bg-gray-900/20 border-gray-200 dark:border-gray-800' },
   PURCHASED: { label: 'Purchased', color: 'text-indigo-600', bgColor: 'bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-800' },
 };
 
@@ -261,7 +261,7 @@ export default function SubmissionsPage() {
 
             <div className="mb-4">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Optional Message <span className="text-gray-400">(leave blank for no message)</span>
+                Optional Message <span className="text-gray-500 dark:text-gray-400">(leave blank for no message)</span>
               </label>
               <textarea
                 value={declineModal.message}

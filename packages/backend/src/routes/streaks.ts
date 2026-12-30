@@ -15,7 +15,7 @@ import {
   huntPassFields,
   rankHuntPassWhere,
 } from '../lib/huntPass';
-import { effectiveRank } from '../lib/explorerRank';
+import { effectiveRank, shownXp } from '../lib/explorerRank';
 import { settleUnansweredSignup, SIGNUP_PAID_TEXT, SIGNUP_UNKNOWN_TEXT } from '../services/huntPassSignupSettlement';
 import {
   HUNT_PASS_PRICE_CENTS,
@@ -136,7 +136,7 @@ router.get('/profile', authenticate, async (req: AuthRequest, res: Response) => 
       userId: user.id,
       name: user.name,
       streakPoints: user.streakPoints,
-      guildXp: user.guildXp,
+      guildXp: shownXp(user.guildXp),
       visitStreak: user.visitStreak || streakData.currentStreak,
       huntPassActive: user.huntPassActive,
       huntPassExpiry: user.huntPassExpiry ? user.huntPassExpiry.toISOString() : null,
