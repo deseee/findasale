@@ -68,7 +68,7 @@ These are not the same thing, and confusing them leads to frustration.
 
 **Your leaderboard position** is where your XP puts you next to other shoppers today. It can move down when you spend XP or when someone else earns more.
 
-The rank is permanent. The leaderboard is a competition.
+The rank is yours to keep. The leaderboard is a competition.
 
 ---
 

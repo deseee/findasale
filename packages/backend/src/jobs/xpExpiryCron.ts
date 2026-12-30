@@ -55,18 +55,19 @@ async function processXpExpiry(): Promise<void> {
     });
 
     for (const user of expiredUsers) {
-      // Zero out the XP balance
-      await prisma.user.update({
-        where: { id: user.id },
+      // Zero out the XP balance, unless it moved since it was read (a refund can also have taken a rank back): then tomorrow
+      const { count } = await prisma.user.updateMany({
+        where: { id: user.id, guildXp: user.guildXp, lifetimeXpEarned: user.lifetimeXpEarned },
         data: {
           guildXp: 0,
-          // Ranks are permanent: keep one that only the XP showed.
+          // Expiry never costs a rank: keep one that only the XP showed.
           ...(effectiveRank(user) !== user.explorerRank ? { explorerRank: effectiveRank(user) } : {}),
           xpExpiresAt: null,
           xpExpiryWarned300: false,
           xpExpiryWarned350: false,
         },
       });
+      if (count === 0) continue;
 
       // Record the expiry in audit log
       await prisma.pointsTransaction.create({

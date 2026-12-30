@@ -25,7 +25,7 @@ There are five shopper ranks on FindA.Sale, from Initiate to Grandmaster. Your r
 
 ## One important rule
 
-Your rank never goes down. Once you reach Scout, you stay Scout or higher. There is no decay, no reset, no way to lose a rank you've earned. Spending XP lowers your balance, not your rank, and the XP you spent still counts toward your next one.
+A rank you've earned is yours to keep. Once you reach Scout, you stay Scout or higher. There is no decay and no reset. Spending XP lowers your balance, not your rank, and the XP you spent still counts toward your next one. The one exception is XP from a purchase that is refunded or charged back: that XP goes back, and so does a rank that only it reached.
 
 ---
 

@@ -39,7 +39,10 @@ jest.mock('../lib/prisma', () => ({ prisma: mockMemory.db }));
 jest.mock('../index', () => ({ prisma: mockMemory.db }));
 jest.mock('../lib/socket', () => ({ getIO: () => ({ to: () => ({ emit: () => undefined }) }) }));
 jest.mock('../lib/notificationService', () => ({ createNotification: async () => undefined }));
-jest.mock('../services/notificationService', () => ({ createNotification: async () => ({}) }));
+const mockTold: Row[] = [];
+jest.mock('../services/notificationService', () => ({
+  createNotification: async (userId: string, type: string, title: string, body: string) => { mockTold.push({ userId, type, title, body }); },
+}));
 jest.mock('../services/achievementService', () => ({ checkAndAward: async () => undefined }));
 jest.mock('../services/qrScanGuardService', () => ({
   checkQrScan: async () => ({ ok: true }),
@@ -72,6 +75,7 @@ jest.mock('../services/affiliateService', () => ({ fireReferralCreditCheck: () =
 
 // After the mocks above: imports would be hoisted past the loop
 const xp = require('../services/xpService') as typeof import('../services/xpService');
+const { hasHuntPass } = require('../lib/huntPass') as typeof import('../lib/huntPass');
 const { referralTrancheService: tranches } = require('../services/referralTrancheService') as typeof import('../services/referralTrancheService');
 const { awardSaleVisitXp } = require('../services/saleVisitXpService') as typeof import('../services/saleVisitXpService');
 const { calculateConsensus } = require('../services/appraisalService') as typeof import('../services/appraisalService');
@@ -248,6 +252,7 @@ beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'queueMicrotask'] });
   jest.setSystemTime(new Date('2026-11-01T12:00:00Z'));
   mockMemory.reset();
+  mockTold.length = 0;
   addUser(FARMER, PASS);
   addUser('organizer');
   table('organizer').push({ id: 'org', userId: 'organizer', timezone: null });
@@ -406,11 +411,146 @@ describe('card payments that are refunded afterwards', () => {
     expect(user().guildXp).toBeLessThanOrEqual(MONTHLY_XP_CAPS.REFERRAL_ACTIVITY);
   });
 
+  describe('the farmer who waits the 14 days out and refunds then', () => {
+    const everythingPaid = async () => {
+      for (const friend of FRIENDS) for (const i of [1, 2, 3]) await pay(friend, `${friend}_${i}`);
+      jest.setSystemTime(new Date('2026-11-16T12:00:00Z'));
+      await dailyJobs();
+      expect(towardRank()).toBeGreaterThan(RANK_THRESHOLDS.GRANDMASTER * 3);
+      expect(user().explorerRank).toBe('GRANDMASTER');
+      expect(hasHuntPass(user())).toBe(true);
+    };
+    const refundEverything = async () => { for (const row of [...table('purchase')]) await refund(row, true); };
+    const lowered = () => mockTold.filter((notice) => notice.userId === FARMER && notice.type === 'RANK_CHANGED');
+
+    it('is Grandmaster while the purchases stand, and loses the rank and its free Hunt Pass with the XP', async () => {
+      Object.assign(user(), { huntPassActive: false, huntPassExpiry: null });
+      await everythingPaid();
+      await refundEverything();
+      expect(towardRank()).toBeLessThan(RANK_THRESHOLDS.SCOUT);
+      expect(user().explorerRank).toBe('INITIATE');
+      expect(hasHuntPass(user())).toBe(false);
+      expect(await xp.getUserXpProfile(FARMER)).toMatchObject({ explorerRank: 'INITIATE', hasHuntPass: false });
+      await dailyJobs();
+      expect(user().explorerRank).toBe('INITIATE');
+      // Told once for each rank, and once that the pass ended
+      expect(lowered().map((notice) => notice.title)).toEqual(['SAGE', 'RANGER', 'SCOUT', 'INITIATE'].map((rank) => `Your rank is now ${rank}`));
+      expect(lowered()[0].body).toBe('A purchase that earned you XP was refunded, so its XP and the rank it brought went back. The Hunt Pass that came with Grandmaster ended with it.');
+      expect(lowered()[1].body).toBe('A purchase that earned you XP was refunded, so its XP and the rank it brought went back.');
+    });
+
+    it('gains nothing by spending the XP first', async () => {
+      Object.assign(user(), { huntPassActive: false, huntPassExpiry: null });
+      await everythingPaid();
+      for (let i = 0; i < 100; i++) await xp.spendXp(FARMER, 300, 'EARLY_ACCESS_BOOST');
+      expect(user().explorerRank).toBe('GRANDMASTER');
+      await refundEverything();
+      expect(user().explorerRank).toBe('INITIATE');
+      expect(hasHuntPass(user())).toBe(false);
+    });
+
+    it('a Hunt Pass that was bought is not touched', async () => {
+      await everythingPaid();
+      await refundEverything();
+      expect(user()).toMatchObject({ explorerRank: 'INITIATE', ...PASS });
+      expect(hasHuntPass(user())).toBe(true);
+      expect(lowered()[0].body).not.toMatch(/Hunt Pass/);
+    });
+  });
+
+  it('an auction win counts from the day it was paid, not from the day the auction closed', async () => {
+    await pay('friend_0', 'win');
+    Object.assign(find('purchase', 'win')!, { squareOrderId: 'order', updatedAt: new Date('2026-11-20T12:00:00Z'), digitalReceipt: { createdAt: new Date('2026-11-10T12:00:00Z') } });
+    const paid = () => earned(['REFERRAL_TRANCHE_C', 'REFERRAL_FIRST_PURCHASE', 'ORGANIZER_REFERRAL_PURCHASE']);
+    jest.setSystemTime(new Date('2026-11-23T12:00:00Z')); // 22 days after the close, 13 after the payment
+    await dailyJobs();
+    expect(paid()).toBe(0);
+    jest.setSystemTime(new Date('2026-11-24T12:00:00Z'));
+    await dailyJobs();
+    expect(paid()).toBeGreaterThan(0);
+  });
+
   it('purchases that stand pay the referrer everything, once', async () => {
     await pay('friend_0', 'real_1');
     await pay('friend_0', 'real_2');
     await everyDay(dailyJobs);
     const at = (points: number) => Math.round(points * 1.5); // the farmer holds a Hunt Pass
     expect(earned(['REFERRAL_TRANCHE_C', 'REFERRAL_TRANCHE_D', 'REFERRAL_FIRST_PURCHASE', 'ORGANIZER_REFERRAL_PURCHASE'])).toBe(at(150) + at(100) + at(500) + at(500));
+  });
+});
+
+describe('a rank, when the XP of a purchase goes back', () => {
+  const bought = async (id: string, points: number, status = 'PAID') => {
+    table('purchase').push({ id, userId: FARMER, status, amount: 20, refundedAmount: null, squarePaymentId: `sq_${id}`, stripePaymentIntentId: null });
+    await xp.awardXp(FARMER, 'PURCHASE_COMPLETED', points, { purchaseId: id, preMultipliedHuntPassXp: true });
+  };
+  const refunded = async (id: string) => {
+    find('purchase', id)!.status = 'REFUNDED';
+    await xp.takeBackRefundedPurchaseXp(id);
+  };
+
+  it('someone who earned it and spent it all keeps it, whatever they return', async () => {
+    await xp.awardXp(FARMER, 'SEED', 5000, { preMultipliedHuntPassXp: true });
+    await bought('p', 15);
+    expect(await xp.spendXp(FARMER, 5015, 'EARLY_ACCESS_BOOST')).toBe(true);
+    await refunded('p');
+    expect(user()).toMatchObject({ guildXp: -15, lifetimeXpEarned: 5000, explorerRank: 'SAGE' });
+    expect(mockTold.filter((notice) => notice.type === 'RANK_CHANGED')).toEqual([]);
+  });
+
+  it('only the rank that this XP reached goes, and only once', async () => {
+    await xp.awardXp(FARMER, 'SEED', 1995, { preMultipliedHuntPassXp: true });
+    await bought('p', 15);
+    expect(user().explorerRank).toBe('RANGER');
+    await refunded('p');
+    await refunded('p');
+    expect(user().explorerRank).toBe('SCOUT');
+    expect(mockTold.filter((notice) => notice.type === 'RANK_CHANGED')).toHaveLength(1);
+    expect(await xp.awardXp(FARMER, 'VISIT', 5, { preMultipliedHuntPassXp: true })).toMatchObject({ newRank: 'RANGER', rankIncreased: true }); // earned for real now
+  });
+
+  it('a stored rank above anything the XP explained stays, as older members have', async () => {
+    Object.assign(user(), { explorerRank: 'GRANDMASTER', guildXp: 490, lifetimeXpEarned: 490 });
+    await bought('p', 15); // over the Scout line and back
+    await refunded('p');
+    expect(user()).toMatchObject({ explorerRank: 'GRANDMASTER', lifetimeXpEarned: 490 });
+  });
+
+  it('XP earned and spent before the lifetime total was kept still counts: the ledger knows it', async () => {
+    table('pointsTransaction').push(
+      { userId: FARMER, type: 'VISIT', points: 700, createdAt: new Date('2026-03-01') },
+      { userId: FARMER, type: 'RARITY_BOOST', points: -500, createdAt: new Date('2026-03-02') },
+      { userId: FARMER, type: 'BOOST_REFUND', points: 50, createdAt: new Date('2026-03-03') },
+    );
+    Object.assign(user(), { explorerRank: 'SCOUT', guildXp: 495, lifetimeXpEarned: 245 });
+    await bought('p', 15);
+    await refunded('p');
+    expect(user()).toMatchObject({ guildXp: 495, explorerRank: 'SCOUT' });
+  });
+
+  it('a dispute takes it, winning the dispute brings it back, and the member hears both', async () => {
+    Object.assign(user(), { huntPassActive: false, huntPassExpiry: null });
+    await xp.awardXp(FARMER, 'SEED', 11990, { preMultipliedHuntPassXp: true });
+    await bought('p', 15);
+    expect(hasHuntPass(user())).toBe(true);
+    await xp.clawBackChargebackXp('p', FARMER);
+    expect([user().explorerRank, hasHuntPass(user())]).toEqual(['SAGE', false]);
+    await xp.restoreChargebackXp('p', FARMER, 'd');
+    expect([user().explorerRank, hasHuntPass(user())]).toEqual(['GRANDMASTER', true]);
+    expect(mockTold.filter((notice) => notice.type === 'RANK_CHANGED').map((notice) => notice.body)).toEqual([
+      'A purchase that earned you XP was charged back, so its XP and the rank it brought went back. The Hunt Pass that came with Grandmaster ended with it.',
+      'The dispute about a purchase that earned you XP is settled, so its XP and your rank are back.',
+    ]);
+  });
+
+  it('winning one dispute brings back no rank that other refunds took', async () => {
+    await xp.awardXp(FARMER, 'SEED', 1000, { preMultipliedHuntPassXp: true });
+    for (const id of ['p1', 'p2']) await bought(id, 5600);
+    expect(user().explorerRank).toBe('GRANDMASTER');
+    await xp.clawBackChargebackXp('p1', FARMER);
+    await refunded('p2');
+    expect(user().explorerRank).toBe('SCOUT');
+    await xp.restoreChargebackXp('p1', FARMER, 'd');
+    expect(user()).toMatchObject({ explorerRank: 'SAGE', guildXp: 6600 });
   });
 });

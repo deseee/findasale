@@ -15,6 +15,7 @@ import {
 } from '../lib/huntPass';
 import { RANK_ORDER, RANK_SELECT, RANK_THRESHOLDS, effectiveRank, higherRank, rankForXp, shownXp, xpTowardRank } from '../lib/explorerRank';
 import { MIN_PURCHASE_CENTS, keptCents, refundedCents } from '../lib/purchaseValue';
+import { CLAWBACK_TYPES } from './seasonStandingsService';
 import { isUniqueViolation } from '../utils/uniqueViolation'; // 2026-11-05: PointsTransaction.idempotencyKey
 
 /**
@@ -536,7 +537,8 @@ export async function awardXp(
       },
     });
 
-    // Ranks are permanent milestones: this may only ever RAISE the stored rank. XP already spent still counts toward it.
+    // This may only ever RAISE the stored rank. XP already spent still counts toward it, and so does XP on hold: if its
+    // purchase is refunded, the claw-back takes the rank back too (lowerRankAfterClawBack).
     const newRank = effectiveRank(updatedUser);
     const rankIncreased = await raiseStoredRank(userId, newRank, updatedUser, tx);
 
@@ -580,39 +582,94 @@ const RATCHET_SELECT = {
   huntPassCancelAtPeriodEnd: true,
 } as const;
 
+interface RankNotice { type: 'RANK_UP' | 'RANK_CHANGED'; title: string; body: string; link: string }
+
+/**
+ * Tells the member about their rank. Inside withUserXpLock the notice waits for the commit; inside any other transaction it
+ * is written with it, so a rollback takes it back too.
+ */
+async function sendRankNotice(userId: string, { type, title, body, link }: RankNotice, tx?: SpendXpTx): Promise<void> {
+  const send = () => createNotification(userId, type, title, body, link, 'OPERATIONAL');
+  const hooks = tx ? afterCommit.get(tx) : undefined;
+  if (hooks) hooks.push(send);
+  else if (tx) await (tx as Prisma.TransactionClient).notification.create({ data: { userId, type, title, body, link, channel: 'OPERATIONAL' } });
+  else await send();
+}
+
 /**
  * The only writer that raises User.explorerRank as XP is earned or spent: to newRank, never lower. The conditional write
- * means only one caller performs the raise, so the notice goes out exactly once. An account flagged for fraud earns no
- * XP (awardXp) and gets no rank either. Inside withUserXpLock the notice waits for the commit; inside any other
- * transaction it is written with it, so a rollback takes it back too. notify false raises without a notice.
+ * means only one caller performs the raise, so the notice goes out exactly once, and that XP taken back since `user` was
+ * read raises nothing. spent is what this caller just took off the balance. An account flagged for fraud earns no XP
+ * (awardXp) and gets no rank either. notice null raises without telling.
  */
 async function raiseStoredRank(
   userId: string,
   newRank: ExplorerRank,
   user: Parameters<typeof rankUpMessage>[1],
   tx?: SpendXpTx,
-  notify = true
+  { spent = 0, notice }: { spent?: number; notice?: RankNotice | null } = {}
 ): Promise<boolean> {
   if (user.fraudSuspect) return false;
   const stored = higherRank(user.explorerRank, null);
   if (higherRank(stored, newRank) === stored) return false;
   const client: Prisma.TransactionClient = (tx ?? prisma) as Prisma.TransactionClient;
   const raised = await client.user.updateMany({
-    where: { id: userId, explorerRank: { in: RANK_ORDER.slice(0, RANK_ORDER.indexOf(newRank)) }, fraudSuspect: false },
+    where: {
+      id: userId,
+      explorerRank: { in: RANK_ORDER.slice(0, RANK_ORDER.indexOf(newRank)) },
+      fraudSuspect: false,
+      OR: [{ guildXp: { gte: RANK_THRESHOLDS[newRank] - spent } }, { lifetimeXpEarned: { gte: RANK_THRESHOLDS[newRank] } }],
+    },
     data: { explorerRank: newRank },
   });
   if (raised.count !== 1) return false;
-  if (!notify) return true;
+  if (notice === null) return true;
 
-  const title = `You've reached ${newRank}!`;
-  const body = rankUpMessage(newRank, user);
-  const link = newRank === 'GRANDMASTER' ? '/shopper/hunt-pass' : '/shopper/profile';
-  const send = () => createNotification(userId, 'RANK_UP', title, body, link, 'OPERATIONAL');
-  const hooks = tx ? afterCommit.get(tx) : undefined;
-  if (hooks) hooks.push(send);
-  else if (tx) await client.notification.create({ data: { userId, type: 'RANK_UP', title, body, link, channel: 'OPERATIONAL' } });
-  else await send();
+  await sendRankNotice(userId, notice ?? {
+    type: 'RANK_UP',
+    title: `You've reached ${newRank}!`,
+    body: rankUpMessage(newRank, user),
+    link: newRank === 'GRANDMASTER' ? '/shopper/hunt-pass' : '/shopper/profile',
+  }, tx);
   return true;
+}
+
+/**
+ * The only writer that lowers User.explorerRank, called under the member's XP lock once XP of a purchase was taken back. That
+ * XP was never really earned, and neither was a rank that only that XP reached; it would make Grandmaster and its free Hunt
+ * Pass a matter of buying, waiting and asking for the money back. Everything else keeps a rank:
+ *  - spending and expiry, because spent XP still counts as earned;
+ *  - a stored rank above what the XP explained before the claw-back (older members, ranks from before XP was kept).
+ * A paid Hunt Pass is a matter of its own columns and is not touched; the one included with Grandmaster ends with the rank.
+ * `user` is the member after the claw-back, xpBefore what counted toward their rank before it (xpTowardRank).
+ */
+async function lowerRankAfterClawBack(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  user: HuntPassUser,
+  xpBefore: number,
+  what: 'refunded' | 'charged back'
+): Promise<void> {
+  const stored = higherRank(user.explorerRank, null);
+  const lowerThanStored = (xp: number) => RANK_ORDER.indexOf(rankForXp(xp)) < RANK_ORDER.indexOf(stored);
+  if (lowerThanStored(xpBefore) || !lowerThanStored(xpTowardRank(user))) return;
+  // lifetimeXpEarned starts in April 2026. For who was here before that, only the ledger knows what they earned and spent.
+  const ledger = await tx.pointsTransaction.aggregate({
+    where: { userId, OR: [{ points: { gt: 0 }, type: { not: 'BOOST_REFUND' } }, { type: { in: CLAWBACK_TYPES } }] },
+    _sum: { points: true },
+  });
+  const earned = Math.max(xpTowardRank(user), ledger._sum.points ?? 0);
+  if (!lowerThanStored(earned)) return;
+  const rank = rankForXp(earned);
+  await tx.user.update({ where: { id: userId }, data: { explorerRank: rank } });
+
+  const passEnded = hasHuntPass(user) && !hasHuntPass({ ...user, explorerRank: rank });
+  await sendRankNotice(userId, {
+    type: 'RANK_CHANGED',
+    title: `Your rank is now ${rank}`,
+    body: `A purchase that earned you XP was ${what}, so its XP and the rank it brought went back.${passEnded ? ' The Hunt Pass that came with Grandmaster ended with it.' : ''}`,
+    link: passEnded ? '/shopper/hunt-pass' : '/shopper/ranks',
+  }, tx);
 }
 
 /**
@@ -716,9 +773,9 @@ export async function spendXp(
       },
     });
 
-    // Ranks are permanent milestones, spending XP never demotes (gamedesign S417 decision #14). Same rule as awardXp:
+    // Spending XP never demotes (gamedesign S417 decision #14). Same rule as awardXp:
     // a stored rank that lags the XP earned is raised to what it had reached before this spend.
-    await raiseStoredRank(userId, effectiveRank({ ...updatedUser, guildXp: updatedUser.guildXp + amount }), updatedUser, tx);
+    await raiseStoredRank(userId, effectiveRank({ ...updatedUser, guildXp: updatedUser.guildXp + amount }), updatedUser, tx, { spent: amount });
 
     return true;
   } catch (error) {
@@ -843,7 +900,7 @@ export async function getUserXpProfile(userId: string) {
     if (!user) return null;
 
     const rank = effectiveRank(user);
-    await raiseStoredRank(userId, rank, user, undefined, false);
+    await raiseStoredRank(userId, rank, user, undefined, { notice: null });
     const nextRank = RANK_ORDER[RANK_ORDER.indexOf(rank) + 1] ?? null;
     const spendable = await getSpendableXp(userId);
 
@@ -1089,7 +1146,7 @@ const lifetimeMoved = (row: { description?: string | null }): number =>
  * P0 Exploit Fix: Claw back XP earned from a disputed purchase
  * Called when charge.dispute.created webhook fires
  * Takes the purchase's XP out of the balance and out of lifetimeXpEarned (never below 0), the total ranks are read from.
- * The stored rank is never touched: a dispute neither raises nor lowers it.
+ * A rank that only this XP reached goes too (lowerRankAfterClawBack), and comes back when the dispute is won.
  */
 export async function clawBackChargebackXp(
   purchaseId: string,
@@ -1147,7 +1204,8 @@ export async function awardsAfterRefunds(
  *    can be earned again by another purchase;
  *  - refunded in part: the same share of the buyer's PURCHASE_COMPLETED XP. The rewards for a real purchase stay, since one
  *    was made.
- * A payment in a dispute has its own claw-back. The rank stays, as always. Call it after the refund is recorded. Never throws.
+ * A payment in a dispute has its own claw-back. A rank that only this XP reached goes back with it (lowerRankAfterClawBack).
+ * Call it after the refund is recorded. Never throws.
  */
 export async function takeBackRefundedPurchaseXp(purchaseId: string): Promise<void> {
   try {
@@ -1223,13 +1281,13 @@ async function takeBackPurchaseXp(
     }
     if (total <= 0) return 0;
 
-    // The first update locks the row, so the lifetime total it gives back holds until the second one.
-    const { lifetimeXpEarned } = await tx.user.update({
+    // The first update locks the row, so the totals it gives back hold until the last one.
+    const user = await tx.user.update({
       where: { id: userId },
       data: { guildXp: { decrement: total } },
-      select: { lifetimeXpEarned: true },
+      select: HUNT_PASS_SELECT,
     });
-    const lifetime = Math.min(total, Math.max(0, lifetimeXpEarned));
+    const lifetime = Math.min(total, Math.max(0, user.lifetimeXpEarned));
     if (lifetime > 0) {
       await tx.user.update({ where: { id: userId }, data: { lifetimeXpEarned: { decrement: lifetime } } });
     }
@@ -1242,6 +1300,13 @@ async function takeBackPurchaseXp(
         description: `${why}: XP reversed from purchase ${purchaseId} ${lifetimeNote(lifetime)}`,
       },
     });
+    await lowerRankAfterClawBack(
+      tx,
+      userId,
+      { ...user, lifetimeXpEarned: user.lifetimeXpEarned - lifetime },
+      xpTowardRank({ ...user, guildXp: user.guildXp + total }),
+      type === 'CHARGEBACK_XP_CLAWBACK' ? 'charged back' : 'refunded'
+    );
     if (buyerId) await reopenReferralRewards(tx, userId, buyerId, new Set(rows.filter((row) => row.points > 0).map((row) => row.type)));
     return total;
   });
@@ -1258,8 +1323,8 @@ async function takeBackPurchaseXp(
  * Reverse a chargeback XP claw-back after the dispute is WON (2026-09-30). Adds back exactly what
  * clawBackChargebackXp removed for this purchase (its CHARGEBACK_XP_CLAWBACK ledger rows, minus anything already
  * restored), from the balance and, where the claw-back row says so, from lifetimeXpEarned. Writes a
- * CHARGEBACK_XP_RESTORE ledger row tagged with the dispute id and never touches the stored rank. Idempotent: a second
- * call finds nothing left to restore. The caller (squareRefundService) also guards it with a run-once dispute step
+ * CHARGEBACK_XP_RESTORE ledger row tagged with the dispute id, and a rank that went with the XP comes back with it.
+ * Idempotent: a second call finds nothing left to restore. The caller (squareRefundService) also guards it with a run-once dispute step
  * key. Throws on database errors so the webhook retries; returns the XP restored.
  */
 export async function restoreChargebackXp(
@@ -1279,12 +1344,13 @@ export async function restoreChargebackXp(
     if (toRestore <= 0) return 0;
     const lifetime = Math.max(0, left(lifetimeMoved));
 
-    await tx.user.update({
+    const user = await tx.user.update({
       where: { id: userId },
       data: {
         guildXp: { increment: toRestore },
         ...(lifetime > 0 ? { lifetimeXpEarned: { increment: lifetime } } : {}),
       },
+      select: RATCHET_SELECT,
     });
     await tx.pointsTransaction.create({
       data: {
@@ -1293,6 +1359,15 @@ export async function restoreChargebackXp(
         points: toRestore,
         purchaseId,
         description: `Chargeback dispute ${disputeId} won: XP restored for purchase ${purchaseId} ${lifetimeNote(lifetime)}`,
+      },
+    });
+    const rank = effectiveRank(user);
+    await raiseStoredRank(userId, rank, user, tx, {
+      notice: {
+        type: 'RANK_CHANGED',
+        title: `Your rank is ${rank} again`,
+        body: 'The dispute about a purchase that earned you XP is settled, so its XP and your rank are back.',
+        link: '/shopper/ranks',
       },
     });
     return toRestore;

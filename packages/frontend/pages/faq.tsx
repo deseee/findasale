@@ -288,7 +288,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What happens to my rank each year?',
     answer: (
       <>
-        Nothing. You keep your rank and your XP on January 1st. A rank you have reached is yours to keep, and spending XP lowers your balance, not your rank. What starts over on January 1st (UTC) is the season board in the <Link href="/shopper/hall-of-fame" className="text-amber-600 hover:underline">Hall of Fame</Link>, which ranks Sage and Grandmaster members by the XP they earn that year. Reaching <strong>Grandmaster</strong> includes Hunt Pass free. The rank is permanent, so the pass does not expire and there is nothing to re-qualify for. If you already pay for Hunt Pass, that paid subscription keeps renewing until you cancel it on the Hunt Pass page.
+        Nothing. You keep your rank and your XP on January 1st. A rank you have reached is yours to keep, and spending XP lowers your balance, not your rank. The one exception is XP from a purchase that is refunded or charged back: that XP goes back, and so does a rank that only it reached. What starts over on January 1st (UTC) is the season board in the <Link href="/shopper/hall-of-fame" className="text-amber-600 hover:underline">Hall of Fame</Link>, which ranks Sage and Grandmaster members by the XP they earn that year. Reaching <strong>Grandmaster</strong> includes Hunt Pass free. The pass lasts as long as the rank, so there is nothing to renew or to re-qualify for. If you already pay for Hunt Pass, that paid subscription keeps renewing until you cancel it on the Hunt Pass page.
       </>
     ),
   },
@@ -304,7 +304,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What is Hunt Pass?',
     answer: (
       <>
-        Hunt Pass is the competitive layer on top of the Explorer's Guild. For $4.99/month (included free with Grandmaster rank) you get a 1.5× XP multiplier on all actions, 12-hour early access to Legendary items, seasonal challenge access with exclusive cosmetics, and the ability to create your own Treasure Trails. Learn more on the <Link href="/shopper/hunt-pass" className="text-amber-600 hover:underline">Hunt Pass page</Link>.
+        Hunt Pass is the competitive layer on top of the Explorer's Guild. For $4.99/month (included free with Grandmaster rank) you get a 1.5× XP multiplier on almost every action, 12-hour early access to Legendary items, seasonal challenge access with exclusive cosmetics, and the ability to create your own Treasure Trails. Learn more on the <Link href="/shopper/hunt-pass" className="text-amber-600 hover:underline">Hunt Pass page</Link>.
       </>
     ),
   },

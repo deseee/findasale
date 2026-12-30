@@ -44,6 +44,22 @@ test('the primer, the FAQ and both guides say a member keeps rank and XP on Janu
   }
 });
 
+test('wherever a rank is said to be kept, the one exception stands next to it: a purchase that was refunded or charged back', () => {
+  const kept = /Spending XP lowers your balance, not your rank[^\n]*refunded or charged back: that XP goes back, and so does a rank that only it reached\./i;
+  assert.match(read('pages/shopper/guild-primer.tsx'), kept);
+  assert.match(read('pages/faq.tsx'), kept);
+  assert.match(getGuideBySlug('how-ranks-work')!.body, kept);
+  for (const file of ['pages', 'components', 'data/guides', 'lib'].flatMap(sources)) {
+    assert.doesNotMatch(read(file), /ranks? (is|are) permanent|rank never goes down|no way to lose a rank/i, file);
+  }
+});
+
+test('Hunt Pass speeds up almost every action, never every one', () => {
+  for (const file of ['pages', 'components', 'data/guides'].flatMap(sources)) {
+    assert.doesNotMatch(read(file), /1\.5\s?[x×][^.\n<]{0,30} on (every action|all actions|everything)/i, file);
+  }
+});
+
 test('the rank card counts earned XP toward the rank after the one held', () => {
   const text = renderToStaticMarkup(React.createElement(RankHeroSection, { rank: 'RANGER', rankXp: 2100, xpToNext: 5000 })).replace(/<[^>]+>/g, ' ');
   assert.match(text, /Ranger Explorer/);

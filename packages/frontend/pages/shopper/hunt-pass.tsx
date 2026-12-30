@@ -2,7 +2,7 @@
  * /shopper/hunt-pass - Hunt Pass Information & Upgrade Page
  *
  * Hunt Pass is a $4.99/month premium shopper subscription that grants:
- * - 1.5x XP on every action
+ * - 1.5x XP on almost every action
  * - Early access to flash deals
  * - Exclusive Hunt Pass badge
  */
@@ -68,7 +68,7 @@ const HuntPassPage = () => {
                 <div className="text-5xl mb-4">✓</div>
                 <h2 className="text-3xl font-bold text-amber-800 dark:text-amber-300 mb-2">Included with Grandmaster</h2>
                 <p className="text-amber-700 dark:text-amber-400">
-                  Hunt Pass is included free with your Grandmaster rank. Ranks are permanent, so it does not expire.
+                  Hunt Pass is included free with your Grandmaster rank. It lasts as long as your rank, and spending XP or a new year never takes a rank away.
                 </p>
                 {isPaying && (
                   <p className="mt-3 text-sm font-semibold text-amber-900 dark:text-amber-200">
@@ -94,7 +94,7 @@ const HuntPassPage = () => {
               <div className="text-center mb-8">
                 <div className="text-5xl mb-4">✓</div>
                 <h2 className="text-3xl font-bold text-green-700 dark:text-green-300 mb-2">Hunt Pass Active</h2>
-                <p className="text-green-800 dark:text-green-300">You're earning 1.5x XP on every action</p>
+                <p className="text-green-800 dark:text-green-300">You're earning 1.5x XP on almost every action</p>
               </div>
               <div className="mb-6">
                 <HuntPassManage variant="page" />
@@ -140,10 +140,10 @@ const HuntPassPage = () => {
                   <div className="text-3xl flex-shrink-0">⭐</div>
                   <div>
                     <h3 className="font-semibold text-warm-900 dark:text-warm-100 mb-2">
-                      1.5x XP on Everything
+                      1.5x XP on Almost Everything
                     </h3>
                     <p className="text-warm-600 dark:text-warm-400">
-                      Earn 1.5x XP on every action, from visits and purchases to hauls and referrals. QR scans have their own bonus, below. Build your ranks faster.
+                      Earn 1.5x XP on almost every action, from visits and purchases to hauls and referrals. QR scans have their own bonus, below. Build your ranks faster.
                     </p>
                   </div>
                 </div>

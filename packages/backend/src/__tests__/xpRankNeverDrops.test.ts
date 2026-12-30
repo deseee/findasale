@@ -1,6 +1,6 @@
 /**
- * A rank, once reached, is kept: spending XP, losing a disputed purchase's XP or letting a balance expire lowers the
- * balance, never explorerRank. awardXp used to rank from the balance alone, so a member who had spent down and then
+ * A rank that was earned is kept: spending XP or letting a balance expire lowers the balance, never explorerRank. Only XP
+ * whose purchase was charged back or refunded takes the rank along that nothing else reached (more in xpFarming.test.ts). awardXp used to rank from the balance alone, so a member who had spent down and then
  * earned back across a LOWER threshold was written down to that rank and told they had "reached" it.
  * Runs against the real test database, so the stored column is what is checked.
  */
@@ -93,7 +93,7 @@ describe('awardXp never lowers a rank', () => {
 });
 
 describe('the other writers of explorerRank', () => {
-  it('spending, a dispute claw-back and its reversal leave the rank alone', async () => {
+  it('spending, a dispute claw-back and its reversal leave a rank alone that other XP reached', async () => {
     const id = await member({ guildXp: 2050, lifetimeXpEarned: 2050, explorerRank: 'RANGER' });
     await awardXp(id, 'PURCHASE', 10, { purchaseId: `${RUN}-p` });
     await spendXp(id, 1900, 'TEST_SINK');
@@ -103,13 +103,13 @@ describe('the other writers of explorerRank', () => {
     expect((await stored(id)).explorerRank).toBe('RANGER');
   });
 
-  it('a chargeback takes the XP off the lifetime total too, and a won dispute gives back the same', async () => {
+  it('a chargeback takes the XP off the lifetime total too, with the rank only it reached, and a won dispute gives back the same', async () => {
     const id = await member({ guildXp: 495, lifetimeXpEarned: 1995, explorerRank: 'SCOUT' });
     await awardXp(id, 'PURCHASE', 10, { purchaseId: `${RUN}-life` });
     expect(await stored(id)).toEqual({ guildXp: 505, lifetimeXpEarned: 2005, explorerRank: 'RANGER' });
     for (const dispute of ['d1', 'd2']) {
       expect(await clawBackChargebackXp(`${RUN}-life`, id)).toBe(10);
-      expect(await stored(id)).toEqual({ guildXp: 495, lifetimeXpEarned: 1995, explorerRank: 'RANGER' });
+      expect(await stored(id)).toEqual({ guildXp: 495, lifetimeXpEarned: 1995, explorerRank: 'SCOUT' });
       expect(await clawBackChargebackXp(`${RUN}-life`, id)).toBe(0); // nothing left to take
       expect(await restoreChargebackXp(`${RUN}-life`, id, dispute)).toBe(10);
       expect(await stored(id)).toEqual({ guildXp: 505, lifetimeXpEarned: 2005, explorerRank: 'RANGER' });
