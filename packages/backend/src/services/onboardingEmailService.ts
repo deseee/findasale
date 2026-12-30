@@ -152,7 +152,7 @@ export async function sendOnboardingEmail5b(organizer: {
 
   const content = `
     ${buildStepIndicator(2)}
-    ${buildHero({ title: `Quick question, ${firstName}.`, sub: `Still getting set up? Here&rsquo;s what takes most people less than 5 minutes:` })}
+    ${buildHero({ title: `Quick question, ${escapeHtml(firstName)}.`, sub: `Still getting set up? Here&rsquo;s what takes most people less than 5 minutes:` })}
     <tr><td style="padding:8px 28px 0;">
       <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
         ${stepRows}

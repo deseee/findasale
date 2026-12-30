@@ -9,6 +9,7 @@ import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml } from '../lib/messageSaleLocation';
 import { publicItemWhere } from '../lib/publicSaleGate';
 import { formatSaleDate } from '../utils/saleTimeZone';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -233,7 +234,7 @@ const buildMatchNotificationHtml = (
     .slice(0, 3)
     .map(
       (cat) =>
-        `<span style="display:inline-block; margin-right:8px; padding:4px 10px; background:#fed7aa; color:#92400e; border-radius:4px; font-size:12px; font-weight:600;">${cat}</span>`
+        `<span style="display:inline-block; margin-right:8px; padding:4px 10px; background:#fed7aa; color:#92400e; border-radius:4px; font-size:12px; font-weight:600;">${escapeHtml(cat)}</span>`
     )
     .join('');
 
@@ -258,16 +259,16 @@ const buildMatchNotificationHtml = (
           <!-- Body -->
           <tr>
             <td style="padding:28px 32px;">
-              <p style="font-size:15px; color:#374151; margin:0 0 8px;">Hi ${name},</p>
+              <p style="font-size:15px; color:#374151; margin:0 0 8px;">Hi ${escapeHtml(name)},</p>
               <p style="font-size:15px; color:#374151; margin:0 0 24px;">A new sale that matches your interests just went live! Check it out before items sell out.</p>
 
               <!-- Sale Card -->
               <div style="border:2px solid #fed7aa; border-radius:10px; padding:18px; background:#fffbf0; margin-bottom:20px;">
-                <div style="font-size:18px; font-weight:700; color:#92400e; margin-bottom:8px;">${sale.title}</div>
-                <div style="font-size:13px; color:#78350f; margin-bottom:${noteHtml ? '4px' : '12px'};">${location.line}</div>${noteHtml ? `
+                <div style="font-size:18px; font-weight:700; color:#92400e; margin-bottom:8px;">${escapeHtml(sale.title)}</div>
+                <div style="font-size:13px; color:#78350f; margin-bottom:${noteHtml ? '4px' : '12px'};">${escapeHtml(location.line)}</div>${noteHtml ? `
                 <div style="font-size:12px; margin-bottom:12px;">${noteHtml}</div>` : ''}
                 <div style="display:inline-block; padding:6px 12px; background:#fcd34d; color:#78350f; border-radius:6px; font-size:12px; font-weight:600; margin-bottom:14px;">
-                  ${formatSaleDate(sale, 'startDate')}
+                  ${escapeHtml(formatSaleDate(sale, 'startDate'))}
                 </div>
                 <div style="margin-top:12px; padding-top:12px; border-top:1px solid #fde68a;">
                   <div style="font-size:12px; color:#92400e; font-weight:600; margin-bottom:6px;">YOUR INTERESTS:</div>
@@ -277,7 +278,7 @@ const buildMatchNotificationHtml = (
 
               <!-- CTA -->
               <div style="text-align:center; margin-top:28px;">
-                <a href="${FRONTEND_URL}/sales/${sale.id}" style="display:inline-block; padding:12px 32px; background:#d97706; color:#fff; border-radius:8px; text-decoration:none; font-weight:600; font-size:14px;">
+                <a href="${escapeHtml(saleUrl)}" style="display:inline-block; padding:12px 32px; background:#d97706; color:#fff; border-radius:8px; text-decoration:none; font-weight:600; font-size:14px;">
                   View Sale &amp; Items
                 </a>
               </div>
@@ -291,7 +292,7 @@ const buildMatchNotificationHtml = (
               <p style="font-size:12px; color:#9ca3af; margin:0;">
                 You're receiving this because a sale matches your interests on <a href="${FRONTEND_URL}" style="color:#d97706;">FindA.Sale</a>.<br/>
                 <a href="${FRONTEND_URL}/profile" style="color:#9ca3af; text-decoration:none;">Manage notification preferences</a> ·
-                <a href="${FRONTEND_URL}/unsubscribe?token=${unsubToken}" style="color:#9ca3af; text-decoration:none;">Unsubscribe</a>
+                <a href="${FRONTEND_URL}/unsubscribe?token=${escapeHtml(unsubToken)}" style="color:#9ca3af; text-decoration:none;">Unsubscribe</a>
               </p>
               <p style="font-size:11px; color:#c2c8ce; margin:8px 0 0;">
                 ${process.env.OUTREACH_PHYSICAL_ADDRESS || '219 E Michigan Ave, Suite F, Paw Paw, MI 49079'}
