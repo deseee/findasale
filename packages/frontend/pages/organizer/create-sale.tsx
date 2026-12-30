@@ -2289,7 +2289,7 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
           }}>Live now</div>
           <h1 ref={headingRef} tabIndex={-1} style={{
             fontFamily: '"Inter Tight", "Inter", sans-serif',
-            fontSize: 'clamp(28px, 5vw, 40px)', fontWeight: 600, outline: 'none', overflowWrap: 'anywhere',
+            fontSize: 'clamp(28px, 5vw, 40px)', fontWeight: 600, overflowWrap: 'anywhere',
             letterSpacing: '-0.025em', margin: 0, lineHeight: 1.1, color: c.text,
           }}>
             {saleTitle || 'Your sale'} is live.
