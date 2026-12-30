@@ -51,6 +51,8 @@ const at = (n, clock) => new Date(`${day(n)}T${clock}-05:00`);
     const e = await sale(`evedays${n}`, o, `Two Evenings Sale ${n}`, { startDate: at(12, '18:00:00'), endDate: at(14, '00:30:00') });
     await db.saleDay.createMany({ data: [{ saleId: e.id, startsAt: at(12, '18:00:00'), endsAt: at(12, '22:00:00') }, { saleId: e.id, startsAt: at(13, '19:00:00'), endsAt: at(14, '00:30:00') }] });
   }
+  // For the half-made sales: accounts without any sale.
+  for (const n of [1, 2, 3, 4, 5]) await organizer(`draft${n}`, `Dora Draft ${n}`, 'TEAMS');
   // Storefronts.
   const simple = await organizer('simple', 'Simon Simple', 'SIMPLE');
   await sale('simplesale', simple, 'Cedar Court Garage Sale', { saleType: 'YARD', saleSubtype: 'yard' });
@@ -62,6 +64,8 @@ const at = (n, clock) => new Date(`${day(n)}T${clock}-05:00`);
   await user('spent', 'Sally Spent', { explorerRank: 'RANGER', guildXp: 120, lifetimeXpEarned: 2500 });
   await user('gmspent', 'Gus Spent', { explorerRank: 'GRANDMASTER', guildXp: 300, lifetimeXpEarned: 12600 });
   await user('plain', 'Nora New');
+  await user('climb', 'Cleo Climb', { explorerRank: 'SCOUT', guildXp: 1300, lifetimeXpEarned: 1300 });
+  await user('fell', 'Fay Fell', { explorerRank: 'RANGER', guildXp: 50, lifetimeXpEarned: 1800 });
 
   const colours = ['#7a4b2a', '#2f5d50', '#44507a', '#8a6d1f', '#6b2f4f'];
   for (let i = 1; i <= 5; i++) {

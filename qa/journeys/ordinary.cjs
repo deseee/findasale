@@ -1,4 +1,4 @@
-// D. The ordinary paths: sign up, an ordinary sale, ranks, help pages, a deleted sale.
+// D. The ordinary paths: sign up, an ordinary sale, leaderboard, help pages, a deleted sale.
 const crypto = require('crypto');
 const L = require('../lib.cjs');
 const W = require('../wizard.cjs');
@@ -70,19 +70,8 @@ main(async () => {
     await ctx.close(); await anon.close();
   }
 
-  for (const r of ['spent', 'gmspent', 'plain']) await step('D4', `sign in ${r}`, async () => { const { ctx } = await signIn(r); check('D4', `shopper ${r} signs in`, true); await ctx.close(); });
   for (const [view, theme] of CONFIGS) {
     const tag = `${view}-${theme}`;
-    for (const [role, rank, left] of [['spent', 'Ranger', '120'], ['gmspent', 'Grandmaster', '300'], ['plain', 'Initiate', '0']]) await step('D4', `ranks ${role} ${tag}`, async () => {
-      const ctx = await context(view, theme, role), page = await open(ctx, '/shopper/ranks'); await page.waitForTimeout(800);
-      const card = await page.locator('div.border-l-4', { hasText: 'Your rank' }).locator('h2').allInnerTexts(); const body = await text(page);
-      check('D4', `${role} with ${left} XP left is still ${rank} ${tag}`, W.same(card, [rank]) && new RegExp(`\\b${left} XP`).test(body), `${card.join(', ')} ; ${body.match(/Your Guild XP[\s\S]{0,60}/)?.[0].replace(/\n+/g, ' | ')}`);
-      const own = (await page.locator('div.border-l-4', { hasText: 'Your rank' }).first().innerText()).replace(/\n+/g, ' | ');
-      const locked = await page.locator('div.border-l-4', { hasText: 'Unlock at' }).locator('h2').allInnerTexts();
-      check('D4b', `${role}: the card of their own rank and the ranks below don't say they are still to be unlocked ${tag}`, !/Unlock at/.test(own) && W.same(locked, { spent: ['Sage', 'Grandmaster'], gmspent: [], plain: ['Scout', 'Ranger', 'Sage', 'Grandmaster'] }[role]), `own card: ${own.slice(-160)} ; shown as locked: ${locked.join(', ') || 'none'}`);
-      if (role !== 'plain') await L.pix(page, `D4b-own-rank-card-${role}-${tag}`, page.locator('div.border-l-4', { hasText: 'Your rank' }).first());
-      if (role !== 'plain') await shoot(page, `D4-ranks-${role}-${tag}`, { full: false }); await ctx.close();
-    });
     const ctx = await context(view, theme);
     await step('D5', `leaderboard ${tag}`, async () => {
       const page = await open(ctx, '/leaderboard'); const b = await text(page); await shoot(page, `D5-leaderboard-${tag}`, { full: false });

@@ -52,29 +52,80 @@ main(async () => {
       v = await W.visit(anon, id, async (p) => (await text(p)).includes('and Attic'));
       check('C3', `visitors see the new name (${plan})`, v.ok, `after ${v.seconds}s`); await v.page.close();
     });
-    await step('C4', `ended and reopened ${tag}`, async () => {
+    const ORDINARY = 'Close this sale early? You can reopen it later from your dashboard.';
+    let kept = null;
+    const goOn = async (e) => { const seen = []; for (let k = 0; k < 2; k++) { const go = L.popup(e).getByRole('button', { name: /Reopen sale|Publish, then add items|Confirm/ }).first(); if (await go.isVisible().catch(() => false)) { seen.push((await L.popup(e).innerText()).replace(/\n+/g, ' | ')); await go.click(); await e.waitForTimeout(2000); } } return seen; };
+    const shutPage = async (where) => { const v = await W.visit(anon, id, async (p) => /ended|closed/i.test(await text(p))); check('C4', `visitors see that it is closed (${plan}, ${where})`, v.ok, `HTTP ${v.status} after ${v.seconds}s ; ${await W.when(v.page)}`); await L.pix(v.page, `C4-closed-page-${where}-${tag}`); await v.page.close(); };
+    const openAgain = async (where) => {
+      const s = await W.stored(id);
+      check('C4', `it is live again, still a storefront with the same dates and photos (${plan}, ${where})`, W.same(s, { ...kept, status: 'PUBLISHED' }) && s.type === 'RETAIL' && s.ongoing === true, `${JSON.stringify(s)} ; before ${JSON.stringify(kept)}`);
+      const v = await W.visit(anon, id, async (p) => /Permanent Storefront/i.test(await W.when(p)) && !/sale has ended|this sale is closed/i.test(await text(p)));
+      check('C4', `visitors get the open shop again (${plan}, ${where})`, v.ok && v.status === 200, `HTTP ${v.status} after ${v.seconds}s ; ${await W.when(v.page)}`); await shoot(v.page, `C4-open-again-page-${where}-${tag}`, { full: false }); await v.page.close();
+      const q = await anon.newPage(); let n = 0; for (let k = 0; k < 6 && !n; k++) { await open(anon, `/search?q=${encodeURIComponent('Corner Shop')}`, { page: q }); await q.waitForTimeout(2500); n = await q.locator(`a[href*="/sales/${id}"]`).count(); }
+      check('C4', `search has the open shop again (${plan}, ${where})`, n > 0, `${n} links`); await q.close();
+    };
+    await step('C4', `closed and reopened in edit-sale ${tag}`, async () => {
+      kept = await W.stored(id);
       const e = await ctx.newPage(); await W.listen(e); await W.edit(ctx, id, e);
       await e.getByRole('button', { name: 'Close Early' }).click(); await e.waitForTimeout(500);
-      const ask = await L.popup(e).innerText().catch(() => 'no question'); await shoot(e, `C4-close-question-${tag}`, { full: false, health: false });
-      check('C4', `closing warns first that reopening needs TEAMS (${plan})`, /Reopening it needs the TEAMS plan/.test(ask), ask.replace(/\n+/g, ' | '));
+      const ask = (await L.popup(e).innerText().catch(() => 'no question')).replace(/\n+/g, ' | '); await shoot(e, `C4-close-question-${tag}`, { full: false, health: false });
+      check('C4', `closing asks the ordinary question, nothing about a plan (${plan})`, ask.includes(ORDINARY) && !/TEAMS|upgrad/i.test(ask), ask);
       await L.popup(e).getByRole('button', { name: 'Confirm' }).click(); await e.waitForTimeout(2500);
-      const ended = await W.stored(id); check('C4', `it closes (${plan})`, ended.status === 'ENDED', ended.status);
-      await W.edit(ctx, id, e); await e.getByRole('button', { name: 'Reopen', exact: true }).click(); await e.waitForTimeout(1500);
-      const seen = [];
-      for (let k = 0; k < 2; k++) { const go = L.popup(e).getByRole('button', { name: /Reopen sale|Publish, then add items|Confirm/ }).first(); if (await go.isVisible().catch(() => false)) { seen.push((await L.popup(e).innerText()).replace(/\n+/g, ' | ')); await go.click(); await e.waitForTimeout(2000); } }
-      const notice = await e.locator('form [role="alert"], [role="alert"]').allInnerTexts(); const s = await W.stored(id);
-      check('C4', `reopening on the ${plan} is refused with the plan message and the shop stays closed`, s.status === 'ENDED' && s.type === 'RETAIL' && notice.some((x) => /Storefront requires TEAMS/.test(x)), `asked: ${seen.join(' // ') || 'nothing'} ; notice: ${notice.join(' / ').replace(/\n+/g, ' | ')} ; stored ${s.status}`);
-      await shoot(e, `C4-reopen-refused-${tag}`, { full: false, at: 'form [role="alert"]' });
-      let v = await W.visit(anon, id); console.log('ENDED STOREFRONT PAGE', tag, v.status, (await text(v.page)).slice(0, 400).replace(/\n+/g, ' | ')); await L.pix(v.page, `C4-ended-storefront-page-${tag}`); await v.page.close();
-      // The way out without another plan: an ordinary sale with dates.
-      await W.edit(ctx, id, e); await e.locator('#edit-saleType').selectOption({ value: 'YARD:yard' }); await e.waitForTimeout(300);
-      await shoot(e, `C4-to-dated-sale-${tag}`, { full: false, at: '#edit-startDate' });
+      const ended = await W.stored(id); check('C4', `it closes (${plan})`, W.same(ended, { ...kept, status: 'ENDED' }), JSON.stringify(ended));
+      await shutPage('edit-sale');
+      await W.edit(ctx, id, e); await e.getByRole('button', { name: 'Reopen', exact: true }).click(); await e.waitForTimeout(1500); await L.pix(e, `C4-reopen-question-${tag}`);
+      const seen = await goOn(e); const notice = (await e.locator('[role="alert"]').allInnerTexts()).join(' / '), saidThen = await W.said(e);
+      check('C4', `reopening asks the ordinary question and no plan is mentioned (${plan})`, seen.length > 0 && !/TEAMS|upgrad/i.test(seen.join(' ') + notice + saidThen), `asked: ${seen.join(' // ') || 'nothing'} ; notice: ${notice || 'none'}`);
+      await e.waitForTimeout(1500); await shoot(e, `C4-reopened-${tag}`, { full: false }); check('C4', `edit-sale says live again (${plan})`, /Live/.test(await status(e)), await status(e));
+      await openAgain('edit-sale'); await e.close();
+    });
+    await step('C5', `closed and reopened on the dashboard ${tag}`, async () => {
+      const e = await ctx.newPage(); await W.listen(e); await open(ctx, '/organizer/dashboard', { page: e }); await settle(e, 1500);
+      await e.getByRole('button', { name: 'Close Sale', exact: true }).first().click(); await e.waitForTimeout(500);
+      const ask = (await L.popup(e).innerText().catch(() => 'no question')).replace(/\n+/g, ' | '); await shoot(e, `C5-dashboard-close-question-${tag}`, { full: false, health: false });
+      check('C5', `the dashboard asks the ordinary question (${plan})`, ask.includes(ORDINARY) && !/TEAMS|upgrad/i.test(ask), ask);
+      await L.popup(e).getByRole('button', { name: /Confirm|Close/ }).last().click(); await e.waitForURL(/settlement/, { timeout: 15000 }).catch(() => {}); await settle(e, 800);
+      check('C5', `it closes from the dashboard (${plan})`, (await W.stored(id)).status === 'ENDED', e.url().replace(L.BASE, ''));
+      await open(ctx, '/organizer/dashboard', { page: e }); await settle(e, 1500);
+      const again = e.getByRole('button', { name: 'Reopen', exact: true }).first(); await L.pix(e, `C5-dashboard-closed-${tag}`, again); await again.click(); await e.waitForTimeout(1200);
+      const seen = await goOn(e); await e.waitForTimeout(1500); const body = await text(e);
+      check('C5', `the dashboard reopens it without a word about a plan (${plan})`, seen.length > 0 && !/Storefront requires TEAMS/.test(body + (await W.said(e))), `asked: ${seen.join(' // ')}`); await shoot(e, `C5-dashboard-reopened-${tag}`, { full: false });
+      await openAgain('dashboard'); await e.close();
+    });
+    await step('C6', `no new storefront on the ${plan} ${tag}`, async () => {
+      const role = key, all = async () => (await W.mine(role)).map((s) => `${s.id} ${s.saleType} ${s.status}`), before = await all();
+      const e = await ctx.newPage(); await W.listen(e); await W.edit(ctx, id, e);
+      await e.getByRole('button', { name: 'Duplicate', exact: true }).click(); await e.waitForTimeout(2500);
+      const notice = (await e.locator('form [role="alert"]').allInnerTexts()).join(' / ').replace(/\n+/g, ' | ');
+      check('C6', `copying the shop is refused with the plan message (${plan})`, /Storefront requires TEAMS/.test(notice) && /Upgrade to TEAMS/.test(notice) && W.same(before, await all()), `${notice} ; ${(await all()).length} sales`); await shoot(e, `C6-copy-refused-${tag}`, { full: false, at: 'form [role="alert"]' });
+      // A new one in the wizard: as a draft and published.
+      await open(ctx, '/organizer/create-sale', { page: e }); await W.stepOne(e, { type: 'RETAIL', title: 'Second Shop' }); await W.next(e); await W.place(e); await W.next(e); await W.next(e); await W.next(e);
+      check('C6', `the wizard is on its last step (${plan})`, /Ready to publish/.test(await W.heading(e)), await W.heading(e));
+      await W.publish(e); await e.waitForTimeout(3000); const b = await text(e);
+      check('C6', `a new storefront isn't published, the message says why (${plan})`, /Storefront requires TEAMS/.test(b) && /Upgrade to TEAMS/.test(b) && W.same(before, await all()), `${b.match(/Storefront requires TEAMS[\s\S]{0,260}/)?.[0].replace(/\n+/g, ' | ')}`); await shoot(e, `C6-create-refused-${tag}`, { full: false });
+      await e.locator('div.sticky').getByRole('button', { name: /Save draft/ }).first().click(); await e.waitForTimeout(3000); const b2 = await text(e);
+      check('C6', `nor saved as a draft (${plan})`, /Storefront requires TEAMS/.test(b2) && /create-sale/.test(e.url()) && W.same(before, await all()), `${e.url().replace(L.BASE, '')} ; ${(await all()).join(' , ')}`);
+      // The same past the pages: every address that could make one.
+      const post = await L.call(e, 'POST', '/sales', { title: 'Third Shop', saleType: 'RETAIL', saleSubtype: 'storefront', startDate: new Date(Date.now() + 864e5).toISOString(), endDate: new Date(Date.now() + 9e8).toISOString(), address: '1 Side St', city: 'Paw Paw', state: 'MI', zip: '49079' });
+      const copy = await L.call(e, 'POST', `/sales/${id}/clone`);
+      check('C6', `the server refuses a new one and a copy too (${plan})`, [post, copy].every((r) => r.status === 403 && r.data?.code === 'RETAIL_MODE_REQUIRES_TEAMS') && W.same(before, await all()), JSON.stringify([post, copy]));
+      await e.close();
+    });
+    await step('C7', `turned into a dated sale, it can't go back ${tag}`, async () => {
+      const e = await ctx.newPage(); await W.listen(e); await W.edit(ctx, id, e);
+      await e.locator('#edit-saleType').selectOption({ value: 'YARD:yard' }); await e.waitForTimeout(300);
       await e.locator('#edit-startDate').fill(W.day(15)); await e.locator('#edit-endDate').fill(W.day(15)); await e.locator('#edit-startTime').fill('09:00'); await e.locator('#edit-endTime').fill('13:00');
-      const ok = await W.save(e); await W.edit(ctx, id, e); await e.getByRole('button', { name: 'Reopen', exact: true }).click(); await e.waitForTimeout(1500);
-      for (let k = 0; k < 2; k++) { const go = L.popup(e).getByRole('button', { name: /Reopen sale|Publish, then add items|Confirm/ }).first(); if (await go.isVisible().catch(() => false)) { await go.click(); await e.waitForTimeout(2000); } }
-      const y = await W.stored(id);
-      check('C4', `as a yard sale with dates it reopens on the ${plan}`, ok && y.status === 'PUBLISHED' && y.type === 'YARD' && !y.ongoing && y.start === W.iso(W.day(15), '09:00') && y.end === W.iso(W.day(15), '13:00') && y.photos.length === 3, JSON.stringify(y));
-      v = await W.visit(anon, id, async (p) => (await W.when(p)).includes(W.long(W.day(15)))); check('C4', `visitors see it with its day (${plan})`, v.ok, `after ${v.seconds}s: ${await W.when(v.page)}`); await e.close();
+      const ok = await W.save(e), y = await W.stored(id);
+      check('C7', `the shop becomes a yard sale with dates (${plan})`, ok && y.status === 'PUBLISHED' && y.type === 'YARD' && !y.ongoing && y.start === W.iso(W.day(15), '09:00') && y.end === W.iso(W.day(15), '13:00') && y.photos.length === 3, JSON.stringify(y));
+      const tries = [];
+      for (const st of ['PUBLISHED', 'ENDED']) { // live, closed, and with the publish call itself
+        const a = await L.call(e, 'PUT', `/sales/${id}`, { saleType: 'RETAIL', saleSubtype: 'storefront' }); tries.push(`${st} edit ${a.status} ${a.data?.code}`);
+        if (st === 'PUBLISHED') tries.push(`close ${(await L.call(e, 'PATCH', `/sales/${id}/status`, { status: 'ENDED' })).status}`);
+      }
+      const p = await L.call(e, 'PATCH', `/sales/${id}/status`, { status: 'PUBLISHED', allowEmpty: true, saleType: 'RETAIL', saleSubtype: 'storefront', isOngoing: true }); tries.push(`publish with a storefront in it ${p.status}`);
+      const o = await L.call(e, 'PUT', `/sales/${id}`, { isOngoing: true, title: 'Side Door' }); tries.push(`edit "always open" ${o.status}`);
+      const z = await W.stored(id);
+      check('C7', `no call makes it a storefront again (${plan})`, tries.filter((x) => /edit 403 RETAIL_MODE_REQUIRES_TEAMS/.test(x)).length === 2 && z.type === 'YARD' && !z.ongoing, `${tries.join(' ; ')} ; ${JSON.stringify(z)}`); await e.close();
     });
     await ctx.close(); await anon.close();
   }

@@ -31,11 +31,10 @@ main(async () => {
       await W.stepOne(page, { type: 'ESTATE', title: first, description: 'Oak furniture and a full workshop.' }); await W.next(page);
       await W.place(page); await W.dates(page, { start: d1, end: d2, opens: '09:00', closes: '16:00' }); await W.next(page);
       const one = await W.addPhotos(page, [W.photo(1)]);
-      photos = await W.addPhotos(page, [W.photo(2), W.photo(3)]);
+      photos = await W.addPhotos(page, [W.photo(2), W.photo(3)], 0); await page.reload();
       check('B1', `a cover and two more photos upload ${tag}`, one.length === 1 && photos.length === 3 && photos[0] === one[0] && photos.every((p) => /^up\d+/.test(p)), `${photos.join(', ')} ; ${(await W.said(page)).match(/[^|]*(failed|upload)[^|]*/i)?.[0] || 'no message'}`);
-      await shoot(page, `B1-photos-${tag}`, { full: false, at: 'main img[alt="Photo 1"]' });
-      // Straight after the upload, without Continue.
-      await page.reload(); await settle(page, 1200);
+      // Straight after the upload, without Continue and without a pause.
+      await settle(page, 1200);
       let f = await fields();
       check('B1', `reload right after the upload, before Continue: fields are back ${tag}`, right(f), JSON.stringify(f));
       check('B1b', `reload right after the upload, before Continue: photos are back ${tag}`, W.same(f.photos, photos), `had ${photos.join(', ')} ; now ${f.photos.join(', ') || 'none'}`);

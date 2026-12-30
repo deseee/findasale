@@ -42,12 +42,12 @@ async function dates(page, { start, end, opens, closes }) {
   if (opens) { await page.getByLabel('Open', { exact: true }).fill(opens); await page.getByLabel('Close', { exact: true }).fill(closes); }
   await page.keyboard.press('Tab');
 }
-async function addPhotos(page, files) {
+async function addPhotos(page, files, wait = 400) {
   const had = await shownPhotos(page);
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /Take \/ Upload Photo/ }).click()]);
   await chooser.setFiles(files);
   await page.waitForFunction((n) => document.querySelectorAll('main img[alt^="Photo "]').length >= n, had.length + files.length, { timeout: 25000 }).catch(() => {});
-  await page.waitForTimeout(400);
+  if (wait) await page.waitForTimeout(wait);
   return shownPhotos(page);
 }
 const shownPhotos = (page) => page.locator('main img[alt^="Photo "]').evaluateAll((i) => i.map((x) => x.getAttribute('src').split('/').pop()));
