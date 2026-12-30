@@ -7,15 +7,17 @@ export {};
 var mockPrisma: any = {
   organizer: { findUnique: jest.fn() },
   organizerWorkspace: { findFirst: jest.fn(), findUnique: jest.fn(), delete: jest.fn() },
-  consignor: { findFirst: jest.fn(), delete: jest.fn(), update: jest.fn() },
+  consignor: { findFirst: jest.fn(), findMany: jest.fn(async () => []), delete: jest.fn(), update: jest.fn() },
   item: { count: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
-  consignorPayoutAccountChange: { deleteMany: jest.fn() },
+  consignorPayoutAccountChange: { findUnique: jest.fn(async () => null), findMany: jest.fn(async () => []), deleteMany: jest.fn() },
   purchase: { count: jest.fn() },
   consignorPayout: { count: jest.fn() },
   consignorPayoutItem: { count: jest.fn() },
   consignorSettlementBatch: { count: jest.fn() }, // 2026-11-05: ConsignorSettlementBatch.workspaceId is ON DELETE RESTRICT
   $transaction: jest.fn(async (ops: any[]) => Promise.all(ops)),
 };
+var mockRevokes: any = { revokeConsignorSquareConnection: jest.fn(), revokeForgottenPayoutAccount: jest.fn() };
+jest.mock('../services/consignorSquareDisconnectService', () => mockRevokes);
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('@sentry/node', () => ({ captureException: jest.fn() }));
 jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService: {} }));
@@ -156,6 +158,19 @@ describe('workspaceController.deleteWorkspace money-trail guard', () => {
     const res = makeRes();
     await ctl.deleteWorkspace(req(), res);
     expect(mockPrisma.organizerWorkspace.delete).toHaveBeenCalled();
+  });
+
+  it('revokes the Square accounts its consignors connected, waiting ones too, once the rows are gone', async () => {
+    const active = { id: 'con1', squareAccountId: 'M1', squareAccessTokenEncrypted: 'enc:1' };
+    const waiting = { consignorId: 'con1', squareAccountId: 'M2', squareAccessTokenEncrypted: 'enc:2' };
+    mockPrisma.consignor.findMany.mockResolvedValueOnce([active]);
+    mockPrisma.consignorPayoutAccountChange.findMany.mockResolvedValueOnce([waiting]);
+    await ctl.deleteWorkspace(req(), makeRes());
+    expect(mockRevokes.revokeConsignorSquareConnection).toHaveBeenCalledWith(active);
+    expect(mockRevokes.revokeForgottenPayoutAccount).toHaveBeenCalledWith(waiting);
+    expect(mockPrisma.organizerWorkspace.delete.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRevokes.revokeConsignorSquareConnection.mock.invocationCallOrder[0]
+    );
   });
 
   it('refuses with 409 when a consignor has sold items', async () => {

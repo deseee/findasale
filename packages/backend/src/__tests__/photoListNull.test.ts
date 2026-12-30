@@ -92,6 +92,21 @@ it.each([
   expect(await stored('Item', id)).toEqual([photo('a'), photo('b')]);
 });
 
+it('photos sent at once stop at the limit of the plan, counted on the item itself', async () => {
+  await prisma.organizer.update({ where: { id: ORG }, data: { subscriptionTier: 'SIMPLE' } });
+  try {
+    // Two photos from an import, which made no Photo rows.
+    const { id } = await item('race', { photoUrls: [photo('r0'), photo('r1')] });
+    const answers = await Promise.all(['r2', 'r3', 'r4', 'r5', 'r6', 'r7'].map((n) => call(addItemPhoto, { params: { id }, body: { url: photo(n) } })));
+    expect(answers.map((r) => r.statusCode).sort()).toEqual([200, 200, 200, 403, 403, 403]);
+    expect(await stored('Item', id)).toHaveLength(5);
+    const refused = answers.find((r) => r.statusCode === 403);
+    expect(refused!.body).toMatchObject({ limit: 5, tier: 'SIMPLE', upgradeRequired: true });
+  } finally {
+    await prisma.organizer.update({ where: { id: ORG }, data: { subscriptionTier: 'TEAMS' } });
+  }
+});
+
 it('batch analyze puts the photos on the items it makes', async () => {
   const gate = { organizerId: ORG, tier: 'TEAMS', saleId: SALE, reserved: 3, settle: jest.fn(async () => undefined) };
   const urls = ['c', 'd', 'e'].map(photo);

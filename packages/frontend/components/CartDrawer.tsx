@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { postHold } from '../lib/placeHold';
 import { useToast } from './ToastContext';
 import { useAuth } from './AuthContext';
 import { useShopperCart } from '../hooks/useShopperCart';
@@ -150,7 +151,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose }) => {
 
   const placeHoldMutation = useMutation({
     mutationFn: (cartItem: typeof cart.items[0]) =>
-      api.post('/reservations', { itemId: cartItem.id, saleId: cartItem.saleId }),
+      postHold({ itemId: cartItem.id, saleId: cartItem.saleId }),
     onSuccess: (_, cartItem) => {
       cart.removeItem(cartItem.id);
       queryClient.invalidateQueries({ queryKey: ['my-holds-full'] });

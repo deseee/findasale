@@ -1,6 +1,6 @@
 import express from 'express';
 import { authenticate } from '../middleware/auth';
-import { shopperReservationsLimiter } from '../middleware/rateLimiter'; // rate-limit hardening Item 1
+import { shopperReservationsLimiter, placeHoldLimiter } from '../middleware/rateLimiter'; // rate-limit hardening Item 1
 import {
   placeHold,
   cancelHold,
@@ -80,7 +80,7 @@ router.post('/invoice/:invoiceId/release', releaseInvoiceById); // Shopper or or
 
 // Check-in endpoint (Feature #121)
 router.post('/checkin', checkinAtSale);                        // Feature #121: shopper check-in at sale
-router.post('/', placeHold);                                   // shopper: place a hold (Feature #121 enhanced)
+router.post('/', placeHoldLimiter, placeHold);                 // shopper: place a hold (Feature #121 enhanced)
 router.delete('/:id', cancelHold);                             // shopper/organizer: cancel a hold
 router.patch('/:id', updateHold);                              // organizer: confirm or cancel
 

@@ -1263,21 +1263,18 @@ router.post('/bulk/photos', authenticate, async (req, res) => {
     let updatedCount = 0;
 
     if (operation === 'add') {
-      for (const item of items) {
-        // Check max 5 photos per item constraint
-        const currentCount = item.photoUrls.length;
-        const newPhotos = photoUrls.filter((url) => !item.photoUrls.includes(url));
+      for (const listed of items) {
+        // Counted and written while the item's row is held, so photos sent at once can't all pass on the same count.
+        const outcome = await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "Item" WHERE "id" = ${listed.id} FOR UPDATE`;
+          const now = await tx.item.findUnique({ where: { id: listed.id }, select: { photoUrls: true } });
+          const item = { ...listed, photoUrls: now?.photoUrls ?? listed.photoUrls };
 
-        if (currentCount + newPhotos.length > 5) {
-          skipped.push({
-            itemId: item.id,
-            reason: 'would_exceed_photo_limit'
-          });
-          continue; // Skip items that would exceed 5 photos
-        }
-
-        if (newPhotos.length > 0) {
-          await prisma.item.update({
+          // Check max 5 photos per item constraint
+          const newPhotos = photoUrls.filter((url) => !item.photoUrls.includes(url));
+          if (item.photoUrls.length + newPhotos.length > 5) return 'over';
+          if (newPhotos.length === 0) return 'same';
+          await tx.item.update({
             where: { id: item.id },
             data: {
               photoUrls: [...item.photoUrls, ...newPhotos],
@@ -1285,7 +1282,16 @@ router.post('/bulk/photos', authenticate, async (req, res) => {
               ...(importedOnlyEditNeedsDirtyMark(item, { photoUrls: [...item.photoUrls, ...newPhotos] }) ? { ebayContentDirtyAt: new Date() } : {}),
             },
           });
-          confirmedIds.push(item.id);
+          return 'added';
+        });
+
+        if (outcome === 'over') {
+          skipped.push({
+            itemId: listed.id,
+            reason: 'would_exceed_photo_limit'
+          });
+        } else if (outcome === 'added') {
+          confirmedIds.push(listed.id);
           updatedCount++;
         }
       }
