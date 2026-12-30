@@ -100,7 +100,7 @@ export default function HighValueTrackerWidget({ saleId }: HighValueTrackerWidge
               {item.photoUrls?.[0] ? (
                 <Image src={item.photoUrls[0]} alt={item.title} width={40} height={40} className="w-full h-full object-cover" unoptimized />
               ) : (
-                <div className="w-full h-full flex items-center justify-center text-gray-400 text-xs">No img</div>
+                <div className="w-full h-full flex items-center justify-center text-gray-500 dark:text-gray-400 text-xs">No img</div>
               )}
             </div>
 
@@ -134,7 +134,7 @@ export default function HighValueTrackerWidget({ saleId }: HighValueTrackerWidge
             {/* Unflag button */}
             <button
               onClick={() => toggleMutation.mutate({ itemId: item.id, isHighValue: false })}
-              className="text-xs text-gray-400 hover:text-red-500 dark:hover:text-red-400 p-1"
+              className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 p-1"
               title="Remove from high-value tracking"
               aria-label="Remove from high-value tracking"
             >

@@ -212,7 +212,7 @@ const MarkdownRetagPage: React.FC = () => {
         {/* Breadcrumb */}
         <div className="bg-white dark:bg-gray-800 border-b border-warm-200 dark:border-gray-700 px-4 py-4 mb-8">
           <div className="max-w-6xl mx-auto flex items-center gap-3">
-            <Link href="/organizer/dashboard" className="text-warm-400 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 text-sm">
+            <Link href="/organizer/dashboard" className="text-warm-500 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 text-sm">
               ← Dashboard
             </Link>
             <span className="text-warm-300 dark:text-gray-600">/</span>

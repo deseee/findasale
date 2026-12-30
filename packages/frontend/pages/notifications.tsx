@@ -366,7 +366,7 @@ const NotificationsPage = () => {
                                 e.stopPropagation();
                                 handleDeleteNotification(notification.id);
                               }}
-                              className="flex-shrink-0 text-warm-300 hover:text-warm-500 dark:text-warm-400 p-1"
+                              className="flex-shrink-0 text-warm-500 hover:text-warm-500 dark:text-warm-400 p-1"
                               aria-label="Delete notification"
                             >
                               <svg

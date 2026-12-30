@@ -284,7 +284,7 @@ export default function EstateSalesCityPage({
               <p className="text-warm-500 dark:text-warm-400 text-lg mb-2">
                 No estate sales currently listed in {cityName}.
               </p>
-              <p className="text-warm-400 dark:text-warm-400 text-sm mb-6">
+              <p className="text-warm-500 dark:text-warm-400 text-sm mb-6">
                 New sales are added daily. Check back soon or browse nearby cities.
               </p>
               <div className="flex flex-col sm:flex-row gap-3 justify-center mb-8">

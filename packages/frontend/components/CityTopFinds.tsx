@@ -61,7 +61,7 @@ export function CityTopFinds({ cityName, items }: CityTopFindsProps) {
                     unoptimized={isCloudinaryUrl(src)}
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-sm text-warm-400 dark:text-gray-400">
+                  <div className="w-full h-full flex items-center justify-center text-sm text-warm-500 dark:text-gray-400">
                     No photo
                   </div>
                 )}
@@ -81,7 +81,7 @@ export function CityTopFinds({ cityName, items }: CityTopFindsProps) {
                 <p className="mt-2 flex items-baseline gap-2">
                   <span className="text-base font-bold text-warm-900 dark:text-warm-100">${item.price.toFixed(2)}</span>
                   {item.originalPrice !== null && item.originalPrice !== undefined && item.savingsPct !== null && (
-                    <span className="text-xs line-through text-warm-400 dark:text-gray-400">${item.originalPrice.toFixed(2)}</span>
+                    <span className="text-xs line-through text-warm-500 dark:text-gray-400">${item.originalPrice.toFixed(2)}</span>
                   )}
                 </p>
               </div>

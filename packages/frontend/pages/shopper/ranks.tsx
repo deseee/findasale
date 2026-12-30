@@ -168,7 +168,7 @@ const RankCard: React.FC<RankCardProps> = ({
             <h2 className={`text-2xl font-bold ${isLocked ? 'text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-white'}`}>
               {config.label}
             </h2>
-            <p className={`text-sm ${isLocked ? 'text-gray-400 dark:text-gray-400' : 'text-gray-600 dark:text-gray-400'}`}>
+            <p className={`text-sm ${isLocked ? 'text-gray-500 dark:text-gray-400' : 'text-gray-600 dark:text-gray-400'}`}>
               {formatXp(threshold)} XP
             </p>
           </div>

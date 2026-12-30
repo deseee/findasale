@@ -320,7 +320,7 @@ const AdminUsers = () => {
                       {u.oauthProvider ? (
                         <span className="capitalize">{u.oauthProvider}</span>
                       ) : (
-                        <span className="text-warm-400 dark:text-warm-400">email</span>
+                        <span className="text-warm-500 dark:text-warm-400">email</span>
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm text-center text-warm-600 dark:text-warm-400">{u.purchaseCount}</td>

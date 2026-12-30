@@ -254,7 +254,7 @@ const AppraisalsPage = () => {
           <div className="max-w-6xl mx-auto flex items-center gap-3">
             <Link
               href="/organizer/dashboard"
-              className="text-warm-400 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 text-sm"
+              className="text-warm-500 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 text-sm"
             >
               ← Dashboard
             </Link>

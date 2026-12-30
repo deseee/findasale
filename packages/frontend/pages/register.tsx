@@ -459,7 +459,7 @@ const RegisterPage = () => {
             </div>
             <div>
               <label htmlFor="dateOfBirth" className="block text-xs text-warm-600 dark:text-warm-400 mb-1 px-1">
-                Date of Birth <span className="text-warm-400 dark:text-warm-400">(required to verify you&apos;re 13 or older)</span>
+                Date of Birth <span className="text-warm-500 dark:text-warm-400">(required to verify you&apos;re 13 or older)</span>
               </label>
               <input
                 id="dateOfBirth"
@@ -603,7 +603,7 @@ const RegisterPage = () => {
           {!formData.inviteCode && !claimOrganizerId && (
             <div>
               <label htmlFor="inviteCode" className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-1">
-                Beta Invite Code <span className="text-warm-400 font-normal">(if you have one)</span>
+                Beta Invite Code <span className="text-warm-500 font-normal">(if you have one)</span>
               </label>
               <input
                 id="inviteCode"

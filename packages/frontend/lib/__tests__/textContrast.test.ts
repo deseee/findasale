@@ -40,3 +40,27 @@ test('badges on photos have a solid background, the same in both themes', () => 
   }
   assert.match(read('components/SocialProofBadge.tsx'), /rounded-full bg-white dark:bg-gray-900 /);
 });
+
+test('faint text on the light theme does not come back', () => {
+  // The old muted colors are 2:1 and 2.5:1 on white. Left: the dark footer, dark overlays, icons, separators and disabled buttons.
+  assert.ok(contrast('#C4B69E', '#ffffff')! < 4.5 && contrast('#9CA3AF', '#ffffff')! < 4.5);
+  const faint = /<(p|label|th|td)\b[^>]*(?<![\w:-])text-(warm|gray)-400(?![\d/])/;
+  const onDark = /^(components\/(Layout|RapidCapture)|pages\/organizers\/\[id\])\.tsx:/;
+  assert.deepEqual(using(faint).filter((where) => !onDark.test(where)), []);
+});
+
+test('white text on the home and trending banners and on the notification count is 4.5:1', () => {
+  for (const orange of ['#C2410C', '#9A3412', '#7C2D12']) assert.ok(contrast('#ffffff', orange)! >= 4.5, orange);
+  assert.match(read('pages/index.tsx'), /from-orange-700 to-orange-800 dark:to-orange-900 text-white/);
+  assert.match(read('pages/trending.tsx'), /from-amber-600 to-amber-700 text-white/);
+  assert.ok(contrast('#ffffff', '#DC2626')! >= 4.5); // red-600
+  assert.match(read('components/NotificationBell.tsx'), /bg-red-600 text-white text-xs font-bold/);
+});
+
+test('a light box without a dark one never holds text that turns light in the dark theme', () => {
+  // On the same element. dark:!bg- counts as a dark background too.
+  const light = /(?<![\w:-])bg-(white|(warm|gray|red|green|amber|blue)-(50|100|200|300))(?![\w/])/;
+  const lightText = /dark:text-(white|[a-z]+-(50|100|200|300))(?![\w/])|(?<![\w:-])text-warm-500(?![\d/])/;
+  const faulty = lines.filter(({ text }) => light.test(text) && lightText.test(text) && !/dark:!?(bg|from)-/.test(text));
+  assert.deepEqual(faulty.map(({ where }) => where), []);
+});

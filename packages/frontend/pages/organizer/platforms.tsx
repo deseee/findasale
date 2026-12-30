@@ -270,7 +270,7 @@ function EbayForecastBlock({ forecast }: { forecast: EbayInsertionsForecast }) {
           <span className="text-xs text-warm-500 dark:text-warm-400">(estimated)</span>
         )}
         <span
-          className="text-warm-400 dark:text-warm-400 cursor-help text-xs"
+          className="text-warm-500 dark:text-warm-400 cursor-help text-xs"
           title="Based on your GTC listings' renewal dates. Doesn't call eBay live, so it can drift if you relist directly on eBay's own dashboard."
         >
           &#9432;
@@ -660,7 +660,7 @@ export default function PlatformsPage() {
                 {facebook?.listed ?? 0}
               </p>
               <p className="text-xs text-warm-500 dark:text-warm-400">items exported to Facebook</p>
-              <p className="text-xs text-warm-400 dark:text-warm-400 mt-2">
+              <p className="text-xs text-warm-500 dark:text-warm-400 mt-2">
                 {facebook?.connected
                   ? 'Updates when you export from your sale'
                   : 'Connect your Facebook Page in settings'}
@@ -703,7 +703,7 @@ export default function PlatformsPage() {
               </p>
               <p className="text-xs text-warm-500 dark:text-warm-400">items listed</p>
               {!shopify?.connected && (
-                <p className="text-xs text-warm-400 dark:text-warm-400 mt-2">
+                <p className="text-xs text-warm-500 dark:text-warm-400 mt-2">
                   Shopify available on the TEAMS plan
                 </p>
               )}
@@ -891,7 +891,7 @@ export default function PlatformsPage() {
                             loading="lazy"
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center text-warm-400 text-xs">
+                          <div className="w-full h-full flex items-center justify-center text-warm-500 text-xs">
                             No photo
                           </div>
                         )}

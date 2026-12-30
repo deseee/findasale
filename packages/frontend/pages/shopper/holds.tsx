@@ -205,7 +205,7 @@ const ShopperHoldsPage = () => {
                         <div className="mt-3">
                           <HoldTimer expiresAt={hold.expiresAt} onExpiry={() => handleHoldExpiry(hold.id)} />
                         </div>
-                        <p className="text-xs text-warm-400 mt-2">
+                        <p className="text-xs text-warm-500 mt-2">
                           Hold placed {formatDistanceToNow(parseISO(hold.createdAt), { addSuffix: true })}
                         </p>
                       </div>

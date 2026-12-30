@@ -148,7 +148,7 @@ const InventoryItemCard: React.FC<InventoryItemCardProps> = ({
             {/* 2026-10-29: only a live markdown shows was/now (a manual price or a "Keep out of automatic markdowns" save clears it) */}
             {markdownApplied !== false && priceBeforeMarkdown && priceBeforeMarkdown > price ? (
               <>
-                <span className="text-sm line-through text-gray-400 dark:text-gray-400">
+                <span className="text-sm line-through text-gray-500 dark:text-gray-400">
                   ${priceBeforeMarkdown.toFixed(2)}
                 </span>
                 <span className="text-lg font-bold text-green-600 dark:text-green-400">

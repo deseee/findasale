@@ -83,7 +83,7 @@ export const SaleStatusWidget: React.FC<SaleStatusWidgetProps> = ({ saleId }) =>
           value={`$${status.revenueToday.toFixed(0)}`}
         />
       </div>
-      <p className="text-xs text-gray-400 dark:text-gray-400 mt-3 text-center">
+      <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 text-center">
         Updated {new Date(status.timestamp).toLocaleTimeString()}
       </p>
     </div>

@@ -28,7 +28,7 @@ export default function UGCPhotoGallery({
     return (
       <div className="text-center py-12 bg-gray-50 rounded-lg">
         <p className="text-gray-500 text-lg">No photos yet</p>
-        <p className="text-gray-400 text-sm mt-1">
+        <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">
           Be the first to tag your find and share it with the community!
         </p>
       </div>
@@ -89,7 +89,7 @@ export default function UGCPhotoGallery({
               </button>
 
               {/* Attribution */}
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
                 Tagged by {photo.user?.name || 'Anonymous'}
               </p>
             </div>

@@ -141,7 +141,7 @@ const SaleShareButton: React.FC<SaleShareButtonProps> = ({
               <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Share this sale</h3>
               <button
                 onClick={() => setIsOpen(false)}
-                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
+                className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
                 aria-label="Close"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">

@@ -1359,7 +1359,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                   background: 'repeating-linear-gradient(135deg, #E8E2D6 0 14px, #EFEAE0 14px 28px)',
                 }}
               >
-                <span className="text-sm uppercase tracking-widest text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontFamily: 'ui-monospace, monospace' }}>
+                <span className="text-sm uppercase tracking-widest text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontFamily: 'ui-monospace, monospace' }}>
                   Photos coming soon
                 </span>
               </div>
@@ -1490,7 +1490,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
         </div>
 
         {/* ── BREADCRUMB ── */}
-        <div className="px-6 py-2.5 text-xs border-b border-black/8 dark:border-white/8 bg-[#FBF8F2] dark:bg-[#121826] text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.02em' }}>
+        <div className="px-6 py-2.5 text-xs border-b border-black/8 dark:border-white/8 bg-[#FBF8F2] dark:bg-[#121826] text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.02em' }}>
           <Link href="/" className="hover:underline">Home</Link>
           <span className="mx-2">/</span>
           <Link href="/trending" className="hover:underline">Sales</Link>
@@ -1553,9 +1553,9 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
               {sale.description ? (
                 <p className="text-sm leading-relaxed whitespace-pre-wrap text-[rgba(26,24,20,0.85)] dark:text-[rgba(242,240,234,0.85)]">{sale.description}</p>
               ) : (
-                <p className="text-sm italic text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]">Description coming soon.</p>
+                <p className="text-sm italic text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]">Description coming soon.</p>
               )}
-              <div className="mt-4 pt-4 border-t border-black/8 dark:border-white/8 text-xs text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]" style={{ fontFamily: 'ui-monospace, monospace' }}>
+              <div className="mt-4 pt-4 border-t border-black/8 dark:border-white/8 text-xs text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]" style={{ fontFamily: 'ui-monospace, monospace' }}>
                 Hold duration: {sale.holdDurationHours || 48}h after yellow tag
               </div>
             </section>
@@ -1565,14 +1565,14 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {/* When */}
                 <div>
-                  <div className="text-xs uppercase tracking-widest mb-2.5 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>When</div>
+                  <div className="text-xs uppercase tracking-widest mb-2.5 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>When</div>
                   {sale.saleType === 'RETAIL' ? (
                     <>
                       <div className="font-medium text-base" style={{ fontFamily: '"Inter Tight", "Inter", sans-serif' }}>Permanent Storefront</div>
                       {(sale.scrapedMetadata as any)?.hours_display ? (
                         <p className="text-sm mt-1 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]">🕐 {(sale.scrapedMetadata as any).hours_display}</p>
                       ) : (
-                        <p className="text-sm mt-1 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]">Hours vary. Contact organizer for details.</p>
+                        <p className="text-sm mt-1 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]">Hours vary. Contact organizer for details.</p>
                       )}
                       <div className="mt-4 pt-4 border-t border-black/8 dark:border-white/8 flex flex-col gap-2">
                         <div className="flex items-center gap-2">
@@ -1588,7 +1588,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                         {formatSaleDateRange(sale, { start: { weekday: 'short', month: 'short', day: 'numeric' }, end: { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }, separator: ' → ' })}
                       </div>
                       {(sale.scrapedMetadata as any)?.dateApproximate === true && (
-                        <p className="text-xs mb-2 text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">
+                        <p className="text-xs mb-2 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]">
                           Dates approximate
                         </p>
                       )}
@@ -1615,14 +1615,14 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                                       {isToday && <span className="w-1.5 h-1.5 rounded-full bg-[#C2410C] dark:bg-[#E97C4D] inline-block" />}
                                       {labelFmt.format(start)}
                                     </span>
-                                    <span className={`text-xs ${isToday ? 'text-[#C2410C] dark:text-[#E97C4D]' : 'text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]'}`} style={{ fontFamily: 'ui-monospace, monospace' }}>
+                                    <span className={`text-xs ${isToday ? 'text-[#C2410C] dark:text-[#E97C4D]' : 'text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]'}`} style={{ fontFamily: 'ui-monospace, monospace' }}>
                                       {timeFmt.format(start)} – {timeFmt.format(end)}
                                     </span>
                                   </div>
                                 );
                               })}
                               {zoneName && (
-                                <p className="text-xs px-2.5 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]">Times shown in {zoneName}</p>
+                                <p className="text-xs px-2.5 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]">Times shown in {zoneName}</p>
                               )}
                             </>
                           );
@@ -1639,7 +1639,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                                 {formatSaleDate(sale, field, { weekday: 'long', month: 'long', day: 'numeric' })}
                               </span>
                               {time ? (
-                                <span className={`text-xs ${isToday ? 'text-[#C2410C] dark:text-[#E97C4D]' : 'text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]'}`} style={{ fontFamily: 'ui-monospace, monospace' }}>
+                                <span className={`text-xs ${isToday ? 'text-[#C2410C] dark:text-[#E97C4D]' : 'text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]'}`} style={{ fontFamily: 'ui-monospace, monospace' }}>
                                   {time}
                                 </span>
                               ) : null}
@@ -1676,7 +1676,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
 
                 {/* Where */}
                 <div>
-                  <div className="text-xs uppercase tracking-widest mb-2.5 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>Where</div>
+                  <div className="text-xs uppercase tracking-widest mb-2.5 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>Where</div>
                   <div className="text-sm leading-relaxed">
                     {sale.address && <div className="font-medium">{sale.address}</div>}
                     {!sale.address && <AddressGateNote gate={sale.addressGate} />}
@@ -1712,7 +1712,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
               {/* Day-of notes */}
               {sale.notes && (
                 <div className="mt-4 pt-4 border-t border-black/8 dark:border-white/8">
-                  <div className="text-xs uppercase tracking-widest mb-2 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>House rules</div>
+                  <div className="text-xs uppercase tracking-widest mb-2 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>House rules</div>
                   <p className="text-sm leading-relaxed whitespace-pre-wrap">{sale.notes}</p>
                 </div>
               )}
@@ -1720,7 +1720,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
               {/* Feature #84: Approach Notes */}
               {approachNotes && approachNotes.notes && (
                 <div className="mt-4 pt-4 border-t border-black/8 dark:border-white/8">
-                  <div className="text-xs uppercase tracking-widest mb-2 flex items-center gap-1.5 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>
+                  <div className="text-xs uppercase tracking-widest mb-2 flex items-center gap-1.5 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>
                     📍 Your approach notes
                   </div>
                   <p className="text-sm leading-relaxed whitespace-pre-wrap">{approachNotes.notes}</p>
@@ -1731,7 +1731,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
             {/* Where to Go: mobile only (mirrors desktop aside) */}
             <div className="lg:hidden rounded-xl border border-black/10 dark:border-white/8 bg-[#FBF8F2] dark:bg-[#121826] overflow-hidden">
               <div className="px-4 pt-4 pb-2">
-                <div className="text-xs uppercase tracking-widest mb-1.5 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>Where to go</div>
+                <div className="text-xs uppercase tracking-widest mb-1.5 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>Where to go</div>
                 {sale.address && <div className="text-sm font-medium">{sale.address}</div>}
                 {!sale.address && <AddressGateNote gate={sale.addressGate} />}
                 <div className="text-xs mb-2 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]">{sale.city}, {sale.state} {sale.zip}</div>
@@ -1755,7 +1755,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 </a>
               ) : (
                 <div className="h-32 bg-black/5 dark:bg-white/5 flex items-center justify-center">
-                  <span className="text-xs text-[rgba(26,24,20,0.3)] dark:text-[rgba(242,240,234,0.3)]">Location not available</span>
+                  <span className="text-xs text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]">Location not available</span>
                 </div>
               )}
               <div className="px-4 py-3">
@@ -1871,7 +1871,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                   </div>
                   <h2 style={{ fontFamily: '"Inter Tight", "Inter", sans-serif', fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em', margin: 0 }}>
                     {sale.items.length > 0 ? `${sale.items.length} items` : 'Items for Sale'}
-                    {saleHasEnded && <span className="text-sm font-normal ml-2 text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">Archive. Most items claimed.</span>}
+                    {saleHasEnded && <span className="text-sm font-normal ml-2 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]">Archive. Most items claimed.</span>}
                   </h2>
                 </div>
                 {isOrganizer && sale.items.length > 0 && (
@@ -1884,7 +1884,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
               {/* Tags / category chip strip */}
               {sale.tags && sale.tags.length > 0 && (
                 <div className="flex flex-wrap gap-2 mb-4 items-center">
-                  <span className="text-xs uppercase tracking-widest mr-1 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontFamily: 'ui-monospace, monospace' }}>What's there</span>
+                  <span className="text-xs uppercase tracking-widest mr-1 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontFamily: 'ui-monospace, monospace' }}>What's there</span>
                   <button
                     onClick={() => setSelectedCategory(null)}
                     className="px-3 py-1.5 rounded-full text-xs border transition-colors dark:text-gray-200"
@@ -1908,7 +1908,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
               {/* #416: Active room filter indicator */}
               {selectedRoom && (
                 <div className="flex items-center gap-2 mb-3">
-                  <span className="text-xs text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">Showing:</span>
+                  <span className="text-xs text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]">Showing:</span>
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full" style={{ background: 'rgba(200,85,43,0.10)', color: accent }}>
                     {selectedRoom}
                     <button onClick={() => setSelectedRoom(null)} className="ml-0.5 hover:opacity-70 transition-opacity" aria-label="Clear room filter">×</button>
@@ -1931,7 +1931,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                       <button onClick={() => { setSelectedCategory(null); setCurrentItemPage(1); setCategoryDropdownOpen(false); }} className={`w-full text-left px-4 py-2 text-sm ${selectedCategory === null ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 font-semibold' : 'text-warm-700 dark:text-gray-200 hover:bg-warm-50 dark:hover:bg-gray-700'}`}>All categories</button>
                       {Array.from(new Set(sale.items.map((item) => item.category?.toLowerCase()).filter(Boolean))).map((cat) => (
                         <button key={cat} onClick={() => { setSelectedCategory(cat as string); setCurrentItemPage(1); setCategoryDropdownOpen(false); }} className={`w-full text-left px-4 py-2 text-sm ${selectedCategory === cat ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 font-semibold' : 'text-warm-700 dark:text-gray-200 hover:bg-warm-50 dark:hover:bg-gray-700'}`}>
-                          {formatCategoryLabel(cat as string)} <span className="ml-1 text-warm-400">({sale.items.filter(i => pickedCategoryMatches(cat as string, i.category, 'dropdown')).length})</span>
+                          {formatCategoryLabel(cat as string)} <span className="ml-1 text-warm-500">({sale.items.filter(i => pickedCategoryMatches(cat as string, i.category, 'dropdown')).length})</span>
                         </button>
                       ))}
                     </div>
@@ -2017,7 +2017,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                   </div>
                   <div>
                     <p className="text-sm font-medium">Inventory being added. Check back soon.</p>
-                    <p className="text-xs mt-1 text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">Get a reminder when items are posted.</p>
+                    <p className="text-xs mt-1 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]">Get a reminder when items are posted.</p>
                   </div>
                   {isOrganizer ? (
                     <Link href={`/organizer/add-items/${sale.id}`} className="bg-amber-600 hover:bg-amber-700 text-white font-medium py-2 px-4 rounded-lg inline-flex items-center text-sm transition-colors">
@@ -2054,7 +2054,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                       </div>
                       <div>
                         <p className="text-sm font-medium">No items match &ldquo;{itemSearchInput.trim()}&rdquo;</p>
-                        <p className="text-xs mt-1 text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">
+                        <p className="text-xs mt-1 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]">
                           {selectedCategory || selectedRoom ? 'Try a different word, or clear your filters.' : 'Try a different word or a shorter search.'}
                         </p>
                       </div>
@@ -2067,7 +2067,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 return (
                   <>
                     {(filteredSorted.length > 12 || !!itemSearch) && (
-                      <p className="text-xs mb-4 text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">
+                      <p className="text-xs mb-4 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]">
                         Showing {Math.min(currentItemPage * effectivePerPage, filteredSorted.length) - (currentItemPage - 1) * effectivePerPage} of {filteredSorted.length} items
                       </p>
                     )}
@@ -2124,7 +2124,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                                 type="button"
                                 title="Share this item"
                                 aria-label="Share this item"
-                                className="shrink-0 p-0.5 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)] hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
+                                className="shrink-0 p-0.5 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)] hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
                                 onClick={(e) => {
                                   e.preventDefault();
                                   e.stopPropagation();
@@ -2154,7 +2154,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                               <div>
                                 <div className="flex justify-between items-baseline mb-1">
                                   <div>
-                                    <div className="text-xs font-mono text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontSize: 10 }}>BID</div>
+                                    <div className="text-xs font-mono text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontSize: 10 }}>BID</div>
                                     <div className="font-semibold text-amber-600 dark:text-amber-400">{formatPrice(item.currentBid || item.auctionStartPrice)}</div>
                                   </div>
                                   {item.auctionEndTime && (
@@ -2186,14 +2186,14 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                                   {item.markdownApplied !== false && item.priceBeforeMarkdown && item.priceBeforeMarkdown > item.price ? (
                                     <>
                                       <div className="flex items-center gap-1">
-                                        <div className="text-xs line-through text-gray-400">{formatPrice(item.priceBeforeMarkdown)}</div>
+                                        <div className="text-xs line-through text-gray-500 dark:text-gray-400">{formatPrice(item.priceBeforeMarkdown)}</div>
                                         <span className="text-xs font-semibold text-green-600 dark:text-green-400">Sale</span>
                                       </div>
                                       <div className="font-semibold text-green-600 dark:text-green-400">{formatPrice(item.effectivePrice ?? item.price)}</div>
                                     </>
                                   ) : item.effectivePrice && item.effectivePrice !== item.price ? (
                                     <>
-                                      <div className="text-xs line-through text-gray-400">{formatPrice(item.price)}</div>
+                                      <div className="text-xs line-through text-gray-500 dark:text-gray-400">{formatPrice(item.price)}</div>
                                       <div className="font-semibold text-green-600 dark:text-green-400">{formatPrice(item.effectivePrice)}</div>
                                     </>
                                   ) : (
@@ -2250,7 +2250,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
               <section className="rounded-xl border border-black/10 dark:border-white/8 bg-[#FBF8F2] dark:bg-[#121826] p-5">
                 <div className="flex items-center justify-between gap-4 mb-4">
                   <h2 style={{ fontFamily: '"Inter Tight","Inter",sans-serif', fontSize: 22, fontWeight: 600, letterSpacing: '-0.01em', margin: 0 }}>
-                    Community Photos <span className="text-sm font-normal text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">({ugcPhotos.length})</span>
+                    Community Photos <span className="text-sm font-normal text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]">({ugcPhotos.length})</span>
                   </h2>
                   {user && (
                     <UGCPhotoSubmitButton
@@ -2262,7 +2262,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 {ugcPhotos.length > 0 ? (
                   <UGCPhotoGallery photos={ugcPhotos} loading={ugcLoading} />
                 ) : (
-                  <p className="text-sm text-[rgba(26,24,20,0.55)] dark:text-[rgba(242,240,234,0.55)]">
+                  <p className="text-sm text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]">
                     No community photos yet. Found something great here? Tag your find to be the first.
                   </p>
                 )}
@@ -2307,7 +2307,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 mb-0.5">
-                    <span className="text-xs font-mono uppercase tracking-wider text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ letterSpacing: '0.08em' }}>Organized by</span>
+                    <span className="text-xs font-mono uppercase tracking-wider text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ letterSpacing: '0.08em' }}>Organized by</span>
                     <VerifiedBadge status={sale.organizer.verificationStatus} size="sm" />
                     {sale.organizer.tier && (sale.organizer.tier === 'SILVER' || sale.organizer.tier === 'GOLD') && <OrganizerTierBadge tier={sale.organizer.tier} />}
                   </div>
@@ -2375,7 +2375,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
             </section>
 
             {/* Holds & shipping: mobile */}
-            <div className="lg:hidden rounded-xl p-4 text-xs leading-relaxed text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)] bg-black/5 dark:bg-white/5">
+            <div className="lg:hidden rounded-xl p-4 text-xs leading-relaxed text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)] bg-black/5 dark:bg-white/5">
               <div className="font-medium mb-1.5 uppercase tracking-wider text-[10px] text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.08em' }}>Holds & shipping</div>
               Holds last <strong className="text-[#1A1814] dark:text-[#F2F0EA]">{sale.holdDurationHours || 48} hours</strong> after a yellow tag. Items marked "ships" are paid securely online and sent within 3 business days.
               {sale.returnWindowHours && <div className="mt-1">Returns accepted within {sale.returnWindowHours}h of pickup.</div>}
@@ -2419,7 +2419,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
             {/* Map rail block */}
             <div className="rounded-xl border border-black/10 dark:border-white/8 bg-[#FBF8F2] dark:bg-[#121826] overflow-hidden">
               <div className="px-4 pt-4 pb-2">
-                <div className="text-xs uppercase tracking-widest mb-1.5 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>Where to go</div>
+                <div className="text-xs uppercase tracking-widest mb-1.5 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.1em' }}>Where to go</div>
                 {sale.address && <div className="text-sm font-medium">{sale.address}</div>}
                 {!sale.address && <AddressGateNote gate={sale.addressGate} />}
                 <div className="text-xs mb-2 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]">{sale.city}, {sale.state} {sale.zip}</div>
@@ -2443,7 +2443,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 </a>
               ) : (
                 <div className="h-32 bg-black/5 dark:bg-white/5 flex items-center justify-center">
-                  <span className="text-xs text-[rgba(26,24,20,0.3)] dark:text-[rgba(242,240,234,0.3)]">Location not available</span>
+                  <span className="text-xs text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]">Location not available</span>
                 </div>
               )}
               <div className="px-4 py-3 flex gap-2">
@@ -2461,7 +2461,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                   {sale.organizer.businessName.slice(0, 2).toUpperCase()}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-xs mb-0.5 flex items-center gap-1 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontFamily: 'ui-monospace, monospace', textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: 10 }}>
+                  <div className="text-xs mb-0.5 flex items-center gap-1 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontFamily: 'ui-monospace, monospace', textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: 10 }}>
                     Organized by
                     <VerifiedBadge status={sale.organizer.verificationStatus} size="sm" />
                   </div>
@@ -2513,7 +2513,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
             </div>
 
             {/* Holds & shipping info */}
-            <div className="rounded-xl p-4 text-xs leading-relaxed text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)] bg-black/5 dark:bg-white/5">
+            <div className="rounded-xl p-4 text-xs leading-relaxed text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)] bg-black/5 dark:bg-white/5">
               <div className="font-medium mb-1.5 uppercase tracking-wider text-[10px] text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]" style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.08em' }}>Holds & shipping</div>
               Holds last <strong className="text-[#1A1814] dark:text-[#F2F0EA]">{sale.holdDurationHours || 48} hours</strong> after a yellow tag. Items marked "ships" are paid securely online and sent within 3 business days.
               {sale.returnWindowHours && <div className="mt-1">Returns accepted within {sale.returnWindowHours}h of pickup.</div>}
@@ -2522,8 +2522,8 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
             {/* QR Code (organizer only) */}
             {isOrganizer && (
               <div className="rounded-xl border border-black/10 dark:border-white/8 bg-[#FBF8F2] dark:bg-[#121826] p-4">
-                <div className="text-xs font-medium mb-1 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]" style={{ fontFamily: 'ui-monospace, monospace', textTransform: 'uppercase', letterSpacing: '0.08em' }}>QR Code</div>
-                <p className="text-xs mb-3 text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">Print on signs or flyers to drive foot traffic.</p>
+                <div className="text-xs font-medium mb-1 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]" style={{ fontFamily: 'ui-monospace, monospace', textTransform: 'uppercase', letterSpacing: '0.08em' }}>QR Code</div>
+                <p className="text-xs mb-3 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.5)]">Print on signs or flyers to drive foot traffic.</p>
                 <SaleQRCode saleId={sale.id} saleTitle={sale.title} size={140} />
               </div>
             )}
@@ -2578,7 +2578,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
         return (
           <div className="border-t border-warm-200 dark:border-gray-700 bg-warm-50 dark:bg-gray-900 py-6 px-4 mt-4">
             <div className="max-w-4xl mx-auto">
-              <p className="text-xs font-semibold uppercase tracking-wider text-warm-400 dark:text-gray-400 mb-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-warm-500 dark:text-gray-400 mb-3">
                 More in {sale.city}, {sale.state}
               </p>
               <div className="flex flex-wrap gap-2">

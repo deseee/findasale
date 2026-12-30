@@ -61,7 +61,7 @@ export default function SalePulseWidget({ saleId, followerCount = 0, organizerNa
           <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Sale Pulse</h3>
           <Tooltip content="Your sale's visibility score based on views, saves, and shopper engagement. Higher = more discovery." position="top" />
         </div>
-        <span className="text-xs text-gray-400 dark:text-gray-400">{data.shopperCount} shoppers</span>
+        <span className="text-xs text-gray-500 dark:text-gray-400">{data.shopperCount} shoppers</span>
       </div>
 
       {/* Buzz score */}

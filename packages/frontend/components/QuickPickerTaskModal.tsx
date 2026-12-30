@@ -132,7 +132,7 @@ const QuickPickerTaskModal: React.FC<QuickPickerTaskModalProps> = ({
           </h2>
           <button
             onClick={onClose}
-            className="text-warm-400 hover:text-warm-600 dark:hover:text-warm-300 text-2xl leading-none"
+            className="text-warm-500 hover:text-warm-600 dark:hover:text-warm-300 text-2xl leading-none"
             aria-label="Close"
           >
             &times;

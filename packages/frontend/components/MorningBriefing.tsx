@@ -466,7 +466,7 @@ function TeamCard({
           <span className="text-[15px] font-semibold text-warm-900 dark:text-warm-100">{member.name}</span>
           <span className="text-xs text-gray-500 dark:text-gray-400">{roleLabel}</span>
           {member.department && (
-            <span className="text-xs text-gray-400 dark:text-gray-400">· {member.department}</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400">· {member.department}</span>
           )}
         </div>
         <div className="flex items-center gap-1.5 mt-0.5">

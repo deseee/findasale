@@ -3287,7 +3287,7 @@ export default function POSPage() {
             </ul>
           )}
           {venueItemSearch.trim().length > 1 && venueSearchResults.length === 0 && (
-            <p className="mt-1 text-xs text-warm-400 dark:text-warm-400 italic">No available items match that search.</p>
+            <p className="mt-1 text-xs text-warm-500 dark:text-warm-400 italic">No available items match that search.</p>
           )}
         </div>
       )}
@@ -3344,7 +3344,7 @@ export default function POSPage() {
           )}
 
           {itemSearch.trim().length > 1 && searchResults.length === 0 && (
-            <p className="mt-1 text-xs text-warm-400 dark:text-warm-400 italic">No available items match that search.</p>
+            <p className="mt-1 text-xs text-warm-500 dark:text-warm-400 italic">No available items match that search.</p>
           )}
         </div>
       )}
@@ -3444,7 +3444,7 @@ export default function POSPage() {
           </div>
           <button
             onClick={() => setLinkedShopperData(null)}
-            className="text-warm-400 hover:text-warm-600 dark:hover:text-warm-200 text-xs shrink-0"
+            className="text-warm-500 hover:text-warm-600 dark:hover:text-warm-200 text-xs shrink-0"
             title="Unlink account"
           >
             ✕
@@ -3521,7 +3521,7 @@ export default function POSPage() {
                         <button
                           type="button"
                           onClick={() => setDiscretionOpenForCartId(null)}
-                          className="text-xs text-warm-400 hover:text-warm-600 dark:hover:text-warm-200"
+                          className="text-xs text-warm-500 hover:text-warm-600 dark:hover:text-warm-200"
                         >
                           Cancel
                         </button>
@@ -3546,7 +3546,7 @@ export default function POSPage() {
                   </span>
                   <button
                     onClick={() => removeFromCart(item.id)}
-                    className="text-warm-400 hover:text-red-600 text-lg leading-none"
+                    className="text-warm-500 hover:text-red-600 text-lg leading-none"
                   >
                     ×
                   </button>
@@ -3573,7 +3573,7 @@ export default function POSPage() {
                   <button
                     type="button"
                     onClick={() => { setDiscountOpen(false); setDiscountValueInput(''); setDiscountReasonNote(''); }}
-                    className="text-xs text-warm-400 hover:text-warm-600 dark:hover:text-warm-200"
+                    className="text-xs text-warm-500 hover:text-warm-600 dark:hover:text-warm-200"
                   >
                     Remove
                   </button>
@@ -3783,7 +3783,7 @@ export default function POSPage() {
       {cart.length > 0 && (
         <div className="mb-4">
           <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-1">
-            Buyer email <span className="text-warm-400 dark:text-warm-400 font-normal">(optional. For receipt)</span>
+            Buyer email <span className="text-warm-500 dark:text-warm-400 font-normal">(optional. For receipt)</span>
           </label>
           <input
             type="email"
@@ -3873,7 +3873,7 @@ export default function POSPage() {
                         <button
                           onClick={() => handleCancelPayment(payment.id)}
                           disabled={successPaymentId === payment.id}
-                          className="ml-2 text-gray-400 hover:text-red-500 transition text-lg leading-none p-1 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                          className="ml-2 text-gray-500 dark:text-gray-400 hover:text-red-500 transition text-lg leading-none p-1 min-w-[44px] min-h-[44px] flex items-center justify-center"
                           aria-label="Cancel payment request"
                         >
                           ✕
@@ -4302,7 +4302,7 @@ export default function POSPage() {
               className={
                 ENABLE_MANUAL_CARD_ENTRY
                   ? 'text-xs text-sage-700 dark:text-sage-400 hover:underline'
-                  : 'text-xs text-warm-400 dark:text-gray-400 cursor-not-allowed'
+                  : 'text-xs text-warm-500 dark:text-gray-400 cursor-not-allowed'
               }
             >
               {ENABLE_MANUAL_CARD_ENTRY ? 'No reader? Enter card manually' : 'Manual card entry unavailable'}
@@ -4866,7 +4866,7 @@ export default function POSPage() {
           tier; it now shows the organizer's real tier-based inclusive rate (served by
           /pos/context from getInclusivePlatformFeeRate), computed on the CARD amount only. */}
       {!venueHubId && cart.length > 0 && (paymentMode === 'card' || paymentMode === 'manual_card') && paymentStatus === 'idle' && (
-        <p className="mt-4 text-xs text-warm-400 dark:text-warm-400 text-center">
+        <p className="mt-4 text-xs text-warm-500 dark:text-warm-400 text-center">
           {posFee
             ? posFee.referralDiscountActive
               ? 'Referral discount active: no platform fee on this sale.'
@@ -4887,7 +4887,7 @@ export default function POSPage() {
 
       {/* Back link */}
       <div className="mt-8 text-center">
-        <a href="/organizer/dashboard" className="text-sm text-warm-400 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-400">
+        <a href="/organizer/dashboard" className="text-sm text-warm-500 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-400">
           ← Back to Dashboard
         </a>
       </div>

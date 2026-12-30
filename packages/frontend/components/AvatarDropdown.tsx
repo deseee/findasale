@@ -300,7 +300,7 @@ const AvatarDropdown: React.FC<AvatarDropdownProps> = ({ onBecomeOrganizer }) =>
                 </div>
                 {xpProfile?.rankProgress && (
                   <div className="w-full">
-                    <div className="flex justify-between text-xs text-gray-400 dark:text-gray-400 mb-0.5">
+                    <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mb-0.5">
                       <span>{xpProfile.rankProgress.currentXp} XP</span>
                       {xpProfile.rankProgress.nextRank && (
                         <span>{xpProfile.rankProgress.nextRankXp} XP</span>
@@ -1053,7 +1053,7 @@ const AvatarDropdown: React.FC<AvatarDropdownProps> = ({ onBecomeOrganizer }) =>
                     onClick={() => setIsOpen(false)}
                   >
                     <ArrowLeftRight size={16} className="text-indigo-400" />
-                    <span>Trades <span className="text-xs text-gray-400">(Soon)</span></span>
+                    <span>Trades <span className="text-xs text-gray-500 dark:text-gray-400">(Soon)</span></span>
                   </Link>
                 </>
               )}

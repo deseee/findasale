@@ -156,7 +156,7 @@ const ShopperCartDrawer: React.FC<ShopperCartDrawerProps> = ({ isOpen, onClose, 
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <span className="text-warm-400 dark:text-gray-600 text-xs text-center px-1">No image</span>
+                          <span className="text-warm-500 dark:text-gray-400 text-xs text-center px-1">No image</span>
                         )}
                       </div>
                     </div>

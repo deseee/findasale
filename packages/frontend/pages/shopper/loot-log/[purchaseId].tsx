@@ -85,7 +85,7 @@ export default function PurchaseDetailPage() {
                     unoptimized={isCloudinaryUrl(purchase.item.imageUrl)}
                   />
                 ) : (
-                  <div className="w-full h-80 flex items-center justify-center text-warm-400">
+                  <div className="w-full h-80 flex items-center justify-center text-warm-500">
                     No image available
                   </div>
                 )}

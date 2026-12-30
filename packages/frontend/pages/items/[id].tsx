@@ -823,7 +823,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
                   {/* 2026-10-29: only a live markdown shows was/now (a manual price or a "Keep out of automatic markdowns" save clears it) */}
                   {item.markdownApplied !== false && item.priceBeforeMarkdown && item.priceBeforeMarkdown > currentPrice ? (
                     <>
-                      <span className="text-2xl line-through text-gray-400 dark:text-gray-400">
+                      <span className="text-2xl line-through text-gray-500 dark:text-gray-400">
                         ${item.priceBeforeMarkdown.toFixed(2)}
                       </span>
                       <span className="text-4xl font-bold text-green-600 dark:text-green-400">

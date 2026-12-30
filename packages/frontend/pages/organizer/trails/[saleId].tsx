@@ -14,7 +14,6 @@ import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
 import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
-import Layout from '../../../components/Layout';
 import Skeleton from '../../../components/Skeleton';
 import Link from 'next/link';
 
@@ -229,7 +228,7 @@ export default function TrailBuilderPage() {
     stops.length >= (currentTrail?.minStopsRequired || 3) && !currentTrail?.isPublic;
 
   return (
-    <Layout>
+    <>
       <Head>
         <title>Trail Builder | FindA.Sale Organizer</title>
       </Head>
@@ -632,6 +631,6 @@ export default function TrailBuilderPage() {
           </div>
         )}
       </div>
-    </Layout>
+    </>
   );
 }

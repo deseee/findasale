@@ -753,7 +753,7 @@ export default function WorkspacePage() {
                                 </h3>
                                 <button
                                   onClick={() => handleOpenEditPanel(task)}
-                                  className="flex-shrink-0 text-warm-400 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-300 opacity-0 group-hover:opacity-100 transition text-xs"
+                                  className="flex-shrink-0 text-warm-500 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-300 opacity-0 group-hover:opacity-100 transition text-xs"
                                   title="Edit task"
                                 >
                                   ✎

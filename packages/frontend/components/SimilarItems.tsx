@@ -90,7 +90,7 @@ const SimilarItems: React.FC<SimilarItemsProps> = ({ itemId, category, ebaySearc
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-gray-400 dark:text-gray-400">
+                  <div className="w-full h-full flex items-center justify-center text-gray-500 dark:text-gray-400">
                     No image
                   </div>
                 )}
@@ -132,7 +132,7 @@ const SimilarItems: React.FC<SimilarItemsProps> = ({ itemId, category, ebaySearc
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-gray-400 dark:text-gray-400">
+                    <div className="w-full h-full flex items-center justify-center text-gray-500 dark:text-gray-400">
                       No image
                     </div>
                   )}

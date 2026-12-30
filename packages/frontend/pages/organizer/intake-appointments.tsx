@@ -344,7 +344,7 @@ const IntakeAppointmentsPage: React.FC = () => {
               <h2 className="text-xl font-bold text-warm-900 dark:text-white">Add Appointment</h2>
               <button
                 onClick={() => setShowAddModal(false)}
-                className="text-warm-400 hover:text-warm-600 dark:hover:text-warm-200"
+                className="text-warm-500 hover:text-warm-600 dark:hover:text-warm-200"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />

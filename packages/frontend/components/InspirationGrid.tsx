@@ -87,7 +87,7 @@ const InspirationGrid: React.FC<InspirationGridProps> = ({ items, isLoading = fa
                   />
                   {/* Fallback placeholder shown if image fails to load */}
                   {imageErrors.has(item.id) && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center text-warm-400 dark:text-gray-400 bg-gradient-to-br from-warm-100 to-warm-200 dark:from-gray-700 dark:to-gray-600">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-warm-500 dark:text-gray-400 bg-gradient-to-br from-warm-100 to-warm-200 dark:from-gray-700 dark:to-gray-600">
                       <svg
                         className="w-12 h-12 mb-2"
                         fill="none"
@@ -107,7 +107,7 @@ const InspirationGrid: React.FC<InspirationGridProps> = ({ items, isLoading = fa
                   )}
                 </>
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center text-warm-400 dark:text-gray-400">
+                <div className="w-full h-full flex flex-col items-center justify-center text-warm-500 dark:text-gray-400">
                   <svg
                     className="w-12 h-12 mb-2"
                     fill="none"

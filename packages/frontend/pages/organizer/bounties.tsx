@@ -207,7 +207,7 @@ const OrganizerBountiesPage = () => {
         <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-3">
           <div className="max-w-4xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <Link href="/organizer/dashboard" className="text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-400 text-sm">
+              <Link href="/organizer/dashboard" className="text-gray-500 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-400 text-sm">
                 ← Dashboard
               </Link>
               <span className="text-gray-300 dark:text-gray-600">/</span>
@@ -397,7 +397,7 @@ const OrganizerBountiesPage = () => {
                 {bountiesLoading ? (
                   <div className="flex items-center gap-2 py-4">
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-600 dark:border-amber-400" />
-                    <p className="text-gray-400 dark:text-gray-400 text-sm">Loading…</p>
+                    <p className="text-gray-500 dark:text-gray-400 text-sm">Loading…</p>
                   </div>
                 ) : openBounties.length === 0 ? (
                   <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 text-center">
@@ -613,7 +613,7 @@ const OrganizerBountiesPage = () => {
                     setSubmissionModalOpen(false);
                     setSubmissionBountyId(null);
                   }}
-                  className="text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-400"
+                  className="text-gray-500 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-400"
                 >
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

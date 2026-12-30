@@ -222,7 +222,7 @@ const OrganizerPayoutsPage = () => {
         {/* Header */}
         <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-4">
           <div className="max-w-2xl mx-auto flex items-center gap-3">
-            <Link href="/organizer/dashboard" className="text-gray-400 hover:text-gray-600 dark:text-gray-400 text-sm">
+            <Link href="/organizer/dashboard" className="text-gray-500 hover:text-gray-600 dark:text-gray-400 text-sm">
               ← Dashboard
             </Link>
             <span className="text-gray-300">/</span>
@@ -260,7 +260,7 @@ const OrganizerPayoutsPage = () => {
               {isSquareOnly ? 'Square Payouts' : 'Payouts'}
             </h2>
             {balanceLoading || scheduleLoading ? (
-              <p className="text-gray-400 text-sm">Loading payout details…</p>
+              <p className="text-gray-500 dark:text-gray-400 text-sm">Loading payout details…</p>
             ) : isSquareOnly ? (
               <div className="space-y-3 text-sm text-gray-600 dark:text-gray-300">
                 <p>{balance?.message}</p>
@@ -339,16 +339,16 @@ const OrganizerPayoutsPage = () => {
                 Download {new Date().getFullYear()} PDF
               </a>
             </div>
-            <p className="text-xs text-gray-400 mb-4">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
               Item-level breakdown of your sold items. The platform fee includes card processing, so there is
               no separate processing charge. SIMPLE pays {describeInclusiveRates('SIMPLE')}; PRO and TEAMS pay{' '}
               {describeInclusiveRates('PRO')}. Every card sale has a {MINIMUM_TRANSACTION_FEE_LABEL} minimum fee.
             </p>
 
             {earningsLoading ? (
-              <p className="text-gray-400 text-sm">Loading earnings…</p>
+              <p className="text-gray-500 dark:text-gray-400 text-sm">Loading earnings…</p>
             ) : !earnings || earnings.count === 0 ? (
-              <p className="text-gray-400 text-sm">No completed sales yet.</p>
+              <p className="text-gray-500 dark:text-gray-400 text-sm">No completed sales yet.</p>
             ) : (
               <>
                 {/* Summary totals */}
@@ -374,13 +374,13 @@ const OrganizerPayoutsPage = () => {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-gray-100 dark:border-gray-700">
-                        <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Item</th>
-                        <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Sale</th>
-                        <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3 hidden md:table-cell">Date</th>
-                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Price</th>
-                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Platform fee</th>
-                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Net</th>
-                        <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pl-3 sticky right-0 bg-white dark:bg-gray-800">Action</th>
+                        <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Item</th>
+                        <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Sale</th>
+                        <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3 hidden md:table-cell">Date</th>
+                        <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Price</th>
+                        <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Platform fee</th>
+                        <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Net</th>
+                        <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pl-3 sticky right-0 bg-white dark:bg-gray-800">Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -389,7 +389,7 @@ const OrganizerPayoutsPage = () => {
                           <tr className="group border-b border-gray-50 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                             <td className="py-2 pr-3 text-gray-800 dark:text-gray-200 max-w-[140px] truncate">{item.itemTitle}</td>
                             <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 hidden sm:table-cell max-w-[120px] truncate">{item.saleTitle}</td>
-                            <td className="py-2 pr-3 text-gray-400 dark:text-gray-400 text-xs hidden md:table-cell whitespace-nowrap">
+                            <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 text-xs hidden md:table-cell whitespace-nowrap">
                               {new Date(item.purchaseDate).toLocaleDateString()}
                             </td>
                             <td className="py-2 pr-3 text-right text-gray-800 dark:text-gray-200 font-medium whitespace-nowrap">
@@ -416,7 +416,7 @@ const OrganizerPayoutsPage = () => {
                           {item.shippingZip && (
                             <tr className="border-b border-gray-50 dark:border-gray-700">
                               <td colSpan={7} className="pb-2 pr-3 pt-0">
-                                <p className="text-xs text-gray-400 dark:text-gray-400">
+                                <p className="text-xs text-gray-500 dark:text-gray-400">
                                   📦 Ship to: {[item.shippingAddressLine1, item.shippingAddressLine2, item.shippingCity, item.shippingState].filter(Boolean).join(', ')} {item.shippingZip}
                                 </p>
                                 {/* ADR-115 Phase 3 (2026-09-05): Buy Shipping Label moved to the
@@ -460,7 +460,7 @@ const OrganizerPayoutsPage = () => {
                 </div>
 
                 {earnings.count >= 100 && (
-                  <p className="text-xs text-gray-400 mt-3 text-center">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 text-center">
                     Showing most recent 100 items. Download the PDF for full history.
                   </p>
                 )}
@@ -476,27 +476,27 @@ const OrganizerPayoutsPage = () => {
             <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">
               Refund History
             </h2>
-            <p className="text-xs text-gray-400 mb-4">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
               Purchases refunded from your sales, including who initiated the refund.
             </p>
 
             {refundHistoryLoading ? (
-              <p className="text-gray-400 text-sm">Loading refund history…</p>
+              <p className="text-gray-500 dark:text-gray-400 text-sm">Loading refund history…</p>
             ) : refundHistoryError ? (
               <p className="text-red-500 text-sm">Something went wrong loading refund history. Please refresh to try again.</p>
             ) : !refundHistory || refundHistory.count === 0 ? (
-              <p className="text-gray-400 text-sm">No refunds yet.</p>
+              <p className="text-gray-500 dark:text-gray-400 text-sm">No refunds yet.</p>
             ) : (
               <div className="overflow-x-auto -mx-6 px-6">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-gray-100 dark:border-gray-700">
-                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Item</th>
-                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Sale</th>
-                      <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Original Amount</th>
-                      <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3">Refunded Amount</th>
-                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pr-3 hidden md:table-cell">Date</th>
-                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-400 pb-2 pl-3 hidden sm:table-cell">Initiated By</th>
+                      <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Item</th>
+                      <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Sale</th>
+                      <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Original Amount</th>
+                      <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Refunded Amount</th>
+                      <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3 hidden md:table-cell">Date</th>
+                      <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pl-3 hidden sm:table-cell">Initiated By</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -510,12 +510,12 @@ const OrganizerPayoutsPage = () => {
                         <td className="py-2 pr-3 text-right text-red-500 dark:text-red-400 font-medium whitespace-nowrap">
                           ${(r.refundedAmount ?? r.originalAmount).toFixed(2)}
                           {(r.cnpSurchargeRefundedAmount ?? 0) > 0 && (
-                            <span className="block text-xs font-normal text-gray-400 dark:text-gray-400">
+                            <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">
                               + ${(r.cnpSurchargeRefundedAmount ?? 0).toFixed(2)} Card-not-present fee
                             </span>
                           )}
                         </td>
-                        <td className="py-2 pr-3 text-gray-400 dark:text-gray-400 text-xs hidden md:table-cell whitespace-nowrap">
+                        <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 text-xs hidden md:table-cell whitespace-nowrap">
                           {r.refundedAt ? new Date(r.refundedAt).toLocaleDateString() : 'N/A'}
                         </td>
                         <td className="py-2 pl-3 text-gray-500 dark:text-gray-400 text-xs hidden sm:table-cell capitalize whitespace-nowrap">
@@ -542,7 +542,7 @@ const OrganizerPayoutsPage = () => {
               </h2>
               <button
                 onClick={() => { if (!refundMutation.isPending) { setRefundModalItem(null); setRefundError(''); } }}
-                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-xl leading-none"
+                className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-xl leading-none"
               >
                 ×
               </button>

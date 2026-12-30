@@ -57,7 +57,7 @@ const BrandFollowManager: React.FC = () => {
           {[1, 2].map((i) => <div key={i} className="h-10 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" />)}
         </div>
       ) : brandFollows.length === 0 ? (
-        <p className="text-sm text-gray-400 dark:text-gray-400 text-center py-4">No brands followed yet.</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-4">No brands followed yet.</p>
       ) : (
         <div className="space-y-2">
           {brandFollows.map((f) => (

@@ -144,11 +144,11 @@ const OrganizerOrdersPage = () => {
     >
       <div className="min-w-0">
         <p className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{item.itemTitle}</p>
-        <p className="text-xs text-gray-400 dark:text-gray-400">
+        <p className="text-xs text-gray-500 dark:text-gray-400">
           {item.saleTitle} · ${item.salePrice.toFixed(2)} · {new Date(item.purchaseDate).toLocaleDateString()}
         </p>
         {item.deliveryMethod === 'SHIP' && item.shippingZip && (
-          <p className="text-xs text-gray-400 dark:text-gray-400 mt-1">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
             📦 Ship to: {[item.shippingAddressLine1, item.shippingAddressLine2, item.shippingCity, item.shippingState]
               .filter(Boolean)
               .join(', ')}{' '}
@@ -216,7 +216,7 @@ const OrganizerOrdersPage = () => {
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
         <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-4">
           <div className="max-w-2xl mx-auto flex items-center gap-3">
-            <Link href="/organizer/dashboard" className="text-gray-400 hover:text-gray-600 dark:text-gray-400 text-sm">
+            <Link href="/organizer/dashboard" className="text-gray-500 hover:text-gray-600 dark:text-gray-400 text-sm">
               ← Dashboard
             </Link>
             <span className="text-gray-300">/</span>
@@ -235,14 +235,14 @@ const OrganizerOrdersPage = () => {
             <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">
               Needs Action
             </h2>
-            <p className="text-xs text-gray-400 mb-4">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
               Sold items waiting on you: ship it, hand it over, or refund it.
             </p>
 
             {earningsLoading ? (
-              <p className="text-gray-400 text-sm">Loading orders…</p>
+              <p className="text-gray-500 dark:text-gray-400 text-sm">Loading orders…</p>
             ) : needsAction.length === 0 ? (
-              <p className="text-gray-400 text-sm">Nothing needs action right now.</p>
+              <p className="text-gray-500 dark:text-gray-400 text-sm">Nothing needs action right now.</p>
             ) : (
               <div>{needsAction.map(renderRow)}</div>
             )}
@@ -257,11 +257,11 @@ const OrganizerOrdersPage = () => {
               <span className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
                 Completed ({completed.length})
               </span>
-              <span className="text-gray-400 text-xs">{showCompleted ? 'Hide' : 'Show'}</span>
+              <span className="text-gray-500 dark:text-gray-400 text-xs">{showCompleted ? 'Hide' : 'Show'}</span>
             </button>
             {showCompleted && (
               completed.length === 0 ? (
-                <p className="text-gray-400 text-sm mt-4">No completed orders yet.</p>
+                <p className="text-gray-500 dark:text-gray-400 text-sm mt-4">No completed orders yet.</p>
               ) : (
                 <div className="mt-4">{completed.map(renderRow)}</div>
               )
@@ -277,7 +277,7 @@ const OrganizerOrdersPage = () => {
               <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Confirm Refund</h2>
               <button
                 onClick={() => { if (!refundMutation.isPending) { setRefundModalItem(null); setRefundError(''); } }}
-                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-xl leading-none"
+                className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-xl leading-none"
               >
                 ×
               </button>

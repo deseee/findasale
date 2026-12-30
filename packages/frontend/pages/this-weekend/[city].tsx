@@ -186,7 +186,7 @@ export default function ThisWeekendPage({
               <p className="text-warm-500 dark:text-warm-400 text-lg mb-3">
                 No sales listed for this weekend in {cityName}.
               </p>
-              <p className="text-warm-400 dark:text-gray-400 text-sm mb-6">
+              <p className="text-warm-500 dark:text-gray-400 text-sm mb-6">
                 Check back Thursday. We update weekly.
               </p>
               <Link

@@ -99,7 +99,7 @@ const SendUpdateLandingPage = () => {
         {/* Header with breadcrumb */}
         <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-4">
           <div className="max-w-4xl mx-auto flex items-center gap-3">
-            <Link href="/organizer/dashboard" className="text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-400 text-sm">
+            <Link href="/organizer/dashboard" className="text-gray-500 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-400 text-sm">
               ← Dashboard
             </Link>
             <span className="text-gray-300 dark:text-gray-600">/</span>

@@ -152,7 +152,7 @@ export default function SignupFunnelPage() {
                         key={w.weekStart}
                         className={`text-right px-3 py-2 tabular-nums ${
                           w[s.key] === 0
-                            ? 'text-gray-400 dark:text-gray-400'
+                            ? 'text-gray-500 dark:text-gray-400'
                             : s.strong
                             ? 'font-semibold text-green-700 dark:text-green-400'
                             : 'text-gray-800 dark:text-gray-200'

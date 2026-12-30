@@ -111,7 +111,7 @@ const HistoryRow = ({ broadcast, last }: { broadcast: Broadcast; last: boolean }
     }`}
     style={{ gridTemplateColumns: '100px 1fr 100px 80px' }}
   >
-    <span className="font-mono text-[11px] uppercase tracking-widest text-warm-400 dark:text-gray-400">
+    <span className="font-mono text-[11px] uppercase tracking-widest text-warm-500 dark:text-gray-400">
       {formatSentDate(broadcast.sentAt)}
     </span>
     <div className="min-w-0">
@@ -119,7 +119,7 @@ const HistoryRow = ({ broadcast, last }: { broadcast: Broadcast; last: boolean }
         {broadcast.subject}
       </p>
       {broadcast.message && (
-        <p className="text-xs text-warm-400 dark:text-gray-400 mt-0.5 truncate">
+        <p className="text-xs text-warm-500 dark:text-gray-400 mt-0.5 truncate">
           {snippetFrom(broadcast.message)}
         </p>
       )}
@@ -127,7 +127,7 @@ const HistoryRow = ({ broadcast, last }: { broadcast: Broadcast; last: boolean }
     <span className="font-mono text-xs text-warm-700 dark:text-gray-300 tabular-nums">
       {broadcast.recipientCount.toLocaleString()} sent
     </span>
-    <span className="font-mono text-xs text-warm-400 dark:text-gray-400">N/A</span>
+    <span className="font-mono text-xs text-warm-500 dark:text-gray-400">N/A</span>
   </div>
 );
 
@@ -231,7 +231,7 @@ const BroadcastSection: React.FC<BroadcastSectionProps> = ({
                   ? 'No broadcasts sent yet. You can send anytime.'
                   : `Last broadcast was ${daysSince} ${daysSince === 1 ? 'day' : 'days'} ago. You can send anytime.`}
               </p>
-              <p className="text-xs text-warm-400 dark:text-gray-400 mt-0.5">
+              <p className="text-xs text-warm-500 dark:text-gray-400 mt-0.5">
                 We hold to one per week so your followers don&apos;t unsubscribe. They&apos;re worth
                 more than any single send.
               </p>
@@ -244,7 +244,7 @@ const BroadcastSection: React.FC<BroadcastSectionProps> = ({
                   {daysSince} {daysSince === 1 ? 'day' : 'days'} ago.
                 </strong>
               </p>
-              <p className="text-xs text-warm-400 dark:text-gray-400 mt-0.5">
+              <p className="text-xs text-warm-500 dark:text-gray-400 mt-0.5">
                 You can send again on <strong>{lastSentAt ? nextAllowedDate(lastSentAt) : 'N/A'}</strong>
                 . One per 7 days protects your follower list.
               </p>
@@ -273,7 +273,7 @@ const BroadcastSection: React.FC<BroadcastSectionProps> = ({
             {['Sent', 'Subject', 'Recipients', 'Open rate'].map((h) => (
               <span
                 key={h}
-                className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-400"
+                className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400"
               >
                 {h}
               </span>
@@ -294,7 +294,7 @@ const BroadcastSection: React.FC<BroadcastSectionProps> = ({
           <p className="text-sm font-medium text-warm-900 dark:text-gray-100">
             No broadcasts yet
           </p>
-          <p className="text-xs text-warm-400 dark:text-gray-400 mt-1 mb-4">
+          <p className="text-xs text-warm-500 dark:text-gray-400 mt-1 mb-4">
             {followerCount > 0
               ? `You have ${followerCount} followers waiting. Send them a message.`
               : 'Once followers find your storefront, you can message them here.'}
@@ -312,7 +312,7 @@ const BroadcastSection: React.FC<BroadcastSectionProps> = ({
 
       {/* Open-rate disclaimer */}
       {broadcasts.length > 0 && (
-        <div className="flex items-center gap-1.5 text-xs text-warm-400 dark:text-gray-400">
+        <div className="flex items-center gap-1.5 text-xs text-warm-500 dark:text-gray-400">
           <Icon name="info" size={12} />
           Open rates are coming in v2. We don&apos;t track them yet.
         </div>

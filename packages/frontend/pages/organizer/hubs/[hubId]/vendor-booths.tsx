@@ -320,7 +320,7 @@ const notifyRowTextClass = (state: NotifyState) => {
     case 'sent': return 'text-green-600 dark:text-green-400';
     case 'missing': return 'text-amber-600 dark:text-amber-400';
     case 'untracked': return 'text-warm-500 dark:text-warm-400';
-    default: return 'text-warm-400';
+    default: return 'text-warm-500';
   }
 };
 
@@ -373,11 +373,11 @@ const VendorNotifiedCell: React.FC<{
             Sent {new Date(booth.inviteSentAt).toLocaleDateString()}
           </span>
         ) : booth.userId ? (
-          <span className="text-warm-400">Not needed</span>
+          <span className="text-warm-500">Not needed</span>
         ) : booth.vendorEmail ? (
           <span className="text-amber-600 dark:text-amber-400 font-bold">Not sent</span>
         ) : (
-          <span className="text-warm-400">No email</span>
+          <span className="text-warm-500">No email</span>
         )}
         {booth.inviteSentAt && booth.inviteSentCount > 1 && (
           <span className="block text-warm-500 dark:text-warm-400">{booth.inviteSentCount} times</span>
@@ -975,7 +975,7 @@ const VendorBoothsPage: React.FC = () => {
                             <span className="text-green-600 dark:text-green-400 text-xs font-bold">Yes</span>
                           )
                         ) : (
-                          <span className="text-warm-400 text-xs">Not yet</span>
+                          <span className="text-warm-500 text-xs">Not yet</span>
                         )}
                         {/* Register access (2026-07-29, Patrick's decision) is a SEPARATE state
                             from claim/confirm above -- shown as its own line so it never reads
@@ -987,7 +987,7 @@ const VendorBoothsPage: React.FC = () => {
                             className={`mt-1 text-xs font-bold ${
                               booth.registerAccessGrantedAt
                                 ? 'text-green-600 dark:text-green-400'
-                                : 'text-warm-400'
+                                : 'text-warm-500'
                             }`}
                           >
                             Register: {booth.registerAccessGrantedAt ? 'On' : 'Off'}
@@ -1002,7 +1002,7 @@ const VendorBoothsPage: React.FC = () => {
                               ? 'text-green-600 dark:text-green-400'
                               : tone === 'warn'
                                 ? 'text-amber-700 dark:text-amber-400'
-                                : 'text-warm-400';
+                                : 'text-warm-500';
                           return <span className={`text-xs font-bold ${toneClass}`}>{label}</span>;
                         })()}
                       </td>

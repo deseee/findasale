@@ -72,7 +72,7 @@ export default function SettlementPage() {
           <div className="flex items-center gap-3 mb-6">
             <Link
               href="/organizer/dashboard"
-              className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+              className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
             >
               ←
             </Link>

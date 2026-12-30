@@ -81,7 +81,7 @@ export default function UGCPhotoSubmitButton({
               <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Tag Your Find</h2>
               <button
                 onClick={() => setIsOpen(false)}
-                className="text-gray-400 hover:text-gray-600 text-2xl"
+                className="text-gray-500 dark:text-gray-400 hover:text-gray-600 text-2xl"
               >
                 ×
               </button>

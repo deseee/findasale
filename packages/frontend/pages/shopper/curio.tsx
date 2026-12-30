@@ -527,7 +527,7 @@ function CurioPage() {
                         <p className="text-sm text-gray-600 dark:text-gray-400">
                           {find.value ? `Around ${formatCents(find.value.median)}` : 'No pricing estimate'}
                         </p>
-                        <p className="text-xs text-gray-400 dark:text-gray-400 mt-1">
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                           {new Date(find.createdAt).toLocaleDateString()}
                         </p>
                         <div className="flex gap-3 mt-2">
@@ -567,7 +567,7 @@ function CurioPage() {
                             <button
                               onClick={() => setDeleteConfirmId(find.scanId)}
                               aria-label="Delete find"
-                              className="text-xs font-medium text-gray-400 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400 inline-flex items-center gap-1"
+                              className="text-xs font-medium text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400 inline-flex items-center gap-1"
                             >
                               <Trash2 size={12} />
                             </button>

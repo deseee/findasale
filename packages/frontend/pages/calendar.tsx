@@ -333,7 +333,7 @@ const CalendarPage = () => {
                       <div className={`text-sm font-semibold mb-2 ${
                         isCurrentMonth
                           ? isToday ? 'text-amber-600 dark:text-amber-400' : 'text-warm-900 dark:text-gray-100'
-                          : 'text-warm-400 dark:text-gray-400'
+                          : 'text-warm-500 dark:text-gray-400'
                       }`}>
                         {format(day, 'd')}
                       </div>

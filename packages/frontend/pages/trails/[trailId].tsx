@@ -12,7 +12,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
-import Layout from '../../components/Layout';
 import Skeleton from '../../components/Skeleton';
 import Link from 'next/link';
 import { loginPath } from '../../lib/loginArrival';
@@ -245,7 +244,7 @@ export default function TrailDetailPage() {
 
   if (trailLoading) {
     return (
-      <Layout>
+      <>
         <div className="max-w-4xl mx-auto px-4 py-8">
           <Skeleton className="h-12 mb-6" />
           <Skeleton className="h-32 mb-8" />
@@ -253,13 +252,13 @@ export default function TrailDetailPage() {
             <Skeleton key={i} className="h-24 mb-4" />
           ))}
         </div>
-      </Layout>
+      </>
     );
   }
 
   if (!trail) {
     return (
-      <Layout>
+      <>
         <div className="max-w-4xl mx-auto px-4 py-8 text-center">
           <h1 className="text-2xl font-bold text-warm-900 dark:text-warm-100 mb-4">
             Trail not found
@@ -268,7 +267,7 @@ export default function TrailDetailPage() {
             Back to Trails
           </Link>
         </div>
-      </Layout>
+      </>
     );
   }
 
@@ -282,7 +281,7 @@ export default function TrailDetailPage() {
   );
 
   return (
-    <Layout>
+    <>
       <Head>
         <title>{`${trail.name ?? ''} | Treasure Trails | FindA.Sale`}</title>
         <meta name="description" content={trail.description || trail.name} />
@@ -544,6 +543,6 @@ export default function TrailDetailPage() {
           </Link>
         </div>
       </div>
-    </Layout>
+    </>
   );
 }

@@ -261,7 +261,7 @@ export default function SubmissionsPage() {
 
             <div className="mb-4">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Optional Message <span className="text-gray-400">(leave blank for no message)</span>
+                Optional Message <span className="text-gray-500 dark:text-gray-400">(leave blank for no message)</span>
               </label>
               <textarea
                 value={declineModal.message}

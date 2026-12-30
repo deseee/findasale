@@ -249,7 +249,7 @@ const AdminDisputesPage = () => {
                           Submitted: {formatDate(dispute.createdAt)}
                         </div>
                       </div>
-                      <div className="text-warm-400 ml-4">
+                      <div className="text-warm-500 ml-4">
                         {expandedId === dispute.id ? '▼' : '▶'}
                       </div>
                     </div>

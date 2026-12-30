@@ -201,7 +201,7 @@ const CouponsPage = () => {
 
       <main className="container mx-auto px-4 py-8 max-w-5xl">
         {/* Breadcrumb */}
-        <nav className="text-sm text-warm-400 mb-6 flex items-center gap-2">
+        <nav className="text-sm text-warm-500 mb-6 flex items-center gap-2">
           <Link href="/" className="hover:text-amber-600">
             Home
           </Link>

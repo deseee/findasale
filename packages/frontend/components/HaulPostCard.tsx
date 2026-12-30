@@ -51,7 +51,7 @@ const HaulPostCard: React.FC<Props> = ({ haul, onLike, isLiked = false, isLoadin
             className={`flex items-center gap-1 text-sm font-medium transition-colors ${
               isLiked
                 ? 'text-red-600 dark:text-red-400'
-                : 'text-gray-400 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400'
+                : 'text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400'
             } ${isLoadingLike ? 'opacity-50 cursor-not-allowed' : ''}`}
             title={isLiked ? 'Unlike' : 'Like'}
           >
