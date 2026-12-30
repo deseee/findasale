@@ -240,7 +240,7 @@ async function shopperHears(ctx, sctx, n, tag, i) {
     const no = await call(page, 'POST', '/returns/request', { purchaseId: buyId('one', n), reason: 'again' });
     check('H3', `asking again after an approval: refused ${tag}`, no.status === 409 && no.data.code === 'RETURN_ALREADY_APPROVED', `${no.status} ${no.data?.message}`);
     await ask(page, vase).click(); await page.locator('#return-item').selectOption({ label: brass });
-    const told = await send(page, 'Please look at the photo again, it is bent.'); await page.getByRole('button', { name: 'Done' }).click(); await page.reload(); await card(page, vase).waitFor(); await settle(page);
+    const told = await send(page, 'Please look at the photo again, it is bent.'); await page.getByRole('button', { name: 'Done' }).click(); await page.goto(BASE + RECEIPTS); await card(page, vase).waitFor(); await settle(page);
     const list = await rows('brass', n), c3 = flat(await card(page, vase).innerText());
     check('H4', `after a decline the shopper can ask again: a second request, one more mail to the seller ${tag}`, /Return request sent/.test(told) && list.map((r) => r.status).join() === 'DENIED,PENDING' && c3.includes(`Return requested: ${brass}`) && !c3.includes(`Return declined: ${brass}`) && mails(`qa-seller${n}@`, /^Return request: Brass/).length === 2, `${list.map((r) => r.status).join()} ; ${c3}`);
     const d = await open(sctx, '/organizer/dashboard'); check('H4', `the seller's badge goes up again ${tag}`, (await badge(d)) === 3); await d.close();

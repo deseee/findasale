@@ -110,14 +110,15 @@ async function crossTheme(role, theme, tag) {
     }
   });
 }
-/** Somebody pastes the address of one of their sales, 64 letters without a break. */
-async function longLink(page, tag) {
+/** Somebody pastes an address: of one of their sales, or one from a mail with a 64-letter code that has no place to break. */
+async function longLink(page, tag, what = 'a sale link', words = 'My link https://finda.sale/organizer/edit-sale/cmf8x2k1p0001qz9d3hj7k2l4') {
   const look = () => page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), w = r('[class*="chatWidget"]'), b = r('[class*="chatSubmit"]'); return { screen: window.outerWidth || innerWidth, layout: document.documentElement.clientWidth, widget: [Math.round(w.left), Math.round(w.right)], send: Math.round(b.right) }; });
   const a = await look(), v = page.viewportSize().width, y = await page.evaluate(() => scrollY);
-  await ask(page, 'My link https://finda.sale/organizer/edit-sale/cmf8x2k1p0001qz9d3hj7k2l4');
+  await ask(page, words);
   const b = await look();
-  check('A12', `${P}a long link in a question does not push the chat off the screen ${tag}`, b.widget[1] <= v && b.send <= v && b.widget[1] - b.widget[0] <= a.widget[1] - a.widget[0] + 1, `screen ${v} ; before ${JSON.stringify(a)} ; after ${JSON.stringify(b)} ; page scrolled from ${y} to ${await page.evaluate(() => scrollY)}`);
-  await pix(page, `${P}A12-long-link-${tag}`);
+  check('A12', `${P}${what} in a question does not push the chat off the screen ${tag}`, b.widget[1] <= v && b.send <= v && b.widget[1] - b.widget[0] <= a.widget[1] - a.widget[0] + 1, `screen ${v} ; before ${JSON.stringify(a)} ; after ${JSON.stringify(b)} ; page scrolled from ${y} to ${await page.evaluate(() => scrollY)}`);
+  await pix(page, `${P}A12-${what.replace(/\W+/g, '-')}-${tag}`);
+  if (what === 'a sale link') await longLink(page, tag, 'a link with a long code', `This link fails https://finda.sale/reset-password?token=${'3f9a1c7be2d84056'.repeat(4)}`);
 }
 async function chat(ctx, tag, i) {
   await step('A1', `support chat ${tag}`, async () => {
