@@ -128,6 +128,10 @@ describe('a product number', () => {
       ['Acme AP-40 Water Pump Brand New Factory Sealed', 'Acme AP-40 Water Pump'],
       ['Acme AP-40 Water Pump (Red) (New, Sealed)', 'Acme AP-40 Water Pump (Red)'],
       ['Acme AP-40 Water Pump NEW', 'Acme AP-40 Water Pump'],
+      ['Acme AP-40 Water Pump NEW FREE SHIPPING', 'Acme AP-40 Water Pump'],
+      ['Free Shipping! Acme AP-40 Water Pump', 'Acme AP-40 Water Pump'],
+      ['Acme AP-40 Water Pump BPA Free', 'Acme AP-40 Water Pump BPA Free'],
+      ['Acme AP-40 Water Pump Pirate Ship', 'Acme AP-40 Water Pump Pirate Ship'],
     ]) expect(await titleFor(chosen, worse)).toBe(name);
     expect(await titleFor('Sealed Acme AP-40 Water Pump', worse.slice(0, 1))).toBe('Sealed Acme AP-40 Water Pump'); // two listings say too little
   });

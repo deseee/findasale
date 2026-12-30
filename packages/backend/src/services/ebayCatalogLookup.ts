@@ -165,7 +165,7 @@ function listingsOf(listings: any[], listing: any): any[] {
 
 /** What sellers add to a title about their own copy: its grade, its state, the shipping. */
 const SELLER_WORDS = new Set((
-  'psa cgc cbcs bgs wata vga graded sealed unopened nib bnib nisb misb nwt nwot bnwt nos htf rare fast free ship ships shipping tested working used'
+  'psa cgc cbcs bgs wata vga graded sealed unopened nib bnib nisb misb nwt nwot bnwt nos htf rare tested working used'
 ).split(' '));
 
 /**
@@ -182,11 +182,13 @@ function withoutSellerWords(title: string, listings: any[]): string {
   if (all.length < 3 || isShared.filter(Boolean).length < 2) return title;
   const first = isShared.indexOf(true);
   const last = isShared.lastIndexOf(true);
-  const sellers = (n: number): boolean => SELLER_WORDS.has(text[n]) || (text[n] === 'brand' && text[n + 1] === 'new');
+  // "free" and "ship" alone can be the product ("Fragrance Free", "Pirate Ship"), so those only count as a pair
+  const pairAt = (n: number): boolean => /^(brand new|(free|fast) (ship|ships|shipping)|ships (free|fast))$/.test(`${text[n]} ${text[n + 1]}`);
+  const sellers = (n: number): boolean => SELLER_WORDS.has(text[n]) || pairAt(n);
 
   // Before the name: up to the last seller word, and the grade or "new" that belongs to it
   let from = 0;
-  for (let n = 0; n < first; n++) if (sellers(n)) from = n + 1;
+  for (let n = 0; n < first; n++) if (sellers(n)) from = Math.min(n + (pairAt(n) ? 2 : 1), first);
   while (from > 0 && from < first && /^(\d+|.|new)$/u.test(text[from])) from++;
   // After the name: from the first seller word on, with a "new" in front of it
   let end = words.length;
