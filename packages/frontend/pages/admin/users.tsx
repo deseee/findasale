@@ -189,7 +189,8 @@ const AdminUsers = () => {
     }
   };
 
-  if (isLoading || loading) {
+  // Only the first load takes the whole page. After that the search box and the filters stay where they are.
+  if (isLoading || (loading && !pagination)) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="text-center text-warm-600 dark:text-warm-400">Loading users...</div>

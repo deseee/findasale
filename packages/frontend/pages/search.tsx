@@ -19,10 +19,11 @@ import { SkeletonGrid } from '../components/SkeletonCards';
 // Sprint 4b: FTS item search
 import ItemSearch from '../components/ItemSearch';
 import FilterSidebar from '../components/FilterSidebar';
-import { firstValue, panelFiltersFromQuery, saleTypeLabel, savedFiltersFor } from '../lib/searchFilters';
+import { firstValue, panelFiltersFromQuery, saleStatusLabel, saleTypeLabel, savedFiltersFor } from '../lib/searchFilters';
 import ItemSearchResults from '../components/ItemSearchResults';
 import ItemCard from '../components/ItemCard'; // Feature 67: Use main ItemCard with social proof
 import { getItemImageUrl } from '../lib/imageUtils';
+import { MORE_BUTTON } from '../components/moreButton';
 import {
   useItemSearch,
   useFilterSync,
@@ -40,7 +41,8 @@ const SUGGESTED_CATEGORIES = ['Furniture', 'Antiques', 'Clothing', 'Books', 'Too
 interface SearchPageData {
   query: string;
   sales: any[];
-  items: any[];
+  items: any[]; // one page of them
+  totalItems?: number; // all that match; left out when the search was for sales only
   hasMoreSales?: boolean;
   asOf?: string;
 }
@@ -293,6 +295,7 @@ const SearchPage = () => {
   // The other tabs change the address, so the Items tab starts from it. A price still being typed goes into the address
   // now, and useFilterSync hands it over from there.
   const applyTypedPriceRef = useRef<() => void>(null);
+  const itemsTabRef = useRef<HTMLButtonElement>(null);
   const openTab = (next: SearchTab) => {
     applyTypedPriceRef.current?.();
     if (next === 'items' && tab !== 'items') setItemFilters(filtersFromQuery(router.query));
@@ -314,22 +317,30 @@ const SearchPage = () => {
   } = useItemSearch(itemFilters, {
     saleType: firstValue(router.query.saleType),
     saleSubtype: firstValue(router.query.saleSubtype),
+    saleStatus: firstValue(router.query.saleStatus),
   });
 
   useFilterSync(itemFilters, tab === 'items', setItemFilters);
 
   const itemHasActiveFilters = !!(itemFilters.category || itemFilters.condition || itemFilters.priceMin || itemFilters.priceMax);
 
-  const saleTypeName = saleTypeLabel(filters.saleType, filters.saleSubtype);
+  // Chosen on the other tabs, but they narrow the Items tab too, so it says so and lets each one go
+  const saleFilterChips: { label: string; without: Partial<SearchFilters> }[] = [
+    { label: saleTypeLabel(filters.saleType, filters.saleSubtype), without: { saleType: '', saleSubtype: '' } },
+    { label: saleStatusLabel(filters.saleStatus), without: { saleStatus: 'all' as const } },
+  ].filter((chip) => chip.label);
   const isShowingVisualResults = visualResults && visualResults.results.length > 0;
   // A sale listed between two loads moves the pages along, so the next one can repeat a sale already shown.
   const loadedSales = data?.pages.flatMap((page) => page.sales ?? []) ?? [];
   const sales = loadedSales.filter((sale, i) => loadedSales.findIndex((s) => s.id === sale.id) === i);
   const items = data?.pages[0]?.items;
+  const totalItems = data?.pages[0]?.totalItems ?? items?.length;
   const salesCount = sales.length;
   const salesCountLabel = `${salesCount}${hasNextPage ? '+' : ''}`;
   // The Items tab has its own search, so there its own total counts
-  const itemsCount = (tab === 'items' ? itemData?.total : items?.length) ?? 0;
+  const itemsCount = (tab === 'items' ? itemData?.total : totalItems) ?? 0;
+  // The Sales tab looks for no items, so its panel says nothing about them
+  const panelItemCount = tab === 'sales' ? undefined : totalItems ?? null;
   const nothingFound =
     tab === 'items'
       ? itemData?.total === 0 && !itemError && !itemsAreForOldSearch
@@ -409,7 +420,7 @@ const SearchPage = () => {
             filters={filters}
             onFiltersChange={handleFiltersChange}
             categories={CATEGORIES}
-            resultCount={items?.length}
+            resultCount={panelItemCount}
             isMobile={true}
             applyTypedPriceRef={applyTypedPriceRef}
           />
@@ -472,7 +483,7 @@ const SearchPage = () => {
               filters={filters}
               onFiltersChange={handleFiltersChange}
               categories={CATEGORIES}
-              resultCount={items?.length}
+              resultCount={panelItemCount}
               isMobile={false}
               applyTypedPriceRef={applyTypedPriceRef}
             />
@@ -509,8 +520,9 @@ const SearchPage = () => {
                   {(['all', 'sales', 'items'] as SearchTab[]).map((t) => (
                     <button
                       key={t}
+                      ref={t === 'items' ? itemsTabRef : undefined}
                       onClick={() => openTab(t)}
-                      className={`pb-2 font-medium capitalize transition-colors ${
+                      className={`pb-2 scroll-mt-28 font-medium capitalize transition-colors ${
                         tab === t
                           ? 'border-b-2 border-amber-600 text-amber-600'
                           : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-200'
@@ -584,9 +596,7 @@ const SearchPage = () => {
                                     fetchNextPage();
                                   }}
                                   aria-disabled={isFetchingNextPage}
-                                  className={`w-full sm:w-auto min-h-[44px] px-6 py-2 bg-white dark:bg-gray-800 border border-amber-300 dark:border-amber-700 hover:border-amber-500 dark:hover:border-amber-500 text-amber-700 dark:text-amber-300 text-sm font-semibold rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-                                    isFetchingNextPage ? 'opacity-50 cursor-not-allowed' : ''
-                                  }`}
+                                  className={`${MORE_BUTTON} ${isFetchingNextPage ? 'opacity-50 cursor-not-allowed' : ''}`}
                                 >
                                   {isFetchingNextPage ? 'Loading more sales...' : 'Show more sales'}
                                 </button>
@@ -608,12 +618,29 @@ const SearchPage = () => {
                         <h2 className="text-lg font-semibold text-warm-900 dark:text-warm-100 mb-4">
                           Items <span className="text-warm-400 font-normal">({itemsCount})</span>
                         </h2>
-                        {itemsCount > 0 ? (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                            {items!.map((item: any) => (
-                              <ItemCard key={item.id} item={item} />
-                            ))}
-                          </div>
+                        {items && items.length > 0 ? (
+                          <>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                              {items.map((item: any) => (
+                                <ItemCard key={item.id} item={item} />
+                              ))}
+                            </div>
+                            {itemsCount > items.length && (
+                              <div className="mt-6 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    openTab('items');
+                                    // This button goes away with the tab. The focus moves up to the tab, and the page with it.
+                                    itemsTabRef.current?.focus();
+                                  }}
+                                  className={MORE_BUTTON}
+                                >
+                                  See all {itemsCount} items
+                                </button>
+                              </div>
+                            )}
+                          </>
                         ) : (
                           <p className="text-warm-400 text-sm py-4">No items found for &ldquo;{q}&rdquo;.</p>
                         )}
@@ -634,17 +661,21 @@ const SearchPage = () => {
                           />
                         </div>
 
-                        {/* The sale type is chosen on the other tabs and narrows these items too, so say so and let it go */}
-                        {saleTypeName && (
-                          <button
-                            type="button"
-                            onClick={() => handleFiltersChange({ ...filters, saleType: '', saleSubtype: '' })}
-                            aria-label={`Remove the filter ${saleTypeName}`}
-                            className="mb-4 inline-flex items-center gap-2 min-h-[44px] px-4 rounded-full border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-warm-900 dark:text-warm-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                          >
-                            {saleTypeName}
-                            <X className="w-4 h-4" aria-hidden="true" />
-                          </button>
+                        {saleFilterChips.length > 0 && (
+                          <div className="mb-4 flex flex-wrap gap-2">
+                            {saleFilterChips.map(({ label, without }) => (
+                              <button
+                                key={label}
+                                type="button"
+                                onClick={() => handleFiltersChange({ ...filters, ...without })}
+                                aria-label={`Remove the filter ${label}`}
+                                className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-full border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-warm-900 dark:text-warm-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                              >
+                                {label}
+                                <X className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                            ))}
+                          </div>
                         )}
 
                         {/* Mobile filter drawer: on a wide screen the sidebar on the left has these filters */}

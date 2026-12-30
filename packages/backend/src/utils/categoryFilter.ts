@@ -1,0 +1,31 @@
+/**
+ * Shopper category filter. A shopper picks a short name ("home"), while Item.category often holds a longer eBay name
+ * ("Home & Garden") or a path ("Home:Lamps"). A name matches a stored category that is the same, or that starts with
+ * the name followed by one of ENDINGS, whatever the case. So "Art" finds "Art & Decor" and never "Articles".
+ * The Items tab counts with the same rule: packages/frontend/lib/categoryMatch.ts, held to this one by its test.
+ *
+ * PURE: no prisma client, no services.
+ */
+import type { Prisma } from '@prisma/client';
+
+const ENDINGS = [':', ' &', ','];
+
+/** For ILIKE, where %, _ and \ are pattern characters: makes them mean themselves. */
+export const escapeLike = (text: string): string => text.replace(/[\\%_]/g, '\\$&');
+
+/** The ILIKE patterns for a category name. A stored category that fits any of them matches. */
+export function categoryPatterns(name: string): string[] {
+  const exact = escapeLike(name);
+  return [exact, ...ENDINGS.map((ending) => `${exact}${ending}%`)];
+}
+
+/** The same rule as a Prisma filter. Prisma sends both of these as ILIKE patterns and escapes neither. */
+export function categoryWhere(name: string): Prisma.ItemWhereInput {
+  const exact = escapeLike(name);
+  return {
+    OR: [
+      { category: { equals: exact, mode: 'insensitive' } },
+      ...ENDINGS.map((ending) => ({ category: { startsWith: `${exact}${ending}`, mode: 'insensitive' as const } })),
+    ],
+  };
+}

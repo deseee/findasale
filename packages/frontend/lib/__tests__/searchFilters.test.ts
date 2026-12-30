@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FilterSidebar from '../../components/FilterSidebar';
-import type { SearchFilters } from '../../components/SearchFilterPanel';
-import { filtersFromQuery, itemSearchParams, queryWithItemFilters } from '../../hooks/useItemSearch';
-import { buildSearchHref, centsToDollars, describeFilters, dollarsToCents, panelFiltersFromQuery, savedFiltersFor } from '../searchFilters';
+import SearchFilterPanel, { type SearchFilters } from '../../components/SearchFilterPanel';
+import { filtersFromQuery, itemSearchParams, queryWithItemFilters, type SearchFacets } from '../../hooks/useItemSearch';
+import { buildSearchHref, centsToDollars, describeFilters, dollarsToCents, panelFiltersFromQuery, savedFiltersFor, saleStatusLabel } from '../searchFilters';
 
 const NO_FILTERS: SearchFilters = {
   priceMin: null, priceMax: null, condition: '', category: '', saleStatus: 'all', sortBy: 'recent', saleType: '', saleSubtype: '',
@@ -49,12 +49,19 @@ test('clearing the Items tab filters takes only those keys out of the address', 
   assert.equal(queryWithItemFilters(address, filtersFromQuery({ q: 'chair' })).toString(), 'q=chair&saleType=YARD');
 });
 
-test('the Items tab asks for the sale type and subtype of the address, and for neither when there is none', () => {
+test('the Items tab asks for the sale type, subtype and status of the address, and for none when there is none', () => {
   const filters = filtersFromQuery({ q: ' chair ', priceMin: '2000' });
-  assert.deepEqual(itemSearchParams(filters, { saleType: 'YARD', saleSubtype: 'moving' }), {
-    limit: 20, offset: 0, q: 'chair', saleType: 'YARD', saleSubtype: 'moving', priceMin: '20',
+  assert.deepEqual(itemSearchParams(filters, { saleType: 'YARD', saleSubtype: 'moving', saleStatus: 'active' }), {
+    limit: 20, offset: 0, q: 'chair', saleType: 'YARD', saleSubtype: 'moving', saleStatus: 'active', priceMin: '20',
   });
-  assert.deepEqual(itemSearchParams(filters, { saleType: '', saleSubtype: '' }), { limit: 20, offset: 0, q: 'chair', priceMin: '20' });
+  assert.equal(itemSearchParams(filters, { saleType: '', saleSubtype: '', saleStatus: 'upcoming' }).saleStatus, 'upcoming');
+  for (const saleStatus of ['', 'all', 'over']) {
+    assert.deepEqual(itemSearchParams(filters, { saleType: '', saleSubtype: '', saleStatus }), { limit: 20, offset: 0, q: 'chair', priceMin: '20' });
+  }
+});
+
+test('a sale status is named as in the filter panel, and all sales have no name', () => {
+  assert.deepEqual(['active', 'upcoming', 'all', '', 'over', undefined].map(saleStatusLabel), ['Active Now', 'Upcoming', '', '', '', '']);
 });
 
 test('the first value counts for a key that is in the address twice, on every tab', () => {
@@ -78,6 +85,52 @@ test('a category from the other tabs is ticked on the Items tab, also one it doe
     );
     assert.equal((html.match(/checked=""/g) || []).length, 1, category);
   }
+});
+
+const sidebar = (query: Record<string, string>, facets: SearchFacets | null = null) =>
+  renderToStaticMarkup(
+    React.createElement(FilterSidebar, {
+      filters: filtersFromQuery(query), facets, onChange: () => undefined, onClear: () => undefined, mobileOpen: true, onMobileClose: () => undefined,
+    }),
+  );
+const panel = (filters: Partial<SearchFilters>, resultCount?: number | null) =>
+  renderToStaticMarkup(
+    React.createElement(SearchFilterPanel, { filters: { ...NO_FILTERS, ...filters }, onFiltersChange: () => undefined, resultCount }),
+  );
+/** The tags of some markup, without what they say or how they look. */
+const shape = (html: string) => (html.match(/<\/?[a-z0-9]+/g) || []).join('');
+
+test('the clear button is always in the markup, and only hidden while there is nothing to clear', () => {
+  const clear = (html: string) => Array.from(html.matchAll(/<button type="button" class="([^"]*)">Clear (?:all filters|Filters)</g)).map((m) => m[1].split(' ').includes('invisible'));
+  assert.deepEqual(clear(sidebar({})), [true, true]); // the sidebar and the drawer
+  assert.deepEqual(clear(panel({})), [true]);
+  for (const one of ['priceMin', 'priceMax', 'category', 'condition']) assert.deepEqual(clear(sidebar({ [one]: one === 'condition' ? 'USED' : '100' })), [false, false], one);
+  for (const one of [{ priceMin: 0 }, { priceMax: 100 }, { category: 'Art' }, { condition: 'USED' }, { saleStatus: 'active' as const }, { saleType: 'YARD' }]) assert.deepEqual(clear(panel(one)), [false]);
+});
+
+test('a typed price adds nothing to a panel and takes nothing out of it', () => {
+  assert.equal(shape(sidebar({ priceMin: '2000', priceMax: '5000' })), shape(sidebar({})));
+  assert.equal(shape(panel({ priceMin: 2000, priceMax: 5000 }, null)), shape(panel({}, 12))); // null: the new count is on its way
+});
+
+test('the panel says how many items there are, keeps the room while it waits, and says nothing where items are not looked for', () => {
+  assert.match(panel({}, 12), />12 items found with these filters</);
+  assert.match(panel({}, 1), />1 item found with these filters</);
+  assert.match(panel({}, null), /<p class="[^"]*">\u00a0<\/p>/);
+  assert.doesNotMatch(panel({}), /found|\u00a0/);
+});
+
+test('each filter shows what ticking it would find: longer names added up, 0 for none, nothing before the counts are there', () => {
+  const facets: SearchFacets = {
+    categories: [{ name: 'Collectibles', count: 5 }, { name: 'Collectibles:Comics', count: 20 }, { name: 'Home & Garden:Lamps', count: 7 }, { name: 'Articles', count: 3 }],
+    conditions: [{ name: 'USED', count: 32 }, { name: 'Very Good', count: 3 }], // a tick on Used does not find the last one
+    priceRange: null,
+  };
+  const counts = (html: string) => Object.fromEntries(Array.from(html.matchAll(/capitalize[^>]*>([^<]+)<\/span>(?:<span[^>]*>(\d+)<)?/g)).map((m) => [m[1], m[2]]));
+  const shown = counts(sidebar({}, facets));
+  assert.deepEqual([shown.collectibles, shown.home, shown.art, shown.clothing], ['25', '7', '0', '0']);
+  assert.deepEqual([shown.Used, shown.New], ['32', '0']);
+  assert.deepEqual(Array.from(new Set(Object.values(counts(sidebar({}))))), [undefined]);
 });
 
 test('Save Search stores every filter that narrows the search, prices in cents, and the re-run link gives them back', () => {

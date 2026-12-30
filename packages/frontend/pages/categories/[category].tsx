@@ -3,18 +3,20 @@
  * Lists all available items in the given category across published sales.
  * ADR-074 Phase 2: Includes trending items from eBay by category.
  */
-import React from 'react';
+import React, { useRef } from 'react';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { GetStaticProps, GetStaticPaths } from 'next';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { formatCategoryLabel } from '../../lib/itemConstants';
 import { SkeletonCard } from '../../components/SkeletonCards';
 import { getItemImageUrl } from '../../lib/imageUtils';
 import { serverFetch } from '@/lib/serverFetch';
+import { firstValue } from '../../lib/searchFilters';
+import { MORE_BUTTON } from '../../components/moreButton';
 
 const CATEGORIES = [
   'furniture', 'clothing', 'electronics', 'books', 'antiques',
@@ -116,32 +118,48 @@ const TrendingSection: React.FC<{ categorySlug: string; categoryLabel: string }>
   );
 };
 
+interface CategoryItems {
+  category: string;
+  items: any[];
+  pagination: { total: number; page: number; pages: number };
+}
+
 interface CategoryPageProps {
-  initialData?: {
-    category: string;
-    items: any[];
-    pagination: { total: number; page: number; pages: number };
-  };
+  initialData?: CategoryItems;
 }
 
 const CategoryPage = ({ initialData }: CategoryPageProps) => {
   const router = useRouter();
   const { category } = router.query as { category: string };
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['category-items', category],
-    queryFn: async () => {
-      const res = await api.get(`/search/categories/${category}`);
-      return res.data as {
-        category: string;
-        items: any[];
-        pagination: { total: number; page: number; pages: number };
-      };
+  // More stored categories a card on /categories stands for, see categoryHref
+  const also = firstValue(router.query.also);
+
+  const { data, isLoading, isError, isFetchNextPageError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['category-items', category, also],
+    queryFn: async ({ pageParam }) => {
+      const res = await api.get(`/search/categories/${encodeURIComponent(category)}`, {
+        params: { ...(also ? { also } : {}), ...(pageParam > 1 ? { page: pageParam } : {}) },
+      });
+      return res.data as CategoryItems;
     },
+    initialPageParam: 1,
+    getNextPageParam: ({ pagination }: CategoryItems) => (pagination.page < pagination.pages ? pagination.page + 1 : undefined),
     enabled: !!category,
     staleTime: 60_000,
-    initialData: initialData && category ? initialData : undefined,
+    // Made on the server for the category alone
+    initialData: initialData && category && !also ? { pages: [initialData], pageParams: [1] } : undefined,
   });
+  const total = data?.pages[0].pagination.total ?? 0;
+  // An item listed between two loads moves the pages along, so the next one can repeat an item already shown
+  const loaded = data?.pages.flatMap((page) => page.items) ?? [];
+  const items = loaded.filter((item, i) => loaded.findIndex((other) => other.id === item.id) === i);
+  const shownRef = useRef<HTMLParagraphElement>(null);
+  const showMore = async () => {
+    if (isFetchingNextPage) return;
+    const { hasNextPage: more } = await fetchNextPage();
+    if (!more) shownRef.current?.focus({ preventScroll: true }); // the button is gone, so its focus goes to the status line
+  };
 
   const label = category
     ? formatCategoryLabel(category)
@@ -225,7 +243,7 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
         <h1 className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-1">{label}</h1>
         {!isLoading && data && (
           <p className="text-warm-500 dark:text-warm-400 text-sm mb-6">
-            {data.pagination.total} item{data.pagination.total !== 1 ? 's' : ''} available
+            {total} item{total !== 1 ? 's' : ''} available
           </p>
         )}
 
@@ -256,7 +274,7 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
               <SkeletonCard key={i} />
             ))}
           </div>
-        ) : isError ? (
+        ) : isError && !isFetchNextPageError ? (
           <div className="text-center py-16">
             <p className="text-5xl mb-4">😕</p>
             <p className="text-warm-700 dark:text-warm-300 text-lg mb-4">Failed to load items.</p>
@@ -267,7 +285,7 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
               Try Again
             </button>
           </div>
-        ) : !data || data.items.length === 0 ? (
+        ) : items.length === 0 ? (
           <div className="text-center py-16">
             <p className="text-5xl mb-4">📭</p>
             <h3 className="text-xl font-semibold text-warm-900 dark:text-warm-100 mb-2">No items in this category yet</h3>
@@ -282,8 +300,9 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
             </Link>
           </div>
         ) : (
+          <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {data.items.map((item) => (
+            {items.map((item) => (
               <Link
                 key={item.id}
                 href={`/items/${item.id}`}
@@ -316,6 +335,28 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
               </Link>
             ))}
           </div>
+          {hasNextPage && (
+            <div className="mt-6 text-center">
+              {isFetchNextPageError && !isFetchingNextPage && (
+                <p role="alert" className="mb-3 text-sm text-red-700 dark:text-red-300">
+                  Could not load more items. Please try again.
+                </p>
+              )}
+              {/* aria-disabled, not disabled: a keyboard user keeps their place while it loads */}
+              <button
+                type="button"
+                onClick={showMore}
+                aria-disabled={isFetchingNextPage}
+                className={`${MORE_BUTTON} ${isFetchingNextPage ? 'opacity-50 cursor-not-allowed' : ''}`}
+              >
+                {isFetchingNextPage ? 'Loading more items...' : 'Show more items'}
+              </button>
+            </div>
+          )}
+          <p ref={shownRef} role="status" tabIndex={-1} className="sr-only">
+            {isFetchingNextPage ? 'Loading more items' : `Showing ${items.length} of ${total} items`}
+          </p>
+          </>
         )}
       </main>
     </div>
@@ -340,17 +381,13 @@ export const getStaticProps: GetStaticProps = async ({ params }) => {
 
   try {
     const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || process.env.INTERNAL_API_URL || 'http://localhost:4000/api';
-    const res = await serverFetch(`${apiBaseUrl}/search/categories/${category}`);
+    const res = await serverFetch(`${apiBaseUrl}/search/categories/${encodeURIComponent(category)}`);
 
     if (!res.ok) {
       return { notFound: true };
     }
 
-    const data = await res.json() as {
-      category: string;
-      items: any[];
-      pagination: { total: number; page: number; pages: number };
-    };
+    const data = await res.json() as CategoryItems;
 
     return {
       props: {

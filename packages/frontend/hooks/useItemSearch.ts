@@ -8,7 +8,7 @@ import { useRouter } from 'next/router';
 import { useEffect, useRef } from 'react';
 import api from '../lib/api';
 import { normalizeConditionFilterValue } from '../lib/shopperCondition';
-import { centsToDollars, dollarsToCents, firstValue, type AddressQuery } from '../lib/searchFilters';
+import { centsToDollars, dollarsToCents, firstValue, saleStatusLabel, type AddressQuery } from '../lib/searchFilters';
 
 export interface ItemSearchFilters {
   q: string;
@@ -51,12 +51,12 @@ export interface ItemSearchResponse {
 const LIMIT = 20;
 
 /** The other tabs' filters, as the address has them. */
-type SaleFilters = { saleType: string; saleSubtype: string };
+type SaleFilters = { saleType: string; saleSubtype: string; saleStatus: string };
 
 /** What GET /api/items/search is asked. */
 export function itemSearchParams(filters: ItemSearchFilters, saleFilters: SaleFilters): Record<string, string | number> {
   const { q, category, condition, priceMin, priceMax, sort, offset } = filters;
-  const { saleType, saleSubtype } = saleFilters;
+  const { saleType, saleSubtype, saleStatus } = saleFilters;
   const params: Record<string, string | number> = { limit: LIMIT, offset };
 
   if (q.trim()) params.q = q.trim();
@@ -64,6 +64,7 @@ export function itemSearchParams(filters: ItemSearchFilters, saleFilters: SaleFi
   if (condition) params.condition = condition;
   if (saleType) params.saleType = saleType;
   if (saleSubtype) params.saleSubtype = saleSubtype;
+  if (saleStatusLabel(saleStatus)) params.saleStatus = saleStatus;
   if (priceMin) params.priceMin = priceMin;
   if (priceMax) params.priceMax = priceMax;
   if (sort !== 'relevance') params.sort = sort;

@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import { SearchFacets, ItemSearchFilters } from '../hooks/useItemSearch';
+import { countInCategory } from '../lib/categoryMatch';
 import { SHOPPER_CONDITION_FILTER_OPTIONS, normalizeConditionFilterValue } from '../lib/shopperCondition';
 
 const CATEGORIES = [
@@ -30,18 +31,16 @@ interface FilterSidebarProps {
   onMobileClose?: () => void;
 }
 
+/** What ticking this choice would find. null while the counts are not there yet; none found is 0. */
 function countFor(
   facets: SearchFacets | null,
   type: 'categories' | 'conditions',
   name: string,
 ): number | null {
   if (!facets) return null;
-  if (type === 'conditions') {
-    // Facet names are canonical from the server; a legacy name (LIKE_NEW, GOOD, ...) still counts toward its canonical condition.
-    const matching = facets.conditions.filter((f) => normalizeConditionFilterValue(f.name) === name);
-    return matching.length > 0 ? matching.reduce((sum, f) => sum + f.count, 0) : null;
-  }
-  return facets.categories.find((f) => f.name.toLowerCase() === name.toLowerCase())?.count ?? null;
+  if (type === 'categories') return countInCategory(facets.categories, name);
+  // The server has already added the older condition words to these names
+  return facets.conditions.find((f) => f.name === name)?.count ?? 0;
 }
 
 const CheckRow = ({
@@ -168,15 +167,15 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
         </div>
       </div>
 
-      {/* Clear */}
-      {hasActiveFilters && (
-        <button
-          onClick={onClear}
-          className="w-full text-sm text-amber-700 hover:text-amber-900 underline text-left transition-colors"
-        >
-          Clear all filters
-        </button>
-      )}
+      {/* Clear: always here, hidden while there is nothing to clear. If it came and went, the panel would jump under
+          the pointer and the next click would land on something else. */}
+      <button
+        type="button"
+        onClick={onClear}
+        className={`w-full text-sm text-amber-700 hover:text-amber-900 underline text-left transition-colors ${hasActiveFilters ? '' : 'invisible'}`}
+      >
+        Clear all filters
+      </button>
     </div>
   );
 };
