@@ -39,9 +39,12 @@ jest.mock('../services/cloudAIService', () => ({
 jest.mock('../controllers/uploadController', () => ({ __esModule: true, upload: { single: () => (_q: unknown, _r: unknown, n: () => void) => n() } }));
 jest.mock('../controllers/searchNotificationController', () => ({ __esModule: true, notifyOnSearch: jest.fn() }));
 jest.mock('../services/unmetDemandService', () => ({ __esModule: true, captureUnmetDemand: jest.fn().mockResolvedValue(undefined) }));
+const mockSearchLimiter = (_q: unknown, _r: unknown, n: () => void) => n();
 jest.mock('../middleware/rateLimiter', () => ({
   __esModule: true,
-  searchLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+  get searchLimiter() {
+    return mockSearchLimiter;
+  },
 }));
 
 import searchRouter from '../routes/search';
@@ -150,6 +153,16 @@ describe('GET /api/search (anonymous)', () => {
     await handler('get', '/categories/:category')({ params: { category: 'Kitchen:Tins' }, query: { also: 'Tins, Other|Art', page: '2' } }, res);
     expect(res.statusCode).toBe(200);
     for (const [, ...params] of mockPrisma.$queryRawUnsafe.mock.calls) for (const name of ['Kitchen:Tins', 'Tins, Other', 'Art']) expect(params).toContain(name);
+  });
+
+  it('category browse asks for each name once, a bounded number of them, and is rate limited', async () => {
+    const also = [...Array.from({ length: 300 }, (_, i) => `Path ${i}`), 'path 1'].join('|');
+    await handler('get', '/categories/:category')({ params: { category: 'PATH 0' }, query: { also } }, makeRes());
+    const [, ...params] = mockPrisma.$queryRawUnsafe.mock.calls.find(([sql]: [string]) => sql.includes('COUNT('));
+    const names = params.filter((value: string) => !/[:&,]%$/.test(value));
+    expect(names).toHaveLength(100);
+    expect(names.slice(0, 3)).toEqual(['PATH 0', 'Path 1', 'Path 2']);
+    expect(mockRoutes.find((route) => route.path === '/categories/:category')!.handlers[0]).toBe(mockSearchLimiter);
   });
 
   it('visual search excludes embargoed items', async () => {

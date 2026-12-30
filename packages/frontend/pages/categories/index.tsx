@@ -10,7 +10,7 @@ import type { GetStaticProps } from 'next';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { formatCategoryLabel } from '../../lib/itemConstants';
-import { categoryHref, countInCategory } from '../../lib/categoryMatch';
+import { categoryHref, coinsPath, countInCategory } from '../../lib/categoryMatch';
 import { serverFetch } from '@/lib/serverFetch';
 
 const CATEGORY_ICONS: Record<string, string> = {
@@ -382,7 +382,8 @@ const PARENT_FALLBACK_ICONS: Array<[RegExp, string]> = [
  * parent. Detection: a year-range in parentheses "(YYYY-YY)" or "(YYYY-YYYY)",
  * or known numismatic series names paired with a parenthetical date.
  *
- * Returns the parent's label if the leaf should be rolled up, otherwise null.
+ * Returns the parent's label if the leaf should be rolled up, otherwise null. A name filed under something else
+ * ("Comics:Golden Age (1938-56)") is no coin, whatever years it holds.
  */
 const COIN_YEAR_RANGE = /\(\s*\d{4}\s*[-–]\s*\d{2,4}\s*\)/;
 const NUMISMATIC_SERIES = /(eisenhower|morgan|peace dollar|sacagawea|kennedy half|franklin half|walking liberty|barber|seated liberty|mercury dime|roosevelt dime|washington quarter|standing liberty|buffalo nickel|jefferson nickel|lincoln cent|wheat (cent|penny)|indian head|flying eagle|liberty head|saint[- ]gaudens|double eagle|gold eagle|silver eagle|draped bust|capped bust|large cent|half cent|two cent|three cent|twenty cent|trade dollar)/i;
@@ -390,6 +391,7 @@ const NUMISMATIC_SERIES = /(eisenhower|morgan|peace dollar|sacagawea|kennedy hal
 function rollupLabel(rawCategory: string, formattedLabel: string): string | null {
   // A parenthetical year-range is the strongest grading/series signal; a known
   // coin series name (with or without a date) is also numismatic noise at top level.
+  if (coinsPath(rawCategory) === null) return null;
   if (
     COIN_YEAR_RANGE.test(formattedLabel) ||
     COIN_YEAR_RANGE.test(rawCategory) ||
@@ -434,6 +436,7 @@ interface GroupedCategory {
  * Keys are the LOWERCASE formatted label (after formatCategoryLabel).
  */
 const DISPLAY_NAME_OVERRIDES: Record<string, string> = {
+  'coins & paper money': 'Coins & Currency', // one card with the coin series, which opens all of it too
   'comics & graphic novels': 'Comics',
   'action figures & accessories': 'Action Figures',
   'diecast & toy vehicles': 'Toy Vehicles',
@@ -523,8 +526,8 @@ const CategoriesIndexPage = ({ initialData }: Props) => {
       const rolledUp = rollupLabel(rawCat, overridden);
       const displayLabel = rolledUp ?? overridden;
       const groupKey = normalizeKey(displayLabel);
-      // A rolled-up card's page carries the parent's name; the coin series follow it
-      const names = rolledUp ? [rolledUp, rawCat] : [rawCat];
+      // A rolled-up card's page carries the parent's name; where the coin series are filed follows it
+      const names = rolledUp ? [rolledUp, coinsPath(rawCat) ?? rawCat] : [rawCat];
 
       const existing = grouped.get(groupKey);
       if (existing) {

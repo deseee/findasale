@@ -19,6 +19,19 @@ export function categoryPatterns(name: string): string[] {
   return [exact, ...ENDINGS.map((ending) => `${exact}${ending}%`)];
 }
 
+// A card on /categories stands for a few dozen stored names at the very most
+const MAX_NAMES = 100;
+
+/** The names a category page is asked for: each once whatever its case, no blank ones, and not without end. */
+export function distinctNames(names: string[]): string[] {
+  const seen = new Set<string>();
+  const distinct = names.filter((name) => {
+    const key = name.toLowerCase();
+    return name.trim() !== '' && !seen.has(key) && seen.add(key);
+  });
+  return distinct.slice(0, MAX_NAMES);
+}
+
 /** The same rule as a Prisma filter. Prisma sends both of these as ILIKE patterns and escapes neither. */
 export function categoryWhere(name: string): Prisma.ItemWhereInput {
   const exact = escapeLike(name);

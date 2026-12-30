@@ -44,7 +44,9 @@ export interface SearchQuery {
   saleStatus?: 'active' | 'upcoming';
   priceMin?: number;
   priceMax?: number;
-  /** ending_soon also leaves out the items of a sale that is over. */
+  /** Leaves out the items of a sale that is over. */
+  notOver?: boolean;
+  /** ending_soon always means notOver too. */
   sort?: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'ending_soon';
   limit?: number;
   offset?: number;
@@ -91,19 +93,45 @@ interface TextMatch {
   index: { fn: 'plainto_tsquery' | 'to_tsquery'; words: string } | null;
 }
 
+/** The bound values of one query: bind adds one and gives its name in the SQL. */
+function boundValues() {
+  const params: (string | number | Date)[] = [];
+  return { params, bind: (value: string | number | Date) => `$${params.push(value)}` };
+}
+
+// More than anyone types from a title. A much longer pattern finds nothing and keeps the database busy for seconds.
+const MAX_PHRASE = 100;
+
+/** The search text as a pattern for ~*: whole words, an s at the end allowed, any run of spaces for a space. */
+const wholeWords = (q: string): string =>
+  `(^|[^[:alnum:]])${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}('?s)?([^[:alnum:]]|$)`;
+
 /**
- * How the index looks for q: whole words, so "lamp" doesn't find a clamp. When no public item has the words, the last
- * one counts as the start of a word, so "lampsh" finds a lampshade. The other filters have no say in this, so ticking
- * one never changes which items the text means.
+ * The items that have q as whole words, so "lamp" doesn't find a clamp. The index leaves out common words and keeps
+ * "PS4/PS5" as one, so "the who" and "PS5" are also looked for in the title and the description as they are typed.
+ */
+function hasWords(q: string, tsquery: string, bind: (value: string) => string): string {
+  const inIndex = `i."searchVector" @@ ${tsquery}`;
+  if (q.length > MAX_PHRASE) return inIndex;
+  const pattern = bind(wholeWords(q));
+  return `${inIndex} OR i.title ~* ${pattern} OR i.description ~* ${pattern}`;
+}
+
+/**
+ * How the index looks for q: whole words. When no public item has them, the last one counts as the start of a word, so
+ * "lampsh" finds a lampshade. The other filters have no say in this, so ticking one never changes which items the text
+ * means.
  */
 async function indexMatch(q: string): Promise<TextMatch> {
   const whole: TextMatch = { q, index: { fn: 'plainto_tsquery', words: q } };
   const words = q.match(/[\p{L}\p{N}]+/gu);
   if (!words) return whole;
+  const { params, bind } = boundValues();
+  const wordsMatch = hasWords(q, `plainto_tsquery('english', ${bind(q)})`, bind);
   const [row] = await prisma.$queryRawUnsafe<{ found: boolean }[]>(
     `SELECT EXISTS (SELECT 1 ${PUBLIC_ITEMS_SQL}
-      AND i."searchVector" @@ plainto_tsquery('english', $1)) AS found`,
-    q,
+      AND (${wordsMatch})) AS found`,
+    ...params,
   );
   return row?.found ? whole : { q, index: { fn: 'to_tsquery', words: `${words.join(' & ')}:*` } };
 }
@@ -126,8 +154,7 @@ async function withTextMatch<T>(q: string | undefined, run: (text: TextMatch | n
 // ---------------------------------------------------------------------------
 /** The items a search finds. `leaveOut` drops one filter, for the counts beside that filter's own choices. */
 function matching(query: SearchQuery, text: TextMatch | null, leaveOut?: 'category' | 'condition' | 'price') {
-  const params: (string | number | Date)[] = [];
-  const bind = (value: string | number | Date) => `$${params.push(value)}`;
+  const { params, bind } = boundValues();
   const sql = [PUBLIC_ITEMS_SQL];
   let score = 'NULL';
 
@@ -137,7 +164,7 @@ function matching(query: SearchQuery, text: TextMatch | null, leaveOut?: 'catego
     let words = `i.title ILIKE ${like} OR i.description ILIKE ${like} OR i.category ILIKE ${like}`;
     if (text.index) {
       const tsquery = `${text.index.fn}('english', ${bind(text.index.words)})`;
-      words = `i."searchVector" @@ ${tsquery}`;
+      words = hasWords(text.q, tsquery, bind);
       score = `ts_rank_cd(i."searchVector", ${tsquery})`;
     }
     sql.push(`AND (${words}
@@ -147,9 +174,13 @@ function matching(query: SearchQuery, text: TextMatch | null, leaveOut?: 'catego
   }
 
   const { category, condition, saleId, saleType, saleSubtype, saleStatus, priceMin, priceMax, sort, now = new Date() } = query;
+  const notOver = query.notOver || sort === 'ending_soon';
   const categories = [category ?? []].flat().filter((name) => name.trim());
   if (categories.length > 0 && leaveOut !== 'category') {
-    sql.push(`AND i.category ILIKE ANY(ARRAY[${categories.flatMap(categoryPatterns).map(bind).join(', ')}])`);
+    // The names are held against each stored category once, not against every item. OFFSET 0 keeps the two steps
+    // apart: without it Postgres moves the patterns back into the scan of the items.
+    sql.push(`AND i.category IN (SELECT c FROM (SELECT DISTINCT category AS c FROM "Item" OFFSET 0) d
+        WHERE c ILIKE ANY(ARRAY[${categories.flatMap(categoryPatterns).map(bind).join(', ')}]))`);
   }
   // Condition matches the canonical value AND legacy spellings (LIKE_NEW, GOOD, FAIR, POOR, ...), so old rows and
   // old bookmarked links still resolve. Case-insensitive; see utils/conditionFilter.ts.
@@ -164,7 +195,7 @@ function matching(query: SearchQuery, text: TextMatch | null, leaveOut?: 'catego
   } else if (saleStatus === 'upcoming') {
     sql.push(`AND s."isOngoing" = false AND s."startDate" > ${bind(now)}`);
   }
-  if (sort === 'ending_soon') sql.push(`AND (s."isOngoing" = true OR s."endDate" >= ${bind(now)})`);
+  if (notOver) sql.push(`AND (s."isOngoing" = true OR s."endDate" >= ${bind(now)})`);
   if (leaveOut !== 'price') {
     if (priceMin !== undefined && priceMin !== null) sql.push(`AND i.price >= ${bind(priceMin)}`);
     if (priceMax !== undefined && priceMax !== null) sql.push(`AND i.price <= ${bind(priceMax)}`);

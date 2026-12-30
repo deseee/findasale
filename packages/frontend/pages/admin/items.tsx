@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
 import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
+import { newestRequest } from '../../lib/newestRequest';
 
 interface Item {
   id: string;
@@ -33,6 +34,7 @@ const AdminItems = () => {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const nextRequest = useRef(newestRequest()).current;
   const [searchTimeout, setSearchTimeout] = useState<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
@@ -42,6 +44,7 @@ const AdminItems = () => {
   }, [user, isLoading, router]);
 
   const fetchItems = useCallback(async (p = 1, searchTerm = '', statusFilter = '') => {
+    const isNewest = nextRequest(); // an answer that a newer one has overtaken is dropped
     try {
       setLoading(true);
       const params = new URLSearchParams();
@@ -50,17 +53,19 @@ const AdminItems = () => {
       if (statusFilter) params.append('status', statusFilter);
 
       const res = await api.get(`/admin/items?${params.toString()}`);
+      if (!isNewest()) return;
       setItems(res.data.items || []);
       setPagination(res.data.pagination || { page: p, total: 0, pages: 1 });
       setPage(p);
       setError('');
     } catch (err) {
+      if (!isNewest()) return;
       console.error('Error fetching items:', err);
       setError('Failed to load items');
     } finally {
-      setLoading(false);
+      if (isNewest()) setLoading(false);
     }
-  }, []);
+  }, [nextRequest]);
 
   useEffect(() => {
     if (user?.roles?.includes('ADMIN')) {

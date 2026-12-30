@@ -15,6 +15,7 @@ import { buildSearchHref, centsToDollars, describeFilters, dollarsToCents, panel
 const NO_FILTERS: SearchFilters = {
   priceMin: null, priceMax: null, condition: '', category: '', saleStatus: 'all', sortBy: 'recent', saleType: '', saleSubtype: '',
 };
+const NO_SALE_FILTERS = { saleType: '', saleSubtype: '', saleStatus: '', sortBy: '' };
 const queryOf = (href: string) => Object.fromEntries(new URL(href, 'https://example.test').searchParams);
 
 test('cents and dollars convert both ways, and no price stays no price', () => {
@@ -51,13 +52,33 @@ test('clearing the Items tab filters takes only those keys out of the address', 
 
 test('the Items tab asks for the sale type, subtype and status of the address, and for none when there is none', () => {
   const filters = filtersFromQuery({ q: ' chair ', priceMin: '2000' });
-  assert.deepEqual(itemSearchParams(filters, { saleType: 'YARD', saleSubtype: 'moving', saleStatus: 'active' }), {
+  assert.deepEqual(itemSearchParams(filters, { ...NO_SALE_FILTERS, saleType: 'YARD', saleSubtype: 'moving', saleStatus: 'active' }), {
     limit: 20, offset: 0, q: 'chair', saleType: 'YARD', saleSubtype: 'moving', saleStatus: 'active', priceMin: '20',
   });
-  assert.equal(itemSearchParams(filters, { saleType: '', saleSubtype: '', saleStatus: 'upcoming' }).saleStatus, 'upcoming');
+  assert.equal(itemSearchParams(filters, { ...NO_SALE_FILTERS, saleStatus: 'upcoming' }).saleStatus, 'upcoming');
   for (const saleStatus of ['', 'all', 'over']) {
-    assert.deepEqual(itemSearchParams(filters, { saleType: '', saleSubtype: '', saleStatus }), { limit: 20, offset: 0, q: 'chair', priceMin: '20' });
+    assert.deepEqual(itemSearchParams(filters, { ...NO_SALE_FILTERS, saleStatus }), { limit: 20, offset: 0, q: 'chair', priceMin: '20' });
   }
+});
+
+test('beside Ending Soon the Items tab leaves out the sales that are over too, in that order until the shopper picks one', () => {
+  const asks = (query: Record<string, string>) => {
+    const { notOver, sort } = itemSearchParams(filtersFromQuery(query), { ...NO_SALE_FILTERS, sortBy: query.sortBy ?? '' });
+    return { notOver, sort };
+  };
+  assert.deepEqual(asks({ sortBy: 'ending_soon' }), { notOver: 'true', sort: 'ending_soon' });
+  assert.deepEqual(asks({ sortBy: 'ending_soon', sort: 'newest' }), { notOver: 'true', sort: 'newest' });
+  assert.deepEqual(asks({ sortBy: 'ending_soon', sort: 'relevance' }), { notOver: 'true', sort: undefined });
+  for (const query of [{}, { sortBy: 'price_asc' }, { sort: 'ending_soon' }]) assert.deepEqual(asks(query), { notOver: undefined, sort: undefined });
+});
+
+test('the address holds an Items order only when it is not the one it has by itself', () => {
+  const soon = { q: 'chair', sortBy: 'ending_soon' };
+  const sortFor = (address: Record<string, string>, sort: any) => queryWithItemFilters(address, { ...filtersFromQuery(address), sort }).get('sort');
+  assert.equal(sortFor(soon, 'ending_soon'), null);
+  assert.equal(sortFor(soon, 'relevance'), 'relevance'); // picked on purpose
+  assert.equal(sortFor({ q: 'chair' }, 'relevance'), null);
+  assert.equal(filtersFromQuery({ ...soon, sort: 'relevance' }).sort, 'relevance');
 });
 
 test('a sale status is named as in the filter panel, and all sales have no name', () => {
@@ -87,10 +108,10 @@ test('a category from the other tabs is ticked on the Items tab, also one it doe
   }
 });
 
-const sidebar = (query: Record<string, string>, facets: SearchFacets | null = null) =>
+const sidebar = (query: Record<string, string>, facets: SearchFacets | null = null, more: { facetsAreOld?: boolean; endingSoon?: boolean } = {}) =>
   renderToStaticMarkup(
     React.createElement(FilterSidebar, {
-      filters: filtersFromQuery(query), facets, onChange: () => undefined, onClear: () => undefined, mobileOpen: true, onMobileClose: () => undefined,
+      filters: filtersFromQuery(query), facets, ...more, onChange: () => undefined, onClear: () => undefined, mobileOpen: true, onMobileClose: () => undefined,
     }),
   );
 const panel = (filters: Partial<SearchFilters>, resultCount?: number | null) =>
@@ -131,6 +152,25 @@ test('each filter shows what ticking it would find: longer names added up, 0 for
   assert.deepEqual([shown.collectibles, shown.home, shown.art, shown.clothing], ['25', '7', '0', '0']);
   assert.deepEqual([shown.Used, shown.New], ['32', '0']);
   assert.deepEqual(Array.from(new Set(Object.values(counts(sidebar({}))))), [undefined]);
+});
+
+test('counts of the search before are faded and not read out, and nothing moves for them', () => {
+  const facets: SearchFacets = { categories: [{ name: 'Home', count: 7 }], conditions: [{ name: 'USED', count: 32 }], priceRange: null };
+  const countTags = (html: string) => Array.from(html.matchAll(/<span class="text-xs[^"]*"[^>]*>\d+</g)).map((m) => m[0]);
+  const [now, old] = [sidebar({}, facets), sidebar({}, facets, { facetsAreOld: true })];
+  assert.equal(countTags(old).length, countTags(now).length);
+  assert.ok(countTags(old).length > 0);
+  for (const tag of countTags(old)) assert.match(tag, /opacity-30.*aria-hidden="true"/);
+  for (const tag of countTags(now)) assert.doesNotMatch(tag, /opacity-30|aria-hidden/);
+  assert.equal(shape(old), shape(now));
+  assert.equal(old.replace(/<[^>]*>/g, ''), now.replace(/<[^>]*>/g, ''));
+});
+
+test('the sidebar offers the order Ending Soon only while the other tabs have it', () => {
+  const orders = (html: string) => Array.from(html.matchAll(/<option value="([^"]*)"( selected="")?/g)).map((m) => m[1] + (m[2] ? '*' : ''));
+  assert.ok(!orders(sidebar({})).join().includes('ending_soon'));
+  assert.ok(orders(sidebar({ sortBy: 'ending_soon' }, null, { endingSoon: true })).includes('ending_soon*'));
+  assert.ok(orders(sidebar({ sortBy: 'ending_soon', sort: 'newest' }, null, { endingSoon: true })).includes('newest*'));
 });
 
 test('Save Search stores every filter that narrows the search, prices in cents, and the re-run link gives them back', () => {

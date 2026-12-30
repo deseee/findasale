@@ -60,6 +60,8 @@ const matched = (call: any[]) =>
     .replace(/ (ORDER BY|AND i\.(category|condition) IS NOT NULL GROUP BY) .*$/, '')
     .replace(/\$(\d+)/g, (_, n) => JSON.stringify(paramsOf(call)[Number(n) - 1]))
     .trim();
+/** The pattern for a search text that has no pattern characters in it. */
+const phrase = (q: string) => `(^|[^[:alnum:]])${q}('?s)?([^[:alnum:]]|$)`;
 /** Runs with the text index out of order. */
 const withoutIndex = async (run: () => Promise<unknown>) => {
   const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -103,7 +105,7 @@ describe('searchItems condition filter', () => {
     const call = callOf('list');
     const sql = sqlOf(call);
     const params = paramsOf(call);
-    expect(sql).toContain('AND i.category ILIKE ANY(ARRAY[$1, $2, $3, $4])');
+    expect(sql).toContain('WHERE c ILIKE ANY(ARRAY[$1, $2, $3, $4])');
     expect(sql).toContain('AND UPPER(i.condition) IN ($5)');
     expect(sql).toContain('AND i.price >= $6');
     expect(sql).toContain('LIMIT $7 OFFSET $8');
@@ -178,7 +180,7 @@ describe('sale type, subtype and status', () => {
       expect(sqlOf(call)).not.toMatch(/saleType|saleSubtype|startDate|endDate/);
       expectAllBound(call);
     }
-    expect(paramsOf(callOf('list'))).toEqual(['%chair%', 'chair', 'chair', 20, 0]);
+    expect(paramsOf(callOf('list'))).toEqual(['%chair%', 'chair', 'chair', phrase('chair'), 20, 0]);
   });
 
   it('active and upcoming hold the sale dates against one time; a permanent shop is always active and never upcoming', async () => {
@@ -266,7 +268,18 @@ describe('one rule for which items match', () => {
     expect(paramsOf(callOf('count'))).toEqual(['Kitchen:Tins', 'Collectibles:Tins'].flatMap((name) => [name, `${name}:%`, `${name} &%`, `${name},%`]));
     mockPrisma.$queryRawUnsafe.mockClear();
     await searchItemIds({ category: ' ' }, { items: true });
-    expect(sqlOf(callOf('count'))).not.toContain('i.category ILIKE');
+    expect(sqlOf(callOf('count'))).not.toContain('ILIKE');
+  });
+
+  it('category names are held against the stored categories once, not against every item', async () => {
+    await searchItems({ category: 'Home' });
+    for (const call of calls()) {
+      const sql = sqlOf(call).replace(/\s+/g, ' ');
+      if (kindOf(sql) === 'category') expect(sql).not.toContain('ILIKE');
+      else expect(sql).toContain('AND i.category IN (SELECT c FROM (SELECT DISTINCT category AS c FROM "Item" OFFSET 0) d WHERE c ILIKE ANY(ARRAY[$1, $2, $3, $4]))');
+      expect(sql).not.toContain('i.category ILIKE');
+      expectAllBound(call);
+    }
   });
 
   it('every order ends in the id, so no item is on two pages', async () => {
@@ -283,9 +296,14 @@ describe('one rule for which items match', () => {
     expect(await orderFor('ending_soon')).toBe('s."isOngoing" ASC, s."endDate" ASC, i."createdAt" DESC, i.id');
   });
 
-  it('ending soon leaves out the items of a sale that is over, everywhere', async () => {
+  it.each([
+    ['ending soon', { sort: 'ending_soon' as const }],
+    ['notOver with another order', { sort: 'newest' as const, notOver: true }],
+  ])('%s leaves out the items of a sale that is over, in the rows, the total, the counts and the sales', async (_label, query) => {
     const now = new Date('2026-12-01T10:00:00Z');
-    await searchItemIds({ sort: 'ending_soon', now }, { items: true, sales: true });
+    await searchItemIds({ ...query, now }, { items: true, sales: true });
+    await searchItems({ ...query, now });
+    expect(new Set(kinds())).toEqual(new Set(['category', 'condition', 'count', 'list', 'price', 'sales']));
     for (const call of calls()) {
       expect(sqlOf(call)).toContain('AND (s."isOngoing" = true OR s."endDate" >= $1)');
       expect(paramsOf(call)[0]).toBe(now);
@@ -293,24 +311,78 @@ describe('one rule for which items match', () => {
   });
 });
 
+describe('GET /api/items/search as the Items tab asks beside ending soon', () => {
+  it('finds the same items whatever the order, and takes ending soon as an order', async () => {
+    const found = async (query: Record<string, string>) => {
+      mockPrisma.$queryRawUnsafe.mockClear();
+      await get({ q: 'chair', ...query });
+      return { over: sqlOf(callOf('count')).includes('s."endDate" >='), order: sqlOf(callOf('list')).match(/ORDER BY (\S+)/)![1] };
+    };
+    expect(await found({ notOver: 'true', sort: 'ending_soon' })).toEqual({ over: true, order: 's."isOngoing"' });
+    expect(await found({ notOver: 'true', sort: 'price_asc' })).toEqual({ over: true, order: 'i.price' });
+    expect(await found({ notOver: 'true' })).toEqual({ over: true, order: '"relevanceScore"' });
+    for (const notOver of ['false', '', '1']) expect((await found({ notOver })).over).toBe(false);
+  });
+});
+
 describe('the search text', () => {
   /** The part of a query that looks for the text, with its values filled in. */
-  const textOf = (call: any[]) => matched(call).match(/AND \((?:i\."searchVector"|i\.title).*?\]\)/)![0];
+  const textOf = (call: any[]) => matched(call).match(/AND \((?:i\."searchVector"|i\.title).*? OR s\.tags @> ARRAY\[.*?\]\)/)![0];
   const textsOf = () => new Set(calls().filter((call) => kindOf(sqlOf(call)) !== 'probe').map(textOf));
+  const typed = (q: string) => `OR i.title ~* ${JSON.stringify(phrase(q))} OR i.description ~* ${JSON.stringify(phrase(q))}`;
   const others = (q: string) => `OR o."businessName" ILIKE "%${q}%" OR i.tags @> ARRAY["${q}"] OR s.tags @> ARRAY["${q}"])`;
 
   it('looks for whole words when some public item has them, the same way in every query', async () => {
     await searchItems({ q: ' lamp ', category: 'Home' });
     await searchItemIds({ q: 'lamp' }, { items: true, sales: true });
-    expect([...textsOf()]).toEqual([`AND (i."searchVector" @@ plainto_tsquery('english', "lamp") ${others('lamp')}`]);
+    expect([...textsOf()]).toEqual([`AND (i."searchVector" @@ plainto_tsquery('english', "lamp") ${typed('lamp')} ${others('lamp')}`]);
+  });
+
+  it('the test for the words looks for them the same way, in the index and as they are typed', async () => {
+    await searchItemIds({ q: 'the who' }, { items: true });
+    expect(matched(callOf('probe'))).toContain(`AND (i."searchVector" @@ plainto_tsquery('english', "the who") OR i.title ~* ${JSON.stringify(phrase('the\\s+who'))} OR i.description ~*`);
+    expectAllBound(callOf('probe'));
+    mockPrisma.$queryRawUnsafe.mockClear();
+    await newItemIdsFor('the who', new Date()); // alerts too
+    expect(paramsOf(callOf('list'))[3]).toBe(phrase('the\\s+who'));
+  });
+
+  it.each([
+    ['the who', ['The Who LP', 'Signed by the  WHO, 1970'], ['Whole set', 'The Whole Who', 'Bathe who']],
+    ['PS5', ['PS4/PS5 controller', 'ps5'], ['PS50 board', 'XPS5']],
+    ['saucer', ['Cup/Saucer set', 'saucers'], ['Saucerful']],
+    ['lamp', ['Lamp', 'two lamps', "the lamp's shade"], ['Clamp set', 'Lampshade']],
+    ['1950', ['1950s radio', "1950's radio"], ['Lot 19502', '21950']],
+    ['c++ (2nd)', ['Learn C++ (2nd) ed.'], ['Learn C (2nd) ed.', 'cccc 2nd']],
+    ['$5.00', ['Now $5.00'], ['Now $5x00']],
+    ['a|b[c]{2}\\d^', ['a|b[c]{2}\\d^'], ['a', 'bcc5']],
+    ['.*', [], ['anything', '']],
+    ['caf\u00e9', ['Caf\u00e9/bar'], ['Caf\u00e9teria']],
+  ])('%s as it is typed', async (q, finds, misses) => {
+    await searchItemIds({ q }, { items: true });
+    // Read as Postgres reads it: nothing in the pattern differs but the name of the letters and digits
+    const pattern = new RegExp(String(paramsOf(callOf('list'))[3]).replace(/\[:alnum:\]/g, '\\p{L}\\p{N}'), 'iu');
+    expect([...finds, ...misses].filter((title) => pattern.test(title))).toEqual(finds);
+  });
+
+  it('a text longer than any title is looked for in the index alone', async () => {
+    await searchItems({ q: 'chair '.repeat(17) });
+    for (const call of calls()) {
+      expect(sqlOf(call)).not.toContain('~*');
+      expect(sqlOf(call)).toContain('plainto_tsquery(');
+      expectAllBound(call);
+    }
+    mockPrisma.$queryRawUnsafe.mockClear();
+    await searchItems({ q: 'c'.repeat(100) });
+    for (const call of calls()) expect(sqlOf(call)).toContain('~*');
   });
 
   it('when none has them, the last word is the start of a word, and the filters have no say in that', async () => {
     answers.probe = [{ found: false }];
     await searchItems({ q: 'floor lampsh', category: 'Home', condition: 'NEW', priceMax: 5, saleType: 'YARD' });
-    expect(paramsOf(callOf('probe'))).toEqual(['floor lampsh']);
+    expect(paramsOf(callOf('probe'))).toEqual(['floor lampsh', phrase('floor\\s+lampsh')]);
     expect(sqlOf(callOf('probe'))).not.toMatch(/ILIKE|UPPER|i\.price|saleType/);
-    expect([...textsOf()]).toEqual([`AND (i."searchVector" @@ to_tsquery('english', "floor & lampsh:*") ${others('floor lampsh')}`]);
+    expect([...textsOf()]).toEqual([`AND (i."searchVector" @@ to_tsquery('english', "floor & lampsh:*") ${typed('floor\\s+lampsh')} ${others('floor lampsh')}`]);
     expect(sqlOf(callOf('list'))).toMatch(/ts_rank_cd\(i\."searchVector", to_tsquery\('english', \$3\)\) AS "relevanceScore"/);
   });
 
@@ -388,7 +460,7 @@ describe('newItemIdsFor', () => {
     answers.list = [{ id: 'n' }];
     expect(await newItemIdsFor(' lamp ', since)).toEqual(['n']);
     const call = callOf('list');
-    expect(sqlOf(call)).toContain('AND i."createdAt" > $4 ORDER BY');
-    expect(paramsOf(call)).toEqual(['%lamp%', 'lamp', 'lamp', since, 5000]);
+    expect(sqlOf(call)).toContain('AND i."createdAt" > $5 ORDER BY');
+    expect(paramsOf(call)).toEqual(['%lamp%', 'lamp', 'lamp', phrase('lamp'), since, 5000]);
   });
 });

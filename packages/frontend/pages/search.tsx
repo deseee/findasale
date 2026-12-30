@@ -19,6 +19,7 @@ import { SkeletonGrid } from '../components/SkeletonCards';
 // Sprint 4b: FTS item search
 import ItemSearch from '../components/ItemSearch';
 import FilterSidebar from '../components/FilterSidebar';
+import HeldRow from '../components/HeldRow';
 import { firstValue, panelFiltersFromQuery, saleStatusLabel, saleTypeLabel, savedFiltersFor } from '../lib/searchFilters';
 import ItemSearchResults from '../components/ItemSearchResults';
 import ItemCard from '../components/ItemCard'; // Feature 67: Use main ItemCard with social proof
@@ -318,16 +319,20 @@ const SearchPage = () => {
     saleType: firstValue(router.query.saleType),
     saleSubtype: firstValue(router.query.saleSubtype),
     saleStatus: firstValue(router.query.saleStatus),
+    sortBy: firstValue(router.query.sortBy),
   });
 
   useFilterSync(itemFilters, tab === 'items', setItemFilters);
 
   const itemHasActiveFilters = !!(itemFilters.category || itemFilters.condition || itemFilters.priceMin || itemFilters.priceMax);
 
+  const endingSoon = filters.sortBy === 'ending_soon';
   // Chosen on the other tabs, but they narrow the Items tab too, so it says so and lets each one go
   const saleFilterChips: { label: string; without: Partial<SearchFilters> }[] = [
     { label: saleTypeLabel(filters.saleType, filters.saleSubtype), without: { saleType: '', saleSubtype: '' } },
     { label: saleStatusLabel(filters.saleStatus), without: { saleStatus: 'all' as const } },
+    // Not only an order: it leaves out the items of sales that are over
+    { label: endingSoon ? 'Ending Soon' : '', without: { sortBy: 'recent' as const } },
   ].filter((chip) => chip.label);
   const isShowingVisualResults = visualResults && visualResults.results.length > 0;
   // A sale listed between two loads moves the pages along, so the next one can repeat a sale already shown.
@@ -469,12 +474,14 @@ const SearchPage = () => {
         )}
 
         {/* Two-column layout: desktop sidebar always visible, results gated by query length */}
-        <div className="flex gap-6">
+        <HeldRow className="flex gap-6">
           {/* Desktop filter sidebar: FTS facets on items tab, generic panel elsewhere */}
           {!isMobile && tab === 'items' ? (
             <FilterSidebar
               filters={itemFilters}
               facets={itemData?.facets ?? null}
+              facetsAreOld={itemsAreForOldSearch}
+              endingSoon={endingSoon}
               onChange={updateItemFilters}
               onClear={clearItemFilters}
             />
@@ -489,8 +496,9 @@ const SearchPage = () => {
             />
           ) : null}
 
-          {/* Main content area: results gated by query */}
-          <div className="flex-1 min-w-0">
+          {/* Main content area: results gated by query. Beside the panel it sticks too, so results that are shorter than
+              the row (see HeldRow) stay on the screen. */}
+          <div className="flex-1 min-w-0 md:self-start md:sticky md:top-24 lg:top-20">
             {/* Empty / short query state: inside flex so sidebar stays top-aligned */}
             {!q && !isShowingVisualResults && (
               <div className="text-center py-16">
@@ -531,7 +539,14 @@ const SearchPage = () => {
                       {t}
                       {/* A tab only knows the counts it has searched for */}
                       {!isLoading && t === 'sales' && tab !== 'items' && ` (${salesCountLabel})`}
-                      {!(tab === 'items' ? itemLoading : isLoading) && t === 'items' && tab !== 'sales' && ` (${itemsCount})`}
+                      {!(tab === 'items' ? itemLoading : isLoading) && t === 'items' && tab !== 'sales' && (
+                        <span
+                          className={`transition-opacity ${tab === 'items' && itemsAreForOldSearch ? 'opacity-30' : ''}`}
+                          aria-hidden={(tab === 'items' && itemsAreForOldSearch) || undefined}
+                        >
+                          {` (${itemsCount})`}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -683,6 +698,8 @@ const SearchPage = () => {
                           <FilterSidebar
                             filters={itemFilters}
                             facets={itemData?.facets ?? null}
+                            facetsAreOld={itemsAreForOldSearch}
+                            endingSoon={endingSoon}
                             onChange={updateItemFilters}
                             onClear={clearItemFilters}
                             mobileOpen={mobileFiltersOpen}
@@ -697,6 +714,7 @@ const SearchPage = () => {
                           limit={itemData?.limit ?? 20}
                           offset={itemData?.offset ?? 0}
                           isLoading={itemLoading}
+                          isOld={itemsAreForOldSearch}
                           isError={itemError}
                           query={itemFilters.q}
                           onPageChange={(newOffset) => updateItemFilters({ offset: newOffset })}
@@ -773,7 +791,7 @@ const SearchPage = () => {
               </>
             )}
           </div>
-        </div>
+        </HeldRow>
       </main>
     </div>
   );

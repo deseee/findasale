@@ -52,6 +52,8 @@ class MiniNode {
   hasAttribute(name: string) { return name in this.attributes; }
   addEventListener() {}
   removeEventListener() {}
+  focus() { this.ownerDocument.activeElement = this; }
+  getBoundingClientRect() { return { top: 0, height: 0, bottom: 0 }; }
   all(match: (node: MiniNode) => boolean): MiniNode[] {
     return this.childNodes.flatMap((node) => [...(match(node) ? [node] : []), ...node.all(match)]);
   }

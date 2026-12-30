@@ -2,7 +2,7 @@
  * The shopper category rule (utils/categoryFilter.ts): the SQL patterns and the Prisma filter, against a table of stored
  * categories. packages/frontend/lib/__tests__/categoryMatch.test.ts holds the page's counts to the same patterns.
  */
-import { categoryPatterns, categoryWhere, escapeLike } from '../utils/categoryFilter';
+import { categoryPatterns, categoryWhere, distinctNames, escapeLike } from '../utils/categoryFilter';
 
 const STORED = [
   'Home', 'HOME', 'Home & Garden', 'Home & Garden:Lamps', 'Home:Lamps', 'Homewares', 'Homemade & Craft', 'Clothing',
@@ -46,6 +46,12 @@ describe('shopper category filter', () => {
   ])('%s', (name, stored) => {
     expect(bySql(name)).toEqual(stored);
     expect(byPrisma(name)).toEqual(stored);
+  });
+
+  it('distinctNames keeps each name once whatever its case, no blank ones, the first hundred', () => {
+    expect(distinctNames(['Tins', '', 'tins', ' ', 'Tins ', 'Art', 'TINS'])).toEqual(['Tins', 'Tins ', 'Art']);
+    const many = Array.from({ length: 150 }, (_, i) => `Path ${i}`);
+    expect(distinctNames(many)).toEqual(many.slice(0, 100));
   });
 
   it('escapeLike leaves ordinary text alone', () => {

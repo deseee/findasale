@@ -135,7 +135,9 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
   // More stored categories a card on /categories stands for, see categoryHref
   const also = firstValue(router.query.also);
 
-  const { data, isLoading, isError, isFetchNextPageError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+  // Made on the server for the category alone
+  const fromServer = initialData && category ? { pages: [initialData], pageParams: [1] } : undefined;
+  const { data, isLoading, isPlaceholderData, isError, isFetchNextPageError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['category-items', category, also],
     queryFn: async ({ pageParam }) => {
       const res = await api.get(`/search/categories/${encodeURIComponent(category)}`, {
@@ -145,11 +147,14 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
     },
     initialPageParam: 1,
     getNextPageParam: ({ pagination }: CategoryItems) => (pagination.page < pagination.pages ? pagination.page + 1 : undefined),
-    enabled: !!category,
+    enabled: router.isReady && !!category,
     staleTime: 60_000,
-    // Made on the server for the category alone
-    initialData: initialData && category && !also ? { pages: [initialData], pageParams: [1] } : undefined,
+    initialData: also ? undefined : fromServer,
+    placeholderData: fromServer,
   });
+  // The first render doesn't know the ?also= of the address yet. Until then, and while the rest loads, the items of the
+  // category alone may be on the page (search engines read them there), but not the word that there are none.
+  const waiting = isLoading || !router.isReady || isPlaceholderData;
   const total = data?.pages[0].pagination.total ?? 0;
   // An item listed between two loads moves the pages along, so the next one can repeat an item already shown
   const loaded = data?.pages.flatMap((page) => page.items) ?? [];
@@ -241,9 +246,9 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
         </nav>
 
         <h1 className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-1">{label}</h1>
-        {!isLoading && data && (
+        {data && !(waiting && total === 0) && (
           <p className="text-warm-500 dark:text-warm-400 text-sm mb-6">
-            {total} item{total !== 1 ? 's' : ''} available
+            {isPlaceholderData ? '\u00a0' : `${total} item${total !== 1 ? 's' : ''} available`}
           </p>
         )}
 
@@ -268,7 +273,7 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
         {categorySlug && <TrendingSection categorySlug={categorySlug} categoryLabel={label} />}
 
         {/* Items grid */}
-        {isLoading ? (
+        {waiting && items.length === 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {Array.from({ length: 8 }).map((_, i) => (
               <SkeletonCard key={i} />
@@ -383,9 +388,10 @@ export const getStaticProps: GetStaticProps = async ({ params }) => {
     const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || process.env.INTERNAL_API_URL || 'http://localhost:4000/api';
     const res = await serverFetch(`${apiBaseUrl}/search/categories/${encodeURIComponent(category)}`);
 
-    if (!res.ok) {
+    if (res.status === 400 || res.status === 404) {
       return { notFound: true };
     }
+    if (!res.ok) throw new Error(`/search/categories returned ${res.status}`); // busy or down, not a missing category
 
     const data = await res.json() as CategoryItems;
 

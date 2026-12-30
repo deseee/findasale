@@ -12,7 +12,7 @@ import { optionalAuthenticate, AuthRequest } from '../middleware/auth';
 import { isAICostCeilingExceeded } from '../lib/aiCostTracker';
 import { takeVisitorAiCall, recordVisitorVisionCall } from '../lib/visitorAiBudget';
 import { captureUnmetDemand } from '../services/unmetDemandService';
-import { categoryPatterns, escapeLike } from '../utils/categoryFilter';
+import { categoryPatterns, distinctNames, escapeLike } from '../utils/categoryFilter';
 import { saleDateFields, withSaleDateFields } from '../utils/saleTimeZone';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // 2026-10-13: public lists never show items still in an early-access window
 
@@ -230,14 +230,14 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
  * Phase 29: Browse available items by category across all published sales. also: one card on /categories can stand for
  * several stored categories with the same name ("Kitchen:Tins", "Collectibles:Tins"), and opens all of them.
  */
-router.get('/categories/:category', async (req: Request, res: Response) => {
+router.get('/categories/:category', searchLimiter, async (req: Request, res: Response) => {
   try {
     const { category } = req.params;
     const validatedQuery = categoriesQuerySchema.parse(req.query);
     const { page, limit, also } = validatedQuery;
     const skip = (page - 1) * limit;
 
-    const categories = [category, ...also.split('|')];
+    const categories = distinctNames([category, ...also.split('|')]);
     const { ids, total } = await searchItemIds({ category: categories, sort: 'newest', limit, offset: skip }, { items: true });
     const items = await loadItems(ids);
 

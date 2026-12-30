@@ -20,10 +20,16 @@ const SORT_OPTIONS: { value: ItemSearchFilters['sort']; label: string }[] = [
   { value: 'price_asc', label: 'Price: Low → High' },
   { value: 'price_desc', label: 'Price: High → Low' },
 ];
+/** Offered while it is chosen on the other tabs, where it also leaves out the sales that are over. */
+const ENDING_SOON = { value: 'ending_soon' as const, label: 'Ending Soon' };
 
 interface FilterSidebarProps {
   filters: ItemSearchFilters;
   facets: SearchFacets | null;
+  /** The counts are for the search before this one: shown faded, in the same room, until the new ones are there. */
+  facetsAreOld?: boolean;
+  /** Offer the order "Ending Soon". */
+  endingSoon?: boolean;
   onChange: (next: Partial<ItemSearchFilters>) => void;
   onClear: () => void;
   /** Mobile: whether the drawer is open */
@@ -48,12 +54,14 @@ const CheckRow = ({
   value,
   selected,
   count,
+  countIsOld,
   onToggle,
 }: {
   label: string;
   value: string;
   selected: boolean;
   count: number | null;
+  countIsOld: boolean;
   onToggle: () => void;
 }) => (
   <label className="flex items-center gap-2 cursor-pointer py-1 group">
@@ -67,12 +75,17 @@ const CheckRow = ({
       {label}
     </span>
     {count !== null && (
-      <span className="text-xs text-warm-400 dark:text-gray-500">{count}</span>
+      <span
+        className={`text-xs text-warm-400 dark:text-gray-500 transition-opacity ${countIsOld ? 'opacity-30' : ''}`}
+        aria-hidden={countIsOld || undefined}
+      >
+        {count}
+      </span>
     )}
   </label>
 );
 
-const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSidebarProps, 'mobileOpen' | 'onMobileClose'>) => {
+const FiltersContent = ({ filters, facets, facetsAreOld = false, endingSoon, onChange, onClear }: Omit<FilterSidebarProps, 'mobileOpen' | 'onMobileClose'>) => {
   const hasActiveFilters =
     filters.category || filters.condition || filters.priceMin || filters.priceMax;
   // The other tabs write the category as "Furniture", and have some that aren't in this list
@@ -92,7 +105,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
           onChange={(e) => onChange({ sort: e.target.value as ItemSearchFilters['sort'], offset: 0 })}
           className="w-full text-sm border border-warm-300 dark:border-gray-600 rounded-lg px-3 py-2 bg-white dark:bg-gray-800 text-warm-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-amber-500"
         >
-          {SORT_OPTIONS.map((opt) => (
+          {(endingSoon ? [...SORT_OPTIONS, ENDING_SOON] : SORT_OPTIONS).map((opt) => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </select>
@@ -112,6 +125,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
               value={cat}
               selected={selected}
               count={countFor(facets, 'categories', cat)}
+              countIsOld={facetsAreOld}
               onToggle={() => onChange({ category: selected ? '' : cat, offset: 0 })}
             />
           );
@@ -133,6 +147,7 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
               value={opt.value}
               selected={selected}
               count={countFor(facets, 'conditions', opt.value)}
+              countIsOld={facetsAreOld}
               onToggle={() => onChange({ condition: selected ? '' : opt.value, offset: 0 })}
             />
           );
@@ -181,12 +196,9 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
 };
 
 const FilterSidebar: React.FC<FilterSidebarProps> = ({
-  filters,
-  facets,
-  onChange,
-  onClear,
   mobileOpen,
   onMobileClose,
+  ...content
 }) => (
   <>
     {/* Desktop: sticky sidebar */}
@@ -196,7 +208,7 @@ const FilterSidebar: React.FC<FilterSidebarProps> = ({
     >
       <div className="sticky top-24 lg:top-20 max-h-[calc(100vh-7rem)] overflow-y-auto bg-white dark:bg-gray-800 rounded-xl border border-warm-100 dark:border-gray-700 p-4 shadow-sm">
         <p className="text-base font-bold text-warm-900 dark:text-gray-200 mb-4">Filters</p>
-        <FiltersContent filters={filters} facets={facets} onChange={onChange} onClear={onClear} />
+        <FiltersContent {...content} />
       </div>
     </aside>
 
@@ -227,7 +239,7 @@ const FilterSidebar: React.FC<FilterSidebarProps> = ({
             </button>
           </div>
           <div className="overflow-y-auto px-4 py-4 flex-1">
-            <FiltersContent filters={filters} facets={facets} onChange={onChange} onClear={onClear} />
+            <FiltersContent {...content} />
           </div>
           <div className="px-4 py-3 border-t border-warm-100 dark:border-gray-700">
             <button

@@ -17,10 +17,11 @@ jest.mock('../middleware/rateLimitShared', () => ({
   createRateLimitStore: (prefix: string) => ({ prefix }),
   createBurstAlerter: () => () => undefined,
   getVerifiedSessionUserId: (req: any) => req.userId ?? null,
+  isTrustedServerRequest: (req: any) => req.headers['x-test-server'] === '1',
 }));
 
 import { globalLimitKey, globalLimitMax, ANONYMOUS_LIMIT, CRAWLER_LIMIT, SESSION_LIMIT } from '../middleware/globalLimitPolicy';
-import { geocodeLimiter } from '../middleware/rateLimiter';
+import { geocodeLimiter, searchLimiter } from '../middleware/rateLimiter';
 
 const read = (...path: string[]) => readFileSync(join(__dirname, '..', ...path), 'utf8');
 const req = (over: Record<string, unknown> = {}): any => ({ method: 'GET', ip: '198.51.100.7', headers: { 'user-agent': 'Mozilla/5.0' }, ...over });
@@ -58,6 +59,15 @@ describe('address lookups', () => {
     const routes = read('routes', 'geocode.ts');
     expect(routes.indexOf('router.use(geocodeLimiter)')).toBeGreaterThan(-1);
     expect(routes.indexOf('router.use(geocodeLimiter)')).toBeLessThan(routes.indexOf('router.get('));
+  });
+});
+
+describe('searches', () => {
+  it('are limited per visitor, but not the pages our own site builds from one address', () => {
+    const { max, skip } = (searchLimiter as any).options;
+    expect(max).toBe(50);
+    expect(skip(req())).toBe(false);
+    expect(skip(req({ headers: { 'x-test-server': '1' } }))).toBe(true);
   });
 });
 

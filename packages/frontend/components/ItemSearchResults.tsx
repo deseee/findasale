@@ -31,6 +31,8 @@ interface ItemSearchResultsProps {
   limit: number;
   offset: number;
   isLoading: boolean;
+  /** These are the results of the search before this one, on the page until the new ones are there. */
+  isOld?: boolean;
   isError: boolean;
   query: string;
   onPageChange: (newOffset: number) => void;
@@ -45,6 +47,7 @@ const ItemSearchResults: React.FC<ItemSearchResultsProps> = ({
   limit,
   offset,
   isLoading,
+  isOld = false,
   isError,
   query,
   onPageChange,
@@ -114,7 +117,8 @@ const ItemSearchResults: React.FC<ItemSearchResultsProps> = ({
     <div>
       {/* Result header */}
       <p
-        className="text-sm text-warm-500 mb-4"
+        className={`text-sm text-warm-500 mb-4 transition-opacity ${isOld ? 'opacity-30' : ''}`}
+        aria-busy={isOld}
         aria-live="polite"
         aria-atomic="true"
       >

@@ -11,7 +11,7 @@
 
 import rateLimit from 'express-rate-limit';
 import { Request } from 'express';
-import { createRateLimitStore, createBurstAlerter, getVerifiedSessionUserId } from './rateLimitShared'; // rate-limit hardening Item 1: Redis-backed store + sustained-429-burst alerting
+import { createRateLimitStore, createBurstAlerter, getVerifiedSessionUserId, isTrustedServerRequest } from './rateLimitShared'; // rate-limit hardening Item 1: Redis-backed store + sustained-429-burst alerting
 
 /**
  * Key generator: use user ID if authenticated, fall back to IP address.
@@ -145,6 +145,8 @@ export const searchLimiter = rateLimit({
   message: 'Too many search requests from this IP, please try again later.',
   standardHeaders: false,
   legacyHeaders: false,
+  // Our own site builds the category pages from a few shared addresses
+  skip: (req) => isTrustedServerRequest(req),
 });
 
 /**

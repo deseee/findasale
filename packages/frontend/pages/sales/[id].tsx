@@ -14,7 +14,7 @@ import { GetStaticPaths, GetStaticProps } from 'next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { formatCategoryLabel } from '../../lib/itemConstants';
-import { categoryMatches } from '../../lib/categoryMatch';
+import { pickedCategoryMatches } from '../../lib/categoryMatch';
 import { shopperConditionText } from '../../lib/shopperCondition';
 import { AUCTION_BUYER_PREMIUM_LABEL, buyerTotalWithPremium } from '../../lib/platformFees'; // one source of truth for the premium a shopper is shown
 import { useAuth } from '../../components/AuthContext';
@@ -669,6 +669,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
 
   // Feature #67: Fetch social proof metrics for this sale
   // Anon 401 reduction: only fetch when a real session exists — /api/social-proof/sale/:id requires auth.
+  const categoryPicks = sale?.tags?.length ? 'tags' : 'dropdown'; // the page shows one of the two
   const { data: saleSocialProof, isLoading: socialProofLoading } = useSaleSocialProof(id as string, saleExists && !!user);
 
   // #403: Family Bundle Pricing: fetch active bundles for this sale
@@ -1906,7 +1907,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                       <button onClick={() => { setSelectedCategory(null); setCurrentItemPage(1); setCategoryDropdownOpen(false); }} className={`w-full text-left px-4 py-2 text-sm ${selectedCategory === null ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 font-semibold' : 'text-warm-700 dark:text-gray-200 hover:bg-warm-50 dark:hover:bg-gray-700'}`}>All categories</button>
                       {Array.from(new Set(sale.items.map((item) => item.category?.toLowerCase()).filter(Boolean))).map((cat) => (
                         <button key={cat} onClick={() => { setSelectedCategory(cat as string); setCurrentItemPage(1); setCategoryDropdownOpen(false); }} className={`w-full text-left px-4 py-2 text-sm ${selectedCategory === cat ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 font-semibold' : 'text-warm-700 dark:text-gray-200 hover:bg-warm-50 dark:hover:bg-gray-700'}`}>
-                          {formatCategoryLabel(cat as string)} <span className="ml-1 text-warm-400">({sale.items.filter(i => categoryMatches(cat as string, i.category)).length})</span>
+                          {formatCategoryLabel(cat as string)} <span className="ml-1 text-warm-400">({sale.items.filter(i => pickedCategoryMatches(cat as string, i.category, 'dropdown')).length})</span>
                         </button>
                       ))}
                     </div>
@@ -1944,7 +1945,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 // While a search is active, counts reflect the matching items only.
                 const countItems = itemSearch
                   ? sale.items
-                      .filter((item) => selectedCategory === null || categoryMatches(selectedCategory, item.category))
+                      .filter((item) => pickedCategoryMatches(selectedCategory, item.category, categoryPicks))
                       .filter((item) => selectedRoom === null || item.roomTag === selectedRoom)
                       .filter(itemMatchesSearch)
                   : sale.items;
@@ -2010,7 +2011,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                 </div>
               ) : (() => {
                 const filteredSorted = sale.items
-                  .filter((item) => selectedCategory === null || categoryMatches(selectedCategory, item.category))
+                  .filter((item) => pickedCategoryMatches(selectedCategory, item.category, categoryPicks))
                   .filter((item) => selectedRoom === null || item.roomTag === selectedRoom) // #416: floor map filter
                   .filter(itemMatchesSearch) // in-sale text search
                   .sort((a, b) => {
