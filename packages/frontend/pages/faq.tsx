@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
+import { faqAnswerText } from '../lib/faqText';
 import Head from 'next/head';
 import Link from 'next/link';
 import { auctionWorkedExample, describeInclusiveRates, MINIMUM_TRANSACTION_FEE_LABEL } from '../lib/platformFees';
@@ -654,7 +655,7 @@ const FAQPage = () => {
                   name: faq.question,
                   acceptedAnswer: {
                     '@type': 'Answer',
-                    text: typeof faq.answer === 'string' ? faq.answer : 'See full answer on finda.sale/faq',
+                    text: faqAnswerText(faq.answer),
                   },
                 })),
                 ...organizerFAQs.slice(0, 5).map((faq) => ({
@@ -662,7 +663,7 @@ const FAQPage = () => {
                   name: faq.question,
                   acceptedAnswer: {
                     '@type': 'Answer',
-                    text: typeof faq.answer === 'string' ? faq.answer : 'See full answer on finda.sale/faq',
+                    text: faqAnswerText(faq.answer),
                   },
                 })),
               ],
