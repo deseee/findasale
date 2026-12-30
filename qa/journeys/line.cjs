@@ -10,7 +10,7 @@ const checkin = async (role, sale, view = 'phone', theme = 'light') => {
   await page.waitForTimeout(500);
   return { ctx, page, body: await text(page) };
 };
-const dialog = (page) => page.locator('[role="dialog"], [role="alertdialog"]').last();
+const dialog = L.popup;
 const card = (page) => page.locator('section[aria-label="Virtual line"]');
 
 main(async () => {
@@ -86,7 +86,7 @@ main(async () => {
       await c.waitFor({ timeout: 10000 }).catch(() => {});
       const shot = await shoot(page, `join-line-${view}-${theme}`, { full: false });
       if (await c.count()) { await c.scrollIntoViewIfNeeded(); await c.screenshot({ path: `${L.OUT}/shots/join-card-${view}-${theme}.png` }); }
-      check('1.6', `Join Line card can be joined ${view} ${theme}`, (await c.count()) === 1 && /This sale has a virtual line/.test(await c.innerText()), (await c.count()) ? await c.innerText() : 'no card', shot);
+      check('1.6', `Join Line card can be joined ${view} ${theme}`, (await c.count()) === 1 && /This sale has a virtual line/.test(await c.innerText()), (await c.count()) ? await c.innerText() : 'no card ; page: ' + (await text(page)).slice(0, 500), shot);
       await ctx.close();
     }
     const ctx = await context('phone', 'light', 'line3');

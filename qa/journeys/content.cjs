@@ -43,14 +43,14 @@ main(async () => {
       await page.waitForTimeout(3000);
       await open(ctx, '/blog', { page });
       const links = await page.locator('a[href^="/blog/"]').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
-      check('6-blog', `index lists the six posts ${view} ${theme}`, POSTS.every((p) => links.includes(`/blog/${p}`)), `${links.length} links`, await shoot(page, `blog-index-${view}-${theme}`, { full: false }));
+      check('6-blog', `index lists the six posts ${view} ${theme}`, POSTS.every((p) => links.includes(`/blog/${p}`)), `missing: ${POSTS.filter((p) => !links.includes(`/blog/${p}`)).join(', ') || 'none'} of ${links.length} links`, await shoot(page, `blog-index-${view}-${theme}`, { full: false }));
       await page.close();
     });
     for (const slug of POSTS) await step('6-blog', `${slug} ${view} ${theme}`, async () => {
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      page.on('console', (m) => m.type() === 'error' && !/ERR_FAILED|Failed to load resource/.test(m.text()) && errors.push(m.text().slice(0, 200)));
+      page.on('console', (m) => m.type() === 'error' && !/ERR_FAILED|Failed to load resource|_vercel/.test(m.text()) && errors.push(m.text().slice(0, 200)));
       await page.clock.install({ time: new Date(Date.now() + 60 * 86400000) });
       await open(ctx, `/blog/${slug}`, { page });
       const info = await page.evaluate(() => {

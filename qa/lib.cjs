@@ -60,10 +60,11 @@ function watch(page, tag) {
     if (m.type() !== 'error') return;
     const text = m.text();
     if (/ERR_FAILED|ERR_BLOCKED|Content Security Policy/.test(text) && !/localhost/.test(m.location()?.url || '')) return;
+    if (/status of 4\d\d/.test(text) || /_vercel/.test(text + (m.location()?.url || ''))) return; // recorded as 4xx, or a hosting script that only exists on the host
     note('console', `${text} @ ${(m.location()?.url || '').replace(BASE, '').slice(0, 120)}`);
   });
   page.on('pageerror', (e) => note('pageerror', e.message));
-  page.on('response', (r) => { if (r.status() >= 500 && r.url().startsWith(BASE)) note('5xx', `${r.status()} ${r.request().method()} ${r.url().replace(BASE, '')}`); });
+  page.on('response', (r) => { if (r.status() >= 500 && r.url().startsWith(BASE)) note('5xx', `${r.status()} ${r.request().method()} ${r.url().replace(BASE, '')}`); else if (r.status() >= 400 && r.url().startsWith(BASE + '/api/')) r.text().catch(() => '').then((b) => note('4xx', `${r.status()} ${r.request().method()} ${r.url().replace(BASE, '')} ${b.slice(0, 120)}`)); });
 }
 async function open(ctx, url, opts = {}) {
   const page = opts.page || (await ctx.newPage());
@@ -130,6 +131,33 @@ async function lowContrast(page) {
     return out.slice(0, 12);
   });
 }
+/** Buttons and links a finger or mouse cannot reach because something else lies on top, and text cut off without an ellipsis. */
+async function layout(page) {
+  return page.evaluate(() => {
+    const y0 = window.scrollY, covered = [], clipped = [];
+    for (const e of [...document.querySelectorAll('main button, main a[href], [role="dialog"] button, .fixed button')].slice(0, 90)) {
+      const cs = getComputedStyle(e);
+      if (!e.offsetParent || cs.visibility === 'hidden' || !e.innerText?.trim()) continue;
+      e.scrollIntoView({ block: 'center' });
+      const r = e.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4 || r.left >= innerWidth || r.right <= 0) continue;
+      const hit = document.elementFromPoint(Math.min(innerWidth - 2, Math.max(1, r.left + r.width / 2)), Math.min(innerHeight - 2, Math.max(1, r.top + r.height / 2)));
+      if (hit && hit !== e && !e.contains(hit) && !hit.contains(e)) covered.push(`"${e.innerText.trim().slice(0, 40)}" under ${hit.tagName}.${String(hit.className).slice(0, 60)}`);
+    }
+    window.scrollTo(0, y0);
+    for (const e of document.querySelectorAll('main *, [role="dialog"] *')) {
+      if (!e.childNodes.length || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+      const cs = getComputedStyle(e);
+      if (!e.offsetParent || cs.webkitLineClamp !== 'none' || cs.textOverflow === 'ellipsis' || /sr-only/.test(e.className)) continue;
+      if ((/hidden|clip/.test(cs.overflowX) && e.scrollWidth > e.clientWidth + 2) || (/hidden|clip/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 4)) clipped.push(`"${e.innerText.slice(0, 50)}" ${String(e.className).slice(0, 60)}`);
+      const r = e.getBoundingClientRect();
+      let box = e.parentElement;
+      while (box && box !== document.body && !/hidden|clip/.test(getComputedStyle(box).overflowX)) box = box.parentElement;
+      if (box && box !== document.body && r.width) { const b = box.getBoundingClientRect(); if (r.right > b.right + 3 && b.width > 20 && !/auto|scroll/.test(getComputedStyle(box).overflowX)) clipped.push(`"${e.innerText.slice(0, 50)}" cut ${Math.round(r.right - b.right)}px by ${String(box.className).slice(0, 60)}`); }
+    }
+    return { covered: covered.slice(0, 8), clipped: clipped.slice(0, 8) };
+  });
+}
 /** Screenshot plus the page-health checks every screen gets. */
 async function shoot(page, name, { full = true, health: h = true } = {}) {
   const file = `${name}.png`;
@@ -138,6 +166,8 @@ async function shoot(page, name, { full = true, health: h = true } = {}) {
     const wide = await overflow(page).catch(() => null);
     if (wide) health.push({ tag: name, kind: 'overflow', url: page.url().replace(BASE, ''), text: wide });
     for (const c of await lowContrast(page).catch(() => [])) health.push({ tag: name, kind: 'contrast', url: page.url().replace(BASE, ''), text: c });
+    const lay = await layout(page).catch(() => ({ covered: [], clipped: [] }));
+    for (const kind of ['covered', 'clipped']) for (const c of lay[kind]) health.push({ tag: name, kind, url: page.url().replace(BASE, ''), text: c });
   }
   save();
   return file;
@@ -163,13 +193,22 @@ const call = (page, method, url, body) =>
     try { data = await r.json(); } catch {}
     return { status: r.status, data };
   }, [method, url, body]);
+/** The open pop-up. ConfirmDialog has no dialog role, so it is found by its backdrop. */
+const popup = (page) => page.locator('[role="dialog"]:not(#mobile-drawer):visible, div.fixed.inset-0.z-50:has(> div > h2):visible').last();
+const tally = (rows) => { const m = new Map(); for (const [k, v] of rows) { const e = m.get(k) || { n: 0, where: new Set() }; e.n++; if (e.where.size < 5) e.where.add(v); m.set(k, e); } return [...m].sort((a, b) => b[1].n - a[1].n); };
 const finish = async () => {
   save();
   await browser?.close();
   await db.$disconnect();
   const bad = results.filter((r) => r.ok === 'FAIL').length;
+  const noise = /_vercel\/|speed-insights|insights\/script|ERR_FAILED/;
+  for (const kind of ['pageerror', '5xx', '4xx', 'console', 'overflow', 'covered', 'clipped', 'contrast']) {
+    const rows = health.filter((h) => h.kind === kind && !noise.test(h.text));
+    console.log(`HEALTH ${kind}: ${rows.length}`);
+    for (const [k, e] of tally(rows.map((h) => [h.text.slice(0, 260), `${h.tag} ${h.url}`.slice(0, 90)])).slice(0, 45)) console.log(`  ${e.n}x ${k.replace(/\n/g, ' ')} <- ${[...e.where].join(' ; ')}`);
+  }
   console.log(`${results.length} checks, ${bad} failed, ${health.length} page-health notes`);
 };
 const main = (fn) => fn().catch((e) => { check('journey', 'journey crashed', false, e.stack); }).then(finish);
 const backendLog = () => { try { return fs.readFileSync(path.join(OUT, 'backend.log'), 'utf8'); } catch { return ''; } };
-module.exports = { db, H, BASE, OUT, CONFIGS, VIEWS, check, step, context, open, settle, text, shoot, signIn, call, main, states, backendLog, overflow };
+module.exports = { db, H, BASE, OUT, CONFIGS, VIEWS, check, step, context, open, settle, text, shoot, signIn, call, main, states, backendLog, overflow, popup };

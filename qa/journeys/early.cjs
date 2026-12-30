@@ -19,7 +19,7 @@ main(async () => {
   await step('4.0', 'a favorite made before the switch', async () => {
     const ctx = await context('desk', 'light', 'scout');
     const page = await open(ctx, '/items/qa-switch');
-    const heart = page.locator('button[aria-label*="favorite" i], button[aria-label*="save" i], button[title*="save" i], button[title*="favorite" i]').first();
+    const heart = page.getByRole('button', { name: /Save/ }).filter({ hasText: /^.{0,3}\s*Save$/ }).first();
     await heart.click().catch((e) => console.log('heart', e.message.split('\n')[0]));
     await settle(page, 800);
     let n = await db.favorite.count({ where: { userId: 'qa-scout', itemId: 'qa-switch' } });
@@ -91,15 +91,19 @@ main(async () => {
         const b = await go(page, `/items/${id}`, should ? title : 'a');
         const sees = b.includes(title);
         if (sees) seen.push(`${name}:${id === 'qa-switch' ? 'switch' : 'gold'}`);
-        if (sees !== should) wrong.item.push(`${name} ${title} sees=${sees}`);
+        if (sees !== should) { wrong.item.push(`${name} ${title} sees=${sees}`); console.log('ITEMPAGE', name, page.url(), b.slice(0, 400).replace(/\n+/g, ' | ')); }
         if (!should && (await page.content()).includes(title)) wrong.html.push(`${name} ${title}`);
         if (hours === 0.01 && id === 'qa-switch' && ['', 'new', 'payer', 'sage'].includes(role)) await shoot(page, `held-item-${name}-desk-light`, { full: false });
       }
       const s = await go(page, '/sales/qa-main', LAMP);
-      if (!s.includes(LAMP)) wrong.sale.push(`${name}: control item missing`);
+      if (!s.includes(LAMP)) { wrong.sale.push(`${name}: control item missing`); if (role === 'new') console.log('SALEPAGE', page.url(), s.slice(0, 1500).replace(/\n+/g, ' | ')); }
       for (const t of [GOLD, VASE]) if (s.includes(t) !== should) wrong.sale.push(`${name} ${t} sees=${!should}`);
       if (hours === 0.01 && ['new', 'payer'].includes(role)) await shoot(page, `sale-page-items-${name}-desk-light`);
-      for (const t of [GOLD, VASE]) { const q = await go(page, `/search?q=${encodeURIComponent(t)}`, should ? t : 'a'); const hit = (await page.locator('a[href*="/items/qa-"]').allInnerTexts()).join(' ').includes(t); if (hit !== should) wrong.search.push(`${name} ${t} hit=${hit}`); void q; }
+      for (const [id, t] of [['qa-draft-gold', GOLD], ['qa-switch', VASE]]) {
+        await go(page, `/search?q=${encodeURIComponent(t)}`, 'a');
+        const hit = (await page.locator(`a[href*="/items/${id}"]`).count()) > 0;
+        if (hit !== should) wrong.search.push(`${name} ${t} hit=${hit}`);
+      }
     }));
     const label = `${hours}h after publishing`;
     check('4.4', `${label}: direct item link`, !wrong.item.length, wrong.item.join(' ; ') || `sees it: ${[...new Set(seen)].sort().join(', ') || 'nobody'}`);

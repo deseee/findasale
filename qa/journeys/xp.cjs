@@ -40,7 +40,7 @@ main(async () => {
 
   await step('2.2', 'page view, check-in and photo station at one sale', async () => {
     let r = await visit('new', '/sales/qa-xp1');
-    check('2.2', 'a page view adds 5 XP once', (await xp('new')) === 5, `${await xp('new')} | ${await ledger('new')}`);
+    check('2.2', 'a page view adds 5 XP once', (await xp('new')) === 5, `${await xp('new')} | ${await ledger('new')} | direct: ${JSON.stringify(await call(r.page, 'POST', '/sales/qa-xp1/visit'))} | page: ${r.body.slice(0, 700)}`);
     await r.page.reload(); await settle(r.page, 1000);
     check('2.2', 'viewing it again adds nothing', (await xp('new')) === 5, await ledger('new')); await r.ctx.close();
     r = await checkin('new', 'qa-xp1');
@@ -73,7 +73,9 @@ main(async () => {
 
   await step('2.4', 'monthly limit', async () => {
     let r = await checkin('xpmonth', 'qa-xp1');
-    check('2.4', '100 XP this month: 0 XP with the monthly reason', /You reached this month's limit of 100 XP/.test(r.body) && (await xp('xpmonth')) === 140, r.body.slice(0, 300), await shoot(r.page, 'xp-month-limit-phone-light', { full: false })); await r.ctx.close();
+    check('2.4', '100 XP this month: 0 XP with the monthly reason', /You reached this month's limit of 100 XP/.test(r.body) && (await xp('xpmonth')) === 140, r.body.slice(0, 300), await shoot(r.page, 'xp-month-limit-phone-light', { full: false })); await r.page.reload(); await settle(r.page, 1500);
+    check('2.4', 'scanning again after the monthly limit does not promise XP tomorrow', !/tomorrow to earn more XP/.test(await text(r.page)), (await text(r.page)).slice(0, 160));
+    await r.ctx.close();
     r = await visit('xpmonth', '/sales/qa-xp1/photo-station');
     check('2.4', 'photo station gives the same monthly reason', /this month's limit of 100 XP/.test(r.body), r.body.slice(0, 300), await shoot(r.page, 'photo-station-month-phone-light', { full: false })); await r.ctx.close();
   });

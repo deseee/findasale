@@ -25,4 +25,5 @@ curl -s -m 5 -o /dev/null -w 'backend %{http_code}\n' "http://localhost:3001/api
 timeout 1080 node qa/journeys/$J.cjs 2>&1 | tee "$OUT/run.log"
 CODE=${PIPESTATUS[0]}
 grep -aE ' 5[0-9][0-9] |rror' "$OUT/backend.log" | sort | uniq -c | sort -rn | head -60 >"$OUT/backend-errors.txt"
+echo "BACKEND ERRORS"; cut -c1-260 "$OUT/backend-errors.txt"
 exit "$CODE"

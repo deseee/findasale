@@ -59,7 +59,7 @@ main(async () => {
       const ctx = await context(view, theme, 'new');
       const page = await open(ctx, '/shopper/hunt-pass');
       await page.getByRole('button', { name: 'Upgrade to Hunt Pass' }).first().click(); await page.waitForTimeout(500);
-      const m = await page.locator('[role="dialog"]').innerText();
+      const m = await L.popup(page).innerText();
       check('3.4', `modal opens with price and terms ${view} ${theme}`, /\$4\.99\/month/.test(m) && /Terms of Service/.test(m), m.slice(0, 300), await shoot(page, `hunt-pass-modal-${view}-${theme}`, { full: false }));
       await ctx.close();
     }
@@ -91,7 +91,7 @@ main(async () => {
       const before = backendLog().length;
       const u0 = await db.user.findUnique({ where: { id: `qa-${role}` } });
       const s = await call(page, 'POST', '/streaks/subscribe-huntpass', { sourceId: 'cnon:card-nonce-ok' });
-      const t = await call(page, 'POST', '/hunt-pass/trial');
+      const t = await call(page, 'POST', '/users/hunt-pass/trial');
       const re = role === 'gmpay' ? null : await call(page, 'POST', '/streaks/resume-huntpass');
       const u1 = await db.user.findUnique({ where: { id: `qa-${role}` } });
       const same = ['huntPassActive', 'huntPassBillingProcessor', 'huntPassSquareCardId'].every((k) => u0[k] === u1[k]) && String(u0.huntPassExpiry) === String(u1.huntPassExpiry);
@@ -117,9 +117,9 @@ main(async () => {
     const ctx = await context('phone', 'dark', 'gmpay');
     const page = await open(ctx, '/shopper/hunt-pass');
     await page.getByRole('button', { name: 'Cancel Hunt Pass' }).first().click(); await page.waitForTimeout(500);
-    const d = await page.locator('[role="dialog"]').innerText();
+    const d = await L.popup(page).innerText();
     check('3.8', 'the question says the perks stay', /Cancel your Hunt Pass\?/.test(d) && /You keep every Hunt Pass perk at no cost with your Grandmaster rank/.test(d), d, await shoot(page, 'cancel-dialog-gmpay-phone-dark', { full: false }));
-    await page.locator('[role="dialog"]').getByRole('button', { name: 'Cancel Hunt Pass' }).click(); await settle(page, 1200);
+    await L.popup(page).getByRole('button', { name: 'Cancel Hunt Pass' }).click(); await settle(page, 1200);
     let b = await text(page);
     check('3.8', 'after canceling: no more charges, perks stay, nothing to resume', /Your paid subscription is canceled/.test(b) && /Included with Grandmaster/.test(b) && !/Keep my Hunt Pass/.test(b) && !/You also have a paid Hunt Pass/.test(b), b.split('\n').filter((x) => /cancel|charged|paid/i.test(x)).join(' / '), await shoot(page, 'canceled-gmpay-phone-dark'));
     await page.reload(); await settle(page, 1000); b = await text(page);
@@ -135,9 +135,9 @@ main(async () => {
     const ctx = await context('desk', 'light', 'payer');
     const page = await open(ctx, '/shopper/hunt-pass');
     await page.getByRole('button', { name: 'Cancel Hunt Pass' }).first().click(); await page.waitForTimeout(500);
-    const d = await page.locator('[role="dialog"]').innerText();
+    const d = await L.popup(page).innerText();
     check('3.9', 'the question gives the end date', /You keep every Hunt Pass perk until [A-Z][a-z]+ \d+, \d{4}/.test(d), d, await shoot(page, 'cancel-dialog-payer-desk-light', { full: false }));
-    await page.locator('[role="dialog"]').getByRole('button', { name: 'Cancel Hunt Pass' }).click(); await settle(page, 1200);
+    await L.popup(page).getByRole('button', { name: 'Cancel Hunt Pass' }).click(); await settle(page, 1200);
     check('3.9', 'canceled with end date and undo', /Your Hunt Pass is canceled/.test(await text(page)) && /Keep my Hunt Pass/.test(await text(page)), '', await shoot(page, 'canceled-payer-desk-light'));
     await page.getByRole('button', { name: 'Keep my Hunt Pass' }).click(); await settle(page, 1200);
     await page.reload(); await settle(page, 800);
