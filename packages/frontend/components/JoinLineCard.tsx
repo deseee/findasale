@@ -3,66 +3,23 @@
  * The server decides whether this sale has a line (backend lib/lineQueue.ts lineJoinBlock); when it does not,
  * this renders nothing. Signed-in shoppers only.
  */
-import React from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '../lib/api';
-import { useToast } from './ToastContext';
-
-interface LineState {
-  canJoin: boolean;
-  closed?: boolean;
-  position?: number;
-  aheadOfYou?: number;
-  status?: 'WAITING' | 'NOTIFIED' | 'ENTERED' | 'CANCELLED';
-}
+import React, { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useLinePlace } from '../hooks/useLinePlace';
+import { holdsPlace, isCalledOff } from '../lib/linePlace';
+import { LineCalledOffCard } from './LineCalledOff';
 
 const JoinLineCard: React.FC<{ saleId: string; userId: string }> = ({ saleId, userId }) => {
-  const { showToast } = useToast();
   const queryClient = useQueryClient();
-  const queryKey = ['my-line-position', saleId, userId];
+  const { data, isError, refetch, join, leave } = useLinePlace(saleId, userId);
+  const calledOff = isCalledOff(data);
 
-  const { data, isError, refetch } = useQuery<LineState | null>({
-    queryKey,
-    queryFn: async () => {
-      try {
-        const res = await api.get(`/lines/${saleId}/my-position`);
-        return res.data.open === false ? null : (res.data as LineState);
-      } catch (err: any) {
-        // Not in the line yet: the 404 says whether joining is possible.
-        if (err?.response?.status === 404) return { canJoin: !!err.response.data?.canJoin, closed: !!err.response.data?.closed };
-        throw err;
-      }
-    },
-    retry: 1,
-    // Keep the position live only while the shopper holds a place.
-    refetchInterval: (query: any) => {
-      const status = query.state.data?.status;
-      return status === 'WAITING' || status === 'NOTIFIED' ? 15000 : false;
-    },
-  });
+  // The rest of the page still shows the sale: have it ask again now
+  useEffect(() => {
+    if (calledOff) void queryClient.invalidateQueries({ queryKey: ['sale', saleId] });
+  }, [calledOff, saleId, queryClient]);
 
-  const onError = (fallback: string) => (err: any) => {
-    showToast(err?.response?.data?.message ?? fallback, 'error');
-    queryClient.invalidateQueries({ queryKey });
-  };
-  const join = useMutation({
-    mutationFn: () => api.post(`/lines/${saleId}/join`),
-    onSuccess: () => {
-      showToast('You joined the line', 'success');
-      return queryClient.invalidateQueries({ queryKey });
-    },
-    onError: onError('Could not join the line'),
-  });
-  const leave = useMutation({
-    mutationFn: () => api.delete(`/lines/${saleId}/leave`),
-    onSuccess: () => {
-      showToast('You left the line', 'success');
-      return queryClient.invalidateQueries({ queryKey });
-    },
-    onError: onError('Could not leave the line'),
-  });
-
-  const inLine = data?.status === 'WAITING' || data?.status === 'NOTIFIED';
+  const inLine = holdsPlace(data);
   const entered = data?.status === 'ENTERED';
 
   // Nothing to show while loading, and nothing for a sale without a line.
@@ -75,6 +32,9 @@ const JoinLineCard: React.FC<{ saleId: string; userId: string }> = ({ saleId, us
         </button>
       </div>
     );
+  }
+  if (data && calledOff) {
+    return <LineCalledOffCard state={data} leaving={leave.isPending} onLeave={() => leave.mutate()} />;
   }
   if (data?.closed && !inLine && !entered) {
     return (

@@ -13,6 +13,7 @@ import { useRedirectWhen } from '../../../hooks/useRedirect';
 import Head from 'next/head';
 import Link from 'next/link';
 import TierGate from '../../../components/TierGate';
+import LineNotYours from '../../../components/LineNotYours';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import { formatSaleDate, NUMERIC_DATE } from '../../../lib/saleDates';
 
@@ -42,6 +43,7 @@ const LineQueueLandingPage = () => {
   const { user, isLoading: authLoading } = useAuth();
   const [retryCount, setRetryCount] = useState(0);
   const { canAccess } = useOrganizerTier();
+  const isOrganizer = !!user?.roles?.includes('ORGANIZER');
 
   // Fetch organizer's sales
   const { data: salesData, isLoading, isError, refetch } = useQuery<Sale[]>({
@@ -50,13 +52,13 @@ const LineQueueLandingPage = () => {
       const res = await api.get('/organizers/me/sales');
       return res.data;
     },
-    enabled: !!user?.id,
+    enabled: isOrganizer,
   });
 
-  // Auth guard
-  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
-  useRedirectWhen(needsLogin, '/login');
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login?redirect=/organizer/line-queue');
   if (needsLogin) return null;
+  if (!authLoading && !isOrganizer) return <LineNotYours />;
 
   const sales = salesData || [];
 

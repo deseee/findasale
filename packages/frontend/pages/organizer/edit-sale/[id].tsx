@@ -29,6 +29,7 @@ import TreasureHuntQRManager from '../../../components/TreasureHuntQRManager'; /
 import SaleCoverPhotoManager from '../../../components/SaleCoverPhotoManager';
 import LocationSelector from '../../../components/LocationSelector';
 import ConfirmDialog from '../../../components/ConfirmDialog';
+import { deleteSaleQuestion, peopleInLine } from '../../../lib/deleteSaleQuestion';
 import { useGuardedPublish } from '../../../hooks/useGuardedPublish'; // shows PublishWithoutItemsDialog on the server's empty-sale 409 (2026-10-13)
 import { isTierLimitPublishError } from '../../../lib/publishSale';
 import SaleItemsNudgeBanner from '../../../components/SaleItemsNudgeBanner';
@@ -692,7 +693,7 @@ const EditSalePage = () => {
     setConfirmState({
       open: true,
       title: 'Delete Sale',
-      message: `Delete "${sale.title}"? This can't be undone.`,
+      message: deleteSaleQuestion(sale.title),
       variant: 'danger',
       onConfirm: async () => {
         setIsDeleting(true);
@@ -724,6 +725,10 @@ const EditSalePage = () => {
           setConfirmState(s => ({ ...s, open: false }));
         }
       },
+    });
+    void peopleInLine({ id: sale.id, status: sale.status }).then((inLine) => {
+      const message = deleteSaleQuestion(sale.title, inLine);
+      if (inLine > 0) setConfirmState(s => (s.open && s.title === 'Delete Sale' ? { ...s, message } : s));
     });
   };
 

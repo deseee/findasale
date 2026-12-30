@@ -49,6 +49,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from './AuthContext';
 import { useOrganizerTier } from '../hooks/useOrganizerTier';
 import { useMyWorkspaceMemberships } from '../hooks/useWorkspace';
+import LineCalledOffNotice from './LineCalledOff';
 import { useNetworkQuality } from '../hooks/useNetworkQuality';
 import useUnreadMessages from '../hooks/useUnreadMessages';
 import useXpProfile from '../hooks/useXpProfile';
@@ -1454,6 +1455,7 @@ const Layout = ({ children, noFooter }: { children: React.ReactNode; noFooter?: 
           </div>
         )}
         <main id="main-content" tabIndex={-1}>
+          <LineCalledOffNotice />
           {children}
         </main>
       </div>
