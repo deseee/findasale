@@ -28,6 +28,7 @@
  *  12. notifyOrganizerShareAccepted       vendor accepts a raise -> hub organizer, in-app only
  *  13. notifyBoothRentChargedLater        rent waits for the organizer's Square -> vendor AND hub organizer
  *  14. notifyBoothRentUnpaid              rent that no card is charged for -> vendor AND hub organizer
+ *  15. notifyBoothRentUnanswered          a rent payment nobody can look up any more -> hub organizer
  *
  * Each one does TWO things: an in-app notification AND an email.
  *
@@ -70,6 +71,15 @@ const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
 /** `undeliverable`: there is no address we may write to, so trying again cannot help. */
 export type BoothNotifyResult = { sent: boolean; reason?: string; undeliverable?: true };
+
+/** Rent for the days of the running month used so far (services/boothRentOwed.rentSoFarThisMonth). `to` is the day after the last one. */
+export interface RentSoFar {
+  from: Date;
+  to: Date;
+  amountCents: number;
+}
+const soFarText = (r: RentSoFar | null | undefined): string =>
+  r ? ` So far this month that is $${(r.amountCents / 100).toFixed(2)}, for ${formatRentPeriod(r.from, r.to)}. After the month ends we send you the amount left to collect.` : '';
 
 /** Notices that must arrive are tried again by the daily sweep. Within this time a second server leaves a try alone. */
 const NOTICE_RETRY_MS = 20 * 60 * 60 * 1000;
@@ -970,7 +980,7 @@ export async function notifyBoothRentChargeFailedFinal(chargeId: string): Promis
  * new to tell them (mirrors notifyBoothRentCharged's own "the actor doesn't need telling
  * what they just did" reasoning).
  */
-export async function notifyOrganizerBoothAutopayCancelled(boothId: string): Promise<BoothNotifyResult> {
+export async function notifyOrganizerBoothAutopayCancelled(boothId: string, soFar: RentSoFar | null = null): Promise<BoothNotifyResult> {
   try {
     const booth = await prisma.vendorBooth.findUnique({
       where: { id: boothId },
@@ -1002,7 +1012,7 @@ export async function notifyOrganizerBoothAutopayCancelled(boothId: string): Pro
         organizerUserId,
         'vendor_booth',
         `Booth ${booth.boothNumber} turned off rent auto-pay`,
-        `${booth.vendorName} turned off automatic rent payment for Booth ${booth.boothNumber}. You'll need to collect this booth's rent directly from this month on.`,
+        `${booth.vendorName} turned off automatic rent payment for Booth ${booth.boothNumber}. You'll need to collect this booth's rent directly from this month on.${soFarText(soFar)}`,
         boothsPath,
         'OPERATIONAL'
       );
@@ -1016,7 +1026,7 @@ export async function notifyOrganizerBoothAutopayCancelled(boothId: string): Pro
       headline: `Booth ${booth.boothNumber} turned off rent auto-pay`,
       body: `<p>Hi ${escapeHtml(booth.hub?.organizer?.businessName || 'there')},</p>
         <p>${vendorName} turned off automatic rent payment for Booth ${boothNumber} at ${hubName}.</p>
-        <p>From this month on, you'll need to collect this booth's rent directly. It is no longer charged automatically, and that includes the days of this month so far. ${vendorName} can turn auto-pay back on from their booth page at any time.</p>
+        <p>From this month on, you'll need to collect this booth's rent directly. It is no longer charged automatically, and that includes the days of this month so far.${soFarText(soFar)} ${vendorName} can turn auto-pay back on from their booth page at any time.</p>
         <p>If the button does not work, copy this link into your browser:<br />${boothsUrl}</p>
         <p>The FindA.Sale Team</p>`,
       ctaText: 'View Vendor Booths',
@@ -1043,7 +1053,7 @@ export async function notifyOrganizerBoothAutopayCancelled(boothId: string): Pro
  */
 export async function notifyVendorBoothFeeChanged(
   boothId: string,
-  change: { oldFeeCents: number; newFeeCents: number; autoPayWasOn: boolean }
+  change: { oldFeeCents: number; newFeeCents: number; autoPayWasOn: boolean; soFar?: RentSoFar | null }
 ): Promise<BoothNotifyResult> {
   try {
     const booth = await loadBooth(boothId);
@@ -1081,7 +1091,7 @@ export async function notifyVendorBoothFeeChanged(
         organizerUserId,
         'vendor_booth',
         `Rent auto-pay for Booth ${booth.boothNumber} is off`,
-        `You raised the rent for Booth ${booth.boothNumber} from ${oldFee} to ${newFee}. ${booth.vendorName} has to turn auto-pay on again to accept it. Until then, collect this booth's rent directly.`,
+        `You raised the rent for Booth ${booth.boothNumber} from ${oldFee} to ${newFee}. ${booth.vendorName} has to turn auto-pay on again to accept it. Until then, collect this booth's rent directly.${soFarText(change.soFar)}`,
         `/organizer/hubs/${booth.hubId}/vendor-booths`,
         'OPERATIONAL'
       );
@@ -1460,6 +1470,62 @@ export async function notifyBoothRentUnpaid(chargeId: string): Promise<BoothNoti
     return result;
   } catch (error) {
     console.error(`[booth-lifecycle] notifyBoothRentUnpaid failed for charge ${chargeId}:`, error);
+    return { sent: false, reason: 'Could not send the rent notice' };
+  }
+}
+
+/**
+ * 15. A rent payment got no answer from Square, and Square cannot be asked about it any more because the organizer's Square account is
+ * disconnected or another one now -> tell the organizer once, so the row does not stay open unnoticed. Nothing is charged meanwhile.
+ * noticeTriedAt is the "told" mark while the row is PROCESSING; every change to another status clears or replaces it.
+ */
+export async function notifyBoothRentUnanswered(chargeId: string): Promise<BoothNotifyResult> {
+  try {
+    const charge = await loadRentCharge(chargeId);
+    if (!charge || charge.status !== 'PROCESSING') return { sent: false, reason: 'Nothing to tell' };
+    const triedAt = new Date();
+    const claim = await prisma.vendorBoothFeeCharge.updateMany({ where: { id: chargeId, status: 'PROCESSING', noticeTriedAt: null }, data: { noticeTriedAt: triedAt } });
+    if (claim.count !== 1) return { sent: false, reason: 'Already told' };
+
+    const booth = charge.vendorBooth;
+    const amount = `$${(charge.amountCents / 100).toFixed(2)}`;
+    const period = formatRentPeriod(charge.coversFrom ?? charge.periodStart, charge.periodEnd);
+    const boothsPath = `/organizer/hubs/${booth.hubId}/vendor-booths`;
+    const boothsUrl = `${FRONTEND_URL}${boothsPath}`;
+    const what = `We sent a ${amount} charge to the card of ${booth.vendorName} for the rent of Booth ${booth.boothNumber}, for ${period}. Square never told us whether it went through, and we cannot ask any more because your Square account changed or is not connected.`;
+    const todo = `Connect the Square account you had then and we look it up ourselves. Or look for it in that account's payments: if it is there, or once ${booth.vendorName} has paid you directly, mark the rent as paid on your Vendor Booths page.`;
+
+    const organizerUserId = booth.hub?.organizer?.userId;
+    const organizerEmail = booth.hub?.organizer?.user?.email;
+    const result: BoothNotifyResult = organizerEmail
+      ? await deliverEmail(
+          organizerEmail,
+          `Please check the ${amount} rent payment for Booth ${booth.boothNumber}`,
+          buildEmail({
+            preheader: `Square did not tell us whether ${amount} for ${period} went through.`,
+            headline: 'A rent payment to check',
+            body: `<p>Hi ${escapeHtml(booth.hub?.organizer?.businessName || 'there')},</p>
+        <p>${escapeHtml(what)}</p>
+        <p>${escapeHtml(todo)}</p>
+        <p>If the button does not work, copy this link into your browser:<br />${boothsUrl}</p>
+        <p>The FindA.Sale Team</p>`,
+            ctaText: 'View Vendor Booths',
+            ctaUrl: boothsUrl,
+          }),
+          'rent-unanswered-organizer'
+        )
+      : { sent: false, reason: 'No organizer email on file', undeliverable: true };
+    if (!result.sent && !result.undeliverable) {
+      // The next daily sweep tries again.
+      await prisma.vendorBoothFeeCharge.updateMany({ where: { id: chargeId, status: 'PROCESSING', noticeTriedAt: triedAt }, data: { noticeTriedAt: null } });
+      return result;
+    }
+    if (organizerUserId) {
+      await createNotification(organizerUserId, 'vendor_booth', `Please check the ${amount} rent payment for Booth ${booth.boothNumber}`, `${what} ${todo}`, boothsPath, 'OPERATIONAL');
+    }
+    return result;
+  } catch (error) {
+    console.error(`[booth-lifecycle] notifyBoothRentUnanswered failed for charge ${chargeId}:`, error);
     return { sent: false, reason: 'Could not send the rent notice' };
   }
 }

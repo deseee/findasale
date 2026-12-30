@@ -12,6 +12,8 @@ import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml } from '../lib/messageSaleLocation';
 import { formatSaleDateTime } from '../utils/saleTimeZone';
+import { escapeHtml } from '../utils/htmlEscape';
+import { emailTypeEnabled } from '../utils/unsubscribeTypes';
 
 
 interface SaleInfo {
@@ -193,6 +195,7 @@ export const checkFollowsForNewSale = async (sale: SaleInfo): Promise<void> => {
               select: {
                 id: true,
                 email: true,
+                notificationPrefs: true,
                 pushSubscriptions: true,
               },
             },
@@ -228,7 +231,7 @@ export const checkFollowsForNewSale = async (sale: SaleInfo): Promise<void> => {
       const emailSuppressed = follow.user.email ? await suppressionService.isSuppressed(follow.user.email) : false;
       if (emailSuppressed) console.log('[smartFollow] Skipped suppressed recipient:', follow.user.email);
       // Email notification
-      if (follow.notifyEmail && follow.user.email && !emailSuppressed) {
+      if (follow.notifyEmail && follow.user.email && !emailSuppressed && emailTypeEnabled('newSales', follow.user.notificationPrefs)) {
         try {
           // Real per-user unsubscribe token (bug fix, 2026-09-06): this email previously had
           // NO unsubscribe link at all (only a "manage your follows" settings link) -- adding
@@ -242,23 +245,23 @@ export const checkFollowsForNewSale = async (sale: SaleInfo): Promise<void> => {
             subject: `${organizer.businessName} posted a new sale: ${sale.title}`,
             html: `
               <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-                <h2 style="color: #333;">New sale from ${organizer.businessName}!</h2>
+                <h2 style="color: #333;">New sale from ${escapeHtml(organizer.businessName)}!</h2>
                 <div style="background: #fef3c7; padding: 16px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #d97706;">
-                  <h3 style="margin-top: 0; color: #333;">${sale.title}</h3>
-                  <p style="margin: 8px 0; color: #666;">📍 ${location.line}</p>${locationNote ? `
+                  <h3 style="margin-top: 0; color: #333;">${escapeHtml(sale.title)}</h3>
+                  <p style="margin: 8px 0; color: #666;">📍 ${escapeHtml(location.line)}</p>${locationNote ? `
                   <p style="margin: 4px 0; font-size: 13px;">${locationNote}</p>` : ''}
-                  <p style="margin: 8px 0; color: #666;">🕐 ${formattedDate}</p>
+                  <p style="margin: 8px 0; color: #666;">🕐 ${escapeHtml(formattedDate)}</p>
                 </div>
                 <p>
-                  <a href="${saleUrl}"
+                  <a href="${escapeHtml(saleUrl)}"
                      style="background: #d97706; color: white; padding: 10px 20px;
                             text-decoration: none; border-radius: 4px; display: inline-block;">
                     View Sale
                   </a>
                 </p>
                 <p style="font-size: 14px; color: #999; margin-top: 30px;">
-                  You're receiving this because you follow ${organizer.businessName} on FindA.Sale.<br/>
-                  <a href="${unsubUrl}" style="color: #999;">Unsubscribe</a> &middot;
+                  You're receiving this because you follow ${escapeHtml(organizer.businessName)} on FindA.Sale.<br/>
+                  <a href="${escapeHtml(unsubUrl)}" style="color: #999;">Unsubscribe</a> &middot;
                   <a href="${process.env.FRONTEND_URL || 'https://finda.sale'}/settings/follows" style="color: #999;">Manage your follows</a>
                 </p>
               </div>

@@ -5,6 +5,7 @@ import { notifyVendorBoothSaleRefunded } from './vendorBoothSaleNotificationServ
 import { noteRefundAfterPaidPayout } from './consignorPayoutRefundNotice'; // a refund on a sale already paid out to a consignor
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { createNotification } from '../lib/notificationService'; // organizer clawback notification (see below)
+import { escapeHtml } from '../utils/htmlEscape';
 import {
   applyBulkRefundReturn,
   isBulkRefundError,
@@ -135,12 +136,12 @@ export function sendRefundConfirmationEmail(params: {
     subject: 'Refund processed for your FindA.Sale purchase',
     html: `
           <h2>Refund Processed</h2>
-          <p>Hi ${params.buyerName || 'Shopper'},</p>
-          <p>We've issued a refund of <strong>$${totalRefund.toFixed(2)}</strong> for <strong>${itemTitle}</strong> from <strong>${params.organizerBusinessName || 'a sale'}</strong>.</p>
+          <p>Hi ${escapeHtml(params.buyerName || 'Shopper')},</p>
+          <p>We've issued a refund of <strong>$${totalRefund.toFixed(2)}</strong> for <strong>${escapeHtml(itemTitle)}</strong> from <strong>${escapeHtml(params.organizerBusinessName || 'a sale')}</strong>.</p>
           ${surchargeRefund > 0 ? `<p>This includes $${surchargeRefund.toFixed(2)} of the Card-not-present fee you paid at the register.</p>` : ''}
           <p>The refund will appear in your original payment method within 1-2 business days.</p>
           ${params.wasCapped ? `<p style="color: #ef4444; font-size: 14px;"><strong>Note:</strong> Your refund was capped at 50% because your account is less than 30 days old (Platform Safety Policy #100).</p>` : ''}
-          <p><a href="${purchaseHistoryUrl}">View your purchase history</a></p>
+          <p><a href="${escapeHtml(purchaseHistoryUrl)}">View your purchase history</a></p>
         `,
   }).catch((err: unknown) => console.warn('[refund] Failed to send confirmation email:', err));
 }

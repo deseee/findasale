@@ -5,8 +5,9 @@ import { liveListingsByItemPlatform } from '../services/liveListingState';
 
 const RUN = `vlive-${Date.now()}`;
 const [USER, ORG] = [`${RUN}-user`, `${RUN}-org`];
+const [USER2, ORG2] = [`${RUN}-user2`, `${RUN}-org2`];
 const ids = { quarter: `${RUN}-quarter`, penny: `${RUN}-penny`, kit: `${RUN}-kit` };
-const [Q, P, K] = ['10652913349', '10944948833', '10944902064'];
+const [Q, P, K, OLD] = ['10652913349', '10944948833', '10944902064', '10944902065'];
 
 beforeAll(async () => {
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -20,12 +21,12 @@ beforeAll(async () => {
   await prisma.itemKitComponent.create({ data: { kitItemId: ids.kit, componentItemId: ids.quarter } });
 });
 afterAll(async () => {
-  await prisma.processedWebhookEvent.deleteMany({ where: { eventId: `vinted-hidden:${P}` } });
-  await prisma.notification.deleteMany({ where: { userId: USER } });
+  await prisma.processedWebhookEvent.deleteMany({ where: { OR: [{ eventId: { startsWith: `vinted-hidden:${RUN}` } }, { eventId: `vinted-hidden:${OLD}` }] } });
+  await prisma.notification.deleteMany({ where: { userId: { in: [USER, USER2] } } });
   await prisma.itemKitComponent.deleteMany({ where: { kitItemId: ids.kit } });
   await prisma.item.deleteMany({ where: { id: { startsWith: `${RUN}-` } } });
-  await prisma.organizer.deleteMany({ where: { userId: USER } });
-  await prisma.user.deleteMany({ where: { id: USER } });
+  await prisma.organizer.deleteMany({ where: { userId: { in: [USER, USER2] } } });
+  await prisma.user.deleteMany({ where: { id: { in: [USER, USER2] } } });
   await prisma.$disconnect();
 });
 
@@ -45,4 +46,21 @@ it('records what Vinted has up, tells about a hidden listing once, and knows wha
 
   const overlaps = await vintedKitOverlaps(Object.values(ids), new Set([ids.kit, ids.penny]));
   expect([...overlaps]).toEqual([[ids.quarter, 'Coin tubes test kit']]);
+});
+
+it('tells each shop about its own hidden listing, whatever another shop was told', async () => {
+  await prisma.user.create({ data: { id: USER2, email: `${USER2}@vlive.test`, name: 'V2', role: 'ORGANIZER', roles: ['USER', 'ORGANIZER'] } });
+  await prisma.organizer.create({ data: { id: ORG2, userId: USER2, businessName: 'V2', address: '1 Main St' } });
+  for (const [n, remoteListingId] of [['a', P], ['b', OLD]] as const) {
+    const id = `${RUN}-second-${n}`;
+    await prisma.item.create({ data: { id, title: `Second shop item ${n}`, price: 2, organizerId: ORG2, embedding: [], status: 'AVAILABLE' } as any });
+    await prisma.marketplaceListingJob.create({ data: { itemId: id, action: 'POST', status: 'POSTED', platform: 'VINTED', remoteListingId } as any });
+  }
+  // A marker from before markers named the shop still counts.
+  await prisma.processedWebhookEvent.create({ data: { eventId: `vinted-hidden:${OLD}`, status: 'COMPLETED' } });
+  const listings = [{ vintedId: P, title: 'Second shop item a', state: 'hidden' as const }, { vintedId: OLD, title: 'Second shop item b', state: 'hidden' as const }, { vintedId: K, title: 'x', state: 'live' as const }];
+  await recordVintedLive(ORG2, USER2, listings);
+  await recordVintedLive(ORG2, USER2, listings);
+  const told = await prisma.notification.findMany({ where: { userId: USER2 } });
+  expect(told.map((t) => t.body)).toEqual([expect.stringContaining('Second shop item a')]);
 });

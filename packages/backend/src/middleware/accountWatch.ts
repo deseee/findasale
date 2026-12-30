@@ -1,7 +1,8 @@
 /**
  * accountWatch: watches every request for the patterns in lib/accountWatch/rules.ts and has services/quarantineService.ts
- * act on them by itself. It also refuses scripts from an address that is blocked, and holds sign-ups from one for review
- * whatever they look like (authController.register). A fault in here never affects a request.
+ * act on them by itself. It also refuses scripts from an address that is blocked, holds sign-ups from one for review
+ * whatever they look like (authController.register), and refuses it the addresses nobody is ever sent to, whatever browser
+ * it names. People behind the same address use /api from a browser and notice nothing. A fault in here never affects a request.
  *
  * An address is only judged when it is the visitor's own: either our frontend signed it, or the request came straight to
  * this server from an address that is not one of our proxies. Our frontend's platform headers only count on the paths it
@@ -10,7 +11,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import * as Sentry from '@sentry/node';
 import {
-  ACT_AT, DAY_WINDOW_MS, cleanPath, countsForAccount, countsForAccountDay, countsForSource, countsForSourceDay,
+  ACT_AT, DAY_WINDOW_MS, cleanPath, countsForAccount, countsForAccountDay, countsForSource, countsForSourceDay, isStrayAddress,
   scoreAccount, scoreAccountDay, scoreSource, scoreSourceDay, type Verdict, type WatchEvent,
 } from '../lib/accountWatch/rules';
 import { WatchWindows } from '../lib/accountWatch/windows';
@@ -35,6 +36,8 @@ export const SIGNED_FOR_SCRIPTS = /^\/api\/(admin|internal|debug|disputes|users|
 // Our own jobs call these with a key: refusals count, but nothing is refused here for its address.
 const OUR_JOBS = /^\/api\/internal\//;
 const CALLS_ITSELF_A_BOT = /bot\b|crawler|spider|compatible;/i;
+// Search engines, link previewers and uptime checks, by the name they give. blockSource checks a search engine's own address as well.
+const KNOWN_FETCHER = /google|bingbot|bingpreview|msnbot|adidxbot|duckduck|applebot|yandex|baiduspider|slurp|petalbot|seznambot|qwant|facebookexternalhit|facebookcatalog|facebot|meta-(webindexer|external)|twitterbot|linkedinbot|slackbot|slack-imgproxy|discordbot|telegrambot|whatsapp|pinterest|redditbot|skypeuripreview|snapchat|bluesky|mastodon|embedly|iframely|gptbot|oai-searchbot|chatgpt-user|claude|perplexity|amazonbot|bytespider|ccbot|exasearchbot|archive\.org_bot|uptimerobot|pingdom|betteruptime|statuscake/i;
 // A good answer here means the caller is an admin or holds one of our own keys.
 const OWN_TOOLS = /^\/api\/(admin|video\/footage-ingest)(\/|$)/;
 
@@ -75,9 +78,9 @@ function record(req: Request, event: WatchEvent, address: string | null): void {
   }
 }
 
-/** Whether an unsigned request is for a path where our frontend always adds its signature. */
+/** Whether an unsigned request is for a path our frontend always signs, or never passes on at all: it only forwards /api. */
 function lacksSignature(req: Request, path: string): boolean {
-  return SIGNED_FOR_ALL.test(path) || (!req.headers['sec-fetch-site'] && SIGNED_FOR_SCRIPTS.test(path));
+  return !/^\/api(\/|$)/.test(path) || SIGNED_FOR_ALL.test(path) || (!req.headers['sec-fetch-site'] && SIGNED_FOR_SCRIPTS.test(path));
 }
 
 export function accountWatch(req: Request, res: Response, next: NextFunction): void {
@@ -96,9 +99,10 @@ export function accountWatch(req: Request, res: Response, next: NextFunction): v
 
   const cameThroughFrontend = Object.keys(req.headers).some((name) => name.startsWith('x-vercel-')) && !lacksSignature(req, path);
   const address = ip && (proxy !== null || !(cameThroughFrontend || isKnownOwnAddress(ip))) ? ip : null;
-  const scripted = isScriptedRequest(req) || CALLS_ITSELF_A_BOT.test(req.get('user-agent') || '');
+  const userAgent = req.get('user-agent') || '';
+  const scripted = isScriptedRequest(req) || CALLS_ITSELF_A_BOT.test(userAgent);
   const blocked = address !== null && isSourceBlocked(address);
-  if (scripted && blocked && !OUR_JOBS.test(path)) {
+  if (blocked && ((scripted && !OUR_JOBS.test(path)) || isStrayAddress(path))) {
     res.status(403).json({ message: 'Automated requests from this address are paused.' });
     return;
   }
@@ -108,6 +112,7 @@ export function accountWatch(req: Request, res: Response, next: NextFunction): v
       const event: WatchEvent = {
         at: Date.now(), method: req.method, path, status: res.statusCode, scripted, distrusted: blocked,
         heldSignup: res.locals.heldSignup === true, noRoute: res.locals.noRoute === true,
+        knownFetcher: KNOWN_FETCHER.test(userAgent),
       };
       record(req, event, address);
     } catch (err) {

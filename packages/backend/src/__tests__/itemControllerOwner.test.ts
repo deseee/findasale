@@ -366,6 +366,29 @@ describe('addItemPhoto (via getItemForOrganizer): owner matrix (B1)', () => {
     expect(mockPrisma.photo.create).not.toHaveBeenCalled();
   });
 
+  it('counts and adds in one transaction, and at the limit adds nothing', async () => {
+    mockPrisma.item.findUnique.mockResolvedValue(saleItem({ photoUrls: ['a'] }));
+    let open = false;
+    mockPrisma.$transaction.mockImplementation(async (fn: any) => { open = true; try { return await fn(mockPrisma); } finally { open = false; } });
+    mockPhotoLimit.mockImplementation(async () => { expect(open).toBe(true); return { isOverLimit: false, limit: 5 }; });
+    mockPrisma.item.update.mockImplementation(async () => { expect(open).toBe(true); return { photoUrls: ['a', PLATFORM_PHOTO_URL] }; });
+    const ok = makeRes();
+    await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, ok);
+    expect(ok.statusCode).toBe(200);
+
+    mockPhotoLimit.mockResolvedValue({ isOverLimit: true, limit: 5 });
+    const full = makeRes();
+    await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, full);
+    expect([full.statusCode, full.body.limit]).toEqual([403, 5]);
+    expect(mockPrisma.item.update).toHaveBeenCalledTimes(1);
+
+    // The other request that filled the last place carried this same photo.
+    mockPrisma.item.findUnique.mockResolvedValueOnce(saleItem({ photoUrls: ['a'] })).mockResolvedValueOnce({ photoUrls: ['a', PLATFORM_PHOTO_URL] });
+    const repeat = makeRes();
+    await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, repeat);
+    expect([repeat.statusCode, repeat.body]).toEqual([200, { photoUrls: ['a', PLATFORM_PHOTO_URL] }]);
+  });
+
   it('a photo that was not stored is never answered with 200', async () => {
     for (const [now, status] of [[{ photoUrls: ['a'] }, 409], [{ photoUrls: [] }, 409], [null, 404]] as const) {
       mockPrisma.item.findUnique.mockResolvedValueOnce(saleItem({ photoUrls: ['a'] })).mockResolvedValueOnce(now);
@@ -381,7 +404,7 @@ describe('addItemPhoto (via getItemForOrganizer): owner matrix (B1)', () => {
     mockPrisma.item.findUnique.mockResolvedValue(inventoryItem());
     mockPrisma.item.update.mockResolvedValue({ photoUrls: ['u'] });
     await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, makeRes());
-    expect(mockPhotoLimit).toHaveBeenCalledWith('i1', 'SIMPLE');
+    expect(mockPhotoLimit).toHaveBeenCalledWith('i1', 'SIMPLE', mockPrisma);
     expect(mockPrisma.sale.findUnique).not.toHaveBeenCalled();
   });
 
@@ -391,21 +414,21 @@ describe('addItemPhoto (via getItemForOrganizer): owner matrix (B1)', () => {
     );
     mockPrisma.item.update.mockResolvedValue({ photoUrls: ['u'] });
     await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, makeRes());
-    expect(mockPhotoLimit).toHaveBeenLastCalledWith('i1', 'PRO');
+    expect(mockPhotoLimit).toHaveBeenLastCalledWith('i1', 'PRO', mockPrisma);
 
     mockPrisma.item.findUnique.mockResolvedValue(saleItem({ sale: { id: 's1', status: 'PUBLISHED', purchaseModel: 'SUBSCRIPTION', organizer: saleOrganizer({ subscriptionTier: 'SIMPLE' }) } }));
     await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, makeRes());
-    expect(mockPhotoLimit).toHaveBeenLastCalledWith('i1', 'SIMPLE');
+    expect(mockPhotoLimit).toHaveBeenLastCalledWith('i1', 'SIMPLE', mockPrisma);
 
     // purchaseModel without a paid fee grants nothing (both columns are written together by the payment webhook).
     mockPrisma.item.findUnique.mockResolvedValue(saleItem({ sale: { id: 's1', status: 'PUBLISHED', purchaseModel: 'ALA_CARTE', alaCarteFeePaid: false, organizerId: 'org_sale', organizer: saleOrganizer({ subscriptionTier: 'SIMPLE' }) } }));
     await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, makeRes());
-    expect(mockPhotoLimit).toHaveBeenLastCalledWith('i1', 'SIMPLE');
+    expect(mockPhotoLimit).toHaveBeenLastCalledWith('i1', 'SIMPLE', mockPrisma);
 
     // The upgrade never lowers a paying tier (TEAMS keeps its unlimited photos on an upgraded sale).
     mockPrisma.item.findUnique.mockResolvedValue(saleItem({ sale: { id: 's1', status: 'PUBLISHED', purchaseModel: 'ALA_CARTE', alaCarteFeePaid: true, organizerId: 'org_sale', organizer: saleOrganizer({ subscriptionTier: 'TEAMS' }) } }));
     await addItemPhoto({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: { url: PLATFORM_PHOTO_URL } }, makeRes());
-    expect(mockPhotoLimit).toHaveBeenLastCalledWith('i1', 'TEAMS');
+    expect(mockPhotoLimit).toHaveBeenLastCalledWith('i1', 'TEAMS', mockPrisma);
   });
 });
 

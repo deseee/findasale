@@ -47,14 +47,17 @@ export async function sendNewMessageEmail(notification: NewMessageNotification):
       console.log(`[messageEmail] Skipping suppressed address: ${notification.recipientEmail}`);
       return;
     }
-    await transactionalEmailService.emails.send({
+    const result = await transactionalEmailService.emails.send({
       from: FROM_EMAIL,
       to: notification.recipientEmail,
       subject: `New message from ${notification.senderName}`,
       html: emailHtml,
+      // The message is in the app as well, so its mail has a daily budget of its own.
+      category: 'notice',
+      jobName: 'newMessage',
     });
 
-    console.log(`[messageEmail] Sent notification to ${notification.recipientEmail}`);
+    console.log(`[messageEmail] ${result?.sent ? 'Sent notification' : `Not sent (${result?.reason ?? 'unknown'})`} to ${notification.recipientEmail}`);
   } catch (err) {
     console.error(`[messageEmail] Failed to send to ${notification.recipientEmail}:`, err);
     throw err;

@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import { Resend } from 'resend';
 import { prisma } from '../lib/prisma';
 import { cronGuard } from '../utils/cronGuard';
+import { escapeHtml } from '../utils/htmlEscape';
 
 /**
  * deliverabilityMonitorJob.ts — Weekly email deliverability audit
@@ -266,12 +267,12 @@ export async function runSpamBlockTripwire(): Promise<void> {
 
   const rows = flagged
     .map(f => {
-      const diag = (f.diagnosticCode || '').slice(0, 200).replace(/</g, '&lt;');
+      const diag = (f.diagnosticCode || '').slice(0, 200);
       // Prefer bounceCategory (POLICY_BLOCK/COMPLAINT) over the raw suppressionReason —
       // on the Resend rail suppressionReason is only the generic 'hard_bounce'/
       // 'soft_bounce'/'complaint', which reads as far less actionable in this alert
       // than the classified category. 2026-09-13 cross-rail fix.
-      return `<li><strong>${domainOf(f.emailAddress)}</strong> — ${f.bounceCategory || f.suppressionReason || 'unknown'} @ ${f.createdAt.toISOString()}${diag ? `<br><code style="font-size:11px">${diag}</code>` : ''}</li>`;
+      return `<li><strong>${escapeHtml(domainOf(f.emailAddress))}</strong> — ${escapeHtml(f.bounceCategory || f.suppressionReason || 'unknown')} @ ${f.createdAt.toISOString()}${diag ? `<br><code style="font-size:11px">${escapeHtml(diag)}</code>` : ''}</li>`;
     })
     .join('');
 

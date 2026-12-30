@@ -61,7 +61,10 @@ jest.mock('../index', () => {
 });
 jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService: { emails: { send: jest.fn().mockResolvedValue({}) } } }));
 jest.mock('../lib/notificationService', () => ({ createNotification: jest.fn().mockResolvedValue(undefined) }));
-jest.mock('../middleware/auth', () => ({ authenticate: (_req: any, _res: any, next: any) => next() }));
+jest.mock('../middleware/auth', () => ({
+  authenticate: (_req: any, _res: any, next: any) => next(),
+  optionalAuthenticate: (_req: any, _res: any, next: any) => next(),
+}));
 jest.mock('../controllers/authController', () => {
   const noop = (_req: any, res: any) => res.json({});
   return {

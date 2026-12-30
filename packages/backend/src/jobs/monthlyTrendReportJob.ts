@@ -243,6 +243,7 @@ export async function runMonthlyTrendReport(): Promise<void> {
         to: email,
         subject,
         html,
+        jobName: 'monthlyTrendReport',
         listUnsubscribe: `<mailto:unsubscribe@finda.sale?subject=unsubscribe>, <${FRONTEND_URL}/api/unsubscribe?token=${unsubToken}>`,
       });
       sentCount++;

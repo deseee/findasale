@@ -7,6 +7,7 @@
 import { useState, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { postHold } from '../lib/placeHold';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
@@ -162,7 +163,7 @@ const HoldButton: React.FC<HoldButtonProps> = ({
         payload.longitude = gpsCoords.lng;
       }
 
-      const resp = await api.post('/reservations', payload);
+      await postHold(payload);
       showToast(`Hold placed on "${item.title}"! The organizer will confirm via email.`, 'success');
       setNote('');
       onHoldPlaced?.();

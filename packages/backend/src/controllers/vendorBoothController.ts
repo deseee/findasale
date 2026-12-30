@@ -43,7 +43,7 @@ import {
 } from '../services/vendorBoothLifecycleNotificationService';
 import type { BoothNotifyResult } from '../services/vendorBoothLifecycleNotificationService';
 import { partPeriodReason } from '../services/boothRentPeriod';
-import { canMarkRentPaid, endBoothRent, endRentAutoPay, markRentPaidByHand } from '../services/boothRentOwed';
+import { canMarkRentPaid, endBoothRent, endRentAutoPay, markRentPaidByHand, rentSoFarThisMonth } from '../services/boothRentOwed';
 import { NO_WAITING_SHARE, currentRevenueShare, planRevenueShareChange, waitingRevenueShare } from '../services/boothRevenueShare';
 
 
@@ -408,7 +408,9 @@ export const updateVendorBooth = async (req: AuthRequest, res: Response) => {
     }
 
     if (newFeeCents !== oldFeeCents) {
-      notifyVendorBoothFeeChanged(boothId, { oldFeeCents, newFeeCents, autoPayWasOn }).catch(err =>
+      // A booth that stops running gets its own notice with the days used.
+      const soFar = autoPayTurnedOff && !stopsRunning ? await rentSoFarThisMonth({ ...updated, confirmedAt: existing.confirmedAt }) : null;
+      notifyVendorBoothFeeChanged(boothId, { oldFeeCents, newFeeCents, autoPayWasOn, soFar }).catch(err =>
         console.warn('[booth-lifecycle] Fee change notification failed for booth', boothId, err)
       );
     }
@@ -1355,7 +1357,8 @@ export const cancelVendorBoothFeeBillingSetup = async (req: AuthRequest, res: Re
 
     if (wasConfigured) {
       await endRentAutoPay(booth.id);
-      notifyOrganizerBoothAutopayCancelled(booth.id).catch(err =>
+      const soFar = booth.status === 'CONFIRMED' ? await rentSoFarThisMonth(booth) : null;
+      notifyOrganizerBoothAutopayCancelled(booth.id, soFar).catch(err =>
         console.warn('[cancelVendorBoothFeeBillingSetup] Cancellation notification failed for booth', booth.id, err)
       );
     }
