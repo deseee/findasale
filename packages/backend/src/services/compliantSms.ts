@@ -121,6 +121,11 @@ export interface SmsSenderContext {
 export interface SmsBatchOptions extends SmsSenderContext {
   /** Refuse to start while another bulk send for this organizer is in flight (double-click / multi-process guard). */
   exclusive?: boolean;
+  /**
+   * Awaited before each chunk is sent, so a caller can record who is about to be texted. If it throws, the chunk
+   * is not sent (counted as failed). It may return a callback that gets the numbers Twilio accepted.
+   */
+  beforeSend?: (phones: string[]) => Promise<(accepted: string[]) => Promise<void>>;
 }
 
 export type SmsBatchBlock =
@@ -532,6 +537,16 @@ export async function sendCompliantSmsBatch(items: SmsItem[], opts: SmsBatchOpti
         }
         if (chunk.length === 0) continue;
       }
+      let afterSend: ((accepted: string[]) => Promise<void>) | undefined;
+      if (opts.beforeSend) {
+        try {
+          afterSend = await opts.beforeSend(chunk.map((c) => c.phone));
+        } catch (err) {
+          console.error('[SMS] chunk not sent: could not record it first:', (err as Error)?.message);
+          result.failed += chunk.length;
+          continue;
+        }
+      }
       const settled = await Promise.all(
         chunk.map((c) => twilioSend(client, c.body, c.phone, Math.max(1, opts.maxAttempts ?? 1), opts.baseDelayMs ?? 1000))
       );
@@ -547,6 +562,13 @@ export async function sendCompliantSmsBatch(items: SmsItem[], opts: SmsBatchOpti
         } else {
           result.failed++;
           console.error(`[SMS] Failed to send to ${maskPhone(chunk[j].phone)}: ${describeSendError(r.error)}`);
+        }
+      }
+      if (afterSend) {
+        try {
+          await afterSend(chunk.filter((_, j) => settled[j].ok).map((c) => c.phone));
+        } catch (err) {
+          console.error('[SMS] could not update the send record:', (err as Error)?.message);
         }
       }
     }

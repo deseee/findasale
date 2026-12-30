@@ -8,11 +8,14 @@ import {
   joinLine,
   getMyPosition,
   leaveLine,
+  skipEntry,
+  removeEntry,
+  closeLine,
 } from '../controllers/lineController';
 import { authenticate } from '../middleware/auth';
 import { requireTierOrSaleUpgrade } from '../middleware/requireTier';
 import { prisma } from '../lib/prisma';
-import { lineSmsBurstLimiter, lineSmsHourlyLimiter } from '../middleware/smsRateLimiter';
+import { lineSmsBurstLimiter, lineSmsHourlyLimiter, lineSkipLimiter } from '../middleware/smsRateLimiter';
 
 const router = Router();
 
@@ -34,12 +37,15 @@ const proOrUpgradedSaleOfEntry = requireTierOrSaleUpgrade('PRO', async (req) => 
 // (/start, /next, /notify, /broadcast) go through services/compliantSms.ts (consent, STOP list, quiet hours,
 // sender prefix + STOP footer, daily cap, SmsSendLog) and, for the bulk ones, the line burst/hourly limiters.
 router.post('/:saleId/start', authenticate, proOrUpgradedSale, lineSmsBurstLimiter, lineSmsHourlyLimiter, startLine);
+router.post('/:saleId/close', authenticate, proOrUpgradedSale, closeLine);
 router.post('/:saleId/next', authenticate, proOrUpgradedSale, callNext);
 router.get('/:saleId/status', authenticate, proOrUpgradedSale, getLineStatus);
 // T4: /notify — "now serving #N" SMS blast to all waiting shoppers
 router.post('/:saleId/notify', authenticate, proOrUpgradedSale, lineSmsBurstLimiter, lineSmsHourlyLimiter, broadcastPositionUpdates);
 router.post('/:saleId/broadcast', authenticate, proOrUpgradedSale, lineSmsBurstLimiter, lineSmsHourlyLimiter, broadcastPositionUpdates); // compat alias
 router.post('/entry/:lineEntryId/entered', authenticate, proOrUpgradedSaleOfEntry, markAsEntered);
+router.post('/entry/:lineEntryId/skip', authenticate, proOrUpgradedSaleOfEntry, lineSkipLimiter, skipEntry);
+router.post('/entry/:lineEntryId/remove', authenticate, proOrUpgradedSaleOfEntry, removeEntry);
 
 // ── Shopper routes ────────────────────────────────────────────────────────────
 router.post('/:saleId/join', authenticate, joinLine);

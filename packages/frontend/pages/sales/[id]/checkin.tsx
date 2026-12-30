@@ -284,6 +284,11 @@ const CheckInPage: React.FC = () => {
                 <p className="text-warm-600 dark:text-warm-400 mb-4">
                   {checkInResult.noXpMessage ?? 'Come back tomorrow to earn more XP!'}
                 </p>
+                {checkInResult.queuePosition != null && (
+                  <p className="text-base text-warm-700 dark:text-warm-300 mb-4">
+                    🎟️ You&apos;re #{checkInResult.queuePosition} in line
+                  </p>
+                )}
               </>
             )}
 

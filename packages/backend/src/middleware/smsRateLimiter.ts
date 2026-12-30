@@ -127,6 +127,28 @@ export const lineSmsHourlyLimiter = rateLimit({
   },
 });
 
+const lineSkipAlert = createBurstAlerter('lineSkipLimiter');
+
+/** Skipping someone texts them: 10 per minute per organizer. */
+export const lineSkipLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  keyGenerator: smsKeyGenerator,
+  validate: false,
+  standardHeaders: false,
+  legacyHeaders: false,
+  store: createRateLimitStore('rl:line-skip:'),
+  handler: (req, res) => {
+    console.warn(`[smsRateLimiter] line skip 429 organizer=${smsKeyGenerator(req)}`);
+    lineSkipAlert(req);
+    res.status(429).json({
+      message: 'You are skipping people too quickly. Wait a minute and try again.',
+      code: 'SMS_RATE_LIMITED',
+      retryAfterSeconds: 60,
+    });
+  },
+});
+
 const subscribeUserMax = intEnv('SMS_SUBSCRIBE_MAX_PER_USER_HOUR', 5);
 const subscribeIpMax = intEnv('SMS_SUBSCRIBE_MAX_PER_IP_HOUR', 10);
 const subscribeUserAlert = createBurstAlerter('smsSubscribeUserLimiter');

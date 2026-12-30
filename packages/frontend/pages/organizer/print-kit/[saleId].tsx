@@ -27,6 +27,7 @@ import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import Head from 'next/head';
 import Link from 'next/link';
 import { formatSaleDate, type SaleDateField } from '../../../lib/saleDates';
+import { saleHasLineQueue } from '../../../lib/saleLineQueue';
 
 interface Sale {
   id: string;
@@ -41,6 +42,8 @@ interface Sale {
   datesAreDayOnly?: boolean;
   saleType?: string;
   photoUrls?: string[];
+  purchaseModel?: string | null;
+  alaCarteFeePaid?: boolean | null;
 }
 
 interface Item {
@@ -153,6 +156,8 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
   const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
   useRedirectWhen(needsLogin, '/login');
   if (needsLogin) return null;
+
+  const hasLineQueue = saleHasLineQueue(isPro, sale);
 
   const canRemoveWatermark =
     organizerProfile?.subscriptionTier === 'TEAMS' &&
@@ -703,8 +708,8 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
               <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
                 <h2 className="text-xl font-bold text-warm-900 dark:text-warm-100 mb-4">Interactive QR Codes</h2>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {/* Check-In / Queue QR (PRO/TEAMS only) */}
-                  {isPro && (
+                  {/* Check-In / Queue QR (PRO/TEAMS, or a sale with the $9.99 upgrade) */}
+                  {hasLineQueue && (
                     <div className="text-center">
                       <button
                         onClick={() => printQRPage(`https://finda.sale/sales/${sale?.id}/checkin`, '🚶 Check In & Join the Line', 'Scan with your phone to check in, browse items, and join the virtual queue for entry.', canRemoveWatermark)}
@@ -861,8 +866,8 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                 </div>
               )}
 
-              {/* Section 3: Check-In / Queue QR (PRO/TEAMS only) */}
-              {isPro && (
+              {/* Section 3: Check-In / Queue QR (PRO/TEAMS, or a sale with the $9.99 upgrade) */}
+              {hasLineQueue && (
                 <div className="qr-full-page bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 print:shadow-none print:rounded-none">
                   <div className="flex-1 flex flex-col justify-center items-center">
                     <img
