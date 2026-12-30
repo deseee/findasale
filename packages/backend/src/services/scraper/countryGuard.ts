@@ -17,6 +17,9 @@ export interface GuardInput {
   state?: string | null;
   lat?: number | null;
   lng?: number | null;
+  /** What the source called the place, when it wasn't a street address ("Perth, WA, Australia"). */
+  placeText?: string | null;
+  title?: string | null;
 }
 
 // US (with territories) and Canada.
@@ -105,6 +108,11 @@ const BOXES: ReadonlyArray<readonly [number, number, number, number]> = [
   [-14.6, -11, -171.1, -168], // American Samoa
 ];
 
+// Western Australia shares WA with Washington, and Facebook writes "Perth, WA" for it (2026-12-30: two yard sales near Perth
+// had pages under Washington). Its postcodes have four digits and start with 6, ZIP codes have five. A number with a street
+// behind it is a house number. The other states' codes aren't ours, so any four digits do.
+const AUSTRALIAN = /\b(?:WA[\s,]+6\d{3}|(?:NSW|VIC|QLD|SA|TAS|ACT)[\s,]+\d{4})(?![\d-])(?!\s+(?!australia)[a-z])|\bwestern australia\b/i;
+
 /** Returns why the listing is outside the US/Canada, or null when it is acceptable. */
 export function nonUsCaReason(input: GuardInput): string | null {
   const code = (input.countryCode ?? '').trim().toUpperCase();
@@ -114,6 +122,14 @@ export function nonUsCaReason(input: GuardInput): string | null {
   if (state && !REGIONS.has(state)) return `state/province "${input.state}" is not in the US or Canada`;
 
   if (code) return null; // the source says US/CA
+
+  const australian = [input.address, input.placeText, input.title].find((text) => text && AUSTRALIAN.test(text));
+  if (australian) return `"${australian.slice(0, 100)}" is in Australia`;
+
+  const placeTail = addressTail(input.placeText ?? '');
+  if (FOREIGN_COUNTRY_NAMES.has(placeTail) && !Object.prototype.hasOwnProperty.call(US_TOWN_NAMES, placeTail)) {
+    return `place "${input.placeText}" is in another country`;
+  }
 
   const tail = addressTail(input.address ?? '');
   if (US_CA_COUNTRY_NAMES.has(tail)) return null;

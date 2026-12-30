@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cityFromSlug, cityLookup, isCityPageSlug } from '../seo/cityPage';
+import { cityFromSlug, cityLookup, isCityPageSlug, missingCity } from '../seo/cityPage';
 
 test('a slug gives the city and its region', () => {
   assert.deepEqual(cityFromSlug('grand-rapids-mi'), { cityName: 'Grand Rapids', cityState: 'MI' });
@@ -37,5 +37,17 @@ test('a real city with no sales keeps its page', () => {
 test('an outage is never a 404', () => {
   for (const body of [null, undefined, 'Bad gateway', {}, { error: 'Failed' }, { geocoderStatus: 'error', sales: [] }, { geocoderStatus: 'ok' }]) {
     assert.equal(cityLookup(body), 'unavailable', JSON.stringify(body));
+  }
+});
+
+test('the address of an import\'s wrong town name forwards to the town, for good', () => {
+  const body = { geocoderStatus: 'not_found', sales: [], movedTo: 'carlsbad-ca' };
+  assert.equal(cityLookup(body), 'not-found');
+  assert.deepEqual(missingCity(body, (slug) => `/city/${slug}/yard-sales`), { redirect: { destination: '/city/carlsbad-ca/yard-sales', permanent: true } });
+});
+
+test('any other missing town is a 404', () => {
+  for (const movedTo of [undefined, null, '', 'nowhere', '//evil.example', 'https://evil.example/a-mi', ['a-mi']]) {
+    assert.deepEqual(missingCity({ geocoderStatus: 'not_found', movedTo }, (slug) => `/city/${slug}`), { notFound: true }, String(movedTo));
   }
 });

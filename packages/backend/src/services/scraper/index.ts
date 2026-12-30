@@ -8,6 +8,7 @@ import { prisma } from '../../lib/prisma';
 import { ParsedListing } from './htmlParser';
 import { checkDuplicate } from './dedupe';
 import { nonUsCaReason } from './countryGuard';
+import { placeOfListing, savedTowns } from './importedPlace';
 import { RateLimiter, defaultRateLimiter } from './rateLimiter';
 import { enrichOrganizer } from './enrichment';
 import { getSourceById, ScrapeStats } from './sourceRegistry';
@@ -1996,6 +1997,33 @@ async function saleBelongsToClaimedOrganizer(saleId: string): Promise<boolean> {
   return !sale || sale.organizer?.isClaimed === true;
 }
 
+/**
+ * Puts the listing in the town it is in: no address pieces in the town's name, and the state its own ZIP code, address or
+ * coordinates say (importedPlace.ts). What the source sent stays in scrapedMetadata.placeAsSent. Before dedup, so that both
+ * forms of one listing meet. If the towns can't be read the listing goes on as it came, and the nightly repair picks it up.
+ */
+async function settlePlace(listing: ScrapedItem): Promise<void> {
+  if (!listing.city || !listing.state) return; // refused further down
+  try {
+    const place = await placeOfListing(
+      {
+        ...listing,
+        lat: (listing as any).lat ?? (listing.scrapedMetadata?.lat as number | undefined),
+        lng: (listing as any).lng ?? (listing.scrapedMetadata?.lng as number | undefined),
+      },
+      savedTowns
+    );
+    // Coordinates that contradict the ZIP code need the repair's closer look.
+    if (place.dropPin || (place.city === listing.city && place.state === listing.state)) return;
+    listing.scrapedMetadata = { ...(listing.scrapedMetadata ?? {}), placeAsSent: { city: listing.city, state: listing.state } };
+    console.log(`[scraper] place corrected: "${listing.city}, ${listing.state}" -> "${place.city}, ${place.state}" source=${listing.sourceName} url=${listing.sourceUrl}`);
+    listing.city = place.city;
+    listing.state = place.state;
+  } catch (err) {
+    console.error('[scraper] place check failed (kept as sent):', err instanceof Error ? err.message : err);
+  }
+}
+
 export async function ingestScrapedListing(
   listing: ScrapedItem,
   organizerId?: string
@@ -2063,10 +2091,13 @@ export async function ingestScrapedListing(
       state: listing.state,
       lat: (listing as any).lat ?? (listing.scrapedMetadata?.lat as number | undefined),
       lng: (listing as any).lng ?? (listing.scrapedMetadata?.lng as number | undefined),
+      placeText: listing.scrapedMetadata?.rawPlaceText ?? listing.scrapedMetadata?.rawPlaceAddress ?? listing.scrapedMetadata?.rejectedPageLocation,
+      title: listing.title,
     });
     if (outside) {
       return { status: 'skipped', reason: `Outside US/Canada: ${outside}` };
     }
+    await settlePlace(listing);
 
     // Dedup check
     const dupeResult = await checkDuplicate(

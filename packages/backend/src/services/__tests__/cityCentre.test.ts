@@ -7,7 +7,7 @@ jest.mock('../geocodingService', () => ({
   geocodeCityStateWithStatus: (...a: unknown[]) => geocode(...a),
 }));
 
-import { pickCityHit, otherWaysToWrite, CHECKED_PLACE_SOURCE } from '../geocodingService';
+import { pickCityHit, otherWaysToWrite, CHECKED_PLACE_SOURCE, checkedPlaceWhere } from '../geocodingService';
 import { recheckSavedCity, resolveCityCentre } from '../cityCentreService';
 
 const hit = (cls: string, name: string, state: string, cc = 'us', extra = {}) => ({
@@ -78,7 +78,7 @@ describe('cityCentreService', () => {
   it('drops an unchecked row for a place that does not exist and has no listing', async () => {
     geocode.mockResolvedValue({ result: null, status: 'not_found' });
     expect(await recheckSavedCity('zaragoza-ar', 'Zaragoza', 'AR')).toBe('dropped');
-    expect(coord.deleteMany).toHaveBeenCalledWith({ where: { slug: 'zaragoza-ar', source: { not: CHECKED_PLACE_SOURCE } } });
+    expect(coord.deleteMany).toHaveBeenCalledWith({ where: { slug: 'zaragoza-ar', NOT: checkedPlaceWhere } });
   });
 
   it('keeps a row whose name has a listing of its own, without asking the geocoder', async () => {

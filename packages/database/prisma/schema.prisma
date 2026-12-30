@@ -8414,7 +8414,7 @@ model CityCoordinate {
   state      String
   lat        Float
   lng        Float
-  source     String   // 'nominatim-structured' | 'nominatim-freetext' | 'census' | 'sale-centroid' | 'nominatim-place' (checked to be a town of this name; see cityCentreService)
+  source     String   // 'nominatim-structured' | 'nominatim-freetext' | 'census' | 'sale-centroid' | 'nominatim-place' (checked to be a town of this name; see cityCentreService) | 'own-listing' (not checked, but a listing has it)
   geocodedAt DateTime @default(now())
 
   @@index([state])

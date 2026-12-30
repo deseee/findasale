@@ -33,7 +33,7 @@ import { mergeFaqs } from '@/lib/seo/cityFaqs';
 import { pickNearbyCities } from '@/lib/seo/cityCluster';
 import type { CitySlugRow, NearbyCityLinkData } from '@/lib/seo/cityCluster';
 import { CityNearbyLinks } from '@/components/CityNearbyLinks';
-import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { cityFromSlug, cityLookup, missingCity } from '@/lib/seo/cityPage';
 import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import CityLiveStats from '@/components/CityLiveStats';
 
@@ -511,7 +511,7 @@ export const getStaticProps: GetStaticProps<CityCategoryPageProps> = async ({ pa
   // Geocoder confirmed this slug isn't a real place -- a genuine not-found.
   const lookup = cityLookup(data);
   if (lookup === 'not-found') {
-    return { notFound: true, revalidate: 86400 };
+    return { ...missingCity(data, (slug) => `/city/${slug}/${categorySlug}`), revalidate: 86400 };
   }
   // Geocoder call itself failed -- unknown either way, never 404 on this.
   if (lookup === 'unavailable') {
