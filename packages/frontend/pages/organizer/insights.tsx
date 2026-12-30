@@ -25,7 +25,14 @@ import HoldMetricsCard from '../../components/PerformanceDashboard/HoldMetricsCa
 import RecommendationsPanel from '../../components/PerformanceDashboard/RecommendationsPanel';
 import PostPerformanceCard from '../../components/PostPerformanceCard'; // #18: Post Performance Analytics
 import TierGate from '../../components/TierGate';
+import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import { decodeHtmlEntities } from '../../utils/textUtils';
+
+const PLAN_GATE = {
+  requiredTier: 'PRO',
+  featureName: 'Insights',
+  description: 'Lifetime analytics across all your sales. Revenue trends, category breakdowns, top items, and performance benchmarks.',
+} as const;
 
 interface Insights {
   totalSalesCount: number;
@@ -138,6 +145,8 @@ interface PerformanceMetrics {
 const OrganizerInsightsPage = () => {
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
+  const { canAccess, tierKnown } = useOrganizerTier();
+  const lockedByPlan = tierKnown && !canAccess('PRO'); // the server would only answer 403
 
   const [selectedSaleId, setSelectedSaleId] = useState<string>('');
   const [dateRange, setDateRange] = useState<string>('30d');
@@ -151,7 +160,7 @@ const OrganizerInsightsPage = () => {
       const response = await api.get(`/insights/organizer`);
       return response.data as Insights;
     },
-    enabled: !!user?.id,
+    enabled: !!user?.id && !lockedByPlan,
   });
 
   // Fetch per-sale performance metrics
@@ -212,7 +221,7 @@ const OrganizerInsightsPage = () => {
     return <div className="min-h-screen flex items-center justify-center dark:bg-gray-900">Loading...</div>;
   }
 
-  if (error) {
+  if (error && !lockedByPlan) {
     return (
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
         <div className="max-w-6xl mx-auto px-4 py-8">
@@ -227,9 +236,9 @@ const OrganizerInsightsPage = () => {
     );
   }
 
-  // Skeleton loading state
-  if (insightsLoading) {
-    return (
+  // Skeleton: while it loads, and behind the upgrade box
+  if (insightsLoading || lockedByPlan) {
+    const skeleton = (
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
         <div className="max-w-6xl mx-auto px-4 py-8">
           <div className="mb-8">
@@ -247,6 +256,7 @@ const OrganizerInsightsPage = () => {
         </div>
       </div>
     );
+    return lockedByPlan ? <TierGate {...PLAN_GATE}>{skeleton}</TierGate> : skeleton;
   }
 
   if (!insights) return null;
@@ -262,7 +272,7 @@ const OrganizerInsightsPage = () => {
         <title>Insights - FindA.Sale</title>
       </Head>
 
-      <TierGate requiredTier="PRO" featureName="Insights" description="Lifetime analytics across all your sales. Revenue trends, category breakdowns, top items, and performance benchmarks.">
+      <TierGate {...PLAN_GATE}>
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
         {/* Header */}
         <div className="bg-white dark:bg-gray-800 border-b border-warm-200 dark:border-gray-700 px-4 py-4">
