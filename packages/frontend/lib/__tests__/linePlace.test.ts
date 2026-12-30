@@ -34,9 +34,11 @@ test('a deleted sale tells the people still in its line, though the line is not 
   assert.equal(isCalledOff(readLineState(200, { ...answer, status: 'NOTIFIED' })), true);
 });
 
-test('nobody else hears of it: gone in, left, or never in the line', () => {
+test('nobody else gets the card: gone in, left, or never in the line', () => {
   for (const status of ['ENTERED', 'CANCELLED']) assert.equal(readLineState(200, { status, saleDeleted: true }), null);
-  assert.equal(readLineState(404, { canJoin: false, saleDeleted: true }), null);
+  const outside = readLineState(404, { canJoin: false, saleDeleted: true });
+  assert.deepEqual(outside, { canJoin: false, saleDeleted: true }); // the sale's page can say it was called off
+  assert.equal(isCalledOff(outside), false);
 });
 
 test('someone who is not in the line learns whether they can join', () => {
@@ -63,6 +65,8 @@ const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), '
 test('the notice is in the site layout, and the page of a missing sale asks about the line first', () => {
   assert.match(read('components/Layout.tsx'), /<LineCalledOffNotice \/>\s*\{children\}/);
   assert.match(read('pages/sales/[id].tsx'), /<LineOfMissingSale saleId=\{id\} userId=\{user\.id\}>/);
+  // The card takes the place of a page the shopper may have scrolled down
+  assert.match(read('components/LineCalledOff.tsx'), /<ScrollIntoView>\s*<LineCalledOffCard/);
 });
 
 test('the organizer page of a deleted sale has no line controls', () => {

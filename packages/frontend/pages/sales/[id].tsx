@@ -21,7 +21,7 @@ import { AUCTION_BUYER_PREMIUM_LABEL, buyerTotalWithPremium } from '../../lib/pl
 import { useAuth } from '../../components/AuthContext';
 import CheckoutModal from '../../components/CheckoutModal';
 import JoinLineCard from '../../components/JoinLineCard';
-import { LineOfMissingSale } from '../../components/LineCalledOff';
+import { LineOfMissingSale, SaleCalledOffPage } from '../../components/LineCalledOff';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../components/ToastContext';
 import { parseISO } from 'date-fns';
@@ -75,6 +75,7 @@ import ClaimListingBanner from '../../components/ClaimListingBanner'; // Feature
 import SaleFloorMap from '../../components/SaleFloorMap'; // #416: Floor Map
 import ReviewsSection from '../../components/ReviewsSection';
 import { shownRarity } from '../../lib/rarityFilter';
+import { loginPath } from '../../lib/loginArrival';
 
 // M-005: Sale-type display labels (shared by badge + meta copy): audit 2026-05-30
 // 2026-10-23 (first-sale QA): hero status and sale-type pills sit on the cover photo, or on the light
@@ -416,7 +417,7 @@ function useIsDarkMode(): boolean {
 const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, eventSeriesData, noindex, unavailableAfter }) => {
   const router = useRouter();
   const { id } = router.query;
-  const { user } = useAuth();
+  const { user, isLoading: sessionLoading } = useAuth();
   const { data: xpProfile } = useXpProfile(!!user?.id); // Rank-Based Early Access: fresh rank from /api/xp/profile
   const queryClient = useQueryClient();
   const { showToast } = useToast();
@@ -906,7 +907,8 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
   // renders the full og + JSON-LD markup from the getStaticProps props
   // (ogData / initialData / eventSeriesData). This keeps all interactive/CSR
   // behavior identical once mounted, and is purely additive to SSR head output.
-  if (mounted && isLoading) {
+  // While a lapsed sign-in is being renewed, "not found" is only what a visitor is told: wait for the member's answer.
+  if (mounted && (isLoading || (sessionLoading && !sale))) {
     return (
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
         <main className="container mx-auto px-4 py-8">
@@ -931,7 +933,12 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
     const status = (queryError as any)?.response?.status;
     const is429 = status === 429;
 
-    const message = (
+    // The answer may say that the sale was called off. Without that, a sale this page has just shown was taken down.
+    const message = (queryError as any)?.response?.data?.saleDeleted ? (
+      <SaleCalledOffPage />
+    ) : status === 404 && sale ? (
+      <SaleCalledOffPage heading="This sale is no longer available" text="The organizer took it down." />
+    ) : (
       <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900">
         <div className="text-center">
           <h1 className="text-3xl font-bold text-warm-900 dark:text-gray-100 mb-2">
@@ -2354,7 +2361,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                   {user ? (
                     <button onClick={() => setMessageModalOpen(true)} className="text-xs px-3 py-1.5 rounded-lg bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 text-white font-medium transition-colors">Message Organizer</button>
                   ) : (
-                    <Link href="/login" className="text-xs px-3 py-1.5 rounded-lg bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 text-white font-medium transition-colors">Sign in to Message</Link>
+                    <Link href={loginPath(router.asPath)} className="text-xs px-3 py-1.5 rounded-lg bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 text-white font-medium transition-colors">Sign in to Message</Link>
                   )}
                 </div>
               )}
@@ -2499,7 +2506,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                   {user ? (
                     <button onClick={() => setMessageModalOpen(true)} className="w-full text-center text-xs px-3 py-1.5 rounded-lg bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 text-white font-medium transition-colors">Message Organizer</button>
                   ) : (
-                    <Link href="/login" className="block w-full text-center text-xs px-3 py-1.5 rounded-lg bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 text-white font-medium transition-colors">Sign in to Message</Link>
+                    <Link href={loginPath(router.asPath)} className="block w-full text-center text-xs px-3 py-1.5 rounded-lg bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 text-white font-medium transition-colors">Sign in to Message</Link>
                   )}
                 </div>
               )}
