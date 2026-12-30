@@ -148,8 +148,8 @@ main(async () => {
       const name = { new: 'Nora New', pro: 'Olive Pro' }[role];
       // each member page as a visitor
       const v = await context(view, theme); const p = await v.newPage(); const res = {};
-      for (const u of pages) { await open(v, u, { page: p }); await p.waitForURL(/\/login/, { timeout: 5000 }).catch(() => {}); const t = await text(p); res[u] = /\/login/.test(p.url()) ? 'sign-in' : `${short(p)}: ${flat(t.replace(/^[\s\S]*?Sign In/, '')).slice(0, 110)}`; }
-      const stay = Object.entries(res).filter(([, r]) => r !== 'sign-in'); const dead = stay.filter(([, r]) => !/log ?in|sign ?in/i.test(r));
+      for (const u of pages) { await open(v, u, { page: p }); await p.waitForURL(/\/login/, { timeout: 5000 }).catch(() => {}); const t = await text(p); const form = /\/login/.test(p.url()) && (await p.locator('input[type="email"]').first().waitFor({ timeout: 8000 }).then(() => true, () => false)); if (/\/login/.test(p.url()) && !form) await pix(p, `empty-sign-in-${u.replace(/\W+/g, '-').slice(1, 40)}-${view}-${theme}`); res[u] = form ? 'sign-in' : /\/login/.test(p.url()) ? 'the sign-in address with an empty page' : `${short(p)}: ${flat(t.replace(/^[\s\S]*?Sign In/, '')).slice(0, 110)}`; }
+      const stay = Object.entries(res).filter(([, r]) => r !== 'sign-in'); const dead = stay.filter(([, r]) => /empty page/.test(r) || !/log ?in|sign ?in/i.test(r));
       check('14.10', `${name}'s pages opened signed out lead to sign-in (${view} ${theme})`, !dead.length, stay.map(([u, r]) => `${u} -> ${r}`).join(' ; ') || 'all'); await v.close();
     }
     // the open tab itself

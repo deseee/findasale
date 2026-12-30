@@ -22,7 +22,7 @@ main(async () => {
   await db.item.update({ where: { id: 'qa-lamp' }, data: { photoUrls: ['https://res.cloudinary.com/qa/image/upload/v1/findasale/seed2.jpg'] } });
   const big = path.join(OUT, 'big.jpg'); fs.writeFileSync(big, Buffer.concat([fs.readFileSync(PHOTO), Buffer.alloc(11 * 1024 * 1024)])); fs.writeFileSync(path.join(OUT, 'note.txt'), 'not a photo');
 
-  // Signed out in two of them, signed in in the other two. A visitor has eight photo searches a day here: four each.
+  // Signed out in two of them, signed in in the other two. A visitor has ten photo searches a day here: five each.
   for (const [view, theme] of CONFIGS) await step('13.1', `photo search (${view} ${theme})`, async () => {
     const role = (view === 'desk') === (theme === 'light') ? '' : 'new', tag = `${view}-${theme}`, who = role ? 'member' : 'visitor';
     const ctx = await context(view, theme, role); const page = await open(ctx, '/search');

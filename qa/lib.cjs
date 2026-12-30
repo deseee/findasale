@@ -227,6 +227,21 @@ async function contrast(page, root = 'body') {
     return out.sort((a, b) => a.ratio - b.ratio);
   }, root);
 }
+/** What somebody types or picks: the colour of every field's own text against what is painted behind it, below 4.5 only. */
+async function fields(page, root = 'body') {
+  return page.evaluate((root) => {
+    const rgb = (c) => (c.match(/[\d.]+/g) || [0, 0, 0, 0]).map(Number); const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const out = []; let n = 0;
+    for (const e of document.querySelectorAll(`${root} input, ${root} textarea, ${root} select`)) {
+      if (/checkbox|radio|range|file|hidden|submit|button|color/.test(e.type) || e.disabled) continue; const r = e.getBoundingClientRect(); if (!e.offsetParent && getComputedStyle(e).position !== 'fixed') continue; if (r.width < 10 || r.height < 10) continue; n++;
+      const layers = []; for (let x = e; x; x = x.parentElement) { const c = getComputedStyle(x); if (c.backgroundImage !== 'none' && /gradient/.test(c.backgroundImage)) { const g = (c.backgroundImage.match(/rgba?\([^)]*\)/g) || []).map(rgb)[0]; if (g) { layers.push(g); if ((g[3] ?? 1) === 1) break; } } const b = rgb(c.backgroundColor), a = b.length > 3 ? b[3] : 1; if (a > 0) layers.push(b); if (a === 1) break; }
+      let bg = [255, 255, 255]; for (const b of layers.reverse()) { const a = b.length > 3 ? b[3] : 1; bg = bg.map((v, i) => v * (1 - a) + b[i] * a); }
+      const c = rgb(getComputedStyle(e).color), a = c.length > 3 ? c[3] : 1, fg = bg.map((v, i) => v * (1 - a) + c[i] * a); const [x, y] = [lum(fg), lum(bg)].sort((p, q) => q - p), ratio = Math.round((x + 0.05) / (y + 0.05) * 100) / 100;
+      if (ratio < 4.45) out.push({ ratio, who: (e.getAttribute('aria-label') || e.placeholder || e.name || e.id || e.tagName).slice(0, 40), cls: String(e.className).slice(0, 90) });
+    }
+    return { n, out: out.sort((a, b) => a.ratio - b.ratio) };
+  }, root);
+}
 /** Records which texts under `root` are too faint, and how the named ones do. */
 async function readable(page, id, what, root, named = []) {
   const all = (await contrast(page, root)).filter((c) => !c.off);
@@ -300,4 +315,4 @@ const finish = async () => {
 };
 const main = (fn) => fn().catch((e) => { check('journey', 'journey crashed', false, e.stack); }).then(finish);
 const backendLog = () => { try { return fs.readFileSync(path.join(OUT, 'backend.log'), 'utf8'); } catch { return ''; } };
-module.exports = { expected, PASSWORD, db, H, BASE, OUT, CONFIGS, VIEWS, check, step, context, open, settle, text, shoot, signIn, call, main, states, backendLog, overflow, popup, pix, readable, contrast };
+module.exports = { expected, PASSWORD, db, H, BASE, OUT, CONFIGS, VIEWS, check, step, context, open, settle, text, shoot, signIn, call, main, states, backendLog, overflow, popup, pix, readable, contrast, fields };
