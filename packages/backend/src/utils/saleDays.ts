@@ -22,7 +22,7 @@
  * degrades to "no explicit days" instead of failing the request.
  */
 import { prisma } from '../lib/prisma';
-import { DAY_ONLY_SOURCES, datesAreDayOnly, saleTimeZone, type DatedSale } from './saleTimeZone';
+import { ALTERED_DATE_SOURCES, datesAreDayOnly, saleTimeZone, type DatedSale } from './saleTimeZone';
 
 export { DEFAULT_SALE_DAYS_TIMEZONE, STATE_TIME_ZONES, saleTimeZone } from './saleTimeZone';
 
@@ -87,8 +87,8 @@ export function zonedWallTimeToUtc(
 const MAX_OVERNIGHT_MS = 12 * 3600000;
 
 /**
- * The end to store for an imported sale whose end is before its start, or null when the end is fine. Sources do send this:
- * GarageSaleFinder gave Dec 30 as the end of sales on Jan 1 to 6, and saleAutoCloseCron closes a sale by its end.
+ * The end to store for an imported sale whose end is before its start, or null when the end is fine or the source is one whose
+ * dates say nothing (ALTERED_DATE_SOURCES). saleAutoCloseCron closes a sale by its end, so a wrong one ends it too early.
  *  - A day without a time ends when that day does, 23:59:59 UTC like every other day.
  *  - 8 PM to 1 AM on the same date runs past midnight, so it closes the next morning.
  *  - Anything else ends when its first day does, on the clock at the sale.
@@ -96,8 +96,8 @@ const MAX_OVERNIGHT_MS = 12 * 3600000;
 export function repairedSaleEnd(sale: DatedSale): Date | null {
   const start = new Date(sale.startDate);
   const end = new Date(sale.endDate);
-  if (!(end.getTime() < start.getTime())) return null;
-  if (datesAreDayOnly(sale) || (isMidnightUtc(start) && DAY_ONLY_SOURCES.includes(sale.sourceName ?? ''))) {
+  if (!(end.getTime() < start.getTime()) || ALTERED_DATE_SOURCES.includes(sale.sourceName ?? '')) return null;
+  if (datesAreDayOnly(sale)) {
     return new Date(start.getTime() + 86399000);
   }
   const timeZone = saleTimeZone(sale.state, sale.organizer?.timezone);

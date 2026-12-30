@@ -10,7 +10,6 @@ import {
   parseGarageSalesFinderListing,
   parseGarageSalesFinderListingWithReason,
   gsfDatesFromText,
-  gsfLastDayFrom,
   gsfPhotosFromHtml,
   gsfFullSizePhotoUrl,
   parseGarageSalesFinderGallery,
@@ -372,33 +371,22 @@ describe('gsfPace', () => {
   });
 });
 
-// Dec 30 2026: five pages for sales on Jan 1 to 6 gave Dec 30 as the end, so they would have been closed that night.
+// Dec 30 2026: five pages for sales on Jan 1 to 6 gave Dec 30 as the end. The site sends us altered copies, in the data and in
+// the text, so a likely end is not worked out from the page: the listing is refused at the import (saleEndBeforeStart.test.ts).
 describe('an end date before the start', () => {
-  const page = (start: string, end: string, text: string) => `<html><body><h2 itemprop="name">Estate sale</h2>
-<div itemprop="address">12 Main St, Paw Paw, MI 49079</div>
-<meta itemprop="startDate" content="${start}"><meta itemprop="endDate" content="${end}"><p>${text}</p></body></html>`;
-  const end = (...a: Parameters<typeof page>) => parseGarageSalesFinderListing(page(...a))!.endDate!.toISOString();
+  const dates = (html: string) => {
+    const { startDate, endDate } = parseGarageSalesFinderListing(html)!;
+    return [startDate!.toISOString().slice(0, 10), endDate!.toISOString().slice(0, 10)];
+  };
 
-  it('takes the visible days when one of them is the start', () => {
-    expect(end('2027-01-06', '2026-12-30', 'Wednesday, January 6 | 11 AM-3 PM')).toBe('2027-01-06T00:00:00.000Z');
-    expect(end('2027-01-06', '2026-12-30', 'Wednesday, January 6 | 11 AM-3 PM Thursday, January 7 | 9 AM-1 PM')).toBe('2027-01-07T00:00:00.000Z');
-    expect(end('2026-12-31', '2026-12-30', 'Thursday, December 31, 2026 Saturday, January 2')).toBe('2027-01-02T00:00:00.000Z');
+  it('is passed on as it is, whatever days the text names', () => {
+    expect(dates(`<html><body><h2 itemprop="name">Estate sale</h2><div itemprop="address">12 Main St, Paw Paw, MI 49079</div>
+<meta itemprop="startDate" content="2027-01-06"><meta itemprop="endDate" content="2026-12-30"><p>Wednesday, January 6 | 11 AM-3 PM Thursday, January 7 | 9 AM-1 PM</p></body></html>`))
+      .toEqual(['2027-01-06', '2026-12-30']);
   });
 
-  it('is one day when they say nothing, or something else', () => {
-    expect(end('2027-01-01', '2026-12-30', 'Final reductions')).toBe('2027-01-01T00:00:00.000Z');
-    expect(end('2027-01-06', '2026-12-30', 'Friday, January 8 only')).toBe('2027-01-06T00:00:00.000Z');
-    // January 6 was a Tuesday in 2026: a date of another year isn't this sale's.
-    expect(gsfLastDayFrom(new Date('2027-01-06T00:00:00Z'), 'Tuesday, January 6').toISOString()).toBe('2027-01-06T00:00:00.000Z');
-  });
-
-  it('leaves an end on the start day alone, and any end after it', () => {
-    expect(end('2027-01-06T20:00:00Z', '2027-01-06T01:00:00Z', '')).toBe('2027-01-06T01:00:00.000Z');
-    expect(end('2027-01-06', '2027-01-07', 'Wednesday, January 6 Saturday, January 9')).toBe('2027-01-07T00:00:00.000Z');
-  });
-
-  it('covers JSON-LD too', () => {
-    const html = NEW_NO_MICRODATA.replace(/<ul>.*<\/ul>/s, '<script type="application/ld+json">{"startDate":"2027-01-05","endDate":"2026-12-30"}</script>');
-    expect(parseGarageSalesFinderListing(html)!.endDate!.toISOString()).toBe('2027-01-05T00:00:00.000Z');
+  it('from JSON-LD too', () => {
+    expect(dates(NEW_NO_MICRODATA.replace(/<ul>.*<\/ul>/s, '<script type="application/ld+json">{"startDate":"2027-01-05","endDate":"2026-12-30"}</script>')))
+      .toEqual(['2027-01-05', '2026-12-30']);
   });
 });

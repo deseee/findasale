@@ -159,28 +159,6 @@ export function gsfDatesFromText(text: string): { start: Date; end: Date } | nul
   return { start: new Date(Math.min(...times)), end: new Date(Math.max(...times)) };
 }
 
-/**
- * The last day of a sale that starts on `start`, for a listing whose own end date is before that. The page's visible days
- * say it when one of them is that same start ("Wednesday, January 6 | 11 AM-3 PM", often without a year: the weekday tells
- * which one). Otherwise the sale is that one day.
- */
-export function gsfLastDayFrom(start: Date, text: string): Date {
-  const DAY = 86400000;
-  const first = Math.floor(start.getTime() / DAY) * DAY;
-  const re = /(Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day,?\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?!\d)(?:,?\s+(\d{4})\b)?/gi;
-  const weekdays = ['sun', 'mon', 'tues', 'wednes', 'thurs', 'fri', 'satur'];
-  const days: number[] = [];
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    const year = start.getUTCFullYear();
-    for (const y of m[4] ? [Number(m[4])] : [year, year + 1]) {
-      const day = new Date(Date.UTC(y, GSF_MONTHS.indexOf(m[2].toLowerCase()), Number(m[3])));
-      if (day.getUTCDay() === weekdays.indexOf(m[1].toLowerCase()) && day.getTime() >= first && day.getTime() <= first + 31 * DAY) days.push(day.getTime());
-    }
-  }
-  return new Date(days.includes(first) ? Math.max(...days) : first);
-}
-
 /** Pull startDate/endDate out of any JSON-LD block (Event or @graph member). */
 function gsfDatesFromJsonLd($: cheerio.CheerioAPI): { start: Date; end: Date } | null {
   let out: { start: Date; end: Date } | null = null;
@@ -283,11 +261,7 @@ export function parseGarageSalesFinderListingWithReason(html: string): {
       }
     }
     if (!startDate || !endDate) return { listing: null, reason: 'no_dates' };
-    // Dec 2026: pages for sales on Jan 1 to 6 gave Dec 30 as the end. An earlier time on the same day can be a sale that
-    // runs past midnight, so that is left to ingestScrapedListing.
-    if (endDate.toISOString().slice(0, 10) < startDate.toISOString().slice(0, 10)) {
-      endDate = gsfLastDayFrom(startDate, $('body').text().replace(/\s+/g, ' '));
-    }
+    // As the page says them, also when the end is before the start: ingestScrapedListing refuses that listing (ALTERED_DATE_SOURCES)
 
     let photoUrls: string[] = $('img[itemprop="image"]')
       .map((_, el) => $(el).attr('src'))

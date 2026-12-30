@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { cronGuard } from '../utils/cronGuard';
 import { triggerSaleAndCityRevalidation } from '../services/revalidationService';
 import { repairedSaleEnd } from '../utils/saleDays';
+import { ALTERED_DATE_SOURCES } from '../utils/saleTimeZone';
 
 /**
  * Auto-close expired PUBLISHED sales.
@@ -35,15 +36,17 @@ const MAX_AUTOCLOSE_REVALIDATION_PATHS = 25;
 const REPAIR_BATCH = 200;
 
 /**
- * Imported sales stored with an end before their start (GarageSaleFinder, Dec 2026) get the end of their first day, and
+ * Imported sales stored with an end before their start get the end of their first day, and
  * the ones this job already closed because of it are published again while that day isn't over. New ones are stopped at
- * the import (ingestScrapedListing). Only listings nobody has claimed: an organizer's dates are the organizer's.
+ * the import (ingestScrapedListing). Only listings nobody has claimed: an organizer's dates are the organizer's. Sales of
+ * ALTERED_DATE_SOURCES stay as they are, closed or not: the end of a wrong day would only look right.
  */
 export async function repairReversedSaleDates(now = new Date()): Promise<string[]> {
   const unclaimedImport: Prisma.SaleWhereInput = {
     sourceUrl: { not: null },
     isOngoing: false,
     organizer: { is: { isClaimed: false } },
+    OR: [{ sourceName: null }, { sourceName: { notIn: [...ALTERED_DATE_SOURCES] } }],
   };
   const reversed = await prisma.sale.findMany({
     where: { ...unclaimedImport, deletedAt: null, status: { in: ['PUBLISHED', 'ENDED'] }, endDate: { lt: prisma.sale.fields.startDate } },

@@ -76,6 +76,13 @@ const LAST_SECOND_OF_DAY = 86399;
 export const DAY_ONLY_SOURCES: readonly string[] = ['GarageSaleFinder'];
 
 /**
+ * Sources that have sent us listings with altered dates, in the data and in the text alike (GarageSaleFinder, Dec 2026). What the
+ * real date was can't be told from such a listing, so nothing is worked out from it: a new one that ends before it starts is
+ * refused (ingestScrapedListing), and a stored one stays as it is (repairedSaleEnd, saleAutoCloseCron).
+ */
+export const ALTERED_DATE_SOURCES: readonly string[] = ['GarageSaleFinder'];
+
+/**
  * True when the sale's dates are days with no time. The clock can't tell on its own: a 7 PM to 7 PM sale in Detroit in
  * winter is midnight UTC at both ends too, so midnight counts only for the importers above. 00:00:00 to 23:59:59 is a
  * day whatever the source: it is what a date sent without a time is stored as, and nothing with a real time has seconds.
