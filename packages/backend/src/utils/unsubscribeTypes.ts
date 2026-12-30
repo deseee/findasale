@@ -45,8 +45,8 @@ export function emailTypeEnabled(type: string, prefs: unknown): boolean {
   return !key || own[key] !== false;
 }
 
-/** The unsubscribe token in a message's links, or null when it has none. */
+/** The unsubscribe token in a message's links, or null when it has none. The signed links for people without an account (three parts with dots) are not one. */
 export function unsubscribeTokenIn(message: { listUnsubscribe?: string; html?: string }): string | null {
-  const found = /unsubscribe\?token=([A-Za-z0-9]{20,128})/.exec(`${message.listUnsubscribe ?? ''} ${message.html ?? ''}`);
+  const found = /unsubscribe\?token=([A-Za-z0-9]{20,128})(?![\w.-])/.exec(`${message.listUnsubscribe ?? ''} ${message.html ?? ''}`);
   return found ? found[1] : null;
 }

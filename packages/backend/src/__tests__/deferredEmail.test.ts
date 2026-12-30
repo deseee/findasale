@@ -211,16 +211,34 @@ describe('a saved message is checked again before it goes out', () => {
     expect(mockTokens).toEqual([{ token: TOKEN, type: 'newSales', userId: 'pat' }]);
   });
 
-  it('drops an alert after a day, also while bulk mail is off, and keeps a slower kind for longer', async () => {
+  it('drops an alert after the next day, also while bulk mail is off, and keeps a slower kind for longer', async () => {
     await alert();
     await alert({ jobName: 'postSaleRecap' });
-    for (const r of mockRows) r.createdAt = new Date(Date.now() - 1.5 * DAY);
+    for (const r of mockRows) r.createdAt = new Date(Date.now() - 1.7 * DAY);
     process.env.BULK_EMAIL_ENABLED = 'false';
     await nextRun();
     expect(mockRows.map((r) => r.payload.jobName)).toEqual(['postSaleRecap']);
     process.env.BULK_EMAIL_ENABLED = 'true';
     await nextRun();
     expect(mockDelivered).toHaveLength(1);
+  });
+
+  it('still sends an alert saved in the first minutes of a day whose budget was already used, at the next first run', async () => {
+    await alert();
+    mockRows[0].createdAt = new Date(Date.now() - 37.4 * 60 * 60 * 1000);
+    await nextRun();
+    expect(mockDelivered).toEqual(['pat@shopper.net']);
+  });
+
+  it('sends mail to someone without an account, whose unsubscribe link is a signed one', async () => {
+    const signed = `${'h'.repeat(36)}.${'p'.repeat(60)}.${'s'.repeat(43)}`;
+    mockTokens = [];
+    await alert({
+      html: `<a href="https://finda.sale/api/outreach/unsubscribe?token=${signed}">Unsubscribe</a>`,
+      listUnsubscribe: `<https://finda.sale/api/outreach/unsubscribe?token=${signed}>`,
+    });
+    await nextRun();
+    expect(mockDelivered).toEqual(['pat@shopper.net']);
   });
 
   it('forgets failed messages after 30 days', async () => {

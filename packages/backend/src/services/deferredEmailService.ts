@@ -24,8 +24,11 @@ const STALE_SENDING_MS = HOUR_MS;
 const FAILED_KEPT_MS = 30 * DAY_MS;
 const SEND_INTERVAL_MS = 600;
 
-/** Alerts are about something that is happening now, so by default a message is dropped after a day. These last longer. */
-const DEFAULT_MAX_AGE_MS = DAY_MS;
+/**
+ * Alerts are about something that is happening now, so by default a message lasts until the next day's sending hours are
+ * under way: saved just after 00:00 UTC, its first chance is 13:20 UTC a day later, over 37 hours on. These last longer.
+ */
+const DEFAULT_MAX_AGE_MS = 38 * HOUR_MS;
 const MAX_AGE_MS: Record<string, number> = {
   weeklyEmailService: 4 * DAY_MS,
   curatorEmailJob: 4 * DAY_MS,
