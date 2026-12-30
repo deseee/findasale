@@ -86,6 +86,16 @@ async function longAnswers(page, tag) {
   const gaps = await page.evaluate(() => { const c = [...[...document.querySelectorAll('[class*="chatMessage"][class*="assistant"]')].pop().children]; return c.slice(1).map((e, i) => `${c[i].tagName}>${e.tagName} ${Math.round(e.getBoundingClientRect().top - c[i].getBoundingClientRect().bottom)}`); });
   check('A10', `an empty line in the answer leaves a gap on the page (px between the parts) ${tag}`, gaps.every((g) => Number(g.split(' ')[1]) >= 5), gaps.join(', '));
   check('A10', `links: another site in a new tab, this site, an email address, and no script link ${tag}`, drawn.links.some((l) => /example\.com\/help _blank noopener/.test(l)) && drawn.links.some((l) => /-> \/organizer\/orders$/.test(l)) && drawn.links.some((l) => /-> mailto:support@finda\.sale$/.test(l)) && !drawn.links.some((l) => /javascript/i.test(l)), drawn.links.join(' ; '));
+  await ask(page, `Marks (${tag})`);
+  const m = await page.evaluate(() => {
+    const e = [...document.querySelectorAll('[class*="chatMessage"][class*="assistant"]')].pop(), list = e.parentElement, top = (x) => x.getBoundingClientRect(), c = [...e.children], own = (q) => [...e.querySelectorAll(q)].map((x) => x.innerText.trim()), pre = e.querySelector('pre');
+    return { text: e.innerText, below: own('ol > li > ul > li'), starts: [...e.querySelectorAll(':scope > ol')].map((o) => o.start), first: [...e.querySelectorAll(':scope > ul > li')].map((x) => x.firstChild.textContent.trim()), deeper: own(':scope > ul > li > ul > li'), code: pre?.innerText, preIn: pre && top(pre).right <= top(e).right - 8 && pre.scrollWidth <= pre.clientWidth, mono: pre && getComputedStyle(pre.querySelector('code') || pre).fontFamily, out: list.scrollWidth - list.clientWidth, inside: top(e).right <= top(list).right && e.scrollWidth <= e.clientWidth, indent: Math.round(top(e.querySelector('ol > li > ul > li')).left - top(e.querySelector('ol > li')).left), gaps: c.slice(1).map((x, i) => `${c[i].tagName}>${x.tagName} ${Math.round(top(x).top - top(c[i]).bottom)}`) };
+  });
+  check('A13', `a list in a step after an empty line, a list in a list and a block of code are drawn clean ${tag}`, m.below.join() === 'with your file,or with a link' && m.starts.join() === '1,2' && m.first.join() === 'the titles,the prices' && m.deeper.join() === 'no doubles' && /^title,price,description\n- \*\*lamp\*\*,5/.test(m.code) && !/`|csv/.test(m.text) && m.indent > 8 && /mono/i.test(m.mono), JSON.stringify({ ...m, text: undefined }));
+  check('A13', `code and a 64-character string stay inside the bubble and the list ${tag}`, m.preIn && m.inside && m.out <= 0, `sideways ${m.out}`);
+  check('A13', `gaps between all parts of that answer ${tag}`, m.gaps.every((g) => Number(g.split(' ')[1]) >= 5), m.gaps.join(', '));
+  await shoot(page, `A13-marks-${tag}`, { full: false, at: '[class*="chatWidget"]' });
+  await page.evaluate(() => { const l = document.querySelector('[class*="chatMessages"]'); l.scrollTop = l.scrollHeight; }); await page.waitForTimeout(300); await pix(page, `A13-marks-end-${tag}`);
   await L.readable(page, 'A3', `chat texts can be read, long answers ${tag}`, '[class*="chatWidget"]', [/^Guide number 4/, /Settings/, /questions left today/, /^✕$/]);
   const first = page.locator('[class*="chatMessage"][class*="user"]').first();
   await first.scrollIntoViewIfNeeded();
@@ -118,6 +128,9 @@ async function longLink(page, tag, what = 'a sale link', words = 'My link https:
   const b = await look();
   check('A12', `${P}${what} in a question does not push the chat off the screen ${tag}`, b.widget[1] <= v && b.send <= v && b.widget[1] - b.widget[0] <= a.widget[1] - a.widget[0] + 1, `screen ${v} ; before ${JSON.stringify(a)} ; after ${JSON.stringify(b)} ; page scrolled from ${y} to ${await page.evaluate(() => scrollY)}`);
   await pix(page, `${P}A12-${what.replace(/\W+/g, '-')}-${tag}`);
+  const reach = await page.evaluate(() => { const b = document.querySelector('[class*="chatSubmit"]'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), l = document.querySelector('[class*="chatMessages"]'), m = [...document.querySelectorAll('[class*="chatMessage"][class*="user"]')].pop(), i = document.querySelector('[class*="chatInput"]').getBoundingClientRect(); return { hit: b.contains(hit), list: l.scrollWidth - l.clientWidth, bubble: m.scrollWidth - m.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth, input: Math.round(i.width) }; });
+  if (!MAIN) check('A12', `${what}: Send can be pressed, nothing scrolls sideways ${tag}`, reach.hit && reach.list <= 0 && reach.bubble <= 0 && reach.page <= 0 && reach.input > 120, JSON.stringify(reach));
+  if (what === 'a link with a long code') await longLink(page, tag, 'an unbroken word of 64 letters', 'W'.repeat(64));
   if (what === 'a sale link') await longLink(page, tag, 'a link with a long code', `This link fails https://finda.sale/reset-password?token=${'3f9a1c7be2d84056'.repeat(4)}`);
 }
 async function chat(ctx, tag, i) {
@@ -161,7 +174,7 @@ async function chat(ctx, tag, i) {
       const c0 = await page.locator('[class*="requestsLeft"]').innerText();
       check('A5', 'after a reload the counter claims no number it does not know', c0 === 'Up to 10 questions an hour and 20 a day', c0);
       const again = await ask(page, 'after the reload');
-      check('A5', 'and the next answer brings the true number (9 of 20 used)', again.left === '11 questions left today', again.left);
+      check('A5', 'and the next answer brings the true number (10 of 20 used)', again.left === '10 questions left today', again.left);
     }
     check('A1', `never sent to the login page ${tag}`, page.logins === 0);
     await page.close();
@@ -197,13 +210,13 @@ async function limits() {
     const later = async (min) => { fs.writeFileSync(path.join(OUT, 'clock'), String(min * 60000)); await people[0].page.waitForTimeout(1200); };
     await round(1, 10);
     for (const p of people) {
-      const r = await ask(p.page, `${p.role} question 11 too soon`);
+      const r = await ask(p.page, `${p.role} question 11 too soon. It is a longer one, because a longer question has to be in full view as well: my sale ends on Sunday, some items are still here, and I would like to know what happens to them after that.`);
       check('A7', `the 11th question in an hour: the server's words, no answer ${p.tag}`, /That is a lot of questions in one hour/.test(r.error) && statuses(r.sent) === '429' && r.reached === 0, `${say(r.sent)} ; ${r.error} ; ${r.left}`);
       check('A7', `exactly one message, no pop-up (hourly limit) ${p.tag}`, !r.popups.length && !r.toasts.length && r.shown === 1, `${r.shown} on the page ; pop-ups ${r.popups.concat(r.toasts).join(' / ') || 'none'}`);
       check('A7', `the day's counter is not touched by the refusal ${p.tag}`, r.left === '10 questions left today', r.left);
       await L.readable(p.page, 'A7', `the hourly limit can be read ${p.tag}`, '[class*="chatWidget"]', [/a lot of questions/]);
-      const cut = await p.page.evaluate(() => { const l = document.querySelector('[class*="chatMessages"]').getBoundingClientRect(), m = [...document.querySelectorAll('[class*="chatMessage"][class*="user"]')].pop().getBoundingClientRect(); return Math.round(m.bottom - l.bottom); });
-      check('A7', `the refused question itself is in full view above the message ${p.tag}`, cut <= 0, `${cut}px of it below the edge of the list`);
+      const cut = await p.page.evaluate(() => { const l = document.querySelector('[class*="chatMessages"]').getBoundingClientRect(), m = [...document.querySelectorAll('[class*="chatMessage"][class*="user"]')].pop().getBoundingClientRect(); return { below: Math.round(m.bottom - l.bottom), above: Math.round(l.top - m.top) }; });
+      check('A7', `the refused question itself is in full view above the message ${p.tag}`, cut.below <= 0 && cut.above <= 0, `${cut.below}px of it below, ${cut.above}px above the edge of the list`);
       await shoot(p.page, `A7-hourly-limit-${p.tag}`, { full: false, at: '[class*="chatError"]' });
     }
     await later(61); await round(11, 20, true);

@@ -44,6 +44,14 @@ const D = 24 * 3600000, t = (d) => new Date(Date.now() + d * D);
     await buy('long', `Hooked Wool Rug ${n}`, s.long, 4);
     await buy('today', `Shop Teapot ${n}`, s.shop, 0.25);
     await buy('shopold', `Shop Mirror ${n}`, s.shop, 3);
+    await buy('shop31', `Shop Lantern ${n}`, s.shop, 31);
+    await buy('shop29', `Shop Birdcage ${n}`, s.shop, 29.9, { processor: 'CASH', stripePaymentIntentId: `cash_qa_shop29_${n}` });
+    // Big figures and a long name in the Payouts table; paid in cash, so the real Refund button works here without Square.
+    await buy('grand', `Grand Piano With Its Bench, The Original Sheet Music, A Humidity Control System And All The Restoration Papers ${n}`, s.open, 0.15, { processor: 'CASH', stripePaymentIntentId: `cash_qa_grand_${n}` }, 12480.5);
+    // Auction wins: the row is written when the auction closes, the Square link is paid later. The receipt dates from the payment.
+    await buy('win', `Won Silver Tray ${n}`, s.late, 4.9, { squareOrderId: `qa-order-win${n}`, squarePaymentLinkId: `qa-link-win${n}` });
+    await buy('winold', `Won Pewter Jug ${n}`, s.late, 4.9, { squareOrderId: `qa-order-winold${n}`, squarePaymentLinkId: `qa-link-winold${n}` });
+    for (const [k, ago] of [['win', 1], ['winold', 3]]) await db.digitalReceipt.create({ data: { purchaseId: `qa-rtbuy-${k}${n}`, items: [], total: 40, issuedAt: t(-ago), createdAt: t(-ago) } });
     await buy('gone', `Attic Trunk ${n}`, s.gone, 0.2);
     await buy('refunded', `Refunded Stool ${n}`, s.open, 0.4, { status: 'REFUNDED', refundedAmount: 40, refundedAt: t(-0.1) });
     await buy('foreign', `Otto's Anvil ${n}`, s.other, 0.2, { userId: `qa-other${n}` });

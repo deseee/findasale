@@ -7,16 +7,20 @@ const id = (k) => `cqa${k}`.padEnd(25, '0');
 main(async () => {
   for (const r of ['seller1', 'buyer1', 'simple', 'owner']) await (await signIn(r)).ctx.close();
   await db.sale.update({ where: { id: id('rtshop1') }, data: { returnWindowHours: 24 } });
+  await db.sale.update({ where: { id: id('rtshop2') }, data: { returnWindowHours: null } });
   await db.sale.update({ where: { id: id('rtopen1') }, data: { returnWindowHours: 48 } });
   const pages = [
-    ['return-policy', '/return-policy', null, null, /choose Request Return\. Your request goes to the seller.*until 48 hours after the sale ends.*Effective|Request Return/s],
-    ['faq', '/faq', null, async (p) => { await p.getByRole('button').filter({ hasText: /return|refund|damaged/i }).first().click(); }, /until 48 hours after the sale ends, or 48 hours after you buy if the sale had already ended or is a storefront that is\s+always open/],
-    ['support', '/support', 'seller1', null, /How do return requests work\?/],
+    ['return-policy', '/return-policy', null, null, /until 48 hours after the sale ends\. If you paid after the sale ended.*30 days from your payment.*up to 3 times for the same purchase/s, /return request until 48 hours/],
+    ['faq', '/faq', null, async (p) => { await p.getByRole('button', { name: /What is the return and refund policy/ }).click(); }, /until 48 hours after the sale ends, or 48 hours after you pay if the sale had already ended\. From a storefront that is\s+always open you have 30 days from your payment/, /generally sold as-is/],
+    ['faq-organizer', '/faq', null, async (p) => { await p.getByRole('button', { name: 'For Organizers' }).click(); await p.getByRole('button', { name: /Do you offer refunds to shoppers/ }).click(); }, /30 days after they buy from an always-open storefront/, /Shoppers can ask to return/],
+    ['support', '/support', 'seller1', async (p) => { await p.getByText('How do return requests work?').click(); }, /they have 30 days from the payment\. They can ask up to 3 times/, /A shopper can choose Request Return/],
     ['settings', '/organizer/settings', 'seller1', null, /Settings/],
-    ['settings-profile', '/organizer/settings?tab=profile', 'seller1', null, /Shoppers can send a return request until 48 hours after your sale ends/],
-    ['sale', `/sales/${id('rtopen1')}`, null, null, /Return requests are open for 48 hours after the sale ends\. The organizer decides each one\./],
+    ['settings-profile', '/organizer/settings?tab=profile', 'seller1', null, /until 48 hours after your sale ends \(or after they pay, if that is later\), or 30 days after they buy/, /Shoppers can send a return request/],
+    ['sale', `/sales/${id('rtopen1')}`, null, null, /Return requests are open for 48 hours after the sale ends\. The organizer decides each one\./, /Holds last/],
     ['sale-signed-in', `/sales/${id('rtopen1')}`, 'buyer1', null, /Lilac Lane Estate Sale 1/],
-    ['shop', `/sales/${id('rtshop1')}`, null, null, /Return requests are open for 24 hours after you buy\. The organizer decides each one\./],
+    ['shop', `/sales/${id('rtshop1')}`, null, null, /Return requests are open for 24 hours after you buy\. The organizer decides each one\./, /Holds last/],
+    ['shop-30-days', `/sales/${id('rtshop2')}`, null, null, /Return requests are open for 30 days after you buy\. The organizer decides each one\./, /Holds last/],
+    ['unclaimed', `/sales/${id('rtgone1')}`, null, null, /Holds last/, /Holds last/],
     ['card-scan', `/organizer/card-scan/${id('rtopen1')}`, 'seller1', null, /card/i],
     ['stripe-connect', '/organizer/stripe-connect', 'seller1', null, /Square|consignor/i],
     ['stripe-connect-list', '/organizer/stripe-connect', 'owner', null, /Paul Payout 1/],
@@ -24,7 +28,7 @@ main(async () => {
     ['orders', '/organizer/orders', 'simple', null, /No return requests\./],
     ['history', '/shopper/history', 'buyer1', null, /Oak Rocking Chair 1/],
   ];
-  for (const [view, theme] of CONFIGS) for (const [name, url, role, act, want] of pages) {
+  for (const [view, theme] of CONFIGS) for (const [name, url, role, act, want, box] of pages) {
     await step('T', `${name} ${view}-${theme}`, async () => {
       const ctx = await context(view, theme, role), from = health.length, p = await open(ctx, url);
       await settle(p, 900); if (act) { await act(p); await p.waitForTimeout(500); }
@@ -33,11 +37,32 @@ main(async () => {
       check('T', `${name}: opens, the text is there, no error, no sideways scroll ${view}-${theme}`, want.test(t) && !bad.length && !wide && !/Something went wrong|Application error/.test(t), `text ${want.test(t)} ; ${wide || 'fits'} ; ${bad.map((b) => `${b.kind} ${b.text}`).join(' | ') || 'no errors'}`);
       const at = p.getByText(/Request Return|return request|Return requests are open/i).filter({ visible: true }).first();
       await shoot(p, `T-${name}-${view}-${theme}`, { full: false, at: (await at.count()) ? at : '' });
+      if (box) {
+        // The block that holds this text, with everything in it.
+        const n = await p.evaluate((re) => { const hits = [...document.querySelectorAll('main *')].filter((e) => new RegExp(re).test(e.innerText || '') && ![...e.children].some((c) => new RegExp(re).test(c.innerText || '')) && e.offsetParent); hits.forEach((e) => e.setAttribute('data-qa-box', '')); return hits.length; }, box.source);
+        await L.readable(p, 'T3', `${name}: ${n} block(s) about returns or holds can be read ${view}-${theme}`, '[data-qa-box]');
+        await L.pix(p, `T3-${name}-${view}-${theme}`, '[data-qa-box]:visible');
+      }
+      if (name === 'unclaimed') check('T', `a seller without an account: nothing about return requests ${view}-${theme}`, !/Return requests are open/.test(t));
+      if (/^(return-policy|faq)/.test(name)) await L.readable(p, 'T4n', `${name}: the rest of the page ${view}-${theme}`, 'main');
       const faint = (await L.contrast(p, 'main')).filter((c) => !c.off && c.ratio < c.need - 0.05 && /return/i.test(c.s));
       if (faint.length) check('Tn', `${name}: faint text about returns ${view}-${theme}`, null, faint.map((c) => `${c.ratio} "${c.s}"`).join(' | '));
       await ctx.close();
     });
   }
+  // Pop-ups of all three kinds, by the reminder button of the calendar.
+  for (const [view, theme] of CONFIGS) await step('M', `pop-ups ${view}-${theme}`, async () => {
+    const see = async (p, want, kind) => {
+      const e = p.locator('div.fixed.right-4 > div').filter({ hasText: want }).last(); await e.waitFor({ timeout: 8000 }); await e.evaluate((x) => { document.querySelectorAll('[data-qa-toast]').forEach((y) => y.removeAttribute('data-qa-toast')); x.setAttribute('data-qa-toast', ''); });
+      const c = await L.contrast(p, '[data-qa-toast]'), w = c.find((x) => want.test(x.s)), x = c.find((y) => y.s === '×');
+      check('M', `${kind} pop-up at least 4.5:1 ${view}-${theme}`, w?.ratio >= 4.5 && x?.ratio >= 3, `"${w?.s}" ${w?.ratio}:1 ; × ${x?.ratio}:1`); await L.pix(p, `M-toast-${kind}-${view}-${theme}`);
+    };
+    const go = (p) => p.getByRole('button', { name: 'Remind Me by Email' }).filter({ visible: true }).first();
+    const anon = await context(view, theme), a = await open(anon, '/calendar'); await go(a).waitFor({ timeout: 20000 }); await go(a).click(); await see(a, /Sign in to set reminders/, 'info'); await anon.close();
+    const ctx = await context(view, theme, 'buyer1'), p = await open(ctx, '/calendar'); await go(p).waitFor({ timeout: 20000 }); await settle(p);
+    await p.route('**/api/reminders', (r) => (r.request().method() === 'POST' ? r.abort() : r.continue())); await go(p).click(); await see(p, /Failed to set reminder/, 'error'); await p.unroute('**/api/reminders');
+    await settle(p); await go(p).click(); await see(p, /Reminder set for/, 'success'); await ctx.close();
+  });
   // The calls of these two pages go through the changed sender: one press with the cookie, one with the cookie gone.
   const lose = (p) => p.evaluate(() => document.addEventListener('click', () => { document.cookie = 'csrf-token=; Max-Age=0; path=/'; }, { capture: true, once: true }));
   const calls = (p, re) => { const got = []; p.on('response', async (r) => { const q = r.request(); if (q.method() === 'POST' && re.test(r.url())) got.push(`${r.status()}${q.headers()['x-csrf-token'] ? ' with token' : ' without'} ${q.headers()['content-type'] || ''} ${(await r.text().catch(() => '')).slice(0, 90)}`); }); return got; };
