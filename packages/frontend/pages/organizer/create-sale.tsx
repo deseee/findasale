@@ -285,6 +285,9 @@ const DEFAULT_FORM: Omit<WizardFormData, 'draftKey'> = {
 
 const newForm = (): WizardFormData => ({ ...DEFAULT_FORM, draftKey: newDraftKey() });
 
+/** What the copy in this browser holds of the wizard. */
+const draftContent = (form: WizardFormData, photos: SalePhotos): string => JSON.stringify([form, photos]);
+
 /** What is sent to the server for this form. */
 function salePayload(f: WizardFormData, photoUrls: string[]) {
   const isRetail = f.saleType === 'RETAIL';
@@ -1388,7 +1391,7 @@ function Step3({ c, photoUrls, setPhotoUrls, loading, onRetryLoading }: Step3Pro
       if (failedCount > 0) {
         showToast(`${failedCount} photo${failedCount !== 1 ? 's' : ''} failed to upload. The rest were added. Try the failed one${failedCount !== 1 ? 's' : ''} again.`, 'error');
       }
-      setPhotoUrls(prev => [...prev, ...urls].slice(0, 20));
+      if (urls.length > 0) setPhotoUrls(prev => [...prev, ...urls].slice(0, 20));
     } catch {
       showToast('Photo upload failed. Check your connection and try again.', 'error');
     } finally {
@@ -2415,9 +2418,14 @@ const CreateSalePage: React.FC = () => {
   const [staleDraftDismissed, setStaleDraftDismissed] = useState(false);
   const [photos, setPhotos] = useState<SalePhotos>(() => (restored ? parseStoredPhotos(restored.photos) : NO_PHOTOS));
   const photoUrls = photos.urls;
+  const [photoEdits, setPhotoEdits] = useState(0); // changes made by the organizer, not the photos that came from the server
   const setPhotoUrls = useCallback((next: React.SetStateAction<string[]>) => {
     setPhotos(p => ({ ...p, urls: typeof next === 'function' ? next(p.urls) : next }));
+    setPhotoEdits(n => n + 1);
   }, []);
+  // The form and photos as they were opened, or last saved in this browser. The same again is nothing to save.
+  const [openedAs] = useState(() => draftContent(form, photos));
+  const keptContent = useRef(openedAs);
   const photosKnownFor = useRef<string | null>(null); // the server sale whose photos `photos.saved` are
   const [photosLoading, setPhotosLoading] = useState<PhotosLoading>('done');
   const [photosAttempt, setPhotosAttempt] = useState(0); // bumped by "Try again"
@@ -2526,8 +2534,11 @@ const CreateSalePage: React.FC = () => {
     let own = restored;
     if (restored && restored.owner !== user.id) {
       own = readDraft(); // the tab had somebody else's, the browser may still have one of this account
-      setForm(own ? { ...DEFAULT_FORM, ...own.form } : newForm());
-      setPhotos(own ? parseStoredPhotos(own.photos) : NO_PHOTOS);
+      const ownForm: WizardFormData = own ? { ...DEFAULT_FORM, ...own.form } : newForm();
+      const ownPhotos = own ? parseStoredPhotos(own.photos) : NO_PHOTOS;
+      setForm(ownForm);
+      setPhotos(ownPhotos);
+      keptContent.current = draftContent(ownForm, ownPhotos);
       setRestoredFromDraft(!!own);
       setServerSale(own && draftSale(own.form.draftKey));
       setLastSaved(own && new Date(own.savedAt));
@@ -2569,14 +2580,39 @@ const CreateSalePage: React.FC = () => {
   // way to add-items), and the autosave would bring the finished form back as the draft of the next sale.
   const wizardDone = useRef(false);
 
-  // Auto-save in this browser on every step transition
+  // Auto-save in this browser: on every step transition, every 30 seconds, when the photos were changed and when the page goes away
   const saveDraft = useCallback(() => {
     // Never write (or overwrite) a draft before it is known whose it is.
     if (!user?.id || !draftOwnerChecked || wizardDone.current) return;
     if (isFinishedAs(form.draftKey, () => payloadContent(salePayload(form, photos.urls)))) return; // in another tab
     const now = new Date();
-    if (storeDraft({ form: { ...form }, photos: JSON.stringify(photos), savedAt: now.getTime(), owner: user.id })) setLastSaved(now);
+    if (storeDraft({ form: { ...form }, photos: JSON.stringify(photos), savedAt: now.getTime(), owner: user.id })) {
+      keptContent.current = draftContent(form, photos);
+      setLastSaved(now);
+    }
   }, [form, photos, user?.id, draftOwnerChecked]);
+
+  // An uploaded photo can't be typed again, so it doesn't wait for Continue. Counted together with the photos themselves, so
+  // this runs once they are in `photos`, also when the upload ends on another step.
+  const savedPhotoEdits = useRef(0);
+  useEffect(() => {
+    if (savedPhotoEdits.current === photoEdits) return;
+    savedPhotoEdits.current = photoEdits;
+    saveDraft();
+  }, [photoEdits, saveDraft]);
+
+  // A reload, a closed tab, or another app on a phone, which may never come back to this page. Only what is new: a form
+  // nobody touched makes no draft, and a tab left open doesn't replace the later draft of another one.
+  useEffect(() => {
+    const save = () => { if (draftContent(form, photos) !== keptContent.current) saveDraft(); };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') save(); };
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [form, photos, saveDraft]);
 
   // Is a restored draft out of date? Any set start or end date before today counts.
   const restoredDraftIsStale = (() => {
@@ -2590,8 +2626,10 @@ const CreateSalePage: React.FC = () => {
   const handleStartFresh = () => {
     forgetDraft(form.draftKey);
     setRestoredFromDraft(false);
-    setForm(newForm());
+    const fresh = newForm();
+    setForm(fresh);
     setPhotos(NO_PHOTOS);
+    keptContent.current = draftContent(fresh, NO_PHOTOS);
     setDraftRefusal(null);
     setServerSale(null);
     setLastSaved(null);
