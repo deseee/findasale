@@ -369,7 +369,7 @@ router.get('/random', async (req: Request, res: Response) => {
       title: string;
       description: string | null;
       price: number | null;
-      photo_urls: string[];
+      photo_urls: string[] | null;
       category: string | null;
       condition: string | null;
       price_before_markdown: number | null;
@@ -463,7 +463,7 @@ router.get('/random', async (req: Request, res: Response) => {
       title: row.title,
       description: row.description,
       price: row.price != null ? Number(row.price) : null,
-      photoUrls: row.photo_urls,
+      photoUrls: row.photo_urls ?? [],
       category: row.category,
       condition: row.condition,
       sale: {

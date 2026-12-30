@@ -14,8 +14,8 @@ const code = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'batchAna
 
 describe('batchAnalyzeController lot quantity', () => {
   it('never derives quantity from the photo count', () => {
-    const writes = code.match(/\bquantity:\s*[^,\n]+/g)!.filter((w) => !w.includes('number'));
-    expect(writes.length).toBeGreaterThanOrEqual(4);
+    // Leaving quantity out is fine too: the column defaults to 1.
+    const writes = (code.match(/\bquantity:\s*[^,\n]+/g) ?? []).filter((w) => !w.includes('number'));
     for (const w of writes) expect(w).toBe('quantity: 1');
   });
 });

@@ -16,6 +16,7 @@ import { prepareImageForPublicUpload } from '../../utils/imageMetadata';
 import { getCachedHeaders, setCachedHeaders, extractCacheHeaders } from './httpCache';
 import { getBreakerDecision, recordOutcome } from './domainFetchState';
 import { fetchPublicUrl } from './publicPageFetch';
+import { NO_PHOTOS } from '../../utils/photoList';
 import { v2 as cloudinary } from 'cloudinary';
 import { chromium } from 'playwright-extra';
 import StealthPlugin from 'puppeteer-extra-plugin-stealth';
@@ -501,7 +502,7 @@ export async function runEnrichmentBatch(options: { limit?: number } = {}): Prom
         organizer: { isClaimed: false },
         OR: [
           { description: null },
-          { photoUrls: { isEmpty: true } },
+          ...NO_PHOTOS,
         ],
       },
       select: { id: true, sourceUrl: true },

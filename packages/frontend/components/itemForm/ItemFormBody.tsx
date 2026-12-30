@@ -33,7 +33,12 @@ import ItemPriceHistoryChart from '../ItemPriceHistoryChart';
 import LocationSelector from '../LocationSelector';
 import Link from 'next/link';
 import Skeleton from '../Skeleton';
-import RapidCapture, { RapidItem } from '../RapidCapture';
+import RapidCapture from '../RapidCapture';
+import PersonNotice from '../PersonNotice';
+import { usePersonCheck } from '../../hooks/usePersonCheck';
+import { useInlineCamera } from '../../hooks/useInlineCamera';
+import UnsentPhotos from '../UnsentPhotos';
+import { inTurn } from '../../lib/personCheck/takeBack';
 import EbayCategoryPicker from '../EbayCategoryPicker';
 import EncyclopediaInlineTip from '../EncyclopediaInlineTip';
 import EbayCompTiles from '../EbayCompTiles';
@@ -235,9 +240,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
 
-  const [inlineCameraOpen, setInlineCameraOpen] = useState(false);
   const [inlineCaptureMode, setInlineCaptureMode] = useState<'rapidfire' | 'regular'>('regular');
-  const [inlineRapidItems, setInlineRapidItems] = useState<RapidItem[]>([]);
+  const personCheck = usePersonCheck();
 
   // D-XP-003: Organizer discount modal
   const [discountModalOpen, setDiscountModalOpen] = useState(false);
@@ -754,7 +758,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
         const url: string = uploadRes.data.url;
 
         // Step 2: Append URL to item's photoUrls
-        await api.post(`/items/${id}/photos`, { url });
+        await inTurn(String(id), () => api.post(`/items/${id}/photos`, { url }));
       }
 
       // Refetch item to reflect new photos
@@ -770,58 +774,21 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
     }
   };
 
-  const handleInlineCameraCapture = async (photo: { blob: Blob; previewUrl: string }) => {
-    if (!id || !item) return;
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setInlineRapidItems(prev => [...prev, { id: tempId, thumbnailUrl: photo.previewUrl, draftStatus: 'DRAFT' }]);
-    try {
-      const fd = new FormData();
-      fd.append('photos', photo.blob, 'capture.jpg');
-      if (item.saleId) fd.append('saleId', item.saleId);
-      const res = await api.post('/upload/sale-photos', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      const urls: string[] = res.data?.urls || [];
-      if (urls[0]) {
-        await api.post(`/items/${id}/photos`, { url: urls[0] });
-        setInlineRapidItems(prev =>
-          prev.filter(i => i.id !== tempId).map(i =>
-            i.id === String(id) ? { ...i, photoUrls: [...(i.photoUrls || []), urls[0]] } : i
-          )
-        );
-        queryClient.invalidateQueries({ queryKey: ['item', id] });
-      }
-    } catch (err: any) {
-      setInlineRapidItems(prev => prev.filter(i => i.id !== tempId));
-      showToast('Photo upload failed', 'error');
-    }
-  };
-
-  const handleInlineCameraAnalyze = async (photos: { blob: Blob; previewUrl: string }[]) => {
-    for (const photo of photos) await handleInlineCameraCapture(photo);
-    setInlineCameraOpen(false);
-    // Explicit post-close refetch so thumbnails update without a page refresh
-    queryClient.invalidateQueries({ queryKey: ['item', id] });
-  };
-
-  // Intercept mobile swipe-back so it closes the inline camera instead of navigating away
-  useEffect(() => {
-    if (!inlineCameraOpen) return;
-    const closedByBack = { current: false };
-    window.history.pushState({ inlineCameraOpen: true }, '');
-    const handlePopState = () => {
-      closedByBack.current = true;
-      setInlineCameraOpen(false);
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => {
-      window.removeEventListener('popstate', handlePopState);
-      if (!closedByBack.current) window.history.back();
-    };
-  }, [inlineCameraOpen]);
-
   // S-IDOR-edit-item fix: the organizer-only, ownership-enforced endpoint (GET /items/:id/edit), not the public
   // GET /items/:id. The page shell reads the same query key, so the two share one request.
   const { data: item, isLoading } = useItemForEdit(id);
   const lotToConfirm = lotCountToConfirm(item?.lotCountNeedsConfirm, item?.quantity, quantityText);
+
+  const inlineCamera = useInlineCamera({
+    saleId: item?.saleId,
+    personCheck,
+    onPhotosChanged: () => queryClient.invalidateQueries({ queryKey: ['item', id] }),
+  });
+  const { open: inlineCameraOpen, setOpen: setInlineCameraOpen } = inlineCamera;
+  const photoCount = item?.photoUrls?.length;
+  useEffect(() => {
+    if (id && photoCount !== undefined) inlineCamera.captures.photosOnItem(String(id), photoCount);
+  }, [id, photoCount, inlineCamera.captures]);
 
   // Per-platform status, the eBay hold, the last save's result and the hold actions. One status request on mount (a
   // read), refreshed after a save; the post-save poll is bounded (see useItemMarketplace).
@@ -1378,6 +1345,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
       return await api.delete(`/items/${id}`);
     },
     onSuccess: () => {
+      inlineCamera.captures.itemsDeleted([String(id)]);
       showToast(item?.listingType === 'KIT' ? 'Kit deleted' : 'Item deleted', 'success');
       if (isSheet) {
         // The sheet never navigates away: refresh the lists behind it and ask the host to close.
@@ -1826,9 +1794,20 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                     hidden
                     onChange={(e) => handlePhotoUpload(e.target.files, 'upload')}
                   />
+                  {/* A notice that came up as the camera closed. */}
+                  {!inlineCameraOpen && (
+                    <PersonNotice
+                      check={personCheck}
+                      onRetake={(key) => { personCheck.retake(key); inlineCamera.retake(key); }}
+                      retakeLabel="Remove photo"
+                      className="mb-3 max-w-md"
+                    />
+                  )}
+                  {!inlineCameraOpen && <UnsentPhotos captures={inlineCamera.captures} className="mb-3" />}
                   <ItemPhotoManager
                     itemId={String(id)}
                     initialPhotos={item.photoUrls || []}
+                    onPhotosChange={(photos) => inlineCamera.captures.photosOnItem(String(id), photos.length)}
                     headerActions={
                       <div className="flex gap-1">
                         <button
@@ -1843,9 +1822,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                           type="button"
                           title="Camera"
                           onClick={() => {
-                            setInlineRapidItems(item ? [{ id: String(id), thumbnailUrl: item.photoUrls?.[0], draftStatus: 'PENDING_REVIEW', title: item.title, photoUrls: item.photoUrls }] : []);
                             setInlineCaptureMode('regular');
-                            setInlineCameraOpen(true);
+                            inlineCamera.start({ id: String(id), title: item?.title, photoUrls: item?.photoUrls });
                           }}
                           className="w-8 h-8 flex items-center justify-center bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 rounded-lg hover:bg-blue-200 dark:hover:bg-blue-800 text-base"
                         >
@@ -1855,9 +1833,8 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                           type="button"
                           title="Rapidfire"
                           onClick={() => {
-                            setInlineRapidItems(item ? [{ id: String(id), thumbnailUrl: item.photoUrls?.[0], draftStatus: 'PENDING_REVIEW', title: item.title, photoUrls: item.photoUrls }] : []);
                             setInlineCaptureMode('rapidfire');
-                            setInlineCameraOpen(true);
+                            inlineCamera.start({ id: String(id), title: item?.title, photoUrls: item?.photoUrls });
                           }}
                           className="w-8 h-8 flex items-center justify-center bg-purple-100 dark:bg-purple-900 text-purple-700 dark:text-purple-300 rounded-lg hover:bg-purple-200 dark:hover:bg-purple-800 text-base"
                         >
@@ -3860,19 +3837,21 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
 
           {inlineCameraOpen ? (
             <RapidCapture
-              rapidItems={inlineRapidItems}
+              rapidItems={inlineCamera.strip}
               addingToItemId={String(id)}
               mode={inlineCaptureMode}
               onModeChange={setInlineCaptureMode}
-              onPhotoCapture={inlineCaptureMode === 'rapidfire' ? handleInlineCameraCapture : undefined}
-              onAnalyze={inlineCaptureMode === 'regular' ? handleInlineCameraAnalyze : undefined}
+              onPhotoCapture={inlineCaptureMode === 'rapidfire' ? (photo) => inlineCamera.add(String(id), photo) : undefined}
+              onAnalyze={inlineCaptureMode === 'regular' ? (photos) => inlineCamera.save(String(id), photos) : undefined}
               onComplete={() => { setInlineCameraOpen(false); queryClient.invalidateQueries({ queryKey: ['item', id] }); }}
               onCancel={() => { setInlineCameraOpen(false); queryClient.invalidateQueries({ queryKey: ['item', id] }); }}
               onAddToItem={() => {}}
-              onThumbnailTap={() => {}}
+              onThumbnailTap={inlineCamera.tapUnsent}
               onNavigateToReview={() => setInlineCameraOpen(false)}
               readyCount={0}
               isAnalyzing={false}
+              personCheck={personCheck}
+              onRetakeCaptured={inlineCamera.retake}
             />
           ) : null}
 

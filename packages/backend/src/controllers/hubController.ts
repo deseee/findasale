@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { saleDateFields } from '../utils/saleTimeZone';
+import { pinToSave } from '../lib/addressPin';
+import { geocodeAddressWithStatus } from '../services/geocodingService';
 
 // Haversine distance calculation (kilometers)
 function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -15,6 +17,15 @@ function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: numbe
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
 }
+
+/** What is wrong with the form, in words for the organizer. The hub pages show `message` as it is, so it must be text. */
+const invalidForm = (error: z.ZodError) => {
+  const [{ path, message }] = error.errors;
+  const field = path.length > 0 ? String(path[0]).replace(/([A-Z])/g, ' $1').toLowerCase() : '';
+  return { message: field ? `${field[0].toUpperCase()}${field.slice(1)}: ${message}` : message, errors: error.errors };
+};
+
+const blankAsNull = (text: z.ZodString) => z.string().trim().transform((v) => v || null).pipe(text.nullable()).optional();
 
 // Validation schemas
 const createHubSchema = z.object({
@@ -33,14 +44,15 @@ const createHubSchema = z.object({
   state: z.string().max(2).optional(),
   zip: z.string().max(10).optional(),
   phone: z.string().max(30).optional(),
-  contactEmail: z.string().email().max(200).optional(),
+  // Optional: the forms send it blank when it isn't filled in, or removed.
+  contactEmail: blankAsNull(z.string().email('Please enter a valid email address').max(200)),
   hoursText: z.string().max(200).optional(),
 });
 
 const updateHubSchema = createHubSchema.partial().omit({ slug: true });
 
 const setEventDateSchema = z.object({
-  saleDate: z.string().datetime().optional(),
+  saleDate: blankAsNull(z.string().datetime('Please enter a valid date and time')), // blank: no event date
   eventName: z.string().max(150).optional(),
 });
 
@@ -332,7 +344,7 @@ export const createHub = async (req: AuthRequest, res: Response) => {
     res.json({ hubId: hub.id, slug: hub.slug });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ message: error.errors });
+      return res.status(400).json(invalidForm(error));
     }
     console.error('Error creating hub:', error);
     res.status(500).json({ message: 'Failed to create hub' });
@@ -363,15 +375,33 @@ export const updateHub = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Unauthorized' });
     }
 
+    // A hub always has a position, so another address without one is looked up now. Without an address the hub stays put.
+    const { lat: _lat, lng: _lng, ...fields } = validated;
+    let pin = pinToSave(hub, validated);
+    if (pin.lat === null) {
+      const { address, city, state, zip } = { ...hub, ...fields };
+      if (!address?.trim()) {
+        pin = {};
+      } else {
+        const { result, status } = await geocodeAddressWithStatus(address, city ?? '', state ?? '', zip);
+        if (!result) {
+          return status === 'error'
+            ? res.status(503).json({ message: 'Address lookup is busy right now. Please try again in a few minutes.' })
+            : res.status(400).json({ message: "We couldn't find that address. Please give the full address: street, city, state and ZIP." });
+        }
+        pin = { lat: result.lat, lng: result.lng };
+      }
+    }
+
     await prisma.saleHub.update({
       where: { id: hubId },
-      data: validated,
+      data: { ...fields, ...(pin as { lat?: number; lng?: number }) },
     });
 
     res.json({ updated: true });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ message: error.errors });
+      return res.status(400).json(invalidForm(error));
     }
     console.error('Error updating hub:', error);
     res.status(500).json({ message: 'Failed to update hub' });
@@ -713,7 +743,7 @@ export const setHubEvent = async (req: AuthRequest, res: Response) => {
     res.json({ updated: true, saleDate: updated.saleDate, eventName: updated.eventName });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ message: error.errors });
+      return res.status(400).json(invalidForm(error));
     }
     console.error('Error setting hub event:', error);
     res.status(500).json({ message: 'Failed to set hub event' });
