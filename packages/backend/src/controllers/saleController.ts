@@ -40,7 +40,8 @@ import { awardOrgReferralFirstSale } from '../services/referralService'; // Feat
 import { checkCrewVisitBonus } from '../services/crewService'; // Crew visit XP multiplier
 import { TIER_LIMITS } from '../constants/tierLimits'; // Feature #249: Concurrent Sales Gate
 import { isSaleLocked, getEffectivePublishTime, getMinutesUntilUnlock } from '../services/rankService'; // Rank-based early access gate
-import { geocodeAddress } from '../services/geocodingService'; // Map pin fix: geocode platform sales on publish
+import { lookUpSalePin } from '../services/pinLookupService'; // Map pin fix: geocode platform sales on publish
+import { ADDRESS_LACKS_CITY, addressChanged, isTooFarForEntrance, lacksCity, pinToSave } from '../lib/addressPin';
 import { redis } from '../lib/redis'; // Perf: short-TTL cache for getCities GROUP BY
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // anti-spoof guard for check-in (2026-09-29)
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
@@ -120,8 +121,9 @@ export const saleCreateSchema = z.object({
   city: z.string().optional(),
   state: z.string().optional(),
   zip: z.string().optional(),
-  lat: z.number().optional(),
-  lng: z.number().optional(),
+  // null: no position known for this address, so look it up (lib/addressPin.ts)
+  lat: z.number().nullable().optional(),
+  lng: z.number().nullable().optional(),
   photoUrls: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
   isAuctionSale: z.boolean().optional().default(false), // Deprecated: use saleType instead
@@ -982,6 +984,7 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     const sale = await prisma.sale.create({
       data: {
         ...saleData,
+        photoUrls: saleData.photoUrls ?? [],
         startDate: saleData.startDate ?? now,
         endDate: saleData.endDate ?? threeDaysOut,
         address: saleData.address ?? '',
@@ -1056,26 +1059,32 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       }
     }
     
+    const newAddress = addressChanged(existingSale, saleData);
+    if (newAddress && existingSale.status === 'PUBLISHED' && lacksCity({ ...existingSale, ...saleData })) {
+      return res.status(400).json(ADDRESS_LACKS_CITY);
+    }
+
+    // The position belongs to the address: sent with it, kept while the address stays, else gone and looked up below.
+    const { lat: _lat, lng: _lng, ...otherData } = saleData;
+    const saleUpdate: Prisma.SaleUncheckedUpdateInput = { ...otherData, ...pinToSave(existingSale, saleData) };
+
     // P1 Bug 3: Validate entrance pin is within ~2.8 miles of sale address
-    if (saleData.entranceLat !== undefined && saleData.entranceLng !== undefined) {
-      if (existingSale.lat && existingSale.lng) {
-        const distance = Math.hypot(
-          (saleData.entranceLat as number) - existingSale.lat,
-          (saleData.entranceLng as number) - existingSale.lng
-        );
-        if (distance > 0.05) {
-          return res.status(400).json({
-            message: 'Entrance pin is too far from the sale address. Please place it within ~2.8 miles.'
-          });
-        }
+    const { lat, lng, entranceLat, entranceLng } = { ...existingSale, ...saleUpdate } as typeof existingSale;
+    if (lat && lng && entranceLat != null && entranceLng != null && isTooFarForEntrance({ lat: entranceLat, lng: entranceLng }, { lat, lng })) {
+      if (entranceLat !== existingSale.entranceLat || entranceLng !== existingSale.entranceLng) {
+        return res.status(400).json({
+          message: 'Entrance pin is too far from the sale address. Please place it within ~2.8 miles.'
+        });
       }
+      // The sale moved to another address. The entrance pin still stood at the old one.
+      if (newAddress) Object.assign(saleUpdate, { entranceLat: null, entranceLng: null });
     }
 
     // Permanent storefront: keep isOngoing in sync with RETAIL type on edits.
     // If the (effective) sale type is RETAIL, it is an always-live storefront.
     const effectiveSaleType = saleData.saleType ?? existingSale.saleType;
     if (effectiveSaleType === 'RETAIL') {
-      (saleData as any).isOngoing = true;
+      saleUpdate.isOngoing = true;
     }
 
     // ADR vendor-booth-sale-onboarding-gate (2026-09-25): same booth-ownership gate as
@@ -1084,10 +1093,10 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
     if (effectiveSaleType === 'BOOTH') {
       const boothResult = await resolveVendorBoothIdForSale(req.user.id, res, saleData.vendorBoothId);
       if (!boothResult.ok) return;
-      saleData.vendorBoothId = boothResult.vendorBoothId;
+      saleUpdate.vendorBoothId = boothResult.vendorBoothId;
     }
 
-    const sale = await prisma.sale.update({ where: { id }, data: saleData });
+    const sale = await prisma.sale.update({ where: { id }, data: saleUpdate });
 
     // 2026-12-17: per-day hours. Sent => store exactly these (empty clears). Not sent but the overall
     // dates moved => stored days no longer match the sale, so clear them (same hours each day again).
@@ -1132,9 +1141,9 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       };
 
       const changedPubliclyVisibleField = PUBLICLY_RENDERED_SALE_FIELDS.some((field) => {
-        if (!(field in saleData)) return false;
+        if (!(field in saleUpdate)) return false;
         const before = normalizeForCompare((existingSale as any)[field]);
-        const after = normalizeForCompare((saleData as any)[field]);
+        const after = normalizeForCompare((saleUpdate as any)[field]);
         if (before instanceof Date || after instanceof Date) {
           return new Date(before as any).getTime() !== new Date(after as any).getTime();
         }
@@ -1151,6 +1160,7 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
     }
 
     res.json(convertDecimalsToNumbers(sale));
+    if (newAddress) void lookUpSalePin(sale);
   } catch (error) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation error', errors: error.errors });
@@ -1510,6 +1520,8 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    if (status === 'PUBLISHED' && lacksCity(existingSale)) return res.status(400).json(ADDRESS_LACKS_CITY);
+
     // Feature #249: Check concurrent sales gate when transitioning DRAFT → PUBLISHED or ENDED → PUBLISHED
     if ((status === 'PUBLISHED' && existingSale.status === 'DRAFT') || (status === 'PUBLISHED' && existingSale.status === 'ENDED')) {
       if (organizerProfile) {
@@ -1784,23 +1796,7 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
     });
 
     // Map pin fix: geocode platform sales on publish if lat is missing
-    if (status === 'PUBLISHED' && updated.lat == null && updated.address && updated.city && updated.state) {
-      geocodeAddress(updated.address, updated.city, updated.state, updated.zip || null)
-        .then((geo) => {
-          if (geo) {
-            return prisma.sale.update({
-              where: { id: updated.id },
-              data: { lat: geo.lat, lng: geo.lng },
-            });
-          }
-        })
-        .then(() => {
-          console.log(`[geocode] Platform sale ${updated.id} geocoded on publish`);
-        })
-        .catch((err) => {
-          console.error(`[geocode] Failed to geocode sale ${updated.id} on publish:`, err instanceof Error ? err.message : err);
-        });
-    }
+    if (status === 'PUBLISHED') void lookUpSalePin(updated);
 
     // P2-3: Invalidate command center cache after sale status change
     invalidateCommandCenterCache(updated.organizerId).catch((err) =>

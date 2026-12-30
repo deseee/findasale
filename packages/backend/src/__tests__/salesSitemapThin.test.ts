@@ -34,7 +34,11 @@ it('drops description-only sales whose description is too short, keeps the rest 
     { AND: [{ description: { not: null } }, { description: { not: '' } }] },
   ]);
   const second = mockPrisma.sale.findMany.mock.calls[1][0];
-  expect(second.where).toEqual({ id: { in: ['a', 'b', 'c'] }, photoUrls: { isEmpty: true }, items: { none: PUBLIC_ITEM_FILTER } });
+  expect(second.where).toEqual({
+    id: { in: ['a', 'b', 'c'] },
+    OR: [{ photoUrls: { isEmpty: true } }, { photoUrls: { equals: null } }],
+    items: { none: PUBLIC_ITEM_FILTER },
+  });
 });
 
 it('skips the second query when nothing qualifies', async () => {

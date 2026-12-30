@@ -509,6 +509,7 @@ export const createConsignor = async (req: AuthRequest, res: Response) => {
             // is not called here since this a lightweight intake path -- the item is still
             // fully editable afterward through the normal edit-item flow.
             embedding: [],
+            photoUrls: [],
             consignorId: createdConsignor.id,
             consignorTermsId: await ensureCurrentTermsId(tx, createdConsignor.id),
           },

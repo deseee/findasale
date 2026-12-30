@@ -86,6 +86,7 @@ import { ensureCurrentTermsId } from '../services/consignorTermsService';
 import { normalizeTextField } from '../services/textHomoglyphs'; // 2026-10-27: mixed-script homoglyph fix on title/description writes
 import { recordItemPriceHistory, markdownRestorePrice, MANUAL_PRICE_MARKDOWN_CLEAR, EXCLUDE_MARKDOWN_RESET } from '../utils/itemPriceHistory'; // 2026-10-29: price audit trail + markdown state rules
 import { hideSourceName, saleDateFields } from '../utils/saleTimeZone';
+import { PHOTO_LIST_IS_NULL } from '../utils/photoList';
 
 /**
  * Bug #469: Live-listing edit propagation.
@@ -4644,6 +4645,9 @@ export const addItemPhoto = async (req: AuthRequest, res: Response) => {
     const found = await getItemForOrganizer(id, req.user.id);
     if (!found) return res.status(404).json({ message: 'Item not found or access denied' });
     const { item, owner } = found;
+    // A repeat of a request whose answer got lost: the photo is on the item already. Before the limit, which the first
+    // request may just have reached.
+    if (item.photoUrls.includes(url)) return res.json({ photoUrls: item.photoUrls });
 
     // Feature #75: Check photo limit before adding. The tier comes from the resolved owner organizer, so sale items
     // and inventory items (no sale) are both handled without a separate sale lookup.
@@ -4662,10 +4666,23 @@ export const addItemPhoto = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    const updated = await prisma.item.update({
-      where: { id },
-      data: { photoUrls: [...item.photoUrls, url], ...organizerEditStampAlways(), ...importedPhotoEditMark(item, [...item.photoUrls, url]) },
-    });
+    // Added by the database itself and only if it is not there, so a repeat that comes in while the first request is
+    // still at work adds nothing, and two different photos at once don't overwrite each other.
+    const updated = await prisma.item
+      .update({
+        where: { id, OR: [{ NOT: { photoUrls: { has: url } } }, PHOTO_LIST_IS_NULL] },
+        data: { photoUrls: { push: url }, ...organizerEditStampAlways(), ...importedPhotoEditMark(item, [...item.photoUrls, url]) },
+      })
+      .catch((err: any) => {
+        if (err?.code === 'P2025') return null;
+        throw err;
+      });
+    if (!updated) {
+      const now = await prisma.item.findUnique({ where: { id }, select: { photoUrls: true } });
+      if (!now) return res.status(404).json({ message: 'Item not found or access denied' });
+      if (now.photoUrls.includes(url)) return res.json({ photoUrls: now.photoUrls });
+      return res.status(409).json({ message: 'The photo was not saved. Please try again.' });
+    }
     // #319/#325/#328: Sync Photo table — fire-and-forget
     prisma.photo.create({
       data: {
@@ -4694,11 +4711,18 @@ export const removeItemPhoto = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Access denied' });
     }
     const { id, photoIndex } = req.params;
-    const idx = parseInt(photoIndex, 10);
+    let idx = parseInt(photoIndex, 10);
     if (isNaN(idx)) return res.status(400).json({ message: 'Invalid photoIndex' });
     const found = await getItemForOrganizer(id, req.user.id);
     if (!found) return res.status(404).json({ message: 'Item not found or access denied' });
     const { item } = found;
+    // The caller's list may be older than this one (photos reordered or removed meanwhile), so a given address beats the
+    // position. A photo that is gone already needs no change.
+    const { url } = req.query;
+    if (typeof url === 'string' && url && item.photoUrls[idx] !== url) {
+      idx = item.photoUrls.indexOf(url);
+      if (idx === -1) return res.json({ photoUrls: item.photoUrls });
+    }
     if (idx < 0 || idx >= item.photoUrls.length) {
       return res.status(400).json({ message: 'Photo index out of range' });
     }

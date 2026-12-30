@@ -38,7 +38,14 @@ const withPWA = require('next-pwa')({
   // equivalent of publicExcludes, but for files it expects under .next/
   // rather than public/) stops Workbox from precaching a file that will
   // never exist, the same way publicExcludes above does for offline.html.
-  buildExcludes: [/dynamic-css-manifest\.json$/],
+  buildExcludes: [
+    /dynamic-css-manifest\.json$/,
+    // The person check (lib/personCheck) is about 1 MB that only organizers adding photos need, so it stays out of
+    // the offline download every visitor gets. It is kept after first use by the "next-static" rule below.
+    /static\/media\/(blazeface-back|tfjs-backend-wasm)/,
+    ({ asset, compilation }) =>
+      !!compilation.namedChunkGroups.get('person-check')?.getFiles().includes(asset.name),
+  ],
   // Disable dynamic start-url re-fetching on every navigation.
   // When true (the default), next-pwa injects a cacheOnFrontEndNav helper into
   // main.js that calls fetch('/') on every history.pushState/replaceState.
