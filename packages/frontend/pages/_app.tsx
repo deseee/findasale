@@ -30,6 +30,7 @@ import { csrfHeaders } from '../lib/csrfHeader';
 import { CLAIM_COPY, classifyClaim, rememberClaim, type ClaimOutcome } from '../lib/claimOutcome';
 import { isLinkingGoogle } from '../lib/linkGoogle';
 import { shouldShowSwUpdateToast } from '../lib/swUpdateToast';
+import { retryOnce } from '../lib/queryRetry';
 import { askAgain, forgetAnswers, lookAgainAsMember } from '../lib/sessionAnswers';
 import Layout from '../components/Layout';
 import { AuthProvider, useAuth } from '../components/AuthContext';
@@ -555,7 +556,7 @@ function MyApp({ Component, pageProps: { session, ...pageProps } }: AppProps) {
           queries: {
             staleTime: 60 * 1000,
             gcTime: 5 * 60 * 1000, // Garbage collect after 5 min to prevent quota exceeded on mobile
-            retry: 1,
+            retry: retryOnce,
           },
         },
       })

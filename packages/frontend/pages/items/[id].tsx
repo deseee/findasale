@@ -14,6 +14,7 @@ import { useAuth } from '../../components/AuthContext';
 import { useFeedbackSurvey } from '../../hooks/useFeedbackSurvey';
 import CheckoutModal from '../../components/CheckoutModal';
 import PhotoLightbox from '../../components/PhotoLightbox';
+import PhotoOrPlaceholder from '../../components/PhotoOrPlaceholder';
 import CountdownTimer from '../../components/CountdownTimer'; // CD2: Live Drop
 import ReverseAuctionBadge from '../../components/ReverseAuctionBadge'; // CD2 Phase 4
 import BuyingPoolCard from '../../components/BuyingPoolCard';
@@ -613,6 +614,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
   const isAuction = !!item.auctionStartPrice || item.listingType === 'AUCTION';
   const isReverseAuction = item.reverseAuction === true;
   const isSold = item.status === 'SOLD';
+  const canEnlarge = !isSold && item.photoUrls.length > 0;
 
   // ADR-087 P2 (D5): Multi-unit stock: units remaining for the public storefront.
   // Single-unit items (stockTotal null/1) show nothing new: the 99% case, no regression.
@@ -747,14 +749,14 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
             <div className="flex flex-col gap-4 min-w-0">
               {/* Main Photo */}
               <div
-                onClick={isSold ? undefined : () => setIsLightboxOpen(true)}
-                className={`relative w-full bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden transition ${isSold ? 'cursor-default' : 'cursor-pointer group'}`}
+                onClick={canEnlarge ? () => setIsLightboxOpen(true) : undefined}
+                className={`relative w-full bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden transition ${canEnlarge ? 'cursor-pointer group' : 'cursor-default'}`}
               >
-                <img
-                  key={item.photoUrls[selectedPhotoIndex]}
-                  src={getItemImageUrl(getOptimizedUrl(item.photoUrls[selectedPhotoIndex])) ?? undefined}
+                <PhotoOrPlaceholder
+                  src={getItemImageUrl(getOptimizedUrl(item.photoUrls[selectedPhotoIndex]))}
                   alt={item.title}
                   className="w-full h-96 object-contain group-hover:opacity-90 transition"
+                  placeholderClassName="w-full h-64 md:h-96"
                 />
                 {isSold && (
                   <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
@@ -819,7 +821,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
                   {/* 2026-10-29: only a live markdown shows was/now (a manual price or a "Keep out of automatic markdowns" save clears it) */}
                   {item.markdownApplied !== false && item.priceBeforeMarkdown && item.priceBeforeMarkdown > currentPrice ? (
                     <>
-                      <span className="text-2xl line-through text-gray-400 dark:text-gray-500">
+                      <span className="text-2xl line-through text-gray-400 dark:text-gray-400">
                         ${item.priceBeforeMarkdown.toFixed(2)}
                       </span>
                       <span className="text-4xl font-bold text-green-600 dark:text-green-400">
@@ -1183,7 +1185,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
                     <div className="space-y-2">
                       <button
                         onClick={handleBuyNow}
-                        className="w-full py-2 px-4 rounded-lg font-semibold transition bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="w-full py-2 px-4 rounded-lg font-semibold transition bg-green-700 text-white hover:bg-green-800 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Buy It Now
                       </button>
