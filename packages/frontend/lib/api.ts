@@ -9,6 +9,7 @@ import {
   skipIfJustRefreshed,
 } from './authRefresh';
 import { clearSignedInStorage } from './signedInStorage';
+import { loginPath } from './loginArrival';
 
 // EPN review fix: lightweight client-side marker indicating a user has logged in
 // on this browser. Used by the 401 interceptor to distinguish "expired session"
@@ -228,6 +229,8 @@ api.interceptors.response.use(
           const params = new URLSearchParams({
             message: AUTH_COPY.sessionEnded,
           });
+          const back = new URL(loginPath(), window.location.origin).searchParams.get('redirect');
+          if (back) params.set('redirect', back); // sign in again and carry on here
           window.location.href = '/login?' + params.toString();
         }
         return Promise.reject(refreshError);

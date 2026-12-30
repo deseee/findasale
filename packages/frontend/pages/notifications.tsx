@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { useAuth } from '../components/AuthContext';
 import EmptyState from '../components/EmptyState';
 import api from '../lib/api';
+import { loginPath } from '../lib/loginArrival';
 
 interface Notification {
   id: string;
@@ -117,7 +118,7 @@ const NotificationsPage = () => {
           Please log in to view your notifications.
         </p>
         <div className="text-center mt-4">
-          <Link href="/login" className="text-amber-600 hover:text-amber-700 font-medium">
+          <Link href={loginPath(router.asPath)} className="text-amber-600 hover:text-amber-700 font-medium">
             Go to login
           </Link>
         </div>

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
+import { loginPath } from '../lib/loginArrival';
 
 interface Pool {
   id: string;
@@ -35,6 +37,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
 }) => {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [pledgeAmount, setPledgeAmount] = useState('');
   const [showJoinForm, setShowJoinForm] = useState(false);
 
@@ -193,7 +196,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
               </p>
             ) : (
               <p className="text-sm text-blue-700 text-center py-2">
-                <a href="/login" className="font-semibold hover:underline">
+                <a href={loginPath(router?.asPath)} className="font-semibold hover:underline">
                   Log in to join
                 </a>
               </p>
@@ -232,7 +235,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
               </button>
             ) : (
               <p className="text-sm text-blue-700 text-center py-2">
-                <a href="/login" className="font-semibold hover:underline">
+                <a href={loginPath(router?.asPath)} className="font-semibold hover:underline">
                   Log in to start a pool
                 </a>
               </p>

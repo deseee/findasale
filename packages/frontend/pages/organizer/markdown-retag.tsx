@@ -30,6 +30,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 interface RetagQueueItem {
   id: string;
@@ -173,7 +174,7 @@ const MarkdownRetagPage: React.FC = () => {
   // (team members) do not carry it, and the backend is the real gate (403 handled below).
   useEffect(() => {
     if (!authLoading && !user) {
-      router.replace('/login');
+      router.replace(loginPath());
     }
   }, [authLoading, user, router]);
 

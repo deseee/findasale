@@ -8,6 +8,7 @@ import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import Layout from '../../components/Layout';
 import QuickReplyPicker from '../../components/QuickReplyPicker';
+import { loginPath } from '../../lib/loginArrival';
 
 interface Message {
   id: string;
@@ -79,7 +80,7 @@ const MessageThreadPage = () => {
     return (
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900 flex items-center justify-center p-8">
         <Head><title>Messages. FindA.Sale</title></Head>
-        <Link href="/login" className="px-6 py-3 bg-amber-600 text-white rounded-lg font-semibold">Log in</Link>
+        <Link href={loginPath(router.asPath)} className="px-6 py-3 bg-amber-600 text-white rounded-lg font-semibold">Log in</Link>
       </div>
     );
   }

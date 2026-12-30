@@ -16,6 +16,7 @@ import { ExplorerRank } from '@/components/RankBadge';
 import { Check } from 'lucide-react';
 import RankLevelingHint from '@/components/RankLevelingHint';
 import { INCLUDED_PASS_PERK, huntPassIncludedWithRank, ownRankPerks } from '@/lib/huntPass';
+import { loginPath } from '../../lib/loginArrival';
 
 // Rank metadata
 const RANK_ORDER: ExplorerRank[] = ['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'];
@@ -268,7 +269,7 @@ function RanksPage() {
             Sign in to view your rank and see what it unlocks.
           </p>
           <Link
-            href="/login"
+            href={loginPath(router.asPath)}
             className="inline-block px-6 py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-semibold transition-colors"
           >
             Sign In

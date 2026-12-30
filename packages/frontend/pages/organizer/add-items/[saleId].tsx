@@ -114,6 +114,7 @@ import BulkLotsLink from '../../../components/BulkLotsLink'; // ADR-136 (#659): 
 import PriceBookLink from '../../../components/priceBook/PriceBookLink'; // ADR-140 (B8): link to the price book, rendered only when it is on
 import TcgplayerSyncLink from '../../../components/TcgplayerSyncLink'; // ADR-137 (#660): link to TCGplayer sync, rendered only when the feature is on
 import CardScanLink from '../../../components/cardScan/CardScanLink'; // ADR-138 (B7): link to Scan cards, rendered only when scanning is on
+import { loginPath } from '../../../lib/loginArrival';
 
 // Feature flag: hides "Enhance All" button until backend endpoint exists.
 // Set NEXT_PUBLIC_ENABLE_ENHANCE_ALL=true to enable.
@@ -1579,7 +1580,7 @@ const AddItemsDetailPage = () => {
   // Auth guard: redirect from an effect, never during render
   const isBlocked = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
   useEffect(() => {
-    if (isBlocked) router.push('/login');
+    if (isBlocked) router.push(loginPath());
   }, [isBlocked, router]);
 
   // Early returns after all hooks and mutations

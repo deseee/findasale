@@ -15,6 +15,7 @@ import { useToast } from '../../components/ToastContext';
 import Layout from '../../components/Layout';
 import Skeleton from '../../components/Skeleton';
 import Link from 'next/link';
+import { loginPath } from '../../lib/loginArrival';
 
 interface TrailStop {
   id: string;
@@ -165,7 +166,7 @@ export default function TrailDetailPage() {
   const handleCheckIn = async (stopId: string) => {
     if (!user) {
       showToast('Sign in to check in at stops', 'info');
-      router.push('/login');
+      router.push(loginPath());
       return;
     }
 
@@ -399,7 +400,7 @@ export default function TrailDetailPage() {
               Sign in to check in at stops and earn XP
             </p>
             <Link
-              href="/login"
+              href={loginPath(router.asPath)}
               className="inline-block px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition"
             >
               Sign In

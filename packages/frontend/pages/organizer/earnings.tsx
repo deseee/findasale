@@ -14,6 +14,7 @@ import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import EmptyState from '../../components/EmptyState';
 import { describeInclusiveRates } from '../../lib/platformFees';
+import { loginPath } from '../../lib/loginArrival';
 
 interface Sale {
   id: string;
@@ -45,7 +46,7 @@ const OrganizerEarningsPage = () => {
   // Redirect if not authenticated/authorized (hooks must run before early return — React #310 fix)
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 

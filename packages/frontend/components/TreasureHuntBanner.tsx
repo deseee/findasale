@@ -7,9 +7,11 @@
 
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useRouter } from 'next/router';
 import api from '../lib/api';
 import { useAuth } from './AuthContext';
 import Skeleton from './Skeleton';
+import { loginPath } from '../lib/loginArrival';
 
 interface TodayHunt {
   id: number;
@@ -20,6 +22,7 @@ interface TodayHunt {
 }
 
 const TreasureHuntBanner: React.FC = () => {
+  const router = useRouter();
   const { user } = useAuth();
   const [isDismissed, setIsDismissed] = useState(false);
 
@@ -150,7 +153,7 @@ const TreasureHuntBanner: React.FC = () => {
               </div>
             ) : (
               <p className="text-sm text-amber-700 dark:text-amber-300">
-                <a href="/login" className="font-semibold hover:underline">
+                <a href={loginPath(router?.asPath)} className="font-semibold hover:underline">
                   Sign in
                 </a>
                 {' '}to earn XP

@@ -16,6 +16,7 @@ import EmptyState from '../../components/EmptyState';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { getThumbnailUrl, getItemImageUrl } from '../../lib/imageUtils';
 import { formatDistanceToNow, parseISO } from 'date-fns';
+import { loginPath } from '../../lib/loginArrival';
 
 interface HoldItem {
   id: string;
@@ -76,7 +77,7 @@ const ShopperHoldsPage = () => {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

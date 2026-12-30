@@ -44,6 +44,6 @@ test('member pages lead to sign-in once nobody is signed in', () => {
   ];
   for (const page of pages) {
     const source = fs.readFileSync(path.join(process.cwd(), `pages/${page}.tsx`), 'utf8');
-    assert.match(source, /useRedirectWhen\(\s*needsLogin[^,]*,\s*[`']\/login|router\.push\([`']\/login/, page);
+    assert.match(source, /useRedirectWhen\(\s*needsLogin[^,]*,\s*[`']\/login|router\.push\((loginPath\(\)|[`']\/login)/, page);
   }
 });

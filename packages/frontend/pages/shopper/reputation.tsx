@@ -14,6 +14,7 @@ import Skeleton from '../../components/Skeleton';
 import EmptyState from '../../components/EmptyState';
 import { ArrowUp, TrendingUp, AlertCircle, Check, Heart, Zap } from 'lucide-react';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 interface ShopperReputationData {
   purchaseCount: number;
@@ -34,7 +35,7 @@ const ShopperReputationPage = () => {
   // Redirect if not authenticated
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

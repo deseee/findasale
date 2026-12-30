@@ -7,6 +7,7 @@ import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import TierGate from '../../components/TierGate';
 import { NUMERIC_DATE, saleDayKey, formatSaleDateRange } from '../../lib/saleDates';
+import { loginPath } from '../../lib/loginArrival';
 
 interface Sale {
   id: string;
@@ -55,7 +56,7 @@ export default function OrganizerCalendarPage() {
   // Redirect if not authorized — must be in useEffect, not early return, to preserve hooks order (React #310 fix)
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 

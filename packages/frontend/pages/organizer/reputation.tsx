@@ -19,6 +19,7 @@ import Skeleton from '../../components/Skeleton';
 import EmptyState from '../../components/EmptyState';
 import { ArrowUp, TrendingUp, AlertCircle, Check } from 'lucide-react';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 // --- Review Types ---
 interface Review {
@@ -60,7 +61,7 @@ const OrganizerReputationPage = () => {
   // Redirect if not authenticated or not an organizer
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

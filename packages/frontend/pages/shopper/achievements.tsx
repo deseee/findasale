@@ -9,6 +9,7 @@ import { AchievementBadge } from '../../components/AchievementBadge';
 import { LocalLegendBadgeList } from '../../components/LocalLegendBadge';
 import { OGBuyerBadgeList } from '../../components/OGBuyerBadge';
 import { LoyaltyPassport } from '../../components/LoyaltyPassport'; // Feature #29: Sale Passport
+import { loginPath } from '../../lib/loginArrival';
 
 // Explorer Rank definitions — must match RANK_THRESHOLDS in backend xpService.ts
 const RANKS = [
@@ -28,7 +29,7 @@ export default function AchievementsPage() {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

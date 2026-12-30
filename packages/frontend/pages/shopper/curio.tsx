@@ -6,6 +6,7 @@ import { Camera, X, Sparkles, Trash2, Tag } from 'lucide-react';
 import { useAuth } from '@/components/AuthContext';
 import { useToast } from '@/components/ToastContext';
 import { getItemImageUrl } from '@/lib/imageUtils';
+import { loginPath } from '../../lib/loginArrival';
 import {
   useSubmitCurioScan,
   useCurioFinds,
@@ -220,7 +221,7 @@ function CurioPage() {
 
   useEffect(() => {
     if (mounted && !authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [mounted, authLoading, user, router]);
 
@@ -279,7 +280,7 @@ function CurioPage() {
       const errorCode = err?.response?.data?.error;
       if (status === 401 || errorCode === 'LOGIN_REQUIRED') {
         showToast('Please log in to scan items', 'error');
-        router.push('/login');
+        router.push(loginPath());
         return;
       }
       if (status === 429) {

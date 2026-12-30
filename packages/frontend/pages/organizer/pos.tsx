@@ -36,6 +36,7 @@ import { BULK_COPY, BULK_ERROR_COPY, BulkLot, BulkQuote, cartLabelForLot, cartLa
 import { PosTierStatus } from '../../lib/types/posTiers';
 import QRCode from 'react-qr-code';
 import { socketAuth, reconnectAfterServerDrop } from '../../lib/socketAuth';
+import { loginPath } from '../../lib/loginArrival';
 
 // Cart line text for a consignor price tag: "Consigned tag $5.00, <consignor>, Booth <n>" (booth only on the venue register).
 function consignorTagLineTitle(priceCents: number, consignorName: string | null, boothNumber: string | null, boothName: string | null): string {
@@ -734,7 +735,7 @@ export default function POSPage() {
     // now, and cleanly rejects (venueStartFailure, or a 403 from /pos/context and
     // friends) anyone who reaches a surface they don't actually have access to.
     if (!loading && !user) {
-      router.replace('/login');
+      router.replace(loginPath());
     }
   }, [user, loading, router]);
 

@@ -20,6 +20,7 @@ import EmptyState from '../../components/EmptyState';
 import { Search, Trash2, ArrowRight, Bookmark } from 'lucide-react';
 import api from '../../lib/api';
 import { buildSearchHref, describeFilters, type SavedSearchFilters } from '../../lib/searchFilters';
+import { loginPath } from '../../lib/loginArrival';
 
 // Local type — never import from @findasale/shared (breaks Vercel build).
 // Mirrors the SavedSearch model in packages/database/prisma/schema.prisma.
@@ -47,7 +48,7 @@ const SavedSearchesPage = () => {
   // Redirect unauthenticated visitors to login.
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

@@ -9,10 +9,19 @@ export function photoProblem(file: { type: string; size: number }): string | nul
   return null;
 }
 
+export const PHOTO_SEARCH_DOWN = "Photo search isn't working right now. Please try again later, or search by text.";
+
+/**
+ * The picture service names something in every photo. When it can't be reached, the server answers with no labels at all
+ * (getVisionLabels in cloudAIService.ts), so that is not the same as "nothing matches your photo".
+ */
+export const photoWasRead = (found: { detectedLabels?: string[] } | null | undefined): boolean => !!found?.detectedLabels?.length;
+
 /** The server explains its own refusals (used up for today, not available right now). Anything else gets a plain line. */
 export function photoSearchError(error: unknown): string {
   const response = (error as { response?: { status?: number; data?: { error?: unknown; message?: unknown } } } | null)?.response;
   const said = response?.data?.error ?? response?.data?.message;
   if (typeof said === 'string' && (response?.status === 429 || response?.status === 503)) return said;
+  if ((response?.status ?? 0) >= 500) return PHOTO_SEARCH_DOWN;
   return 'We could not search with this photo. Try another one, or search by text.';
 }

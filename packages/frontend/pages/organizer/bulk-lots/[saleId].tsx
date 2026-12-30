@@ -15,6 +15,7 @@ import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
 import { useToast } from '../../../components/ToastContext';
 import BulkLotSection from '../../../components/BulkLotSection';
+import { loginPath } from '../../../lib/loginArrival';
 import {
   BULK_COPY,
   BulkLot,
@@ -42,7 +43,7 @@ const BulkLotsPage = () => {
   useEffect(() => {
     if (!router.isReady || authLoading) return;
     if (!isOrganizer) {
-      router.push('/login');
+      router.push(loginPath());
     } else if (!saleId) {
       router.replace('/organizer/dashboard');
     }

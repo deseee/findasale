@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { useAuth } from '../../../components/AuthContext';
 import { useCreateTrail } from '../../../hooks/useTrails';
 import { useToast } from '../../../components/ToastContext';
+import { loginPath } from '../../../lib/loginArrival';
 
 export default function CreateTrailPage() {
   const router = useRouter();
@@ -17,7 +18,7 @@ export default function CreateTrailPage() {
   // Redirect if not logged in
   React.useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

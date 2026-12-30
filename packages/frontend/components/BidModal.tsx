@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { useRouter } from 'next/router';
 import api from '../lib/api';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 import AccessibleModal from './AccessibleModal';
 import { AUCTION_BUYER_PREMIUM_PCT, AUCTION_BUYER_PREMIUM_LABEL } from '../lib/platformFees';
+import { loginPath } from '../lib/loginArrival';
 
 interface Item {
   id: string;
@@ -23,6 +25,7 @@ interface Props {
 }
 
 const BidModal = ({ item, onClose, onBidPlaced }: Props) => {
+  const router = useRouter();
   const { user } = useAuth();
   const { showToast } = useToast();
 
@@ -90,7 +93,7 @@ const BidModal = ({ item, onClose, onBidPlaced }: Props) => {
 
         {!user ? (
           <p className="text-center text-sm text-warm-500 py-4">
-            Please <a href="/login" className="text-amber-600 underline">log in</a> to place a bid.
+            Please <a href={loginPath(router?.asPath)} className="text-amber-600 underline">log in</a> to place a bid.
           </p>
         ) : (
           <form onSubmit={handleSubmit}>

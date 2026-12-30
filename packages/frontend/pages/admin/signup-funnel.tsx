@@ -3,6 +3,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 // 2026-11-19: weekly organizer signup funnel, outreach email to first published sale.
 // Backend: GET /api/admin/signup-funnel (services/signupFunnelService.ts). Read-only.
@@ -63,7 +64,7 @@ export default function SignupFunnelPage() {
       .then((res) => setFunnel(res.data))
       .catch((err) => {
         if (err.response?.status === 401 || err.response?.status === 403) {
-          router.push('/login');
+          router.push(loginPath());
         } else {
           setError('Failed to load the signup funnel');
         }

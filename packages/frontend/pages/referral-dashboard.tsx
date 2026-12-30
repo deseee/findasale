@@ -4,6 +4,7 @@ import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { useAuth } from '../components/AuthContext';
 import { useReferral } from '../hooks/useReferral';
+import { loginPath } from '../lib/loginArrival';
 
 export default function ReferralDashboard() {
   const router = useRouter();
@@ -13,7 +14,7 @@ export default function ReferralDashboard() {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

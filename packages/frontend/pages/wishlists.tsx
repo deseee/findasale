@@ -9,6 +9,7 @@ import { useToast } from '../components/ToastContext';
 import EmptyState from '../components/EmptyState';
 import { getItemImageUrl, getThumbnailUrl } from '../lib/imageUtils';
 import WishlistShareButton from '../components/WishlistShareButton';
+import { loginPath } from '../lib/loginArrival';
 
 interface WishlistItem {
   id: string;
@@ -62,7 +63,7 @@ const WishlistsPage = () => {
   // Redirect if not logged in — wait for auth to resolve before redirecting
   useEffect(() => {
     if (!authLoading && user === null) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 

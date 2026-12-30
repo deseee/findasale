@@ -217,7 +217,7 @@ function mapConditionToSchema(condition: string): string {
 const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
   const router = useRouter();
   const { id } = router.query;
-  const { user } = useAuth();
+  const { user, isLoading: sessionLoading } = useAuth();
   const { showToast } = useToast();
   const { showSurvey } = useFeedbackSurvey();
   const queryClient = useQueryClient();
@@ -579,7 +579,9 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
 
   // Server-side and pre-mount: render only OG meta + skeleton so FB/Twitter bots
   // get the correct OG tags without any browser-specific code running server-side.
-  if (!mounted || isItemLoading) {
+  // An item that opens early for a member is "not found" to a visitor. While a lapsed sign-in is being renewed that is no
+  // answer yet: the page asks again once the member is back (lookAgainAsMember).
+  if (!mounted || isItemLoading || (sessionLoading && !item)) {
     return (
       <>
         {ogHead}

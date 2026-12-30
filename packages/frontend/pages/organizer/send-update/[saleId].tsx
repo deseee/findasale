@@ -20,6 +20,7 @@ import { useAuth } from '../../../components/AuthContext';
 import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import TierGate from '../../../components/TierGate';
+import { loginPath } from '../../../lib/loginArrival';
 
 interface SmsAudience {
   saleId: string;
@@ -79,7 +80,7 @@ const SendUpdatePage = () => {
   // Auth guard (organizers only)
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 

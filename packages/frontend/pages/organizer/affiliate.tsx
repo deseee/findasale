@@ -11,6 +11,7 @@ import { Copy, Gift, CheckCircle } from 'lucide-react';
 import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import EmptyState from '../../components/EmptyState';
+import { loginPath } from '../../lib/loginArrival';
 import {
   useAffiliateCode,
   useAffiliateEarnings,
@@ -30,7 +31,7 @@ const AffiliateOrganizer = () => {
   // Redirect if not authenticated/authorized
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 

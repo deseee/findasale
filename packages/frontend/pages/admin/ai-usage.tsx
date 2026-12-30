@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 interface SubsystemBase {
   enabled: boolean;
@@ -101,7 +102,7 @@ export default function AIUsagePage() {
       .then(res => setUsage(res.data))
       .catch(err => {
         if (err.response?.status === 401 || err.response?.status === 403) {
-          router.push('/login');
+          router.push(loginPath());
         } else {
           setError('Failed to load AI usage data');
         }
