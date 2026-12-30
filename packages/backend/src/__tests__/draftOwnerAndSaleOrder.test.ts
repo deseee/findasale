@@ -96,7 +96,7 @@ it('an end before the start is refused wherever an organizer can send one', asyn
 });
 
 it('the job repairs what nobody claimed, and nothing else', async () => {
-  const wrong = { startDate: new Date('2099-01-06T00:00:00Z'), endDate: new Date('2026-12-30T23:59:59Z'), sourceName: 'GarageSaleFinder' };
+  const wrong = { startDate: new Date('2099-01-06T00:00:00Z'), endDate: new Date('2026-12-30T23:59:59Z'), sourceName: 'Facebook Events' };
   const imported = (id: string, over: object = {}) => sale(id, { ...wrong, organizerId: DIRECTORY, sourceUrl: `https://example.com/${RUN}/${id}`, ...over });
   await prisma.sale.createMany({
     data: [
@@ -106,18 +106,24 @@ it('the job repairs what nobody claimed, and nothing else', async () => {
       imported('fine', { endDate: new Date('2099-01-06T23:59:59Z') }),
       imported('deleted', { deletedAt: new Date() }),
       imported('claimed', { organizerId: ORG, status: 'ENDED' }),
+      imported('gsf', { sourceName: 'GarageSaleFinder' }), // its dates are altered: no end is worked out from them
+      imported('gsf closed', { sourceName: 'GarageSaleFinder', status: 'ENDED' }),
+      imported('unnamed', { sourceName: null }),
       sale('own', { ...wrong, sourceName: null }),
     ] as any,
   });
-  expect((await repairReversedSaleDates()).filter((id) => id.startsWith(RUN)).sort()).toEqual([`${RUN}-closed`, `${RUN}-live`, `${RUN}-over`]);
+  expect((await repairReversedSaleDates()).filter((id) => id.startsWith(RUN)).sort()).toEqual([`${RUN}-closed`, `${RUN}-live`, `${RUN}-over`, `${RUN}-unnamed`]);
   const rows = await prisma.sale.findMany({ where: { organizerId: { in: [ORG, DIRECTORY] } }, orderBy: { title: 'asc' } });
   expect(rows.map((s) => [s.title, s.status, s.endDate.toISOString().slice(0, 19)])).toEqual([
     ['claimed', 'ENDED', '2026-12-30T23:59:59'],
     ['closed', 'PUBLISHED', '2099-01-06T23:59:59'],
     ['deleted', 'PUBLISHED', '2026-12-30T23:59:59'],
     ['fine', 'PUBLISHED', '2099-01-06T23:59:59'],
+    ['gsf', 'PUBLISHED', '2026-12-30T23:59:59'],
+    ['gsf closed', 'ENDED', '2026-12-30T23:59:59'],
     ['live', 'PUBLISHED', '2099-01-06T23:59:59'],
     ['over', 'ENDED', '2026-01-06T23:59:59'],
     ['own', 'PUBLISHED', '2026-12-30T23:59:59'],
+    ['unnamed', 'PUBLISHED', '2099-01-06T23:59:59'],
   ]);
 });

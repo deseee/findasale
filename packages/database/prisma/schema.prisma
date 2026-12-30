@@ -2163,6 +2163,7 @@ model Purchase {
   reviewAskSentAt        DateTime? // When the post-purchase "rate the organizer" email was sent
   digitalReceipt         DigitalReceipt?
   returnRequests         ReturnRequest[]
+  returnsUntil           DateTime? // The return deadline that applied, kept when its sale gets new dates afterwards (services/returnService.ts keepReturnDeadlines). NULL = worked out from the sale
   checkoutEvidence       CheckoutEvidence? // Platform Safety #98: Chargeback defense documentation
   createdAt              DateTime              @default(now())
   updatedAt              DateTime              @updatedAt

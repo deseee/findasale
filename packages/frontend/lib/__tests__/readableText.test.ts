@@ -53,3 +53,19 @@ test('the return window in the settings', () => {
   readable(named(text), named('amber-50'), 'light');
   readable(named(dark), over(named('amber-900'), 0.1, named('gray-800')), 'dark');
 });
+
+test('Payouts and Orders: every gray, red and green text on the white, light and dark boxes', () => {
+  for (const file of ['pages/organizer/payouts.tsx', 'pages/organizer/orders.tsx', 'components/RefundDialog.tsx', 'components/OrganizerReturnRequests.tsx', 'components/ShowOlder.tsx']) {
+    let seen = 0;
+    for (const [classes] of Array.from(read(file).matchAll(/(?<=["'`])[^"'`]*\btext-(?:gray|red|green)-\d+[^"'`]*(?=["'`])/g))) {
+      const day = /(?<![\w:-])text-((?:gray|red|green)-\d+)/.exec(classes)?.[1];
+      const night = /(?<![\w:-])dark:text-((?:gray|red|green)-\d+)/.exec(classes)?.[1];
+      if (!day || /(?<![\w:-])bg-|text-lg/.test(classes)) continue; // on a color of its own, or the large figures
+      seen++;
+      readable(named(day), named('gray-50'), `${file}: ${classes}`);
+      assert.ok(night, `${file} has no dark color: ${classes}`);
+      readable(named(night), named('gray-700'), `${file}, dark: ${classes}`);
+    }
+    assert.ok(seen > 0, file);
+  }
+});

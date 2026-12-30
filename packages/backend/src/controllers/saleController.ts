@@ -21,6 +21,7 @@ import { generateSaleDescription, isAnthropicAvailable } from '../services/cloud
 import { PUBLIC_ITEM_FILTER, isPublicItem } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { canRemoveWatermark } from '../utils/watermarkPolicy'; // #27b: iCal watermark footer
 import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET /sales/:id/calendar.ics
+import { keepReturnDeadlines } from '../services/returnService';
 import { SALE_DATES_REQUIRED, SALE_DAYS_INVALID, SALE_ENDS_BEFORE_START, endsAfterStart } from '../utils/saleDateOrder';
 import { datesAreDayOnly, saleDateFields, saleTimeZone, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
 import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, moveSaleDays, moveSaleDaysToStart, MAX_EXPLICIT_DAYS, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
@@ -1204,6 +1205,11 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       saleUpdate.isOngoing = false;
     }
 
+    await keepReturnDeadlines(existingSale, {
+      startDate: new Date((saleUpdate.startDate ?? existingSale.startDate) as Date | string),
+      endDate: new Date((saleUpdate.endDate ?? existingSale.endDate) as Date | string),
+      isOngoing: saleUpdate.isOngoing === undefined ? existingSale.isOngoing : saleUpdate.isOngoing === true,
+    });
     const sale = await prisma.sale.update({ where: { id }, data: saleUpdate });
 
     // 2026-12-17: per-day hours. Sent => store exactly these (empty clears). Only a new start sent => the days that moved
@@ -1555,10 +1561,9 @@ export const redateSale = async (req: AuthRequest, res: Response) => {
     // Days with their own hours move along. They would still show the old dates on the sale page otherwise.
     const days = await loadSaleDays(id);
     const movedDays = moveSaleDays(days, dates.startDate, dates.endDate, saleTimeZone(existing.state, existing.organizer?.timezone));
-    const sale = await prisma.sale.update({
-      where: { id },
-      data: movedDays.length ? windowOfDays(movedDays) : dates,
-    });
+    const newDates = movedDays.length ? windowOfDays(movedDays) : dates;
+    await keepReturnDeadlines(existing, { ...newDates, isOngoing: existing.isOngoing });
+    const sale = await prisma.sale.update({ where: { id }, data: newDates });
     if (days.length) await replaceSaleDays(id, movedDays);
     if (sale.status === 'PUBLISHED') {
       const citySlug = citySlugFromCityState(sale.city, sale.state);

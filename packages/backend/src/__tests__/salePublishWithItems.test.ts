@@ -226,7 +226,7 @@ describe('readiness', () => {
 describe('POST /sales/:id/redate', () => {
   const future = (days: number) => new Date(Date.now() + days * 86400000).toISOString();
   beforeEach(() => {
-    mockPrisma.sale.findUnique.mockResolvedValue({ id: 's1', organizerId: 'org_1', status: 'DRAFT', deletedAt: null });
+    mockPrisma.sale.findUnique.mockResolvedValue({ id: 's1', organizerId: 'org_1', status: 'DRAFT', deletedAt: null, isOngoing: false, startDate: new Date(future(1)), endDate: new Date(future(1.5)) });
   });
 
   it('changes only the two dates', async () => {
