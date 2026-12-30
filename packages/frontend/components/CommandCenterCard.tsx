@@ -6,8 +6,7 @@ import SocialPostGenerator from './SocialPostGenerator';
 import BoostPurchaseModal from './BoostPurchaseModal';
 import ConfirmDialog from './ConfirmDialog';
 import StorefrontPlanNotice from './StorefrontPlanNotice';
-import { useOrganizerTier } from '../hooks/useOrganizerTier';
-import { closeSaleMessage, storefrontRefusal, type StorefrontRefusal } from '../lib/storefrontPlan';
+import { storefrontRefusal, type StorefrontRefusal } from '../lib/storefrontPlan';
 import { Clock, ShoppingCart } from 'lucide-react';
 import type { SaleMetrics } from '../types/commandCenter';
 import { formatSaleDateRange } from '../lib/saleDates';
@@ -25,7 +24,6 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
   const [isCloning, setIsCloning] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [refusedStorefront, setRefusedStorefront] = useState<StorefrontRefusal | null>(null);
-  const { canAccess, tierKnown } = useOrganizerTier();
 
   const { startDate, now, displayStatus } = useMemo(() => {
     const start = new Date(sale.startDate);
@@ -295,7 +293,7 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
       <ConfirmDialog
         isOpen={closeConfirmOpen}
         title="Close Sale"
-        message={closeSaleMessage(sale.saleType, { hasTeams: canAccess('TEAMS'), tierKnown })}
+        message="Close this sale early? You can reopen it later from your dashboard."
         confirmLabel="Close"
         onConfirm={() => {
           setCloseConfirmOpen(false);
