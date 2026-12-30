@@ -4662,8 +4662,28 @@ export const addItemPhoto = async (req: AuthRequest, res: Response) => {
     // lowers a PRO/TEAMS tier (shared rule: lib/saleProFeatures.ts).
     const effectiveTier = effectiveTierForSale(item.sale, owner);
 
-    const photoLimit = await checkItemOverPhotoLimit(id, effectiveTier);
+    // The limit is counted and the photo added in one transaction that holds the item's row, so photos sent at once can't
+    // all pass on the same count.
+    // Added by the database itself and only if it is not there, so a repeat that comes in while the first request is
+    // still at work adds nothing, and two different photos at once don't overwrite each other.
+    const { photoLimit, updated } = await prisma.$transaction(async (tx) => {
+      const limitNow = await checkItemOverPhotoLimit(id, effectiveTier, tx);
+      if (limitNow.isOverLimit) return { photoLimit: limitNow, updated: null };
+      const added = await tx.item
+        .update({
+          where: { id, OR: [{ NOT: { photoUrls: { has: url } } }, PHOTO_LIST_IS_NULL] },
+          data: { photoUrls: { push: url }, ...organizerEditStampAlways(), ...importedPhotoEditMark(item, [...item.photoUrls, url]) },
+        })
+        .catch((err: any) => {
+          if (err?.code === 'P2025') return null;
+          throw err;
+        });
+      return { photoLimit: limitNow, updated: added };
+    });
     if (photoLimit.isOverLimit) {
+      // The photo that reached the limit may be this one, from a request that was still at work a moment ago.
+      const now = await prisma.item.findUnique({ where: { id }, select: { photoUrls: true } });
+      if (now?.photoUrls.includes(url)) return res.json({ photoUrls: now.photoUrls });
       return res.status(403).json({
         error: 'Photo limit reached',
         limit: photoLimit.limit,
@@ -4673,17 +4693,6 @@ export const addItemPhoto = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    // Added by the database itself and only if it is not there, so a repeat that comes in while the first request is
-    // still at work adds nothing, and two different photos at once don't overwrite each other.
-    const updated = await prisma.item
-      .update({
-        where: { id, OR: [{ NOT: { photoUrls: { has: url } } }, PHOTO_LIST_IS_NULL] },
-        data: { photoUrls: { push: url }, ...organizerEditStampAlways(), ...importedPhotoEditMark(item, [...item.photoUrls, url]) },
-      })
-      .catch((err: any) => {
-        if (err?.code === 'P2025') return null;
-        throw err;
-      });
     if (!updated) {
       const now = await prisma.item.findUnique({ where: { id }, select: { photoUrls: true } });
       if (!now) return res.status(404).json({ message: 'Item not found or access denied' });
