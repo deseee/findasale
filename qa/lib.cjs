@@ -15,7 +15,7 @@ const CONFIGS = [['desk', 'light'], ['desk', 'dark'], ['phone', 'light'], ['phon
 const results = [];
 const health = [];
 const outside = {};
-let browser;
+let browser, lastPage;
 const PIXDIR = path.join(process.env.QA_OUT || '/tmp', 'pix');
 const PIC = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#b9a68a"/><circle cx="200" cy="150" r="70" fill="#7d6a4f"/></svg>';
 
@@ -27,7 +27,7 @@ const check = (id, what, ok, detail = '', shot = '') => {
 };
 /** Runs a step; a thrown error is a recorded failure of the step, never the end of the journey. */
 const step = async (id, what, fn) => {
-  try { await fn(); } catch (e) { check(id, `${what} (step did not finish)`, false, e.message.split('\n').slice(0, 40).join(' ')); }
+  try { await fn(); } catch (e) { if (lastPage && !lastPage.isClosed()) { console.log('AT FAILURE', lastPage.url(), (await text(lastPage).catch(() => '')).slice(0, 1200).replace(/\n+/g, ' | ')); await pix(lastPage, `fault-${id}-${results.length}`); } check(id, `${what} (step did not finish)`, false, e.message.split('\n').slice(0, 40).join(' ')); }
 };
 
 const states = {};
@@ -60,6 +60,7 @@ async function context(view, theme, role, opts = {}) {
     if (route.request().resourceType() === 'image') return route.fulfill({ contentType: 'image/svg+xml', body: PIC });
     return route.abort();
   });
+  ctx.on('page', (p) => { lastPage = p; });
   ctx.tag = `${view}-${theme}${role ? '-' + role : ''}`;
   return ctx;
 }

@@ -5,7 +5,7 @@ const path = require('path');
 const { createRequire } = require('module');
 const { PrismaClient } = createRequire(path.resolve('packages/backend/package.json'))('@prisma/client');
 if (!/@localhost:5432\/findasale_test$/.test(process.env.DATABASE_URL || '')) throw new Error('refusing: not the CI database');
-const slugs = new Set();
+const slugs = new Set(['paw-paw-mi', 'mattawan-mi', 'grand-rapids-mi']);
 const walk = (dir) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);

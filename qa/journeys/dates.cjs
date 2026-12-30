@@ -1,6 +1,7 @@
 // A. One-day sale, hours per day, and dates that stay put when only the title changes.
 const L = require('../lib.cjs');
 const W = require('../wizard.cjs');
+L.expected.push(/^500 GET \/api\/geocode\?/); // an outside address look-up, cut off here
 const { db, CONFIGS, context, open, settle, shoot, check, step, main, text, signIn } = L;
 main(async () => {
   let n = 0;
@@ -19,9 +20,9 @@ main(async () => {
       await W.next(page);
       await W.place(page);
       await W.dates(page, { start: D, end: D, opens: '14:00', closes: '10:00' });
+      await W.next(page);
       const alert = await page.locator('main [role="alert"]').allInnerTexts();
       await shoot(page, `A1-end-before-start-${tag}`, { full: false, at: 'main [role="alert"]' });
-      await W.next(page);
       const stuck = await W.heading(page);
       check('A1', `closing before opening on one day is refused with a clear message ${tag}`, /When and where/.test(stuck) && alert.some((a) => /Closing time must be after opening time/.test(a)) && (await W.mine(role, title)).length === 0, `still on "${stuck}" ; under the hours: ${alert.join(' / ')} ; pop-up: ${(await W.said(page)).match(/Please fix the dates[^|]*/)?.[0]}`);
       await W.dates(page, { start: D, end: D, opens: '10:00', closes: '14:30' });
@@ -34,12 +35,15 @@ main(async () => {
       check('A1', `the review shows one day with its hours ${tag}`, new RegExp(`${W.long(D).slice(0, 3)}, .* · 10:00 AM to 2:30 PM`).test(review) && !/ to \w{3}, /.test(review.match(/Dates\s*\n(.*)/i)?.[1] || ''), review.match(/Dates\s*\n(.*)/i)?.[1]);
       await shoot(page, `A1-review-${tag}`, { full: false });
       await W.publish(page); await W.live(page);
+      check('A1c', `the "is live" message is on the screen after publishing ${tag}`, null, await page.evaluate(() => { const r = [...document.querySelectorAll('h1')].find((h) => /is live/.test(h.innerText))?.getBoundingClientRect(); return r ? `heading at ${Math.round(r.top)} of ${innerHeight}, page scrolled ${Math.round(scrollY)}` : 'no heading'; }));
       await shoot(page, `A1-live-${tag}`, { full: false });
       const all = await W.mine(role, title); const s = await W.stored(all[0].id);
       check('A1', `stored once, one day, right hours, published ${tag}`, all.length === 1 && s.start === W.iso(D, '10:00') && s.end === W.iso(D, '14:30') && s.status === 'PUBLISHED' && all[0].city === 'Paw Paw' && all[0].state === 'MI', JSON.stringify({ count: all.length, ...s, city: all[0].city, state: all[0].state }));
       const v = await W.visit(anon, all[0].id, async (p) => /When/.test(await p.content()));
       const box = await W.when(v.page), body = await text(v.page);
-      const ld = await v.page.evaluate(() => [...document.querySelectorAll('script[type="application/ld+json"]')].map((x) => JSON.parse(x.textContent)).find((x) => x['@type'] === 'Event'));
+      // What a search engine is sent: the page as it leaves the server.
+      const html = await (await anon.request.get(`${L.BASE}/sales/${all[0].id}`)).text();
+      const ld = [...html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1])).find((x) => x['@type'] === 'Event');
       check('A1', `a visitor sees the one day and its hours ${tag}`, v.status === 200 && box.includes(W.long(D)) && /10:00 AM – 2:30 PM/.test(box) && !box.includes('→') && box.split(W.long(D)).length === 2 && body.includes('Paw Paw'), `HTTP ${v.status} ; ${box}`);
       check('A1', `search data says the same day and hours ${tag}`, ld?.startDate === `${D}T10:00:00-05:00` && ld?.endDate === `${D}T14:30:00-05:00`, `${ld?.startDate} to ${ld?.endDate}`);
       await shoot(v.page, `A1-sale-page-top-${tag}`, { full: false });

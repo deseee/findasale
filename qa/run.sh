@@ -13,6 +13,8 @@ mkdir -p "$OUT/uploads"
 node qa/photohost.cjs >"$OUT/photohost.log" 2>&1 &
 node qa/seed.cjs || exit 1
 node qa/cities.cjs
+# built against an empty database and kept for six hours: made anew at the first visit here
+rm -f packages/frontend/.next/server/pages/leaderboard.html packages/frontend/.next/server/pages/leaderboard.json
 (cd packages/backend && NODE_ENV=development PORT=3001 npx tsx src/index.ts >"$OUT/backend.log" 2>&1) &
 (cd packages/frontend && npx next start -p 3000 >"$OUT/frontend.log" 2>&1) &
 for i in $(seq 1 90); do

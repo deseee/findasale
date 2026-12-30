@@ -2,6 +2,8 @@
 const L = require('../lib.cjs');
 const W = require('../wizard.cjs');
 const { db, CONFIGS, context, open, settle, shoot, check, step, main, text, signIn, expected } = L;
+// Looks an address up on the internet, which the test copy cannot reach.
+expected.push(/^500 GET \/api\/geocode\?/);
 expected.push(/^500 PATCH \/api\/sales\/[^/]+\/status$/); // the publish that is made to fail
 main(async () => {
   let n = 0;
@@ -38,6 +40,13 @@ main(async () => {
       check('B1', `reload right after the upload, before Continue: fields are back ${tag}`, right(f), JSON.stringify(f));
       check('B1b', `reload right after the upload, before Continue: photos are back ${tag}`, W.same(f.photos, photos), `had ${photos.join(', ')} ; now ${f.photos.join(', ') || 'none'}`);
       await shoot(page, `B1b-photos-after-quick-reload-${tag}`, { full: false });
+      if (n === 1 && !W.same(f.photos, photos)) { // the same after waiting for the save that runs every 30 seconds
+        const again = await W.addPhotos(page, [W.photo(1), W.photo(2)]); await page.waitForTimeout(33000);
+        await page.reload(); await settle(page, 1200); f = await fields();
+        check('B1', 'left alone for 33 seconds after the upload, then reloaded: photos are back', W.same(f.photos, again), `had ${again.join(', ')} ; now ${f.photos.join(', ') || 'none'}`);
+        for (let k = f.photos.length; k; k--) { await page.getByRole('button', { name: /^Remove/ }).first().click(); await page.waitForTimeout(200); }
+        console.log('left after removing', (await W.shownPhotos(page)).length); f.photos = [];
+      }
       if (!W.same(f.photos, photos)) { await W.addPhotos(page, [W.photo(1)]); photos = await W.addPhotos(page, [W.photo(2), W.photo(3)]); }
       await W.next(page);
       await page.getByPlaceholder(/Park along Caldwell/).fill('Park behind the barn.'); await W.next(page);

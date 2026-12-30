@@ -72,7 +72,7 @@ async function visit(ctx, id, until = () => true, wait = 100000) {
   for (;;) {
     const r = await page.goto(`${BASE}/sales/${id}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await settle(page);
-    const ok = await until(page, r).catch(() => false);
+    const ok = await Promise.resolve().then(() => until(page, r)).catch(() => false);
     if (ok || Date.now() - t0 > wait) return { page, status: r.status(), ok, seconds: Math.round((Date.now() - t0) / 1000) };
     await page.waitForTimeout(6000);
   }
