@@ -49,6 +49,7 @@ import { redis } from '../lib/redis'; // Perf: short-TTL cache for getCities GRO
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // anti-spoof guard for check-in (2026-09-29)
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
 import { publicShopperLabel } from '../utils/publicDisplayName';
+import { SQUARE_SIGN_IN_SELECT, organizerSquareState } from '../services/squareReadinessService';
 import { getSalePublishReadiness } from '../services/salePublishReadinessService';
 import { canPublish, emailNotVerifiedBody } from '../lib/publishGate'; // 2026-10-23: verification is required to publish, not to set up // 2026-10-23: publish a sale together with its ready items // Privacy: public activity names are opt-in, first name + last initial
 
@@ -617,6 +618,7 @@ export const getSale = async (req: Request, res: Response) => {
             // for the public-safe exposure precedent (mirrors CheckoutModal.tsx's existing
             // organizerSquareOnboarded/squareMerchantId/squareLocationId props).
             squareOnboarded: true, squareMerchantId: true, squareLocationId: true, stripeOnboarded: true,
+            ...SQUARE_SIGN_IN_SELECT, // read here, never sent: responseSale.organizer names its fields one by one
             user: { select: { userBadges: { include: { badge: true } } } }
           }
         },
@@ -792,7 +794,7 @@ export const getSale = async (req: Request, res: Response) => {
         // processor-identity fields (same exposure precedent as CheckoutModal.tsx's own
         // organizerSquareOnboarded/squareMerchantId/squareLocationId props for bounty checkout)
         // so CartDrawer.tsx can decide Stripe vs. Square BEFORE calling a checkout endpoint.
-        squareOnboarded: organizer.squareOnboarded,
+        squareOnboarded: organizerSquareState(organizer) === 'CONNECTED', // so checkout says up front when cards can't be taken
         squareMerchantId: organizer.squareMerchantId,
         squareLocationId: organizer.squareLocationId,
         stripeOnboarded: organizer.stripeOnboarded,

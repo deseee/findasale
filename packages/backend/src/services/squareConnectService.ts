@@ -689,6 +689,23 @@ export const revokeSquareAccessToken = async (accessToken: string): Promise<bool
   }
 };
 
+/**
+ * True only when Square itself says this access token is dead (HTTP 401 from token/status). An outage, a timeout or any other
+ * answer is false: nobody loses a connection because Square could not be asked. Never logs the token.
+ */
+export const isSquareTokenDead = async (accessToken: string): Promise<boolean> => {
+  try {
+    const response = await fetch(`${squareOAuthBaseUrl()}/oauth2/token/status`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', 'Square-Version': '2026-08-19' },
+      body: JSON.stringify({}),
+    });
+    return response.status === 401;
+  } catch {
+    return false;
+  }
+};
+
 /** Scope required for a CreatePayment call's app_fee_allocations to name a second (hub-owner) recipient location -- see squareConnectService's SQUARE_OAUTH_SCOPES comment (ADR-123) for the full rationale. */
 export const SQUARE_ADDITIONAL_RECIPIENTS_SCOPE = 'PAYMENTS_WRITE_ADDITIONAL_RECIPIENTS';
 
@@ -700,6 +717,7 @@ export const SQUARE_ADDITIONAL_RECIPIENTS_SCOPE = 'PAYMENTS_WRITE_ADDITIONAL_REC
 // ---------------------------------------------------------------------------
 
 export interface ExistingSquareIdentity {
+  organizerId: string;
   squareMerchantId: string;
   squareLocationId: string | null;
   squareOnboarded: boolean;
@@ -725,6 +743,7 @@ export const resolveExistingSquareIdentityForUser = async (
   const organizer = await prisma.organizer.findUnique({ where: { userId } });
   if (!organizer?.squareMerchantId) return null;
   return {
+    organizerId: organizer.id,
     squareMerchantId: organizer.squareMerchantId,
     squareLocationId: organizer.squareLocationId,
     squareOnboarded: organizer.squareOnboarded,
