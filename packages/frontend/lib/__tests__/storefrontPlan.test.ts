@@ -1,6 +1,6 @@
 /**
- * A storefront needs the TEAMS plan. Whoever is refused gets the way to upgrade on every page that can be refused, and
- * whoever closes one is told first that it can't be reopened without that plan.
+ * A new storefront needs the TEAMS plan. Whoever is refused gets the way to upgrade on every page that can be refused.
+ * Closing and reopening one that exists is the same on every plan, so no page warns about the plan there.
  * Run: npm test   (node:test through tsx)
  */
 import test from 'node:test';
@@ -10,7 +10,7 @@ import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import StorefrontPlanNotice from '../../components/StorefrontPlanNotice';
-import { closeSaleMessage, storefrontRefusal } from '../storefrontPlan';
+import { storefrontRefusal } from '../storefrontPlan';
 
 const read = (name: string) => fs.readFileSync(path.join(__dirname, '../..', name), 'utf8');
 
@@ -40,7 +40,7 @@ test('the notice links to the upgrade', () => {
   assert.match(html, /<a [^>]*href="\/pricing"[^>]*>Upgrade to TEAMS<\/a>/);
 });
 
-test('every page that copies a sale shows it, and both dashboards tell apart what is refused', () => {
+test('every page that copies a sale shows it', () => {
   for (const name of ['pages/organizer/dashboard.tsx', 'components/CommandCenterCard.tsx']) {
     assert.match(read(name), /storefrontRefusal\(error\)/, name); // "Retail Mode requires TEAMS tier" in a toast, and no link
     assert.match(read(name), /<StorefrontPlanNotice refusal=\{refusedStorefront\}/, name);
@@ -50,31 +50,20 @@ test('every page that copies a sale shows it, and both dashboards tell apart wha
   const create = read('pages/organizer/create-sale.tsx');
   assert.match(create, /setDraftRefusal\(storefrontRefusal\(error\)\)/);
   assert.match(create, /<StorefrontPlanNotice refusal=\{draftRefusal\}[\s\S]*?\{currentStep === 1 && \(/);
-  assert.match(read('pages/organizer/dashboard.tsx'), /showPublishError\(error, 'Failed to clone sale'\)/);
 });
 
-test('closing a storefront says that reopening needs TEAMS, to everyone who does not have it', () => {
-  const REOPEN = 'Close this sale early? You can reopen it later from your dashboard.';
-  const below = { hasTeams: false, tierKnown: true };
-  assert.equal(closeSaleMessage('YARD', below), REOPEN);
-  assert.equal(closeSaleMessage(undefined, below), REOPEN);
-  assert.equal(closeSaleMessage('RETAIL', { hasTeams: true, tierKnown: true }), REOPEN);
-  // An owner who went to a lower plan, and one who claimed an imported shop and never had TEAMS.
-  assert.match(closeSaleMessage('RETAIL', below), /Reopening it needs the TEAMS plan, which you don't have now\. .* after upgrading\./);
-  // Right after a claim the plan may not be known yet: the rule, and nothing about what they have.
-  assert.equal(closeSaleMessage('RETAIL', { hasTeams: false, tierKnown: false }), 'Close this storefront? Reopening it needs the TEAMS plan.');
-});
-
-test('all three places that close a sale ask with it', () => {
-  const pages = ['pages/organizer/dashboard.tsx', 'components/CommandCenterCard.tsx', 'pages/organizer/edit-sale/[id].tsx'];
-  for (const name of pages) {
+test('closing and reopening ask the same of everyone, and say nothing about the plan', () => {
+  for (const name of ['pages/organizer/dashboard.tsx', 'components/CommandCenterCard.tsx', 'pages/organizer/edit-sale/[id].tsx']) {
     const source = read(name);
     assert.match(source, /status: (?:'ENDED'|newStatus) \}/, name);
-    assert.match(source, /closeSaleMessage\((?:sale|activeSale)\.saleType, \{ hasTeams: canAccess\('TEAMS'\), tierKnown \}\)/, name);
-    assert.doesNotMatch(source, /You can reopen it later/, name);
+    assert.match(source, /Close this sale early\? You can reopen it later from your dashboard\./, name);
+    assert.doesNotMatch(source, /Close this storefront|[Rr]eopen(?:ing)? (?:it|a storefront)[^.\n]*(?:TEAMS|upgrad)/, name);
   }
-  // The command center gets the kind of sale from its own endpoint.
-  assert.match(read('../backend/src/services/commandCenterService.ts'), /saleType: sale\.saleType,/);
+  // The guide too.
+  const guide = read('data/guides/entries/retail-mode.ts');
+  assert.match(guide, /You can also close the storefront and reopen it later\./);
+  assert.match(guide, /You can still edit it, close it and reopen it, or change it into a sale with dates\./);
+  assert.doesNotMatch(guide, /[Rr]eopening[^.\n]*TEAMS/);
 });
 
 test('no guide, price or help text sells a storefront on another plan, or sends anyone to Settings for it', () => {

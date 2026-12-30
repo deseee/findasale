@@ -858,7 +858,10 @@ async function resolveVendorBoothIdForSale(
   return { ok: true, vendorBoothId: undefined };
 }
 
-/** A storefront that never closes is for the TEAMS plan. On create, on edit when a sale becomes one, on a copy and on publish. */
+/**
+ * A storefront that never closes is for the TEAMS plan. On create, on edit when a sale becomes one, and on a copy. One that
+ * exists can be closed, published and reopened on any plan.
+ */
 const STOREFRONT_NEEDS_TEAMS = {
   message: 'Storefront requires TEAMS tier',
   code: 'RETAIL_MODE_REQUIRES_TEAMS',
@@ -1612,10 +1615,6 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({
         message: `Cannot transition from ${existingSale.status} to ${status}.`,
       });
-    }
-
-    if (status === 'PUBLISHED' && existingSale.saleType === 'RETAIL' && !isAdmin && !mayRunStorefront(organizerProfile)) {
-      return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
     }
 
     if (status === 'PUBLISHED' && lacksCity(existingSale)) return res.status(400).json(ADDRESS_LACKS_CITY);

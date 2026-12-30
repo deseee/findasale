@@ -129,7 +129,6 @@ interface RankCardProps {
   rank: ExplorerRank;
   isCurrentRank: boolean;
   isLocked: boolean;
-  userXp: number;
   xpToUnlock?: number;
 }
 
@@ -137,7 +136,6 @@ const RankCard: React.FC<RankCardProps> = ({
   rank,
   isCurrentRank,
   isLocked,
-  userXp,
   xpToUnlock,
 }) => {
   const config = RANK_CONFIG[rank];
@@ -288,7 +286,8 @@ function RanksPage() {
     );
   }
 
-  const currentXp = xpProfile?.guildXp ?? 0;
+  const balance = xpProfile?.guildXp ?? 0; // spending lowers it, so it says nothing about ranks
+  const earnedXp = xpProfile?.rankProgress.currentXp ?? 0; // counts toward ranks, spent XP included
   const currentRank = xpProfile?.explorerRank ?? 'INITIATE';
 
   return (
@@ -325,9 +324,9 @@ function RanksPage() {
             <div className="bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-700 rounded-lg p-6 mb-8">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Your Guild XP</p>
+                  <p className="text-sm text-gray-600 dark:text-gray-400">Your Guild XP balance</p>
                   <p className="text-3xl font-bold text-gray-900 dark:text-white">
-                    {formatXp(currentXp)} XP
+                    {formatXp(balance)} XP
                   </p>
                   <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                     Current Rank: <span className="font-semibold text-gray-900 dark:text-white">{RANK_CONFIG[currentRank].label}</span>
@@ -343,8 +342,8 @@ function RanksPage() {
             {RANK_ORDER.map((rank) => {
               const config = RANK_CONFIG[rank];
               const isCurrentRank = rank === currentRank;
-              const isLocked = currentXp < config.threshold;
-              const xpToUnlock = isLocked ? config.threshold - currentXp : 0;
+              const isLocked = RANK_ORDER.indexOf(rank) > RANK_ORDER.indexOf(currentRank); // a rank once reached is kept
+              const xpToUnlock = isLocked ? config.threshold - earnedXp : 0;
 
               return (
                 <RankCard
@@ -352,7 +351,6 @@ function RanksPage() {
                   rank={rank}
                   isCurrentRank={isCurrentRank}
                   isLocked={isLocked}
-                  userXp={currentXp}
                   xpToUnlock={xpToUnlock}
                 />
               );
