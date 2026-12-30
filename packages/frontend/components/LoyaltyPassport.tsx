@@ -338,7 +338,7 @@ export function LoyaltyPassport() {
         {/* Hunt Pass note: perks are XP, never Passport access */}
         {!userHasHuntPass(user) && (
           <p className="mt-2 text-xs text-warm-500 dark:text-warm-400">
-            Every stamp and badge is free. Hunt Pass holders also earn 1.5x XP on every action.{' '}
+            Every stamp and badge is free. Hunt Pass holders also earn 1.5x XP on almost every action.{' '}
             <Link href="/shopper/hunt-pass" className="font-semibold text-sage-700 dark:text-sage-300 hover:underline">
               Learn about Hunt Pass
             </Link>

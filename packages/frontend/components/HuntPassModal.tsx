@@ -89,7 +89,7 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
           <ul className="space-y-2 text-sm text-warm-700 dark:text-warm-200">
             <li className="flex items-start gap-2">
               <span className="text-purple-600 dark:text-purple-300 font-bold">✓</span>
-              <span>1.5x XP on every action</span>
+              <span>1.5x XP on almost every action</span>
             </li>
             <li className="flex items-start gap-2">
               <span className="text-purple-600 dark:text-purple-300 font-bold">✓</span>

@@ -112,7 +112,7 @@ VO: "You see it, you hold it, it's yours. Before anyone else even knows it exist
 
 **[0:23–0:30]**
 *Shot: XP counter ticking up on dashboard.*
-VO: "You also earn bonus XP on every action while your pass is active. Posts, saves, check-ins: it all moves faster."
+VO: "You also earn bonus XP on almost every action while your pass is active. Posts, saves, check-ins: it all moves faster."
 
 **[0:31–0:38]**
 *Shot: Profile with Hunt Pass badge. Organizer "Hunt Pass preview" label on a sale listing.*

@@ -208,7 +208,7 @@ const GuildPrimerPage = () => {
               How to Earn XP
             </h2>
             <p className="text-warm-600 dark:text-warm-400 mb-8">
-              XP isn't a grind. You earn it by doing what you already love. Hunt Pass subscribers earn 1.5× XP on every action.
+              XP isn't a grind. You earn it by doing what you already love. Hunt Pass subscribers earn 1.5× XP on almost every action.
             </p>
 
             {/* Archetype Cards */}

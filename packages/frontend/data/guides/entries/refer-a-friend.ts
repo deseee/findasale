@@ -20,7 +20,7 @@ const entry: GuideEntry = {
 
 **Your friend makes their first purchase.** Once they complete a purchase on FindA.Sale, the referral locks in for both of you.
 
-**You both get rewarded.** Your friend gets a first-purchase bonus. You get a coupon toward your next FindA.Sale transaction. Your XP is added 14 days after the purchase, as long as it was not refunded.
+**You both get rewarded.** Your friend gets a first-purchase bonus. You get XP, which you can turn into a coupon toward a FindA.Sale purchase. It is added 14 days after your friend's purchase, as long as it was not refunded.
 
 ## Track your referrals
 
@@ -40,8 +40,8 @@ Yes. If they sign up directly without your link, the referral will not connect. 
 **Is there a limit to how many friends I can refer?**
 No. Refer as many friends as you like, and every completed referral earns its reward. The big one, for a friend's first purchase, has no monthly limit. The smaller ones do: 100 XP a month for friends signing up, and 300 XP a month for friends who log in, visit sales or walk a trail without buying yet. What goes over the 300 is not lost: it is paid in the months after.
 
-**How long until I see the coupon in my account?**
-The coupon posts within 24 hours of your friend's first completed purchase. The XP follows 14 days after that purchase, on its own, as long as it was not refunded. Now and then we check a referral by hand first, and tell you when we do.
+**How long until I can get my coupon?**
+The XP is added 14 days after your friend's first completed purchase, on its own, as long as it was not refunded. Now and then we check a referral by hand first, and tell you when we do.
 
 ---
 
