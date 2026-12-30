@@ -20,6 +20,16 @@ jobs:
     name: Build frontend
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: findasale
+          POSTGRES_PASSWORD: findasale
+          POSTGRES_DB: findasale_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - id: cache
@@ -36,8 +46,10 @@ jobs:
       - if: steps.cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
       - if: steps.cache.outputs.cache-hit != 'true'
-        name: Build (offline)
+        name: Build against an empty local backend
         run: |
+          pnpm --filter ./packages/database exec prisma generate
+          DATABASE_URL=postgresql://findasale:findasale@localhost:5432/findasale_test pnpm --filter ./packages/database exec prisma migrate deploy | tail -3
           sudo bash qa/isolate.sh
           sg qanet -c "bash qa/build.sh"
           rm -rf packages/frontend/.next/cache
@@ -50,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: ${{ fromJSON('["smoke","content"]') }}
+        journey: ${{ fromJSON('["smoke","content","line"]') }}
     services:
       postgres:
         image: pgvector/pgvector:pg16
