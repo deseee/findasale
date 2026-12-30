@@ -38,7 +38,9 @@ jest.mock('../lib/syncTier', () => ({ notifyAutoMarkdownsPaused: jest.fn() }));
 jest.mock('../services/subscriptionCreditService', () => ({ reserveRenewalCredit: jest.fn(), voidRenewalCredit: jest.fn() }));
 jest.mock('../lib/dropUserSockets', () => ({ dropUserSockets: jest.fn() }));
 
-import { effectiveRank, higherRank, rankAtLeastWhere, rankForXp, withHeldRank } from '../lib/explorerRank';
+import fs from 'fs';
+import path from 'path';
+import { effectiveRank, higherRank, RANK_SELECT, rankAtLeastWhere, rankForXp, withHeldRank } from '../lib/explorerRank';
 import { hasHuntPass, hasPaidHuntPass, hasRankHuntPass, huntPassHolderWhere, HUNT_PASS_INCLUDED_NOTICE, PAID_PASS_STILL_RENEWS } from '../lib/huntPass';
 import { awardXp, getLeaderboard, refundSpentXp, spendXp } from '../services/xpService';
 import { refundBoost } from '../services/boostService';
@@ -239,6 +241,32 @@ describe('public boards', () => {
     mockDb.visitStreak = { findMany: jest.fn().mockResolvedValue([]) };
     await streaks.stack.find((l: any) => l.route?.path === '/leaderboard').route.stack.slice(-1)[0].handle({ query: {} }, makeRes());
     expect(listed(mockDb.visitStreak.findMany.mock.calls[0][0].where.user)).toEqual(['ok']);
+  });
+});
+
+describe('the XP leaderboard', () => {
+  it('shows the rank they hold, also when only the XP ever earned says so, and none of the columns behind it', async () => {
+    users.push(
+      member('spent', { explorerRank: 'SAGE', guildXp: 300, lifetimeXpEarned: 12500 }),
+      member('sage', { explorerRank: 'SAGE', guildXp: 200, lifetimeXpEarned: 5100 })
+    );
+    const { entries } = await getLeaderboard();
+    expect(entries.map((e: Row) => e.explorerRank)).toEqual(['GRANDMASTER', 'SAGE']);
+    expect(Object.keys(entries[0]).sort()).toEqual(['explorerRank', 'guildXp', 'rank', 'userName']);
+    // The fake database returns whole rows, so what was asked for is checked too
+    expect(mockDb.user.findMany.mock.calls.at(-1)![0].select).toMatchObject(RANK_SELECT);
+  });
+
+  it('nobody reads the stored rank alone: every select has all the columns behind a rank', () => {
+    const src = path.join(__dirname, '..');
+    const files = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) return entry.name === '__tests__' ? [] : files(full);
+        return entry.name.endsWith('.ts') ? [full] : [];
+      });
+    const alone = files(src).filter((file) => /\bexplorerRank: true\b/.test(fs.readFileSync(file, 'utf8'))).map((file) => path.basename(file));
+    expect(alone).toEqual(['explorerRank.ts']); // RANK_SELECT itself
   });
 });
 
