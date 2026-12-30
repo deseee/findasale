@@ -52,12 +52,17 @@ jest.mock('../services/bulkLot/bulkLotRefundService', () => ({
   targetCardsForMoney: jest.fn(),
 }));
 jest.mock('../services/cnpSurcharge', () => ({ resolveCnpSurchargeRefund: jest.fn() }));
+const mockTakeBackXp = jest.fn(async (_purchaseId: string) => undefined);
+jest.mock('../services/xpService', () => ({ takeBackRefundedPurchaseXp: (id: string) => mockTakeBackXp(id) }));
 
 import { prisma } from '../lib/prisma';
 import * as Sentry from '@sentry/node';
 import { syncSquareRefundWebhookStatus } from '../services/squareRefundService';
 
 const db: any = prisma;
+
+/** The XP is taken back in the background, after the refund is stored. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 const purchaseRow = (over: any = {}) => ({
   id: 'pur_1',
@@ -141,7 +146,9 @@ describe('syncSquareRefundWebhookStatus', () => {
   it('does NOT auto-apply a partial external refund -- Sentry-flags it for manual review', async () => {
     db.purchase.findMany.mockResolvedValue([purchaseRow({ amount: 50 })]);
     await syncSquareRefundWebhookStatus({ id: 'r1', status: 'COMPLETED', payment_id: 'p1', amount_money: { amount: 2000 } }); // $20 of $50
+    await settle();
     expect(db.$transaction).not.toHaveBeenCalled();
+    expect(mockTakeBackXp).not.toHaveBeenCalled();
     expect(Sentry.captureMessage).toHaveBeenCalledWith(
       expect.stringContaining('partial external refund needs manual review'),
       expect.anything()

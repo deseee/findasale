@@ -38,10 +38,10 @@ Reward amounts update periodically. The current amounts are always shown on your
 Yes. If they sign up directly without your link, the referral will not connect. Send them your personal link from [/shopper/referrals](/shopper/referrals).
 
 **Is there a limit to how many friends I can refer?**
-No. Refer as many friends as you like, and every completed referral earns its reward. Only the small XP bonus for a friend signing up has a limit: 100 XP a month.
+No. Refer as many friends as you like, and every completed referral earns its reward. The big one, for a friend's first purchase, has no monthly limit. The smaller ones do: 100 XP a month for friends signing up, and 300 XP a month for friends who log in, visit sales or walk a trail without buying yet. What goes over the 300 is not lost: it is paid in the months after.
 
 **How long until I see the coupon in my account?**
-Rewards post within 24 hours of your friend's first completed purchase.
+The coupon posts within 24 hours of your friend's first completed purchase. The XP follows once your friend's account is 7 days old.
 
 ---
 

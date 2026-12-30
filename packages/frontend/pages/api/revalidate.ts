@@ -15,7 +15,9 @@ import type { NextApiRequest, NextApiResponse } from 'next';
  * Auth: `secret` query param (or `x-revalidate-secret` header) must match
  * process.env.REVALIDATE_SECRET.
  *
- * Body: { paths: string[] } — e.g. ["/sales/abc123", "/city/grand-rapids-mi"].
+ * Body: { paths: string[], onlyGenerated?: true } — e.g. ["/sales/abc123", "/city/grand-rapids-mi"].
+ * onlyGenerated leaves an /items/ page that was never built alone: a sale can have thousands that nobody opened, and
+ * building them would cost a write each. They are built when somebody opens them. Other paths don't change with it.
  * Vercel does not guarantee unlimited on-demand revalidations per deploy, so
  * each path is revalidated independently and failures are collected rather
  * than aborting the whole batch.
@@ -67,6 +69,7 @@ export default async function handler(
   // will actually confirm or refute that next time, not another guess).
   console.log(`[api/revalidate] batch of ${paths.length} path(s) requested`);
 
+  const onlyGenerated = req.body?.onlyGenerated === true;
   const results: RevalidateResult[] = [];
 
   for (const rawPath of paths) {
@@ -76,7 +79,8 @@ export default async function handler(
     }
 
     try {
-      await res.revalidate(rawPath);
+      if (onlyGenerated && rawPath.startsWith('/items/')) await res.revalidate(rawPath, { unstable_onlyGenerated: true });
+      else await res.revalidate(rawPath);
       results.push({ path: rawPath, revalidated: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

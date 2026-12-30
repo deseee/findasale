@@ -112,7 +112,8 @@ export async function getLootLegend(req: Request, res: Response) {
       }
     });
 
-    res.json(purchases.map(({ item, ...purchase }) => {
+    res.json(purchases.map(({ item, createdAt, ...row }) => {
+      const purchase = { ...row, createdAt, purchasedAt: createdAt }; // the page shows purchasedAt
       if (!item) return { ...purchase, item };
       const { isLegendary, ...shown } = item;
       return { ...purchase, item: { ...shown, rarity: shownRarity({ rarity: item.rarity, isLegendary }) } };

@@ -86,10 +86,12 @@ jest.mock('../services/checkoutGuard', () => ({
   CheckoutGuardError: class CheckoutGuardError extends Error {},
 }));
 
+var mockSpendXp = jest.fn();
+var mockAwardCappedXp = jest.fn();
 jest.mock('../services/xpService', () => ({
   getSpendableXp: jest.fn().mockResolvedValue(1000),
-  spendXp: jest.fn().mockResolvedValue(true),
-  awardXp: jest.fn().mockResolvedValue(undefined),
+  spendXp: (...args: any[]) => mockSpendXp(...args),
+  awardCappedXp: (...args: any[]) => mockAwardCappedXp(...args),
   XP_AWARDS: {},
 }));
 
@@ -195,6 +197,34 @@ describe('Bounty-fulfillment purchase commission — tier rate, not a hardcoded 
     mockResolveOrganizerSquareAccessToken.mockReset();
     mockResolveOrganizerSquareAccessToken.mockResolvedValue('fake-square-token-bountyfee');
     mockCreateSquareCharge.mockReset();
+    mockSpendXp.mockReset().mockResolvedValue(true);
+    mockAwardCappedXp.mockReset().mockResolvedValue({ xpAwarded: 7 });
+  });
+
+  const buy = async (userId: string, submissionId: string, paymentId: string) => {
+    mockCreateSquareCharge.mockResolvedValue({ ok: true, paymentId, status: 'COMPLETED', cardFingerprint: null, riskLevel: null });
+    const res = makeMockRes();
+    await completeBountyPurchase({ user: { id: userId }, params: { id: submissionId }, body: { sourceId: 'cnon:x' } } as any, res);
+    return res.json.mock.calls[0][0];
+  };
+
+  it('the seller earns capped XP that names the purchase, and a buyer who runs the sale earns the seller nothing', async () => {
+    const real = await seed('xp', 'SIMPLE', 100);
+    const answer = await buy(real.shopper.id, real.submission.id, 'sqp_bounty_xp');
+    const purchase = await prisma.purchase.findFirst({ where: { squarePaymentId: 'sqp_bounty_xp' } });
+    expect(mockAwardCappedXp.mock.calls).toEqual([
+      [real.orgUser.id, 'BOUNTY_FULFILLMENT', expect.any(Number), expect.objectContaining({ purchaseId: purchase!.id }), 'purchase'],
+    ]);
+    expect(mockSpendXp).toHaveBeenCalledTimes(1);
+    expect(answer).toMatchObject({ purchaseId: purchase!.id, organizerXpAwarded: 7 }); // what was really paid
+
+    const own = await seed('xpown', 'SIMPLE', 100);
+    // The buyer is on the team of the organizer who sells
+    const workspace = await prisma.organizerWorkspace.create({ data: { ownerId: own.organizer.id, name: 'Team', slug: 'bounty-xp-team' } });
+    await prisma.workspaceMember.create({ data: { workspaceId: workspace.id, userId: own.shopper.id, acceptedAt: new Date() } });
+    mockAwardCappedXp.mockClear();
+    expect(await buy(own.shopper.id, own.submission.id, 'sqp_bounty_xpown')).toMatchObject({ organizerXpAwarded: 0 });
+    expect(mockAwardCappedXp).not.toHaveBeenCalled();
   });
 
   afterAll(async () => {

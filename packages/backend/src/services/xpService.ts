@@ -13,7 +13,7 @@ import {
   withHuntPassBonus,
   type HuntPassUser,
 } from '../lib/huntPass';
-import { RANK_ORDER, RANK_THRESHOLDS, effectiveRank, higherRank, rankForXp, xpTowardRank } from '../lib/explorerRank';
+import { RANK_ORDER, RANK_SELECT, RANK_THRESHOLDS, effectiveRank, higherRank, rankForXp, xpTowardRank } from '../lib/explorerRank';
 import { isUniqueViolation } from '../utils/uniqueViolation'; // 2026-11-05: PointsTransaction.idempotencyKey
 
 /**
@@ -54,6 +54,7 @@ export const XP_AWARDS = {
 
   // Purchases and engagement
   PURCHASE: 10, // Flat XP per completed purchase (D-XP-004 — not per dollar)
+  PAYMENT_COMPLETED: 15, // Hold invoice paid by card (see MONTHLY_XP_CAPS.PAYMENT_COMPLETED)
   REVIEW: 5, // For leaving a product review (D-XP-004)
   SHARE: 5, // For social share to external platform — honor system (D-XP-018, was 10)
   HAUL_POST: 15, // For in-app haul post — post-purchase documentation (D-XP-016, was 25)
@@ -105,8 +106,8 @@ export const XP_AWARDS = {
   HAUL_POST_LIKES: 5,           // When a haul post reaches 2 likes from other people (once per post, 4 posts a month)
 
   // Organizer XP — earned by organizer based on community activity
-  SALE_PUBLISHED: 10,           // Each time organizer publishes a sale
-  ORG_SHOPPER_SIGNUP: 10,       // When a new shopper signs up to organizer's sale
+  SALE_PUBLISHED: 10,           // One-time: the organizer's first published sale
+  ORG_SHOPPER_SIGNUP: 10,       // When a shopper's first purchase ever is at the organizer's sale
   ORG_HAUL_FROM_SALE: 3,        // When a shopper publishes a haul from organizer's sale
   ORG_FIVE_STAR_REVIEW: 10,     // When organizer receives a 5-star review
   ORG_TRAIL_COMPLETION: 15,     // When a shopper completes the organizer's trail
@@ -177,6 +178,21 @@ export const MONTHLY_XP_CAPS = {
   CONDITION_RATING: 50,       // Organizer earns max 50 XP/month from condition submissions
   COMMUNITY_VALUATION: 100,   // Max 100 XP/month from price opinions (20 valuations × 5 XP)
   ORGANIZER_CLAIMED_MONTHLY: 1000,  // Max XP from organizer-claimed rewards per month (≈5 organizers) — S627
+
+  // 2026-12-30 (game design): Grandmaster includes a free Hunt Pass, so nothing that costs no money may add up to it
+  // quickly. Every number leaves room for a keen real shopper and stays a small part of the 12,000 XP.
+  // 3 friends a month logging in on 3 days, or 2 looking round. What is over it waits for the next month and is not lost.
+  // Friends who buy pay on top (REFERRAL_FIRST_PURCHASE, tranche C, and D by a second purchase have no cap).
+  REFERRAL_ACTIVITY: 300,
+  TREASURE_HUNT_SCAN: 300,          // 100 finds at 3 XP: 8 at each of 12 sales
+  TREASURE_HUNT_COMPLETION: 200,    // 13 complete hunts, 8 with Hunt Pass
+  TRAIL: 450,                       // Stops, stop photos and completion bonuses together: about 7 trails of 4 stops
+  CREW_INVASION: 300,               // One invasion every weekend
+  APPRAISAL_SELECTED: 200,          // 10 selected appraisals
+  PAYMENT_COMPLETED: 300,           // 20 paid hold invoices, 13 with Hunt Pass
+  BOUNTY_FULFILLMENT: 250,          // Organizer: 10 requested items sold
+  REFERRAL_ORG_FIRST_SALE: 250,     // 5 referred organizers with a first sale
+  ORGANIZER_REFERRAL_QUALITY_TIER: 300, // 3 introduced organizers reaching 4.0
 };
 
 // Limits on XP for turning up at, looking at or sharing a sale. salesPerDay counts turning up (check-ins, photo station
@@ -186,8 +202,8 @@ export const VISIT_XP_LIMITS = { salesPerDay: 2, xpPerMonth: 100 };
 
 // Daily XP caps (exploit prevention)
 export const DAILY_XP_CAPS = {
-  // TREASURE_HUNT_SCAN cap removed — D-XP-015: at 3 XP/scan not farmable; unique-clue gate is sufficient
-  // TREASURE_HUNT_COMPLETION cap removed — D-XP-015: at 15 XP/hunt not farmable
+  // Back since 2026-12-30: D-XP-015 dropped it because a clue pays 3 XP, but item scans pay too, every day again
+  TREASURE_HUNT_SCAN: 60,     // 20 finds at 3 XP, clues and item scans together
   APPRAISAL_SELECTED: 100,    // Max 100 XP/day from appraisal selections (5 selections × 20 XP) — P0 security fix
 };
 
@@ -265,6 +281,7 @@ export async function checkDailyXpCap(
       where: {
         userId,
         type,
+        points: { gt: 0 },
         createdAt: {
           gte: today,
         },
@@ -290,6 +307,13 @@ const CAP_LEDGER_TYPES: Partial<Record<keyof typeof MONTHLY_XP_CAPS, string>> = 
 };
 const capLedgerType = (cap: string): string => CAP_LEDGER_TYPES[cap as keyof typeof MONTHLY_XP_CAPS] ?? cap;
 
+/** The caps that count more than one ledger type. */
+const SHARED_CAPS: Partial<Record<keyof typeof MONTHLY_XP_CAPS, Prisma.PointsTransactionWhereInput>> = {
+  // A tranche that a purchase released carries that purchase, and does not count
+  REFERRAL_ACTIVITY: { type: { in: ['REFERRAL_TRANCHE_A', 'REFERRAL_TRANCHE_B', 'REFERRAL_TRANCHE_D'] }, purchaseId: null },
+  TRAIL: { type: { in: ['TRAIL_STOP_CHECKIN', 'TRAIL_COMPLETION'] } },
+};
+
 /**
  * Check if user has reached monthly XP cap for a given type
  * Returns remaining XP that can be awarded this month (0 if cap reached)
@@ -305,14 +329,14 @@ export async function checkMonthlyXpCap(
 
   try {
     const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    monthStart.setUTCHours(0, 0, 0, 0);
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
     const client: Prisma.TransactionClient = (tx ?? prisma) as Prisma.TransactionClient;
     const monthXp = await client.pointsTransaction.aggregate({
       where: {
         userId,
-        type: capLedgerType(type),
+        ...(SHARED_CAPS[type as keyof typeof MONTHLY_XP_CAPS] ?? { type: capLedgerType(type) }),
+        points: { gt: 0 }, // what was earned: XP spent under the same name gives no room back
         createdAt: {
           gte: monthStart,
         },
@@ -356,31 +380,63 @@ export async function withUserXpLock<T>(userId: string, fn: (tx: Prisma.Transact
   return result;
 }
 
+/** Why a capped award pays nothing right now, for the member to read. Null while a limit still leaves room. */
+export async function xpLimitMessage(userId: string, type: 'TREASURE_HUNT_SCAN' | 'TREASURE_HUNT_COMPLETION', tx?: SpendXpTx): Promise<string | null> {
+  const what = type === 'TREASURE_HUNT_SCAN' ? 'treasure hunt scans' : 'finishing treasure hunts';
+  if ((await checkMonthlyXpCap(userId, type, tx)) <= 0) {
+    return `You reached this month's limit of ${MONTHLY_XP_CAPS[type]} XP for ${what}. It starts fresh next month.`;
+  }
+  if ((await checkDailyXpCap(userId, type, tx)) <= 0) {
+    return `You reached today's limit of ${DAILY_XP_CAPS.TREASURE_HUNT_SCAN} XP for ${what}. You can earn more tomorrow.`;
+  }
+  return null;
+}
+
+type CappedXpContext = NonNullable<Parameters<typeof awardXp>[3]>;
+/** At most one award ever of this type for the sale, item or purchase in context. */
+type OncePer = 'sale' | 'item' | 'purchase';
+
 /**
- * Award XP whose type has a monthly cap in MONTHLY_XP_CAPS. The Hunt Pass multiplier is applied first and the result
- * clamped to what is left this month, so the cap holds for pass holders too. Null when nothing was awarded. Never throws.
- * once: at most one award ever for the sale or item in context. It takes its own lock, so never call it inside withUserXpLock.
+ * awardCappedXp for a caller that already holds the member's lock (withUserXpLock): everything goes through its tx, and an
+ * error is thrown. With preMultipliedHuntPassXp the caller applied its own multiplier; the result is clamped all the same.
+ */
+export async function awardCappedXpLocked(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  type: keyof typeof MONTHLY_XP_CAPS & string,
+  baseXp: number,
+  context?: CappedXpContext,
+  once?: OncePer
+): Promise<Awaited<ReturnType<typeof awardXp>>> {
+  const ledgerType = capLedgerType(type);
+  if (once) {
+    const subject =
+      once === 'sale' ? { saleId: context?.saleId ?? null }
+      : once === 'item' ? { itemId: context?.itemId ?? null }
+      : { purchaseId: context?.purchaseId ?? null };
+    if (await tx.pointsTransaction.findFirst({ where: { userId, type: ledgerType, ...subject }, select: { id: true } })) return null;
+  }
+  const remaining = Math.min(await checkMonthlyXpCap(userId, type, tx), await checkDailyXpCap(userId, ledgerType, tx));
+  if (remaining <= 0) return null;
+  const user = context?.preMultipliedHuntPassXp ? null : await tx.user.findUnique({ where: { id: userId }, select: HUNT_PASS_SELECT });
+  const xp = Math.min(withHuntPassBonus(user, baseXp), remaining);
+  return awardXp(userId, ledgerType, xp, { ...context, preMultipliedHuntPassXp: true }, tx);
+}
+
+/**
+ * Award XP whose type has a monthly cap in MONTHLY_XP_CAPS (and in DAILY_XP_CAPS, if it is there). The Hunt Pass multiplier
+ * is applied first and the result clamped to what is left, so the caps hold for pass holders too. Null when nothing was
+ * awarded. Never throws. It takes its own lock, so never call it inside withUserXpLock: awardCappedXpLocked is for that.
  */
 export async function awardCappedXp(
   userId: string,
   type: keyof typeof MONTHLY_XP_CAPS & string,
   baseXp: number,
-  context?: Omit<NonNullable<Parameters<typeof awardXp>[3]>, 'preMultipliedHuntPassXp'>,
-  once?: 'sale' | 'item'
+  context?: CappedXpContext,
+  once?: OncePer
 ): Promise<Awaited<ReturnType<typeof awardXp>>> {
-  const ledgerType = capLedgerType(type);
   try {
-    return await withUserXpLock(userId, async (tx) => {
-      if (once) {
-        const subject = once === 'sale' ? { saleId: context?.saleId ?? null } : { itemId: context?.itemId ?? null };
-        if (await tx.pointsTransaction.findFirst({ where: { userId, type: ledgerType, ...subject }, select: { id: true } })) return null;
-      }
-      const remaining = await checkMonthlyXpCap(userId, type, tx);
-      if (remaining <= 0) return null;
-      const user = await tx.user.findUnique({ where: { id: userId }, select: HUNT_PASS_SELECT });
-      const xp = Math.min(withHuntPassBonus(user, baseXp), remaining);
-      return awardXp(userId, ledgerType, xp, { ...context, preMultipliedHuntPassXp: true }, tx);
-    });
+    return await withUserXpLock(userId, (tx) => awardCappedXpLocked(tx, userId, type, baseXp, context, once));
   } catch (error) {
     console.error(`[xpService] Capped ${type} award failed for user ${userId}:`, error);
     return null;
@@ -697,8 +753,7 @@ export async function getLeaderboard(limit: number = 50) {
       select: {
         name: true,
         notificationPrefs: true, // read for the public-name choice only, never sent
-        guildXp: true,
-        explorerRank: true,
+        ...RANK_SELECT, // read for the rank, never sent
       },
       orderBy: {
         guildXp: 'desc',
@@ -1032,48 +1087,90 @@ export async function clawBackChargebackXp(
   purchaseId: string,
   userId: string
 ): Promise<number> {
-  try {
-    const removed = await withUserXpLock(userId, async (tx) => {
-      // Every XP row of this purchase, earlier claw-backs and restores included, so the sum is what is still out there.
-      const rows = await tx.pointsTransaction.findMany({ where: { purchaseId, userId }, select: { points: true } });
-      const total = rows.reduce((sum, row) => sum + row.points, 0);
-      if (total <= 0) return 0;
-
-      // The first update locks the row, so the lifetime total it gives back holds until the second one.
-      const { lifetimeXpEarned } = await tx.user.update({
-        where: { id: userId },
-        data: { guildXp: { decrement: total } },
-        select: { lifetimeXpEarned: true },
-      });
-      const lifetime = Math.min(total, Math.max(0, lifetimeXpEarned));
-      if (lifetime > 0) {
-        await tx.user.update({ where: { id: userId }, data: { lifetimeXpEarned: { decrement: lifetime } } });
-      }
-      await tx.pointsTransaction.create({
-        data: {
-          userId,
-          type: 'CHARGEBACK_XP_CLAWBACK', // Audit record for reverse
-          points: -total,
-          purchaseId,
-          description: `Chargeback dispute: XP reversed from purchase ${purchaseId} ${lifetimeNote(lifetime)}`,
-        },
-      });
-      return total;
-    });
-
-    console.log(
-      removed > 0
-        ? `[xpService] Clawed back ${removed} XP from user ${userId} for purchase ${purchaseId}`
-        : `[xpService] No XP to claw back for purchase ${purchaseId}`
-    );
-    return removed;
-  } catch (error) {
-    console.error(
-      `[xpService] Failed to claw back XP for purchase ${purchaseId}:`,
-      error
-    );
+  return takeBackPurchaseXp(purchaseId, userId, 'CHARGEBACK_XP_CLAWBACK', 'Chargeback dispute').catch((error) => {
+    console.error(`[xpService] Failed to claw back XP for purchase ${purchaseId}:`, error);
     return 0;
+  });
+}
+
+/** Ledger type of the XP taken back because the whole payment was refunded. Nothing ever restores it. */
+export const REFUND_XP_CLAWBACK = 'REFUND_XP_CLAWBACK';
+
+/** Everyone who earned XP from a purchase: the shopper, and also whoever referred them or sold to them. */
+export async function xpEarnersOfPurchase(purchaseId: string): Promise<string[]> {
+  const rows = await prisma.pointsTransaction.findMany({
+    where: { purchaseId, points: { gt: 0 } },
+    select: { userId: true },
+    distinct: ['userId'],
+  });
+  return rows.map((row) => row.userId);
+}
+
+/**
+ * Takes back what a fully refunded payment earned, from everyone who earned it. XP belongs to the payment, not to one row
+ * of its cart, so it stays while any row of the payment stands (paid, or in a dispute, which has its own claw-back). The
+ * rank stays too, as always. Call it after the refund is recorded. Never throws.
+ */
+export async function takeBackRefundedPurchaseXp(purchaseId: string): Promise<void> {
+  try {
+    const purchase = await prisma.purchase.findUnique({
+      where: { id: purchaseId },
+      select: { status: true, squarePaymentId: true, stripePaymentIntentId: true },
+    });
+    if (purchase?.status !== 'REFUNDED') return;
+    const payment = purchase.squarePaymentId
+      ? { squarePaymentId: purchase.squarePaymentId }
+      : purchase.stripePaymentIntentId
+        ? { stripePaymentIntentId: purchase.stripePaymentIntentId }
+        : { id: purchaseId };
+    const rows = await prisma.purchase.findMany({ where: payment, select: { id: true, status: true } });
+    if (rows.some((row) => ['PAID', 'REFUNDING', 'DISPUTED'].includes(row.status))) return;
+    for (const { id } of rows) {
+      for (const userId of await xpEarnersOfPurchase(id)) {
+        await takeBackPurchaseXp(id, userId, REFUND_XP_CLAWBACK, 'Refund');
+      }
+    }
+  } catch (error) {
+    console.error(`[xpService] Failed to take back the XP of refunded purchase ${purchaseId}:`, error);
   }
+}
+
+/** Takes out what is still out there of the XP this member earned from this purchase, and notes it in the ledger. */
+async function takeBackPurchaseXp(purchaseId: string, userId: string, type: string, why: string): Promise<number> {
+  const removed = await withUserXpLock(userId, async (tx) => {
+    // Every XP row of this purchase, earlier claw-backs and restores included, so the sum is what is still out there.
+    const rows = await tx.pointsTransaction.findMany({ where: { purchaseId, userId }, select: { points: true } });
+    const total = rows.reduce((sum, row) => sum + row.points, 0);
+    if (total <= 0) return 0;
+
+    // The first update locks the row, so the lifetime total it gives back holds until the second one.
+    const { lifetimeXpEarned } = await tx.user.update({
+      where: { id: userId },
+      data: { guildXp: { decrement: total } },
+      select: { lifetimeXpEarned: true },
+    });
+    const lifetime = Math.min(total, Math.max(0, lifetimeXpEarned));
+    if (lifetime > 0) {
+      await tx.user.update({ where: { id: userId }, data: { lifetimeXpEarned: { decrement: lifetime } } });
+    }
+    await tx.pointsTransaction.create({
+      data: {
+        userId,
+        type, // Audit record for reverse
+        points: -total,
+        purchaseId,
+        description: `${why}: XP reversed from purchase ${purchaseId} ${lifetimeNote(lifetime)}`,
+      },
+    });
+    return total;
+  });
+
+  console.log(
+    removed > 0
+      ? `[xpService] Took back ${removed} XP from user ${userId} for purchase ${purchaseId} (${type})`
+      : `[xpService] No XP to take back for purchase ${purchaseId}`
+  );
+  return removed;
 }
 
 /**

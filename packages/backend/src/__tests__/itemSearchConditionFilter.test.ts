@@ -532,4 +532,12 @@ describe('newItemIdsFor', () => {
     // A pass that has run out since then: held now, but not at that time
     expect(await added({ huntPassActive: true, huntPassExpiry: new Date('2026-12-01T11:00:00Z') })).toBe('(i."createdAt" > $5::timestamp)');
   });
+
+  it('a pass or rank from after that time: what was held goes by what they had then', async () => {
+    const grandmaster = { explorerRank: 'GRANDMASTER' };
+    await newItemIdsFor('lamp', new Date('2026-12-01T10:00:00Z'), grandmaster, null, { everything: false, headStartHours: 4 });
+    const sql = sqlOf(callOf('list'));
+    expect(sql).toContain(publicItemsSql(grandmaster)); // what they may see today
+    expect(sql).toContain(`OR NOT (true${notEmbargoedSql({ explorerRank: 'SAGE' }, '$5::timestamp')})`);
+  });
 });

@@ -13,6 +13,7 @@ import { effectiveRank, RANK_SELECT } from '../lib/explorerRank';
 import { isAICostCeilingExceeded, trackAITokens, estimateTokensForRequest, recordApiUsage, ANTHROPIC_COST_PER_M_TOKENS, recordAnthropicUsageOrEstimate, isAIDailyCallCapAvailable, trackAICall } from '../lib/aiCostTracker';
 import { isAnthropicCreditError, alertAnthropicCreditExhausted } from '../lib/anthropicError';
 import { awardXp, computeTreasureHuntScanXp } from './xpService'; // Daily hunt claim XP (2026-09-29)
+import { isOwnSaleForXp } from './saleVisitXpService';
 
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
@@ -374,11 +375,14 @@ export async function claimDailyHunt(userId: string, itemId: string, clientHuntI
   try {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: RANK_SELECT });
     const xp = await computeTreasureHuntScanXp(userId, effectiveRank(user));
-    const result = await awardXp(userId, 'TREASURE_HUNT_DAILY', xp, {
+    // The organizer cannot claim here at all (above). Someone on their team can play, and earns nothing at their own sale.
+    const ownSale = await isOwnSaleForXp(userId, { id: item.saleId });
+    const result = ownSale ? null : await awardXp(userId, 'TREASURE_HUNT_DAILY', xp, {
       itemId,
       saleId: item.saleId ?? undefined,
       description: `Daily Treasure Hunt found: ${item.title}`,
       preMultipliedHuntPassXp: true,
+      idempotencyKey: `TREASURE_HUNT_DAILY:${userId}:${hunt.id}`,
     });
     if (result) {
       xpEarned = result.xpAwarded;

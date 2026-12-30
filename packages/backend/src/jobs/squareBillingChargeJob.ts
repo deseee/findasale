@@ -678,6 +678,13 @@ export async function processHuntPassBilling(): Promise<void> {
         continue;
       }
 
+      // Someone whose rank includes the pass pays only once they have been told so and had time to cancel. Until then the
+      // period stays due: the daily run comes back to it, and it is billed from its own start, so nothing is added to it.
+      if (hasRankHuntPass(u) && !(await hadTimeToCancel(u.id, now))) {
+        console.log(`[squareBillingChargeJob] Hunt Pass user ${u.id} has the pass with their rank and was not told in time -- not charging on this run`);
+        continue;
+      }
+
       // 2026-09-29: claim the renewal period in the billing ledger BEFORE charging. The ledger has a
       // UNIQUE (organizerId, periodKey); for Hunt Pass rows organizerId carries the shopper's USER id
       // (the column is a plain string, no foreign key) and the periodKey is discriminated with the
@@ -772,6 +779,19 @@ export async function processHuntPassBilling(): Promise<void> {
   }
 }
 
+/** How long before a charge a member must have been told that their rank includes the pass. */
+export const INCLUDED_PASS_NOTICE_DAYS = 3;
+
+/** The notices that tell a paying member that their rank includes the pass: the one below, or the one for the rank itself. */
+const toldOfIncludedPass = {
+  OR: [{ type: HUNT_PASS_INCLUDED_NOTICE }, { type: 'RANK_UP', body: { contains: PAID_PASS_STILL_RENEWS } }],
+};
+
+async function hadTimeToCancel(userId: string, now: Date): Promise<boolean> {
+  const notices = await prisma.notification.findMany({ where: { userId, ...toldOfIncludedPass }, select: { createdAt: true } });
+  return notices.some(({ createdAt }) => addDays(createdAt, INCLUDED_PASS_NOTICE_DAYS) <= now);
+}
+
 /**
  * Tell a Grandmaster who still pays for Hunt Pass that their rank includes it. In-app only, once per person ever, and
  * nothing about the subscription is changed: it renews until they cancel it. Covers the payment retry window too (the
@@ -793,7 +813,7 @@ export async function notifyPayingGrandmasters(): Promise<void> {
   const told = await prisma.notification.findMany({
     where: {
       userId: { in: payers.map((u) => u.id) },
-      OR: [{ type: HUNT_PASS_INCLUDED_NOTICE }, { type: 'RANK_UP', body: { contains: PAID_PASS_STILL_RENEWS } }],
+      ...toldOfIncludedPass,
     },
     select: { userId: true },
   });
@@ -817,13 +837,16 @@ export async function notifyPayingGrandmasters(): Promise<void> {
   console.log(`[squareBillingChargeJob] Told ${toTell.length} paying Grandmaster(s) that Hunt Pass is included with their rank`);
 }
 
-/** The Hunt Pass follow-ups that charge nobody. One failing never stops the other, or the billing above. */
-export async function runHuntPassFollowUps(): Promise<void> {
-  for (const step of [settleIncludedMembersSignups, notifyPayingGrandmasters]) {
+/**
+ * The daily Hunt Pass steps, in order: who has the pass with their rank is told before anybody is charged. One step that
+ * fails never stops the others, and a member who was not told is not charged (hadTimeToCancel).
+ */
+export async function runHuntPassBilling(): Promise<void> {
+  for (const step of [notifyPayingGrandmasters, processHuntPassBilling, settleIncludedMembersSignups]) {
     try {
       await step();
     } catch (err) {
-      console.error('[squareBillingChargeJob] Hunt Pass follow-up failed:', err);
+      console.error('[squareBillingChargeJob] Hunt Pass step failed:', err);
     }
   }
 }
@@ -839,8 +862,7 @@ export async function runHuntPassFollowUps(): Promise<void> {
 cron.schedule('0 1 * * *', cronGuard({ jobName: 'squareBillingChargeJob' }, async () => {
   await processOrganizerBilling();
   await processFrozenMigrationDeadlines();
-  await processHuntPassBilling();
-  await runHuntPassFollowUps();
+  await runHuntPassBilling();
 }));
 
 console.log('[squareBillingChargeJob] Registered -- runs daily at 01:00 UTC');

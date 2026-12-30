@@ -66,7 +66,7 @@ The organizer you introduce gets found by shoppers who would not have known abou
 If they already have an account, the introduction will not go through and you will see a message letting you know. No reward is issued in that case.
 
 **Can I introduce more than one organizer?**
-Yes. There is no limit. Each completed introduction (where the organizer lists their first sale) earns a separate reward.
+Yes, as many as you like. Each completed introduction (where the organizer lists their first sale) earns a separate reward. The XP for first sales goes up to 250 a month.
 
 **What if I do not know their email address?**
 You can share your referral link directly: go to [/shopper/referrals](/shopper/referrals), copy the organizer referral link, and send it to them however you like. The link routes them to the organizer signup flow with your referral attached.

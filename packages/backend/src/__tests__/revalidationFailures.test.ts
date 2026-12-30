@@ -43,6 +43,12 @@ it('all of them when the request fails or runs out of time', async () => {
   expect(await triggerRevalidation(PATHS)).toEqual(PATHS);
 });
 
+it('asked right away, a page is made again whether or not it was opened before', async () => {
+  mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true, results: [] }) });
+  await triggerRevalidation(PATHS);
+  expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ paths: PATHS });
+});
+
 it('nothing to ask again without a secret', async () => {
   delete process.env.REVALIDATE_SECRET;
   expect(await triggerRevalidation(PATHS)).toEqual([]);
@@ -71,6 +77,8 @@ describe('revalidateLater', () => {
     await nextBatch();
     expect(requests().flat()).toEqual(paths.slice(0, LATER_BATCH_PATHS));
     expect(Math.max(...requests().map((asked) => asked.length))).toBe(5);
+    // A sale can have thousands of item pages: one that nobody ever opened is not built for this
+    for (const [, init] of mockFetch.mock.calls) expect(JSON.parse(init.body).onlyGenerated).toBe(true);
     await nextBatch();
     await nextBatch();
     expect(requests().flat()).toEqual(paths);

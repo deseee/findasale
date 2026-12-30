@@ -4,7 +4,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { searchNearbyPlaces, haversineDistance, completionBonus } from '../lib/placesService';
-import { spendXp, getSpendableXp, awardXp, awardCappedXp, withUserXpLock, XP_AWARDS } from '../services/xpService';
+import { spendXp, getSpendableXp, awardXp, awardCappedXp, checkMonthlyXpCap, withUserXpLock, XP_AWARDS } from '../services/xpService';
 import { HUNT_PASS_SELECT, withHuntPassBonus } from '../lib/huntPass';
 import { qrScanConfig } from '../services/qrScanGuardService'; // #188: same impossible-speed thresholds as QR scans
 import { referralTrancheService } from '../services/referralTrancheService'; // Feature: Referral tranche system
@@ -45,7 +45,8 @@ function gateTrailStops(stops: any[], anchorSale: any, viewer: any): any[] {
  *   3. The trail's organizer and that organizer's workspace team may check in but earn 0 XP and no completion bonus.
  *   4. Check-in requires the stop to belong to the URL's trail, the trail to be active, and public unless the caller
  *      owns it, and passes the QR-scan impossible-speed guard between the user's consecutive trail check-ins.
- *   5. At most TRAIL_DAILY_XP_CAP XP per user per UTC day from trails (TRAIL_STOP_CHECKIN + TRAIL_COMPLETION).
+ *   5. At most TRAIL_DAILY_XP_CAP XP per user per UTC day from trails (TRAIL_STOP_CHECKIN + TRAIL_COMPLETION), and at
+ *      most MONTHLY_XP_CAPS.TRAIL a month (2026-12-30).
  */
 export const TRAIL_STOP_XP = 3;
 export const TRAIL_MIN_STOPS = 3;
@@ -58,6 +59,16 @@ const clampStops = (raw: unknown, dflt: number): number => {
   if (!Number.isFinite(n)) return dflt;
   return Math.min(Math.max(Math.round(n), TRAIL_MIN_STOPS), TRAIL_MAX_STOPS);
 };
+
+/**
+ * What a shopper earns for the whole trail: every stop, and the bonus, which is paid once when they have enough stops.
+ * Without the photos (+2 each), the Hunt Pass multiplier and the daily and monthly limits. A trail with too few stops to
+ * be completed pays its stops only.
+ */
+export function estimatedTrailXp(stopCount: number, minStopsRequired: number | null | undefined): number {
+  const enough = minStopsRequired || TRAIL_MIN_STOPS;
+  return stopCount * TRAIL_STOP_XP + (stopCount >= enough ? completionBonus(enough) : 0);
+}
 
 /** XP this user has already earned from trails since 00:00 UTC today. */
 async function trailXpEarnedTodayUtc(tx: Prisma.TransactionClient, userId: string): Promise<number> {
@@ -73,7 +84,8 @@ async function trailXpEarnedTodayUtc(tx: Prisma.TransactionClient, userId: strin
 /**
  * Records something done on a trail and pays its XP, together or not at all. What was earned today is counted while the
  * member's XP lock is held, so check-ins at the same moment cannot go past the daily cap. The Hunt Pass multiplier is
- * applied first, then the result is clamped to what is left of today's cap, so the cap holds for Hunt Pass holders too.
+ * applied first, then the result is clamped to what is left of today's and this month's cap, so they hold for Hunt Pass
+ * holders too.
  * `record` writes the row with the XP it earned. It answers null when the row is already there, and then nothing is paid.
  */
 async function recordWithTrailXp<T>(
@@ -83,7 +95,8 @@ async function recordWithTrailXp<T>(
   const { userId, type, baseXp, description } = award;
   if (baseXp <= 0) return { row: await record(prisma as unknown as Prisma.TransactionClient, 0), xp: 0 };
   return withUserXpLock(userId, async (tx) => {
-    const remaining = Math.max(0, TRAIL_DAILY_XP_CAP - (await trailXpEarnedTodayUtc(tx, userId)));
+    const leftToday = Math.max(0, TRAIL_DAILY_XP_CAP - (await trailXpEarnedTodayUtc(tx, userId)));
+    const remaining = Math.min(leftToday, await checkMonthlyXpCap(userId, 'TRAIL', tx));
     const member = await tx.user.findUnique({ where: { id: userId }, select: HUNT_PASS_SELECT });
     const xp = Math.min(withHuntPassBonus(member, baseXp), remaining);
     const row = await record(tx, xp);
@@ -236,7 +249,7 @@ export const getTrail = async (req: AuthRequest | Request, res: Response) => {
     let userProgress = {};
     if (userId) {
       const checkIns = await prisma.trailCheckIn.findMany({
-        where: { trailId, userId },
+        where: { trailId: trail.id, userId }, // the address can hold the share token instead of the id
         select: { stopId: true, baseXpAwarded: true, photoXpAwarded: true },
       });
       userProgress = checkIns.reduce(
@@ -253,7 +266,9 @@ export const getTrail = async (req: AuthRequest | Request, res: Response) => {
     return res.json({
       ...trailRest,
       organizer: publicOrganizer,
-      stops: gateTrailStops(stops, anchorSale, (req as AuthRequest).user),
+      // Each stop shows what it pays, whatever an older row says (rule 1 above)
+      stops: gateTrailStops(stops, anchorSale, (req as AuthRequest).user).map((stop) => ({ ...stop, baseXp: TRAIL_STOP_XP })),
+      estimatedXp: estimatedTrailXp(stops.length, trailRest.minStopsRequired),
       userProgress,
     });
   } catch (error) {
@@ -287,7 +302,7 @@ export const listTrails = async (req: Request, res: Response) => {
       take: 50,
     });
 
-    return res.json({ trails });
+    return res.json({ trails: trails.map((trail) => ({ ...trail, estimatedXp: estimatedTrailXp(trail.stops.length, trail.minStopsRequired) })) });
   } catch (error) {
     console.error('listTrails error:', error);
     return res.status(500).json({ message: 'Server error.' });
@@ -318,7 +333,10 @@ export const getMyTrails = async (req: AuthRequest, res: Response) => {
       prisma.treasureTrail.count({ where: { userId } }),
     ]);
 
-    return res.json({ trails, total });
+    return res.json({
+      trails: trails.map((trail) => ({ ...trail, estimatedXp: estimatedTrailXp(trail.stops.length, trail.minStopsRequired) })),
+      total,
+    });
   } catch (error) {
     console.error('getMyTrails error:', error);
     return res.status(500).json({ message: 'Server error.' });

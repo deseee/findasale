@@ -455,11 +455,12 @@ export const getLineStatus = async (req: AuthRequest, res: Response) => {
       waitingSince: line!.isCurrent({ updatedAt: entry.createdAt }) ? entry.createdAt : entry.updatedAt,
       user: entry.user ? { ...entry.user, phone: maskPhoneDisplay(entry.user.phone) } : entry.user,
     }));
-    // ?detail=1 also says whether the line is open. Without it the answer stays a plain list.
+    // ?detail=1 also says whether the line is open and whether the sale was deleted. Without it the answer stays a plain list.
     res.json(
       req.query?.detail
         ? {
             saleTitle: ctx.sale.title,
+            saleDeleted: !!ctx.sale.deletedAt,
             open: !!line,
             acceptingJoins: !!line?.acceptingJoins && !ctx.sale.deletedAt,
             closesAt: line?.window.endsAt ?? null,
@@ -709,9 +710,15 @@ export const getMyPosition = async (req: AuthRequest, res: Response) => {
 
     if (!line || !entry || !line.isCurrent(entry)) {
       // closed: the organizer stopped taking new people, so the sale page can say so.
-      return res.status(404).json({ message: 'You are not in this line', canJoin, closed: !!line?.closedByOrganizer });
+      return res.status(404).json({
+        message: 'You are not in this line',
+        canJoin,
+        closed: !!line?.closedByOrganizer,
+        saleDeleted: !!sale.deletedAt,
+      });
     }
-    // A sale that is over or deleted shows no line, even while the organizer finishes it.
+    // A sale that is over shows no line, even while the organizer finishes it. Of a deleted one, the people in its line
+    // are told by name that it was called off, and can still leave.
     const open = !sale.deletedAt && !saleIsOver(sale, organizer?.timezone);
 
     // Count how many people are ahead in WAITING status
@@ -725,6 +732,8 @@ export const getMyPosition = async (req: AuthRequest, res: Response) => {
       status: entry.status,
       canJoin,
       open,
+      saleDeleted: !!sale.deletedAt,
+      saleTitle: sale.title,
     });
   } catch (error) {
     console.error('Error fetching position:', error);

@@ -445,6 +445,7 @@ export const checkAndAwardPassportCompletion = async (userId: string): Promise<v
       // Award 50 XP and mark completed
       const xpResult = await awardXp(userId, 'COLLECTOR_PASSPORT_COMPLETE', 50, {
         description: 'Collector Passport completed: specialties + categories + keywords defined',
+        idempotencyKey: `COLLECTOR_PASSPORT_COMPLETE:${userId}`,
       });
 
       if (xpResult) {

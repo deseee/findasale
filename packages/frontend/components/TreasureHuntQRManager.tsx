@@ -98,7 +98,7 @@ const TreasureHuntQRManager: React.FC<TreasureHuntQRManagerProps> = ({
               Enable Treasure Hunt QR for this sale
             </span>
             <span className="text-xs text-warm-600 dark:text-gray-400 mt-1">
-              Shoppers scan QR codes to find items and earn XP. Completing all clues earns a 30 XP bonus.
+              Shoppers scan QR codes to find items and earn XP. Completing all clues earns a 15 XP bonus.
             </span>
           </label>
         </div>

@@ -3,14 +3,17 @@
  * opaque id and "First L." only; the viewer is flagged with isCurrentUser. No real ids, no full names.
  */
 const mockUserFindMany = jest.fn();
-jest.mock('../lib/prisma', () => ({ prisma: { user: { findMany: (...a: any[]) => mockUserFindMany(...a) } } }));
+const mockPurchases = jest.fn();
+jest.mock('../lib/prisma', () => ({
+  prisma: { user: { findMany: (...a: any[]) => mockUserFindMany(...a) }, purchase: { findMany: (...a: any[]) => mockPurchases(...a) } },
+}));
 jest.mock('../services/loyaltyService', () => ({
   getPassport: jest.fn(),
   getUnseenUnlocks: jest.fn(),
   markPassportSeen: jest.fn(),
 }));
 
-import { getCollectorLeague } from '../controllers/loyaltyController';
+import { getCollectorLeague, getLootLegend } from '../controllers/loyaltyController';
 import { opaqueUserId } from '../utils/opaqueUserId';
 
 function makeRes() {
@@ -61,4 +64,19 @@ describe('getCollectorLeague', () => {
     await getCollectorLeague({} as any, res);
     expect(res.json.mock.calls[0][0].every((r: any) => r.isCurrentUser === false)).toBe(true);
   });
+});
+
+it('the loot legend says when each find was bought, and only the own ones', async () => {
+  const createdAt = new Date('2026-11-05T12:00:00Z');
+  mockPurchases.mockResolvedValue([
+    { id: 'p1', itemId: 'i1', createdAt, item: { id: 'i1', title: 'Clock', photoUrls: [], rarity: 'COMMON', isLegendary: true, sale: { id: 's', title: 'S' } } },
+    { id: 'p2', itemId: null, createdAt, item: null },
+  ]);
+  const res = makeRes();
+  await getLootLegend({ user: { id: 'me' } } as any, res);
+  expect(mockPurchases.mock.calls[0][0].where.userId).toBe('me');
+  const [clock, gone] = res.json.mock.calls[0][0];
+  expect(clock).toMatchObject({ purchasedAt: createdAt, item: { rarity: 'LEGENDARY' } });
+  expect(clock.item).not.toHaveProperty('isLegendary');
+  expect(gone.purchasedAt).toEqual(createdAt);
 });
