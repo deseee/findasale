@@ -15,9 +15,34 @@ concurrency:
   group: qa-pr-130-check
   cancel-in-progress: true
 
+env:
+  MAIN_SHA: 7b9305034f62eb26c560d37544658a8f1a7e486f
+
 jobs:
+  # qa/only.txt names the journeys to run; when it is empty all of them run.
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      journeys: ${{ steps.p.outputs.journeys }}
+      sides: ${{ steps.p.outputs.sides }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: p
+        run: |
+          J=$(tr -s ' \n' ' ' < qa/only.txt | xargs)
+          J=${J:-dates photos drafts storefront ranks ordinary csrf csrf-main}
+          echo "journeys=$(jq -cn --arg j "$J" '$j | split(" ")')" | tee -a "$GITHUB_OUTPUT"
+          case " $J " in *" csrf-main "*) echo 'sides=["head","main"]';; *) echo 'sides=["head"]';; esac | tee -a "$GITHUB_OUTPUT"
+
   build:
-    name: Build frontend
+    name: Build frontend (${{ matrix.side }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ${{ fromJSON(needs.plan.outputs.sides) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -32,6 +57,11 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
+      - if: matrix.side == 'main'
+        name: Put the site of main in place
+        run: |
+          git fetch --depth 1 origin "$MAIN_SHA"
+          git checkout "$MAIN_SHA" -- packages
       - id: cache
         uses: actions/cache@v4
         with:
@@ -56,13 +86,13 @@ jobs:
 
   qa:
     name: QA ${{ matrix.journey }}
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        journey: ${{ fromJSON('["dates","photos","drafts","storefront","ranks","ordinary"]') }}
+        journey: ${{ fromJSON(needs.plan.outputs.journeys) }}
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -75,6 +105,11 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
+      - if: matrix.journey == 'csrf-main'
+        name: Put the site of main in place
+        run: |
+          git fetch --depth 1 origin "$MAIN_SHA"
+          git checkout "$MAIN_SHA" -- packages
       - uses: actions/cache/restore@v4
         with:
           path: packages/frontend/.next

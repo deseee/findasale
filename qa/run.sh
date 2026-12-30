@@ -13,9 +13,17 @@ mkdir -p "$OUT/uploads"
 node qa/photohost.cjs >"$OUT/photohost.log" 2>&1 &
 node qa/seed.cjs || exit 1
 node qa/cities.cjs
+if [[ $J == csrf* ]]; then
+  # the support chat's assistant and the mail sender are a small server on this machine; both keys are made up here
+  node qa/seed-csrf.cjs || exit 1
+  node qa/standin.cjs >"$OUT/standin.log" 2>&1 &
+  export ANTHROPIC_BASE_URL=http://localhost:4020 ANTHROPIC_API_KEY=qa-$(openssl rand -hex 8)
+  export RESEND_BASE_URL=http://localhost:4020 RESEND_API_KEY=qa-$(openssl rand -hex 8)
+  export QA_CLOCK=$OUT/clock CLOCK_ARG="--require $ROOT/qa/clock.cjs"
+fi
 # built against an empty database and kept for six hours: made anew at the first visit here
 rm -f packages/frontend/.next/server/pages/leaderboard.html packages/frontend/.next/server/pages/leaderboard.json
-(cd packages/backend && NODE_ENV=development PORT=3001 npx tsx src/index.ts >"$OUT/backend.log" 2>&1) &
+(cd packages/backend && NODE_OPTIONS="$NODE_OPTIONS ${CLOCK_ARG:-}" NODE_ENV=development PORT=3001 npx tsx src/index.ts >"$OUT/backend.log" 2>&1) &
 (cd packages/frontend && npx next start -p 3000 >"$OUT/frontend.log" 2>&1) &
 for i in $(seq 1 90); do
   curl -sf -m 5 http://localhost:3001/api/sales?limit=1 >/dev/null && curl -s -m 5 -o /dev/null http://localhost:3000/login && break
