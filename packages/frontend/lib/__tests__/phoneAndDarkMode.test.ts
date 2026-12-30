@@ -11,12 +11,11 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from '../../components/AuthContext';
+import { colour, colors, contrast, rgb } from './fixtures/contrast';
 
 (globalThis as any).React = React; // the .tsx files get the classic JSX transform here
 const Leaderboard = require('../../pages/leaderboard.tsx').default;
 const Guide = require('../../pages/guide.tsx').default;
-const resolveConfig = require('tailwindcss/resolveConfig');
-const { colors } = resolveConfig(require('../../tailwind.config.js')).theme;
 
 const classes = (tag: string) => (/class="([^"]*)"/.exec(tag)?.[1] ?? '').split(' ');
 
@@ -40,19 +39,6 @@ test('the leaderboard fits a phone: three equal tabs, and badges on a line of th
 });
 
 // ── contrast ──
-
-type Rgb = number[];
-const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-const over = (top: Rgb, alpha: number, under: Rgb): Rgb => top.map((v, i) => v * alpha + under[i] * (1 - alpha));
-const luminance = (c: Rgb) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-const contrast = (a: Rgb, b: Rgb) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
-
-/** The colour that these classes give: "text-amber-700", "dark:bg-amber-900/20" on top of `under`. */
-function colour(names: string[], kind: 'text' | 'bg', dark: boolean, under: Rgb): Rgb {
-  const find = (prefix: string) => names.map((n) => new RegExp(`^${prefix}${kind}-([a-z]+)-(\\d+)(?:/(\\d+))?$`).exec(n)).find(Boolean);
-  const [, name, shade, alpha] = (dark && find('dark:')) || find('')!;
-  return over(rgb(colors[name][shade]), alpha ? Number(alpha) / 100 : 1, under);
-}
 
 test('the section picked in the guide can be read in both modes', () => {
   const html = renderToStaticMarkup(React.createElement(Guide));

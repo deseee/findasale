@@ -1620,8 +1620,13 @@ function Step3({ c, photoUrls, setPhotoUrls, loading, onRetryLoading }: Step3Pro
           gap: 12,
         }}>
           {[
-            { stat: '3×', text: 'more saves when your cover is a wide room shot, not a single object.' },
-            { stat: '+47%', text: 'view-through when photos show 3+ rooms or sale areas.' },
+            // Li, Simchi-Levi, Wu & Zhu, Management Science 69(9), 2023: 11.0% more bookings on average for the one listing
+            // that uses its best photo layout, and the cover counts far more than the other photos.
+            // https://ideas.repec.org/a/inm/ormnsc/v69y2023i9p5209-5233.html
+            { stat: '+11%', text: 'bookings for an Airbnb listing with the best choice and order of photos, one study estimated. The cover counts most, so lead with a sharp, wide room shot.' },
+            // EstateSales.org: sales with photos "get double and triple the views than sales without".
+            // https://estatesales.org/university/take-good-estate-sale-photos
+            { stat: '2 to 3×', text: 'the views for sales with photos over sales without, one estate sale site reports. Show 3+ rooms or sale areas so shoppers know what is there.' },
             { stat: '15s', text: 'per item once you start adding items. Smart tagging suggests a title and price from one photo.' },
           ].map((t, i) => (
             <div key={i} style={{ fontSize: 12.5, color: c.textDim, fontFamily: 'Inter, sans-serif' }}>
@@ -1927,11 +1932,13 @@ interface Step5Props {
   retailTierError: null | { message: string; upgradeUrl: string };
   onDismissRetailTierError: () => void;
   onSwitchToFreeType: () => void;
+  /** "Publish without items?" is open on top of this step. */
+  dialogOpen: boolean;
 }
 function Step5({
   c, form, photoCount, photosLoading, onPublish, onSaveDraft, onSchedule,
   isSubmitting, canSchedule, tierLimitError, onDismissTierError,
-  retailTierError, onDismissRetailTierError, onSwitchToFreeType,
+  retailTierError, onDismissRetailTierError, onSwitchToFreeType, dialogOpen,
 }: Step5Props) {
   const typeLabel = SALE_TYPE_TILES.find(t => t.key === form.saleType)?.label || form.saleType;
 
@@ -1949,6 +1956,20 @@ function Step5({
     mediaQuery.addEventListener('change', handler);
     return () => mediaQuery.removeEventListener('change', handler);
   }, []);
+
+  // The storefront panel is at the top of this step, and the buttons that bring it up are at the bottom. Each new one is
+  // brought into view once the dialog is gone: that one hands the focus back to "Publish now", in a timeout set before this.
+  const storefrontPanelRef = useRef<HTMLDivElement>(null);
+  const storefrontPanelShown = useRef<typeof retailTierError>(null);
+  useEffect(() => {
+    if (!retailTierError || dialogOpen || storefrontPanelShown.current === retailTierError) return;
+    const timer = window.setTimeout(() => {
+      storefrontPanelShown.current = retailTierError;
+      storefrontPanelRef.current?.focus({ preventScroll: true });
+      storefrontPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [retailTierError, dialogOpen]);
 
   const summaryRows = [
     { icon: '🏷️', label: 'Sale type & title', value: `${typeLabel} · ${form.title || '(no title)'}` },
@@ -1988,12 +2009,18 @@ function Step5({
 
       {/* Retail Mode tier gate — dead-end fix: give the organizer a way forward */}
       {retailTierError && (
-        <div style={{
-          marginBottom: 20, padding: 18, borderRadius: 12,
-          background: '#FFF3CD', border: '1px solid #F5C542',
-          fontFamily: 'Inter, sans-serif',
-        }}>
-          <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 6, color: '#856404' }}>
+        <div
+          ref={storefrontPanelRef}
+          tabIndex={-1}
+          role="group"
+          aria-labelledby="storefront-needs-teams"
+          style={{
+            marginBottom: 20, padding: 18, borderRadius: 12,
+            background: '#FFF3CD', border: '1px solid #F5C542',
+            fontFamily: 'Inter, sans-serif',
+          }}
+        >
+          <div id="storefront-needs-teams" style={{ fontWeight: 600, fontSize: 15, marginBottom: 6, color: '#856404' }}>
             Storefront requires TEAMS
           </div>
           <p style={{ fontSize: 13, color: '#664D03', marginBottom: 10 }}>
@@ -2990,7 +3017,7 @@ const CreateSalePage: React.FC = () => {
           message: data.message ?? 'Storefront requires TEAMS tier',
           upgradeUrl: data.upgradeUrl ?? '/pricing',
         });
-        showToast('Storefront requires TEAMS. Upgrade or switch sale type below.', 'error');
+        showToast('Storefront requires TEAMS. Upgrade to keep it, or switch to Yard Sale.', 'error');
       } else {
         const msg = err.response?.data?.message;
         showToast(msg || 'Failed to create sale', 'error');
@@ -3308,6 +3335,7 @@ const CreateSalePage: React.FC = () => {
                   retailTierError={retailTierError}
                   onDismissRetailTierError={() => setRetailTierError(null)}
                   onSwitchToFreeType={handleSwitchToFreeType}
+                  dialogOpen={showPublishDialog}
                 />
               )}
             </main>

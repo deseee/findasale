@@ -33,7 +33,8 @@ Object.defineProperty(window, 'localStorage', { configurable: true, get: () => l
 Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => sessionStorage });
 let scrolledTo: number[] | null = null;
 window.scrollTo = (...to: number[]) => { scrolledTo = to; };
-window.HTMLElement.prototype.scrollIntoView = () => undefined;
+let broughtIntoView: any[] = [];
+window.HTMLElement.prototype.scrollIntoView = function () { broughtIntoView.push(this); };
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
 // A picture is uploaded as it is when it can't be read.
 window.Image = class { onerror?: () => void; set src(_: string) { queueMicrotask(() => this.onerror?.()); } };
@@ -48,7 +49,7 @@ const keys = new Map<string, string>();
 let calls: string[] = [];
 let firstSaleIsFree = false;
 /** Makes one call fail, before or after the server did its work. */
-let failure: { on: RegExp; when: 'before' | 'after'; status?: number } | null = null;
+let failure: { on: RegExp; when: 'before' | 'after'; status?: number; data?: object } | null = null;
 /** Happens on the server right after a GET was answered. */
 let afterLook: (() => void) | null = null;
 /** The sign-in cookie, which is gone after a while. A call that needs it gets a new one first (lib/api.ts), as long as the session lives. */
@@ -89,7 +90,7 @@ async function serve(method: string, url: string, body: any) {
 const call = (method: string) => async (url: string, body?: any) => {
   calls.push(`${method} ${url}`);
   const fails = failure?.on.test(`${method} ${url}`) ? failure : null;
-  if (fails?.when === 'before') throw fails.status ? refuse(fails.status) : new Error('Network Error');
+  if (fails?.when === 'before') throw fails.status ? refuse(fails.status, fails.data) : new Error('Network Error');
   // Anybody may look at a sale. That goes through without the cookie, so nothing renews it.
   if (signedIn !== 'yes' && !(method === 'GET' && /^\/sales\/[^/]+$/.test(url))) {
     if (signedIn === 'session ended') throw refuse(401);
@@ -108,7 +109,8 @@ const ME = { id: 'me', email: 'me@example.com', roles: ['USER', 'ORGANIZER'], em
 let user = ME;
 let pushes: string[] = [];
 const router = { isReady: true, query: {}, pathname: '/', asPath: '/', push: async (to: string) => { pushes.push(to); return true; }, replace: async () => true, prefetch: async () => undefined, events: { on() {}, off() {} } };
-const toasts = { showToast: () => undefined };
+let said: string[] = [];
+const toasts = { showToast: (text: string) => { said.push(text); } };
 const canAccess = () => true;
 const replaced: [RegExp, object][] = [
   [/\/lib\/api\.ts$/, { default: api }],
@@ -253,6 +255,8 @@ afterEach(async () => {
   sales = [];
   keys.clear();
   scrolledTo = null;
+  broughtIntoView = [];
+  said = [];
   calls = [];
   pushes = [];
   failure = null;
@@ -712,3 +716,36 @@ for (const [then, also] of [['published', null], ['published, and the photos fai
     assert.doesNotMatch(localStorage.getItem('findasale_create_sale_draft_server_sales')!, /photosSent/);
   });
 }
+
+test('a refused storefront: the panel with the ways on comes into view with the focus, each time', async () => {
+  const tab = await new Tab().open();
+  await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  failure = { on: /PATCH/, when: 'before', status: 403, data: { code: 'RETAIL_MODE_REQUIRES_TEAMS', upgradeUrl: '/pricing' } };
+  for (let time = 0; time < 2; time++) {
+    broughtIntoView = [];
+    const button = Array.from<any>(tab.box.querySelectorAll('button')).filter((b) => /^Publish now/.test(b.textContent)).pop();
+    button.focus(); // as a click does in a browser; the dialog gives the focus back to it
+    await tab.publish();
+    await tab.do(() => undefined); // it is shown when the dialog is gone
+    const panel = window.document.activeElement;
+    assert.match(panel.textContent, /^Storefront requires TEAMS.*Upgrade to TEAMSSwitch to Yard Sale/);
+    assert.deepEqual(broughtIntoView, [panel]);
+    // The toast says what the panel offers, and not where it is.
+    assert.match(said[said.length - 1], /TEAMS.*Upgrade.*Yard Sale/);
+    assert.doesNotMatch(said[said.length - 1], /below|above/);
+  }
+  // Only a new refusal does that, not a look at the dialog.
+  broughtIntoView = [];
+  await tab.click(/^Publish now/);
+  await tab.click(/^Go back/);
+  await tab.do(() => undefined);
+  assert.deepEqual(broughtIntoView, []);
+});
+
+test('the photo tips have no figures that nobody measured', async () => {
+  const tab = await atPhotos();
+  assert.match(tab.text(), /Photo tips/);
+  assert.doesNotMatch(tab.text(), /47%|more saves|view-through/);
+  assert.match(tab.text(), /wide room shot/);
+  assert.match(tab.text(), /3\+ rooms or sale areas/);
+});
