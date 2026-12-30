@@ -12,8 +12,7 @@ const saleViewers = new Map<string, Map<string, ViewerSession>>();
 const VIEWER_EXPIRY_MS = 60000;
 const PING_INTERVAL_MS = 30000; // Clients should ping every ~30s
 
-// Cleanup task: remove expired viewers every 30 seconds
-setInterval(() => {
+function removeExpiredViewers(): void {
   const now = Date.now();
   for (const [saleId, viewers] of saleViewers.entries()) {
     for (const [viewerId, session] of viewers.entries()) {
@@ -26,7 +25,12 @@ setInterval(() => {
       saleViewers.delete(saleId);
     }
   }
-}, PING_INTERVAL_MS);
+}
+
+/** Removes expired viewers every 30 seconds. Called by index.ts, never on import: a timer keeps a test runner alive. */
+export function startViewerCleanup(): void {
+  setInterval(removeExpiredViewers, PING_INTERVAL_MS);
+}
 
 /**
  * GET /api/sales/:saleId/viewers

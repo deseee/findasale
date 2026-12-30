@@ -2,11 +2,13 @@ import React from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { GetStaticProps, GetStaticPaths } from 'next';
+import GuideBody from '../../components/GuideBody';
 import { guides, getGuideBySlug, GuideEntry } from '../../data/guides/index';
+import { textForReaders } from '../../lib/guideText';
 
 interface GuidePageProps {
   guide: GuideEntry;
-  relatedGuides: GuideEntry[];
+  relatedGuides: Pick<GuideEntry, 'slug' | 'title'>[];
 }
 
 export const getStaticPaths: GetStaticPaths = async () => {
@@ -29,146 +31,14 @@ export const getStaticProps: GetStaticProps<GuidePageProps> = async ({ params })
 
   const relatedGuides = guide.relatedGuides
     .map((s) => getGuideBySlug(s))
-    .filter((g): g is GuideEntry => g !== undefined);
+    .filter((g): g is GuideEntry => g !== undefined)
+    .map(({ slug: relatedSlug, title }) => ({ slug: relatedSlug, title }));
 
   return {
-    props: sanitize({ guide, relatedGuides }),
+    props: sanitize({ guide: { ...guide, body: textForReaders(guide.body, (s) => !!getGuideBySlug(s)) }, relatedGuides }),
     revalidate: 86400,
   };
 };
-
-// ── Minimal markdown renderer ──────────────────────────────────────────────
-// Handles: ## h2, ### h3, - list items, 1. ordered list items, paragraphs.
-// No external deps needed for the current guide content.
-
-interface RenderedBlock {
-  type: 'h2' | 'h3' | 'ul' | 'ol' | 'p';
-  items?: string[];  // for ul / ol
-  text?: string;     // for h2, h3, p
-}
-
-function parseMarkdown(body: string): RenderedBlock[] {
-  const lines = body.split('\n');
-  const blocks: RenderedBlock[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    if (line.startsWith('### ')) {
-      blocks.push({ type: 'h3', text: line.slice(4) });
-      i++;
-    } else if (line.startsWith('## ')) {
-      blocks.push({ type: 'h2', text: line.slice(3) });
-      i++;
-    } else if (line.startsWith('- ')) {
-      // Collect consecutive bullet lines
-      const items: string[] = [];
-      while (i < lines.length && lines[i].startsWith('- ')) {
-        items.push(lines[i].slice(2));
-        i++;
-      }
-      blocks.push({ type: 'ul', items });
-    } else if (/^\d+\.\s/.test(line)) {
-      // Collect consecutive ordered lines
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s/.test(lines[i])) {
-        items.push(lines[i].replace(/^\d+\.\s/, ''));
-        i++;
-      }
-      blocks.push({ type: 'ol', items });
-    } else if (line.trim() === '') {
-      i++;
-    } else {
-      // Paragraph — collect until blank line or block marker
-      const textLines: string[] = [];
-      while (
-        i < lines.length &&
-        lines[i].trim() !== '' &&
-        !lines[i].startsWith('## ') &&
-        !lines[i].startsWith('### ') &&
-        !lines[i].startsWith('- ') &&
-        !/^\d+\.\s/.test(lines[i])
-      ) {
-        textLines.push(lines[i]);
-        i++;
-      }
-      if (textLines.length > 0) {
-        blocks.push({ type: 'p', text: textLines.join(' ') });
-      }
-    }
-  }
-  return blocks;
-}
-
-function renderInline(text?: string): React.ReactNode {
-  if (!text) return null;
-  const parts = text.split(/\*\*(.+?)\*\*/g);
-  return parts.map((part, i) => (i % 2 === 1 ? <strong key={i}>{part}</strong> : part));
-}
-
-function MarkdownBody({ body }: { body: string }) {
-  const blocks = parseMarkdown(body);
-
-  return (
-    <div className="prose-guide">
-      {blocks.map((block, idx) => {
-        switch (block.type) {
-          case 'h2':
-            return (
-              <h2
-                key={idx}
-                className="text-h2 font-heading font-semibold text-warm-900 dark:text-warm-100 mt-8 mb-3"
-              >
-                {block.text}
-              </h2>
-            );
-          case 'h3':
-            return (
-              <h3
-                key={idx}
-                className="text-h3 font-heading font-semibold text-warm-800 dark:text-warm-200 mt-6 mb-2"
-              >
-                {block.text}
-              </h3>
-            );
-          case 'ul':
-            return (
-              <ul
-                key={idx}
-                className="list-disc list-inside space-y-1 text-warm-700 dark:text-warm-300 mb-4"
-              >
-                {block.items?.map((item, j) => (
-                  <li key={j}>{renderInline(item)}</li>
-                ))}
-              </ul>
-            );
-          case 'ol':
-            return (
-              <ol
-                key={idx}
-                className="list-decimal list-inside space-y-1 text-warm-700 dark:text-warm-300 mb-4"
-              >
-                {block.items?.map((item, j) => (
-                  <li key={j}>{renderInline(item)}</li>
-                ))}
-              </ol>
-            );
-          case 'p':
-          default:
-            return (
-              <p
-                key={idx}
-                className="text-body text-warm-700 dark:text-warm-300 leading-relaxed mb-4"
-              >
-                {renderInline(block.text)}
-              </p>
-            );
-        }
-      })}
-    </div>
-  );
-}
 
 function FormatLabel({ format }: { format: GuideEntry['format'] }) {
   const map: Record<GuideEntry['format'], string> = {
@@ -266,7 +136,7 @@ export default function GuidePage({ guide, relatedGuides }: GuidePageProps) {
 
           {/* Body */}
           <div className="bg-white dark:bg-warm-800 rounded-card shadow-card p-6 mb-8">
-            <MarkdownBody body={guide.body} />
+            <GuideBody body={guide.body} title={guide.title} />
           </div>
 
           {/* Related guides */}

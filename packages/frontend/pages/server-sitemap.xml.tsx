@@ -88,7 +88,7 @@ export async function getServerSideProps(ctx: any) {
     // >= 3 active of ANY type).
     // Rationale: 200 cities × 11 variants = 2,200 mostly-empty URLs were the dominant
     // GSC discovered-never-crawled class. Do not re-emit ungated variants.
-    type CityRow = { slug: string; activeCount: number; activeByType: Record<string, number> };
+    type CityRow = { slug: string; activeCount: number; activeByType: Record<string, number>; hasShownSale: boolean };
     let cityRows: CityRow[] = [];
     try {
       const citySlugsResponse = await api.get('/sales/city-slugs', { headers: process.env.REVALIDATE_SECRET ? { 'x-ssr-secret': process.env.REVALIDATE_SECRET } : undefined });
@@ -96,11 +96,12 @@ export async function getServerSideProps(ctx: any) {
       cityRows = raw
         .map((item: any) =>
           typeof item === 'string'
-            ? { slug: item, activeCount: 0, activeByType: {} }
+            ? { slug: item, activeCount: 0, activeByType: {}, hasShownSale: false }
             : {
                 slug: item.slug,
                 activeCount: Number(item.activeCount) || 0,
                 activeByType: item.activeByType || {},
+                hasShownSale: item.hasShownSale !== false, // absent from an older backend
               }
         )
         // Never list a slug whose page answers 404 (no city part, or a region that is not in the US or Canada).
@@ -123,11 +124,11 @@ export async function getServerSideProps(ctx: any) {
 
     // Bare city hubs + gated city+category URLs.
     // 2026-11-19 (GSC thin-page cleanup): a bare hub is listed only when the city has >= 1 ACTIVE sale.
-    // /city/[slug] renders noindex when it has no live sales, and a sitemap must not list noindex pages.
+    // /city/[slug] renders noindex when it shows no live sales (hasShownSale: a hidden junk listing doesn't count), and a sitemap must not list noindex pages.
     // (activeCount is an exact-city count; the page also shows sales within 35 mi, so a listed hub is never empty.)
     const cityCategoryUrls: any[] = [];
     for (const row of cityRows) {
-      if (row.activeCount >= 1) {
+      if (row.activeCount >= 1 && row.hasShownSale) {
         cityCategoryUrls.push({
           loc: `${baseUrl}/city/${row.slug}`,
           lastmod: STATIC_LASTMOD,
@@ -172,8 +173,8 @@ export async function getServerSideProps(ctx: any) {
 
     // /companies/{city-slug} -- hire-intent company directory (#567).
     // Gated server-side: /companies/city-slugs only returns cities with >= 3
-    // qualifying companies (PUBLISHED ESTATE/AUCTION organizers with a real
-    // business name). Re-gated here on companyCount >= 3 for safety. Follows
+    // qualifying companies, counted by the page's own rule (backend
+    // services/companyDirectory). Re-gated here on companyCount >= 3 for safety. Follows
     // the S1071 policy: no ungated GEO variants, STATIC_LASTMOD for template pages.
     let companiesUrls: any[] = [];
     try {

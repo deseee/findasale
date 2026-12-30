@@ -294,7 +294,7 @@ router.post('/bulk', authenticate, requireTier('SIMPLE'), bulkItemsLimiter, asyn
     const validatedData = bulkItemsSchema.parse(req.body);
     const { itemIds, operation, value, dryRun } = validatedData;
 
-    const { prisma } = await import('../index');
+    const { prisma } = await import('../lib/prisma');
 
     // Verify every item belongs to a sale owned by the requesting organizer.
     // Fetching all fields needed for status-safe validation.
@@ -1221,7 +1221,7 @@ router.post('/bulk/photos', authenticate, async (req, res) => {
       return res.status(400).json({ message: 'photoUrls must be images uploaded to FindA.Sale.' });
     }
 
-    const { prisma } = await import('../index');
+    const { prisma } = await import('../lib/prisma');
 
     // Verify ownership
     const items = await prisma.item.findMany({

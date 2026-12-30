@@ -163,6 +163,7 @@ async function main(): Promise<void> {
   const rows = (await prisma.sale.findMany({
     where: {
       status: 'PUBLISHED',
+      deletedAt: null,
       isInventoryContainer: false,
       OR: [
         { title: { contains: 'auction', mode: 'insensitive' } },

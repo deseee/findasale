@@ -14,7 +14,7 @@ var mockPrisma: any;
 var mockUser: any;
 const mockSend = jest.fn();
 const mockNotify = jest.fn();
-jest.mock('../index', () => {
+jest.mock('../lib/prisma', () => {
   mockPrisma = {
     $transaction: jest.fn(),
     organizer: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
@@ -23,7 +23,6 @@ jest.mock('../index', () => {
   };
   return { __esModule: true, prisma: mockPrisma };
 });
-jest.mock('../lib/prisma', () => ({ __esModule: true, get prisma() { return mockPrisma; } }));
 
 function mockModule() {
   const pass = (_req: any, _res: any, next?: any) => (typeof next === 'function' ? next() : undefined);

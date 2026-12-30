@@ -4,7 +4,7 @@ import { useAuth } from '../../components/AuthContext';
 import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
 import { newestRequest } from '../../lib/newestRequest';
-import { formatSaleDate, NUMERIC_DATE } from '../../lib/saleDates';
+import { formatSaleDate, NUMERIC_DATE, isOneDaySale } from '../../lib/saleDates';
 
 interface Sale {
   id: string;
@@ -188,7 +188,9 @@ const AdminSales = () => {
                     <td className="px-6 py-4 text-sm text-warm-600 dark:text-warm-400">
                       <div className="text-xs">
                         <p>{formatSaleDate(sale, 'startDate', NUMERIC_DATE)}</p>
-                        <p className="text-warm-500 dark:text-warm-400">to {formatSaleDate(sale, 'endDate', NUMERIC_DATE)}</p>
+                        {!isOneDaySale(sale) && (
+                          <p className="text-warm-500 dark:text-warm-400">to {formatSaleDate(sale, 'endDate', NUMERIC_DATE)}</p>
+                        )}
                       </div>
                     </td>
                     <td className="px-6 py-4 text-sm text-center">

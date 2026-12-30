@@ -166,9 +166,9 @@ You don't have to do anything extra.
 
 ## Related guides
 
-- [Walk a Treasure Trail (shopper side)](/guides/walk-a-treasure-trail)
+- [Walk a Treasure Trail (shopper side)](/guides/treasure-trails-shopper)
 - [Message templates and the built-in inbox](/guides/message-templates)
-- [Run a sale across multiple locations](/guides/run-a-sale-across-multiple-locations)`,
+- [Run a sale across multiple locations](/guides/multi-location-hubs)`,
 };
 
 export default entry;

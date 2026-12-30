@@ -5,7 +5,7 @@
  * so the sticker % comes from the markdown step that was actually applied, falling back to the
  * real price ratio only when no step can be resolved.
  */
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 
 export interface StickerItemInput {
   price: number | null;

@@ -5,6 +5,12 @@ import { prisma } from '../lib/prisma';
 // #311: Multi-Location Inventory View — location management for TEAMS tier organizers
 
 /**
+ * The items a location counts and is held back by. One left in a deleted sale is gone with that sale. One in the inventory is
+ * not, also when it still names the deleted sale it came from.
+ */
+const ITEMS_STILL_HERE = { OR: [{ saleId: null }, { inInventory: true }, { sale: { deletedAt: null } }] };
+
+/**
  * GET /api/locations
  * List all locations for organizer's workspace
  * Requires: TEAMS subscription tier
@@ -53,8 +59,8 @@ export const listLocations = async (req: AuthRequest, res: Response) => {
         },
         _count: {
           select: {
-            items: true,
-            sales: true,
+            items: { where: ITEMS_STILL_HERE },
+            sales: { where: { deletedAt: null } },
           },
         },
         createdAt: true,
@@ -146,8 +152,8 @@ export const createLocation = async (req: AuthRequest, res: Response) => {
         },
         _count: {
           select: {
-            items: true,
-            sales: true,
+            items: { where: ITEMS_STILL_HERE },
+            sales: { where: { deletedAt: null } },
           },
         },
         createdAt: true,
@@ -244,8 +250,8 @@ export const updateLocation = async (req: AuthRequest, res: Response) => {
         },
         _count: {
           select: {
-            items: true,
-            sales: true,
+            items: { where: ITEMS_STILL_HERE },
+            sales: { where: { deletedAt: null } },
           },
         },
         createdAt: true,
@@ -305,11 +311,12 @@ export const deleteLocation = async (req: AuthRequest, res: Response) => {
 
     // Check if location has items or sales
     const itemCount = await prisma.item.count({
-      where: { locationId: id },
+      where: { locationId: id, ...ITEMS_STILL_HERE },
     });
 
+    // A deleted sale can't be moved to another location any more, so it doesn't hold this one back.
     const saleCount = await prisma.sale.count({
-      where: { locationId: id },
+      where: { locationId: id, deletedAt: null },
     });
 
     if (itemCount > 0 || saleCount > 0) {
@@ -458,7 +465,7 @@ export const getLocationInventory = async (req: AuthRequest, res: Response) => {
     const takeNum = Math.max(1, Math.min(100, parseInt(take as string) || 50));
 
     const items = await prisma.item.findMany({
-      where: { locationId: id },
+      where: { locationId: id, ...ITEMS_STILL_HERE },
       select: {
         id: true,
         title: true,
@@ -482,7 +489,7 @@ export const getLocationInventory = async (req: AuthRequest, res: Response) => {
     });
 
     const totalCount = await prisma.item.count({
-      where: { locationId: id },
+      where: { locationId: id, ...ITEMS_STILL_HERE },
     });
 
     res.json({

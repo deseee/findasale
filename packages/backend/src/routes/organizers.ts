@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { createRateLimitStore, isTrustedServerRequest } from '../middleware/rateLimitShared';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { saleHasProFeatures } from '../lib/saleProFeatures'; // 2026-10-23: per-sale PRO features ($9.99 a-la-carte upgrade)
 import { authenticate, optionalAuthenticate, AuthRequest, checkTierLapse, requireOrganizer, requireAdmin } from '../middleware/auth';
 import { gateSalesForViewer } from '../lib/publicSaleGate';

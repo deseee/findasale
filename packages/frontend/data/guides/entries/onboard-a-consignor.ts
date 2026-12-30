@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written+video',
   priority: 1,
-  relatedGuides: ['settle-up-reconcile-sales-and-get-your-payout', 'pricing-an-item-suggested-price-and-your-override', 'the-review-queue-from-photo-to-live-listing'],
+  relatedGuides: ['settlement-and-payouts', 'pricing-items', 'review-queue'],
   videoUrl: undefined,
   body: `Consignment means someone else's items are listed and sold through your sale. You manage the photos, pricing, and transactions. After the sale closes, you pay them their share. FindA.Sale tracks every consignor's items separately so the math happens automatically.
 
@@ -103,9 +103,9 @@ If a held item is released, the status resets to active in the consignor's porta
 
 ## Related guides
 
-- [Settle up: reconcile sales and get your payout](settle-up-reconcile-sales-and-get-your-payout.md)
-- [Pricing an item: suggested price and your override](pricing-an-item-suggested-price-and-your-override.md)
-- [The review queue: from photo to live listing](the-review-queue-from-photo-to-live-listing.md)
+- [Settle up: reconcile sales and get your payout](settlement-and-payouts.md)
+- [Pricing an item: suggested price and your override](pricing-items.md)
+- [The review queue: from photo to live listing](review-queue.md)
 
 ---
 

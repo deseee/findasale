@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { generateCsvExport, generateCsvFilename } from '../services/exportService';
 import { organizerHasTier } from '../utils/tierAccess';

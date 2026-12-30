@@ -632,17 +632,20 @@ export const sweepStaleSquareWebhookEvents = async (): Promise<StaleSquareWebhoo
 };
 
 // Every 10 minutes.
-cron.schedule('6,16,26,36,46,56 * * * *', cronGuard({ jobName: 'posStrandedSaleReconcile' }, async () => { // staggered off reservationExpiryJob's */10 2026-08-04 cost-optimization batch
-  // The refund sweeps run even if the stranded-sale pass throws; its error is rethrown afterwards so cronGuard still reports it.
-  let strandedErr: unknown;
-  let strandedFailed = false;
-  try {
-    await reconcileStrandedPosSales();
-  } catch (err) {
-    strandedFailed = true;
-    strandedErr = err;
-  }
-  await runPosRefundSweeps();
-  await sweepStaleSquareWebhookEvents();
-  if (strandedFailed) throw strandedErr;
-}));
+/** Called by index.ts, never when this file is imported: a controller imports it too, and so does every test of its routes. */
+export function schedulePosStrandedSaleReconcileCron(): void {
+  cron.schedule('6,16,26,36,46,56 * * * *', cronGuard({ jobName: 'posStrandedSaleReconcile' }, async () => { // staggered off reservationExpiryJob's */10 2026-08-04 cost-optimization batch
+    // The refund sweeps run even if the stranded-sale pass throws; its error is rethrown afterwards so cronGuard still reports it.
+    let strandedErr: unknown;
+    let strandedFailed = false;
+    try {
+      await reconcileStrandedPosSales();
+    } catch (err) {
+      strandedFailed = true;
+      strandedErr = err;
+    }
+    await runPosRefundSweeps();
+    await sweepStaleSquareWebhookEvents();
+    if (strandedFailed) throw strandedErr;
+  }));
+}

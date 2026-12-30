@@ -3,13 +3,13 @@ import api from '../lib/api';
 import { ExplorerRank } from '../components/RankBadge';
 
 export interface XpProfileData {
-  guildXp: number;
+  guildXp: number; // the balance; spending lowers it
   spendableXp: number;
   explorerRank: ExplorerRank;
   huntPassActive: boolean;
   huntPassExpiry: string | null;
   rankProgress: {
-    currentXp: number;
+    currentXp: number; // XP earned toward the next rank, spent XP included
     nextRankXp: number;
     nextRank: ExplorerRank | null; // null if at GRANDMASTER
   };

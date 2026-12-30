@@ -7,7 +7,7 @@
 
 import Head from 'next/head';
 import { generateSaleOGImage } from '../lib/ogImage';
-import { formatSaleDate } from '../lib/saleDates';
+import { SHORT_DAY_AND_YEAR, formatSaleDateRange } from '../lib/saleDates';
 
 interface Sale {
   id: string;
@@ -93,9 +93,7 @@ export default function SaleOGMeta({
   // Format dates for display
   let dateRange = '';
   if (sale.startDate && sale.endDate) {
-    const startStr = formatSaleDate(sale, 'startDate');
-    const endStr = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
-    dateRange = `${startStr}–${endStr}`;
+    dateRange = formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR, separator: '–' });
   }
 
   // Build location string

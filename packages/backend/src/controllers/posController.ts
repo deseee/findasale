@@ -337,7 +337,7 @@ export const getPosContext = async (req: AuthRequest, res: Response) => {
 
     const [sales, organizerRow] = await Promise.all([
       prisma.sale.findMany({
-        where: { organizerId: actor.id, status: 'PUBLISHED' },
+        where: { organizerId: actor.id, status: 'PUBLISHED', deletedAt: null },
         select: { id: true, title: true, status: true, startDate: true, endDate: true },
         orderBy: { startDate: 'desc' },
       }),
@@ -469,10 +469,10 @@ export const shareCart = async (req: AuthRequest, res: Response) => {
     // Verify sale exists and is PUBLISHED
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true, status: true, organizerId: true },
+      select: { id: true, status: true, organizerId: true, deletedAt: true },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (sale.status !== 'PUBLISHED') {
       return res.status(400).json({ message: 'Sale is not published' });
     }

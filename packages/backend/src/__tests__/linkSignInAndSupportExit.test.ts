@@ -9,7 +9,7 @@
  */
 var mockPrisma: any;
 const mockNotify = jest.fn();
-jest.mock('../index', () => {
+jest.mock('../lib/prisma', () => {
   mockPrisma = {
     user: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
     organizer: { findUnique: jest.fn() },
@@ -18,7 +18,6 @@ jest.mock('../index', () => {
   };
   return { prisma: mockPrisma };
 });
-jest.mock('../lib/prisma', () => ({ prisma: {} }));
 jest.mock('../controllers/userController', () => ({ handleReferralBadge: jest.fn() }));
 jest.mock('../services/mailerliteService', () => ({
   addShopperSubscriber: jest.fn(), addOrganizerSubscriber: jest.fn(), isTestOrSyntheticEmail: jest.fn().mockReturnValue(true),

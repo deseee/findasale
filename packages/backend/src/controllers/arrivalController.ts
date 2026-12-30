@@ -6,7 +6,7 @@
  */
 
 import { Response } from 'express';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { AuthRequest, optionalAuthenticate } from '../middleware/auth';
 import { sendPushNotification } from '../utils/webpush';
 import { saleAddressGateForViewer } from '../lib/saleLocationPrivacy';

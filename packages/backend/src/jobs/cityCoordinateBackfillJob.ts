@@ -43,7 +43,7 @@
 import cron from 'node-cron';
 import { prisma } from '../lib/prisma';
 import { cronGuard } from '../utils/cronGuard';
-import { canonicalCitySlug } from '../utils/citySlug';
+import { canonicalCitySlug, normalizeCitySlug } from '../utils/citySlug';
 import { geocodeCityStateWithStatus } from '../services/geocodingService';
 
 /** One to three lookups each, 15 s apart: 40 to 110 minutes, up to twice that while other jobs ask too. The next run is 6 hours later. */
@@ -105,6 +105,7 @@ async function buildTargets(): Promise<SlugTarget[]> {
     SELECT city, state, COUNT(*) AS count
     FROM "Sale"
     WHERE status IN ('PUBLISHED', 'ENDED')
+      AND "deletedAt" IS NULL
       AND city IS NOT NULL
       AND state IS NOT NULL
     GROUP BY city, state
@@ -153,7 +154,8 @@ async function buildTargets(): Promise<SlugTarget[]> {
   }
 
   const cached = await prisma.cityCoordinate.findMany({ select: { slug: true } });
-  const cachedSlugs = new Set(cached.map((c) => c.slug));
+  // A centre saved under another spelling counts: /by-city takes it over (cityCentreService).
+  const cachedSlugs = new Set(cached.flatMap((c) => [c.slug, normalizeCitySlug(c.slug) ?? c.slug]));
   const skipSlugs = await loadPermanentFailureSlugs();
 
   return Array.from(bySlug.values())

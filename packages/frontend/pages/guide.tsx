@@ -3,10 +3,11 @@
  * Full walkthrough for sale organizers. Linked from footer + organizer dashboard.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import Head from 'next/head';
 import Link from 'next/link';
+import Router from 'next/router';
 import { auctionWorkedExample, describeInclusiveRates, MINIMUM_TRANSACTION_FEE_LABEL } from '../lib/platformFees';
 
 
@@ -69,11 +70,12 @@ const sections: Section[] = [
             sale starts gives shoppers time to browse and set holds before opening day.
           </li>
           <li>
-            <strong>Address</strong>. Your exact address is shown to shoppers once the sale is published
-            and used to display your sale on the map.
+            <strong>Address</strong>. Used to display your sale on the map. Shoppers see the city and ZIP code once the sale
+            is published, and signed-in shoppers see the street address from the day before it starts.
           </li>
           <li>
-            <strong>Sale Type</strong>. Choose Regular (fixed price) or Auction (competitive bidding).
+            <strong>Sale Type</strong>. Choose Estate Sale, Yard &amp; Moving, Auction (competitive bidding), Market &amp; Pop-Up,
+            Dorm Dash, Storefront (always open, needs the TEAMS plan) or Vendor Booth. You can change it later in Edit Sale.
             All items carry the platform fee for your plan ({FEE_SIMPLE} on SIMPLE, {FEE_PRO} on PRO and TEAMS, card processing included) regardless of sale type. On auctions, the winning
             bidder also pays a separate 5% buyer&apos;s premium on top of their bid, set by FindA.Sale.
           </li>
@@ -415,7 +417,31 @@ const sections: Section[] = [
 ];
 
 const GuidePage = () => {
-  const [activeSection, setActiveSection] = useState<string>('getting-started');
+  const [activeSection, setActiveSection] = useState<string>(sections[0].id);
+  const [jump, setJump] = useState<{ to: string } | null>(null);
+
+  // /guide#adding-items opens that section. Only once the page is there: the server doesn't get to see the #.
+  useEffect(() => {
+    const openFromAddress = () => {
+      const to = window.location.hash.slice(1);
+      if (to && !sections.some((s) => s.id === to)) return;
+      setActiveSection(to || sections[0].id);
+      if (to) setJump({ to });
+    };
+    openFromAddress();
+    // A <Link> to another # of this page changes the address without a hashchange.
+    window.addEventListener('hashchange', openFromAddress);
+    Router.events.on('hashChangeComplete', openFromAddress);
+    return () => {
+      window.removeEventListener('hashchange', openFromAddress);
+      Router.events.off('hashChangeComplete', openFromAddress);
+    };
+  }, []);
+
+  // After the section is shown: the browser can't scroll to a hidden one.
+  useEffect(() => {
+    if (jump) document.getElementById(jump.to)?.scrollIntoView();
+  }, [jump]);
 
   return (
     <>
@@ -497,7 +523,8 @@ const GuidePage = () => {
               {sections.map((s) => (
                 <div
                   key={s.id}
-                  className={activeSection === s.id ? 'block' : 'hidden'}
+                  id={s.id}
+                  className={`scroll-mt-28 lg:scroll-mt-20 ${activeSection === s.id ? 'block' : 'hidden'}`}
                 >
                   <div className="mb-4 pb-4 border-b border-warm-100">
                     <h2 className="text-2xl font-bold text-warm-900 dark:text-warm-100">{s.title}</h2>

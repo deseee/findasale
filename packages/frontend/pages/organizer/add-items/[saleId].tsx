@@ -1405,18 +1405,9 @@ const AddItemsDetailPage = () => {
       }
     },
     onError: (error: any) => {
-      let message =
+      const message =
         error.response?.data?.message || 'Failed to create item';
-
-      // Feature #75: Handle tier limit exceeded with upgrade CTA
-      if (error.response?.data?.code === 'TIER_LIMIT_EXCEEDED') {
-        const limit = error.response?.data?.limit || 200;
-        message = `Item limit reached (${limit} items max for your tier).`;
-        showToast(message, 'error');
-        // Could optionally navigate to pricing: router.push('/organizer/pricing');
-      } else {
-        showToast(message, 'error');
-      }
+      showToast(message, 'error');
     },
     onSettled: () => { settleItemsRefresh(); },
   });

@@ -18,7 +18,7 @@ This guide is for anyone running a sale with a lot of items: yard sales, estate 
 
 **Charge your phone.** You'll be moving fast and the camera draws battery. Plug in before you begin if you're under 50%.
 
-**Clear space.** If you're shooting items in place (on a shelf, in a box), you don't need to do anything. If you want cleaner shots, pull items to a flat surface with good light first. See [Setting up photo stations](#) if you have a lot of small items.
+**Clear space.** If you're shooting items in place (on a shelf, in a box), you don't need to do anything. If you want cleaner shots, pull items to a flat surface with good light first. See [Setting up photo stations](photo-stations.md) if you have a lot of small items.
 
 **Set your phone to landscape.** Hold it sideways: wide end horizontal. This matches how most buyers browse on desktop, and it fills the frame better for wide or flat items like artwork, trays, and folded clothing.
 
@@ -75,7 +75,7 @@ The review queue shows every item you photographed. For each one:
 3. **Check the condition.** The app picks a default. Change it if needed.
 4. **Approve it.** Tap **Approve** to publish the item to your active listing. Your other edits save on their own as drafts, and a line under the card says "Saved just now".
 
-The orange **Retake** nudge appears on any photo where the image quality may affect how well buyers can see the item. You can skip the retake and publish anyway: it's a suggestion, not a blocker. See [Why some photos need a retake](#) for what triggers it and when it matters.
+The orange **Retake** nudge appears on any photo where the image quality may affect how well buyers can see the item. You can skip the retake and publish anyway: it's a suggestion, not a blocker. See [Why some photos need a retake](when-to-retake.md) for what triggers it and when it matters.
 
 **You don't have to finish review in one sitting.** Items stay in the queue until you approve them. You can photograph the whole sale, walk away, and come back to review later.
 
@@ -99,7 +99,7 @@ Tap the title field and type the correct name. This happens most often with very
 No. Some organizers do a first pass the night before and a second pass the morning of the sale to catch items they pulled out overnight. The queue holds everything until you're ready.
 
 **Can helpers do this too?**
-Yes. Anyone you've added to your sale as a member can run a rapidfire session. Their photos go into the same review queue. See [Running a photo session with helpers](#) for how to coordinate.
+Yes. Anyone you've added to your sale as a member can run a rapidfire session. Their photos go into the same review queue. See [Running a photo session with helpers](photo-sessions-with-helpers.md) for how to coordinate.
 
 ---
 

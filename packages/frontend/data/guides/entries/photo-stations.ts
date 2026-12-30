@@ -52,7 +52,7 @@ For most sale items, white or light gray is the most practical choice. It reads 
 Avoid: patterned tablecloths, wood-grain surfaces (competing texture), anything that's a similar color to the items you're shooting.
 
 **Light source**
-See [Lighting and framing for better photo results](#) for the full breakdown. The short version:
+See [Lighting and framing for better photo results](lighting-and-framing.md) for the full breakdown. The short version:
 
 - Natural window light is the best option. Set up your station near the largest window in the space.
 - Overcast outdoor light is ideal. Set up on a covered porch, in an open garage, or outside in open shade.
@@ -87,7 +87,7 @@ Group items near the station before you begin: everything you're going to photog
 The whole point is a fixed, consistent setup. Move the items, not the camera position or the light.
 
 **One person photographs, one person stages.**
-If you have a helper, this split is the most efficient use of two people. One person handles the camera and shoots; the other retrieves items, removes price tags that shouldn't be in the photo, orients items correctly, and hands them to the photographer. See [Running a photo session with helpers](#) for how to coordinate this.
+If you have a helper, this split is the most efficient use of two people. One person handles the camera and shoots; the other retrieves items, removes price tags that shouldn't be in the photo, orients items correctly, and hands them to the photographer. See [Running a photo session with helpers](photo-sessions-with-helpers.md) for how to coordinate this.
 
 **Photograph similar items in batches.**
 Group clothing together, books together, small collectibles together. This helps with review queue efficiency: you'll be correcting similar auto-suggested titles in a row rather than jumping between categories.

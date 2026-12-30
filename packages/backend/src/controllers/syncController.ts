@@ -122,7 +122,9 @@ export async function batchSync(req: AuthRequest, res: Response) {
         }
 
         // Process operation by type
-        if (operation.type === 'CREATE_ITEM') {
+        if (operation.type === 'CREATE_ITEM' && sale.deletedAt) {
+          failed.push({ localId: operation.localId, error: 'That sale was deleted.', retryable: false });
+        } else if (operation.type === 'CREATE_ITEM') {
           const result = await handleCreateItem(operation, organizerId);
           if (result.message) {
             failed.push({ localId: operation.localId, error: result.message.message, retryable: result.message.retryable });

@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'shopper',
   format: 'written',
   priority: 1,
-  relatedGuides: ['introduce-an-organizer', 'hunt-pass-what-you-get-and-whether-its-worth-it'],
+  relatedGuides: ['introduce-an-organizer', 'hunt-pass'],
   videoUrl: undefined,
   body: `When you refer a friend to FindA.Sale and they make their first purchase, you both get something. This page covers the basics. The live reward amounts and your personal referral link are on [your referrals page](/shopper/referrals).
 
@@ -48,7 +48,7 @@ Rewards post within 24 hours of your friend's first completed purchase.
 ## Related guides
 
 - [Introduce an organizer to FindA.Sale and earn rewards](/guides/introduce-an-organizer)
-- [Hunt Pass: what you get and whether it's worth it](/guides/hunt-pass-what-you-get-and-whether-its-worth-it)`,
+- [Hunt Pass: what you get and whether it's worth it](/guides/hunt-pass)`,
 };
 
 export default entry;

@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written',
   priority: 3,
-  relatedGuides: ['affiliate-links', 'build-organizer-reputation', 'schedule-a-sale-and-pick-your-visibility-window'],
+  relatedGuides: ['affiliate-links', 'build-organizer-reputation', 'schedule-and-visibility'],
   videoUrl: undefined,
   body: `When shoppers share your sale, post haul photos, or promote your listing through the FindA.Sale share flow, that activity shows up in one place: the Ripples page. It is a live feed of public attention around your sale.
 
@@ -92,7 +92,7 @@ Yes: yard sales, flea markets, auctions, consignment sales, permanent storefront
 
 - [Affiliate links: track sales you promote](/guides/affiliate-links)
 - [Build your reputation as an organizer](/guides/build-organizer-reputation)
-- [Schedule a sale and pick your visibility window](/guides/schedule-a-sale-and-pick-your-visibility-window)`,
+- [Choose your sale dates and when shoppers can see it](/guides/schedule-and-visibility)`,
 };
 
 export default entry;

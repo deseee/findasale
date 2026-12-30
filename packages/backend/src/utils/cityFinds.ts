@@ -14,7 +14,7 @@
  * No prisma import: keep this file pure so it is unit-testable without a database.
  */
 
-import { CITY_SLUG_PATTERN, canonicalCitySlug } from './citySlug';
+import { CITY_SLUG_PATTERN, canonicalCitySlug, citySpellings, normalizeCitySlug } from './citySlug';
 
 export interface ParsedCitySlug {
   /** Upper-case two letter region code, e.g. "MI". */
@@ -40,8 +40,11 @@ export function parseCitySlug(input: string | null | undefined): ParsedCitySlug 
   if (words.length === 0) return null;
   const cityName = words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   // Longest word wins; on a tie the later word wins (so "st-louis" picks "louis").
-  let matchToken = words[0];
-  for (const w of words) {
+  // "Fort" and "Mount" may be stored as "Ft" and "Mt", so they are never the word searched for when there is another.
+  const distinctive = words.filter((w) => !['fort', 'mount'].includes(w));
+  const candidates = distinctive.length > 0 ? distinctive : words;
+  let matchToken = candidates[0];
+  for (const w of candidates) {
     if (w.length >= matchToken.length) matchToken = w;
   }
   return { stateCode, cityName, matchToken };
@@ -49,7 +52,7 @@ export function parseCitySlug(input: string | null | undefined): ParsedCitySlug 
 
 /** True when a sale's stored city + state canonicalize to exactly this slug. */
 export function slugMatchesCity(slug: string, city: string | null | undefined, state: string | null | undefined): boolean {
-  return canonicalCitySlug(city, state) === slug.toLowerCase();
+  return canonicalCitySlug(city, state) === (normalizeCitySlug(slug) ?? slug.toLowerCase());
 }
 
 /**
@@ -134,13 +137,14 @@ export function rankCityFinds(items: CityFindInput[], slug: string, limit = 12):
  * Prisma `where` fragment for the city directory: the organizer address must name the city AND
  * carry this region code. Region codes are matched case-sensitively in the ", MI " / ", MI" / " MI"
  * positions so "MI" cannot match "Miami" or "Minnesota". Without this, "Grand Rapids" in Michigan
- * also listed Grand Rapids, Minnesota businesses.
+ * also listed Grand Rapids, Minnesota businesses. Every spelling of the city counts: "St. Louis" and "Saint Louis".
  */
 export function directoryAddressWhere(cityName: string, stateCode: string) {
   const st = stateCode.toUpperCase();
+  const named = citySpellings(cityName).map((name) => ({ address: { contains: name, mode: 'insensitive' as const } }));
   return {
     AND: [
-      { address: { contains: cityName, mode: 'insensitive' as const } },
+      named.length === 1 ? named[0] : { OR: named },
       {
         OR: [
           { address: { contains: `, ${st} ` } },

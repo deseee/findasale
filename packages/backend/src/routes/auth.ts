@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { register, login, oauthLogin, redeemInvite, verifyEmail, oauthVerifyAge, linkOAuthProvider, getRegistrationChallenge, exitImpersonation, startSession } from '../controllers/authController';
 import { authenticate, optionalAuthenticate, AuthRequest } from '../middleware/auth';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';

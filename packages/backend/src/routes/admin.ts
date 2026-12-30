@@ -3,7 +3,7 @@ import { authenticate } from '../middleware/auth';
 import { requireAdmin } from '../middleware/adminAuth';
 import { getSignupFunnel } from '../services/signupFunnelService'; // 2026-11-19: weekly signup funnel
 import { setOrganizerCardSuspensionHandler, setItemRestrictedClassOverrideHandler, listRestrictedItemAuditHandler } from '../controllers/restrictedItemAdminController'; // 2026-11-06
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { Prisma } from '@prisma/client';
 import {
   getStats,

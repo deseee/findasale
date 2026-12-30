@@ -10,7 +10,7 @@ import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { suppressionService } from '../services/suppressionService';
 import { escapeHtml } from '../utils/htmlEscape';
-import { formatSaleDate } from '../utils/saleTimeZone';
+import { formatSaleDateRange } from '../utils/saleTimeZone';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -33,7 +33,6 @@ const buildDigestHtml = (
   unsubToken: string
 ): string => {
   const organizerName = organizer.name;
-  const day = (s: UpcomingSale, field: 'startDate' | 'endDate') => formatSaleDate({ ...s, organizer }, field);
 
   const saleRows = sales
     .map(
@@ -46,7 +45,7 @@ const buildDigestHtml = (
           </a><br/>
           <span style="font-size:13px; color:#6b5f52;">
             📍 ${escapeHtml(s.city)}, ${escapeHtml(s.state)} &nbsp;·&nbsp;
-            ${s.isOngoing ? 'Always open' : `${day(s, 'startDate')} – ${day(s, 'endDate')}`}
+            ${s.isOngoing ? 'Always open' : formatSaleDateRange({ ...s, organizer })}
           </span>
         </td>
         <td style="padding:14px 0; border-bottom:1px solid #e8e0d8; text-align:right; white-space:nowrap;">
@@ -139,6 +138,7 @@ export const sendWeeklyCuratorDigest = async (): Promise<void> => {
       sales: {
         some: {
           status: 'PUBLISHED',
+          deletedAt: null,
           startDate: { gte: now, lte: sevenDaysOut },
         },
       },
@@ -154,6 +154,7 @@ export const sendWeeklyCuratorDigest = async (): Promise<void> => {
       sales: {
         where: {
           status: 'PUBLISHED',
+          deletedAt: null,
           startDate: { gte: now, lte: sevenDaysOut },
         },
         orderBy: { startDate: 'asc' },

@@ -43,6 +43,7 @@ export const retailAutoRenew = async (): Promise<void> => {
       where: {
         saleType: 'RETAIL',
         status: 'PUBLISHED',
+        deletedAt: null,
         endDate: {
           lte: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000), // within 30 days from now (worst case retailAutoRenewDays)
           gte: now, // not already ended
@@ -88,6 +89,7 @@ export const retailAutoRenew = async (): Promise<void> => {
             organizerId: oldSale.organizerId,
             saleType: 'RETAIL',
             status: 'PUBLISHED',
+            deletedAt: null,
             startDate: {
               gt: oldSale.endDate,
             },

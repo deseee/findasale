@@ -40,7 +40,7 @@ Tap a day to see all sales starting on that date. Useful for planning a Saturday
 
 Once you're looking at the map or list, tap "Filter" to narrow things down:
 
-- **Sale type**: Yard sale, estate sale, auction, flea market, consignment, or any combination.
+- **Sale type**: All types, or one at a time: estate sale, yard sale, auction, flea market, resale (shops that are always open, consignment shops too), or dorm dash.
 - **Date range**: Only show sales that start (or are still running) within a date window.
 - **Distance**: Set a radius in miles from your current location.
 
@@ -80,7 +80,8 @@ Organizers post in advance. If it says Upcoming, it hasn't started. Tap into it 
 **Q: Can I filter by price range on the map?**
 Not on the map itself. Open a sale's detail page and use the item filter there to search by price.
 
-**Q`,
+**Q: Do I need an account to find sales?**
+No. The map, search, and calendar are open to everyone. Sign in to save a sale, follow an organizer, save a search, or see the street address of a sale, which shows from the day before it starts.`,
 };
 
 export default entry;

@@ -201,6 +201,7 @@ export const notifyNearbyFavorites = async (saleId: string, io: Server): Promise
     const allSales = await prisma.sale.findMany({
       where: {
         status: 'PUBLISHED',
+        deletedAt: null,
         startDate: {
           gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), // past 30 days
         },

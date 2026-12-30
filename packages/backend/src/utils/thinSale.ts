@@ -7,6 +7,7 @@
  */
 import { prisma } from '../lib/prisma';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
+import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 import { NO_PHOTOS } from './photoList';
 
 export const THIN_SALE_MIN_DESCRIPTION_CHARS = 50;
@@ -23,6 +24,8 @@ export function hasThinDescription(description: string | null | undefined): bool
  * items and no description at all; the few that qualified only on a description are re-checked for length here.
  */
 export async function listSitemapSales(take: number): Promise<Array<{ id: string; updatedAt: Date }>> {
+  // What a visitor sees: the page hides early-access items, so a sale with nothing else is thin until they open up.
+  const publicItem = { AND: [PUBLIC_ITEM_FILTER, notEmbargoedForPublicWhere()] };
   const sales = await prisma.sale.findMany({
     where: {
       status: 'PUBLISHED',
@@ -30,7 +33,7 @@ export async function listSitemapSales(take: number): Promise<Array<{ id: string
       isInventoryContainer: false,
       OR: [
         { photoUrls: { isEmpty: false } },
-        { items: { some: PUBLIC_ITEM_FILTER } },
+        { items: { some: publicItem } },
         { AND: [{ description: { not: null } }, { description: { not: '' } }] },
       ],
     },
@@ -40,7 +43,7 @@ export async function listSitemapSales(take: number): Promise<Array<{ id: string
   });
   if (sales.length === 0) return sales;
   const descriptionOnly = await prisma.sale.findMany({
-    where: { id: { in: sales.map((s) => s.id) }, OR: NO_PHOTOS, items: { none: PUBLIC_ITEM_FILTER } },
+    where: { id: { in: sales.map((s) => s.id) }, OR: NO_PHOTOS, items: { none: publicItem } },
     select: { id: true, description: true },
   });
   const thinIds = new Set(descriptionOnly.filter((s) => hasThinDescription(s.description)).map((s) => s.id));

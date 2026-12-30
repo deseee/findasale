@@ -40,10 +40,10 @@ export const RANK_THRESHOLDS: Record<ExplorerRank, number> = {
  * @returns Explorer rank
  */
 export function calculateRankFromXp(guildXp: number): ExplorerRank {
-  if (guildXp < 500) return 'INITIATE';
-  if (guildXp < 1200) return 'SCOUT';
-  if (guildXp < 5000) return 'RANGER';
-  if (guildXp < 12000) return 'SAGE';
+  if (guildXp < RANK_THRESHOLDS.SCOUT) return 'INITIATE';
+  if (guildXp < RANK_THRESHOLDS.RANGER) return 'SCOUT';
+  if (guildXp < RANK_THRESHOLDS.SAGE) return 'RANGER';
+  if (guildXp < RANK_THRESHOLDS.GRANDMASTER) return 'SAGE';
   return 'GRANDMASTER';
 }
 
@@ -155,18 +155,13 @@ export interface RankProgressInfo {
 }
 
 /**
- * Get rank progression info for UI (next rank threshold, XP remaining)
+ * Get rank progression info for UI (next rank threshold, XP remaining).
+ * Pass the XP ever earned, and the member's stored rank as heldRank: a rank already reached is kept.
  */
-export function getRankProgressInfo(guildXp: number): RankProgressInfo {
-  const currentRank = calculateRankFromXp(guildXp);
-
-  const thresholds: Record<ExplorerRank, number> = {
-    INITIATE: 0,
-    SCOUT: 500,
-    RANGER: 2000,
-    SAGE: 5000,
-    GRANDMASTER: 12000,
-  };
+export function getRankProgressInfo(guildXp: number, heldRank: ExplorerRank = 'INITIATE'): RankProgressInfo {
+  const thresholds = RANK_THRESHOLDS;
+  const xpRank = calculateRankFromXp(guildXp);
+  const currentRank = thresholds[heldRank] > thresholds[xpRank] ? heldRank : xpRank;
 
   const nextRankMap: Record<ExplorerRank, ExplorerRank | null> = {
     INITIATE: 'SCOUT',
@@ -181,7 +176,7 @@ export function getRankProgressInfo(guildXp: number): RankProgressInfo {
   const xpToNextRank = Math.max(0, nextRankXp - guildXp);
   const currentRankXp = thresholds[currentRank];
   const percentToNextRank = nextRank
-    ? Math.round(((guildXp - currentRankXp) / (nextRankXp - currentRankXp)) * 100)
+    ? Math.max(0, Math.round(((guildXp - currentRankXp) / (nextRankXp - currentRankXp)) * 100))
     : 100;
 
   return {

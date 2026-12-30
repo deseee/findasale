@@ -110,6 +110,7 @@ export const startLine = async (req: AuthRequest, res: Response) => {
     if (!ctx) {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
+    if (ctx.sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     // Clear any existing line entries for this sale
     await prisma.lineEntry.deleteMany({ where: { saleId } });
@@ -178,6 +179,7 @@ export const callNext = async (req: AuthRequest, res: Response) => {
     if (!ctx) {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
+    if (ctx.sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     // Get next waiting entry
     const nextEntry = await prisma.lineEntry.findFirst({
@@ -265,7 +267,7 @@ export const markAsEntered = async (req: AuthRequest, res: Response) => {
     const entry = await prisma.lineEntry.findUnique({
       where: { id: lineEntryId },
       include: {
-        sale: { select: { organizerId: true, title: true, id: true } },
+        sale: { select: { organizerId: true, title: true, id: true, deletedAt: true } },
         user: { select: { id: true } },
       },
     });
@@ -276,6 +278,7 @@ export const markAsEntered = async (req: AuthRequest, res: Response) => {
     if (!organizer || entry.sale.organizerId !== organizer.id) {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
+    if (entry.sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     // Update to ENTERED (corrected: was SERVED in previous version)
     const updatedEntry = await prisma.lineEntry.update({
@@ -314,6 +317,7 @@ export const broadcastPositionUpdates = async (req: AuthRequest, res: Response) 
     if (!ctx) {
       return res.status(403).json({ message: 'Not authorized to manage this sale' });
     }
+    if (ctx.sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     const waitingEntries = await prisma.lineEntry.findMany({
       where: { saleId, status: 'WAITING' },
@@ -384,7 +388,7 @@ export const joinLine = async (req: AuthRequest, res: Response) => {
     if (!req.user) return res.status(401).json({ message: 'Unauthorized' });
 
     const sale = await prisma.sale.findUnique({ where: { id: saleId } });
-    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (sale.status !== 'PUBLISHED') {
       return res.status(400).json({ message: 'Line is not open for this sale' });
     }

@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written',
   priority: 2,
-  relatedGuides: ['list-items-on-ebay', 'the-review-queue-from-photo-to-live-listing', 'webhooks-and-zapier'],
+  relatedGuides: ['list-items-on-ebay', 'review-queue', 'webhooks-and-zapier'],
   videoUrl: undefined,
   body: `Shopify cross-listing syncs items from your sale to your Shopify store. If you already have a storefront, you don't need to re-enter anything. List it once in FindA.Sale, push it to Shopify, and it appears in your store.
 
@@ -120,7 +120,7 @@ Not automatically. The price is sent to Shopify only at the moment you push the 
 ## Related guides
 
 - [List items on eBay from your sale](list-items-on-ebay.md)
-- [The review queue: from photo to live listing](the-review-queue-from-photo-to-live-listing.md)
+- [The review queue: from photo to live listing](review-queue.md)
 - [Webhooks and Zapier: send sale events to your tools](webhooks-and-zapier.md)`,
 };
 

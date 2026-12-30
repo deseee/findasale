@@ -251,6 +251,7 @@ const FirstSaleNudge: React.FC = () => {
               saleId={top.sale.id}
               startDate={top.sale.startDate || top.sale.endDate}
               endDate={top.sale.endDate}
+              datesAreDayOnly={top.sale.datesAreDayOnly}
               onRedated={() => trackNudgeEvent('item_nudge_clicked', { state: top.state, sale_id: top.sale.id, action: 'redate_next_weekend' })}
               className="w-full sm:w-auto"
             />

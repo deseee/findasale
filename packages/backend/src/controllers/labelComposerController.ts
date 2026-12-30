@@ -41,7 +41,7 @@ import {
   MIN_TAG_PRICE_CENTS,
   MAX_TAG_PRICE_CENTS,
 } from '../services/consignorTagService';
-import { formatSaleDate, DatedSale } from '../utils/saleTimeZone';
+import { formatSaleDate, isOneDaySale, DatedSale } from '../utils/saleTimeZone';
 
 // ---------------------------------------------------------------------------
 // Avery 5160 constants (all in points, 72 DPI)
@@ -101,15 +101,17 @@ interface StoredBatch {
 
 const batchStore = new Map<string, StoredBatch>();
 
-// Cleanup batches older than 2 hours
-const batchSweepTimer = setInterval(() => {
-  const cutoff = Date.now() - 2 * 60 * 60 * 1000;
-  for (const [id, batch] of batchStore) {
-    if (batch.createdAt < cutoff) batchStore.delete(id);
-  }
-}, 15 * 60 * 1000);
-// Do not keep the process (or a test runner) alive just for the sweep.
-if (typeof batchSweepTimer.unref === 'function') batchSweepTimer.unref();
+/** Drops batches older than 2 hours, every 15 minutes. Called by index.ts, never on import. */
+export function startLabelBatchSweep(): void {
+  const timer = setInterval(() => {
+    const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+    for (const [id, batch] of batchStore) {
+      if (batch.createdAt < cutoff) batchStore.delete(id);
+    }
+  }, 15 * 60 * 1000);
+  // Do not keep the process alive just for the sweep.
+  timer.unref();
+}
 
 /** A finite, non-negative price within range, rounded to cents; null when invalid. */
 function parsePresetPrice(value: unknown): number | null {
@@ -122,9 +124,10 @@ function generateId(length = 10): string {
   return crypto.randomBytes(Math.ceil(length / 2)).toString('hex').slice(0, length);
 }
 
-/** "12/18–20", or "12/30–1/2" across months, on the calendar at the sale. */
+/** "12/18–20", "12/30–1/2" across months, or "12/18" for one day, on the calendar at the sale. */
 function formatDateRange(sale: DatedSale): string {
   const start = formatSaleDate(sale, 'startDate', { month: 'numeric', day: 'numeric' });
+  if (isOneDaySale(sale)) return start;
   const end = formatSaleDate(sale, 'endDate', { month: 'numeric', day: 'numeric' });
   const [endMonth, endDay] = end.split('/');
   return `${start}–${start.startsWith(`${endMonth}/`) ? endDay : end}`;
@@ -531,20 +534,33 @@ async function getLabelBrowser(): Promise<any> {
   if (sharedBrowser && sharedBrowser.isConnected && sharedBrowser.isConnected()) return sharedBrowser;
   if (browserLaunching) return browserLaunching;
   browserLaunching = (async () => {
-    const puppeteer = await import('puppeteer');
-    const b = await puppeteer.default.launch({
-      args: ['--no-sandbox', '--disable-setuid-sandbox'],
-    });
-    b.on('disconnected', () => { if (sharedBrowser === b) sharedBrowser = null; });
-    sharedBrowser = b;
-    browserLaunching = null;
-    return b;
+    try {
+      const puppeteer = await import('puppeteer');
+      const b = await puppeteer.default.launch({
+        args: ['--no-sandbox', '--disable-setuid-sandbox'],
+      });
+      b.on('disconnected', () => { if (sharedBrowser === b) sharedBrowser = null; });
+      sharedBrowser = b;
+      return b;
+    } finally {
+      browserLaunching = null; // also after a failed launch, or every later print would get that same failure
+    }
   })();
   return browserLaunching;
 }
 
-// Warm the browser on boot so the first label print doesn't pay the cold-launch cost.
-getLabelBrowser().catch((e) => console.warn('[labels] browser warm-up failed (will retry on demand):', (e as Error)?.message));
+/**
+ * Warm the browser so the first label print doesn't pay the cold-launch cost. Called by index.ts once the server
+ * listens, never when this file is imported: a test that only imports a route would start a real Chrome, whose first
+ * messages arrive after that test file is over and fail whichever test runs next.
+ */
+export async function warmLabelBrowser(): Promise<void> {
+  try {
+    await getLabelBrowser();
+  } catch (e) {
+    console.warn('[labels] browser warm-up failed (will retry on demand):', (e as Error)?.message);
+  }
+}
 
 export const printLabelBatch = async (req: AuthRequest, res: Response) => {
   try {

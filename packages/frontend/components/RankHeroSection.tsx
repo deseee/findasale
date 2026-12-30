@@ -6,7 +6,7 @@ import RankProgressBar from './RankProgressBar';
 
 interface RankHeroSectionProps {
   rank: ExplorerRank;
-  guildXp: number;
+  rankXp: number; // XP earned toward the next rank (spent XP included), not the balance
   xpToNext: number;
   userName?: string;
   xpToNextRank?: number; // Amount of XP needed to reach next rank
@@ -126,7 +126,7 @@ const NEXT_RANK_PERKS: Record<ExplorerRank, string> = {
 
 export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
   rank,
-  guildXp,
+  rankXp,
   xpToNext,
   userName = 'Explorer',
   xpToNextRank = 0,
@@ -143,7 +143,7 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
   };
   const nextRank = NEXT_RANK_MAP[rank];
   const nextRankThreshold = nextRank ? RANK_THRESHOLDS[nextRank] : RANK_THRESHOLDS.GRANDMASTER;
-  const calculatedXpToNext = Math.max(0, nextRankThreshold - guildXp);
+  const calculatedXpToNext = Math.max(0, nextRankThreshold - rankXp);
 
   return (
     <div className={`rounded-lg border-2 p-5 mb-4 ${getRankHeroStyles(rank)}`}>
@@ -163,7 +163,7 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
       {/* XP Progress */}
       <div className="mb-6">
         <RankProgressBar
-          currentXp={guildXp}
+          currentXp={rankXp}
           nextRankXp={xpToNext}
           currentRank={rank}
           nextRank={NEXT_RANK_MAP[rank]}
@@ -199,7 +199,7 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
              . Unlock {NEXT_RANK_PERKS[rank]}
             </p>
             <p className={`text-xs ${textColors.subtitle}`}>
-              {guildXp.toLocaleString()} / {nextRankThreshold.toLocaleString()} XP
+              {rankXp.toLocaleString()} / {nextRankThreshold.toLocaleString()} XP
             </p>
           </div>
         )}

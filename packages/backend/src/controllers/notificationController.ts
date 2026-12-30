@@ -30,7 +30,7 @@ import { escapeHtml, safeHttpsUrl } from '../utils/htmlEscape';
 import { maskEmail, safeErrorForLog } from '../utils/logMask';
 import { messageSaleLocation } from '../lib/messageSaleLocation';
 import { dedupeDigestSales, isInternalTestAddress } from '../utils/digestAudience';
-import { formatSaleDate, withSaleDateFields } from '../utils/saleTimeZone';
+import { formatSaleDateRange, withSaleDateFields } from '../utils/saleTimeZone';
 
 // Lazy-loaded Twilio client
 let _twilioClient: any = null;
@@ -115,6 +115,12 @@ export const subscribeToSale = async (req: AuthRequest, res: Response) => {
     const existing = await prisma.saleSubscriber.findUnique({
       where: { saleId_userId: { userId, saleId } },
     });
+
+    // A deleted sale takes no new subscriptions, but the ones it has can still turn texts and email off.
+    const turnsOff = [phone, email].every((v) => v === undefined || v === null || (typeof v === 'string' && v.trim() === ''));
+    if (sale.deletedAt && !(existing && turnsOff)) {
+      return res.status(404).json({ message: 'Sale not found' });
+    }
 
     const data: Record<string, unknown> = {};
     const now = new Date();
@@ -435,7 +441,7 @@ export const sendSMSUpdate = async (req: AuthRequest, res: Response) => {
       where: { id: saleId }
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -573,9 +579,9 @@ export const getSmsAudienceSummary = async (req: AuthRequest, res: Response) => 
     const { saleId } = req.params;
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true, title: true, organizerId: true, status: true },
+      select: { id: true, title: true, organizerId: true, status: true, deletedAt: true },
     });
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
     if (sale.organizerId !== organizerId) {
@@ -658,8 +664,6 @@ export const buildDigestHtml = (
     const locationNote = location.note
       ? `<p style="margin:0 0 6px;font-size:12px;"><a href="${saleHref}" style="color:#2563eb;text-decoration:none;">${escapeHtml(location.note)}</a></p>`
       : '';
-    const startDate = formatSaleDate(sale, 'startDate');
-    const endDate = formatSaleDate(sale, 'endDate');
     // Untrusted text (sale titles, addresses, business names) and the photo URL are escaped / validated:
     // an unescaped title or a photo URL such as `" onerror="...` would otherwise become markup in every
     // recipient's inbox (utils/htmlEscape.ts).
@@ -672,7 +676,7 @@ export const buildDigestHtml = (
           <h3 style="margin:0 0 4px;font-size:16px;color:#111827;">${escapeHtml(sale.title)}</h3>
           <p style="margin:0 0 6px;font-size:13px;color:#6b7280;">${escapeHtml(location.line)}</p>
           ${locationNote}
-          <p style="margin:0 0 10px;font-size:13px;color:#374151;">${startDate} – ${endDate}</p>
+          <p style="margin:0 0 10px;font-size:13px;color:#374151;">${formatSaleDateRange(sale)}</p>
           <p style="margin:0 0 10px;font-size:12px;color:#9ca3af;">By ${escapeHtml(sale.organizer?.businessName || 'Unknown Organizer')}</p>
           <a href="${escapeHtml(frontendUrl)}/sales/${escapeHtml(sale.id)}" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:8px 16px;border-radius:6px;font-size:13px;font-weight:600;">View Sale →</a>
         </div>
@@ -820,6 +824,7 @@ export const sendGuestWeeklyDigest = async (now: Date, editionKey: string, front
           nearby = await prisma.sale.findMany({
             where: {
               status: 'PUBLISHED',
+              deletedAt: null,
               startDate: { gte: now, lte: sevenDaysOut },
               lat: { gte: center.lat - latDelta, lte: center.lat + latDelta },
               lng: { gte: center.lng - lngDelta, lte: center.lng + lngDelta },
@@ -926,6 +931,7 @@ export const sendWeeklyDigest = async () => {
     const upcomingSales = await prisma.sale.findMany({
       where: {
         status: 'PUBLISHED',
+        deletedAt: null,
         startDate: {
           gte: now,
           lte: sevenDaysOut,
