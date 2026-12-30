@@ -50,8 +50,3 @@ export function parseBodyAccuracyMeters(raw: unknown): number {
   if (n === undefined) return 0;
   return Math.min(Math.max(n, 0), 100);
 }
-
-/** Stable per-(user, item, UTC day) key used for the Postgres advisory lock that serializes dedupe-then-award. */
-export function buildQrScanLockKey(userId: string, itemId: string, day: Date): string {
-  return `qrscan:${userId}:${itemId}:${day.toISOString().slice(0, 10)}`;
-}

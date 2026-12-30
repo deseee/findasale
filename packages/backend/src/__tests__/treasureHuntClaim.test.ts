@@ -24,6 +24,8 @@ jest.mock('../services/xpService', () => ({
   awardXp: jest.fn(),
   computeTreasureHuntScanXp: jest.fn(),
 }));
+const mockOwnSale = jest.fn();
+jest.mock('../services/saleVisitXpService', () => ({ isOwnSaleForXp: (...args: unknown[]) => mockOwnSale(...args) }));
 jest.mock('../lib/prisma', () => ({
   prisma: {
     treasureHunt: { findUnique: jest.fn(), upsert: jest.fn() },
@@ -67,6 +69,7 @@ const liveItem = (over: any = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockOwnSale.mockResolvedValue(false);
   db.treasureHunt.findUnique.mockResolvedValue(hunt);
   db.treasureHuntFind.findUnique.mockResolvedValue(null);
   db.treasureHuntFind.create.mockResolvedValue({ id: 1 });
@@ -129,6 +132,13 @@ describe('getHuntItemStatus', () => {
 });
 
 describe('claimDailyHunt', () => {
+  it("someone on the organizer's team can play at their own sale, for no XP", async () => {
+    mockOwnSale.mockResolvedValue(true);
+    expect(await claimDailyHunt('helper', 'item-1', 7)).toMatchObject({ state: 'CLAIMED', xpEarned: 0 });
+    expect(mockOwnSale).toHaveBeenCalledWith('helper', { id: 'sale-1' });
+    expect(xp.awardXp).not.toHaveBeenCalled();
+  });
+
   it('CLAIMED: records the find and awards XP (rank + Hunt Pass math, pre-multiplied)', async () => {
     const res = await claimDailyHunt('shopper-1', 'item-1', 7);
     expect(res.state).toBe('CLAIMED');

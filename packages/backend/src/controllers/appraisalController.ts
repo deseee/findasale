@@ -5,6 +5,7 @@ import {
   addPhotoUrl,
   submitResponse,
   calculateConsensus,
+  OwnAppraisalError,
   getRequest,
   getRequestsBySubmitter,
   getOpenRequests,
@@ -205,8 +206,8 @@ export const submitAppraisalResponse = async (
         reasoning,
       });
 
-      // Check if we should calculate consensus (5+ responses)
-      if (request.communityResponses.length + 1 >= 5) {
+      // Check if we should calculate consensus (5+ responses). There is one per request: a later answer is only added.
+      if (!request.consensus && request.communityResponses.length + 1 >= 5) {
         await calculateConsensus(requestId);
       }
 
@@ -217,6 +218,9 @@ export const submitAppraisalResponse = async (
         notHelpfulVotes: 0,
       });
     } catch (error: any) {
+      if (error instanceof OwnAppraisalError) {
+        return res.status(403).json({ message: error.message });
+      }
       if (
         error.message?.includes('Unique constraint failed') ||
         error.code === 'P2002'

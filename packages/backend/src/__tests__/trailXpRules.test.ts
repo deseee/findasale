@@ -5,7 +5,8 @@
  *   3. the trail's organizer and their workspace team may check in but earn 0 XP and no completion bonus
  *   4. check-in refused for a stop of another trail (404), an inactive trail, a private trail (unless owner),
  *      and an impossible jump since the user's previous trail check-in (QR-scan speed thresholds)
- *   5. at most 150 trail XP per user per UTC day; past the cap check-ins still count but award 0
+ *   5. at most 150 trail XP per user per UTC day, and MONTHLY_XP_CAPS.TRAIL a month; past a cap check-ins still count but
+ *      award 0
  * Plus the legit path: a normal shopper completing a 3-stop trail earns 3 + 3 + 3 + 40.
  *
  * The database is a small in-memory model; awardXp is recorded, not executed.
@@ -98,7 +99,9 @@ const mockAwardXp = jest.fn(async (userId: string, type: string, points: number)
   db.points.push({ userId, type, points, createdAt: new Date() });
   return {};
 });
+let mockLeftThisMonth = Number.MAX_SAFE_INTEGER;
 jest.mock('../services/xpService', () => ({
+  checkMonthlyXpCap: jest.fn(async (_userId: string, type: string) => (type === 'TRAIL' ? mockLeftThisMonth : 0)),
   awardXp: (...a: any[]) => (mockAwardXp as any)(...a),
   awardCappedXp: (...a: any[]) => (mockAwardXp as any)(...a),
   XP_AWARDS: { ORG_TRAIL_COMPLETION: 15 },
@@ -132,6 +135,7 @@ const pointsFor = (userId: string) => db.points.filter((p) => p.userId === userI
 beforeEach(() => {
   jest.clearAllMocks();
   clock = 0;
+  mockLeftThisMonth = Number.MAX_SAFE_INTEGER;
   db.stops = [
     { id: 's1', trailId: 't1', ...HERE, baseXp: 3, order: 0 },
     { id: 's2', trailId: 't1', ...HERE, baseXp: 3, order: 1 },
@@ -325,6 +329,16 @@ describe('rule 5: 150 trail XP per UTC day', () => {
     expect([first.statusCode, second.statusCode]).toEqual([201, 409]);
     expect(first.body.xpAwarded).toBe(2);
     expect(pointsFor('shopper')).toEqual(['TRAIL_STOP_CHECKIN:3', 'TRAIL_STOP_CHECKIN:2']);
+  });
+
+  it('the monthly limit holds the same way: what is left is paid, and the trail still completes', async () => {
+    mockLeftThisMonth = 2;
+    const r1 = await checkIn('shopper', 't1', 's1');
+    mockLeftThisMonth = 0;
+    const r2 = await checkIn('shopper', 't1', 's2');
+    const r3 = await checkIn('shopper', 't1', 's3');
+    expect([r1.body.xpAwarded, r2.body.xpAwarded, r3.body.xpAwarded]).toEqual([2, 0, 0]);
+    expect(r3.body).toMatchObject({ completionTriggered: true, completionBonusXp: 0 });
   });
 
   it('XP earned before today does not count against the cap', async () => {

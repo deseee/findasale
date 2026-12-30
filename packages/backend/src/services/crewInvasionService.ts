@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { getIO } from '../lib/socket';
-import { awardXp, XP_AWARDS } from './xpService';
+import { awardCappedXp } from './xpService';
+import { isOwnSaleForXp } from './saleVisitXpService';
 import { CREW_INVASION_MIN_ACCOUNT_AGE_DAYS, isQualifiedInvasionMember, filterQualifiedHolders } from './crewQualification';
 
 export { CREW_INVASION_MIN_ACCOUNT_AGE_DAYS, isQualifiedInvasionMember };
@@ -25,7 +26,8 @@ export { CREW_INVASION_MIN_ACCOUNT_AGE_DAYS, isQualifiedInvasionMember };
 //      detector scored at or above CREW_INVASION_MAX_HOLD_FRAUD_SCORE do not count.
 //   3. XP is paid once per crew per sale (the code row is unique per sale+crew), once per USER per
 //      sale (across all their crews), and at most CREW_INVASION_MAX_XP_AWARDS_PER_USER_PER_DAY
-//      per user per UTC day. Invasion XP also carries the same 72h spend hold purchases use.
+//      per user per UTC day and MONTHLY_XP_CAPS.CREW_INVASION a month. Invasion XP also carries the same 72h spend hold
+//      purchases use. The sale's organizer and their team earn none at their own sale.
 // Non-qualifying holders are not paid XP, but they still get the notification and can use the
 // crew discount (the crew already met the qualified threshold).
 
@@ -196,18 +198,14 @@ async function evaluateCrew(saleId: string, crewId: string, organizerUserId: str
 
   await Promise.allSettled(
     holderUserIds.map(async (userId) => {
-      const getsXp = xpEligible.has(userId);
-      if (getsXp) {
-        try {
-          await awardXp(userId, 'CREW_INVASION', CREW_INVASION_XP, {
+      const award = xpEligible.has(userId) && !(await isOwnSaleForXp(userId, { id: saleId }))
+        ? await awardCappedXp(userId, 'CREW_INVASION', CREW_INVASION_XP, {
             saleId,
             holdUntil: xpHoldUntil,
             description: 'Crew Invasion',
-          });
-        } catch (xpErr) {
-          console.error(`[crewInvasion] XP award failed for user ${userId}:`, xpErr);
-        }
-      }
+          }, 'sale') // never throws
+        : null;
+      const getsXp = !!award;
 
       // Emit to user's personal socket room
       io.to(`user:${userId}`).emit('CREW_INVASION_TRIGGERED', { ...payload, xpAwarded: getsXp });
@@ -216,7 +214,7 @@ async function evaluateCrew(saleId: string, crewId: string, organizerUserId: str
 
   console.log(
     `[crewInvasion] Triggered for sale=${saleId} crew=${crewId} — ` +
-    `${holderUserIds.length} members notified (${qualified.size} qualified, ${xpEligible.size} paid XP), ` +
+    `${holderUserIds.length} members notified (${qualified.size} qualified, up to ${xpEligible.size} paid XP), ` +
     `code=${code}, expires=${expiresAt.toISOString()}`
   );
 }

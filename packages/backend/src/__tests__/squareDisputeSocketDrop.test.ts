@@ -33,7 +33,7 @@ jest.mock('../services/vendorBoothSaleNotificationService', () => ({ notifyVendo
 jest.mock('../lib/notificationService', () => ({ createNotification: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../services/squarePaymentService', () => ({ resolveOrganizerSquareAccessToken: jest.fn(), SquareOnboardingIncompleteError: class extends Error {} }));
 jest.mock('../services/squareVendorBoothCartService', () => ({ resolveVendorBoothSquareAccessToken: jest.fn(), SquareBoothOnboardingIncompleteError: class extends Error {} }));
-jest.mock('../services/xpService', () => ({ clawBackChargebackXp: jest.fn().mockResolvedValue(10), restoreChargebackXp: jest.fn().mockResolvedValue(10) }));
+jest.mock('../services/xpService', () => ({ clawBackChargebackXp: jest.fn().mockResolvedValue(10), restoreChargebackXp: jest.fn().mockResolvedValue(10), xpEarnersOfPurchase: jest.fn().mockResolvedValue([]) }));
 jest.mock('../services/fraudService', () => ({ recordChargebackIncident: jest.fn().mockResolvedValue(undefined) }));
 
 import { prisma } from '../lib/prisma';

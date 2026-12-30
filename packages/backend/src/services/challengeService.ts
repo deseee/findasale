@@ -303,6 +303,7 @@ export const updateChallengeProgress = async (
         const xpAmount = CHALLENGE_COMPLETION_XP[challenge.difficulty];
         await awardXp(userId, 'SEASONAL_CHALLENGE_COMPLETE', xpAmount, {
           description: `Completed challenge: ${challenge.name} (${challenge.difficulty})`,
+          idempotencyKey: `SEASONAL_CHALLENGE_COMPLETE:${userId}:${challenge.id}`,
         }).catch(err => console.error('[Challenge] XP award failed:', err));
       }
     }

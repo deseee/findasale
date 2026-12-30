@@ -1,4 +1,4 @@
-import { parseStrictNumber, parseLatitude, parseLongitude, parseAccuracyMeters, buildQrScanLockKey, parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
+import { parseStrictNumber, parseLatitude, parseLongitude, parseAccuracyMeters, parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
 
 describe('JSON body coordinate helpers', () => {
   it('accept finite numbers and strict numeric strings in range', () => {
@@ -51,16 +51,5 @@ describe('coordinate helpers', () => {
     expect(parseAccuracyMeters('-4')).toBe(0);
     expect(parseAccuracyMeters('abc')).toBe(0);
     expect(parseAccuracyMeters(undefined)).toBe(0);
-  });
-});
-
-describe('buildQrScanLockKey', () => {
-  it('is stable per user, item and UTC day, and different otherwise', () => {
-    const d = new Date('2026-09-29T23:59:59Z');
-    expect(buildQrScanLockKey('u1', 'i1', d)).toBe('qrscan:u1:i1:2026-09-29');
-    expect(buildQrScanLockKey('u1', 'i1', new Date('2026-09-29T00:00:00Z'))).toBe(buildQrScanLockKey('u1', 'i1', d));
-    expect(buildQrScanLockKey('u1', 'i1', new Date('2026-09-30T00:00:00Z'))).not.toBe(buildQrScanLockKey('u1', 'i1', d));
-    expect(buildQrScanLockKey('u2', 'i1', d)).not.toBe(buildQrScanLockKey('u1', 'i1', d));
-    expect(buildQrScanLockKey('u1', 'i2', d)).not.toBe(buildQrScanLockKey('u1', 'i1', d));
   });
 });

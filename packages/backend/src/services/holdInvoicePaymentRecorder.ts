@@ -12,6 +12,7 @@ import { notifyFacebookExportedItemSold } from '../services/facebookNudgeService
 import { syncMarketplaceStock } from '../services/marketplaceStockSyncService';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { escapeHtml } from '../utils/htmlEscape'; // ADR-136 Addendum D: the customer name and item title in the receipt are typed by the organizer
+import { SYNTHETIC_PAYMENT_REF } from './referralPurchaseProof';
 import { accrueSplitCashLegOnce, allocateCentsProportionally } from './cashFeeService'; // 2026-09-29: cash-leg commission now accrues through the exactly-once CashFeeAccrual ledger (sourceType 'HOLD_INVOICE'), and per-row amounts/fees/cash legs are allocated in exact cents; mirrors posPaymentLinkRecorder.ts
 // 2026-09-29 money review P0-2: a captured Square payment on a dead invoice is recorded (items still available) or refunded, never left unresolved. The refund service is imported LAZILY (see refundOrEscalateDeadSquarePayment): it pulls in the Square token/crypto chain, which must not load for every caller of this recorder (Stripe webhook, tests) that never refunds.
 import { computeOversoldSettlement, settleOversoldPayment, notifyOversoldSettlement, type OversoldSettlement } from './oversoldPaymentRefundService'; // 2026-09-30 payment review finding 2: a paid item that could not be fulfilled (oversold) is refunded by its card share instead of only raising an alert
@@ -1335,16 +1336,25 @@ export async function markHoldInvoicePaid(
     });
   }
 
-  // Award XP to shopper (+15 guildXP for payment completion)
+  // Award XP to shopper (+15 guildXP for payment completion), up to MONTHLY_XP_CAPS.PAYMENT_COMPLETED a month.
   // Guest invoice: no User row, so no guildXp to award to -- skip entirely rather than
-  // calling awardXp with a null id.
-  if (holdInvoice.shopperUserId) {
+  // calling it with a null id.
+  // 2026-12-30: only a payment that a card processor confirmed earns it. A cash invoice is whatever the organizer typed in.
+  // It names its purchase, so a dispute or a full refund takes the XP back, and nobody earns it at a sale they run.
+  if (
+    holdInvoice.shopperUserId && externalPaymentId && !SYNTHETIC_PAYMENT_REF.test(externalPaymentId) &&
+    source !== 'pos-cash' && recordedPurchaseIds.length > 0
+  ) {
     try {
-      const { awardXp, XP_AWARDS } = await import('../services/xpService');
-      void XP_AWARDS; // preserved verbatim from the original charge.succeeded handler (unused there too)
-      await awardXp(holdInvoice.shopperUserId, 'PAYMENT_COMPLETED', 15, {
-        saleId: holdInvoice.saleId,
-      });
+      const { awardCappedXp, XP_AWARDS } = await import('../services/xpService');
+      const { isOwnSaleForXp } = await import('../services/saleVisitXpService');
+      if (!(await isOwnSaleForXp(holdInvoice.shopperUserId, { id: holdInvoice.saleId }))) {
+        await awardCappedXp(holdInvoice.shopperUserId, 'PAYMENT_COMPLETED', XP_AWARDS.PAYMENT_COMPLETED, {
+          saleId: holdInvoice.saleId,
+          purchaseId: recordedPurchaseIds[0],
+          idempotencyKey: `PAYMENT_COMPLETED:${invoiceId}`,
+        });
+      }
     } catch (err) {
       console.warn(`[hold-invoice/${source}] Failed to award XP:`, err);
     }

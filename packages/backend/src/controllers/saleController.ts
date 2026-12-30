@@ -1038,6 +1038,7 @@ export const createSale = async (req: AuthRequest, res: Response) => {
           await awardXp(req.user.id, 'FIRST_SALE_CREATED', XP_AWARDS.FIRST_SALE_CREATED, {
             saleId: sale.id,
             description: 'First sale created!',
+            idempotencyKey: `FIRST_SALE_CREATED:${req.user.id}`,
           });
         }
       } catch (err) {
@@ -1752,7 +1753,8 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
             if (!existingSalePublishedXp) {
               awardXp(org.userId, 'SALE_PUBLISHED', XP_AWARDS.SALE_PUBLISHED, {
                 saleId: updated.id,
-                description: 'First sale published milestone'
+                description: 'First sale published milestone',
+                idempotencyKey: `SALE_PUBLISHED:${org.userId}`,
               }).catch(err =>
                 console.error('[XP] Failed to award SALE_PUBLISHED XP:', err)
               );
@@ -2698,7 +2700,8 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
       where: { id: saleId },
     });
 
-    if (!sale || sale.deletedAt) {
+    // Only a live sale counts, as for page views (pointsController.trackSaleVisit)
+    if (!sale || sale.deletedAt || sale.status !== 'PUBLISHED') {
       res.status(404).json({ message: 'Sale not found.' });
       return;
     }
@@ -2736,7 +2739,7 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
 
     // Feature: Record referral tranche sale visit (non-blocking)
     try {
-      await referralTrancheService.recordSaleVisit(userId, saleId);
+      await referralTrancheService.recordSaleVisit(userId);
     } catch (err) {
       console.error('[referralTranche] recordSaleVisit failed:', err);
       // Never fail the visit recording due to tranche logic
