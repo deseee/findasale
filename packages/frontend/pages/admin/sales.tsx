@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
 import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
+import { newestRequest } from '../../lib/newestRequest';
 import { formatSaleDate, NUMERIC_DATE, isOneDaySale } from '../../lib/saleDates';
 
 interface Sale {
@@ -35,6 +36,7 @@ const AdminSales = () => {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const nextRequest = useRef(newestRequest()).current;
   const [deleting, setDeleting] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
@@ -45,6 +47,7 @@ const AdminSales = () => {
   }, [user, isLoading, router]);
 
   const fetchSales = async (p = 1) => {
+    const isNewest = nextRequest(); // an answer that a newer one has overtaken is dropped
     try {
       setLoading(true);
       const params = new URLSearchParams();
@@ -53,15 +56,17 @@ const AdminSales = () => {
       if (statusFilter) params.append('status', statusFilter);
 
       const res = await api.get(`/admin/sales?${params.toString()}`);
+      if (!isNewest()) return;
       setSales(res.data.sales);
       setPagination(res.data.pagination);
       setPage(p);
       setError('');
     } catch (err) {
+      if (!isNewest()) return;
       console.error('Error fetching sales:', err);
       setError('Failed to load sales');
     } finally {
-      setLoading(false);
+      if (isNewest()) setLoading(false);
     }
   };
 
@@ -90,7 +95,8 @@ const AdminSales = () => {
     }
   };
 
-  if (isLoading || loading) {
+  // Only the first load takes the whole page. After that the search box and the filters stay where they are.
+  if (isLoading || (loading && !pagination)) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="text-center text-warm-600 dark:text-warm-400">Loading sales...</div>

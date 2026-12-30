@@ -14,7 +14,6 @@ const FINE: Record<string, [number, string]> = {
   'controllers/adminController.ts': [1, 'guide entries, not sales'],
   'controllers/itemController.ts': [1, 'the status of an item, next to a sale filter that has both'],
   'jobs/organizerOnboardingDripJob.ts': [2, 'IN_APP_SALE, spread into both, has deletedAt: null'],
-  'routes/search.ts': [1, '/random: deletedAt is in embargoCondition, put into the same query'],
   'services/commandCenterService.ts': [3, 'the organizerId and deletedAt: null they are spread on'],
   'services/encyclopediaService.ts': [2, 'guide entries, not sales'],
   'services/organizerAnalyticsService.ts': [2, 'what was sold and paid this week still counts; the deleted sale is left out of the list'],

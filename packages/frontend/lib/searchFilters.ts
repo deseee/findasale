@@ -112,6 +112,10 @@ export const saleTypeLabel = (saleType?: string, saleSubtype?: string): string =
   return '';
 };
 
+/** The name of a sale status filter, as the filter panel has it. '' for all sales, and for a status there isn't. */
+export const saleStatusLabel = (saleStatus?: string): string =>
+  saleStatus === 'active' ? 'Active Now' : saleStatus === 'upcoming' ? 'Upcoming' : '';
+
 /** Human-readable summary of the active filters for display under the name. */
 export const describeFilters = (filters: SavedSearchFilters): string => {
   const parts: string[] = [];

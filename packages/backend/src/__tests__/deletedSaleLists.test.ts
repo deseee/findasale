@@ -47,7 +47,7 @@ import salesRouter from '../routes/sales';
 import searchRouter from '../routes/search';
 import { getMatchingItems } from '../services/collectorPassportService';
 import { getCommandCenterSummary } from '../services/commandCenterService';
-import { getItemCategories, getItemFacets, searchItemSaleIds, searchItems } from '../services/itemSearchService';
+import { getItemCategories, searchItemIds, searchItems } from '../services/itemSearchService';
 import { getOrganizerWeeklyStats, sendOrganizerWeeklyDigest } from '../services/organizerAnalyticsService';
 import { assertSaleCanAcceptPayment } from '../services/paymentEligibilityService';
 import { notifyNearbyFavorites } from '../services/rippleService';
@@ -125,6 +125,8 @@ describe('search', () => {
     expect(ids((await get(searchRouter, '/', { query: { q: mockWord, type: 'items', saleStatus: 'upcoming', sortBy: 'ending_soon' } })).body.items)).toEqual([LIVE_ITEM]);
     expect((await get(searchRouter, '/categories/:category', { params: { category: LIVE_KIND } })).body.pagination.total).toBe(1);
     expect((await get(searchRouter, '/categories/:category', { params: { category: GONE_KIND } })).body).toMatchObject({ items: [], pagination: { total: 0 } });
+    const lucky = async (category: string) => ids((await get(searchRouter, '/random', { query: { category } })).body.items);
+    expect([await lucky(LIVE_KIND), await lucky(GONE_KIND)]).toEqual([[LIVE_ITEM], []]);
     expect(ids((await get(searchRouter, '/visual', { file: { buffer: Buffer.from('x') }, user: shopper }, 'post')).body.results)).toEqual([LIVE_ITEM]);
   });
 
@@ -132,8 +134,8 @@ describe('search', () => {
     const found = await searchItems({ q: mockWord });
     expect([ids(found.data), found.total]).toEqual([[LIVE_ITEM], 1]);
     for (const [saleId, total] of [[LIVE, 1], [GONE, 0]] as const) expect(await searchItems({ saleId })).toMatchObject({ total, data: { length: total } });
-    expect(await searchItemSaleIds({ q: mockWord })).toEqual([LIVE]);
-    const kinds = (await getItemFacets()).categories.map((c) => c.name);
+    expect(await searchItemIds({ q: mockWord }, { items: true, sales: true })).toEqual({ ids: [LIVE_ITEM], total: 1, saleIds: [LIVE] });
+    const kinds = (await searchItems({})).facets.categories.map((c) => c.name);
     expect([kinds.includes(LIVE_KIND), kinds.includes(GONE_KIND)]).toEqual([true, false]);
     expect(await getItemCategories()).toMatchObject({ [LIVE_KIND]: 1 });
     expect(await getItemCategories()).not.toHaveProperty([GONE_KIND]);
@@ -144,7 +146,7 @@ describe('search', () => {
     const raw = jest.spyOn(prisma, '$queryRawUnsafe').mockImplementation(((sql: string, ...values: any[]) =>
       (sql.includes('searchVector') ? Promise.reject(new Error('no index')) : real(sql, ...values))) as any);
     try {
-      expect(await searchItemSaleIds({ q: mockWord })).toEqual([LIVE]);
+      expect(await searchItemIds({ q: mockWord }, { items: true, sales: true })).toEqual({ ids: [LIVE_ITEM], total: 1, saleIds: [LIVE] });
       const sql = raw.mock.calls.map(([text]) => text as string);
       expect(sql.every((text) => text.includes('s."deletedAt" IS NULL'))).toBe(true);
     } finally {

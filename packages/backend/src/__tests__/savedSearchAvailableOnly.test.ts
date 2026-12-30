@@ -13,6 +13,8 @@ jest.mock('../lib/prisma', () => ({
       update: (...a: any[]) => mockSearchUpdate(...a),
     },
     item: { findMany: (...a: any[]) => mockItemFindMany(...a) },
+    // The text search: no item has the words, so it looks for the start of one and finds item i1
+    $queryRawUnsafe: async (sql: string) => (sql.includes('EXISTS') ? [{ found: false }] : [{ id: 'i1' }]),
   },
 }));
 jest.mock('../middleware/auth', () => ({}));
@@ -44,8 +46,8 @@ describe('checkNewMatches item filter', () => {
     expect(where.status).toBeUndefined();
     expect(where.AND).toEqual(expect.arrayContaining([PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }]));
     expect(JSON.stringify(where.AND)).toContain('earlyAccessUntil');
-    expect(where.sale).toEqual(expect.objectContaining({ status: 'PUBLISHED' }));
-    expect(where.OR).toBeDefined(); // the text query still applies
+    expect(where.sale).toEqual(expect.objectContaining({ status: 'PUBLISHED', deletedAt: null }));
+    expect(where.AND).toContainEqual({ id: { in: ['i1'] } }); // the text query still applies
   });
 
   it('AVAILABLE and the public filter are both present, so a SOLD item cannot satisfy the where', async () => {

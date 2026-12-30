@@ -21,7 +21,8 @@ export interface SearchFilters {
 interface SearchFilterPanelProps {
   filters: SearchFilters;
   onFiltersChange: (filters: SearchFilters) => void;
-  resultCount?: number;
+  /** Items found. null while that isn't known: the line keeps its room. Left out: no line. */
+  resultCount?: number | null;
   categories?: string[];
   isMobile?: boolean;
   /** Set to a function that applies a price still being typed at once, for before the panel goes away. */
@@ -327,17 +328,18 @@ const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
         </select>
       </div>
 
-      {/* Clear Filters */}
-      {activeFilterCount > 0 && (
-        <button
-          onClick={handleClearFilters}
-          className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 hover:bg-warm-100 dark:hover:bg-gray-700 text-warm-700 dark:text-warm-300 font-medium rounded-lg transition-colors text-sm"
-        >
-          Clear Filters
-        </button>
-      )}
+      {/* Clear Filters: always here, hidden while there is nothing to clear, so the panel doesn't jump while it is used */}
+      <button
+        type="button"
+        onClick={handleClearFilters}
+        className={`w-full px-4 py-2 border border-warm-300 dark:border-gray-600 hover:bg-warm-100 dark:hover:bg-gray-700 text-warm-700 dark:text-warm-300 font-medium rounded-lg transition-colors text-sm ${activeFilterCount > 0 ? '' : 'invisible'}`}
+      >
+        Clear Filters
+      </button>
     </div>
   );
+
+  const itemsFound = resultCount === null ? '\u00a0' : `${resultCount} item${resultCount !== 1 ? 's' : ''} found`;
 
   // Desktop sidebar
   if (!isMobile) {
@@ -348,7 +350,7 @@ const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
           {filterContent}
           {resultCount !== undefined && (
             <p className="text-xs text-warm-500 dark:text-warm-400 mt-6">
-              {resultCount} item{resultCount !== 1 ? 's' : ''} found with these filters
+              {itemsFound}{resultCount !== null && ' with these filters'}
             </p>
           )}
         </div>
@@ -379,7 +381,7 @@ const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
           {filterContent}
           {resultCount !== undefined && (
             <p className="text-xs text-warm-500 dark:text-warm-400">
-              {resultCount} item{resultCount !== 1 ? 's' : ''} found
+              {itemsFound}
             </p>
           )}
         </div>

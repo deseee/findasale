@@ -8,7 +8,8 @@ import { searchItems, getItemCategories, SearchQuery } from '../services/itemSea
 
 // ---------------------------------------------------------------------------
 // GET /api/items/search
-// Query params: q, category, condition, saleId, saleType, saleSubtype, priceMin, priceMax, sort, limit, offset
+// Query params: q, category, condition, saleId, saleType, saleSubtype, saleStatus (active | upcoming),
+//               notOver (true: no items of a sale that is over), priceMin, priceMax, sort, limit, offset
 // ---------------------------------------------------------------------------
 export const searchItemsHandler = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -18,6 +19,9 @@ export const searchItemsHandler = async (req: Request, res: Response): Promise<v
     const saleId = (req.query.saleId as string | undefined)?.trim() || undefined;
     const saleType = (req.query.saleType as string | undefined)?.trim() || undefined;
     const saleSubtype = (req.query.saleSubtype as string | undefined)?.trim() || undefined;
+    const rawStatus = req.query.saleStatus;
+    const saleStatus = rawStatus === 'active' || rawStatus === 'upcoming' ? rawStatus : undefined;
+    const notOver = req.query.notOver === 'true' || undefined;
 
     const priceMin = req.query.priceMin !== undefined
       ? parseFloat(req.query.priceMin as string)
@@ -28,7 +32,7 @@ export const searchItemsHandler = async (req: Request, res: Response): Promise<v
 
     const rawSort = (req.query.sort as string | undefined) || 'relevance';
     const sort: SearchQuery['sort'] =
-      ['relevance', 'newest', 'price_asc', 'price_desc'].includes(rawSort)
+      ['relevance', 'newest', 'price_asc', 'price_desc', 'ending_soon'].includes(rawSort)
         ? (rawSort as SearchQuery['sort'])
         : 'relevance';
 
@@ -50,7 +54,7 @@ export const searchItemsHandler = async (req: Request, res: Response): Promise<v
       return;
     }
 
-    const result = await searchItems({ q, category, condition, saleId, saleType, saleSubtype, priceMin, priceMax, sort, limit, offset });
+    const result = await searchItems({ q, category, condition, saleId, saleType, saleSubtype, saleStatus, notOver, priceMin, priceMax, sort, limit, offset });
 
     res.json(result);
   } catch (err) {

@@ -1,6 +1,8 @@
 import { Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
+import { newItemIdsFor } from '../services/itemSearchService';
+import { categoryWhere } from '../utils/categoryFilter';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Feature #595: match same public-item visibility rules as /api/search
@@ -182,9 +184,9 @@ export const updateSavedSearch = async (req: AuthRequest, res: Response) => {
 // search's lastNotifiedAt cursor — or the search's own createdAt on the very first check, so a
 // freshly-saved search doesn't immediately dump its entire historical backlog as "new". The cursor
 // advances to now() on every check regardless of whether a match was found, so re-polling never
-// re-scans the same window twice. Filter mapping mirrors GET /api/search's itemWhere construction
-// (packages/backend/src/routes/search.ts) so an alert only ever matches what that saved search
-// would actually return if re-run.
+// re-scans the same window twice. The search text is looked for by itemSearchService and the filters
+// below mean the same as there, so an alert only ever matches what that saved search would actually
+// return if re-run.
 export const checkNewMatches = async (req: AuthRequest, res: Response) => {
   try {
     if (!req.user) {
@@ -234,19 +236,15 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
           { status: 'AVAILABLE' },
           // early-access / embargoed items are not announced before their public window
           notEmbargoedForPublicWhere(now),
+          // the rest of what the search never shows
+          { inInventory: false, deletedAt: null, sale: { deletedAt: null } },
         ],
       };
 
       const q = typeof filters.q === 'string' ? filters.q.trim() : '';
-      if (q) {
-        itemWhere.OR = [
-          { title: { contains: q, mode: 'insensitive' } },
-          { description: { contains: q, mode: 'insensitive' } },
-        ];
-      }
-      if (filters.category) {
-        itemWhere.category = { equals: String(filters.category), mode: 'insensitive' };
-      }
+      if (q) itemWhere.AND.push({ id: { in: await newItemIdsFor(q, since) } });
+      const category = String(filters.category ?? '');
+      if (category.trim()) itemWhere.AND.push(categoryWhere(category));
       const conditionValues = conditionFilterValues(filters.condition == null ? undefined : String(filters.condition));
       if (conditionValues) {
         itemWhere.condition = { in: conditionValues, mode: 'insensitive' };

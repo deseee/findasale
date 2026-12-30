@@ -1372,7 +1372,8 @@ export const getAdminItems = async (req: AuthRequest, res: Response) => {
     }
 
     if (status) {
-      where.status = status;
+      // Draft and Published are the item's draftStatus; its status says whether it is still for sale
+      where[status === 'DRAFT' || status === 'PUBLISHED' ? 'draftStatus' : 'status'] = status;
     }
 
     const [items, total] = await Promise.all([

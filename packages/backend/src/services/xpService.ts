@@ -210,18 +210,19 @@ function xpTowardRank(user: { guildXp: number; lifetimeXpEarned: number }): numb
 /**
  * The only writer of User.explorerRank. A rank, once reached, is kept (gamedesign S417 decision #14), so this raises
  * the stored rank or leaves it alone. The where clause re-checks the stored rank in the database, so of several
- * updates landing together one reports the rise and none can overwrite a higher rank.
+ * updates landing together one reports the rise and none can overwrite a higher rank. An account flagged for fraud earns
+ * no XP (awardXp) and gets no rank either.
  */
 async function raiseExplorerRank(
   client: Prisma.TransactionClient,
   userId: string,
-  user: { guildXp: number; lifetimeXpEarned: number; explorerRank: ExplorerRank }
+  user: { guildXp: number; lifetimeXpEarned: number; explorerRank: ExplorerRank; fraudSuspect: boolean }
 ): Promise<{ rank: ExplorerRank; raised: boolean }> {
   const earned = getRankForXp(xpTowardRank(user));
   const lower = RANK_ORDER.slice(0, RANK_ORDER.indexOf(earned));
-  if (!lower.includes(user.explorerRank)) return { rank: user.explorerRank, raised: false };
+  if (user.fraudSuspect || !lower.includes(user.explorerRank)) return { rank: user.explorerRank, raised: false };
   const { count } = await client.user.updateMany({
-    where: { id: userId, explorerRank: { in: lower } },
+    where: { id: userId, explorerRank: { in: lower }, fraudSuspect: false },
     data: { explorerRank: earned },
   });
   return { rank: earned, raised: count > 0 };
@@ -552,7 +553,7 @@ export async function spendXp(
 
     const updatedUser = await client.user.findUnique({
       where: { id: userId },
-      select: { guildXp: true, lifetimeXpEarned: true, explorerRank: true },
+      select: { guildXp: true, lifetimeXpEarned: true, explorerRank: true, fraudSuspect: true },
     });
     if (!updatedUser) return false;
 
@@ -575,6 +576,16 @@ export async function spendXp(
     console.error(`[xpService] Failed to spend ${amount} XP for user ${userId}:`, error);
     return false;
   }
+}
+
+/**
+ * Give back XP that a member spent, for a refund. It was counted in lifetimeXpEarned when it was earned, so only the
+ * balance goes up: no lifetime XP, no rank, no Hunt Pass multiplier. Throws, so the caller's transaction rolls back.
+ */
+export async function refundXp(userId: string, amount: number, type: string, description: string, tx: SpendXpTx): Promise<void> {
+  const client = tx as Prisma.TransactionClient;
+  await client.user.update({ where: { id: userId }, data: { guildXp: { increment: amount } } });
+  await client.pointsTransaction.create({ data: { userId, type, points: amount, description } });
 }
 
 /**
@@ -659,6 +670,8 @@ export async function isXpExpiryExempt(userId: string): Promise<boolean> {
  * Get user's XP profile for dashboard display
  * Returns: { guildXp, spendableXp, explorerRank, huntPassActive, huntPassExpiry, rankProgress }
  * guildXp is the balance; rankProgress.currentXp is the XP earned toward the next rank (spent XP included).
+ * Holds, early access and the other perks read the stored rank, so a stored rank that lags is raised here first. No
+ * notification: opening a page is not reaching a rank.
  */
 export async function getUserXpProfile(userId: string) {
   try {
@@ -670,6 +683,7 @@ export async function getUserXpProfile(userId: string) {
         guildXp: true,
         lifetimeXpEarned: true,
         explorerRank: true,
+        fraudSuspect: true,
         huntPassActive: true,
         huntPassExpiry: true,
       },
@@ -677,21 +691,20 @@ export async function getUserXpProfile(userId: string) {
 
     if (!user) return null;
 
-    // The rank the member holds, or a higher one they have already earned if the stored value lags. Never worked out
-    // from the balance alone: that showed members a lower rank as soon as they spent XP.
-    const progress = getRankProgress(xpTowardRank(user), user.explorerRank);
+    const { rank } = await raiseExplorerRank(prisma as unknown as Prisma.TransactionClient, userId, user);
+    const nextRank = RANK_ORDER[RANK_ORDER.indexOf(rank) + 1] ?? null;
     const spendable = await getSpendableXp(userId);
 
     return {
       guildXp: user.guildXp,
       spendableXp: spendable,
-      explorerRank: progress.currentRank,
+      explorerRank: rank,
       huntPassActive: user.huntPassActive,
       huntPassExpiry: user.huntPassExpiry,
       rankProgress: {
-        currentXp: progress.currentXp,
-        nextRankXp: progress.nextRankXp,
-        nextRank: progress.nextRank,
+        currentXp: xpTowardRank(user),
+        nextRankXp: nextRank && RANK_THRESHOLDS[nextRank],
+        nextRank,
       },
     };
   } catch (error) {
@@ -917,9 +930,17 @@ export async function applyHuntPassChurnHold(
 }
 
 /**
+ * What a claw-back took off lifetimeXpEarned, or a restore put back, is noted on its ledger row. It can be less than the
+ * points of the row: lifetimeXpEarned stops at 0, and claw-backs before 2026-12-30 didn't touch it.
+ */
+const lifetimeNote = (change: number) => `(lifetime ${change < 0 ? '' : '+'}${change})`;
+const lifetimeChange = (description?: string | null) => Number(/\(lifetime ([+-]\d+)\)/.exec(description ?? '')?.[1] ?? 0);
+
+/**
  * P0 Exploit Fix: Claw back XP earned from a disputed purchase
  * Called when charge.dispute.created webhook fires
- * Removes all XP awarded for the purchase within a 72-hour window
+ * Removes all XP awarded for the purchase within a 72-hour window, from the balance and from the lifetime total that
+ * ranks are read from. A rank already reached stays.
  */
 export async function clawBackChargebackXp(
   purchaseId: string,
@@ -942,33 +963,34 @@ export async function clawBackChargebackXp(
     // Calculate total XP to claw back
     const totalXpToRemove = xpTransactions.reduce((sum, tx) => sum + tx.points, 0);
 
-    // Remove XP from user's guildXp
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        guildXp: {
-          decrement: totalXpToRemove,
+    await prisma.$transaction(async (tx) => {
+      // The first update locks the row, so the lifetime total it gives back holds until the second one
+      const { lifetimeXpEarned } = await tx.user.update({
+        where: { id: userId },
+        data: { guildXp: { decrement: totalXpToRemove } },
+        select: { lifetimeXpEarned: true },
+      });
+      const offLifetime = Math.min(totalXpToRemove, Math.max(0, lifetimeXpEarned));
+      const updatedUser = await tx.user.update({
+        where: { id: userId },
+        data: { lifetimeXpEarned: { decrement: offLifetime } },
+        select: { guildXp: true, lifetimeXpEarned: true, explorerRank: true, fraudSuspect: true },
+      });
+
+      // Create a reverse transaction to record the claw-back in audit log
+      await tx.pointsTransaction.create({
+        data: {
+          userId,
+          type: 'CHARGEBACK_XP_CLAWBACK', // Audit record for reverse
+          points: -totalXpToRemove,
+          purchaseId,
+          description: `Chargeback dispute: XP reversed from purchase ${purchaseId} ${lifetimeNote(-offLifetime)}`,
         },
-      },
-    });
+      });
 
-    // Create a reverse transaction to record the claw-back in audit log
-    await prisma.pointsTransaction.create({
-      data: {
-        userId,
-        type: 'CHARGEBACK_XP_CLAWBACK', // Audit record for reverse
-        points: -totalXpToRemove,
-        purchaseId,
-        description: `Chargeback dispute: XP reversed from purchase ${purchaseId}`,
-      },
+      // Never lowers the rank; this only catches up a stored rank that lags the XP that is left.
+      await raiseExplorerRank(tx as unknown as Prisma.TransactionClient, userId, updatedUser);
     });
-
-    // The claw-back removes spendable XP; it never lowers the rank.
-    const updatedUser = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { guildXp: true, lifetimeXpEarned: true, explorerRank: true },
-    });
-    if (updatedUser) await raiseExplorerRank(prisma as unknown as Prisma.TransactionClient, userId, updatedUser);
 
     console.log(
       `[xpService] Clawed back ${totalXpToRemove} XP from user ${userId} for purchase ${purchaseId}`
@@ -986,8 +1008,9 @@ export async function clawBackChargebackXp(
 /**
  * Reverse a chargeback XP claw-back after the dispute is WON (2026-09-30). Adds back exactly what
  * clawBackChargebackXp removed for this purchase (the sum of its CHARGEBACK_XP_CLAWBACK ledger rows, minus anything
- * already restored), writes a CHARGEBACK_XP_RESTORE ledger row tagged with the dispute id, and never touches
- * lifetimeXpEarned or rank (the claw-back did not either). Idempotent: a second call finds nothing left to restore.
+ * already restored), puts back on lifetimeXpEarned what the claw-back took off it, writes a CHARGEBACK_XP_RESTORE
+ * ledger row tagged with the dispute id, and never touches the rank (the claw-back did not lower it). Idempotent: a
+ * second call finds nothing left to restore.
  * The caller (squareRefundService) also guards it with a run-once dispute step key. Throws on database errors so the
  * webhook retries; returns the XP restored.
  */
@@ -998,21 +1021,25 @@ export async function restoreChargebackXp(
 ): Promise<number> {
   const rows = await prisma.pointsTransaction.findMany({
     where: { purchaseId, userId, type: { in: ['CHARGEBACK_XP_CLAWBACK', 'CHARGEBACK_XP_RESTORE'] } },
-    select: { type: true, points: true },
+    select: { type: true, points: true, description: true },
   });
   const clawed = rows.filter((r) => r.type === 'CHARGEBACK_XP_CLAWBACK').reduce((sum, r) => sum + Math.abs(r.points), 0);
   const restoredAlready = rows.filter((r) => r.type === 'CHARGEBACK_XP_RESTORE').reduce((sum, r) => sum + r.points, 0);
   const toRestore = clawed - restoredAlready;
   if (toRestore <= 0) return 0;
 
-  await prisma.user.update({ where: { id: userId }, data: { guildXp: { increment: toRestore } } });
+  const toLifetime = Math.max(0, -rows.reduce((sum, r) => sum + lifetimeChange(r.description), 0));
+  await prisma.user.update({
+    where: { id: userId },
+    data: { guildXp: { increment: toRestore }, lifetimeXpEarned: { increment: toLifetime } },
+  });
   await prisma.pointsTransaction.create({
     data: {
       userId,
       type: 'CHARGEBACK_XP_RESTORE',
       points: toRestore,
       purchaseId,
-      description: `Chargeback dispute ${disputeId} won: XP restored for purchase ${purchaseId}`,
+      description: `Chargeback dispute ${disputeId} won: XP restored for purchase ${purchaseId} ${lifetimeNote(toLifetime)}`,
     },
   });
   console.log(`[xpService] Restored ${toRestore} XP to user ${userId} for purchase ${purchaseId} (dispute ${disputeId} won)`);

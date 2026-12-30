@@ -10,7 +10,8 @@
  * PointsTransaction ledger.
  *
  * WHAT COUNTS: positive ledger rows created on or after the season start (Jan 1 00:00 UTC).
- * Spends are negative rows and are ignored (spending never lowers a season score). Chargeback
+ * Spends are negative rows and are ignored (spending never lowers a season score), and so is XP given back for a
+ * refunded boost (type BOOST_REFUND): it was spent, not earned. Chargeback
  * clawbacks (type CHARGEBACK_XP_CLAWBACK) ARE subtracted so a disputed purchase does not keep a
  * place. Members flagged fraudSuspect never appear.
  *
@@ -54,6 +55,7 @@ export async function getSeasonXpLeaders(opts: {
     where: {
       createdAt,
       points: { gt: 0 },
+      type: { not: 'BOOST_REFUND' },
       user: { explorerRank: { in: [...ranks] }, fraudSuspect: false },
     },
     _sum: { points: true },
