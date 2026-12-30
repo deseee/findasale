@@ -91,7 +91,13 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
         { title: { contains: q, mode: 'insensitive' } },
         { description: { contains: q, mode: 'insensitive' } },
       ],
-      sale: { status: 'PUBLISHED', deletedAt: null, ...(itemSaleGates.length > 0 ? { AND: itemSaleGates } : {}) },
+      sale: {
+        status: 'PUBLISHED',
+        deletedAt: null,
+        ...(saleType ? { saleType } : {}),
+        ...(saleSubtype ? { saleSubtype } : {}),
+        ...(itemSaleGates.length > 0 ? { AND: itemSaleGates } : {}),
+      },
       // AND-ed, not spread: PUBLIC_ITEM_FILTER's own `status` key used to overwrite status: 'AVAILABLE' (2026-10-13)
       AND: [PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }, notEmbargoedForPublicWhere(now)],
     };

@@ -76,6 +76,9 @@ const CheckRow = ({
 const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSidebarProps, 'mobileOpen' | 'onMobileClose'>) => {
   const hasActiveFilters =
     filters.category || filters.condition || filters.priceMin || filters.priceMax;
+  // The other tabs write the category as "Furniture", and have some that aren't in this list
+  const category = filters.category.toLowerCase();
+  const categories = !category || CATEGORIES.includes(category) ? CATEGORIES : [...CATEGORIES, category];
 
   return (
     <div className="space-y-5">
@@ -101,16 +104,19 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
       {/* Category */}
       <div>
         <p className="text-sm font-semibold text-warm-900 dark:text-gray-200 mb-2">Category</p>
-        {CATEGORIES.map((cat) => (
-          <CheckRow
-            key={cat}
-            label={cat}
-            value={cat}
-            selected={filters.category === cat}
-            count={countFor(facets, 'categories', cat)}
-            onToggle={() => onChange({ category: filters.category === cat ? '' : cat, offset: 0 })}
-          />
-        ))}
+        {categories.map((cat) => {
+          const selected = category === cat;
+          return (
+            <CheckRow
+              key={cat}
+              label={cat}
+              value={cat}
+              selected={selected}
+              count={countFor(facets, 'categories', cat)}
+              onToggle={() => onChange({ category: selected ? '' : cat, offset: 0 })}
+            />
+          );
+        })}
       </div>
 
       <hr className="border-warm-100" />

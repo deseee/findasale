@@ -23,7 +23,7 @@ jest.mock('express', () => {
 const mockPrisma: any = {
   item: { findMany: jest.fn() },
   sale: { findMany: jest.fn() },
-  savedSearch: { findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+  savedSearch: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
 };
 jest.mock('../lib/prisma', () => ({ __esModule: true, prisma: mockPrisma }));
 jest.mock('../index', () => ({ __esModule: true, prisma: mockPrisma }));
@@ -38,7 +38,7 @@ jest.mock('../middleware/rateLimiter', () => ({
 }));
 
 import searchRouter from '../routes/search';
-import { checkNewMatches } from '../controllers/savedSearchController';
+import { checkNewMatches, getUserSavedSearches, updateSavedSearch } from '../controllers/savedSearchController';
 import { searchItemSaleIds } from '../services/itemSearchService';
 import { captureUnmetDemand } from '../services/unmetDemandService';
 import { matchesWhere } from './helpers/prismaWhereMatcher';
@@ -406,5 +406,106 @@ describe('saved-search new-match check condition filter', () => {
     const where = mockPrisma.item.findMany.mock.calls[0][0].where;
     expect(where.condition.mode).toBe('insensitive');
     expect(where.condition.in).toEqual(expect.arrayContaining(['USED', 'LIKE_NEW']));
+  });
+});
+
+describe('saved-search new-match check asks for what the search page would show', () => {
+  /** The item filter of the alert for these saved filters. */
+  const alertWhere = async (filters: Record<string, unknown>) => {
+    mockPrisma.savedSearch.findMany.mockResolvedValue([
+      { id: 'ss1', name: 'Chairs', userId: 'u1', createdAt: new Date('2026-01-01'), lastNotifiedAt: null, filters: { q: 'chair', pricesIn: 'cents', ...filters } },
+    ]);
+    mockPrisma.savedSearch.update.mockResolvedValue({});
+    mockPrisma.item.findMany.mockClear();
+    const res = makeRes();
+    await checkNewMatches({ user: { id: 'u1' } } as any, res);
+    expect(res.statusCode).toBe(200);
+    return mockPrisma.item.findMany.mock.calls[0][0].where;
+  };
+  /** The item filter of GET /api/search for the same filters. */
+  const searchWhere = async (filters: Record<string, unknown>) => {
+    mockPrisma.item.findMany.mockClear();
+    const res = makeRes();
+    await searchHandler()({ query: { q: 'chair', type: 'items', ...filters } }, res);
+    expect(res.statusCode).toBe(200);
+    return mockPrisma.item.findMany.mock.calls[0][0].where;
+  };
+
+  it('saved prices are cents, and items are priced in dollars', async () => {
+    expect((await alertWhere({ priceMin: 2000, priceMax: 9950 })).price).toEqual({ gte: 20, lte: 99.5 });
+    expect((await alertWhere({ priceMin: 0 })).price).toEqual({ gte: 0 });
+    expect((await alertWhere({ priceMax: '5000' })).price).toEqual({ lte: 50 });
+    expect((await alertWhere({ priceMin: null, priceMax: '' })).price).toBeUndefined();
+  });
+
+  it('the same saved prices give the same price filter as the search', async () => {
+    for (const filters of [{ priceMin: 2000 }, { priceMax: 9950 }, { priceMin: 2050, priceMax: 5000 }]) {
+      expect((await alertWhere(filters)).price).toEqual((await searchWhere(filters)).price);
+    }
+  });
+
+  it('a search saved without its unit holds dollars where the price is not whole hundreds, the same in the alert, the list and the answer to a change', async () => {
+    const old = { pricesIn: undefined };
+    const marked = { pricesIn: 'cents' };
+    const cases: Array<[Record<string, unknown>, unknown, unknown, number]> = [
+      // saved unit, stored, cents in the list, dollars in the alert
+      [old, 20, 2000, 20],
+      [old, '20', 2000, 20],
+      [old, 19.99, 1999, 19.99],
+      [old, 2000, 2000, 20],
+      [old, '5000', '5000', 50],
+      [old, 0, 0, 0],
+      [marked, 20, 20, 0.2],
+      [marked, 2050, 2050, 20.5],
+    ];
+    for (const [unit, priceMin, cents, dollars] of cases) {
+      expect((await alertWhere({ priceMin, priceMax: null, ...unit })).price).toEqual({ gte: dollars });
+
+      const stored = { id: 'ss1', name: 'Chairs', userId: 'u1', filters: { q: 'chair', priceMin, priceMax: '', ...unit } };
+      const read = { ...stored, filters: { q: 'chair', priceMin: cents, priceMax: '', ...unit } };
+      mockPrisma.savedSearch.findMany.mockResolvedValue([stored]);
+      const list = makeRes();
+      await getUserSavedSearches({ user: { id: 'u1' } } as any, list);
+      expect(list.body.savedSearches).toEqual([read]);
+
+      mockPrisma.savedSearch.findUnique.mockResolvedValue(stored);
+      mockPrisma.savedSearch.update.mockResolvedValue(stored);
+      const patched = makeRes();
+      await updateSavedSearch({ user: { id: 'u1' }, params: { id: 'ss1' }, body: { notifyOnNew: true } } as any, patched);
+      expect(patched.body.savedSearch).toEqual(read);
+      expect(mockPrisma.savedSearch.update.mock.calls.at(-1)![0].data).toEqual({ notifyOnNew: true }); // the row keeps its price
+    }
+  });
+
+  it('sale type and subtype narrow the alert', async () => {
+    expect((await alertWhere({ saleType: 'YARD', saleSubtype: 'moving' })).sale).toEqual({ status: 'PUBLISHED', saleType: 'YARD', saleSubtype: 'moving' });
+    expect((await alertWhere({ saleType: 'YARD', saleStatus: 'upcoming' })).sale).toMatchObject({ saleType: 'YARD', isOngoing: false });
+    expect((await alertWhere({ saleType: '' })).sale).toEqual({ status: 'PUBLISHED' });
+  });
+
+  it('sale type and subtype narrow the items of the search the same way', async () => {
+    const filters = { saleType: 'YARD', saleSubtype: 'moving' };
+    expect((await searchWhere(filters)).sale).toEqual((await alertWhere(filters)).sale);
+  });
+
+  it('active and upcoming mean the same as in the search, permanent shops included', async () => {
+    const day = (n: number) => new Date(Date.now() + n * 86400000);
+    const rows = [
+      { id: 'running', startDate: day(-1), endDate: day(1), isOngoing: false },
+      { id: 'over', startDate: day(-3), endDate: day(-2), isOngoing: false },
+      { id: 'coming', startDate: day(2), endDate: day(3), isOngoing: false },
+      { id: 'shop', startDate: day(-90), endDate: day(-60), isOngoing: true },
+      { id: 'shopDatedAhead', startDate: day(5), endDate: day(6), isOngoing: true },
+    ].map((row) => ({ ...row, status: 'PUBLISHED' }));
+    const ids = (where: any) => rows.filter((row) => matchesWhere(row, where.sale)).map((row) => row.id);
+    const expected: Record<string, string[]> = {
+      active: ['running', 'shop', 'shopDatedAhead'],
+      upcoming: ['coming'],
+      all: rows.map((row) => row.id),
+    };
+    for (const [saleStatus, sales] of Object.entries(expected)) {
+      expect(ids(await alertWhere({ saleStatus }))).toEqual(sales);
+      expect(ids(await searchWhere({ saleStatus }))).toEqual(sales);
+    }
   });
 });

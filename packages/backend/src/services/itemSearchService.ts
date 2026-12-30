@@ -25,12 +25,16 @@ export interface SearchQuery {
   category?: string;
   condition?: string;
   saleId?: string;
+  saleType?: string;
+  saleSubtype?: string;
   priceMin?: number;
   priceMax?: number;
   sort?: 'relevance' | 'newest' | 'price_asc' | 'price_desc';
   limit?: number;
   offset?: number;
 }
+
+type ItemFilters = Omit<SearchQuery, 'q' | 'sort' | 'limit' | 'offset'>;
 
 export interface ItemSearchResult {
   id: string;
@@ -67,14 +71,10 @@ export interface SearchResponse {
 export async function searchItems(query: SearchQuery): Promise<SearchResponse> {
   const {
     q = '',
-    category,
-    condition,
-    saleId,
-    priceMin,
-    priceMax,
     sort = 'relevance',
     limit: rawLimit = 20,
     offset: rawOffset = 0,
+    ...filters
   } = query;
 
   const limit = Math.min(Math.max(1, rawLimit), 100);
@@ -88,11 +88,7 @@ export async function searchItems(query: SearchQuery): Promise<SearchResponse> {
     // FTS path — tsvector + plainto_tsquery
     ({ data, total } = await ftsSearch({
       q: qTrimmed,
-      category,
-      condition,
-      saleId,
-      priceMin,
-      priceMax,
+      ...filters,
       sort,
       limit,
       offset,
@@ -100,18 +96,14 @@ export async function searchItems(query: SearchQuery): Promise<SearchResponse> {
   } else {
     // No query — return all available items with filters applied
     ({ data, total } = await filteredSearch({
-      category,
-      condition,
-      saleId,
-      priceMin,
-      priceMax,
+      ...filters,
       sort,
       limit,
       offset,
     }));
   }
 
-  const facets = await getItemFacets({ category, condition, saleId, priceMin, priceMax });
+  const facets = await getItemFacets(filters);
 
   return { data, total, limit, offset, facets };
 }
@@ -119,18 +111,13 @@ export async function searchItems(query: SearchQuery): Promise<SearchResponse> {
 // ---------------------------------------------------------------------------
 // ftsSearch — uses searchVector @@ plainto_tsquery
 // ---------------------------------------------------------------------------
-async function ftsSearch(params: {
+async function ftsSearch(params: ItemFilters & {
   q: string;
-  category?: string | undefined;
-  condition?: string | undefined;
-  saleId?: string | undefined;
-  priceMin?: number | undefined;
-  priceMax?: number | undefined;
   sort: NonNullable<SearchQuery['sort']>;
   limit: number;
   offset: number;
 }) {
-  const { q, category, condition, saleId, priceMin, priceMax, sort, limit, offset } = params;
+  const { q, sort, limit, offset, ...filters } = params;
 
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -171,7 +158,7 @@ async function ftsSearch(params: {
   sqlParams.push(q, q);
   idx += 2;
 
-  idx = appendFilters(sqlParts, sqlParams, idx, { category, condition, saleId, priceMin, priceMax });
+  idx = appendFilters(sqlParts, sqlParams, idx, filters);
 
   // ORDER BY
   sqlParts.push(orderByClause(sort));
@@ -184,7 +171,7 @@ async function ftsSearch(params: {
 
   try {
     const rows = (await prisma.$queryRawUnsafe<any[]>(sql, ...sqlParams)).map(mapRow);
-    const total = await countFts(q, { category, condition, saleId, priceMin, priceMax });
+    const total = await countFts(q, filters);
     return { data: rows, total };
   } catch (err) {
     // FTS index might not exist yet on this environment — fall back to ILIKE
@@ -196,18 +183,13 @@ async function ftsSearch(params: {
 // ---------------------------------------------------------------------------
 // ilikeSearch — ILIKE fallback (slower but always available)
 // ---------------------------------------------------------------------------
-async function ilikeSearch(params: {
+async function ilikeSearch(params: ItemFilters & {
   q: string;
-  category?: string | undefined;
-  condition?: string | undefined;
-  saleId?: string | undefined;
-  priceMin?: number | undefined;
-  priceMax?: number | undefined;
   sort: NonNullable<SearchQuery['sort']>;
   limit: number;
   offset: number;
 }) {
-  const { q, category, condition, saleId, priceMin, priceMax, sort, limit, offset } = params;
+  const { q, sort, limit, offset, ...filters } = params;
 
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -245,10 +227,10 @@ async function ilikeSearch(params: {
         OR s.tags @> ARRAY[$${idx}]
       )
   `);
-  sqlParams.push(q, q, q);
-  idx += 3;
+  sqlParams.push(q);
+  idx += 1;
 
-  idx = appendFilters(sqlParts, sqlParams, idx, { category, condition, saleId, priceMin, priceMax });
+  idx = appendFilters(sqlParts, sqlParams, idx, filters);
 
   sqlParts.push(orderByClause(sort, false));
   sqlParts.push(`LIMIT $${idx} OFFSET $${idx + 1}`);
@@ -256,7 +238,7 @@ async function ilikeSearch(params: {
 
   const sql = sqlParts.join('\n');
   const rows = (await prisma.$queryRawUnsafe<any[]>(sql, ...sqlParams)).map(mapRow);
-  const total = await countIlike(q, { category, condition, saleId, priceMin, priceMax });
+  const total = await countIlike(q, filters);
   return { data: rows, total };
 }
 
@@ -315,7 +297,7 @@ export async function searchItemSaleIds(
 // filteredSearch — no q, return all items matching filters
 // ---------------------------------------------------------------------------
 async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<SearchQuery, 'limit' | 'offset' | 'sort'>>) {
-  const { category, condition, saleId, priceMin, priceMax, sort, limit, offset } = params;
+  const { sort, limit, offset, ...filters } = params;
 
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -346,7 +328,7 @@ async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<Sea
       AND i."saleId" IS NOT NULL${NOT_EMBARGOED_SQL}
   `);
 
-  idx = appendFilters(sqlParts, sqlParams, idx, { category, condition, saleId, priceMin, priceMax });
+  idx = appendFilters(sqlParts, sqlParams, idx, filters);
 
   sqlParts.push(orderByClause(sort, false));
   sqlParts.push(`LIMIT $${idx} OFFSET $${idx + 1}`);
@@ -354,7 +336,7 @@ async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<Sea
 
   const sql = sqlParts.join('\n');
   const rows = (await prisma.$queryRawUnsafe<any[]>(sql, ...sqlParams)).map(mapRow);
-  const total = await countFiltered({ category, condition, saleId, priceMin, priceMax });
+  const total = await countFiltered(filters);
   return { data: rows, total };
 }
 
@@ -363,7 +345,7 @@ async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<Sea
 // ---------------------------------------------------------------------------
 async function countFts(
   q: string,
-  filters: Pick<SearchQuery, 'category' | 'condition' | 'saleId' | 'priceMin' | 'priceMax'>,
+  filters: ItemFilters,
 ): Promise<number> {
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -398,7 +380,7 @@ async function countFts(
 
 async function countIlike(
   q: string,
-  filters: Pick<SearchQuery, 'category' | 'condition' | 'saleId' | 'priceMin' | 'priceMax'>,
+  filters: ItemFilters,
 ): Promise<number> {
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -425,8 +407,8 @@ async function countIlike(
         OR s.tags @> ARRAY[$${idx}]
       )
   `);
-  sqlParams.push(q, q, q);
-  idx += 3;
+  sqlParams.push(q);
+  idx += 1;
   appendFilters(sqlParts, sqlParams, idx, filters);
 
   const rows = await prisma.$queryRawUnsafe<{ count: number }[]>(sqlParts.join('\n'), ...sqlParams);
@@ -434,7 +416,7 @@ async function countIlike(
 }
 
 async function countFiltered(
-  filters: Pick<SearchQuery, 'category' | 'condition' | 'saleId' | 'priceMin' | 'priceMax'>,
+  filters: ItemFilters,
 ): Promise<number> {
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -466,10 +448,10 @@ function appendFilters(
   sqlParts: string[],
   sqlParams: (string | number)[],
   startIdx: number,
-  filters: Pick<SearchQuery, 'category' | 'condition' | 'saleId' | 'priceMin' | 'priceMax'>,
+  filters: ItemFilters,
 ): number {
   let idx = startIdx;
-  const { category, condition, saleId, priceMin, priceMax } = filters;
+  const { category, condition, saleId, saleType, saleSubtype, priceMin, priceMax } = filters;
 
   if (category) {
     sqlParts.push(`AND i.category ILIKE $${idx}`);
@@ -488,6 +470,16 @@ function appendFilters(
   if (saleId) {
     sqlParts.push(`AND i."saleId" = $${idx}`);
     sqlParams.push(saleId);
+    idx++;
+  }
+  if (saleType) {
+    sqlParts.push(`AND s."saleType" = $${idx}`);
+    sqlParams.push(saleType);
+    idx++;
+  }
+  if (saleSubtype) {
+    sqlParts.push(`AND s."saleSubtype" = $${idx}`);
+    sqlParams.push(saleSubtype);
     idx++;
   }
   if (priceMin !== undefined && priceMin !== null) {
@@ -549,23 +541,29 @@ function mapRow(row: any): ItemSearchResult {
 // getItemFacets — counts by category, condition, price range (for filter UI)
 // ---------------------------------------------------------------------------
 export async function getItemFacets(
-  filters: Pick<SearchQuery, 'category' | 'condition' | 'saleId' | 'priceMin' | 'priceMax'> = {},
+  filters: ItemFilters = {},
 ): Promise<SearchFacets> {
+  const sale = {
+    status: 'PUBLISHED',
+    deletedAt: null,
+    ...(filters.saleType ? { saleType: filters.saleType } : {}),
+    ...(filters.saleSubtype ? { saleSubtype: filters.saleSubtype } : {}),
+  };
   const [categoryRows, conditionRows, priceRows] = await Promise.all([
     prisma.item.groupBy({
       by: ['category'],
-      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED', deletedAt: null }, category: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
+      where: { status: 'AVAILABLE', sale, category: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
       _count: { id: true },
       orderBy: { _count: { id: 'desc' } },
     }),
     prisma.item.groupBy({
       by: ['condition'],
-      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED', deletedAt: null }, condition: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
+      where: { status: 'AVAILABLE', sale, condition: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
       _count: { id: true },
       orderBy: { _count: { id: 'desc' } },
     }),
     prisma.item.aggregate({
-      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED', deletedAt: null }, price: { not: null }, AND: [notEmbargoedForPublicWhere(new Date())] },
+      where: { status: 'AVAILABLE', sale, price: { not: null }, AND: [notEmbargoedForPublicWhere(new Date())] },
       _min: { price: true },
       _max: { price: true },
     }),
