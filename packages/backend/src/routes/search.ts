@@ -72,6 +72,8 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
 
     // Build sale status filter
     const now = new Date();
+    const notEnded = { OR: [{ isOngoing: true }, { endDate: { gte: now } }] };
+    const endingSoon = sortBy === 'ending_soon';
     let saleStatusWhere = {};
     if (saleStatus === 'active') {
       saleStatusWhere = {
@@ -88,7 +90,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
         { title: { contains: q, mode: 'insensitive' } },
         { description: { contains: q, mode: 'insensitive' } },
       ],
-      sale: { status: 'PUBLISHED', ...saleStatusWhere },
+      sale: { status: 'PUBLISHED', ...saleStatusWhere, ...(endingSoon ? { AND: [notEnded] } : {}) }, // a sale that is over isn't ending soon
       // AND-ed, not spread: PUBLIC_ITEM_FILTER's own `status` key used to overwrite status: 'AVAILABLE' (2026-10-13)
       AND: [PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }, notEmbargoedForPublicWhere(now)],
     };
@@ -118,7 +120,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
       itemOrderBy = { price: 'asc' };
     } else if (sortBy === 'price_desc') {
       itemOrderBy = { price: 'desc' };
-    } else if (sortBy === 'ending_soon') {
+    } else if (endingSoon) {
       itemOrderBy = [{ sale: { isOngoing: 'asc' } }, { sale: { endDate: 'asc' } }, { createdAt: 'desc' }]; // nested form for a related sale; ongoing sales have no real end, so they come last
     }
 
@@ -134,6 +136,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
               state: true,
               startDate: true,
               endDate: true,
+              isOngoing: true,
               photoUrls: true,
               isAuctionSale: true,
               saleType: true,
@@ -142,7 +145,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
             },
             take: limit,
             skip: type === 'sales' ? skip : 0,
-            orderBy: { startDate: 'asc' },
+            orderBy: endingSoon ? [{ isOngoing: 'asc' as const }, { endDate: 'asc' as const }] : { startDate: 'asc' as const },
           })
         : Promise.resolve([]),
       type !== 'sales'
@@ -231,6 +234,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
             id: { in: Array.from(saleIdsToFetch) },
             status: 'PUBLISHED',
             deletedAt: null,
+            ...notEnded,
           },
           select: {
             id: true,
@@ -240,6 +244,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
             state: true,
             startDate: true,
             endDate: true,
+            isOngoing: true,
             photoUrls: true,
             isAuctionSale: true,
             saleType: true,
@@ -250,7 +255,9 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
         // Merge: deduplicate by ID, keep the original sale results and add any new ones
         const saleIdSet = new Set(finalSalesResult.map((s: any) => s.id));
         const newSales = salesFromMatches.filter((s: any) => !saleIdSet.has(s.id));
-        finalSalesResult = [...finalSalesResult, ...newSales].slice(0, limit);
+        const merged = [...finalSalesResult, ...newSales];
+        if (endingSoon) merged.sort((a, b) => Number(a.isOngoing) - Number(b.isOngoing) || a.endDate.getTime() - b.endDate.getTime());
+        finalSalesResult = merged.slice(0, limit);
       }
     }
 

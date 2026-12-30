@@ -81,6 +81,31 @@ describe('GET /api/search item sort', () => {
     expect(await orderFor('ending_soon')).toEqual([{ sale: { isOngoing: 'asc' } }, { sale: { endDate: 'asc' } }, { createdAt: 'desc' }]);
   });
 
+  it('ending soon leaves out items of a sale that is over; other sorts keep the filter they had', async () => {
+    await orderFor('ending_soon');
+    expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({
+      status: 'PUBLISHED',
+      AND: [{ OR: [{ isOngoing: true }, { endDate: { gte: expect.any(Date) } }] }],
+    });
+    await orderFor('recent');
+    expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({ status: 'PUBLISHED' });
+  });
+
+  it('ending soon puts the sale that ends first at the top, and always-open ones last, matches by item included', async () => {
+    const day = (n: number) => new Date(Date.UTC(2099, 0, n));
+    const sale = (id: string, end: Date, isOngoing = false) => ({ id, title: id, startDate: day(1), endDate: end, isOngoing, city: 'Paw Paw', state: 'MI' });
+    mockPrisma.organizer.findMany.mockResolvedValue([{ id: 'org' }]);
+    mockPrisma.sale.findMany
+      .mockResolvedValueOnce([sale('later', day(9)), sale('shop', day(2), true)])
+      .mockResolvedValueOnce([{ id: 'soon' }])
+      .mockResolvedValueOnce([sale('soon', day(3))]);
+    const res = makeRes();
+    await searchHandler()({ query: { q: 'chair', type: 'sales', sortBy: 'ending_soon' } }, res);
+    expect(res.statusCode).toBe(200);
+    expect(mockPrisma.sale.findMany.mock.calls[0][0].orderBy).toEqual([{ isOngoing: 'asc' }, { endDate: 'asc' }]);
+    expect(res.body.sales.map((s: any) => s.id)).toEqual(['soon', 'later', 'shop']);
+  });
+
   it('the other sorts are known item fields, and anything else is newest first', async () => {
     expect(await orderFor('price_asc')).toEqual({ price: 'asc' });
     expect(await orderFor('price_desc')).toEqual({ price: 'desc' });

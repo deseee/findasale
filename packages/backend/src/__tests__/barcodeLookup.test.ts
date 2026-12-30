@@ -101,6 +101,17 @@ describe('a product number', () => {
     expect(askedPath(1)).toBe('/buy/browse/v1/item/v1%7C10%7C0');
   });
 
+  it('of the listings that agree, reads the one with the plainest full title, not the first one', async () => {
+    ebaySays([
+      listing({ itemId: 'v1|20|0', title: 'Acme pumps. Acme AP-40 Water Pump/Garden Hose set' }),
+      listing({ itemId: 'v1|21|0', title: 'Acme Pump' }),
+      listing({ itemId: 'v1|22|0', title: 'Acme AP-40 Water Pump' }),
+      listing({ itemId: 'v1|23|0', title: 'Water Pump Acme AP-40 NEW' }),
+    ]);
+    await lookupByBarcode(UPC, 'UPC');
+    expect(askedPath(1)).toBe('/buy/browse/v1/item/v1%7C22%7C0');
+  });
+
   it('an EAN or ISBN comes back as an EAN; an ISBN-10 is asked for as its ISBN-13', async () => {
     ebaySays([listing()], full({ gtin: EAN }));
     expect(await lookupByBarcode(EAN, 'EAN-13')).toMatchObject({ ean: EAN, upc: undefined });

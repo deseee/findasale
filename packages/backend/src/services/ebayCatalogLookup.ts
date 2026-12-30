@@ -147,14 +147,21 @@ function sameProduct(a: any, b: any): boolean {
   return shared >= 2 && shared >= Math.min(x.size, y.size) / 2;
 }
 
-/** The listing most of the others agree with, and how many (itself included) do. Null unless that is more than half. */
+/** The clearest listing of the product most of them name, and how many name it. Null unless that is more than half. */
 function agreedListing(listings: any[]): { listing: any; agreeing: number } | null {
   let best: { listing: any; agreeing: number } | null = null;
   for (const listing of listings) {
     const agreeing = 1 + listings.filter((other) => other !== listing && sameProduct(listing, other)).length;
     if (!best || agreeing > best.agreeing) best = { listing, agreeing };
   }
-  return best && best.agreeing > listings.length / 2 ? best : null;
+  if (!best || best.agreeing <= listings.length / 2) return null;
+  // Of the listings that agree, the one whose title has the words most of them use and few others (a bundle names an extra game, say).
+  const agreeing = listings.filter((l) => l === best!.listing || sameProduct(best!.listing, l));
+  const words = agreeing.map((l) => titleWords(l.title));
+  const score = (l: any): number =>
+    Array.from(titleWords(l.title)).reduce((n, w) => n + (words.filter((other) => other.has(w)).length > agreeing.length / 2 ? 1 : -1), 0);
+  const listing = agreeing.reduce((a, b) => (score(b) > score(a) ? b : a));
+  return { listing, agreeing: best.agreeing };
 }
 
 // ── eBay calls ──────────────────────────────────────────────────────────────
