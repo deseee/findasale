@@ -3257,7 +3257,7 @@ async function checkSavedSearchAlerts() {
       title: 'FindA.Sale -- new match for "' + m.name + '"',
       message: m.count === 1 && firstItem
         ? firstItem.title + (firstItem.price != null ? ' -- $' + firstItem.price : '')
-        : (firstItem ? firstItem.title + ' and ' + (m.count - 1) + ' more new item' + (m.count === 2 ? '' : 's') : m.count + ' new items') + '. Click to see them all.',
+        : (firstItem ? firstItem.title + ' and ' + (m.count - 1) + ' more new item' + (m.count === 2 ? '' : 's') : m.count + ' new items') + (m.searchPathIgnoresDistance ? '. Click to open the search, which also shows sales farther away.' : '. Click to see them all.'),
       priority: 1
     });
   }
