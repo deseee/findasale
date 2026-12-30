@@ -133,6 +133,22 @@ export function forgetDraftSale(key: string, id: string): void {
   tryStorage(() => { if (parse(window.localStorage.getItem(OLD_SALE))?.id === id) window.localStorage.removeItem(OLD_SALE); }, undefined);
 }
 
+interface Get { get: (url: string) => Promise<{ data: any }> }
+/**
+ * The sale as its owner sees it. This address answers visitors too: once the short-lived sign-in cookie has run out it says 404
+ * for a draft, as if the sale was deleted. So a 404 only counts after a call that needs a sign-in, which renews the session
+ * (lib/api.ts). When that fails nothing is known of the sale, and its error is thrown.
+ */
+export async function getOwnSale(api: Get, id: string): Promise<{ data: any }> {
+  try {
+    return await api.get(`/sales/${id}`);
+  } catch (error) {
+    if ((error as { response?: { status?: number } })?.response?.status !== 404) throw error;
+    await api.get('/users/me');
+    return api.get(`/sales/${id}`);
+  }
+}
+
 /** The form is done: its sale is published, or goes on in add-items. */
 export function finishDraft(key: string, { id, savedAs }: DraftSale, owner: string): void {
   putSale(key, { id, savedAs, owner, done: [...(readSales()[key]?.done ?? []), id] });

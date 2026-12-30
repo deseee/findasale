@@ -10,7 +10,7 @@ const entry: GuideEntry = {
   videoUrl: undefined,
   body: `# How ranks work (Initiate to Grandmaster)
 
-There are six shopper ranks on FindA.Sale, from Initiate to Grandmaster. Your rank reflects your activity history on the platform: how much you've hunted, posted, and engaged. It appears on your profile and affects a few things that matter.
+There are five shopper ranks on FindA.Sale, from Initiate to Grandmaster. Your rank reflects your activity history on the platform: how much you've hunted, posted, and engaged. It appears on your profile and affects a few things that matter.
 
 ---
 
@@ -87,7 +87,16 @@ Post hauls, refer friends, and keep your login streak going. Those are the highe
 VO: "Every shopper starts as an Initiate. Your rank goes up from there."
 
 **[0:07–0:14]**
-*Shot: Six rank badges scr`,
+*Shot: Five rank badges scroll past, from Initiate to Grandmaster.*
+VO: "There are five ranks. Visit sales, buy, and post your hauls, and the XP moves you up."
+
+**[0:15–0:22]**
+*Shot: Hold timer on an item, with a longer time at each rank.*
+VO: "Every new rank lets you hold items longer, from 30 minutes up to 90."
+
+**[0:23–0:30]**
+*Shot: Guild Primer page, scrolling through the ranks.*
+VO: "See what each rank takes, and what you get for it, in the Guild Primer."`,
 };
 
 export default entry;

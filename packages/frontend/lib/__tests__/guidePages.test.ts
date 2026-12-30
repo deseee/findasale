@@ -15,6 +15,7 @@ import { textForReaders } from '../guideText';
 
 (globalThis as any).React = React; // the .tsx files get the classic JSX transform here
 const page = require('../../pages/guides/[slug].tsx');
+const organizerGuide = require('../../pages/guide.tsx').default; // /guide, with sections of its own
 
 const pages = path.join(__dirname, '../../pages');
 const read = async (guide: GuideEntry) => {
@@ -39,6 +40,7 @@ test('no guide shows a reader its markup or the script of its video', async () =
 
 test('every link in a guide leads to a page that is there', async () => {
   let links = 0;
+  const sections = renderToStaticMarkup(React.createElement(organizerGuide));
   for (const guide of guides) {
     const { html, props } = await read(guide);
     for (const href of hrefs(html).filter((h) => !h.startsWith('https://finda.sale/'))) {
@@ -50,7 +52,7 @@ test('every link in a guide leads to a page that is there', async () => {
         const [name, section] = href.slice(1).split('#');
         const file = ['.tsx', '/index.tsx'].map((end) => path.join(pages, name + end)).find((f) => fs.existsSync(f));
         assert.ok(file, `${guide.slug}: ${href}`);
-        if (section) assert.ok(fs.readFileSync(file!, 'utf8').includes(`id: '${section}'`), `${guide.slug}: ${href}`);
+        if (section) assert.ok(name === 'guide' && sections.includes(` id="${section}"`), `${guide.slug}: ${href}`);
       }
     }
     // As many as were written, so none of them is only text now.
@@ -73,6 +75,31 @@ test('the scripts stay in the data, and only they are left out', () => {
     if (!withScript.includes(guide)) assert.deepEqual(words(shown), words(guide.body), guide.slug);
   }
   assert.match(textForReaders(getGuideBySlug('holds-for-shoppers')!.body, () => false), /\*Last updated: 2026-05-16\*$/);
+});
+
+test('no guide stops in the middle of a sentence, a question or its video', () => {
+  const cut: string[] = [];
+  for (const { slug, body } of guides) {
+    const lines = body.split('\n').map((line) => line.trim()).filter((line) => line && line !== '---');
+    const odd = (text: string, mark: string) => text.split(mark).length % 2 === 0;
+    lines.forEach((line, i) => {
+      const last = i === lines.length - 1;
+      const isText = !/^(#|- |\d+\. |\|)/.test(line);
+      const problems = [
+        (last || isText) && !/[.!?:"”)\]*`|\d]$/.test(line) && 'no end',
+        (odd(line, '**') || odd(line, '`') || line.split('(').length !== line.split(')').length) && 'left open',
+        /^\*\*Q\b/.test(line) && (last || /^(\*\*Q|#)/.test(lines[i + 1])) && 'no answer',
+      ].filter(Boolean);
+      if (problems.length) cut.push(`${slug}: ${problems.join(', ')}: ${line.slice(-60)}`);
+    });
+    if (odd(body, '"')) cut.push(`${slug}: a quote that isn't closed`);
+    // "30-second vertical" with [0:23–0:30] as its last shot.
+    const [, seconds] = /\b(\d+)-second\b[^]*\[\d:\d\d/.exec(body) ?? [];
+    const [, m, s] = Array.from(body.matchAll(/\[\d:\d\d–(\d):(\d\d)[\]\s]/g)).pop() ?? [];
+    // One was timed 5 seconds shorter than it says, with its last words in it.
+    if (seconds && m && Number(seconds) - (Number(m) * 60 + Number(s)) > 5) cut.push(`${slug}: the video stops at ${m}:${s} of ${seconds} seconds`);
+  }
+  assert.deepEqual(cut, []);
 });
 
 test('links, tables and lists', () => {

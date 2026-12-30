@@ -31,7 +31,7 @@ import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddres
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
 import { NO_PHOTOS, parseStoredPhotos, photosChanged, savePhotoChanges, seenPhotos, type SalePhotos } from '../../lib/salePhotos';
 import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, moveOutInstant, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, withSameHoursEachDay, type SaleHoursFields } from '../../lib/saleDateForm';
-import { draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, isFinishedAs, keepDraftInTab, newDraftKey, readDraft, rememberDraftSale, saveDraft as storeDraft, saveDraftPhotos, saveDraftSale, type DraftSale } from '../../lib/saleDraft';
+import { draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, getOwnSale, isFinishedAs, keepDraftInTab, newDraftKey, readDraft, rememberDraftSale, saveDraft as storeDraft, saveDraftPhotos, saveDraftSale, type DraftSale } from '../../lib/saleDraft';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -2542,7 +2542,7 @@ const CreateSalePage: React.FC = () => {
     if (!draftOwnerChecked || !serverSaleId || photosKnownFor.current === serverSaleId) return;
     let current = true;
     setPhotosLoading('busy');
-    api.get(`/sales/${serverSaleId}`)
+    getOwnSale(api, serverSaleId)
       .then(({ data }) => {
         if (!current) return;
         if (data?.status !== 'DRAFT') return setServerSale(null); // published meanwhile: this form doesn't touch it any more
@@ -2746,7 +2746,7 @@ const CreateSalePage: React.FC = () => {
       key: form.draftKey,
       content,
       mine: serverSale,
-      statusOf: async (id) => (await api.get(`/sales/${id}`)).data?.status,
+      statusOf: async (id) => (await getOwnSale(api, id)).data?.status,
       update: async (existing) => {
         // status is never accepted by the sale schema; leave it out of the update. Photos go by themselves, if changed here.
         const { status: _status, photoUrls: _photoUrls, ...updateBody } = payload;

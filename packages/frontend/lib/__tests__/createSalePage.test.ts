@@ -45,6 +45,8 @@ let firstSaleIsFree = false;
 let failure: { on: RegExp; when: 'before' | 'after'; status?: number } | null = null;
 /** Happens on the server right after a GET was answered. */
 let afterLook: (() => void) | null = null;
+/** The sign-in cookie, which is gone after a while. A call that needs it gets a new one first (lib/api.ts), as long as the session lives. */
+let signedIn: 'yes' | 'cookie ran out' | 'session ended' = 'yes';
 
 const refuse = (status: number, data: object = {}) => Object.assign(new Error(`HTTP ${status}`), { response: { status, data } });
 async function serve(method: string, url: string, body: any) {
@@ -56,7 +58,7 @@ async function serve(method: string, url: string, body: any) {
     return { ...sale, isFirstSaleFreePro: firstSaleIsFree };
   }
   const sale = sales.find((s) => s.id === id);
-  if (!sale) throw refuse(404);
+  if (!sale || (signedIn !== 'yes' && sale.status !== 'PUBLISHED')) throw refuse(404); // to a visitor a draft isn't there
   if (action === 'status') sale.status = body.status;
   else if (method === 'PUT') {
     const { onlyIfDraft, ...fields } = body;
@@ -69,6 +71,11 @@ const call = (method: string) => async (url: string, body?: any) => {
   calls.push(`${method} ${url}`);
   const fails = failure?.on.test(`${method} ${url}`) ? failure : null;
   if (fails?.when === 'before') throw fails.status ? refuse(fails.status) : new Error('Network Error');
+  // Anybody may look at a sale. That goes through without the cookie, so nothing renews it.
+  if (signedIn !== 'yes' && !(method === 'GET' && /^\/sales\/[^/]+$/.test(url))) {
+    if (signedIn === 'session ended') throw refuse(401);
+    signedIn = 'yes';
+  }
   const data = await serve(method, url, body && JSON.parse(JSON.stringify(body)));
   if (fails) throw new Error('Network Error');
   if (method === 'GET') { afterLook?.(); afterLook = null; }
@@ -194,6 +201,7 @@ afterEach(async () => {
   pushes = [];
   failure = null;
   afterLook = null;
+  signedIn = 'yes';
   firstSaleIsFree = false;
 });
 
@@ -322,4 +330,54 @@ test('a draft that is still a draft is updated, also after a reload', async () =
   await two.fill('Summer sale', '77 Pine Ave', '2099-06-05');
   await two.publish();
   assert.deepEqual(live(), [SECOND]);
+});
+
+/** A draft that was saved to the account an hour ago, with the page still open. */
+async function savedDraft() {
+  const [one, two] = await twoTabs();
+  await two.close();
+  calls = [];
+  return one;
+}
+
+test('the sign-in cookie ran out: the draft is still there, and stays the one sale', async () => {
+  const tab = await savedDraft();
+  signedIn = 'cookie ran out';
+  await tab.publish();
+  assert.match(tab.text(), /is live/);
+  assert.deepEqual(live(), [FIRST]);
+  assert.equal(calls.includes('POST /sales'), false);
+});
+
+test('the session ended: nothing is known of the draft, so no second sale and the form stays', async () => {
+  const tab = await savedDraft();
+  signedIn = 'session ended';
+  await tab.publish();
+  assert.doesNotMatch(tab.text(), /is live/);
+  signedIn = 'yes'; // signed in again
+  await tab.reload();
+  assert.match(tab.text(), /Saved as draft/);
+  await tab.toReview();
+  await tab.publish();
+  assert.deepEqual(live(), [FIRST]);
+});
+
+test('a page that opens without the cookie keeps its draft', async () => {
+  const tab = await savedDraft();
+  signedIn = 'cookie ran out';
+  await tab.reload();
+  assert.match(tab.text(), /Saved as draft/);
+  await tab.toReview();
+  await tab.publish();
+  assert.deepEqual(live(), [FIRST]);
+});
+
+test('a draft that really was deleted becomes a new sale', async () => {
+  const tab = await savedDraft();
+  sales[0].id = 'deleted';
+  signedIn = 'cookie ran out';
+  await tab.publish();
+  assert.match(tab.text(), /is live/);
+  assert.deepEqual(live(), [['Weekend sale', '12 Oak St', 'DRAFT'], FIRST]);
+  assert.equal(calls.filter((c) => c === 'POST /sales').length, 1);
 });
