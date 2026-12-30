@@ -161,6 +161,22 @@ test('warnings on create-sale have a contrast of 4.5 on every background, in bot
   assert.match(read('tailwind.config.js'), /700: '#9A3412'/);
 });
 
+test('"Above target" and the other greens on create-sale have a contrast of 4.5, in both themes', () => {
+  const create = read('pages/organizer/create-sale.tsx');
+  for (const theme of ['DARK', 'LIGHT']) {
+    const block = new RegExp(`const ${theme} = \\{([\\s\\S]*?)\\n\\};`).exec(create)![1];
+    const color = (name: string) => new RegExp(`\\b${name}: '(#[0-9A-Fa-f]{6})'`).exec(block)![1];
+    // The page, the cards, and accentInk: the tick on a step that is done.
+    for (const other of ['bg', 'surface', 'surfaceElevated', 'accentInk']) {
+      const found = contrast(color('success'), color(other));
+      assert.ok(found >= 4.5, `${theme} ${other}: ${found.toFixed(2)}`); // was 4.48 on the light page
+    }
+  }
+  // The green of the site, not one of its own.
+  assert.match(create, /success: '#3E6E53'/);
+  assert.match(read('tailwind.config.js'), /600: '#3E6E53'/);
+});
+
 test('small helper text on create-sale and edit-sale has a contrast of 4.5 on every background, in both themes', () => {
   const create = read('pages/organizer/create-sale.tsx');
   const mix = (rgb: number[], a: number, bg: string) =>

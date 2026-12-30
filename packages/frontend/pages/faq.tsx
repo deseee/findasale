@@ -344,8 +344,8 @@ const organizerFAQs: FAQItem[] = [
     question: 'What\'s the difference between SIMPLE, PRO, and TEAMS?',
     answer: (
       <>
-        SIMPLE is free. You get everything you need to run a single sale with unlimited items, and from your second sale you can add an optional $9.99 upgrade to one sale for 10 photos per item, 500 auto tags, the Flip Report and the Virtual Queue. PRO ($29/month) unlocks bulk operations, analytics, export tools, and more.
-        TEAMS ($79/month) adds multi-user workspaces with roles and permissions and the Command Center for organizations that run sales together.
+        SIMPLE is free. You get everything you need to run one sale at a time with unlimited items, and from your second sale you can add an optional $9.99 upgrade to one sale for 10 photos per item, 500 auto tags, the Flip Report and the Virtual Queue. PRO ($29/month) runs up to 3 sales at once and unlocks bulk operations, analytics, export tools, and more.
+        TEAMS ($79/month) has no limit on sales at once and adds multi-user workspaces with roles and permissions and the Command Center for organizations that run sales together.
       </>
     ),
   },

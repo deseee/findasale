@@ -27,14 +27,14 @@ const entry: GuideEntry = {
 
 The automatic Day 2 and Day 3 markdowns and the Re-tag List are free on every plan, so you never need to upgrade just to clear a multi-day sale.
 
-You can run a complete sale on Simple: create it, add items, publish, sell, and collect your payout. The only hard limit is one active sale at a time. If you need to run two sales simultaneously, you'll need Pro.
+You can run a complete sale on Simple: create it, add items, publish, sell, and collect your payout. The only hard limit is one active sale at a time. If you need to run two or three sales simultaneously, you'll need Pro. For more than three, you'll need Teams.
 
 ---
 
 ## Pro: $29/month
 
 **What you get:**
-- Unlimited simultaneous sales
+- Up to 3 active sales at a time
 - Everything in Simple
 - Inventory: keep unsold items in a persistent inventory and pull them into your next sale
 - Text updates: text the shoppers who opted in to updates for a sale
@@ -55,6 +55,7 @@ The markdown cycles feature is worth calling out separately. The standard 50% of
 
 **What you get:**
 - Everything in Pro
+- No limit on active sales
 - Shopify sync: push your inventory to your Shopify store
 - Consignor portal: clients submit items, you review and price
 - Consignor payouts: see what each consignor is owed and record what you paid them (paid through Square or settled by you)
@@ -105,7 +106,7 @@ Yes. Go to Settings → Subscription and select a lower plan. The downgrade take
 **What happens to your data when you downgrade:**
 - All your sales and items are preserved. Nothing is deleted.
 - Features beyond your new tier become read-only. For example, if you downgrade from Teams to Pro, your consignor portal history is still visible: you just can't add new consignors until you upgrade again.
-- If you downgrade from Pro to Simple with multiple active sales, your existing sales stay active. You won't be able to create new sales until you're back to one active at a time.
+- If you downgrade with more active sales than your new plan allows, your existing sales stay active. You can create or publish another one when fewer are active than the limit of that plan: 1 on Simple, 3 on Pro.
 
 ---
 
@@ -121,7 +122,7 @@ Yes. The platform fee applies on all plans, at 8% in person and 9.5% online on S
 Yes, but they'd share one login. If you need separate logins with different permissions, that's what the staff account feature in Teams is for.
 
 **What if I run a mix of sale types: yard sales some months, auctions others?**
-Every plan supports estate sales, yard sales, auctions, flea markets, dorm sales and vendor booth sales. A Storefront, the always-open kind, needs Teams. You can run a yard sale and an auction under the same account. The plan limits (one active sale at a time on Simple, unlimited on Pro and Teams) apply across all sale types combined.
+Every plan supports estate sales, yard sales, auctions, flea markets, dorm sales and vendor booth sales. A Storefront, the always-open kind, needs Teams. You can run a yard sale and an auction under the same account. The plan limits (active sales at a time: 1 on Simple, 3 on Pro, no limit on Teams) apply across all sale types combined.
 
 **Are community appraisals a Pro feature?**
 No. Community appraisals are open to every plan, Simple included. They are paid for with Guild XP instead of a subscription: a request costs a minimum of 250 XP, and you set the price. A higher offer tends to bring better responses.

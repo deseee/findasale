@@ -4,11 +4,17 @@ import { prisma } from '../lib/prisma';
 import Anthropic from '@anthropic-ai/sdk';
 import { isAICostCeilingExceeded, trackAITokens, recordApiUsage, ANTHROPIC_COST_PER_M_TOKENS, recordAnthropicUsageOrEstimate, isAIDailyCallCapAvailable, trackAICall } from '../lib/aiCostTracker';
 import { isAnthropicCreditError, alertAnthropicCreditExhausted } from '../lib/anthropicError';
+import { getTierLimit, type SubscriptionTier } from '../constants/tierLimits';
 
 // In-memory rate limiting map: userId -> { count, resetTime }
 const chatRateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const DAILY_LIMIT = 20;
 const RESET_INTERVAL = 24 * 60 * 60 * 1000; // 24 hours
+
+const salesAtOnce = (tier: SubscriptionTier): string => {
+  const limit = getTierLimit(tier, 'maxConcurrentSales');
+  return limit === Number.MAX_SAFE_INTEGER ? 'no limit' : String(limit);
+};
 
 interface ChatRequest {
   message: string;
@@ -131,6 +137,8 @@ export const postSupportChat = async (req: AuthRequest, res: Response) => {
 You help both Organizers (who list sales) and Shoppers (who attend sales).
 
 Respond concisely and helpfully. If you don't know the answer, suggest contacting support@finda.sale.
+
+How many published sales can run at the same time: ${salesAtOnce('SIMPLE')} on SIMPLE, ${salesAtOnce('PRO')} on PRO, ${salesAtOnce('TEAMS')} on TEAMS.
 
 Context about the user:
 - Name: ${user.name}

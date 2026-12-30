@@ -123,3 +123,14 @@ test('edit-sale builds its list from here, sends only what changed and shows the
   assert.equal(edit.match(/showStorefrontPlanError\(error\)\)/g)!.length, 3);
   for (const name of ['create-sale.tsx', 'edit-sale/[id].tsx']) assert.match(read(`../../pages/organizer/${name}`), /Storefront requires TEAMS/);
 });
+
+test('the guide to sale types says what the forms do', () => {
+  const guide = read('../../data/guides/entries/pick-the-right-sale-type.ts');
+  // edit-sale changes the type of a published sale too. It said "After you publish, sale type is locked", and to unpublish first.
+  assert.doesNotMatch(guide, /type is locked|before publishing, not after|unpublish/i);
+  assert.match(guide, /Open \*\*Edit Sale\*\*, choose another \*\*Sale Type\*\* and save\. That works before and after you publish/);
+  // Consignment is a closest fit under Storefront. It had a section and a row like a type of its own.
+  assert.deepEqual(SALE_SUBTYPES.RETAIL.map((s) => s.label), ['Storefront', 'Consignment Shop']);
+  assert.match(guide, /Choose \*\*Storefront\*\*, then \*\*Consignment Shop\*\* as the closest fit/);
+  assert.doesNotMatch(guide, /^## Consignment|^\| Consignment|Pick Consignment/m);
+});

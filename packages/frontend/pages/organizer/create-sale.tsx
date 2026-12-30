@@ -31,6 +31,7 @@ import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddres
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
 import { NO_PHOTOS, parseStoredPhotos, photosChanged, savePhotoChanges, seenPhotos, type SalePhotos } from '../../lib/salePhotos';
 import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, moveOutInstant, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, withSameHoursEachDay, type SaleHoursFields } from '../../lib/saleDateForm';
+import { draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, keepDraftInTab, newDraftKey, readDraft, rememberDraftSale, saveDraft as storeDraft, saveDraftPhotos, saveDraftSale, type DraftSale } from '../../lib/saleDraft';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -75,7 +76,7 @@ const LIGHT = {
   accent: '#C2410C', // brand CTA orange (2026-10-23, Patrick-approved): accentInk #FBF8F2 on it = 4.89:1, white = 5.18:1 (WCAG AA). Was #B34A22, then #C8552B.
   accentSoft: 'rgba(194,65,12,0.10)',
   accentInk: '#FBF8F2',
-  success: '#3F7A4B',
+  success: '#3E6E53', // sage-600: 5.1:1 on bg. Was #3F7A4B, 4.48
   warn: '#9A3412', // amber-700: 6.4:1 on bg. Was #A87420, 3.5 to 4.0
   error: '#B42318', // 6.2:1 on surface
   chipBg: 'rgba(20,18,14,0.05)',
@@ -95,6 +96,7 @@ interface VendorBoothOption {
 }
 
 interface WizardFormData extends SaleHoursFields {
+  draftKey: string; // which form this is (lib/saleDraft.ts)
   // Step 1
   saleType: SaleTypeKey | '';
   saleSubtype: string;
@@ -244,7 +246,7 @@ const TAG_OPTIONS = [
   'Records', 'Art',
 ];
 
-const DEFAULT_FORM: WizardFormData = {
+const DEFAULT_FORM: Omit<WizardFormData, 'draftKey'> = {
   saleType: '',
   saleSubtype: '',
   pickedSubtypes: {},
@@ -281,48 +283,7 @@ const DEFAULT_FORM: WizardFormData = {
   moveOutDate: '',
 };
 
-const DRAFT_KEY = 'findasale_create_sale_draft';
-// When the local draft was last written (ms epoch), so the sidebar can say when a restored draft was saved.
-const DRAFT_SAVED_AT_KEY = 'findasale_create_sale_draft_saved_at';
-// The photos of the local draft (lib/salePhotos.ts), so a reload doesn't leave the ones that aren't on the server yet behind.
-const DRAFT_PHOTOS_KEY = 'findasale_create_sale_draft_photos';
-// The DRAFT sale already created on the server for this wizard run (2026-10-13). If POST /sales
-// succeeded but the follow-up publish failed (tier limit, network, empty-sale 409), a retry must
-// update this sale instead of POSTing a duplicate. Cleared when the wizard completes or on "Start fresh".
-const DRAFT_SERVER_SALE_KEY = 'findasale_create_sale_draft_server_sale';
-// 2026-10-23 (first-sale QA): the user id the stored draft belongs to. The keys above are per browser,
-// so on a shared device one account's half-finished sale (its address, its server DRAFT id) showed up
-// in another account's wizard. A draft whose owner does not match the signed-in user is discarded.
-const DRAFT_OWNER_KEY = 'findasale_create_sale_draft_owner';
-
-interface WizardServerSale {
-  id: string;
-  /** Flags only the POST /sales response carries; kept so a retried publish still shows the right screen. */
-  isFirstSaleFreePro?: boolean;
-  firstSaleUnlocked?: boolean;
-}
-
-function readStoredServerSale(): WizardServerSale | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(DRAFT_SERVER_SALE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed.id === 'string' && parsed.id ? parsed as WizardServerSale : null;
-  } catch {
-    return null;
-  }
-}
-
-function clearStoredWizardDraft() {
-  try {
-    localStorage.removeItem(DRAFT_KEY);
-    localStorage.removeItem(DRAFT_SAVED_AT_KEY);
-    localStorage.removeItem(DRAFT_PHOTOS_KEY);
-    localStorage.removeItem(DRAFT_SERVER_SALE_KEY);
-    localStorage.removeItem(DRAFT_OWNER_KEY);
-  } catch { /* ignore */ }
-}
+const newForm = (): WizardFormData => ({ ...DEFAULT_FORM, draftKey: newDraftKey() });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SHARED PRIMITIVES
@@ -2393,30 +2354,17 @@ const CreateSalePage: React.FC = () => {
   const c = isDark ? DARK : LIGHT;
 
   const [currentStep, setCurrentStep] = useState(1);
-  const [form, setForm] = useState<WizardFormData>(() => {
-    // Restore draft from localStorage
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem(DRAFT_KEY);
-        if (saved) return { ...DEFAULT_FORM, ...JSON.parse(saved) };
-      } catch { /* ignore */ }
-    }
-    return DEFAULT_FORM;
-  });
+  const [restored] = useState(() => (typeof window === 'undefined' ? null : readDraft()));
+  const [form, setForm] = useState<WizardFormData>(() => (restored ? { ...DEFAULT_FORM, ...restored.form } : newForm()));
   // Was the form restored from a local draft on first render? Drives the "Start fresh" notice.
-  const [restoredFromDraft, setRestoredFromDraft] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try { return !!localStorage.getItem(DRAFT_KEY); } catch { return false; }
-  });
-  // The DRAFT sale this wizard already created on the server, if any (see DRAFT_SERVER_SALE_KEY).
-  const [serverSale, setServerSale] = useState<WizardServerSale | null>(() => readStoredServerSale());
+  const [restoredFromDraft, setRestoredFromDraft] = useState(!!restored);
+  // The DRAFT sale this form was already saved as, if any. If POST /sales succeeded but the publish failed (tier limit,
+  // network, empty-sale 409), a retry updates this sale instead of making another one.
+  const [serverSale, setServerSale] = useState<DraftSale | null>(() => (restored ? draftSale(restored.form.draftKey, restored.form.title) : null));
   const [saveDraftBusy, setSaveDraftBusy] = useState(false);
   // "Start fresh" notice for a restored draft whose dates already passed: dismissed by either button.
   const [staleDraftDismissed, setStaleDraftDismissed] = useState(false);
-  const [photos, setPhotos] = useState<SalePhotos>(() => {
-    if (typeof window === 'undefined') return NO_PHOTOS;
-    try { return parseStoredPhotos(localStorage.getItem(DRAFT_PHOTOS_KEY)); } catch { return NO_PHOTOS; }
-  });
+  const [photos, setPhotos] = useState<SalePhotos>(() => (restored ? parseStoredPhotos(restored.photos) : NO_PHOTOS));
   const photoUrls = photos.urls;
   const setPhotoUrls = useCallback((next: React.SetStateAction<string[]>) => {
     setPhotos(p => ({ ...p, urls: typeof next === 'function' ? next(p.urls) : next }));
@@ -2434,17 +2382,8 @@ const CreateSalePage: React.FC = () => {
   const [draftRefusal, setDraftRefusal] = useState<StorefrontRefusal | null>(null);
   const [showProModal, setShowProModal] = useState(false);
   const [publishedSaleId, setPublishedSaleId] = useState<string | null>(null);
-  const [lastSaved, setLastSaved] = useState<Date | null>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      if (!localStorage.getItem(DRAFT_KEY)) return null;
-      const ts = Number(localStorage.getItem(DRAFT_SAVED_AT_KEY));
-      // A draft from before this key existed still counts as saved on this device (time unknown: epoch 0).
-      return Number.isFinite(ts) && ts > 0 ? new Date(ts) : new Date(0);
-    } catch {
-      return null;
-    }
-  });
+  // Epoch 0: saved on this device, time unknown.
+  const [lastSaved, setLastSaved] = useState<Date | null>(() => (restored ? new Date(restored.savedAt) : null));
   const [isClient, setIsClient] = useState(false);
   const [published, setPublished] = useState(false);
   // Guided first-sale flow (2026-10-12): a wizard sale always has zero items at publish time,
@@ -2529,28 +2468,24 @@ const CreateSalePage: React.FC = () => {
     }
   }, [authLoading, user, router]);
 
-  // Owner check for a restored local draft (see DRAFT_OWNER_KEY). Runs once the signed-in user is known;
-  // the page shows its loading state until then, so another account's draft is never rendered.
+  // 2026-10-23 (first-sale QA): the draft is kept per browser, so on a shared device one account's half-finished sale showed
+  // up in another account's wizard. Runs once the signed-in user is known; the page shows its loading state until then.
   const [draftOwnerChecked, setDraftOwnerChecked] = useState(false);
   useEffect(() => {
     if (authLoading || !user?.id || draftOwnerChecked) return;
-    let owner: string | null = null;
-    let hasDraft = false;
-    try {
-      owner = localStorage.getItem(DRAFT_OWNER_KEY);
-      hasDraft = !!localStorage.getItem(DRAFT_KEY) || !!localStorage.getItem(DRAFT_SERVER_SALE_KEY);
-    } catch { /* storage unavailable: nothing was restored */ }
-    // A draft with no owner predates this key and cannot be attributed to anyone: discard it too.
-    if (hasDraft && owner !== user.id) {
-      clearStoredWizardDraft();
-      setForm(DEFAULT_FORM);
-      setPhotos(NO_PHOTOS);
-      setRestoredFromDraft(false);
-      setServerSale(null);
-      setLastSaved(null);
+    forgetOthersDrafts(user.id);
+    let own = restored;
+    if (restored && restored.owner !== user.id) {
+      own = readDraft(); // the tab had somebody else's, the browser may still have one of this account
+      setForm(own ? { ...DEFAULT_FORM, ...own.form } : newForm());
+      setPhotos(own ? parseStoredPhotos(own.photos) : NO_PHOTOS);
+      setRestoredFromDraft(!!own);
+      setServerSale(own && draftSale(own.form.draftKey, own.form.title));
+      setLastSaved(own && new Date(own.savedAt));
     }
+    if (own) keepDraftInTab(own);
     setDraftOwnerChecked(true);
-  }, [authLoading, user?.id, draftOwnerChecked]);
+  }, [authLoading, user?.id, draftOwnerChecked, restored]);
 
   // A draft that is on the server already: its photos.
   const serverSaleId = serverSale?.id;
@@ -2567,37 +2502,26 @@ const CreateSalePage: React.FC = () => {
         }
         setPhotosLoading('done');
       })
-      .catch(() => { if (current) setPhotosLoading('failed'); });
+      .catch((error) => {
+        if (!current) return;
+        if (error?.response?.status !== 404) return setPhotosLoading('failed');
+        // The sale was deleted meanwhile. The photos known here go along to the new one.
+        forgetDraftSale(form.draftKey, serverSaleId);
+        setServerSale(null);
+      });
     return () => {
       current = false;
       setPhotosLoading('done');
     };
-  }, [draftOwnerChecked, serverSaleId, photosAttempt]);
+  }, [draftOwnerChecked, serverSaleId, photosAttempt, form.draftKey]);
 
-  // Auto-save to localStorage on every step transition
+  // Auto-save in this browser on every step transition
   const saveDraft = useCallback(() => {
-    if (typeof window === 'undefined') return;
     // Never write (or overwrite) a draft before it is known whose it is.
     if (!user?.id || !draftOwnerChecked) return;
-    try {
-      const now = new Date();
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(form));
-      localStorage.setItem(DRAFT_PHOTOS_KEY, JSON.stringify(photos));
-      localStorage.setItem(DRAFT_SAVED_AT_KEY, String(now.getTime()));
-      localStorage.setItem(DRAFT_OWNER_KEY, user.id);
-      setLastSaved(now);
-    } catch { /* ignore */ }
+    const now = new Date();
+    if (storeDraft({ form: { ...form }, photos: JSON.stringify(photos), savedAt: now.getTime(), owner: user.id })) setLastSaved(now);
   }, [form, photos, user?.id, draftOwnerChecked]);
-
-  const rememberServerSale = (next: WizardServerSale | null) => {
-    setServerSale(next);
-    try {
-      if (next) {
-        localStorage.setItem(DRAFT_SERVER_SALE_KEY, JSON.stringify(next));
-        if (user?.id) localStorage.setItem(DRAFT_OWNER_KEY, user.id);
-      } else localStorage.removeItem(DRAFT_SERVER_SALE_KEY);
-    } catch { /* ignore */ }
-  };
 
   // Is a restored draft out of date? Any set start or end date before today counts.
   const restoredDraftIsStale = (() => {
@@ -2609,9 +2533,9 @@ const CreateSalePage: React.FC = () => {
   const showStaleDraftNotice = restoredDraftIsStale && !staleDraftDismissed;
 
   const handleStartFresh = () => {
-    clearStoredWizardDraft();
+    forgetDraft(form.draftKey);
     setRestoredFromDraft(false);
-    setForm(DEFAULT_FORM);
+    setForm(newForm());
     setPhotos(NO_PHOTOS);
     setDraftRefusal(null);
     setServerSale(null);
@@ -2784,7 +2708,7 @@ const CreateSalePage: React.FC = () => {
     setPhotosLoading('done');
     setPhotos(p => seenPhotos(p, now ?? p.saved));
     // In this browser too, or a photo removed from the sale later would count as added here when the draft is restored.
-    try { if (now) localStorage.setItem(DRAFT_PHOTOS_KEY, JSON.stringify({ urls: now, saved: now })); } catch { /* ignore */ }
+    if (now) saveDraftPhotos(form.draftKey, { urls: now, saved: now });
   };
 
   // The location was deleted or belongs to someone else. It can only be picked again on step 2.
@@ -2801,42 +2725,50 @@ const CreateSalePage: React.FC = () => {
   // Shared publish call — used by both the normal Step5 "Publish now" button and the
   // one-click Retail-Mode-tier-gate recovery path below, so both go through identical
   // success/error handling instead of duplicating it.
-  // Creates the DRAFT sale on the server, or updates the one this wizard already created
-  // (duplicate-draft fix, 2026-10-13). Returns the sale id plus the server's current status.
-  const ensureServerSale = async (
-    payload: ReturnType<typeof buildPayload>
-  ): Promise<{ id: string; status: string | undefined; record: WizardServerSale }> => {
-    const existing = serverSale ?? readStoredServerSale();
-    if (existing?.id) {
-      try {
+  // Creates the DRAFT sale on the server, or updates the one this form was saved as before (duplicate-draft fix, 2026-10-13).
+  // Returns the sale id plus the server's current status.
+  const ensureServerSale = (payload: ReturnType<typeof buildPayload>): Promise<{ id: string; status: string | undefined; record: DraftSale }> =>
+    saveDraftSale({
+      key: form.draftKey,
+      name: payload.title,
+      mine: serverSale,
+      update: async (existing) => {
         // status is never accepted by the sale schema; leave it out of the update. Photos go by themselves, if changed here.
         const { status: _status, photoUrls: _photoUrls, ...updateBody } = payload;
         const { data, oldPinKept } = await saveSale(api, existing.id, updateBody);
         const savedPhotos = photosChanged(photos) ? await savePhotoChanges(api, existing.id, photos, data?.photoUrls) : data?.photoUrls;
         photosAreSaved(existing.id, savedPhotos);
+        setServerSale(existing);
         if (oldPinKept) showToast(OLD_PIN_KEPT, 'warning');
         return { id: existing.id, status: data?.status, record: existing };
-      } catch (error: unknown) {
+      },
+      // Deleted, or no longer ours. A 403 that says what is missing (a plan for a storefront, a vendor booth) is about the
+      // kind of sale, so the draft stays.
+      isGone: (error) => {
         const refused = (error as { response?: { status?: number; data?: { code?: string; error?: string } } })?.response;
-        // The remembered sale is gone or no longer ours: forget it and create a new one below. A 403 that says what is
-        // missing (a plan for a storefront, a vendor booth) is about the kind of sale, so the draft stays.
-        const saysWhy = !!(refused?.data?.code || refused?.data?.error);
-        if (refused?.status !== 404 && (refused?.status !== 403 || saysWhy)) throw error;
-        rememberServerSale(null);
-      }
-    }
-    const { lat, lng, ...withoutPin } = payload; // a new sale has no old position to drop
-    const response = await api.post('/sales', lat === null || lng === null ? withoutPin : payload);
-    const record: WizardServerSale = {
-      id: response.data.id,
-      isFirstSaleFreePro: !!response.data.isFirstSaleFreePro,
-      firstSaleUnlocked: !!response.data.achievements?.some(
-        (a: { key: string }) => a.key === 'FIRST_SALE_CREATED'
-      ),
-    };
-    photosAreSaved(record.id, payload.photoUrls);
-    rememberServerSale(record);
-    return { id: record.id, status: response.data.status, record };
+        return refused?.status === 404 || (refused?.status === 403 && !refused.data?.code && !refused.data?.error);
+      },
+      create: async () => {
+        const { lat, lng, ...withoutPin } = payload; // a new sale has no old position to drop
+        const response = await api.post('/sales', lat === null || lng === null ? withoutPin : payload);
+        const record: DraftSale = {
+          id: response.data.id,
+          isFirstSaleFreePro: !!response.data.isFirstSaleFreePro,
+          firstSaleUnlocked: !!response.data.achievements?.some(
+            (a: { key: string }) => a.key === 'FIRST_SALE_CREATED'
+          ),
+        };
+        photosAreSaved(record.id, payload.photoUrls);
+        rememberDraftSale(form.draftKey, record, user?.id ?? '');
+        setServerSale(record);
+        return { id: record.id, status: response.data.status, record };
+      },
+    });
+
+  // The sale is on its own from here: published, or on to add its items.
+  const wizardIsDone = (sale: DraftSale, name: string) => {
+    finishDraft(form.draftKey, sale, name, user?.id ?? '');
+    setServerSale(null);
   };
 
   const publishSale = async (
@@ -2872,9 +2804,7 @@ const CreateSalePage: React.FC = () => {
         window.gtag('event', 'sale_created', { sale_type: saleTypeForAnalytics.toLowerCase() });
       }
 
-      // Wizard complete: clear the local draft and the remembered server sale.
-      clearStoredWizardDraft();
-      setServerSale(null);
+      wizardIsDone(record, payload.title);
 
       if (record.isFirstSaleFreePro) {
         setShowProModal(true);
@@ -2921,8 +2851,7 @@ const CreateSalePage: React.FC = () => {
             'info'
           );
         }
-        clearStoredWizardDraft();
-        setServerSale(null);
+        wizardIsDone({ id: savedSaleId }, payload.title);
         router.push(`/organizer/add-items/${savedSaleId}`);
       } else if (err.response?.status === 403 && err.response?.data?.code === 'EMAIL_NOT_VERIFIED') {
         // 2026-10-23: this used to fall through to the generic toast ("Check your inbox for a
@@ -3087,9 +3016,8 @@ const CreateSalePage: React.FC = () => {
     setRetailTierError(null);
     setDraftRefusal(null);
     try {
-      const { id } = await ensureServerSale(buildPayload(toSave));
-      clearStoredWizardDraft();
-      setServerSale(null);
+      const { id, record } = await ensureServerSale(buildPayload(toSave));
+      wizardIsDone(record, toSave.title);
       showToast('Draft saved. Add items next.', 'success');
       router.push(`/organizer/add-items/${id}`);
     } catch (error: unknown) {

@@ -27,6 +27,7 @@ import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, 
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
 import { citySpellings } from '../utils/citySlug';
+import { isOwnLocation, LOCATION_NOT_THEIRS } from '../utils/ownLocation';
 import { isTrustedServerRequest } from '../middleware/rateLimitShared'; // 2026-10-23: getSale tells our ISR renderer a 404 is 'not public yet'
 import { saleGoneBodyForRow, prunedSaleGoneBody } from '../utils/saleGone'; // 2026-11-19: 410 SALE_GONE for removed sales (trusted renderer only)
 import { notifyNearbyFavorites } from '../services/rippleService'; // Phase 5: #51 Sale Ripples
@@ -865,11 +866,6 @@ const STOREFRONT_NEEDS_TEAMS = {
 const mayRunStorefront = (organizer: { subscriptionTier?: unknown } | null | undefined): boolean =>
   organizer?.subscriptionTier === 'TEAMS' || organizer?.subscriptionTier === 'ENTERPRISE';
 
-/** Sale.locationId points at a location of the workspace of the organizer the sale belongs to. */
-const LOCATION_NOT_THEIRS = { message: "That location was deleted or isn't yours. Please choose another one.", code: 'INVALID_LOCATION' };
-const isOwnLocation = async (locationId: string, organizerId: string | undefined): Promise<boolean> =>
-  !!organizerId && !!(await prisma.location.findFirst({ where: { id: locationId, workspace: { ownerId: organizerId } }, select: { id: true } }));
-
 export const createSale = async (req: AuthRequest, res: Response) => {
   try {
     const hasOrganizerRole = req.user?.roles?.includes('ORGANIZER') || req.user?.role === 'ORGANIZER';
@@ -1060,7 +1056,7 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
     const { saleDays: rawSaleDays, ...saleData } = saleUpdateSchema.parse(req.body);
 
     const existingSale = await prisma.sale.findUnique({ where: { id } });
-    if (!existingSale) return res.status(404).json({ message: 'Sale not found' });
+    if (!existingSale || existingSale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     if (!isAdmin) {
       const organizerProfile = await prisma.organizer.findUnique({ where: { userId: req.user.id } });
@@ -2170,7 +2166,7 @@ export const cloneSale = async (req: AuthRequest, res: Response) => {
 
     // Fetch the source sale
     const sourceSale = await prisma.sale.findUnique({ where: { id } });
-    if (!sourceSale) {
+    if (!sourceSale || sourceSale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 

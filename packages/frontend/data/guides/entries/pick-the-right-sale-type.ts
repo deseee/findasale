@@ -10,7 +10,7 @@ const entry: GuideEntry = {
   videoUrl: undefined,
   body: `Choosing the right sale type matters before you publish.
 It controls which features are available and how your sale appears in search.
-You can change it in edit-sale before publishing, not after.
+If you picked the wrong one, you can change it in **Edit Sale**, before and after you publish.
 
 ---
 
@@ -59,18 +59,6 @@ FindA.Sale supports two formats: timed (online bidding with a countdown) and liv
 
 ---
 
-## Consignment
-
-A consignment sale holds items that belong to third parties.
-You sell on their behalf and take a percentage.
-The consignor portal lets you track which items belong to whom and calculate payouts.
-
-**Best for:** Ongoing consignment shops, multi-consignor estate sales, organizers who handle goods for multiple clients.
-
-**Features unlocked:** Consignor portal, per-consignor item tracking, payout reports.
-
----
-
 ## Storefront (retail)
 
 A storefront is a shop or boutique that is always open.
@@ -82,15 +70,29 @@ It works like a regular sale but has no start or end date. It's designed for org
 
 **Features unlocked:** An always-open listing with nothing to renew. See [Run a permanent storefront with Retail Mode](retail-mode.md).
 
+### Consignment shop
+
+A consignment shop is a kind of storefront, not a sale type of its own. Choose **Storefront**, then **Consignment Shop** as the closest fit.
+It holds items that belong to third parties.
+You sell on their behalf and take a percentage.
+The consignor portal lets you track which items belong to whom and calculate payouts.
+
+**Best for:** Ongoing consignment shops, organizers who handle goods for multiple clients all year.
+
+**Features on the TEAMS plan, with every sale type:** Consignor portal, per-consignor item tracking, payout reports. For a sale with dates, like a multi-consignor estate sale, pick the type of that sale and link the items to their consignors.
+
 ---
 
 ## What happens if you pick the wrong type?
 
-You can change sale type in **edit-sale** any time before you publish.
-After you publish, sale type is locked.
+Open **Edit Sale**, choose another **Sale Type** and save. That works before and after you publish, and the sale stays live.
+No shopper data or item data is lost when you change it.
 
-If you published with the wrong type, unpublish the sale, change the type, and republish.
-No shopper data or item data is lost when you unpublish.
+Three types ask for something more:
+
+- **To Storefront:** you need the TEAMS plan. The dates of the sale go away, because a storefront is always open.
+- **From Storefront to another type:** set a start and end date. A storefront has none of its own.
+- **To Vendor Booth:** you need a booth of your own at a mall or market on FindA.Sale.
 
 ---
 
@@ -98,12 +100,11 @@ No shopper data or item data is lost when you unpublish.
 
 | Sale type | Bidding | Consignor portal | Vendor management | Always open |
 |---|---|---|---|---|
-| Estate Sale | No | No | No | No |
-| Yard Sale | No | No | No | No |
-| Auction | Yes | No | No | No |
-| Flea Market | No | No | Yes | No |
-| Consignment | No | Yes | No | No |
-| Storefront (needs TEAMS) | No | No | No | Yes |
+| Estate Sale | No | On TEAMS | No | No |
+| Yard Sale | No | On TEAMS | No | No |
+| Auction | Yes | On TEAMS | No | No |
+| Flea Market | No | On TEAMS | Yes | No |
+| Storefront, also as a consignment shop (needs TEAMS) | No | Yes | No | Yes |
 
 ---
 
@@ -113,7 +114,7 @@ No shopper data or item data is lost when you unpublish.
 Yes. An Auction sale type supports both bidding items and buy-now items. Set individual items as "Auction" or "Fixed Price" in the item edit form.
 
 **I run estate sales but sometimes take consignment items too. Which type do I pick?**
-Pick Consignment if tracking consignor payouts matters to you. If consignment is a small part of your business and you don't need payout reports, Estate Sale works fine.
+Pick Estate Sale. Tracking consignors and their payouts doesn't depend on the sale type: on the TEAMS plan you can link items to a consignor in any sale. Pick Storefront with Consignment Shop if you run a shop that is always open.
 
 **Can a flea market vendor use FindA.Sale for their own booth?**
 Yes: a vendor can create their own sale listing independent of the market organizer. The market organizer's Flea Market sale type is for managing the event itself, not individual vendor storefronts.

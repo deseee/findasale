@@ -199,8 +199,8 @@ export function createBulkLotHandlers(deps: BulkLotControllerDeps) {
         const organizerId = await organizerIdFor(req, res);
         if (!organizerId) return;
         const saleId = idParam(req.params.saleId);
-        const sale = saleId ? await deps.db.sale.findUnique({ where: { id: saleId }, select: { id: true, organizerId: true } }) : null;
-        if (!sale) return fail(res, 404, 'Sale not found.', 'SALE_NOT_FOUND');
+        const sale = saleId ? await deps.db.sale.findUnique({ where: { id: saleId }, select: { id: true, organizerId: true, deletedAt: true } }) : null;
+        if (!sale || sale.deletedAt) return fail(res, 404, 'Sale not found.', 'SALE_NOT_FOUND');
         if (sale.organizerId !== organizerId) return fail(res, 403, 'That sale does not belong to your account.', 'NOT_YOUR_SALE');
         const lot = await createBulkLotItem(deps.db, { organizerId, saleId: sale.id, canPublish: await actorCanPublish(req.user) }, req.body);
         await keepOutOfMarkdown(lot.itemId);

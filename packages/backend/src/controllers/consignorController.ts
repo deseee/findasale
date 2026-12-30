@@ -463,7 +463,7 @@ export const createConsignor = async (req: AuthRequest, res: Response) => {
       // Scoped to this organizer -- same ownership check createItem uses for saleId, so a
       // client can never attach the new consignor's first item to another organizer's sale.
       saleForItem = await prisma.sale.findFirst({
-        where: { id: item.saleId, organizerId: organizer.id },
+        where: { id: item.saleId, organizerId: organizer.id, deletedAt: null },
         select: { id: true },
       });
       if (!saleForItem) {
