@@ -37,17 +37,14 @@ export default function AchievementsPage() {
   }
 
   const achievements = data?.achievements ?? [];
-  const userGuildXp = xpProfile?.guildXp ?? user?.guildXp ?? 0;
+  // XP earned toward the next rank: spent XP counts, so this can be more than the balance.
+  const userGuildXp = xpProfile?.rankProgress?.currentXp ?? user?.guildXp ?? 0;
 
-  // Calculate current rank
-  let currentRank = RANKS[0];
-  let nextRank = RANKS[1];
-  for (let i = 0; i < RANKS.length; i++) {
-    if (userGuildXp >= RANKS[i].xp) {
-      currentRank = RANKS[i];
-      nextRank = RANKS[i + 1] || RANKS[RANKS.length - 1];
-    }
-  }
+  // The rank held comes from the profile. The XP decides only until that has loaded.
+  let rankIndex = RANKS.findIndex((r) => r.name.toUpperCase() === xpProfile?.explorerRank);
+  if (rankIndex < 0) rankIndex = RANKS.reduce((held, r, i) => (userGuildXp >= r.xp ? i : held), 0);
+  const currentRank = RANKS[rankIndex];
+  const nextRank = RANKS[rankIndex + 1] || RANKS[RANKS.length - 1];
 
   // S969 fix #219: display absolute progress from the authoritative /xp/profile rankProgress
   // (same source + framing the shopper dashboard uses) so the two pages never disagree.
@@ -123,7 +120,7 @@ export default function AchievementsPage() {
                 <div
                   key={idx}
                   className={`p-2 rounded-lg text-center transition-all ${
-                    userGuildXp >= rank.xp
+                    idx <= rankIndex
                       ? 'bg-purple-100 dark:bg-purple-900 border-2 border-purple-500'
                       : 'bg-gray-100 dark:bg-gray-700 border-2 border-gray-300 dark:border-gray-600 opacity-50'
                   }`}

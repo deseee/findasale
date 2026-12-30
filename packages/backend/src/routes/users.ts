@@ -941,6 +941,7 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
       select: {
         id: true,
         guildXp: true,
+        lifetimeXpEarned: true,
         explorerRank: true,
         rankUpHistory: true,
       },
@@ -950,7 +951,7 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
       return res.status(404).json({ message: 'User not found' });
     }
 
-    const progressInfo = getRankProgressInfo(user.guildXp);
+    const progressInfo = getRankProgressInfo(Math.max(user.guildXp, user.lifetimeXpEarned), user.explorerRank);
     const benefits = getRankBenefits(user.explorerRank);
 
     // Build list of human-readable perks

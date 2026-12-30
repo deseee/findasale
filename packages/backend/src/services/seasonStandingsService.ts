@@ -2,7 +2,7 @@
  * Season standings (2026-09-29): who earned the most XP THIS season.
  *
  * WHY: the old seasonal board listed users stamped by an annual "reset" that lowered the stored
- * explorerRank but never guildXp. Every later XP award recomputes rank from guildXp (awardXp), so
+ * explorerRank but never guildXp. Every later XP award then recomputed rank from guildXp, so
  * demoted members snapped straight back and the board meant nothing. Industry standard for season
  * leaderboards (and this project's own rule, gamedesign S417 decision #14 and the guild primer line
  * "Your rank never resets. Your competition does.") is: rank is permanent, the SEASON BOARD is a

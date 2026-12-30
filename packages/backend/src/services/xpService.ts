@@ -180,7 +180,8 @@ export const DAILY_XP_CAPS = {
 };
 
 /**
- * Calculate which rank a user should hold based on cumulative XP
+ * The rank a cumulative XP total earns. Not a member's rank on its own: a rank already held is kept, so never store or
+ * show this without comparing it with User.explorerRank (see raiseExplorerRank and getRankProgress).
  */
 export function getRankForXp(xp: number): ExplorerRank {
   if (xp >= RANK_THRESHOLDS.GRANDMASTER) return 'GRANDMASTER';
@@ -188,6 +189,42 @@ export function getRankForXp(xp: number): ExplorerRank {
   if (xp >= RANK_THRESHOLDS.RANGER) return 'RANGER';
   if (xp >= RANK_THRESHOLDS.SCOUT) return 'SCOUT';
   return 'INITIATE';
+}
+
+/** Lowest to highest. */
+const RANK_ORDER: ExplorerRank[] = ['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'];
+
+function higherRank(a: ExplorerRank, b: ExplorerRank): ExplorerRank {
+  return RANK_ORDER.indexOf(b) > RANK_ORDER.indexOf(a) ? b : a;
+}
+
+/**
+ * The XP that counts toward a rank: everything ever earned. guildXp is the spendable balance and goes down when XP is
+ * spent, clawed back or expires, so it only decides for accounts whose lifetimeXpEarned was never filled in (XP from
+ * before that column existed).
+ */
+function xpTowardRank(user: { guildXp: number; lifetimeXpEarned: number }): number {
+  return Math.max(user.guildXp, user.lifetimeXpEarned);
+}
+
+/**
+ * The only writer of User.explorerRank. A rank, once reached, is kept (gamedesign S417 decision #14), so this raises
+ * the stored rank or leaves it alone. The where clause re-checks the stored rank in the database, so of several
+ * updates landing together one reports the rise and none can overwrite a higher rank.
+ */
+async function raiseExplorerRank(
+  client: Prisma.TransactionClient,
+  userId: string,
+  user: { guildXp: number; lifetimeXpEarned: number; explorerRank: ExplorerRank }
+): Promise<{ rank: ExplorerRank; raised: boolean }> {
+  const earned = getRankForXp(xpTowardRank(user));
+  const lower = RANK_ORDER.slice(0, RANK_ORDER.indexOf(earned));
+  if (!lower.includes(user.explorerRank)) return { rank: user.explorerRank, raised: false };
+  const { count } = await client.user.updateMany({
+    where: { id: userId, explorerRank: { in: lower } },
+    data: { explorerRank: earned },
+  });
+  return { rank: earned, raised: count > 0 };
 }
 
 /**
@@ -198,10 +235,11 @@ export function getXpForRank(rank: ExplorerRank): number {
 }
 
 /**
- * Get rank progression info: how much XP to next rank, percentage toward next rank
+ * Get rank progression info: how much XP to next rank, percentage toward next rank.
+ * Pass the member's stored rank as heldRank: progress runs from the rank they hold, never from a lower one.
  */
-export function getRankProgress(currentXp: number) {
-  const currentRank = getRankForXp(currentXp);
+export function getRankProgress(currentXp: number, heldRank: ExplorerRank = 'INITIATE') {
+  const currentRank = higherRank(heldRank, getRankForXp(currentXp));
   const nextRank = (
     Object.keys(RANK_THRESHOLDS) as ExplorerRank[]
   ).find((r) => RANK_THRESHOLDS[r] > RANK_THRESHOLDS[currentRank]);
@@ -221,9 +259,9 @@ export function getRankProgress(currentXp: number) {
   const currentRankThreshold = RANK_THRESHOLDS[currentRank];
   const xpInCurrentRank = currentXp - currentRankThreshold;
   const xpNeededForNextRank = nextRankThreshold - currentRankThreshold;
-  const progressPct = Math.round(
+  const progressPct = Math.max(0, Math.round(
     (xpInCurrentRank / xpNeededForNextRank) * 100
-  );
+  ));
 
   return {
     currentRank,
@@ -312,7 +350,7 @@ export async function checkMonthlyXpCap(
 
 /**
  * Award XP to a user for an event
- * Creates PointsTransaction record and updates guildXp + explorerRank
+ * Creates PointsTransaction record, updates guildXp and raises explorerRank when a new rank is reached (never lowers it)
  * Updates lastXpActivityAt and xpExpiresAt (D-XP-002)
  * Non-blocking: wraps in try/catch so failures don't break main flow
  */
@@ -344,9 +382,6 @@ export async function awardXp(
       console.log(`[FRAUD] Blocked XP award to fraudSuspect user ${userId}, type: ${type}, amount: ${amount}`);
       return null;
     }
-
-    // Calculate old rank before XP increment
-    const oldRank = getRankForXp(user?.guildXp || 0);
 
     // Hunt Pass 1.5x XP multiplier — applied automatically unless the caller
     // already applied it (preMultipliedHuntPassXp: true), e.g. cap-clamped
@@ -402,16 +437,13 @@ export async function awardXp(
       },
     });
 
-    // Recalculate rank based on new XP
-    const newRank = getRankForXp(updatedUser.guildXp);
-    const rankIncreased = newRank !== oldRank;
+    const { rank: newRank, raised: rankIncreased } = await raiseExplorerRank(
+      prisma as unknown as Prisma.TransactionClient,
+      userId,
+      updatedUser
+    );
 
     if (rankIncreased) {
-      await prisma.user.update({
-        where: { id: userId },
-        data: { explorerRank: newRank },
-      });
-
       // Send rank-up notification
       await createNotification(
         userId,
@@ -518,7 +550,6 @@ export async function spendXp(
       return false; // Insufficient balance (atomic check failed)
     }
 
-    // Fetch updated user for rank recalculation — use lifetimeXpEarned (permanent milestone)
     const updatedUser = await client.user.findUnique({
       where: { id: userId },
       select: { guildXp: true, lifetimeXpEarned: true, explorerRank: true },
@@ -536,23 +567,8 @@ export async function spendXp(
       },
     });
 
-    // Recalculate rank — ranks are permanent milestones, spending XP never demotes.
-    // (gamedesign S417 decision #14)
-    // Use lifetimeXpEarned for the threshold check, but also apply a ratchet against
-    // the current stored rank. This guards against users whose lifetimeXpEarned was
-    // not backfilled (e.g. XP seeded directly into guildXp before the field existed).
-    const RANK_ORDER: ExplorerRank[] = ['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'];
-    const lifetimeRank = getRankForXp(updatedUser.lifetimeXpEarned);
-    const lifetimeRankIdx = RANK_ORDER.indexOf(lifetimeRank);
-    const currentRankIdx = RANK_ORDER.indexOf(updatedUser.explorerRank);
-    // Never decrease rank below what the user currently holds
-    const newRank = lifetimeRankIdx >= currentRankIdx ? lifetimeRank : updatedUser.explorerRank;
-    if (newRank !== updatedUser.explorerRank) {
-      await client.user.update({
-        where: { id: userId },
-        data: { explorerRank: newRank },
-      });
-    }
+    // Spending never costs a rank; this only catches up a stored rank that lags the XP already earned.
+    await raiseExplorerRank(client, userId, updatedUser);
 
     return true;
   } catch (error) {
@@ -604,7 +620,7 @@ export async function getLeaderboard(limit: number = 50) {
  *
  * REDESIGNED 2026-09-29: this NO LONGER lowers anyone's rank and writes nothing. The old version
  * dropped stored explorerRank to SEASONAL_RESET_FLOOR without touching guildXp, but awardXp()
- * recomputes rank from guildXp on every award, so demoted members snapped back at their next XP
+ * recomputed rank from guildXp on every award, so demoted members snapped back at their next XP
  * event and the seasonal board could not be trusted. Ranks are permanent milestones (gamedesign
  * S417 decision #14); the season is a separate score, XP earned since Jan 1 UTC, computed from the
  * PointsTransaction ledger by services/seasonStandingsService.ts, which starts at zero on its own.
@@ -642,6 +658,7 @@ export async function isXpExpiryExempt(userId: string): Promise<boolean> {
 /**
  * Get user's XP profile for dashboard display
  * Returns: { guildXp, spendableXp, explorerRank, huntPassActive, huntPassExpiry, rankProgress }
+ * guildXp is the balance; rankProgress.currentXp is the XP earned toward the next rank (spent XP included).
  */
 export async function getUserXpProfile(userId: string) {
   try {
@@ -651,6 +668,7 @@ export async function getUserXpProfile(userId: string) {
         id: true,
         name: true,
         guildXp: true,
+        lifetimeXpEarned: true,
         explorerRank: true,
         huntPassActive: true,
         huntPassExpiry: true,
@@ -659,18 +677,15 @@ export async function getUserXpProfile(userId: string) {
 
     if (!user) return null;
 
-    const progress = getRankProgress(user.guildXp);
+    // The rank the member holds, or a higher one they have already earned if the stored value lags. Never worked out
+    // from the balance alone: that showed members a lower rank as soon as they spent XP.
+    const progress = getRankProgress(xpTowardRank(user), user.explorerRank);
     const spendable = await getSpendableXp(userId);
-
-    // Recalculate rank from guildXp on every profile fetch to guard against
-    // stale DB values (e.g. user spent XP below a rank threshold before the
-    // rank-ratchet logic existed, or direct DB seeding).
-    const freshRank = getRankForXp(user.guildXp);
 
     return {
       guildXp: user.guildXp,
       spendableXp: spendable,
-      explorerRank: freshRank,
+      explorerRank: progress.currentRank,
       huntPassActive: user.huntPassActive,
       huntPassExpiry: user.huntPassExpiry,
       rankProgress: {
@@ -948,25 +963,12 @@ export async function clawBackChargebackXp(
       },
     });
 
-    // Re-fetch with lifetimeXpEarned for rank calculation — ranks are permanent milestones,
-    // chargeback clawback removes spendable XP but does not demote rank.
+    // The claw-back removes spendable XP; it never lowers the rank.
     const updatedUser = await prisma.user.findUnique({
       where: { id: userId },
       select: { guildXp: true, lifetimeXpEarned: true, explorerRank: true },
     });
-    if (updatedUser) {
-      const RANK_ORDER: ExplorerRank[] = ['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'];
-      const lifetimeRank = getRankForXp(updatedUser.lifetimeXpEarned);
-      const lifetimeRankIdx = RANK_ORDER.indexOf(lifetimeRank);
-      const currentRankIdx = RANK_ORDER.indexOf(updatedUser.explorerRank);
-      const newRank = lifetimeRankIdx >= currentRankIdx ? lifetimeRank : updatedUser.explorerRank;
-      if (newRank !== updatedUser.explorerRank) {
-        await prisma.user.update({
-          where: { id: userId },
-          data: { explorerRank: newRank },
-        });
-      }
-    }
+    if (updatedUser) await raiseExplorerRank(prisma as unknown as Prisma.TransactionClient, userId, updatedUser);
 
     console.log(
       `[xpService] Clawed back ${totalXpToRemove} XP from user ${userId} for purchase ${purchaseId}`

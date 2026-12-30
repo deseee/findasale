@@ -3,7 +3,7 @@
  *
  * Public page, no authentication. Data: GET /api/guild/hall-of-fame.
  *  - allTimeGrandmasters: real (every user whose explorerRank is GRANDMASTER, by guild XP).
- *  - seasonalTop100: only fills after a season reset has stamped users; renders an honest empty state until then.
+ *  - seasonalTop100: Sage and Grandmaster members by XP earned since January 1 (UTC); starts empty every year.
  *
  * Privacy: the API returns full names, so this page shows first name plus last initial ("Jane D.").
  * The API also should not return full names or user ids (see backend report), but the page never
@@ -266,7 +266,8 @@ export default function HallOfFame() {
           </div>
         ) : (
           <EmptyBox>
-            No seasonal standings yet. They appear here once a season is underway. Keep earning XP and check back.
+            No season standings yet. This board starts over every January 1 (UTC). Sage and Grandmaster members appear here
+            as they earn XP this year. Your rank and XP carry over.
           </EmptyBox>
         )}
       </section>

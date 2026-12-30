@@ -145,7 +145,7 @@ describe('sale type and subtype', () => {
     await get({ q: 'chair', saleType: 'YARD', saleSubtype: 'moving' });
     const facetCalls = [...mockPrisma.item.groupBy.mock.calls, ...mockPrisma.item.aggregate.mock.calls];
     expect(facetCalls).toHaveLength(3);
-    for (const [args] of facetCalls) expect(args.where.sale).toEqual({ status: 'PUBLISHED', saleType: 'YARD', saleSubtype: 'moving' });
+    for (const [args] of facetCalls) expect(args.where.sale).toEqual({ status: 'PUBLISHED', deletedAt: null, saleType: 'YARD', saleSubtype: 'moving' });
   });
 
   it('a request without them asks what it always did', async () => {
@@ -155,7 +155,7 @@ describe('sale type and subtype', () => {
       expectAllBound(call);
     }
     expect(paramsOf(calls()[0])).toEqual(['chair', 'chair', 20, 0]);
-    for (const [args] of mockPrisma.item.groupBy.mock.calls) expect(args.where.sale).toEqual({ status: 'PUBLISHED' });
+    for (const [args] of mockPrisma.item.groupBy.mock.calls) expect(args.where.sale).toEqual({ status: 'PUBLISHED', deletedAt: null });
   });
 });
 

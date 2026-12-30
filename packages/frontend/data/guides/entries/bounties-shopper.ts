@@ -114,7 +114,7 @@ Yes. From [/shopper/bounties](/shopper/bounties), tap **Closed** to see your exp
 
 - [Post a haul](post-a-haul): once your bounty claim comes through and you pick up the item, document the find.
 - [Walk a Treasure Trail](treasure-trails-shopper): Trails put you at multiple sales where an organizer may have the item you're looking for.
-- [The leaderboard and monthly league](leaderboard-and-league): purchases from bounty claims count toward your monthly XP total.`,
+- [The leaderboard and the Collector's League](leaderboard-and-league): see who has the most XP in the community.`,
 };
 
 export default entry;

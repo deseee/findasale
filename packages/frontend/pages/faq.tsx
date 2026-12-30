@@ -284,7 +284,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What happens to my rank each year?',
     answer: (
       <>
-        On January 1st, everyone drops one tier. Grandmaster becomes Sage, Sage becomes Ranger, Ranger becomes Scout, Scout becomes Initiate. Your XP resets to the floor of your new rank. Reaching <strong>Grandmaster</strong> unlocks free Hunt Pass while you hold that rank. If you drop below Grandmaster the pass lapses, and it restores automatically the next time you re-qualify.
+        Nothing. You keep your rank and your XP on January 1st. A rank you have reached is yours to keep, and spending XP lowers your balance, not your rank. What starts over on January 1st (UTC) is the season board in the <Link href="/shopper/hall-of-fame" className="text-amber-600 hover:underline">Hall of Fame</Link>, which ranks Sage and Grandmaster members by the XP they earn that year. Reaching <strong>Grandmaster</strong> unlocks free Hunt Pass, and because the rank is permanent there is nothing to re-qualify for.
       </>
     ),
   },
@@ -308,7 +308,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What are seasonal challenges?',
     answer: (
       <>
-        Each quarter brings a themed adventure Spring Awakening, Summer Exploration, Fall Collection, Winter Treasures with challenges, exclusive cosmetics, and a fresh leaderboard. Hunt Pass subscribers get challenge access included; everyone else can buy a season pass for 250 XP (or $2.50). Details are in <Link href="/shopper/guild-primer" className="text-amber-600 hover:underline">the Guild walkthrough</Link> under "Seasonal Adventures".
+        Each season brings a themed adventure with challenges, exclusive cosmetics, and a fresh leaderboard: Spring Refresh (March to May), Summer Clearance Chase (June to August), Fall Harvest Hunt (September to November), and Holiday Treasure Hunt (December to February). Hunt Pass subscribers get challenge access included; everyone else can buy a season pass for 250 XP (or $2.50). Details are in <Link href="/shopper/guild-primer" className="text-amber-600 hover:underline">the Guild walkthrough</Link> under "Seasonal Adventures".
       </>
     ),
   },

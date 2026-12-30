@@ -67,7 +67,7 @@ const RANK_THRESHOLDS: RankInfo[] = [
     emoji: '👑',
     label: 'Grandmaster',
     milestone: 'Mastery achieved',
-    perks: ['Hold items for 90 minutes', 'All holds auto-confirm', '6-hour early access', 'Unlimited wishlist', 'All cosmetics unlocked', 'Hunt Pass included while active Grandmaster'],
+    perks: ['Hold items for 90 minutes', 'All holds auto-confirm', '6-hour early access', 'Unlimited wishlist', 'All cosmetics unlocked', 'Hunt Pass included'],
   },
 ];
 
@@ -834,32 +834,32 @@ const GuildPrimerPage = () => {
               Seasonal Adventures
             </h2>
             <p className="text-warm-600 dark:text-warm-400 mb-8">
-              Every season brings new challenges, cosmetics, and a fresh leaderboard. Your rank never resets. Your competition does.
+              Every season brings new challenges, cosmetics, and a fresh leaderboard. Your rank never resets. Your competition does: the season board in the <Link href="/shopper/hall-of-fame" className="text-purple-600 dark:text-purple-300 underline">Hall of Fame</Link> starts over every January 1 (UTC).
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 rounded-lg p-6 border border-green-200 dark:border-green-700">
                 <div className="text-4xl mb-3">🌱</div>
-                <h3 className="text-lg font-bold text-warm-900 dark:text-warm-100 mb-2">Q1: Spring Awakening</h3>
-                <p className="text-sm text-warm-600 dark:text-warm-400">Find treasures across 3 sale types. Celebrate spring renewals.</p>
+                <h3 className="text-lg font-bold text-warm-900 dark:text-warm-100 mb-2">March to May: Spring Refresh</h3>
+                <p className="text-sm text-warm-600 dark:text-warm-400">Hunt for furniture and art, visit new sales, and save your favorites.</p>
               </div>
 
               <div className="bg-gradient-to-br from-blue-50 to-cyan-50 dark:from-blue-900/20 dark:to-cyan-900/20 rounded-lg p-6 border border-blue-200 dark:border-blue-700">
                 <div className="text-4xl mb-3">☀️</div>
-                <h3 className="text-lg font-bold text-warm-900 dark:text-warm-100 mb-2">Q2: Summer Exploration</h3>
-                <p className="text-sm text-warm-600 dark:text-warm-400">Explore new regions and sale formats.</p>
+                <h3 className="text-lg font-bold text-warm-900 dark:text-warm-100 mb-2">June to August: Summer Clearance Chase</h3>
+                <p className="text-sm text-warm-600 dark:text-warm-400">Find deals all summer and hunt for treasures at sales near you.</p>
               </div>
 
               <div className="bg-gradient-to-br from-orange-50 to-amber-50 dark:from-orange-900/20 dark:to-amber-900/20 rounded-lg p-6 border border-orange-200 dark:border-orange-700">
                 <div className="text-4xl mb-3">🍂</div>
-                <h3 className="text-lg font-bold text-warm-900 dark:text-warm-100 mb-2">Q3: Fall Collection</h3>
-                <p className="text-sm text-warm-600 dark:text-warm-400">Curate your specialty. Earn category mastery.</p>
+                <h3 className="text-lg font-bold text-warm-900 dark:text-warm-100 mb-2">September to November: Fall Harvest Hunt</h3>
+                <p className="text-sm text-warm-600 dark:text-warm-400">Track down collectibles and explore the season's best sales.</p>
               </div>
 
               <div className="bg-gradient-to-br from-indigo-50 to-purple-50 dark:from-indigo-900/20 dark:to-purple-900/20 rounded-lg p-6 border border-indigo-200 dark:border-indigo-700">
                 <div className="text-4xl mb-3">❄️</div>
-                <h3 className="text-lg font-bold text-warm-900 dark:text-warm-100 mb-2">Q4: Winter Treasures</h3>
-                <p className="text-sm text-warm-600 dark:text-warm-400">Reflect on the year's best finds. Share your top hauls.</p>
+                <h3 className="text-lg font-bold text-warm-900 dark:text-warm-100 mb-2">December to February: Holiday Treasure Hunt</h3>
+                <p className="text-sm text-warm-600 dark:text-warm-400">Find gifts and festive decor at your favorite local sales. It runs straight through New Year.</p>
               </div>
             </div>
           </div>
@@ -911,7 +911,7 @@ const GuildPrimerPage = () => {
                 },
                 {
                   q: 'Can I lose my rank?',
-                  a: 'At the annual reset (January 1st), everyone drops one tier. Grandmaster becomes Sage, Sage becomes Ranger, Ranger becomes Scout, Scout becomes Initiate. Your XP resets to the floor of your new rank. The soft floor means you can never drop more than one tier. One exception: if you reached Grandmaster, your free Hunt Pass stays with you for life.',
+                  a: 'No. A rank you have reached is yours to keep. Spending XP lowers your balance, not your rank, and nothing resets it: on January 1 your rank and your XP stay exactly as they were. What starts over is the season board in the Hall of Fame, which ranks Sage and Grandmaster members by the XP they earn that year.',
                 },
                 {
                   q: "What's the fastest path to Scout?",
@@ -923,7 +923,7 @@ const GuildPrimerPage = () => {
                 },
                 {
                   q: 'What happens when I reach Grandmaster?',
-                  a: 'Hunt Pass is included free while you hold Grandmaster status. It renews each year you re-qualify after the January reset. If you drop below Grandmaster, the pass lapses. Re-qualify and it restores automatically.',
+                  a: 'Hunt Pass is included free with Grandmaster. The rank is permanent, so there is nothing to re-qualify for in January.',
                 },
               ].map((faq, idx) => (
                 <details key={idx} className="bg-white dark:bg-gray-800 rounded-lg p-6 border border-warm-200 dark:border-gray-700">

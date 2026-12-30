@@ -19,13 +19,13 @@ There are five shopper ranks on FindA.Sale, from Initiate to Grandmaster. Your r
 - **Hold duration.** Higher ranks get longer hold windows on reserved items.
 - **Early Access window.** At certain ranks, your Early Access window extends beyond the base Hunt Pass window.
 - **Bonus XP multiplier.** Higher ranks earn a slightly larger XP bonus on actions.
-- **Leaderboard standing.** Your rank factors into monthly leaderboard placement.
+- **Season board.** Sage and Grandmaster members are ranked in the [Hall of Fame](/shopper/hall-of-fame) by the XP they earn each year.
 
 ---
 
 ## One important rule
 
-Your rank never goes down. Once you reach Scout, you stay Scout or higher. There is no decay, no reset, no way to lose a rank you've earned.
+Your rank never goes down. Once you reach Scout, you stay Scout or higher. There is no decay, no reset, no way to lose a rank you've earned. Spending XP lowers your balance, not your rank, and the XP you spent still counts toward your next one.
 
 ---
 
@@ -54,8 +54,8 @@ You can also see it at [/shopper/guild-primer](/shopper/guild-primer) alongside 
 
 ## Common questions
 
-**Do ranks reset at the start of a new month?**
-No. Ranks are lifetime. Monthly leaderboard standings reset, but your rank stays where it is.
+**Do ranks reset at the start of a new year?**
+No. On January 1 your rank and your XP stay exactly as they were. Only the season board in the [Hall of Fame](/shopper/hall-of-fame) starts over, because it counts the XP earned that year.
 
 **Can I see other shoppers' ranks?**
 Yes. Rank badges are visible on public profiles, haul posts, and in crew rosters.
