@@ -118,8 +118,7 @@ describe('the hourly job', () => {
     mockDb.sale.findMany.mockResolvedValueOnce([row(), row({ id: 's2', status: 'ENDED' })]);
     await runSaleAutoClose();
     const [first, second, close] = mockDb.sale.updateMany.mock.calls.map(([c]: any) => c);
-    expect(first).toMatchObject({ where: { id: 's1', status: 'PUBLISHED' }, data: { endDate: d('2099-01-06T23:59:59Z') } });
-    expect(first.data).not.toHaveProperty('status');
+    expect(first).toMatchObject({ where: { id: 's1', status: 'PUBLISHED' }, data: { endDate: d('2099-01-06T23:59:59Z'), status: 'PUBLISHED' } });
     expect(second).toMatchObject({ where: { id: 's2', status: 'ENDED' }, data: { status: 'PUBLISHED' } });
     expect(close.data).toEqual({ status: 'ENDED' });
     expect(close.where.startDate).toEqual({ lte: expect.any(Date) });
@@ -129,7 +128,7 @@ describe('the hourly job', () => {
   it('a sale whose day is over stays closed', async () => {
     mockDb.sale.findMany.mockResolvedValueOnce([row({ status: 'ENDED', startDate: d('2026-01-06T00:00:00Z'), endDate: d('2025-12-30T23:59:59Z') })]);
     await runSaleAutoClose();
-    expect(mockDb.sale.updateMany.mock.calls[0][0].data).toEqual({ endDate: d('2026-01-06T23:59:59Z') });
+    expect(mockDb.sale.updateMany.mock.calls[0][0].data).toEqual({ endDate: d('2026-01-06T23:59:59Z'), status: 'ENDED' });
   });
 
   it('asks only for imported sales that nobody claimed and nobody deleted, and says so again when it writes', async () => {

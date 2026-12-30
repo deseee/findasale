@@ -677,6 +677,9 @@ export const getSale = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
+    // Only its owner or an admin gets here with a sale that isn't public: no cache may keep it.
+    if (sale.status !== 'PUBLISHED' && sale.status !== 'ENDED') res.setHeader('Cache-Control', 'private, no-store');
+
     // Street address gate (signed-in shoppers only, from the day before the sale starts, sale local time).
     let addressGate: SaleAddressGate = (isOrganizer || isAdmin || hasNoLocationToProtect(sale)) // online-only: no street and no pin to protect
       ? { visible: true }

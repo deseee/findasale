@@ -41,13 +41,12 @@ const REPAIR_BATCH = 200;
  */
 export async function repairReversedSaleDates(now = new Date()): Promise<string[]> {
   const unclaimedImport: Prisma.SaleWhereInput = {
-    deletedAt: null,
     sourceUrl: { not: null },
     isOngoing: false,
     organizer: { is: { isClaimed: false } },
   };
   const reversed = await prisma.sale.findMany({
-    where: { ...unclaimedImport, status: { in: ['PUBLISHED', 'ENDED'] }, endDate: { lt: prisma.sale.fields.startDate } },
+    where: { ...unclaimedImport, deletedAt: null, status: { in: ['PUBLISHED', 'ENDED'] }, endDate: { lt: prisma.sale.fields.startDate } },
     orderBy: [{ startDate: 'desc' }, { id: 'asc' }],
     take: REPAIR_BATCH,
     select: {
@@ -63,8 +62,8 @@ export async function repairReversedSaleDates(now = new Date()): Promise<string[
     const reopen = sale.status === 'ENDED' && endDate > now;
     // Asks again, so a sale that is claimed or changed in the meantime stays as it is.
     const { count } = await prisma.sale.updateMany({
-      where: { ...unclaimedImport, id: sale.id, status: sale.status, startDate: sale.startDate, endDate: sale.endDate },
-      data: { endDate, ...(reopen ? { status: 'PUBLISHED' } : {}) },
+      where: { ...unclaimedImport, deletedAt: null, id: sale.id, status: sale.status, startDate: sale.startDate, endDate: sale.endDate },
+      data: { endDate, status: reopen ? 'PUBLISHED' : sale.status },
     });
     if (count === 0) continue;
     repaired.push(sale.id);

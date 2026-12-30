@@ -96,6 +96,7 @@ interface Sale {
   endDate: string;
   saleTimeZone?: string;
   datesAreDayOnly?: boolean;
+  isOngoing?: boolean; // a storefront: always open
   photoUrls: string[];
   city: string;
   state: string;
@@ -1340,9 +1341,9 @@ const OrganizerDashboard = () => {
                               <Link href={`/organizer/edit-sale/${activeSale.id}`} className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors" title="Edit sale details" aria-label="Edit sale details">
                                 <Pencil className="w-3.5 h-3.5" />
                               </Link>
-                              {/* A DRAFT has no public page yet (/sales/:id 404s for it, even for the owner), so the shopper-view eye only shows once it is live. */}
-                              {(activeSale.status === 'PUBLISHED' || activeSale.status === 'ENDED') && (
-                                <Link href={`/sales/${activeSale.id}`} className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-800 transition-colors" title="View this sale as shoppers see it" aria-label="View this sale as shoppers see it">
+                              {/* A draft has no public page yet. Its owner sees it at preview-sale. */}
+                              {(activeSale.status === 'PUBLISHED' || activeSale.status === 'ENDED' || activeSale.status === 'DRAFT') && (
+                                <Link href={activeSale.status === 'DRAFT' ? `/organizer/preview-sale/${activeSale.id}` : `/sales/${activeSale.id}`} className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-800 transition-colors" title="View this sale as shoppers see it" aria-label="View this sale as shoppers see it">
                                   <Eye className="w-3.5 h-3.5" />
                                 </Link>
                               )}
@@ -1361,7 +1362,7 @@ const OrganizerDashboard = () => {
                               ) : null; })()}
                               {/* Weather Strip: own row on mobile, inline with badges on desktop */}
                               <div className="w-full sm:w-auto sm:flex-shrink-0">
-                                <WeatherStrip saleStartDate={activeSale.startDate} dateLabel={formatSaleDate(activeSale, 'startDate', { weekday: 'short', month: 'short', day: 'numeric' })} saleCity={activeSale.city} status={activeSale?.status === 'PUBLISHED' ? 'LIVE' : undefined} />
+                                <WeatherStrip sale={activeSale} />
                               </div>
                             </div>
                           </div>

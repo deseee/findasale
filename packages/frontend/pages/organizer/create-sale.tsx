@@ -584,12 +584,11 @@ interface FooterProps {
 function WizardFooter({ c, onBack, onNext, onSaveDraft, nextLabel = 'Continue', backLabel = 'Back', warn, nextDisabled, saveDraftBusy = false }: FooterProps) {
   return (
     // Sticky via classes (not inline) so it can clear the fixed 56px mobile bottom tab bar (same offsets as the item form action bar).
-    <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 z-30" style={{
+    // On a phone the buttons are one row at any width: "Save draft & exit" goes on two lines when there is no room. The
+    // warning has a row of its own above them.
+    <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 z-30 grid grid-cols-[minmax(0,1fr)_auto] sm:flex sm:justify-between items-center gap-3 px-4 sm:px-6 py-3 sm:py-4" style={{
       borderTop: `1px solid ${c.border}`,
-      padding: '16px 24px',
-      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      background: c.bg, gap: 12,
-      flexWrap: 'wrap',
+      background: c.bg,
     }}>
       <button
         type="button"
@@ -598,24 +597,24 @@ function WizardFooter({ c, onBack, onNext, onSaveDraft, nextLabel = 'Continue', 
         style={{
           fontSize: 13, color: c.textDim, cursor: saveDraftBusy ? 'wait' : 'pointer',
           background: 'none', border: 'none', padding: '6px 0', minHeight: 44,
-          fontFamily: 'Inter, sans-serif',
+          fontFamily: 'Inter, sans-serif', textAlign: 'left', lineHeight: 1.3,
         }}
       >
         {saveDraftBusy ? 'Saving…' : <>💾 Save draft &amp; exit</>}
       </button>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        {warn && (
-          <span style={{
-            fontSize: 12, color: c.warn,
-            fontFamily: 'Inter, sans-serif',
-          }}>⚠ {warn}</span>
-        )}
+      {warn && (
+        <span className="col-span-2 row-start-1 sm:ml-auto" style={{
+          fontSize: 12, color: c.warn,
+          fontFamily: 'Inter, sans-serif',
+        }}>⚠ {warn}</span>
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, whiteSpace: 'nowrap' }}>
         {onBack && (
           <button
             type="button"
             onClick={onBack}
             style={{
-              padding: '9px 16px', borderRadius: 8,
+              padding: '9px 16px', borderRadius: 8, minHeight: 44,
               background: 'transparent', color: c.text,
               border: `1px solid ${c.borderStrong}`,
               fontWeight: 500, fontSize: 13, cursor: 'pointer',
@@ -628,7 +627,7 @@ function WizardFooter({ c, onBack, onNext, onSaveDraft, nextLabel = 'Continue', 
           onClick={onNext}
           disabled={nextDisabled}
           style={{
-            padding: '11px 22px', borderRadius: 8,
+            padding: '11px 20px', borderRadius: 8, minHeight: 44,
             background: nextDisabled ? c.chipBg : c.accent,
             color: nextDisabled ? c.textFaint : c.accentInk,
             border: 'none', fontWeight: 600, fontSize: 14,
@@ -1923,6 +1922,7 @@ interface Step5Props {
   photosLoading: PhotosLoading;
   onPublish: () => void;
   onSaveDraft: () => void;
+  onPreview: () => void;
   onSchedule: () => void;
   isSubmitting: boolean;
   canSchedule: boolean;
@@ -1938,7 +1938,7 @@ interface Step5Props {
   dialogOpen: boolean;
 }
 function Step5({
-  c, form, photoCount, photosLoading, onPublish, onSaveDraft, onSchedule,
+  c, form, photoCount, photosLoading, onPublish, onSaveDraft, onPreview, onSchedule,
   isSubmitting, canSchedule, tierLimitError, onDismissTierError,
   retailTierError, onDismissRetailTierError, onSwitchToFreeType, dialogOpen,
 }: Step5Props) {
@@ -2225,20 +2225,22 @@ function Step5({
             </button>
           </div>
 
-          {/* Preview -- disabled until a real sale id exists (2026-09-05 weekly audit M2: this
-              link had no onClick and never worked; no id-less preview route exists in this codebase,
-              and creating a throwaway draft sale as a side effect would clutter the organizer's
-              dashboard since DRAFT sales count as an active sale there -- so this is deliberately
-              a disabled state, not a dead link, until after Save as Draft / Publish produces an id) */}
-          <div style={{
-            padding: '14px', borderRadius: 10,
-            border: `1px dashed ${c.borderStrong}`,
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-            fontSize: 13, fontWeight: 500, color: c.textDim,
-            cursor: 'default', fontFamily: 'Inter, sans-serif',
-          }}>
-            👁 Preview available after you save as draft or publish
-          </div>
+          {/* The preview is the page of a saved draft, for its owner only (pages/organizer/preview-sale/[id].tsx), so this
+              saves one first. The label says so. */}
+          <button
+            type="button"
+            onClick={onPreview}
+            disabled={isSubmitting}
+            style={{
+              padding: '14px', borderRadius: 10, minHeight: 44,
+              background: 'transparent', border: `1px dashed ${c.borderStrong}`,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              fontSize: 13, fontWeight: 500, color: c.text,
+              cursor: isSubmitting ? 'not-allowed' : 'pointer', fontFamily: 'Inter, sans-serif',
+            }}
+          >
+            👁 Save as draft and preview
+          </button>
 
           {photoCount === 0 && (
             <div style={{
@@ -3122,7 +3124,7 @@ const CreateSalePage: React.FC = () => {
   // Saves the sale to the account as a DRAFT (creating it, or updating the one this wizard already
   // created) and opens add-items. Shared by Step 5 "Save as draft", the footer "Save draft & exit"
   // and the dialog's "Add items first". On failure the local draft is kept and an error is shown.
-  const handleSaveAsDraft = async () => {
+  const handleSaveAsDraft = async (next: 'add-items' | 'preview-sale' = 'add-items') => {
     const toSave = withBoothVenue(form, vendorBooths); // from step 1 too, before Continue filled in the mall
     // Past dates are fine in a draft. An end before the start isn't: the server refuses it too.
     const problem = toSave.saleType === 'RETAIL' ? null : firstSaleDateProblem(saleDateProblems(toSave, { allowPast: true }));
@@ -3140,8 +3142,8 @@ const CreateSalePage: React.FC = () => {
     try {
       const { id, status, record } = await ensureServerSale(buildPayload(toSave));
       wizardIsDone(record);
-      showToast(status === 'PUBLISHED' ? 'This sale is already live. Add items next.' : 'Draft saved. Add items next.', 'success');
-      router.push(`/organizer/add-items/${id}`);
+      showToast(status === 'PUBLISHED' ? 'This sale is already live. Add items next.' : next === 'preview-sale' ? 'Draft saved.' : 'Draft saved. Add items next.', 'success');
+      router.push(`/organizer/${status === 'PUBLISHED' ? 'add-items' : next}/${id}`);
     } catch (error: unknown) {
       saveDraft();
       if (showLocationRefused(error)) return;
@@ -3328,7 +3330,8 @@ const CreateSalePage: React.FC = () => {
                   photoCount={photoUrls.length}
                   photosLoading={photosLoading}
                   onPublish={handlePublish}
-                  onSaveDraft={handleSaveAsDraft}
+                  onSaveDraft={() => handleSaveAsDraft()}
+                  onPreview={() => handleSaveAsDraft('preview-sale')}
                   onSchedule={handleSchedule}
                   isSubmitting={isSubmitting}
                   canSchedule={canAccess('PRO')}

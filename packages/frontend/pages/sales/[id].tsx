@@ -15,6 +15,7 @@ import { useRouter } from 'next/router';
 import { GetStaticPaths, GetStaticProps } from 'next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
+import { getOwnSale } from '../../lib/saleDraft';
 import { formatCategoryLabel } from '../../lib/itemConstants';
 import { pickedCategoryMatches } from '../../lib/categoryMatch';
 import { shopperConditionText } from '../../lib/shopperCondition';
@@ -334,7 +335,28 @@ interface SaleDetailPageProps {
   // S1071: Google unavailable_after date (YYYY-MM-DD): endDate + 30 days for PUBLISHED
   // sales with a real end date. Null for ENDED (noindex instead) and permanent storefronts.
   unavailableAfter?: string | null;
+  /** Its owner looks at a draft: pages/organizer/preview-sale/[id].tsx. */
+  preview?: boolean;
 }
+
+/** On top of a draft's page. Everything below it is the page shoppers get once the sale is live. */
+const DraftPreviewBar: React.FC<{ saleId: string }> = ({ saleId }) => (
+  <div role="note" className="bg-amber-100 dark:bg-amber-950 border-b border-amber-300 dark:border-amber-800 px-4 py-3 text-amber-950 dark:text-amber-50">
+    <div className="container mx-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+      <p className="text-sm">
+        <strong>Preview of your draft.</strong> Only you can see this. Items show here once they are published, and links to this sale work once it is.
+      </p>
+      <div className="flex gap-2">
+        <Link href={`/organizer/edit-sale/${saleId}`} className="inline-flex items-center min-h-[44px] px-4 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-semibold">
+          Edit sale
+        </Link>
+        <Link href={`/organizer/add-items/${saleId}`} className="inline-flex items-center min-h-[44px] px-4 rounded-lg border border-amber-700 dark:border-amber-400 text-sm font-semibold">
+          Add items
+        </Link>
+      </div>
+    </div>
+  </div>
+);
 
 /**
  * GuestSaleAlert: no-login email capture for logged-out sale-page visitors.
@@ -412,7 +434,7 @@ function useIsDarkMode(): boolean {
   return dark;
 }
 
-const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, eventSeriesData, noindex, unavailableAfter }) => {
+const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, eventSeriesData, noindex, unavailableAfter, preview = false }) => {
   const router = useRouter();
   const { id } = router.query;
   const { user } = useAuth();
@@ -574,27 +596,27 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
   // Phase 19: Award 1 point for visiting a sale page (once per sale per day, auth required)
   // Phase 27: Show amber toast when points are awarded
   useEffect(() => {
-    if (!id || !user) return;
+    if (!id || !user || preview) return;
     api.post('/points/track-visit', { saleId: id })
       .then((res) => { if (res.data?.awarded === true) showToast('\ud83c\udfc6 +1 pt earned!', 'points'); })
       .catch(() => { /* non-fatal */ });
-  }, [id, user]);
+  }, [id, user, preview]);
 
   // Award 2 XP for walk-in visit (check-in) at a sale (once per sale per day, auth required)
   useEffect(() => {
-    if (!id || !user) return;
+    if (!id || !user || preview) return;
     api.post(`/sales/${id}/visit`).then((res) => {
       if (res.data?.xpAwarded > 0) {
         showToast('📸 Photo Station is live. Snap a pic to earn XP!', 'info');
       }
     }).catch(() => { /* fire-and-forget */ });
-  }, [id, user?.id]);
+  }, [id, user?.id, preview]);
 
   // Feature #51: Record VIEW ripple for analytics
   useEffect(() => {
-    if (!id) return;
+    if (!id || preview) return;
     api.post(`/sales/${id}/ripples`, { type: 'VIEW' }).catch(() => { /* fire-and-forget */ });
-  }, [id]);
+  }, [id, preview]);
 
   // Feature #121: Detect navigation away from sale with active holds
   useEffect(() => {
@@ -640,7 +662,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
       if (!id || typeof id !== 'string') throw new Error('No sale ID provided');
       // Encode the route param (same as getStaticProps) so a malformed id such as "..%2Fadmin"
       // cannot walk to another API path and come back as a 200 with a non-sale body.
-      const response = await api.get(`/sales/${encodeURIComponent(id)}`);
+      const response = await (preview ? getOwnSale(api, encodeURIComponent(id)) : api.get(`/sales/${encodeURIComponent(id)}`));
       const body = response.data;
       // A bad id must land on the "Sale not found" state, not crash the render on
       // sale.organizer / sale.photoUrls. Treat any body that is not a sale as a 404
@@ -661,6 +683,11 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
 
   // Gate secondary hooks on primary sale query success (prevent infinite loop on deleted sales)
   const saleExists = !isError && !!sale;
+
+  // Published in the meantime: it has its own page now.
+  useEffect(() => {
+    if (preview && (sale?.status === 'PUBLISHED' || sale?.status === 'ENDED')) void router.replace(`/sales/${sale.id}`);
+  }, [preview, sale?.id, sale?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Feature #39: Fetch photo op stations for this sale
   const { data: photoOpStations = [] } = usePhotoOpStations(id as string, saleExists);
@@ -1316,6 +1343,8 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
           </div>
         </div>
       )}
+
+      {preview && <DraftPreviewBar saleId={sale.id} />}
 
       {!isSaleLocked && sale && (
       <main className="min-h-screen bg-[#F4EFE7] dark:bg-[#0B0F17] text-[#1A1814] dark:text-[#F2F0EA]">

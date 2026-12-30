@@ -112,8 +112,8 @@ const EntrancePinPickerInner: React.FC<EntrancePinPickerInnerProps> = ({
     <div className="space-y-4">
       {/* Map */}
       <div>
-        <label className="block text-sm font-semibold mb-2">Entrance Location</label>
-        <p className="text-xs text-gray-600 mb-2">Click on the map to mark the entrance or parking area</p>
+        <label className="block text-sm font-semibold mb-2 text-gray-900 dark:text-gray-200">Entrance Location</label>
+        <p className="text-xs text-gray-600 dark:text-gray-300 mb-2">Click on the map to mark the entrance or parking area</p>
         <MapContainer
           center={[saleLat, saleLng]}
           zoom={15}
@@ -162,16 +162,16 @@ const EntrancePinPickerInner: React.FC<EntrancePinPickerInnerProps> = ({
 
       {/* Entrance Note Input */}
       <div>
-        <label className="block text-sm font-semibold mb-1 dark:text-gray-200">Entrance Note (Optional)</label>
+        <label className="block text-sm font-semibold mb-1 text-gray-900 dark:text-gray-200">Entrance Note (Optional)</label>
         <input
           type="text"
           value={entranceNote}
           onChange={handleNoteChange}
           placeholder="e.g. Side entrance, park in back"
           maxLength={150}
-          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-gray-900 dark:text-gray-100 bg-white dark:bg-gray-700 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-gray-900 dark:text-gray-100 bg-white dark:bg-gray-700 placeholder-gray-500 dark:placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
         aria-label="e.g. Side entrance, park in back" />
-        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{entranceNote.length}/150 characters</p>
+        <p className="text-xs text-gray-600 dark:text-gray-300 mt-1">{entranceNote.length}/150 characters</p>
       </div>
 
       {/* Clear Button */}
@@ -179,7 +179,7 @@ const EntrancePinPickerInner: React.FC<EntrancePinPickerInnerProps> = ({
         <button
           type="button"
           onClick={handleClearPin}
-          className="inline-block px-3 py-1 text-sm font-medium text-red-600 hover:bg-red-50 border border-red-200 rounded-md transition"
+          className="inline-block px-4 min-h-[44px] text-sm font-medium text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/40 border border-red-200 dark:border-red-700 rounded-md transition"
         >
           Clear Pin
         </button>
@@ -187,7 +187,7 @@ const EntrancePinPickerInner: React.FC<EntrancePinPickerInnerProps> = ({
 
       {/* Status Display */}
       {entranceLat !== undefined && entranceLng !== undefined && (
-        <div className="p-3 bg-green-50 border border-green-200 rounded-md text-sm text-green-800">
+        <div className="p-3 bg-green-50 dark:bg-green-900/40 border border-green-200 dark:border-green-700 rounded-md text-sm text-green-800 dark:text-green-100">
           ✓ Entrance marked at {entranceLat.toFixed(4)}, {entranceLng.toFixed(4)}
         </div>
       )}

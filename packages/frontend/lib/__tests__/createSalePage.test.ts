@@ -803,3 +803,41 @@ test('nothing says how many seconds an item takes: that was never measured', asy
   assert.match(next.text(), /Snap one photo and Smart tagging suggests a title and price/);
   assert.doesNotMatch(next.text(), /seconds per item/);
 });
+
+// ── the review step and the row of buttons ──
+
+test('the review step gives the preview it talks about: the draft is saved, then shown to its owner', async () => {
+  const tab = await new Tab().open();
+  await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  assert.doesNotMatch(tab.text(), /Preview available after/);
+  await tab.click(/Save as draft and preview/);
+  assert.deepEqual(live(), [['Weekend sale', '12 Oak St', 'DRAFT']]);
+  assert.deepEqual(pushes, ['/organizer/preview-sale/s1']);
+});
+
+test('on a phone the buttons at the bottom are one row, 44 px high, with a warning above them', async () => {
+  const tab = await new Tab().open();
+  const button = (name: RegExp) => Array.from<any>(tab.box.querySelectorAll('.sticky button')).find((b) => name.test(b.textContent));
+  const looksRight = (...names: RegExp[]) => {
+    const row = button(/Save draft/).parentElement;
+    const classes = row.className.split(/\s+/);
+    // Two columns can't wrap: the left one shrinks and its text goes on two lines.
+    for (const name of ['grid', 'grid-cols-[minmax(0,1fr)_auto]', 'sm:flex']) assert.ok(classes.includes(name), row.className);
+    for (const name of names) assert.equal(button(name).style.minHeight, '44px', String(name));
+    assert.equal(button(names[1]).parentElement.style.whiteSpace, 'nowrap');
+  };
+  looksRight(/Save draft & exit/, /^Continue/);
+  await tab.pick('YARD');
+  await tab.type(/Sale name/, 'Weekend sale');
+  await tab.click(/^Continue/);
+  await tab.type(/Start date/, '2099-05-01');
+  await tab.type(/End date/, '2099-05-01');
+  await tab.type(/address/i, '12 Oak St');
+  await tab.type(/^City/, 'Paw Paw');
+  await tab.type(/^State/, 'MI');
+  await tab.type(/^ZIP/, '49079');
+  await tab.toPhotos();
+  looksRight(/Save draft & exit/, /^Skip photos/, /^Back/);
+  const warning = Array.from<any>(tab.box.querySelectorAll('.sticky span')).find((e) => /fewer views/.test(e.textContent));
+  for (const name of ['col-span-2', 'row-start-1']) assert.ok(warning.className.split(/\s+/).includes(name), warning.className);
+});
