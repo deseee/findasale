@@ -147,8 +147,9 @@ const QuickReplyPicker: React.FC<Props> = ({ onSelect }) => {
                   </div>
                   <button
                     onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(template.id); }}
-                    className="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-600 transition text-xs flex-shrink-0 mt-0.5"
+                    className="can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-visible:opacity-100 no-hover:min-w-[44px] no-hover:min-h-[44px] text-red-600 hover:text-red-700 transition text-xs flex-shrink-0 mt-0.5"
                     title="Delete template"
+                    aria-label={`Delete template ${template.title}`}
                   >
                     X
                   </button>

@@ -134,5 +134,12 @@ module.exports = {
     'ring-amber-500',
     'dark:ring-amber-500',
   ],
-  plugins: [],
+  plugins: [
+    // For controls that only show while the pointer is over something: hide them with can-hover:, or a phone never shows them.
+    // Some Android phones say that they can hover, so the pointer has to be a fine one too.
+    ({ addVariant }) => {
+      addVariant('can-hover', '@media (hover: hover) and (pointer: fine)');
+      addVariant('no-hover', '@media (hover: none), (pointer: coarse)');
+    },
+  ],
 }

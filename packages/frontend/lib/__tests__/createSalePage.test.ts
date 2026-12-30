@@ -30,7 +30,8 @@ Object.defineProperty(g, 'navigator', { value: window.navigator, configurable: t
 for (const name of ['HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLIFrameElement', 'Node', 'Element', 'Event', 'MouseEvent', 'MutationObserver', 'getComputedStyle']) g[name] = window[name];
 Object.defineProperty(window, 'localStorage', { configurable: true, get: () => localStorage });
 Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => sessionStorage });
-window.scrollTo = () => undefined;
+let scrolledTo: number[] | null = null;
+window.scrollTo = (...to: number[]) => { scrolledTo = to; };
 window.HTMLElement.prototype.scrollIntoView = () => undefined;
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
 g.IntersectionObserver = g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -39,6 +40,8 @@ g.IntersectionObserver = g.ResizeObserver = class { observe() {} unobserve() {} 
 
 interface Sale { id: string; status: string; [field: string]: unknown }
 let sales: Sale[] = [];
+/** The key each one was made with. */
+const keys = new Map<string, string>();
 let calls: string[] = [];
 let firstSaleIsFree = false;
 /** Makes one call fail, before or after the server did its work. */
@@ -53,8 +56,13 @@ async function serve(method: string, url: string, body: any) {
   const [, id, action] = /^\/sales(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(url) ?? [];
   if (!url.startsWith('/sales')) return [];
   if (method === 'POST' && !id) {
-    const sale = { ...body, id: `s${sales.length + 1}`, status: 'DRAFT' };
+    // The same key gives the same draft (packages/backend/src/utils/saleCreateKey.ts and its test).
+    const { idempotencyKey, ...fields } = body;
+    const made = idempotencyKey && sales.find((s) => keys.get(s.id) === idempotencyKey && s.status === 'DRAFT');
+    if (made) return { ...made, isFirstSaleFreePro: firstSaleIsFree, replay: true };
+    const sale = { ...fields, id: `s${sales.length + 1}`, status: 'DRAFT' };
     sales.push(sale);
+    keys.set(sale.id, idempotencyKey);
     return { ...sale, isFirstSaleFreePro: firstSaleIsFree };
   }
   const sale = sales.find((s) => s.id === id);
@@ -197,6 +205,8 @@ afterEach(async () => {
   for (const tab of Array.from(open)) await tab.close();
   localStorage = new Store();
   sales = [];
+  keys.clear();
+  scrolledTo = null;
   calls = [];
   pushes = [];
   failure = null;
@@ -320,6 +330,47 @@ test('publishing worked but the answer got lost: trying again is the same sale',
   await tab.publish();
   assert.match(tab.text(), /is live/);
   assert.deepEqual(live(), [FIRST]);
+});
+
+for (const change of ['nothing', 'the name', 'a reload'] as const) {
+  test(`the sale was made but the answer got lost, then ${change === 'nothing' ? 'nothing changed' : change}: trying again leaves no extra draft`, async () => {
+    const tab = await new Tab().open();
+    await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+    failure = { on: /^POST \/sales$/, when: 'after' };
+    await tab.publish();
+    assert.doesNotMatch(tab.text(), /is live/);
+    failure = null;
+    assert.deepEqual(live(), [['Weekend sale', '12 Oak St', 'DRAFT']]);
+    if (change === 'the name') {
+      await tab.click(/^(← )?Back/);
+      await tab.reload();
+      await tab.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+    } else if (change === 'a reload') {
+      await tab.reload();
+      await tab.toReview();
+    }
+    await tab.publish();
+    assert.match(tab.text(), /is live/);
+    assert.deepEqual(live(), [change === 'the name' ? SECOND : FIRST]);
+  });
+}
+
+test('the next sale of a form that went on to add its items is a new one, not that draft again', async () => {
+  const [one, two] = await twoTabs();
+  await one.click(/Save draft & exit/);
+  await two.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+  await two.publish();
+  assert.deepEqual(live(), [['Weekend sale', '12 Oak St', 'DRAFT'], SECOND]);
+});
+
+test('the "is live" message is in view, and its heading has the focus', async () => {
+  const tab = await new Tab().open();
+  await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  scrolledTo = null; // the last step, scrolled down to its button
+  await tab.publish();
+  assert.deepEqual(scrolledTo, [0, 0]);
+  assert.equal(window.document.activeElement?.tagName, 'H1');
+  assert.match(window.document.activeElement.textContent, /Weekend sale is live/);
 });
 
 test('a draft that is still a draft is updated, also after a reload', async () => {

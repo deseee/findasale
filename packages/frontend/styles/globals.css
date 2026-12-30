@@ -10,6 +10,8 @@
      still win (same specificity, emitted later). */
   .dark .text-amber-600 { color: #FB923C; }
   .dark .hover\:text-amber-600:hover { color: #FB923C; }
+  /* The links that go from amber-600 to amber-700 went from orange to dark red on dark. */
+  .dark :where(.text-amber-600).hover\:text-amber-700:hover { color: #FDBA74; }
 
   html {
     font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;

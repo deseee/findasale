@@ -5,7 +5,9 @@ import { buildSaleProductsJsonLd } from '@/lib/seo/productJsonLd';
 import { logIsrWrite } from '@/lib/isrWriteLogger'; // ADR-2026-09-16: ISR regeneration logging
 import { isValidSaleId, goneSaleRedirectPath, isThinSale } from '@/lib/seo/salePage'; // 2026-11-19: GSC 404 cleanup
 import { canonicalCitySlug } from '../../lib/seo/citySlug';
-import { dayKeyIn, formatSaleDate, formatSaleTime, saleDayKey, saleIsoDate, saleTimeZoneOf, type SaleDateField, SHORT_DAY_AND_YEAR, formatSaleDateRange, isOneDaySale } from '../../lib/saleDates';
+import { formatSaleDate, saleIsoDate, SHORT_DAY_AND_YEAR, formatSaleDateRange } from '../../lib/saleDates';
+import { removePhoto } from '../../lib/salePhotos';
+import SaleHoursList from '../../components/SaleHoursList';
 import Head from 'next/head';
 import Link from 'next/link';
 import WeekendEmailSignup from '../../components/WeekendEmailSignup';
@@ -148,6 +150,8 @@ interface Sale {
   saleDaysSource?: 'explicit' | 'derived' | 'single';
   saleTimeZone?: string;
   datesAreDayOnly?: boolean;
+  /** Where an imported listing came from. */
+  sourceName?: string | null;
   address: string;
   // Server-side street address gate (GET /sales/:id): address is '' unless the viewer is signed in and
   // it is the day before the sale or later (sale local time). Organizer + admin always get it.
@@ -876,8 +880,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
       message: 'Remove this photo?',
       onConfirm: async () => {
         try {
-          const updatedPhotoUrls = sale.photoUrls.filter((_, idx) => idx !== indexToRemove);
-          await api.put(`/sales/${sale.id}`, { photoUrls: updatedPhotoUrls });
+          const updatedPhotoUrls = await removePhoto(api, sale.id, sale.photoUrls[indexToRemove]);
           queryClient.invalidateQueries({ queryKey: ['sale', id] });
           showToast('Photo removed.', 'success');
           // Reset main photo index if viewing deleted photo
@@ -1443,9 +1446,11 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); handleRemovePhoto(idx); }}
-                      className="absolute -top-1.5 -right-1.5 bg-red-500 hover:bg-red-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs font-bold opacity-0 group-hover:opacity-100 transition-opacity"
-                      aria-label="Remove photo"
-                    >×</button>
+                      className="absolute top-0 right-0 w-11 h-11 flex items-start justify-end p-0.5 can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                      aria-label={`Remove photo ${idx + 1}`}
+                    >
+                      <span aria-hidden="true" className="bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold leading-none">×</span>
+                    </button>
                   )}
                 </div>
               ))}
@@ -1572,59 +1577,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                         </p>
                       )}
                       <div className="flex flex-col gap-1 text-sm">
-                        {(sale.saleDays && sale.saleDays.length >= 2 && sale.saleDaysSource === 'explicit') ? (() => {
-                          // One row per sale day, shown in the sale's own time zone (each day can have its own hours).
-                          const days = sale.saleDays ?? [];
-                          const tz = sale.saleTimeZone || 'America/Detroit';
-                          const dayKey = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-                          const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
-                          const labelFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric' });
-                          const zoneName = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' })
-                            .formatToParts(parseISO(days[0].startsAt)).find((p) => p.type === 'timeZoneName')?.value;
-                          const todayKey = mounted ? dayKey(new Date()) : null;
-                          return (
-                            <>
-                              {days.map((day) => {
-                                const start = parseISO(day.startsAt);
-                                const end = parseISO(day.endsAt);
-                                const isToday = todayKey !== null && dayKey(start) === todayKey;
-                                return (
-                                  <div key={day.startsAt} className="flex items-center justify-between px-2.5 py-1.5 rounded-md" style={{ background: isToday ? 'rgba(200,85,43,0.10)' : 'transparent', border: isToday ? '1px solid rgba(200,85,43,0.18)' : '1px solid transparent' }}>
-                                    <span className="flex items-center gap-2" style={{ color: isToday ? accent : 'inherit', fontWeight: isToday ? 500 : 400 }}>
-                                      {isToday && <span className="w-1.5 h-1.5 rounded-full bg-[#C2410C] dark:bg-[#E97C4D] inline-block" />}
-                                      {labelFmt.format(start)}
-                                    </span>
-                                    <span className={`text-xs ${isToday ? 'text-[#C2410C] dark:text-[#E97C4D]' : 'text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]'}`} style={{ fontFamily: 'ui-monospace, monospace' }}>
-                                      {timeFmt.format(start)} – {timeFmt.format(end)}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                              {zoneName && (
-                                <p className="text-xs px-2.5 text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]">Times shown in {zoneName}</p>
-                              )}
-                            </>
-                          );
-                        })() : ((isOneDaySale(sale) ? ['startDate'] : ['startDate', 'endDate']) as SaleDateField[]).map((field, i) => {
-                          const isToday = mounted && saleDayKey(sale, field) === dayKeyIn(new Date(), saleTimeZoneOf(sale));
-                          // One day is one row with both its hours. More days without hours of their own show first and last.
-                          const time = (isOneDaySale(sale) ? [formatSaleTime(sale, 'startDate'), formatSaleTime(sale, 'endDate')] : [formatSaleTime(sale, field)])
-                            .filter((t, n, all) => t && all.indexOf(t) === n)
-                            .join(' – ');
-                          return (
-                            <div key={i} className="flex items-center justify-between px-2.5 py-1.5 rounded-md" style={{ background: isToday ? 'rgba(200,85,43,0.10)' : 'transparent', border: isToday ? '1px solid rgba(200,85,43,0.18)' : '1px solid transparent' }}>
-                              <span className="flex items-center gap-2" style={{ color: isToday ? accent : 'inherit', fontWeight: isToday ? 500 : 400 }}>
-                                {isToday && <span className="w-1.5 h-1.5 rounded-full bg-[#C2410C] dark:bg-[#E97C4D] inline-block" />}
-                                {formatSaleDate(sale, field, { weekday: 'long', month: 'long', day: 'numeric' })}
-                              </span>
-                              {time ? (
-                                <span className={`text-xs ${isToday ? 'text-[#C2410C] dark:text-[#E97C4D]' : 'text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]'}`} style={{ fontFamily: 'ui-monospace, monospace' }}>
-                                  {time}
-                                </span>
-                              ) : null}
-                            </div>
-                          );
-                        })}
+                        <SaleHoursList sale={sale} now={mounted ? new Date() : null} />
                       </div>
                       <div className="mt-4 pt-4 border-t border-black/8 dark:border-white/8 flex flex-col gap-2">
                         {/* Compact action row: save, remind, share, calendar */}
@@ -1907,9 +1860,9 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                   </button>
                   {categoryDropdownOpen && (
                     <div className="absolute z-20 mt-2 top-full left-0 w-72 max-h-72 overflow-y-auto bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-600 rounded-lg shadow-lg py-1">
-                      <button onClick={() => { setSelectedCategory(null); setCurrentItemPage(1); setCategoryDropdownOpen(false); }} className={`w-full text-left px-4 py-2 text-sm ${selectedCategory === null ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 font-semibold' : 'text-warm-700 dark:text-gray-200 hover:bg-warm-50 dark:hover:bg-gray-700'}`}>All categories</button>
+                      <button onClick={() => { setSelectedCategory(null); setCurrentItemPage(1); setCategoryDropdownOpen(false); }} className={`w-full text-left px-4 py-2 text-sm ${selectedCategory === null ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 font-semibold' : 'text-warm-700 dark:text-gray-200 hover:bg-warm-50 dark:hover:bg-gray-700'}`}>All categories</button>
                       {Array.from(new Set(sale.items.map((item) => item.category?.toLowerCase()).filter(Boolean))).map((cat) => (
-                        <button key={cat} onClick={() => { setSelectedCategory(cat as string); setCurrentItemPage(1); setCategoryDropdownOpen(false); }} className={`w-full text-left px-4 py-2 text-sm ${selectedCategory === cat ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 font-semibold' : 'text-warm-700 dark:text-gray-200 hover:bg-warm-50 dark:hover:bg-gray-700'}`}>
+                        <button key={cat} onClick={() => { setSelectedCategory(cat as string); setCurrentItemPage(1); setCategoryDropdownOpen(false); }} className={`w-full text-left px-4 py-2 text-sm ${selectedCategory === cat ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 font-semibold' : 'text-warm-700 dark:text-gray-200 hover:bg-warm-50 dark:hover:bg-gray-700'}`}>
                           {formatCategoryLabel(cat as string)} <span className="ml-1 text-warm-400">({sale.items.filter(i => pickedCategoryMatches(cat as string, i.category, 'dropdown')).length})</span>
                         </button>
                       ))}

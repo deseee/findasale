@@ -133,6 +133,13 @@ export function forgetDraftSale(key: string, id: string): void {
   tryStorage(() => { if (parse(window.localStorage.getItem(OLD_SALE))?.id === id) window.localStorage.removeItem(OLD_SALE); }, undefined);
 }
 
+/**
+ * Sent along when a sale is made of this form, so that trying again after the answer got lost gives the same draft instead of a
+ * second one (packages/backend/src/utils/saleCreateKey.ts). Another key once the form was done with a sale: what is typed after
+ * that becomes the next one.
+ */
+export const createKey = (key: string): string => `${key}:${readSales()[key]?.done?.length ?? 0}`;
+
 interface Get { get: (url: string) => Promise<{ data: any }> }
 /**
  * The sale as its owner sees it. This address answers visitors too: once the short-lived sign-in cookie has run out it says 404
@@ -159,7 +166,8 @@ export function finishDraft(key: string, { id, savedAs }: DraftSale, owner: stri
  * Saves the form to its own draft, or makes a sale of it. `mine` is what this page itself saved it as before, `content` is what
  * is in the form. `statusOf` and `update` throw when that sale is gone or no longer a draft (`isGone`), and then a new one is
  * made. `again`: the sale was made of exactly this form already, so there is nothing to write. That is another tab with the
- * same form, or a second try after the answer to the first one got lost.
+ * same form, or a second try after the answer to publishing got lost. `create` gets the key to send along, and `update` for
+ * when the server says that an earlier try made the sale already.
  * Two tabs with the same form go one after the other, or both would make one.
  */
 export async function saveDraftSale<T>({ key, content, mine, statusOf, update, again, isGone, create }: {
@@ -170,7 +178,7 @@ export async function saveDraftSale<T>({ key, content, mine, statusOf, update, a
   update: (sale: DraftSale) => Promise<T>;
   again: (sale: DraftSale, status: string) => T;
   isGone: (error: unknown) => boolean;
-  create: () => Promise<T>;
+  create: (idempotencyKey: string, update: (sale: DraftSale) => Promise<T>) => Promise<T>;
 }): Promise<T> {
   const save = async () => {
     const known = knownSale(key);
@@ -188,7 +196,7 @@ export async function saveDraftSale<T>({ key, content, mine, statusOf, update, a
         forgetDraftSale(key, sale.id);
       }
     }
-    return create();
+    return create(createKey(key), update);
   };
   return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(`${FORM}-${key}`, save) as Promise<T> : save();
 }

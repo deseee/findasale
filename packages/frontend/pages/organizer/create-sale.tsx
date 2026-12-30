@@ -29,7 +29,7 @@ import { storefrontRefusal, type StorefrontRefusal } from '../../lib/storefrontP
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
 import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
-import { NO_PHOTOS, parseStoredPhotos, photosChanged, savePhotoChanges, seenPhotos, type SalePhotos } from '../../lib/salePhotos';
+import { NO_PHOTOS, parseStoredPhotos, photosChanged, photosSentBefore, savePhotoChanges, seenPhotos, type SalePhotos } from '../../lib/salePhotos';
 import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, moveOutInstant, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, withSameHoursEachDay, type SaleHoursFields } from '../../lib/saleDateForm';
 import { draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, getOwnSale, isFinishedAs, keepDraftInTab, newDraftKey, readDraft, rememberDraftSale, saveDraft as storeDraft, saveDraftPhotos, saveDraftSale, type DraftSale } from '../../lib/saleDraft';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
@@ -2245,6 +2245,12 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, []);
+  // This takes the place of the last step, where the page was scrolled down to its Publish button.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    headingRef.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <div style={{
       minHeight: '100vh', background: c.bg, color: c.text,
@@ -2271,7 +2277,7 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
             fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase',
             color: c.success, marginBottom: 10,
           }}>Live now</div>
-          <h1 style={{
+          <h1 ref={headingRef} tabIndex={-1} style={{
             fontFamily: '"Inter Tight", "Inter", sans-serif',
             fontSize: 'clamp(28px, 5vw, 40px)', fontWeight: 600,
             letterSpacing: '-0.025em', margin: 0, lineHeight: 1.1, color: c.text,
@@ -2568,6 +2574,8 @@ const CreateSalePage: React.FC = () => {
   // Set once the sale of this form is on its own. The page can stay open after that (the "is live" screen, the PRO pop-up, the
   // way to add-items), and the autosave would bring the finished form back as the draft of the next sale.
   const wizardDone = useRef(false);
+  // The photos of a new sale that was sent to the server without an answer so far.
+  const photosSent = useRef<string[]>([]);
 
   // Auto-save in this browser on every step transition
   const saveDraft = useCallback(() => {
@@ -2751,9 +2759,11 @@ const CreateSalePage: React.FC = () => {
         // status is never accepted by the sale schema; leave it out of the update. Photos go by themselves, if changed here.
         const { status: _status, photoUrls: _photoUrls, ...updateBody } = payload;
         const { data, oldPinKept } = await saveSale(api, existing.id, { ...updateBody, onlyIfDraft: true });
-        const savedPhotos = photosChanged(photos) ? await savePhotoChanges(api, existing.id, photos, data?.photoUrls) : data?.photoUrls;
+        const here = photosSentBefore(photos, photosSent.current, data?.photoUrls);
+        const savedPhotos = photosChanged(here) ? await savePhotoChanges(api, existing.id, here, data?.photoUrls) : data?.photoUrls;
+        photosSent.current = [];
         photosAreSaved(existing.id, savedPhotos);
-        const record = { ...existing, savedAs: content };
+        const record: DraftSale = { ...existing, savedAs: content };
         rememberDraftSale(form.draftKey, record, user?.id ?? '');
         setServerSale(record);
         if (oldPinKept) showToast(OLD_PIN_KEPT, 'warning');
@@ -2766,9 +2776,10 @@ const CreateSalePage: React.FC = () => {
         const refused = (error as { response?: { status?: number; data?: { code?: string; error?: string } } })?.response;
         return refused?.status === 404 || refused?.data?.code === 'SALE_NOT_DRAFT' || (refused?.status === 403 && !refused.data?.code && !refused.data?.error);
       },
-      create: async () => {
+      create: async (idempotencyKey, update) => {
         const { lat, lng, ...withoutPin } = payload; // a new sale has no old position to drop
-        const response = await api.post('/sales', lat === null || lng === null ? withoutPin : payload);
+        photosSent.current = [...photosSent.current, ...payload.photoUrls];
+        const response = await api.post('/sales', { ...(lat === null || lng === null ? withoutPin : payload), idempotencyKey });
         const record: DraftSale = {
           id: response.data.id,
           isFirstSaleFreePro: !!response.data.isFirstSaleFreePro,
@@ -2777,6 +2788,14 @@ const CreateSalePage: React.FC = () => {
           ),
           savedAs: content,
         };
+        // An earlier try did make the sale, and only its answer got lost. What was changed since goes on top of it.
+        if (response.data.replay) {
+          const { savedAs: _savedAs, ...made } = record;
+          rememberDraftSale(form.draftKey, made, user?.id ?? '');
+          setServerSale(made);
+          return update(made);
+        }
+        photosSent.current = [];
         photosAreSaved(record.id, payload.photoUrls);
         rememberDraftSale(form.draftKey, record, user?.id ?? '');
         setServerSale(record);

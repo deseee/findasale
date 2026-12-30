@@ -8,7 +8,7 @@ import { handleFavoriteBadge } from './userController';
 import { prisma } from '../lib/prisma';
 import { saleHasProFeatures } from '../lib/saleProFeatures'; // 2026-10-23: per-sale PRO features ($9.99 a-la-carte upgrade)
 import { Prisma } from '@prisma/client';
-import type { Organizer } from '@prisma/client';
+import type { Organizer, Sale } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth';
 import { createNotification } from '../lib/notificationService';
 import { notifyFollowersOfNewSale } from '../services/followerNotificationService';
@@ -24,6 +24,7 @@ import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET
 import { SALE_DATES_REQUIRED, SALE_DAYS_INVALID, SALE_ENDS_BEFORE_START, endsAfterStart } from '../utils/saleDateOrder';
 import { datesAreDayOnly, saleDateFields, saleTimeZone, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
 import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, moveSaleDays, moveSaleDaysToStart, MAX_EXPLICIT_DAYS, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
+import { createKeyOf, draftOfCreateKey } from '../utils/saleCreateKey';
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
 import { citySpellings } from '../utils/citySlug';
@@ -945,6 +946,21 @@ export const createSale = async (req: AuthRequest, res: Response) => {
       : { startDate: openDates, endDate: saleData.endDate ?? defaultEndDate(openDates) };
     if (!endsAfterStart(startDate, endDate)) return res.status(400).json(SALE_ENDS_BEFORE_START);
 
+    // The same form sent again because the answer to the first try got lost: the draft it made, instead of a second one. The page
+    // saves what is in the form now on top of it.
+    const sendDraftAgain = (draft: Sale) => {
+      const freeProUsedAt = organizer?.firstSaleFreeProUsedAt ? new Date(organizer.firstSaleFreeProUsedAt).getTime() : 0;
+      return res.status(200).json({
+        ...convertDecimalsToNumbers(draft),
+        achievements: [],
+        isFirstSaleFreePro: Math.abs(draft.createdAt.getTime() - freeProUsedAt) < 60_000, // given for this sale, just before it was made
+        replay: true,
+      });
+    };
+    const createKey = createKeyOf(req.body);
+    const earlier = await draftOfCreateKey(organizerId, createKey);
+    if (earlier.draft) return sendDraftAgain(earlier.draft);
+
     // Feature #249: Check concurrent sales gate before creating draft
     let isFirstSaleFreePro = false;
     if (organizer) {
@@ -995,20 +1011,29 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     }
 
     // DORM_DASH and isOnlineOnly sales may omit address fields — provide DB-required defaults
-    const sale = await prisma.sale.create({
-      data: {
-        ...saleData,
-        photoUrls: saleData.photoUrls ?? [],
-        startDate,
-        endDate,
-        address: saleData.address ?? '',
-        city: saleData.city ?? '',
-        state: saleData.state ?? '',
-        zip: saleData.zip ?? '',
-        organizerId,
-        status: 'DRAFT',
-      }
-    });
+    let sale: Sale;
+    try {
+      sale = await prisma.sale.create({
+        data: {
+          ...saleData,
+          id: earlier.id, // undefined without a key: the usual cuid
+          photoUrls: saleData.photoUrls ?? [],
+          startDate,
+          endDate,
+          address: saleData.address ?? '',
+          city: saleData.city ?? '',
+          state: saleData.state ?? '',
+          zip: saleData.zip ?? '',
+          organizerId,
+          status: 'DRAFT',
+        }
+      });
+    } catch (error) {
+      // Both tries came in at the same time, and the other one was first.
+      const { draft } = (error as { code?: string }).code === 'P2002' ? await draftOfCreateKey(organizerId, createKey) : { draft: undefined };
+      if (!draft) throw error;
+      return sendDraftAgain(draft);
+    }
 
     // 2026-12-17: per-day hours, when the organizer set different hours for different days.
     if (requestedSaleDays?.length) await replaceSaleDays(sale.id, requestedSaleDays);

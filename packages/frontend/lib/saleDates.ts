@@ -112,6 +112,27 @@ export function isOneDaySale(sale: SaleDates): boolean {
   return start !== '' && start === saleDayKey(sale, 'endDate');
 }
 
+/** A sale as GET /sales/:id sends it. */
+export interface SaleWithDays extends SaleDates {
+  saleDays?: { startsAt: string; endsAt: string }[] | null;
+  /** 'explicit': the days have hours of their own. 'derived': the server read the start and end as the same hours each day. */
+  saleDaysSource?: string | null;
+  /** Set on an imported listing. */
+  sourceName?: string | null;
+}
+
+/**
+ * The opening and closing time of every day, or null when only the start and end of the sale are known. An organizer who picks
+ * "Same hours each day" stores exactly those two, so there every day has these hours ('derived'; the server leaves out nights,
+ * days without a time and anything over two weeks). The end of an import is only its last closing, and the start of some is the
+ * moment of the import, so nothing is known of the days between.
+ */
+export function saleDayWindows(sale: SaleWithDays): { startsAt: string; endsAt: string }[] | null {
+  const days = sale.saleDays ?? [];
+  if (sale.saleDaysSource === 'explicit') return days.length > 1 || (days.length === 1 && !isOneDaySale(sale)) ? days : null;
+  return sale.saleDaysSource === 'derived' && !sale.sourceName && days.length > 1 ? days : null;
+}
+
 /**
  * Every calendar day the sale is open, first to last: ["2026-12-18", "2026-12-19"]. A one-day sale has one. When the days
  * have their own hours, a day between them can be closed.
