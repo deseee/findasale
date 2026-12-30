@@ -275,6 +275,21 @@ export const getRequest = async (requestId: string) => {
 };
 
 /**
+ * A request as the appraisal lists show it: how many estimates it has, its photos as plain addresses, and the range of the
+ * consensus under the names the pages read. The original fields stay.
+ */
+const forList = <
+  T extends { photos: { cloudinaryUrl: string }[]; communityResponses: unknown[]; consensus?: { finalLow: number; finalHigh: number } | null },
+>(request: T) => ({
+  ...request,
+  responseCount: request.communityResponses.length,
+  photoUrls: request.photos.map((photo) => photo.cloudinaryUrl),
+  ...(request.consensus
+    ? { consensus: { ...request.consensus, estimatedLow: request.consensus.finalLow, estimatedHigh: request.consensus.finalHigh } }
+    : {}),
+});
+
+/**
  * Get all appraisal requests submitted by a user (with pagination)
  */
 export const getRequestsBySubmitter = async (
@@ -308,7 +323,7 @@ export const getRequestsBySubmitter = async (
       }),
     ]);
 
-    return { requests, total };
+    return { requests: requests.map(forList), total };
   } catch (error) {
     console.error(
       '[AppraisalService] Failed to fetch requests by submitter:',
@@ -355,7 +370,7 @@ export const getOpenRequests = async (limit: number = 20, offset: number = 0) =>
 
     // Community feed: the submitter is shown by the shared public-name rule, without the account id.
     const publicRequests = requests.map(({ submittedByUserId, submittedBy, ...request }) => ({
-      ...request,
+      ...forList(request),
       submittedBy: { name: publicShopperLabel(submittedBy?.name, submittedBy?.notificationPrefs) },
     }));
 
