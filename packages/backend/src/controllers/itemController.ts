@@ -24,7 +24,7 @@ import { checkAiTagQuota, incrementAiTagCount } from '../lib/aiTagsQuotaTracker'
 import { notifyPriceDropAlerts } from '../services/priceDropService'; // Price drop alerts
 import { pushEvent } from '../services/liveFeedService'; // Feature #70: Live Sale Feed
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
-import { isItemEmbargoedForViewer, saleAddressGateForViewer, redactSaleLocation, notEmbargoedForPublicWhere, SaleAddressGate } from '../lib/saleLocationPrivacy'; // 2026-10-13 public sale privacy gates
+import { isItemEmbargoedForViewer, LEGENDARY_EARLY_ACCESS_HOURS, saleAddressGateForViewer, redactSaleLocation, notEmbargoedForPublicWhere, SaleAddressGate } from '../lib/saleLocationPrivacy'; // 2026-10-13 public sale privacy gates
 import { isOrganizerStaff, isAdminViewer } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff (address gate, early-access items)
 import { listPublicItemIds, parseSitemapPaging } from '../services/publicItemIndexService'; // GET /items/sitemap
 import { computeHealthScore, HealthResult } from '../utils/listingHealthScore'; // Sprint 1: Listing Health Score
@@ -390,28 +390,6 @@ export async function getConsignmentMinimumPriceCents(organizerId: string): Prom
   const cents = workspace?.settings?.consignmentMinimumPriceCents;
   return cents !== null && cents !== undefined ? cents : DEFAULT_CONSIGNMENT_MINIMUM_PRICE_CENTS;
 }
-
-// Hunt Pass Feature: Helper to check if item is visible to user based on rarity + Hunt Pass status
-// Rare: 6 hours early access for Hunt Pass holders
-// Legendary: 12 hours early access for Hunt Pass holders
-const isItemVisibleToUser = (
-  item: { rarity: string; createdAt: Date },
-  hasHuntPass: boolean
-): boolean => {
-  const now = new Date();
-  const createdAt = new Date(item.createdAt);
-  const hoursSinceCreation = (now.getTime() - createdAt.getTime()) / (1000 * 60 * 60);
-
-  if (item.rarity === 'LEGENDARY') {
-    // 12 hours early access for Hunt Pass
-    return hasHuntPass || hoursSinceCreation >= 12;
-  } else if (item.rarity === 'RARE') {
-    // 6 hours early access for Hunt Pass
-    return hasHuntPass || hoursSinceCreation >= 6;
-  }
-  // Common/Uncommon always visible
-  return true;
-};
 
 // Feature #310: Helper to calculate effective price after applying active discount rules
 // Returns null if item has no price, otherwise returns price with discount applied
@@ -1501,8 +1479,8 @@ export const getItemsBySaleId = async (req: Request, res: Response) => {
     // Try to get user from AuthRequest (optional — public endpoint)
     const user = (req as any).user;
 
-    // Item-level early-access embargo (earlyAccessUntil): hidden from everyone except Hunt Pass holders,
-    // the sale owner and admins (same rule as syndicationFormatterService + GET /sales/:id).
+    // Early-access windows (isItemEmbargoedForViewer, same rule as every other surface) apply to everyone
+    // except the sale owner, its staff and admins.
     let viewerOwnsSaleOrAdmin = user?.role === 'ADMIN';
 
     // A public item list is always scoped to one sale. Without saleId the query used to match every
@@ -1536,25 +1514,11 @@ export const getItemsBySaleId = async (req: Request, res: Response) => {
       }
     }
 
-    // Check if user has active Hunt Pass
-    const hasHuntPass = user?.huntPassActive && user?.huntPassExpiry && user.huntPassExpiry > new Date();
-
-    // Phase 2b: Get user rank for Legendary item filtering
-    const userRank = user?.explorerRank ?? 'INITIATE';
-
-    // Hunt Pass Feature: Rarity-based visibility filtering
-    // Query items without visibility restrictions, then filter in app code based on rarity + Hunt Pass
+    // Early-access windows are applied in app code below (they depend on the viewer's Hunt Pass and rank).
     const filterWhere: any = {
       saleId: saleId as string,
       ...PUBLIC_ITEM_FILTER,
     };
-
-    if (!hasHuntPass && !viewerOwnsSaleOrAdmin) {
-      filterWhere.AND = [
-        ...(Array.isArray(filterWhere.AND) ? filterWhere.AND : []),
-        { OR: [{ earlyAccessUntil: null }, { earlyAccessUntil: { lte: new Date() } }] },
-      ];
-    }
 
     // POS / organizer item search: respect ?status=AVAILABLE to exclude PENDING_REVIEW items,
     // and ?q= for title/description text filtering. Both params are optional (public browse ignores them).
@@ -1612,6 +1576,7 @@ export const getItemsBySaleId = async (req: Request, res: Response) => {
         organizerDiscountXp: true,
         isLegendary: true, // Phase 2b: Legendary early access
         legendaryVisibleAt: true, // Phase 2b: Legendary early access (internal only)
+        earlyAccessUntil: true, // early-access gate input (internal only)
         ebayListingId: true,
         ebayOfferId: true,
         ebayNeedsReview: true,
@@ -1679,29 +1644,14 @@ export const getItemsBySaleId = async (req: Request, res: Response) => {
     }
 
     // Owner, admin and the organizer's staff see every item of the sale (the embargo applies to everyone else).
-    // Filter based on rarity visibility + Hunt Pass status
-    if (!viewerOwnsSaleOrAdmin) items = items.filter(item => isItemVisibleToUser(item, hasHuntPass));
-
-    // Phase 2b: Filter Legendary items based on user rank
-    const isSageOrHigher = viewerOwnsSaleOrAdmin || ['SAGE', 'GRANDMASTER'].includes(userRank);
-    items = items.filter(item => {
-      if (!item.isLegendary || !item.legendaryVisibleAt) {
-        return true; // Non-legendary items always visible
-      }
-      // Legendary item: check visibility
+    if (!viewerOwnsSaleOrAdmin) {
       const now = new Date();
-      const legendaryVisibleAtTime = new Date(item.legendaryVisibleAt);
-      if (isSageOrHigher) {
-        // Sage/Grandmaster see all legendary items
-        return true;
-      }
-      // Lower ranks see only if time has passed
-      return now >= legendaryVisibleAtTime;
-    });
+      items = items.filter(item => !isItemEmbargoedForViewer(item, user, now));
+    }
 
     // Remove internal fields and add boost data before sending to client
     const itemsForClient = items.map(item => {
-      const { legendaryVisibleAt, ...rest } = item;
+      const { legendaryVisibleAt, earlyAccessUntil, ...rest } = item;
       return {
         ...rest,
         boost: boostsByItemId[item.id] ?? null,
@@ -3166,7 +3116,8 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     }
 
     // Feature #70: Emit price drop event if price was reduced (skip-if-null: inventory items have no saleId)
-    if (price !== undefined && item.price && updateData.price !== undefined && updateData.price < item.price && item.saleId) {
+    if (price !== undefined && item.price && updateData.price !== undefined && updateData.price < item.price && item.saleId
+        && !isItemEmbargoedForViewer(updatedItem, null)) { // public feed: anonymous rule
       try {
         const io = getIO();
         pushEvent(io, item.saleId, {
@@ -5010,11 +4961,11 @@ export async function publishItemForUser(
       updateData.userEditedFields = Array.from(new Set([...existingEdited, ...publishEditedFields]));
     }
 
-    // Hunt Pass Feature: Set 6-hour early access embargo for LEGENDARY items
+    // Hunt Pass Feature: Set the early access embargo for LEGENDARY items
     // Fetch full item to check rarity
     const fullItem = await db.item.findUnique({
       where: { id: itemId },
-      select: { rarity: true, createdAt: true }
+      select: { rarity: true, createdAt: true, earlyAccessUntil: true, legendaryVisibleAt: true }
     });
 
     // B5 (2026-10-04): a draft-born row still carries the schema default rarity (COMMON) because the draft path never
@@ -5032,10 +4983,11 @@ export async function publishItemForUser(
       }
     }
 
-    if (fullItem && effectiveRarity === ItemRarity.LEGENDARY) {
+    // Only a first publish starts a hold: a row that already has one was public (or held) before, and publishing it
+    // again must never hide it again. legendaryVisibleAt itself is stamped by the database trigger.
+    if (fullItem && effectiveRarity === ItemRarity.LEGENDARY && !fullItem.earlyAccessUntil && !fullItem.legendaryVisibleAt) {
       const now = new Date();
-      const sixHoursLater = new Date(now.getTime() + 6 * 60 * 60 * 1000); // 6 hours in ms
-      updateData.earlyAccessUntil = sixHoursLater;
+      updateData.earlyAccessUntil = new Date(now.getTime() + LEGENDARY_EARLY_ACCESS_HOURS * 60 * 60 * 1000);
     }
 
     // Update item with new state
@@ -6003,14 +5955,10 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
 
     // 2026-10-13: Sale.status is DRAFT | PUBLISHED | ENDED (schema.prisma); the old filter
     // status in ['LIVE', 'ACTIVE'] matched no sale at all, so this feed was always empty. Items come
-    // from published, non-deleted sales. A Hunt Pass holder already has the rarity and earlyAccessUntil
-    // early access; a Legendary item's legendaryVisibleAt window still applies below Sage rank
-    // (same rule as isItemEmbargoedForViewer).
-    const rareFindsNow = new Date();
-    const isSageOrHigher = ['SAGE', 'GRANDMASTER'].includes(req.user.explorerRank ?? 'INITIATE');
+    // from published, non-deleted sales. Only Hunt Pass holders get here, and no early-access window applies to them
+    // (isItemEmbargoedForViewer).
     const rareFindsGate = {
       sale: { status: 'PUBLISHED', deletedAt: null },
-      ...(isSageOrHigher ? {} : { NOT: { isLegendary: true, legendaryVisibleAt: { gt: rareFindsNow } } }),
     };
 
     // Get rare/legendary items from active sales

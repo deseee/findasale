@@ -258,6 +258,18 @@ describe('publishItem: owner matrix (B1)', () => {
     expect(data.earlyAccessUntil).toBeInstanceOf(Date);
   });
 
+  it('a Legendary item is held back from non-Hunt-Pass shoppers for 12 hours from publish', async () => {
+    arrangePublish(saleItem({ price: 600 }), 'COMMON');
+    const res = makeRes();
+    const before = Date.now();
+    await publishItem({ user: asUser(OWNER_USER), params: { itemId: 'i1' }, body: {} }, res);
+    await flush();
+    const until: Date = mockPrisma.item.update.mock.calls[0][0].data.earlyAccessUntil;
+    const twelveHours = 12 * 60 * 60 * 1000;
+    expect(until.getTime()).toBeGreaterThanOrEqual(before + twelveHours);
+    expect(until.getTime()).toBeLessThanOrEqual(Date.now() + twelveHours);
+  });
+
   it('B5: a row that already holds an assigned rarity is left alone', async () => {
     arrangePublish(saleItem({ price: 120 }), 'UNCOMMON');
     const res = makeRes();
@@ -889,5 +901,24 @@ describe('a SOLD consigned item keeps its price and consignor, and is not delete
     await deleteItem({ user: asUser(OWNER_USER), params: { id: 'i1' }, body: {} }, res);
     expect(res.statusCode).toBe(409);
     expect(res.body.code).toBe('CONSIGNED_ITEM_SOLD');
+  });
+});
+
+describe('publishItemForUser: republishing never restarts an early-access hold', () => {
+  it.each([
+    ['was public before (legendaryVisibleAt set)', { legendaryVisibleAt: new Date(0), earlyAccessUntil: null }],
+    ['was held before (earlyAccessUntil set)', { legendaryVisibleAt: null, earlyAccessUntil: new Date(0) }],
+  ])('a Legendary item that %s gets no new earlyAccessUntil', async (_label, stamps) => {
+    mockPrisma.item.findUnique.mockImplementation(async (args: any) => {
+      const sel = args && args.select;
+      if (sel && 'rarity' in sel && 'createdAt' in sel) return { rarity: 'LEGENDARY', createdAt: new Date(), ...stamps };
+      if (sel && 'userEditedFields' in sel) return { userEditedFields: [] };
+      return { ...saleItem({ price: 600 }), draftStatus: 'PENDING_REVIEW' };
+    });
+    mockPrisma.item.update.mockResolvedValue({ id: 'i1', saleId: 's1', title: 'Lamp', draftStatus: 'PUBLISHED' });
+    const res = makeRes();
+    await publishItem({ user: asUser(OWNER_USER), params: { itemId: 'i1' }, body: {} }, res);
+    expect(res.statusCode).toBe(200);
+    expect(mockPrisma.item.update.mock.calls[0][0].data).not.toHaveProperty('earlyAccessUntil');
   });
 });

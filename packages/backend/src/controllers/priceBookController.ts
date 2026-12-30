@@ -35,6 +35,7 @@
  *   - A lot run scope may carry onlyUnpriced false (the client always sends it); any other card filter is refused.
  *   - GET /status carries singular vocabulary keys (finish, rarityClass, ...) next to the plural lists, and limits.undoDays.
  */
+import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
 import type { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -1143,12 +1144,14 @@ export function buildProductionDeps(): PriceBookControllerDeps {
     loadItem: (itemId) =>
       prisma.item.findUnique({
         where: { id: itemId },
-        select: { id: true, organizerId: true, saleId: true, title: true, ebayOfferId: true, ebayListingId: true, ebayCategoryId: true, ebaySyncHeldAt: true, ebayContentDirtyAt: true },
+        select: { id: true, organizerId: true, saleId: true, title: true, rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true, ebayOfferId: true, ebayListingId: true, ebayCategoryId: true, ebaySyncHeldAt: true, ebayContentDirtyAt: true },
       }),
     pushToEbay: ({ itemId, organizerId, fields, hold, dirtyBefore }) =>
       ebay.pushItemToEbay({ itemId, organizerId, trigger: 'SAVE', fields, ...(hold ? { hold: true } : { dirtyBefore }) }),
     notifyPriceDrop: (itemId, oldPrice, newPrice) => alerts.notifyPriceDropAlerts(itemId, oldPrice, newPrice),
     emitPriceDropEvent: (item, newPrice) => {
+      // The public sale feed follows the anonymous early-access rule.
+      if (isItemEmbargoedForViewer(item, null)) return;
       feed.pushEvent(socket.getIO(), item.saleId, { type: 'PRICE_DROP', itemTitle: item.title, amount: newPrice, saleId: item.saleId, timestamp: new Date() });
     },
     pushToShopify: (itemId, price) => shopify.updateShopifyProductFields(itemId, { price }),

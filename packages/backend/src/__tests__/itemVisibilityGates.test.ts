@@ -70,7 +70,7 @@ jest.mock('../services/marketplace/reverbConnector', () => ({ withdrawReverbList
   'form-data', '../lib/socket', '../services/liveFeedService',
   '../helpers/itemQueries', '../utils/listingHealthScore',
   '../utils/getClientIp', '../services/notificationService', '../services/auctionService', '../lib/placesService',
-  '../utils/highValueFlagging', '../utils/rankUtils',
+  '../utils/highValueFlagging', // utils/rankUtils stays real: the early-access rule reads its rank head starts
   '../services/saleAlertEmailService', '../services/ebayPublishService',
   '../services/marketplace/etsyConnector', '../services/nativeShippingSuggestionService',
   '../services/shippingLabelService', '../services/itemChannelStatusService', '../utils/actingOrganizer',

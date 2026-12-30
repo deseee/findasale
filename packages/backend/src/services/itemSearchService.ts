@@ -16,9 +16,9 @@ import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 // notEmbargoedForPublicWhere (lib/saleLocationPrivacy), used by every raw query below.
 const NOT_EMBARGOED_SQL = `
       AND (i."earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= NOW())
-      AND NOT (i.rarity = 'LEGENDARY' AND i."createdAt" > NOW() - INTERVAL '12 hours')
+      AND NOT (i.rarity = 'LEGENDARY' AND i."legendaryVisibleAt" IS NULL AND i."createdAt" > NOW() - INTERVAL '12 hours')
       AND NOT (i.rarity = 'RARE' AND i."createdAt" > NOW() - INTERVAL '6 hours')
-      AND NOT (i."isLegendary" = true AND i."legendaryVisibleAt" IS NOT NULL AND i."legendaryVisibleAt" > NOW())`;
+      AND NOT ((i."isLegendary" = true OR i.rarity = 'LEGENDARY') AND i."legendaryVisibleAt" IS NOT NULL AND i."legendaryVisibleAt" > NOW())`;
 
 export interface SearchQuery {
   q?: string;

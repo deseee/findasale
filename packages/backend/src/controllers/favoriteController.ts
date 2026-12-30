@@ -2,6 +2,10 @@ import { Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
 import { withSaleDateFields } from '../utils/saleTimeZone';
+import { viewerMaySeeItem, ITEM_VISIBILITY_SALE_SELECT } from './itemController';
+import { PURCHASABLE_ITEM_SELECT } from '../helpers/purchasableItem';
+import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
+import { isOrganizerStaff } from '../utils/saleStaffAccess';
 
 export const toggleItemFavorite = async (req: AuthRequest, res: Response) => {
   try {
@@ -31,7 +35,25 @@ export const toggleItemFavorite = async (req: AuthRequest, res: Response) => {
       });
       res.json({ message: 'Item removed from favorites', isFavorited: false });
     } else {
-      // Add to favorites
+      // Add to favorites. An item this shopper cannot see (early access, unpublished) is a 404: the favorites list
+      // returns its title and photo.
+      const item = await prisma.item.findUnique({
+        where: { id: itemId },
+        select: {
+          ...PURCHASABLE_ITEM_SELECT,
+          status: true,
+          listingType: true,
+          organizerId: true,
+          sale: { select: ITEM_VISIBILITY_SALE_SELECT },
+        },
+      });
+      // An item with no sale is public once PUBLISHED (same rule as GET /items/:id).
+      const publicWithoutSale = Boolean(item && !item.sale && item.draftStatus === 'PUBLISHED' && item.isActive === true
+        && item.listingType !== 'CONSIGNOR_TAG' && !isItemEmbargoedForViewer(item, req.user));
+      if (!item || !(publicWithoutSale || await viewerMaySeeItem(item as any, req.user))) {
+        return res.status(404).json({ message: 'Item not found' });
+      }
+
       const favorite = await prisma.favorite.create({
         data: {
           userId: req.user.id,
@@ -74,6 +96,7 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
             category: true,
             condition: true,
             photoUrls: true,
+            createdAt: true, rarity: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true, organizerId: true, // early-access gate
             sale: {
               select: {
                 id: true,
@@ -83,7 +106,7 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
                 state: true,
                 sourceName: true,
                 status: true,
-                organizer: { select: { id: true, businessName: true, timezone: true } },
+                organizer: { select: { id: true, businessName: true, timezone: true, userId: true } },
               },
             },
           },
@@ -132,11 +155,29 @@ export const getUserFavorites = async (req: AuthRequest, res: Response) => {
       allFavs.map(f => f.item?.category).filter(Boolean) as string[]
     )].sort();
 
+    // A favorite on an item that is held right now (switch turned on later, or an older favorite) is left out until it
+    // opens for this shopper. The favorite itself is kept.
+    // Held items show to the owner and their workspace staff. Staff is looked up once per organizer, and only for held items.
+    const staffOf = new Map<string, boolean>();
+    for (const { item } of itemFavorites as any[]) {
+      if (!item || !isItemEmbargoedForViewer(item, req.user)) continue;
+      const organizerId = item.sale?.organizer?.id ?? item.organizerId;
+      if (organizerId && !staffOf.has(organizerId)) staffOf.set(organizerId, await isOrganizerStaff(req.user.id, organizerId));
+    }
+    const visibleFavorites = itemFavorites.flatMap(({ item }) => {
+      if (!item) return [];
+      const { createdAt, rarity, earlyAccessUntil, isLegendary, legendaryVisibleAt, organizerId, sale, ...rest } = item as any;
+      const { userId: ownerUserId, ...organizer } = sale?.organizer ?? {};
+      const insider = ownerUserId === req.user.id || staffOf.get(sale?.organizer?.id ?? organizerId) === true;
+      if (!insider && isItemEmbargoedForViewer(item, req.user)) return [];
+      return [{ ...rest, sale: sale && withSaleDateFields({ ...sale, organizer: sale.organizer && organizer }) }];
+    });
+
     res.json({
-      favorites: itemFavorites.flatMap(({ item }) => (item ? [{ ...item, sale: item.sale && withSaleDateFields(item.sale) }] : [])),
+      favorites: visibleFavorites,
       saleFavorites: saleFavorites.flatMap(({ sale }) => (sale ? [withSaleDateFields(sale)] : [])),
       categories,
-      total: itemFavorites.length,
+      total: visibleFavorites.length,
       saleTotal: saleFavorites.length,
     });
   } catch (error) {

@@ -3296,7 +3296,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                         Mark as Legendary
                       </label>
                       <p className="text-xs text-amber-800 dark:text-amber-200 mt-1">
-                        Legendary items are shown to Hunt Pass subscribers 6 hours before regular release.
+                        Legendary items are shown to Hunt Pass subscribers 12 hours before regular release. Higher shopper ranks see them a few hours early too. Turning this on does not hold back an auction or an item with bids that is already live.
                       </p>
                     </div>
                   </div>
@@ -3622,7 +3622,7 @@ const ItemFormBody: React.FC<ItemFormBodyProps> = ({ itemId, variant, onSaved, o
                   This item is not set up to list on eBay, Discogs, Reverb or Etsy. Connect a marketplace in{' '}
                   <Link href="/organizer/settings" className="text-amber-700 dark:text-amber-400 underline">
                     Settings
-                  </Link>
+                  </Link>{' '}
                   to list it there.
                 </p>
               )}

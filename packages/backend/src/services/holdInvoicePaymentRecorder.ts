@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/node';
 import { prisma } from '../lib/prisma';
 import { getIO } from '../lib/socket';
 import { pushEvent } from '../services/liveFeedService';
+import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
 import { sellItemUnits, InsufficientStockError } from '../services/itemStockService'; // ADR-085 Track B Phase 1 Step 4
 import { endEbayListingIfExists } from '../controllers/ebayController';
 import { markShopifyItemSold } from '../services/shopifyService';
@@ -1374,14 +1375,16 @@ export async function markHoldInvoicePaid(
   // Emit socket event for live dashboard updates
   try {
     const io = getIO();
-    const itemSummary = bundledItems.length > 1
-      ? `${bundledItems.length} items`
-      : bundledItems[0]?.title;
+    // The public sale feed follows the anonymous early-access rule: held items are not named or priced.
+    const feedItems = bundledItems.filter((it) => !isItemEmbargoedForViewer(it, null));
+    const itemSummary = feedItems.length > 1
+      ? `${feedItems.length} items`
+      : feedItems[0]?.title;
 
-    pushEvent(io, holdInvoice.saleId, {
+    if (feedItems.length > 0) pushEvent(io, holdInvoice.saleId, {
       type: 'HOLD_RELEASED',
       itemTitle: itemSummary,
-      amount: organizerPayout,
+      amount: feedItems.length === bundledItems.length ? organizerPayout : undefined,
       saleId: holdInvoice.saleId,
       timestamp: new Date(),
     });

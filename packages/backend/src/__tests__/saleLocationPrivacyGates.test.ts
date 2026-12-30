@@ -150,9 +150,9 @@ describe('notEmbargoedForPublicWhere', () => {
     expect(notEmbargoedForPublicWhere(now)).toEqual({
       AND: [
         { OR: [{ earlyAccessUntil: null }, { earlyAccessUntil: { lte: now } }] },
-        { NOT: { rarity: 'LEGENDARY', createdAt: { gt: new Date('2026-10-13T00:00:00Z') } } },
+        { NOT: { rarity: 'LEGENDARY', legendaryVisibleAt: null, createdAt: { gt: new Date('2026-10-13T00:00:00Z') } } },
         { NOT: { rarity: 'RARE', createdAt: { gt: new Date('2026-10-13T06:00:00Z') } } },
-        { NOT: { isLegendary: true, legendaryVisibleAt: { not: null, gt: now } } },
+        { NOT: { legendaryVisibleAt: { not: null, gt: now }, OR: [{ isLegendary: true }, { rarity: 'LEGENDARY' }] } },
       ],
     });
   });

@@ -742,10 +742,14 @@ export const getSale = async (req: Request, res: Response) => {
 
     // Embargoed early-access / Legendary items never reach viewers without early access (organizer + admin keep all).
     const now = new Date();
+    // Workspace staff see held items too (same rule as GET /items/:id); looked up only when something is held.
+    const staffSeesHeld = !isPrivilegedViewer && Boolean(authReq.user?.id)
+      && sale.items.some((item: any) => isItemEmbargoedForViewer(item, authReq.user, now))
+      && await isOrganizerStaff(authReq.user!.id, sale.organizerId);
     const visibleItems = isPrivilegedViewer
       ? sale.items
       : sale.items
-          .filter((item: any) => !isItemEmbargoedForViewer(item, authReq.user, now))
+          .filter((item: any) => staffSeesHeld || !isItemEmbargoedForViewer(item, authReq.user, now))
           .map((item: any) => {
             const { createdAt, isLegendary, legendaryVisibleAt, earlyAccessUntil, ...publicItem } = item;
             return publicItem;

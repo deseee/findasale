@@ -509,8 +509,6 @@ export const SYNDICATION_MAX_ITEMS = 500;
  * Throws SyndicationNotAvailableError when the sale is missing or not syndicable.
  */
 export async function generateSyndicationBundle(saleId: string, now: Date = new Date()): Promise<SyndicationBundle> {
-  const rareVisibleBefore = new Date(now.getTime() - 6 * 60 * 60 * 1000);
-  const legendaryVisibleBefore = new Date(now.getTime() - 12 * 60 * 60 * 1000);
 
   const sale = await prisma.sale.findFirst({
     where: { id: saleId, status: 'PUBLISHED', deletedAt: null, isInventoryContainer: false },
@@ -557,19 +555,7 @@ export async function generateSyndicationBundle(saleId: string, now: Date = new 
           ...PUBLIC_ITEM_FILTER,
           deletedAt: null,
           AND: [
-            // Hunt Pass rarity early access (itemController isItemVisibleToUser): anonymous has no Hunt Pass.
-            {
-              OR: [
-                { rarity: { notIn: ['RARE', 'LEGENDARY'] } },
-                { rarity: 'RARE', createdAt: { lte: rareVisibleBefore } },
-                { rarity: 'LEGENDARY', createdAt: { lte: legendaryVisibleBefore } },
-              ],
-            },
-            // Phase 2b Legendary early access: INITIATE sees a Legendary item only once legendaryVisibleAt passes.
-            { OR: [{ isLegendary: false }, { legendaryVisibleAt: null }, { legendaryVisibleAt: { lte: now } }] },
-            // Hunt Pass embargo on the item itself.
-            { OR: [{ earlyAccessUntil: null }, { earlyAccessUntil: { lte: now } }] },
-            // Shared public embargo gate (lib/saleLocationPrivacy), same as every other public item list.
+            // Anonymous-level early-access rule (lib/saleLocationPrivacy), same as every other public item list.
             notEmbargoedForPublicWhere(now),
           ],
         },

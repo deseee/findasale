@@ -43,6 +43,15 @@ import { withdrawDiscogsListingIfExists } from '../services/marketplace/discogsL
 import { withdrawReverbListingIfExists } from '../services/marketplace/reverbConnector'; // 2026-09-23: withdraw Reverb listing on SOLD, beside Discogs
 import { endEbayListingIfExists } from './ebayController';
 import { isHttpUrl } from '../utils/safeLinkUrl';
+import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
+
+/** Item columns the early-access rule reads; strip them with stripGateFields before responding. */
+const EARLY_ACCESS_GATE_SELECT = { rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true } as const;
+function stripGateFields(item: any): any {
+  if (!item) return item;
+  const { rarity, createdAt, earlyAccessUntil, isLegendary, legendaryVisibleAt, ...rest } = item;
+  return rest;
+}
 import { notifyFacebookExportedItemSold } from '../services/facebookNudgeService';
 import { createOrFindExisting } from '../utils/uniqueViolation';
 
@@ -180,13 +189,18 @@ export const getMyBounties = async (req: AuthRequest, res: Response) => {
       where: { userId: req.user.id },
       include: {
         sale: { select: { id: true, title: true, address: true, startDate: true, endDate: true, state: true, sourceName: true, organizer: { select: GATE_ORGANIZER_SELECT } } },
-        item: { select: { id: true, title: true, price: true } },
+        item: { select: { id: true, title: true, price: true, ...EARLY_ACCESS_GATE_SELECT } },
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
     // 2026-10-13: street address only from the day before the sale (public sale gate)
-    return res.json(gateNestedSales(bounties, req.user).map((b) => ({ ...b, sale: b.sale && hideSourceName(b.sale) })));
+    // A linked item still inside its early-access window is not named or priced yet.
+    return res.json(gateNestedSales(bounties, req.user).map((b: any) => ({
+      ...b,
+      item: b.item && isItemEmbargoedForViewer(b.item, req.user) ? null : stripGateFields(b.item),
+      sale: b.sale && hideSourceName(b.sale),
+    })));
   } catch (error) {
     console.error('getMyBounties error:', error);
     return res.status(500).json({ message: 'Server error.' });
@@ -227,11 +241,19 @@ export const fulfillBounty = async (req: AuthRequest, res: Response) => {
     const updated = await prisma.missingListingBounty.update({
       where: { id },
       data: { status: 'FULFILLED', itemId: itemId || null },
-      include: { item: { select: { id: true, title: true, price: true } } },
+      include: { item: { select: { id: true, title: true, price: true, ...EARLY_ACCESS_GATE_SELECT } } },
     });
 
-    // Notify the shopper that their bounty has been fulfilled
-    const itemLink = updated.item ? `/items/${updated.item.id}` : undefined;
+    // Notify the shopper that their bounty has been fulfilled. A link to an item they cannot open yet would be a dead
+    // page, so it points at their requests instead.
+    let itemLink = updated.item ? `/items/${updated.item.id}` : undefined;
+    if (updated.item) {
+      const shopper = await prisma.user.findUnique({
+        where: { id: bounty.userId },
+        select: { huntPassActive: true, huntPassExpiry: true, explorerRank: true },
+      });
+      if (isItemEmbargoedForViewer(updated.item, shopper)) itemLink = '/shopper/bounties';
+    }
     await createNotification(
       bounty.userId,
       'BOUNTY_FULFILLED',
@@ -249,7 +271,7 @@ export const fulfillBounty = async (req: AuthRequest, res: Response) => {
       }).catch(err => console.error('[bountyController] XP award failed:', err));
     }
 
-    return res.json(updated);
+    return res.json({ ...updated, item: stripGateFields(updated.item) });
   } catch (error) {
     console.error('fulfillBounty error:', error);
     return res.status(500).json({ message: 'Server error.' });
@@ -485,6 +507,7 @@ export const getMySubmissions = async (req: AuthRequest, res: Response) => {
             price: true,
             saleId: true,
             photoUrls: true,
+            ...EARLY_ACCESS_GATE_SELECT,
             // Square migration Wave S2 #1 follow-up (2026-09-09): the frontend needs to know
             // BEFORE opening CheckoutModal whether this bounty's organizer is Square-onboarded,
             // so it can tokenize via the Web Payments SDK first instead of the blind
@@ -526,7 +549,10 @@ export const getMySubmissions = async (req: AuthRequest, res: Response) => {
     const formattedSubmissions = submissions.map((s: any) => ({
       id: s.id,
       bounty: s.bounty,
-      item: s.item,
+      // An item still inside its early-access window keeps its place in the list without title, photo or price.
+      item: s.item && isItemEmbargoedForViewer(s.item, req.user)
+        ? { id: s.item.id, title: 'Early access item (opens to you soon)', price: null, saleId: null, photoUrls: [], sale: null }
+        : stripGateFields(s.item),
       organizer: s.organizer,
       message: s.shopperMessage,
       status: s.status,
@@ -885,6 +911,10 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
     }
     if (!['PENDING_REVIEW', 'APPROVED'].includes(submission.status)) {
       return res.status(400).json({ message: 'Submission cannot be purchased.' });
+    }
+    // An item this shopper cannot see yet (early-access window) cannot be bought.
+    if (isItemEmbargoedForViewer(submission.item, req.user)) {
+      return res.status(409).json({ message: 'This item is not available for purchase yet.' });
     }
     // ADR-136 Addendum B (#659): a submission made before an item became a lot must not be bought as one unit. Checked
     // before any charge or XP movement.
