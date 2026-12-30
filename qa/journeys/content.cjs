@@ -1,5 +1,6 @@
 // FAQ page and its structured data; the six scheduled posts with the server and browser clock 60 days ahead.
 const { CONFIGS, context, open, shoot, check, step, main, text } = require('../lib.cjs');
+const L2 = require('../lib.cjs');
 const POSTS = ['sticky-note-checkout-is-a-theft-blind-spot', 'handwritten-price-tags-cause-checkout-disputes', 'whats-included-shouldnt-be-a-guessing-game', 'why-buyers-blacklist-sales-pricing-transparency', 'the-list-at-the-door-is-costing-you-buyers', 'what-a-free-sale-finder-app-actually-gives-you'];
 const flat = (s) => s.replace(/\s+/g, ' ').trim();
 main(async () => {
@@ -61,6 +62,8 @@ main(async () => {
         return { h1: [...document.querySelectorAll('h1')].map((h) => h.innerText), h2: [...main.querySelectorAll('h2,h3')].map((h) => h.innerText), body: main.innerText, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth, dead: [...main.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')) };
       });
       const shot = await shoot(page, `blog-${slug}-${view}-${theme}`);
+      if ((view === 'desk') === (theme === 'light')) await L2.pix(page, `blog-${slug}-top-${view}-${theme}`);
+      else await L2.pix(page, `blog-${slug}-middle-${view}-${theme}`, page.locator('article h2, main h2').nth(2));
       const raw = info.body.match(/\*\*|__|^#{1,4} |^\s*> |\]\(|`|&(amp|quot|rsquo|ldquo|#39);|undefined|\[object/m);
       check('6-blog', `${slug} ${view} ${theme}`, info.h1.length === 1 && info.h2.length >= 2 && !raw && info.wide <= 1 && !errors.length,
         `h1=${info.h1.join('/')} | headings=${info.h2.length} | literal=${raw ? raw[0] : 'none'} | wide=${info.wide} | errors=${errors.join(' ; ') || 'none'}`, shot);

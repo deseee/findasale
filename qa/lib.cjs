@@ -16,6 +16,8 @@ const results = [];
 const health = [];
 const outside = {};
 let browser;
+const PIXDIR = path.join(process.env.QA_OUT || '/tmp', 'pix');
+const PIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'pix.json'), 'utf8')); // screenshot name -> what to scroll to ('' = as it is)
 const PIC = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#b9a68a"/><circle cx="200" cy="150" r="70" fill="#7d6a4f"/></svg>';
 
 const save = () => fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ results, health, outside }, null, 1));
@@ -169,9 +171,66 @@ async function layout(page) {
     return { covered: covered.slice(0, 8), clipped: clipped.slice(0, 8) };
   });
 }
+/** A small JPEG of the visible part of the page, for the pictures that are printed in the job log. */
+async function pix(page, name, at) {
+  try {
+    if (at) { const el = typeof at === 'string' ? page.locator(at).first() : at; await el.evaluate((e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await page.waitForTimeout(250); }
+    fs.mkdirSync(PIXDIR, { recursive: true });
+    const buf = await page.screenshot({ animations: 'disabled', scale: 'css' });
+    const w = page.viewportSize().width;
+    await fromBackend('sharp')(buf).resize({ width: w > 900 ? 900 : w }).jpeg({ quality: w > 900 ? 52 : 45 }).toFile(path.join(PIXDIR, `${name}.jpg`));
+  } catch (e) { console.log('pix failed', name, e.message.split('\n')[0]); }
+}
+/** Every text under `root` with its contrast ratio, worst first. Small text needs 4.5, large text 3. */
+async function contrast(page, root = 'body') {
+  return page.evaluate((root) => {
+    const rgb = (c) => { const m = c.match(/[\d.]+/g); return m ? m.map(Number) : [0, 0, 0, 0]; };
+    const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const out = [];
+    for (const top of document.querySelectorAll(root)) {
+      const walker = document.createTreeWalker(top, NodeFilter.SHOW_TEXT);
+      const seen = new Set();
+      while (walker.nextNode()) {
+        const s = walker.currentNode.textContent.trim(), el = walker.currentNode.parentElement;
+        if (!s || !el || seen.has(el) || /script|style/i.test(el.tagName)) continue;
+        seen.add(el);
+        const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+        if (!r.width || !r.height || cs.visibility === 'hidden') continue;
+        const layers = []; let node = el, gradient = false, faded = 1;
+        while (node) {
+          const c = getComputedStyle(node); faded *= Number(c.opacity);
+          if (c.backgroundImage !== 'none') { gradient = true; break; }
+          const b = rgb(c.backgroundColor), a = b.length > 3 ? b[3] : 1;
+          if (a > 0) layers.push([b, a]);
+          if (a === 1) break;
+          node = node.parentElement;
+        }
+        if (gradient) continue;
+        let bg = [255, 255, 255];
+        for (const [b, a] of layers.reverse()) bg = bg.map((v, i) => v * (1 - a) + b[i] * a);
+        const fg = rgb(cs.color), fa = (fg.length > 3 ? fg[3] : 1) * faded, f = bg.map((v, i) => v * (1 - fa) + fg[i] * fa);
+        const [x, y] = [lum(f), lum(bg)].sort((p, q) => q - p), ratio = (x + 0.05) / (y + 0.05);
+        const size = parseFloat(cs.fontSize), large = size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700);
+        const off = !!el.closest('[disabled],[aria-disabled="true"]');
+        out.push({ s: s.slice(0, 60), ratio: Math.round(ratio * 100) / 100, need: large ? 3 : 4.5, off, cls: String(el.className).slice(0, 90) });
+      }
+    }
+    return out.sort((a, b) => a.ratio - b.ratio);
+  }, root);
+}
+/** Records which texts under `root` are too faint, and how the named ones do. */
+async function readable(page, id, what, root, named = []) {
+  const all = (await contrast(page, root)).filter((c) => !c.off);
+  const faint = all.filter((c) => c.ratio < c.need);
+  const seen = named.map((n) => { const hit = all.filter((c) => n.test(c.s)); return `${n.source}: ${hit.length ? Math.min(...hit.map((c) => c.ratio)) : 'not found'}`; });
+  const missing = named.filter((n) => !all.some((c) => n.test(c.s)));
+  check(id, what, all.length > 0 && !faint.length && !missing.length, `${all.length} texts ; ${seen.join(' ; ')}${faint.length ? ' ; too faint: ' + faint.slice(0, 14).map((c) => `${c.ratio} "${c.s}" [${c.cls}]`).join(' | ') : ''}`);
+  return faint;
+}
 /** Screenshot plus the page-health checks every screen gets. */
 async function shoot(page, name, { full = true, health: h = true } = {}) {
   const file = `${name}.png`;
+  if (name in PIX) await pix(page, name, PIX[name]);
   await page.screenshot({ path: path.join(OUT, 'shots', file), fullPage: full, animations: 'disabled' }).catch((e) => console.log('shot failed', name, e.message.split('\n')[0]));
   if (h) {
     const wide = await overflow(page).catch(() => null);
@@ -222,4 +281,4 @@ const finish = async () => {
 };
 const main = (fn) => fn().catch((e) => { check('journey', 'journey crashed', false, e.stack); }).then(finish);
 const backendLog = () => { try { return fs.readFileSync(path.join(OUT, 'backend.log'), 'utf8'); } catch { return ''; } };
-module.exports = { db, H, BASE, OUT, CONFIGS, VIEWS, check, step, context, open, settle, text, shoot, signIn, call, main, states, backendLog, overflow, popup };
+module.exports = { db, H, BASE, OUT, CONFIGS, VIEWS, check, step, context, open, settle, text, shoot, signIn, call, main, states, backendLog, overflow, popup, pix, readable, contrast };

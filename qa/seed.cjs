@@ -36,6 +36,16 @@ const LAT = 42.9634, LNG = -85.6681;
   await user('xpday', 'Dana Daily', { guildXp: 40 });
   await user('xppass', 'Pat Pass', { ...paid, guildXp: 40 });
   await user('xpmonth', 'Mona Monthly', { guildXp: 140 });
+  await user('xpviews', 'Vera Viewer');
+  await user('station', 'Stan Station');
+  await user('rsvp', 'Rory Going');
+  await user('rsvppass', 'Penny Going', { ...paid });
+  // For the boards: one member in good standing and one flagged, one suspended and one deleted, all at the top.
+  const shown = { notificationPrefs: { showNameInGoingList: true }, explorerRank: 'GRANDMASTER', ...paid };
+  await user('bdgood', 'Bonnie Board', { ...shown, guildXp: 21001, lifetimeXpEarned: 21001 });
+  await user('bdflag', 'Flora Flagged', { ...shown, guildXp: 21002, lifetimeXpEarned: 21002, fraudSuspect: true });
+  await user('bdsusp', 'Sully Suspended', { ...shown, guildXp: 21003, lifetimeXpEarned: 21003, suspendedAt: t(-30), suspendReason: 'COLLUSION_SUSPECT' });
+  await user('bddel', 'Delia Deleted', { ...shown, guildXp: 21004, lifetimeXpEarned: 21004, deletedAt: t(-30) });
   for (const n of [1, 2, 3, 4, 5, 6]) await user(`line${n}`, `Line Shopper ${n}`);
   await user('admin', 'Ada Admin', { role: 'ADMIN', roles: ['USER', 'ADMIN'] });
 
@@ -81,6 +91,7 @@ const LAT = 42.9634, LNG = -85.6681;
   ] });
   await sale('cqalineover00000000000000', pro, 'Oak Hill Estate Sale', { startDate: t(-8), endDate: t(-1) });
   for (const n of [1, 2, 3, 4]) await sale(`cqaxp${n}0000000000000000000`, simple, `Pine Street Sale ${n}`);
+  for (let n = 10; n < 24; n++) await sale(`cqarsvp${n}${'0'.repeat(16)}`, simple, `Walnut Street Sale ${n}`);
   await sale('cqamain000000000000000000', pro, 'Willow Farm Estate Sale', { startDate: t(-3), endDate: t(48) });
   await sale('cqadraft00000000000000000', pro, 'Draft Sale', { status: 'DRAFT', publishedAt: null, startDate: t(48), endDate: t(56) });
 
@@ -120,6 +131,13 @@ const LAT = 42.9634, LNG = -85.6681;
   await db.pointsTransaction.createMany({ data: Array.from({ length: 20 }, (_, i) => ({
     userId: 'qa-xpmonth', type: 'VISIT', points: 5, saleId: null, description: 'Visited a sale', createdAt: new Date(Math.min(now - (i + 25) * H, now - 25 * H)),
   })) });
+  const isoWeek = (date) => { const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())); d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7)); return `${d.getUTCFullYear()}-W${String(Math.ceil(((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7)).padStart(2, '0')}`; };
+  let place = 0;
+  for (const k of ['bdgood', 'bdflag', 'bdsusp', 'bddel']) {
+    place += 1;
+    await db.visitStreak.create({ data: { userId: `qa-${k}`, currentStreak: 30 + place, longestStreak: 40 + place, lastVisitWeek: isoWeek(new Date()) } });
+    await db.pointsTransaction.create({ data: { userId: `qa-${k}`, type: 'PURCHASE', points: 9000 + place, description: 'Bought at a sale', createdAt: new Date(Math.max(now - 48 * H, Date.UTC(new Date().getUTCFullYear(), 0, 1) + 60000)) } });
+  }
   console.log('seeded', await db.user.count(), 'users', await db.sale.count(), 'sales', await db.item.count(), 'items');
   await db.$disconnect();
 })().catch((e) => { console.error(e); process.exit(1); });

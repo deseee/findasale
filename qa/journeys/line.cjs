@@ -28,6 +28,7 @@ main(async () => {
     if (!/line-queue\/cqaline000000000000000000$/.test(op.url())) op = await open(org, '/organizer/line-queue/cqaline000000000000000000', { page: op });
     const body = await text(op);
     check('1.1', 'before Start Line the page says the line is not open', /The line is not open, so shoppers cannot join yet/.test(body) && /Tap Start Line to open it/.test(body), body.slice(0, 600), await shoot(op, 'line-before-start-desk-light'));
+    { const ctx = await context('phone', 'dark', 'pro'); const p = await open(ctx, '/organizer/line-queue/cqaline000000000000000000'); await shoot(p, 'line-before-start-phone-dark'); await ctx.close(); }
     check('1.1', 'no Close Line button before start', (await op.getByRole('button', { name: 'Close Line' }).count()) === 0);
   });
 
@@ -46,6 +47,13 @@ main(async () => {
       check('1.3', `${r} checks in before Start Line`, /Checked In!/.test(body) && !/in line/.test(body), body.slice(0, 200), await shoot(page, `checkin-before-start-${r}-phone-light`, { full: false }));
       await ctx.close();
     }
+    for (const [r, theme] of [['pro', 'light'], ['team', 'dark']]) {
+      const { ctx, page, body } = await checkin(r, 'cqaline000000000000000000', 'phone', theme);
+      check('1.3', `${r} (runs this sale) checks in before Start Line`, /Checked In!/.test(body) && /You run this sale/.test(body) && !/in line/.test(body), body.slice(0, 220), await shoot(page, `checkin-own-${r}-phone-${theme}`, { full: false }));
+      await ctx.close();
+    }
+    // The team member is also on the sale's text list: Start Line must leave them out both ways.
+    await db.saleSubscriber.create({ data: { saleId: 'cqaline000000000000000000', userId: 'qa-team', phone: '+15555550100' } });
     check('1.3', 'no line places exist yet', (await line('cqaline000000000000000000')) === '', await line('cqaline000000000000000000'));
   });
 
@@ -76,6 +84,23 @@ main(async () => {
     await op.getByRole('button', { name: 'Start Line' }).first().click(); await op.waitForTimeout(300);
     await dialog(op).getByRole('button', { name: 'Start Line' }).click(); await settle(op, 900);
     check('1.5', 'running Start Line again changes nothing', (await line('cqaline000000000000000000')) === 'Line Shopper 1#1:WAITING, Line Shopper 2#2:WAITING' && /No one new to add/.test(await text(op)), await line('cqaline000000000000000000'));
+  });
+
+  await step('1.5b', 'the organizer and the team never take a place', async () => {
+    for (const r of ['pro', 'team']) {
+      const { ctx, page, body } = await checkin(r, 'cqaline000000000000000000');
+      check('1.5b', `${r}: scanning with the line open gives no place`, !/in line/.test(body) && /You run this sale/.test(body), body.slice(0, 220));
+      await open(ctx, '/sales/cqaline000000000000000000', { page });
+      const b = await text(page);
+      check('1.5b', `${r}: no Join Line card on the sale page`, (await card(page).count()) === 0 && !/virtual line|Join Line/i.test(b), (b.match(/[^\n]*(virtual line|Join Line)[^\n]*/i) || ['none'])[0], await shoot(page, `sale-own-${r}-phone-light`, { full: false }));
+      const j = await call(page, 'POST', '/lines/cqaline000000000000000000/join');
+      check('1.5b', `${r}: joining by request is refused in plain words`, j.status === 403 && /You run this sale/.test(j.data?.message || ''), JSON.stringify(j));
+      const m = await call(page, 'GET', '/lines/cqaline000000000000000000/my-position');
+      check('1.5b', `${r}: the server says canJoin false`, m.data?.canJoin === false, JSON.stringify(m));
+      await ctx.close();
+    }
+    const l = await line('cqaline000000000000000000');
+    check('1.5b', 'the line holds only shoppers', l === 'Line Shopper 1#1:WAITING, Line Shopper 2#2:WAITING', l);
   });
 
   await step('1.6', 'Join Line card', async () => {
@@ -176,6 +201,7 @@ main(async () => {
     check('1.12', 'Close Line asks first', /Close the line\?/.test(d) && /keeps their place/.test(d), d, await shoot(op, 'line-close-dialog-desk-light', { full: false }));
     await dialog(op).getByRole('button', { name: 'Close Line' }).click(); await settle(op, 900);
     check('1.12', 'page says the line is closed to new people', /The line is closed to new people\. Finish the people already in it/.test(await text(op)), '', await shoot(op, 'line-closed-desk-light'));
+    { const ctx = await context('phone', 'light', 'pro'); const p = await open(ctx, '/organizer/line-queue/cqaline000000000000000000'); await shoot(p, 'line-closed-phone-light'); await ctx.close(); }
     for (const theme of ['light', 'dark']) {
       const ctx = await context('phone', theme, 'line5');
       const page = await open(ctx, '/sales/cqaline000000000000000000');

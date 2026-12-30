@@ -151,6 +151,13 @@ main(async () => {
     if (await b.count()) { await b.first().click(); await settle(page, 1500); }
     const u = await db.user.findUnique({ where: { id: 'qa-new' } });
     check('3.10', 'the trial button starts a trial', u.huntPassActive === true, `${u.huntPassActive} ${u.huntPassExpiry} | ${(await text(page)).slice(0, 300)}`, await shoot(page, 'loot-legend-trial-phone-light', { full: false }));
+    const b1 = await text(page);
+    check('3.10', 'the page changes at once: no trial or upgrade offer left', !/Try Hunt Pass FREE|Upgrade to Hunt Pass/.test(b1), b1.slice(0, 400));
+    await page.reload(); await settle(page, 1200);
+    check('3.10', 'and after a reload', !/Try Hunt Pass FREE|Upgrade to Hunt Pass/.test(await text(page)));
+    await open(ctx, '/shopper/hunt-pass', { page }); const hp = await text(page);
+    check('3.10', 'Hunt Pass page on a trial: active, no renewal, says when it ends', /Hunt Pass Active/.test(hp) && /no recurring billing, so there is nothing to cancel\. It ends on [A-Z][a-z]+ \d+, \d{4}/.test(hp) && !/Renews/.test(hp), hp.split('\n').filter((x) => /Pass|ends|bill/i.test(x)).slice(0, 5).join(' / '), await shoot(page, 'hunt-pass-trial-phone-light', { full: false }));
+    const again = await call(page, 'POST', '/users/hunt-pass/trial'); check('3.10', 'a second trial is refused', again.status === 409, JSON.stringify(again));
     await ctx.close();
   });
   await step('3.11', 'reaching Grandmaster while a sign-up window is open', async () => {
