@@ -57,16 +57,18 @@ export default function OrganizerReturnRequests({ enabled }: { enabled: boolean 
       ) : r.status === 'APPROVED' && (
         <p className="text-xs text-gray-600 dark:text-gray-400">
           Approved {r.resolvedAt && day(r.resolvedAt)}. The money has not been sent back by this.{' '}
-          {r.onPayouts
-            ? <>Refund it with the Refund button on <Link href="/organizer/payouts" className="underline text-amber-700 dark:text-amber-400">Payouts</Link>.</>
-            : 'Refund it in your Square Dashboard, or hand back the cash.'}
+          {!r.onPayouts
+            ? 'Refund it in your Square Dashboard, or hand back the cash.'
+            : r.refundUntil && new Date(r.refundUntil) < new Date()
+            ? `It could be refunded on Payouts until ${day(r.refundUntil)}. Refund it in your Square Dashboard now, or hand back the cash.`
+            : <>Refund it with the Refund button on <Link href="/organizer/payouts" className="underline text-amber-700 dark:text-amber-400">Payouts</Link>{r.refundUntil && ` until ${day(r.refundUntil)}`}.</>}
         </p>
       )}
       {r.status === 'PENDING' && !r.settled && (asking?.id === r.id ? (
         <div className="rounded-lg bg-gray-50 dark:bg-gray-700 p-3 space-y-3" role="group" aria-label={`Answer the return of ${r.itemTitle}`}>
           <p className="text-sm text-gray-800 dark:text-gray-100">
             {asking.answer === 'APPROVED'
-              ? 'Approve this return? The shopper is told by email. This does not refund them: you do that yourself on Payouts.'
+              ? 'Approve this return? The shopper is told by email. This does not refund them: you do that yourself on Payouts, within 30 days.'
               : 'Decline this return? The shopper is told by email.'}{' '}
             You can answer only once.
           </p>
