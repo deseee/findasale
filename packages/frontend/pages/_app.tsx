@@ -26,7 +26,7 @@ import Head from 'next/head';
 import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/react-query';
 import { SessionProvider, useSession, signOut } from 'next-auth/react';
 import api from '../lib/api';
-import { csrfHeaders } from '../lib/csrfHeader';
+import { csrfFetch } from '../lib/csrfHeader';
 import { CLAIM_COPY, classifyClaim, rememberClaim, type ClaimOutcome } from '../lib/claimOutcome';
 import { isLinkingGoogle } from '../lib/linkGoogle';
 import { shouldShowSwUpdateToast } from '../lib/swUpdateToast';
@@ -296,11 +296,11 @@ function OAuthBridge() {
               let claim: ClaimOutcome = 'FAILED';
               try {
                 // BUG FIX (2026-11-26): /api/auth/oauth just set the session cookies, so the backend's
-                // CSRF check no longer accepts Bearer alone and 403'd every OAuth claim. Send the
-                // double-submit header too (lib/csrfHeader.ts).
-                const claimRes = await fetch(`/api/organizers/${claimOrganizerId}/claim-oauth`, {
+                // CSRF check no longer accepts Bearer alone and 403'd every OAuth claim. csrfFetch
+                // sends the double-submit header too (lib/csrfHeader.ts).
+                const claimRes = await csrfFetch(`/api/organizers/${claimOrganizerId}/claim-oauth`, {
                   method: 'POST',
-                  headers: { Authorization: `Bearer ${data.token}`, ...csrfHeaders() },
+                  headers: { Authorization: `Bearer ${data.token}` },
                   credentials: 'include',
                 });
                 const claimData = await claimRes.json().catch(() => ({}));

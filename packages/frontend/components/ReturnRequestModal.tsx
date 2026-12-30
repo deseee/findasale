@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import AccessibleModal from './AccessibleModal';
+import api from '../lib/api';
+import { serverMessage } from '../lib/serverMessage';
 
 interface ReturnRequestModalProps {
   purchaseId: string;
@@ -32,23 +34,10 @@ export default function ReturnRequestModal({
     setIsLoading(true);
 
     try {
-      const response = await fetch('/api/returns/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          purchaseId,
-          reason: reason.trim(),
-        }),
-      });
-
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.message || 'Failed to submit return request');
-      }
-
+      await api.post('/returns/request', { purchaseId, reason: reason.trim() });
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(serverMessage(err, 'We could not send your return request. Please try again.'));
     } finally {
       setIsLoading(false);
     }
@@ -61,14 +50,14 @@ export default function ReturnRequestModal({
       ariaLabelledBy="return-request-modal-title"
     >
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg max-w-md w-full p-6">
-        <h2 id="return-request-modal-title" className="text-lg font-semibold text-gray-900 mb-2">Request Return</h2>
-        <p className="text-sm text-gray-600 mb-6">
+        <h2 id="return-request-modal-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Request Return</h2>
+        <p className="text-sm text-gray-600 dark:text-gray-300 mb-6">
           {itemTitle}
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="reason" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="reason" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
               Reason for Return
             </label>
             <textarea
@@ -78,14 +67,14 @@ export default function ReturnRequestModal({
               placeholder="Please describe why you'd like to return this item..."
               aria-invalid={!!error}
               aria-describedby={error ? "reason-error" : undefined}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent resize-none"
+              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent resize-none"
               rows={4}
               disabled={isLoading}
             />
           </div>
 
           {error && (
-            <div id="reason-error" role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+            <div id="reason-error" role="alert" className="p-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded text-sm text-red-700 dark:text-red-200">
               {error}
             </div>
           )}
@@ -94,7 +83,7 @@ export default function ReturnRequestModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-700 font-medium transition-colors"
+              className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-medium transition-colors"
               disabled={isLoading}
             >
               Cancel

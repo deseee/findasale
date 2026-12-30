@@ -3,6 +3,7 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import Fuse from 'fuse.js';
 import api from '../lib/api';
+import { serverMessage } from '../lib/serverMessage';
 import { auctionWorkedExample, describeInclusiveRates, MINIMUM_TRANSACTION_FEE_LABEL } from '../lib/platformFees';
 import styles from '../styles/support.module.css';
 
@@ -403,28 +404,7 @@ const Support: React.FC = () => {
     setChatError('');
 
     try {
-      const res = await fetch('/api/support/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          message: chatInput,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        if (res.status === 403) {
-          setChatError('Chat is available for PRO and TEAMS tiers only.');
-        } else if (res.status === 429) {
-          setChatError('Daily chat limit reached (20 requests). Try again tomorrow.');
-        } else {
-          setChatError(data.message || 'Failed to get response');
-        }
-        return;
-      }
+      const { data } = await api.post('/support/chat', { message: chatInput });
 
       const assistantMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
@@ -434,10 +414,11 @@ const Support: React.FC = () => {
       };
 
       setChatMessages((prev) => [...prev, assistantMessage]);
-      setRemainingRequests(data.remainingRequests || 20);
-    } catch (error) {
+      setRemainingRequests(data.remainingRequests ?? 20);
+    } catch (error: any) {
       console.error('Chat error:', error);
-      setChatError('Failed to send message. Please try again.');
+      if (typeof error?.response?.data?.remaining === 'number') setRemainingRequests(error.response.data.remaining);
+      setChatError(serverMessage(error, 'Failed to send message. Please try again.'));
     } finally {
       setChatLoading(false);
     }

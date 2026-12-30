@@ -15,6 +15,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import axios from 'axios';
+import api from '../../lib/api';
 
 interface IntakeInfo {
   organizerBusinessName: string;
@@ -76,7 +77,7 @@ const ConsignorIntakePage: React.FC = () => {
 
     setSubmitting(true);
     try {
-      await axios.post(`${apiBase()}/consignor-intake/${token}/submit`, {
+      await api.post(`/consignor-intake/${token}/submit`, {
         name: name.trim(),
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
