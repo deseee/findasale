@@ -40,7 +40,7 @@ const DEFAULT_CATEGORIES = [
   'Other',
 ];
 
-const SALE_TYPE_OPTIONS = [
+export const SALE_TYPE_OPTIONS = [
   { value: '', label: 'All Types' },
   { value: 'ESTATE', label: 'Estate Sale' },
   { value: 'YARD', label: 'Yard Sale' },

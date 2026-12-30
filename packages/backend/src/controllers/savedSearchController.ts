@@ -11,10 +11,12 @@ export interface SearchFilters {
   radius?: number;
   lat?: number;
   lng?: number;
-  priceMin?: number;
-  priceMax?: number;
+  priceMin?: number; // cents, like the /search address
+  priceMax?: number; // cents
   condition?: string;
   saleStatus?: string;
+  saleType?: string;
+  saleSubtype?: string;
   dateFrom?: string;
   dateTo?: string;
 }
@@ -194,12 +196,13 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
       const since = search.lastNotifiedAt || search.createdAt;
 
       // Mirror /api/search's saleStatus mapping (active|upcoming|all) so an alert only fires for
-      // sales the saved search would actually surface if re-run on the /search page.
+      // sales the saved search would actually surface if re-run on the /search page. A permanent shop's dates are
+      // frozen, so it is always active and never upcoming.
       let saleStatusWhere: any = {};
       if (filters.saleStatus === 'active') {
-        saleStatusWhere = { startDate: { lte: now }, OR: [{ isOngoing: true }, { endDate: { gte: now } }] };
+        saleStatusWhere = { OR: [{ isOngoing: true }, { startDate: { lte: now }, endDate: { gte: now } }] };
       } else if (filters.saleStatus === 'upcoming') {
-        saleStatusWhere = { startDate: { gt: now } };
+        saleStatusWhere = { isOngoing: false, startDate: { gt: now } };
       }
 
       // 2026-10-13 (security): PUBLIC_ITEM_FILTER carries its own `status` key, so spreading it after
@@ -207,7 +210,12 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
       // announced as new matches. Every condition is AND-ed instead so none can overwrite another.
       const itemWhere: any = {
         createdAt: { gt: since },
-        sale: { status: 'PUBLISHED', ...saleStatusWhere },
+        sale: {
+          status: 'PUBLISHED',
+          ...(filters.saleType ? { saleType: String(filters.saleType) } : {}),
+          ...(filters.saleSubtype ? { saleSubtype: String(filters.saleSubtype) } : {}),
+          ...saleStatusWhere,
+        },
         AND: [
           PUBLIC_ITEM_FILTER,
           { status: 'AVAILABLE' },
@@ -230,11 +238,12 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
       if (conditionValues) {
         itemWhere.condition = { in: conditionValues, mode: 'insensitive' };
       }
+      // Saved prices are cents, like the /search address they come from; Item.price is dollars.
       if (filters.priceMin != null && filters.priceMin !== '') {
-        itemWhere.price = { ...(itemWhere.price || {}), gte: Number(filters.priceMin) };
+        itemWhere.price = { ...(itemWhere.price || {}), gte: Number(filters.priceMin) / 100 };
       }
       if (filters.priceMax != null && filters.priceMax !== '') {
-        itemWhere.price = { ...(itemWhere.price || {}), lte: Number(filters.priceMax) };
+        itemWhere.price = { ...(itemWhere.price || {}), lte: Number(filters.priceMax) / 100 };
       }
 
       let matches = await prisma.item.findMany({

@@ -5,15 +5,16 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/router';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import api from '../lib/api';
 import { normalizeConditionFilterValue } from '../lib/shopperCondition';
+import { centsToDollars, dollarsToCents } from '../lib/searchFilters';
 
 export interface ItemSearchFilters {
   q: string;
   category: string;
   condition: string;
-  priceMin: string;
+  priceMin: string; // dollars, as typed and as GET /api/items/search takes them (the address holds cents)
   priceMax: string;
   sort: 'relevance' | 'newest' | 'price_asc' | 'price_desc';
   offset: number;
@@ -79,35 +80,52 @@ export function filtersFromQuery(query: Record<string, string | string[] | undef
     category: (query.category as string) || '',
     // Old bookmarked values (excellent, Very Good, poor ...) read as the condition they mean today.
     condition: normalizeConditionFilterValue(query.condition),
-    priceMin: (query.priceMin as string) || '',
-    priceMax: (query.priceMax as string) || '',
+    priceMin: centsToDollars(query.priceMin),
+    priceMax: centsToDollars(query.priceMax),
     sort: ((query.sort as string) || 'relevance') as ItemSearchFilters['sort'],
     offset: query.offset ? parseInt(query.offset as string, 10) : 0,
   };
 }
 
+/** The /search address for these item filters. Keys the item filters don't own (saleType, saleStatus ...) are kept. */
+export function queryWithItemFilters(
+  current: Record<string, string | string[] | undefined>,
+  filters: ItemSearchFilters,
+): URLSearchParams {
+  const params = paramsFromQuery(current);
+  const own: Record<string, string> = {
+    q: filters.q,
+    category: filters.category,
+    condition: filters.condition,
+    priceMin: dollarsToCents(filters.priceMin),
+    priceMax: dollarsToCents(filters.priceMax),
+    sort: filters.sort !== 'relevance' ? filters.sort : '',
+    offset: filters.offset > 0 ? String(filters.offset) : '',
+  };
+  for (const [key, value] of Object.entries(own)) {
+    if (value) params.set(key, value);
+    else params.delete(key);
+  }
+  return params;
+}
+
+function paramsFromQuery(query: Record<string, string | string[] | undefined>): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    for (const one of Array.isArray(value) ? value : [value]) if (one !== undefined) params.append(key, one);
+  }
+  return params;
+}
+
 /** Sync filters back to URL (shallow push, no full reload) */
 export function useFilterSync(filters: ItemSearchFilters, enabled: boolean) {
   const router = useRouter();
-  const isFirst = useRef(true);
 
   useEffect(() => {
     if (!enabled || !router.isReady) return;
-    if (isFirst.current) {
-      isFirst.current = false;
-      return;
-    }
 
-    const params = new URLSearchParams();
-    if (filters.q) params.set('q', filters.q);
-    if (filters.category) params.set('category', filters.category);
-    if (filters.condition) params.set('condition', filters.condition);
-    if (filters.priceMin) params.set('priceMin', filters.priceMin);
-    if (filters.priceMax) params.set('priceMax', filters.priceMax);
-    if (filters.sort !== 'relevance') params.set('sort', filters.sort);
-    if (filters.offset > 0) params.set('offset', String(filters.offset));
-
-    const queryStr = params.toString();
+    const queryStr = queryWithItemFilters(router.query, filters).toString();
+    if (queryStr === paramsFromQuery(router.query).toString()) return; // the address already says this
     const target = queryStr ? `/search?${queryStr}` : '/search';
     router.push(target, undefined, { shallow: true });
   // eslint-disable-next-line react-hooks/exhaustive-deps

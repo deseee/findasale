@@ -20,6 +20,7 @@ import { SkeletonGrid } from '../components/SkeletonCards';
 import ItemSearch from '../components/ItemSearch';
 import FilterSidebar from '../components/FilterSidebar';
 import { normalizeConditionFilterValue } from '../lib/shopperCondition';
+import { savedFiltersFor } from '../lib/searchFilters';
 import ItemSearchResults from '../components/ItemSearchResults';
 import ItemCard from '../components/ItemCard'; // Feature 67: Use main ItemCard with social proof
 import { getItemImageUrl } from '../lib/imageUtils';
@@ -270,16 +271,9 @@ const SearchPage = () => {
       return;
     }
 
-    const savedFilters: Record<string, unknown> = { q };
-    if (filters.category) savedFilters.category = filters.category;
-    if (filters.condition) savedFilters.condition = filters.condition;
-    if (filters.saleStatus && filters.saleStatus !== 'all') savedFilters.saleStatus = filters.saleStatus;
-    if (filters.priceMin !== null) savedFilters.priceMin = filters.priceMin;
-    if (filters.priceMax !== null) savedFilters.priceMax = filters.priceMax;
-
     setIsSavingSearch(true);
     try {
-      await api.post('/saved-searches', { name: q, filters: savedFilters });
+      await api.post('/saved-searches', { name: q, filters: savedFiltersFor(q, filters) });
       showToast('Search saved! View it under Saved Searches.', 'success');
     } catch (error) {
       console.error('Error saving search:', error);
@@ -301,6 +295,14 @@ const SearchPage = () => {
     setItemFilters(filtersFromQuery(router.query as any));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router.isReady]);
+
+  // The other tabs change the address, so the Items tab starts from it. They don't carry the Items sort, so keep that.
+  const openTab = (next: SearchTab) => {
+    if (next === 'items' && tab !== 'items') {
+      setItemFilters((prev) => ({ ...filtersFromQuery(router.query), sort: prev.sort }));
+    }
+    setTab(next);
+  };
 
   const updateItemFilters = (next: Partial<ItemSearchFilters>) =>
     setItemFilters((prev) => ({ ...prev, ...next }));
@@ -500,7 +502,7 @@ const SearchPage = () => {
                   {(['all', 'sales', 'items'] as SearchTab[]).map((t) => (
                     <button
                       key={t}
-                      onClick={() => setTab(t)}
+                      onClick={() => openTab(t)}
                       className={`pb-2 font-medium capitalize transition-colors ${
                         tab === t
                           ? 'border-b-2 border-amber-600 text-amber-600'

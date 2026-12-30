@@ -101,16 +101,20 @@ const FiltersContent = ({ filters, facets, onChange, onClear }: Omit<FilterSideb
       {/* Category */}
       <div>
         <p className="text-sm font-semibold text-warm-900 dark:text-gray-200 mb-2">Category</p>
-        {CATEGORIES.map((cat) => (
-          <CheckRow
-            key={cat}
-            label={cat}
-            value={cat}
-            selected={filters.category === cat}
-            count={countFor(facets, 'categories', cat)}
-            onToggle={() => onChange({ category: filters.category === cat ? '' : cat, offset: 0 })}
-          />
-        ))}
+        {CATEGORIES.map((cat) => {
+          // The other tabs write the category as "Furniture"
+          const selected = filters.category.toLowerCase() === cat;
+          return (
+            <CheckRow
+              key={cat}
+              label={cat}
+              value={cat}
+              selected={selected}
+              count={countFor(facets, 'categories', cat)}
+              onToggle={() => onChange({ category: selected ? '' : cat, offset: 0 })}
+            />
+          );
+        })}
       </div>
 
       <hr className="border-warm-100" />
