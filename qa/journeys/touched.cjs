@@ -40,7 +40,7 @@ main(async () => {
       if (box) {
         // The block that holds this text, with everything in it.
         const n = await p.evaluate((re) => { const hits = [...document.querySelectorAll('main *')].filter((e) => new RegExp(re).test(e.innerText || '') && ![...e.children].some((c) => new RegExp(re).test(c.innerText || '')) && e.offsetParent); hits.forEach((e) => e.setAttribute('data-qa-box', '')); return hits.length; }, box.source);
-        await L.readable(p, 'T3', `${name}: ${n} block(s) about returns or holds can be read ${view}-${theme}`, '[data-qa-box]');
+        await L.readable(p, 'T3', `${name}: ${n} block(s) about returns or holds can be read ${view}-${theme}`, '[data-qa-box]', /^(sale|shop)/.test(name) && name !== 'sale-signed-in' ? [/^Holds & shipping/, /^Holds last/, /^Return requests are open/] : name === 'settings-profile' ? [/^Shoppers can send/, /^Orders page/] : []);
         await L.pix(p, `T3-${name}-${view}-${theme}`, '[data-qa-box]:visible');
       }
       if (name === 'unclaimed') check('T', `a seller without an account: nothing about return requests ${view}-${theme}`, !/Return requests are open/.test(t));

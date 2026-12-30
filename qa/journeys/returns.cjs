@@ -24,7 +24,7 @@ async function toastReads(page, want, kind, tag) {
   await L.pix(page, `M1-toast-${kind}-${tag}`);
 }
 /** Payouts: the Net figure of every row (and its heading) is whole: inside the table's window, not under the Action column. */
-async function netColumn(page, tag) {
+async function netColumn(page, tag, price = '12480.50') {
   for (const width of tag.startsWith('desk') ? [1440, 1024, 768, 640] : [390, 360]) {
     await page.setViewportSize({ width, height: page.viewportSize().height }); await page.waitForTimeout(400);
     const r = await page.evaluate(() => {
@@ -41,8 +41,8 @@ async function netColumn(page, tag) {
       return { out, slides: box.scrollWidth - box.clientWidth, title: [...table.querySelectorAll('td[title]')].find((e) => /Grand Piano/.test(e.title))?.title.length };
     });
     const bad = r.out.filter((o) => !o.hit || !o.inside || o.room < 0), piano = r.out.find((o) => /Grand Piano/.test(o.item));
-    check('P1', `Payouts: every Net figure is whole beside the Action column at ${width} ${tag}`, r.out.length > 8 && !bad.length && !!piano && /^\$11,?\d{3}\.\d\d$/.test(piano.net) && !(await overflow(page)), `${r.out.length} rows ; piano ${JSON.stringify(piano)} ; the table slides ${r.slides}px ; ${bad.map((b) => JSON.stringify(b)).join(' ')}`);
-    await L.pix(page, `P1-payouts-net-${width}-${tag}`, page.locator('tr').filter({ hasText: 'Grand Piano' }).filter({ visible: true }).first());
+    check('P1', `Payouts: every Net figure is whole beside the Action column, dearest item ${price} dollars, at ${width} ${tag}`, r.out.length > 8 && !bad.length && !!piano && /^\$[\d,]+\.\d\d$/.test(piano.net) && !(await overflow(page)), `${r.out.length} rows ; piano ${JSON.stringify(piano)} ; the table slides ${r.slides}px ; ${bad.map((b) => JSON.stringify(b)).join(' ')}`);
+    await L.pix(page, `P1-payouts-net-${width}-price-${price.split('.')[0]}-${tag}`, page.locator('tr').filter({ hasText: 'Grand Piano' }).filter({ visible: true }).first());
   }
   await page.setViewportSize(L.VIEWS[tag.split('-')[0]]); await page.waitForTimeout(300);
 }
@@ -256,6 +256,12 @@ async function seller(view, theme, n, tag, was) {
     check('S10', `the Payouts link opens the page with a Refund button for this item ${tag}`, (await line.getByRole('button', { name: 'Refund' }).count()) === 1, page.url().replace(BASE, ''));
     await shoot(page, `S10-payouts-${tag}`, { full: false, at: line });
     await netColumn(page, tag);
+    const was0 = await db.purchase.findUnique({ where: { id: buyId('grand', n) } });
+    for (const price of [4480.5, 1480.5, 480.5, 40]) {
+      await db.purchase.update({ where: { id: was0.id }, data: { amount: price, platformFeeAmount: Math.round(price * 8) / 100 } });
+      await page.reload(); await line.waitFor({ timeout: 20000 }); await settle(page); await netColumn(page, tag, price.toFixed(2));
+    }
+    await db.purchase.update({ where: { id: was0.id }, data: { amount: was0.amount, platformFeeAmount: was0.platformFeeAmount } });
     const d = await open(ctx, '/organizer/dashboard'); const b = await badge(d);
     check('S11', `the badge went down to the one order and the one request left ${tag}`, b === 2, `badge ${b}`);
     await page.close();
