@@ -8,7 +8,7 @@ import { useRouter } from 'next/router';
 import { useEffect, useRef } from 'react';
 import api from '../lib/api';
 import { normalizeConditionFilterValue } from '../lib/shopperCondition';
-import { centsToDollars, dollarsToCents, firstValue, type AddressQuery } from '../lib/searchFilters';
+import { centsToDollars, dollarsToCents, firstValue, saleStatusLabel, type AddressQuery } from '../lib/searchFilters';
 
 export interface ItemSearchFilters {
   q: string;
@@ -16,7 +16,7 @@ export interface ItemSearchFilters {
   condition: string;
   priceMin: string; // dollars, as typed and as GET /api/items/search takes them (the address holds cents)
   priceMax: string;
-  sort: 'relevance' | 'newest' | 'price_asc' | 'price_desc';
+  sort: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'ending_soon';
   offset: number;
 }
 
@@ -51,12 +51,18 @@ export interface ItemSearchResponse {
 const LIMIT = 20;
 
 /** The other tabs' filters, as the address has them. */
-type SaleFilters = { saleType: string; saleSubtype: string };
+type SaleFilters = { saleType: string; saleSubtype: string; saleStatus: string; sortBy: string };
+
+const ENDING_SOON = 'ending_soon';
+
+/** The order while the shopper hasn't picked one on the Items tab: as on the other tabs when that is ending soon. */
+const defaultSort = (query: AddressQuery): ItemSearchFilters['sort'] =>
+  firstValue(query.sortBy) === ENDING_SOON ? ENDING_SOON : 'relevance';
 
 /** What GET /api/items/search is asked. */
 export function itemSearchParams(filters: ItemSearchFilters, saleFilters: SaleFilters): Record<string, string | number> {
   const { q, category, condition, priceMin, priceMax, sort, offset } = filters;
-  const { saleType, saleSubtype } = saleFilters;
+  const { saleType, saleSubtype, saleStatus, sortBy } = saleFilters;
   const params: Record<string, string | number> = { limit: LIMIT, offset };
 
   if (q.trim()) params.q = q.trim();
@@ -64,6 +70,8 @@ export function itemSearchParams(filters: ItemSearchFilters, saleFilters: SaleFi
   if (condition) params.condition = condition;
   if (saleType) params.saleType = saleType;
   if (saleSubtype) params.saleSubtype = saleSubtype;
+  if (saleStatusLabel(saleStatus)) params.saleStatus = saleStatus;
+  if (sortBy === ENDING_SOON) params.notOver = 'true'; // the other tabs leave out sales that are over then
   if (priceMin) params.priceMin = priceMin;
   if (priceMax) params.priceMax = priceMax;
   if (sort !== 'relevance') params.sort = sort;
@@ -86,6 +94,7 @@ export function useItemSearch(filters: ItemSearchFilters, saleFilters: SaleFilte
 
 /** Read initial filters from URL query params */
 export function filtersFromQuery(query: AddressQuery): ItemSearchFilters {
+  const sort = firstValue(query.sort);
   return {
     q: firstValue(query.q),
     category: firstValue(query.category),
@@ -93,26 +102,27 @@ export function filtersFromQuery(query: AddressQuery): ItemSearchFilters {
     condition: normalizeConditionFilterValue(firstValue(query.condition)),
     priceMin: centsToDollars(firstValue(query.priceMin)),
     priceMax: centsToDollars(firstValue(query.priceMax)),
-    sort: (firstValue(query.sort) || 'relevance') as ItemSearchFilters['sort'],
+    // Ending soon is offered here only while the other tabs have it
+    sort: (sort && sort !== ENDING_SOON ? sort : defaultSort(query)) as ItemSearchFilters['sort'],
     offset: parseInt(firstValue(query.offset), 10) || 0,
   };
 }
 
 /** The address keys the item filters own. '' for a key that is left out. */
-const ownKeys = (filters: ItemSearchFilters): Record<string, string> => ({
+const ownKeys = (filters: ItemSearchFilters, address: AddressQuery): Record<string, string> => ({
   q: filters.q,
   category: filters.category,
   condition: filters.condition,
   priceMin: dollarsToCents(filters.priceMin),
   priceMax: dollarsToCents(filters.priceMax),
-  sort: filters.sort !== 'relevance' ? filters.sort : '',
+  sort: filters.sort !== defaultSort(address) ? filters.sort : '',
   offset: filters.offset > 0 ? String(filters.offset) : '',
 });
 
 /** The /search address for these item filters. Keys the item filters don't own (saleType, saleStatus ...) are kept. */
 export function queryWithItemFilters(current: AddressQuery, filters: ItemSearchFilters): URLSearchParams {
   const params = paramsFromQuery(current);
-  for (const [key, value] of Object.entries(ownKeys(filters))) {
+  for (const [key, value] of Object.entries(ownKeys(filters, current))) {
     if (value) params.set(key, value);
     else params.delete(key);
   }
@@ -138,7 +148,7 @@ export function useFilterSync(
 ) {
   const router = useRouter();
   const address = paramsFromQuery(router.query).toString();
-  const own = ownKeys(filters);
+  const own = ownKeys(filters, router.query);
   const seen = useRef(address);
   const onTheWay = useRef<string[]>([]); // pushed here, and not the address yet
 
@@ -150,7 +160,7 @@ export function useFilterSync(
     if (!enabled || !router.isReady) return;
 
     const asked = filtersFromQuery(router.query);
-    if (JSON.stringify(ownKeys(asked)) === JSON.stringify(own)) return; // they already say the same
+    if (JSON.stringify(ownKeys(asked, router.query)) === JSON.stringify(own)) return; // they already say the same
     if (moved && pushed < 0) {
       onAddressChange(asked);
       return;

@@ -1,10 +1,11 @@
 /**
  * 2026-10-13 public gates on the anonymous search surfaces:
- *  - GET /api/search, GET /api/search/categories/:category, POST /api/search/visual: item lists AND counts
- *    exclude items still inside an early-access window (evaluated against sample rows with the real where),
- *    and no sale select carries a street address, exact coordinates or entrance pin.
- *  - GET /api/search/random: SQL carries the embargo gates, and the radius filter runs on coarse coordinates.
- *  - itemSearchService (GET /api/items/search): every raw query carries the embargo gates, facets/categories too.
+ *  - POST /api/search/visual: the item list excludes items still inside an early-access window (evaluated against
+ *    sample rows with the real where).
+ *  - GET /api/search, GET /api/search/categories/:category, GET /api/items/search, GET /api/items/categories and
+ *    GET /api/search/random: every raw query carries the embargo gates, for the lists, the counts and the filter counts,
+ *    and only items those queries found are loaded. The radius filter of random runs on coarse coordinates.
+ *  - No sale select carries a street address, exact coordinates or entrance pin.
  * Express Router is a recording stub; handlers are invoked directly. Prisma is a jest stand-in.
  */
 const mockRoutes: Array<{ method: string; path: string; handlers: any[] }> = [];
@@ -23,7 +24,7 @@ jest.mock('express', () => {
 });
 
 const mockPrisma: any = {
-  item: { findMany: jest.fn(), count: jest.fn(), groupBy: jest.fn(), aggregate: jest.fn() },
+  item: { findMany: jest.fn() },
   sale: { findMany: jest.fn() },
   organizer: { findMany: jest.fn() },
   $queryRaw: jest.fn(),
@@ -38,9 +39,12 @@ jest.mock('../services/cloudAIService', () => ({
 jest.mock('../controllers/uploadController', () => ({ __esModule: true, upload: { single: () => (_q: unknown, _r: unknown, n: () => void) => n() } }));
 jest.mock('../controllers/searchNotificationController', () => ({ __esModule: true, notifyOnSearch: jest.fn() }));
 jest.mock('../services/unmetDemandService', () => ({ __esModule: true, captureUnmetDemand: jest.fn().mockResolvedValue(undefined) }));
+const mockSearchLimiter = (_q: unknown, _r: unknown, n: () => void) => n();
 jest.mock('../middleware/rateLimiter', () => ({
   __esModule: true,
-  searchLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+  get searchLimiter() {
+    return mockSearchLimiter;
+  },
 }));
 
 import searchRouter from '../routes/search';
@@ -103,22 +107,33 @@ const expectNoLocation = (select: any) => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockPrisma.item.findMany.mockResolvedValue([]);
-  mockPrisma.item.count.mockResolvedValue(0);
-  mockPrisma.item.groupBy.mockResolvedValue([]);
-  mockPrisma.item.aggregate.mockResolvedValue({ _min: { price: null }, _max: { price: null } });
   mockPrisma.sale.findMany.mockResolvedValue([]);
   mockPrisma.organizer.findMany.mockResolvedValue([]);
   mockPrisma.$queryRaw.mockResolvedValue([]);
-  mockPrisma.$queryRawUnsafe.mockResolvedValue([{ count: 0 }]);
+  mockPrisma.$queryRawUnsafe.mockImplementation(async (sql: string) => (/GROUP BY/.test(sql) ? [] : [{ id: 'found', count: 1, saleId: 's' }]));
 });
+
+const embargoBits = [
+  '"earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= NOW()',
+  "i.rarity = 'LEGENDARY'",
+  "i.rarity = 'RARE'",
+  '"legendaryVisibleAt" > NOW()',
+];
+/** Every raw query so far carries the gates. */
+const expectGated = (atLeast: number) => {
+  const sqls = mockPrisma.$queryRawUnsafe.mock.calls.map((c: any[]) => c[0] as string);
+  expect(sqls.length).toBeGreaterThanOrEqual(atLeast);
+  for (const sql of sqls) for (const bit of embargoBits) expect(sql).toContain(bit);
+};
 
 describe('GET /api/search (anonymous)', () => {
   it('item list excludes embargoed items and the sale selects carry no street-level location', async () => {
     const res = makeRes();
     await handler('get', '/')({ query: { q: 'chair' } }, res);
     expect(res.statusCode).toBe(200);
+    expectGated(4); // the test for the words, the list, the total and the sales
     const itemArgs = mockPrisma.item.findMany.mock.calls[0][0];
-    expect(visibleIds(itemArgs.where)).toEqual(['oldRare', 'visible']);
+    expect(itemArgs.where).toEqual({ id: { in: ['found'] } });
     expectNoLocation(itemArgs.select.sale.select);
     expectNoLocation(mockPrisma.sale.findMany.mock.calls[0][0].select);
   });
@@ -127,11 +142,27 @@ describe('GET /api/search (anonymous)', () => {
     const res = makeRes();
     await handler('get', '/categories/:category')({ params: { category: 'Furniture' }, query: {} }, res);
     expect(res.statusCode).toBe(200);
-    const listWhere = mockPrisma.item.findMany.mock.calls[0][0].where;
-    const countWhere = mockPrisma.item.count.mock.calls[0][0].where;
-    expect(visibleIds(listWhere)).toEqual(['oldRare', 'visible']);
-    expect(visibleIds(countWhere)).toEqual(['oldRare', 'visible']);
+    expectGated(2);
+    expect(mockPrisma.item.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['found'] } });
     expectNoLocation(mockPrisma.item.findMany.mock.calls[0][0].select.sale.select);
+    expect(res.body.pagination).toEqual({ page: 1, limit: 20, total: 1, pages: 1 });
+  });
+
+  it('category browse opens every category a card stands for', async () => {
+    const res = makeRes();
+    await handler('get', '/categories/:category')({ params: { category: 'Kitchen:Tins' }, query: { also: 'Tins, Other|Art', page: '2' } }, res);
+    expect(res.statusCode).toBe(200);
+    for (const [, ...params] of mockPrisma.$queryRawUnsafe.mock.calls) for (const name of ['Kitchen:Tins', 'Tins, Other', 'Art']) expect(params).toContain(name);
+  });
+
+  it('category browse asks for each name once, a bounded number of them, and is rate limited', async () => {
+    const also = [...Array.from({ length: 300 }, (_, i) => `Path ${i}`), 'path 1'].join('|');
+    await handler('get', '/categories/:category')({ params: { category: 'PATH 0' }, query: { also } }, makeRes());
+    const [, ...params] = mockPrisma.$queryRawUnsafe.mock.calls.find(([sql]: [string]) => sql.includes('COUNT('));
+    const names = params.filter((value: string) => !/[:&,]%$/.test(value));
+    expect(names).toHaveLength(100);
+    expect(names.slice(0, 3)).toEqual(['PATH 0', 'Path 1', 'Path 2']);
+    expect(mockRoutes.find((route) => route.path === '/categories/:category')!.handlers[0]).toBe(mockSearchLimiter);
   });
 
   it('visual search excludes embargoed items', async () => {
@@ -161,34 +192,16 @@ describe('GET /api/search (anonymous)', () => {
 });
 
 describe('itemSearchService (GET /api/items/search)', () => {
-  const embargoBits = [
-    '"earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= NOW()',
-    "i.rarity = 'LEGENDARY'",
-    "i.rarity = 'RARE'",
-    '"legendaryVisibleAt" > NOW()',
-  ];
-
   it.each([
     ['full-text search', { q: 'lamp' }],
     ['filter-only listing', {}],
-  ])('%s: the list query and the count query both carry the embargo gates', async (_label, query) => {
-    mockPrisma.$queryRawUnsafe.mockImplementation((sql: string) =>
-      Promise.resolve(sql.includes('COUNT(*)') ? [{ count: 0 }] : [])
-    );
+  ])('%s: the list, the count and every filter count carry the embargo gates', async (_label, query) => {
     await searchItems(query as any);
-    const sqls = mockPrisma.$queryRawUnsafe.mock.calls.map((c: any[]) => c[0] as string);
-    expect(sqls.length).toBeGreaterThanOrEqual(2);
-    for (const sql of sqls) for (const bit of embargoBits) expect(sql).toContain(bit);
+    expectGated(5);
   });
 
-  it('facets and the category list count only non-embargoed items', async () => {
-    await searchItems({});
+  it('the category list counts only non-embargoed items', async () => {
     await getItemCategories();
-    const wheres = [
-      ...mockPrisma.item.groupBy.mock.calls.map((c: any[]) => c[0].where),
-      ...mockPrisma.item.aggregate.mock.calls.map((c: any[]) => c[0].where),
-    ];
-    expect(wheres.length).toBe(4);
-    for (const w of wheres) expect(visibleIds(w)).toEqual(['oldRare', 'visible']);
+    expectGated(1);
   });
 });

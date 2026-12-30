@@ -89,6 +89,22 @@ test('Back and a new search change the Items filters, and nothing is pushed back
   assert.equal(tab.pushed[1], '/search?q=lamp&category=Art&condition=USED&saleType=YARD&sort=newest');
 });
 
+test('removing Ending Soon gives the Items tab its own order back, and one the shopper picked stays', async () => {
+  const tab = await openItemsTab('/search?q=chair&sortBy=ending_soon&category=art');
+  assert.equal(tab.filters().sort, 'ending_soon');
+  await tab.arrive('/search?q=chair&category=art');
+  assert.deepEqual([tab.filters().sort, tab.filters().category], ['relevance', 'art']);
+  assert.deepEqual(tab.pushed, []);
+
+  await tab.arrive('/search?q=chair&sortBy=ending_soon');
+  await tab.change({ sort: 'relevance' });
+  assert.deepEqual(tab.pushed, ['/search?q=chair&sortBy=ending_soon&sort=relevance']);
+  await tab.arrive(tab.pushed[0]);
+  await tab.arrive('/search?q=chair&sort=relevance');
+  assert.equal(tab.filters().sort, 'relevance');
+  assert.equal(tab.pushed.length, 1);
+});
+
 test('typing ahead of the address is not undone when the earlier letters land', async () => {
   const tab = await openItemsTab('/search?q=ch');
   await tab.change({ q: 'cha' });
