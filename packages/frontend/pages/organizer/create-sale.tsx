@@ -21,18 +21,20 @@ import { useToast } from '../../components/ToastContext';
 import Tooltip from '../../components/Tooltip';
 import AddressAutocomplete from '../../components/AddressAutocomplete';
 import SaleDayHoursFields, { TIME_PAIR } from '../../components/SaleDayHoursFields';
+import SaleTypePicker, { type SaleTypeTile } from '../../components/SaleTypePicker';
 import SaleNameHint from '../../components/SaleNameHint';
 import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialog';
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
 import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
-import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, type SaleHoursFields } from '../../lib/saleDateForm';
+import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, withSameHoursEachDay, type SaleHoursFields } from '../../lib/saleDateForm';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import Head from 'next/head';
 import Link from 'next/link';
 import { getSubtypesFor } from '../../lib/sale-subtypes';
+import { SALE_TYPES, type SaleTypeKey } from '../../lib/saleTypeChoice';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../lib/platformFees'; // platform-set auction buyer premium — not organizer-configurable
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -53,6 +55,7 @@ const DARK = {
   accentInk: '#0B0F17',
   success: '#7BB07B',
   warn: '#E0A85B',
+  error: '#FF9B8F', // 8.7:1 on surface
   chipBg: 'rgba(255,255,255,0.06)',
 };
 
@@ -70,14 +73,13 @@ const LIGHT = {
   accentInk: '#FBF8F2',
   success: '#3F7A4B',
   warn: '#A87420',
+  error: '#B42318', // 6.2:1 on surface
   chipBg: 'rgba(20,18,14,0.05)',
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TYPE DEFINITIONS
 // ─────────────────────────────────────────────────────────────────────────────
-
-type SaleTypeKey = 'ESTATE' | 'YARD' | 'AUCTION' | 'FLEA_MARKET' | 'RETAIL' | 'DORM_DASH' | 'BOOTH';
 
 // ADR vendor-booth-sale-onboarding-gate (2026-09-25): shape returned by
 // GET /api/vendor-booth/my-booths (vendorBoothController.ts listMyVendorBooths), narrowed to
@@ -169,64 +171,84 @@ const WIZARD_STEPS = [
   { n: 5, key: 'review', label: 'Review & publish' },
 ];
 
-const SALE_TYPE_TILES = [
+const SALE_TYPE_TILES: SaleTypeTile[] = [
   {
-    key: 'ESTATE' as SaleTypeKey,
-    label: 'Estate Sale',
+    key: 'ESTATE',
+    label: SALE_TYPES.ESTATE,
     desc: 'A whole-house sale, often after a downsize or a passing.',
     icon: '🏠',
     subs: getSubtypesFor('ESTATE'),
     hasCharityToggle: true,
   },
   {
-    key: 'YARD' as SaleTypeKey,
-    label: 'Yard & Moving',
+    key: 'YARD',
+    label: SALE_TYPES.YARD,
     desc: 'A weekend sale at your home. Stuff you no longer need.',
     icon: '🏷️',
     subs: getSubtypesFor('YARD'),
     hasCharityToggle: false,
   },
   {
-    key: 'AUCTION' as SaleTypeKey,
-    label: 'Auction',
+    key: 'AUCTION',
+    label: SALE_TYPES.AUCTION,
     desc: 'Bidding event. Live, online, or storage unit lots.',
     icon: '🔨',
     subs: getSubtypesFor('AUCTION'),
     hasCharityToggle: false,
   },
   {
-    key: 'FLEA_MARKET' as SaleTypeKey,
-    label: 'Market & Pop-Up',
+    key: 'FLEA_MARKET',
+    label: SALE_TYPES.FLEA_MARKET,
     desc: 'Recurring vendor market or temporary pop-up event.',
     icon: '🛍️',
     subs: getSubtypesFor('FLEA_MARKET'),
     hasCharityToggle: false,
   },
   {
-    key: 'DORM_DASH' as SaleTypeKey,
-    label: 'Dorm Dash',
+    key: 'DORM_DASH',
+    label: SALE_TYPES.DORM_DASH,
     desc: 'College move-out sale. Organize by room or area.',
     icon: '🎓',
     subs: getSubtypesFor('DORM_DASH'),
     hasCharityToggle: false,
   },
   {
-    key: 'RETAIL' as SaleTypeKey,
-    label: 'Storefront',
+    key: 'RETAIL',
+    label: SALE_TYPES.RETAIL,
     desc: 'An always-on shop. No start or end date, just keep adding items.',
     icon: '🏪',
     subs: getSubtypesFor('RETAIL'),
     hasCharityToggle: false,
   },
   {
-    key: 'BOOTH' as SaleTypeKey,
-    label: 'Vendor Booth',
+    key: 'BOOTH',
+    label: SALE_TYPES.BOOTH,
     desc: 'You operate a booth at someone else\'s mall or market.',
     icon: '🎪',
     subs: getSubtypesFor('BOOTH'),
     hasCharityToggle: false,
   },
 ];
+
+const TITLE_SUGGESTIONS: Record<SaleTypeKey, string[]> = {
+  ESTATE: ['Smith Family Estate Sale', 'Walden Estate · Main St', '3-Day Estate Sale'],
+  YARD: ['Weekend Yard Sale', 'Spring Yard Sale', 'Moving Sale. All Must Go'],
+  AUCTION: ['Walden Estate Auction', 'Antiques & Collectibles Auction', 'Live Auction Event'],
+  FLEA_MARKET: ['Riverside Flea Market', 'Monthly Pop-Up Market', 'Vintage Vendor Market'],
+  RETAIL: ['Antique & Vintage Shop', 'Estate Finds Store', 'Consignment Boutique'],
+  DORM_DASH: ['Room 204 Move-Out Sale', 'End-of-Semester Dorm Dash', 'College Move-Out. Everything Must Go'],
+  BOOTH: ['Weekend Pop-Up at Riverside Market', 'My Booth Sale', 'Vendor Booth Clearance'],
+};
+
+/**
+ * Another kind of sale. A suggested name goes with the old kind, a name the organizer typed stays: the arrow keys pass
+ * through several kinds on the way to the right one. Picking the same kind again changes nothing.
+ */
+function pickSaleType(form: WizardFormData, saleType: SaleTypeKey): WizardFormData {
+  if (form.saleType === saleType) return form;
+  const suggested = Object.values(TITLE_SUGGESTIONS).some(names => names.includes(form.title));
+  return { ...form, saleType, saleSubtype: getSubtypesFor(saleType)[0]?.value ?? '', title: suggested ? '' : form.title };
+}
 
 const TAG_OPTIONS = [
   'Furniture', 'Jewelry', 'Vintage', 'Tools', 'Clothing',
@@ -389,7 +411,8 @@ interface ToggleSwitchProps {
   onToggle: () => void;
   accent: string;
   borderStrong: string;
-  label?: string;
+  /** What it switches, for a screen reader: the text beside it isn't tied to it. */
+  label: string;
 }
 function ToggleSwitch({ on, onToggle, accent, borderStrong, label }: ToggleSwitchProps) {
   return (
@@ -691,16 +714,6 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
 
   const selectedTile = SALE_TYPE_TILES.find(t => t.key === form.saleType);
 
-  const titleSuggestions: Record<SaleTypeKey, string[]> = {
-    ESTATE: ['Smith Family Estate Sale', 'Walden Estate · Main St', '3-Day Estate Sale'],
-    YARD: ['Weekend Yard Sale', 'Spring Yard Sale', 'Moving Sale. All Must Go'],
-    AUCTION: ['Walden Estate Auction', 'Antiques & Collectibles Auction', 'Live Auction Event'],
-    FLEA_MARKET: ['Riverside Flea Market', 'Monthly Pop-Up Market', 'Vintage Vendor Market'],
-    RETAIL: ['Antique & Vintage Shop', 'Estate Finds Store', 'Consignment Boutique'],
-    DORM_DASH: ['Room 204 Move-Out Sale', 'End-of-Semester Dorm Dash', 'College Move-Out. Everything Must Go'],
-    BOOTH: ['Weekend Pop-Up at Riverside Market', 'My Booth Sale', 'Vendor Booth Clearance'],
-  };
-
   // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
   const showBoothOnboarding = form.saleType === 'BOOTH' && !vendorBoothsLoading && vendorBooths !== null && vendorBooths.length === 0;
   const showBoothPicker = form.saleType === 'BOOTH' && !vendorBoothsLoading && vendorBooths !== null && vendorBooths.length > 1;
@@ -751,138 +764,16 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
         ))}
       </ol>
 
-      {/* 2×2 tile grid */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
-        gap: 14, marginBottom: 28,
-      }}>
-        {SALE_TYPE_TILES.map(tile => {
-          const isOpen = form.saleType === tile.key;
-          return (
-            <div
-              key={tile.key}
-              onClick={() => setForm(f => ({
-                ...f,
-                saleType: tile.key,
-                saleSubtype: tile.subs[0]?.value ?? '',
-                title: '',
-              }))}
-              style={{
-                background: isOpen ? c.surface : c.surfaceElevated,
-                border: `1.5px solid ${isOpen ? c.accent : c.border}`,
-                borderRadius: 14, padding: 20,
-                cursor: 'pointer',
-                boxShadow: isOpen ? `0 0 0 3px ${c.accentSoft}` : 'none',
-                transition: 'all 0.15s',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                <div style={{
-                  width: 44, height: 44, borderRadius: 10, fontSize: 20,
-                  background: isOpen ? c.accent : c.chipBg,
-                  color: isOpen ? c.accentInk : c.text,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  flexShrink: 0,
-                }}>{tile.icon}</div>
-                <div style={{ flex: 1 }}>
-                  <div style={{
-                    fontFamily: '"Inter Tight", "Inter", sans-serif',
-                    fontSize: 17, fontWeight: 600, letterSpacing: '-0.01em',
-                    color: c.text,
-                  }}>{tile.label}</div>
-                  <div style={{ marginTop: 3, fontSize: 13, color: c.textDim, lineHeight: 1.4, fontFamily: 'Inter, sans-serif' }}>
-                    {tile.desc}
-                  </div>
-                </div>
-                <div style={{
-                  width: 22, height: 22, borderRadius: 999, flexShrink: 0,
-                  border: `2px solid ${isOpen ? c.accent : c.borderStrong}`,
-                  background: isOpen ? c.accent : 'transparent',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: c.accentInk,
-                }}>
-                  {isOpen && <span style={{ fontSize: 12 }}>✓</span>}
-                </div>
-              </div>
-
-              {/* Expanded subtypes */}
-              {isOpen && tile.subs.length > 1 && (
-                <div style={{
-                  marginTop: 14, paddingTop: 14,
-                  borderTop: `1px solid ${c.border}`,
-                  display: 'flex', flexDirection: 'column', gap: 6,
-                }}>
-                  <div style={{
-                    fontFamily: '"JetBrains Mono", monospace',
-                    fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase',
-                    color: c.textFaint, marginBottom: 2,
-                  }}>Pick the closest fit</div>
-                  {tile.subs.map((s, i) => (
-                    <div
-                      key={s.value}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setForm(f => ({ ...f, saleSubtype: s.value }));
-                      }}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 10,
-                        padding: '9px 12px', borderRadius: 8,
-                        background: form.saleSubtype === s.value ? c.chipBg : 'transparent',
-                        border: `1px solid ${form.saleSubtype === s.value ? c.borderStrong : c.border}`,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{
-                        width: 16, height: 16, borderRadius: 999,
-                        border: `2px solid ${form.saleSubtype === s.value ? c.accent : c.borderStrong}`,
-                        background: form.saleSubtype === s.value ? c.accent : 'transparent',
-                        flexShrink: 0,
-                      }} />
-                      <span style={{
-                        fontSize: 13.5, color: c.text,
-                        fontWeight: form.saleSubtype === s.value ? 500 : 400,
-                        fontFamily: 'Inter, sans-serif',
-                      }}>{s.label}</span>
-                    </div>
-                  ))}
-
-                  {/* Charity toggle for Estate */}
-                  {tile.hasCharityToggle && (
-                    <div
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setForm(f => ({ ...f, isCharitySale: !f.isCharitySale }));
-                      }}
-                      style={{
-                        marginTop: 2,
-                        display: 'flex', alignItems: 'center', gap: 10,
-                        padding: '9px 12px', borderRadius: 8,
-                        background: form.isCharitySale ? c.accentSoft : 'transparent',
-                        border: `1px dashed ${form.isCharitySale ? c.accent : c.borderStrong}`,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{
-                        width: 16, height: 16, borderRadius: 4,
-                        border: `2px solid ${c.accent}`,
-                        background: form.isCharitySale ? c.accent : 'transparent',
-                        flexShrink: 0,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      }}>
-                        {form.isCharitySale && <span style={{ fontSize: 9, color: c.accentInk }}>✓</span>}
-                      </div>
-                      <span style={{ fontSize: 13, color: c.text, fontFamily: 'Inter, sans-serif' }}>
-                        ♥ This is a benefit or charity sale
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      <SaleTypePicker
+        tiles={SALE_TYPE_TILES}
+        c={c}
+        saleType={form.saleType}
+        saleSubtype={form.saleSubtype}
+        isCharitySale={form.isCharitySale}
+        onType={(type) => setForm(f => pickSaleType(f, type))}
+        onSubtype={(saleSubtype) => setForm(f => ({ ...f, saleSubtype }))}
+        onCharity={(isCharitySale) => setForm(f => ({ ...f, isCharitySale }))}
+      />
 
       {showBoothOnboarding ? (
         <div style={{
@@ -972,7 +863,6 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
                 background: c.surfaceElevated,
                 border: `1.5px solid ${form.vendorBoothId ? c.border : c.warn}`,
                 fontSize: 14, color: c.text, fontFamily: 'Inter, sans-serif',
-                outline: 'none',
               }}
             >
               <option value="" disabled>Choose a booth…</option>
@@ -1008,7 +898,7 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
             type="text"
             value={form.title}
             onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
-            placeholder={selectedTile ? `e.g., ${titleSuggestions[selectedTile.key][0]}` : 'e.g., Saturday Moving Sale on Elm St'}
+            placeholder={selectedTile ? `e.g., ${TITLE_SUGGESTIONS[selectedTile.key][0]}` : 'e.g., Saturday Moving Sale on Elm St'}
             aria-describedby="sale-name-helper sale-name-hint"
             required
             style={{
@@ -1016,7 +906,6 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
               background: c.surfaceElevated,
               border: `1.5px solid ${c.accent}`,
               fontSize: 14, color: c.text, fontFamily: 'Inter, sans-serif',
-              outline: 'none',
             }}
           />
         </label>
@@ -1027,7 +916,7 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
         <SaleNameHint
           id="sale-name-hint"
           value={form.title}
-          suggestion={selectedTile ? titleSuggestions[selectedTile.key][0] : undefined}
+          suggestion={selectedTile ? TITLE_SUGGESTIONS[selectedTile.key][0] : undefined}
           onUseSuggestion={(name) => setForm(f => ({ ...f, title: name }))}
           c={c}
         />
@@ -1040,7 +929,7 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
               fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.05em',
               marginRight: 4, textTransform: 'uppercase',
             }}>Suggestions</span>
-            {titleSuggestions[selectedTile.key].map(s => (
+            {TITLE_SUGGESTIONS[selectedTile.key].map(s => (
               <button
                 key={s}
                 type="button"
@@ -1086,7 +975,7 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoot
                 background: c.surfaceElevated,
                 border: `1.5px solid ${c.border}`,
                 fontSize: 14, color: c.text, fontFamily: 'Inter, sans-serif',
-                resize: 'vertical', outline: 'none',
+                resize: 'vertical',
               }}
             />
           </label>
@@ -1128,7 +1017,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
   const inputStyle: React.CSSProperties = {
     padding: '11px 14px', borderRadius: 8, width: '100%', minWidth: 0, boxSizing: 'border-box',
     background: c.surfaceElevated, border: `1.5px solid ${c.border}`,
-    fontSize: 14, color: c.text, fontFamily: 'Inter, sans-serif', outline: 'none',
+    fontSize: 14, color: c.text, fontFamily: 'Inter, sans-serif',
   };
 
   return (
@@ -1160,6 +1049,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
           onToggle={() => setForm(f => ({ ...f, isOnlineOnly: !f.isOnlineOnly }))}
           accent={c.accent}
           borderStrong={c.borderStrong}
+          label="Online only, no physical address"
         />
       </div>
 
@@ -1194,7 +1084,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                   style={{ ...inputStyle }}
                 />
                 {shownProblems.startDate && (
-                  <span role="alert" style={{ fontSize: 11, color: '#D44' }}>{shownProblems.startDate}</span>
+                  <span role="alert" style={{ fontSize: 11, color: c.error }}>{shownProblems.startDate}</span>
                 )}
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontFamily: 'Inter, sans-serif' }}>
@@ -1209,7 +1099,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                   style={{ ...inputStyle }}
                 />
                 {shownProblems.endDate && (
-                  <span role="alert" style={{ fontSize: 11, color: '#D44' }}>{shownProblems.endDate}</span>
+                  <span role="alert" style={{ fontSize: 11, color: c.error }}>{shownProblems.endDate}</span>
                 )}
               </label>
             </div>
@@ -1226,7 +1116,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                   <ToggleSwitch
                     on={form.sameHoursEachDay}
                     onToggle={() => {
-                      setForm(f => ({ ...f, sameHoursEachDay: !f.sameHoursEachDay }));
+                      setForm(f => withSameHoursEachDay(f, !f.sameHoursEachDay));
                       setValidationErrors({});
                     }}
                     accent={c.accent}
@@ -1269,7 +1159,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
               </div>
               )}
               {form.sameHoursEachDay && shownProblems.hours && (
-                <p role="alert" style={{ fontSize: 11, color: '#D44', marginTop: 8, fontFamily: 'Inter, sans-serif' }}>
+                <p role="alert" style={{ fontSize: 11, color: c.error, marginTop: 8, fontFamily: 'Inter, sans-serif' }}>
                   {shownProblems.hours}
                 </p>
               )}
@@ -1412,6 +1302,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                   onToggle={() => setShowEntrance(v => !v)}
                   accent={c.accent}
                   borderStrong={c.borderStrong}
+                  label="Add an entrance and parking note"
                 />
               </div>
               {showEntrance && (
@@ -1811,7 +1702,7 @@ function Step4({ c, form, setForm }: Step4Props) {
   const inputStyle: React.CSSProperties = {
     padding: '11px 14px', borderRadius: 8, width: '100%', boxSizing: 'border-box',
     background: c.surfaceElevated, border: `1.5px solid ${c.border}`,
-    fontSize: 14, color: c.text, fontFamily: 'Inter, sans-serif', outline: 'none',
+    fontSize: 14, color: c.text, fontFamily: 'Inter, sans-serif',
   };
 
   return (
@@ -1880,7 +1771,7 @@ function Step4({ c, form, setForm }: Step4Props) {
                   padding: '6px 10px', borderRadius: '999px 0 0 999px',
                   background: 'transparent', color: c.textFaint,
                   border: `1px dashed ${c.borderStrong}`,
-                  fontSize: 12.5, outline: 'none', fontFamily: 'Inter, sans-serif',
+                  fontSize: 12.5, fontFamily: 'Inter, sans-serif',
                   width: 120,
                 }}
               />
@@ -1970,6 +1861,7 @@ function Step4({ c, form, setForm }: Step4Props) {
                 onToggle={() => setForm(f => ({ ...f, isRecurring: !f.isRecurring }))}
                 accent={c.accent}
                 borderStrong={c.borderStrong}
+                label="Recurring event"
               />
               <span style={{ fontSize: 13, color: c.text }}>
                 {form.isRecurring ? 'Recurring event' : 'One-time event'}
@@ -2698,7 +2590,7 @@ const CreateSalePage: React.FC = () => {
       // resolvedHours above found an unambiguous pair, structured or parsed. Otherwise
       // startTime/endTime are left untouched and the existing "Venue hours on file"
       // read-only hint remains the fallback so the organizer can still copy it by eye.
-      ...(resolvedHours ? { startTime: resolvedHours.startTime, endTime: resolvedHours.endTime } : {}),
+      ...(resolvedHours ? { startTime: resolvedHours.startTime, endTime: resolvedHours.endTime, ...(f.sameHoursEachDay ? { dayHours: [] } : {}) } : {}),
     }));
   }, [form.vendorBoothId, vendorBooths, form.address, form.hubAutoFillAppliedForBoothId]);
 
@@ -2926,7 +2818,7 @@ const CreateSalePage: React.FC = () => {
       retailAutoRenewDays: f.retailAutoRenewDays,
       isOnlineOnly: f.isOnlineOnly,
       saleSubtype: f.saleSubtype || undefined,
-      isCharitySale: f.isCharitySale,
+      isCharitySale: f.isCharitySale && !!SALE_TYPE_TILES.find(t => t.key === f.saleType)?.hasCharityToggle, // its box is gone for the other kinds
       // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
       ...(f.saleType === 'BOOTH' && f.vendorBoothId ? { vendorBoothId: f.vendorBoothId } : {}),
       // Feature #411: Dorm Dash Phase 2
@@ -2954,9 +2846,11 @@ const CreateSalePage: React.FC = () => {
         if (oldPinKept) showToast(OLD_PIN_KEPT, 'warning');
         return { id: existing.id, status: data?.status, record: existing };
       } catch (error: unknown) {
-        const status = (error as { response?: { status?: number } })?.response?.status;
-        // The remembered sale is gone or no longer ours: forget it and create a new one below.
-        if (status !== 404 && status !== 403) throw error;
+        const refused = (error as { response?: { status?: number; data?: { code?: string; error?: string } } })?.response;
+        // The remembered sale is gone or no longer ours: forget it and create a new one below. A 403 that says what is
+        // missing (a plan for a storefront, a vendor booth) is about the kind of sale, so the draft stays.
+        const saysWhy = !!(refused?.data?.code || refused?.data?.error);
+        if (refused?.status !== 404 && (refused?.status !== 403 || saysWhy)) throw error;
         rememberServerSale(null);
       }
     }

@@ -34,8 +34,9 @@ import SaleItemsNudgeBanner from '../../../components/SaleItemsNudgeBanner';
 import RedateSalePrompt from '../../../components/RedateSalePrompt';
 import VerifyEmailToPublishBanner from '../../../components/VerifyEmailToPublishBanner'; // 2026-10-23: verify to publish // 2026-10-23: one-click re-date when the dates have passed
 import { saleDatesHavePassed } from '../../../lib/saleRedate';
-import { firstSaleDateProblem, hasNoRealDates, saleDateProblems, saleDatesToSave, saleDatesTouched, saleDayRows, saleHoursFieldsOf, type SaleDayHours } from '../../../lib/saleDateForm';
-import SaleDayHoursFields from '../../../components/SaleDayHoursFields';
+import { hasNoRealDates, saleDatesToSave, saleDayRows, saleHoursFieldsOf, storedSaleDateProblem, withSameHoursEachDay, type SaleDayHours } from '../../../lib/saleDateForm';
+import { parseSaleTypeValue, saleTypeGroups, saleTypeOf, saleTypeToSave, saleTypeValue } from '../../../lib/saleTypeChoice';
+import SaleDayHoursFields, { TIME_PAIR } from '../../../components/SaleDayHoursFields';
 import { useSaleItemStatus, getSaleItemState, isSecondSaleOrLater } from '../../../hooks/useSaleItemStatus';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../../lib/platformFees'; // platform-set auction buyer premium — not organizer-configurable
 
@@ -75,6 +76,9 @@ const EditSalePage = () => {
   const [geocodingAttempted, setGeocodingAttempted] = useState(false); // Track whether geocoding has been attempted
   const [isAutoGeocodingOnLoad, setIsAutoGeocodingOnLoad] = useState(false); // Track auto-geocoding in progress
   const [tierLimitError, setTierLimitError] = useState<any>(null); // Feature #249: Concurrent Sales Gate
+  // The server says a storefront needs another plan: on Save, Duplicate or Publish.
+  const [storefrontPlanError, setStorefrontPlanError] = useState<{ upgradeUrl: string } | null>(null);
+  const storefrontPlanErrorRef = useRef<HTMLDivElement>(null);
   const [suggestions, setSuggestions] = useState<Array<{lat: string, lng: string, displayName: string}>>([]);
   const [isSettingLocation, setIsSettingLocation] = useState(false);
   // A location set for an address that isn't saved yet. Saved with it, as long as the address stays the same (pinFor).
@@ -102,6 +106,9 @@ const EditSalePage = () => {
     zip: '',
     neighborhood: '',
     saleType: 'ESTATE' as string,
+    saleSubtype: '' as string,
+    isCharitySale: false,
+    isOnlineOnly: false,
     // ADR vendor-booth-sale-onboarding-gate (2026-09-25): which of the user's own claimed
     // vendor booths a BOOTH-type sale is for. MUST stay `undefined` (never `null`) when
     // absent -- updateMutation spreads formData straight into the PUT body, and
@@ -242,7 +249,7 @@ const EditSalePage = () => {
       state: sale.state,
       zip: sale.zip,
       neighborhood: sale.neighborhood ?? '',
-      saleType: sale.saleType ?? 'ESTATE',
+      ...saleTypeOf(sale),
       // ADR vendor-booth-sale-onboarding-gate (2026-09-25): `?? undefined`, not `?? null` --
       // see the formData initial-state comment above for why.
       vendorBoothId: sale.vendorBoothId ?? undefined,
@@ -310,13 +317,18 @@ const EditSalePage = () => {
 
   const ADDRESS_FIELDS = ['address', 'city', 'state', 'zip'] as const;
   const addressOf = (f: AddressParts): AddressParts => ({ address: f.address ?? '', city: f.city ?? '', state: f.state ?? '', zip: f.zip ?? '' });
+  // The kind of sale is sent only when it was changed, so an old one that the server no longer takes can still get a new title.
+  const typeToSave = saleTypeToSave(formData, sale ?? {});
+  const isStorefront = (typeToSave.saleType ?? sale?.saleType) === 'RETAIL';
   const addressEdited = !!sale && ADDRESS_FIELDS.some((k) => (formData[k] ?? '') !== (sale[k] ?? ''));
 
   // The address to save with its map position. Nothing when it wasn't touched, so a position found meanwhile stays; null for
   // an address without a known position, which tells the server to drop the old one and look the new address up.
   const addressToSave = (f: AddressParts): (AddressParts & { lat: number | null; lng: number | null }) | { problem: string } | null => {
-    if (!addressEdited && !pinFor(addressOf(f), placed)) return null;
-    const settled = sale?.isOnlineOnly ? addressOf(f) : settleAddress(addressOf(f));
+    const getsAPlace = !!sale && saleTypeOf(sale).isOnlineOnly && !formData.isOnlineOnly;
+    if (getsAPlace && !f.address?.trim()) return { problem: 'Please enter a sale address, or keep the sale online only.' };
+    if (!addressEdited && !getsAPlace && !pinFor(addressOf(f), placed)) return null;
+    const settled = formData.isOnlineOnly ? addressOf(f) : settleAddress(addressOf(f));
     if ('problem' in settled) return settled;
     const pin = pinFor(settled, placed) ?? pinFor(settled, sale ? { ...addressOf(sale), lat: sale.lat, lng: sale.lng } : null);
     return { ...settled, lat: pin?.lat ?? null, lng: pin?.lng ?? null };
@@ -335,12 +347,26 @@ const EditSalePage = () => {
     }
   };
 
+  /** True when the server refused because a storefront needs another plan. Shown under the kind of sale, as create-sale does. */
+  const showStorefrontPlanError = (error: any): boolean => {
+    if (error?.response?.data?.code !== 'RETAIL_MODE_REQUIRES_TEAMS') return false;
+    setStorefrontPlanError({ upgradeUrl: error.response.data.upgradeUrl || '/pricing' });
+    showToast('Storefront requires TEAMS. Nothing was changed.', 'error');
+    return true;
+  };
+  useEffect(() => {
+    if (storefrontPlanError) storefrontPlanErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [storefrontPlanError]);
+
   const updateMutation = useMutation({
     mutationFn: async () => {
       // Feature #91: Exclude markdown fields from main update (they go to separate endpoint)
       // Feature #85: Include treasure hunt fields in main update
       // Feature #121: Include holdsEnabled in main update
-      const { markdownEnabled, markdownFloor, startDate, endDate, startTime, endTime, sameHoursEachDay, dayHours, ...rest } = formDataRef.current;
+      const {
+        markdownEnabled, markdownFloor, startDate, endDate, startTime, endTime, sameHoursEachDay, dayHours,
+        saleType: _saleType, saleSubtype: _saleSubtype, isCharitySale: _isCharitySale, isOnlineOnly: _isOnlineOnly, ...rest
+      } = formDataRef.current;
 
       // Recombine date + time into UTC ISO strings before submitting
       const newAddress = addressToSave(rest);
@@ -348,8 +374,9 @@ const EditSalePage = () => {
       const saleData = {
         ...rest,
         ...newAddress,
+        ...saleTypeToSave(formDataRef.current, sale ?? {}),
         // A storefront is always open, so its dates stay as they are.
-        ...(rest.saleType === 'RETAIL'
+        ...(isStorefront
           ? {}
           : saleDatesToSave({ startDate, endDate, startTime, endTime, sameHoursEachDay, dayHours }, sale ?? {})),
         // Feature #411: Dorm Dash: convert date-only string to ISO datetime for backend
@@ -399,6 +426,7 @@ const EditSalePage = () => {
         );
         return;
       }
+      if (showStorefrontPlanError(error)) return;
       showToast(error.response?.data?.message || 'Failed to update sale', 'error');
     },
   });
@@ -480,6 +508,7 @@ const EditSalePage = () => {
         router.push(`/organizer/edit-sale/${newSaleId}`);
       }, 500);
     } catch (error: any) {
+      if (showStorefrontPlanError(error)) return;
       showToast(error.response?.data?.message || 'Failed to clone sale', 'error');
     } finally {
       setIsCloning(false);
@@ -491,6 +520,8 @@ const EditSalePage = () => {
     if (isTierLimitPublishError(error)) {
       setTierLimitError(error.response.data);
       showToast(error.response.data.message, 'error');
+    } else if (showStorefrontPlanError(error)) {
+      return;
     } else {
       showToast(error?.response?.data?.message || fallback, 'error');
     }
@@ -730,14 +761,11 @@ const EditSalePage = () => {
     setFormData(prev => ({ ...prev, ...saleHoursFieldsOf(moved ?? { ...dates, datesAreDayOnly: false }) }));
   };
 
-  // Same rule as the create-sale form. A sale that exists may lie in the past, and one day is fine if it closes after it opens.
-  // A storefront that becomes another kind of sale has had no dates so far, so it needs new ones that aren't over.
+  // Same rule as the create-sale form, except that dates nobody touched never stand in the way (storedSaleDateProblem).
   const needsNewDates = !!sale && hasNoRealDates(sale);
-  const dateProblem = !formData.startDate || !formData.endDate
-    ? 'Set a start date and an end date'
-    : firstSaleDateProblem(needsNewDates ? saleDateProblems(formData) : saleDateProblems(formData, { allowPast: true }));
-  const canShowProblem = needsNewDates ? !!(formData.startDate && formData.endDate) : saleDatesTouched(formData, sale ?? {});
-  const shownDateProblem = (canShowProblem && dateProblem) || undefined;
+  const dateProblem = isStorefront ? null : storedSaleDateProblem(formData, sale ?? {});
+  // A sale without dates so far isn't told to set them before Save.
+  const shownDateProblem = (!needsNewDates || (formData.startDate && formData.endDate) ? dateProblem : null) ?? undefined;
 
   const focusDateFields = () => {
     const el = document.getElementById('edit-startDate');
@@ -1039,12 +1067,12 @@ const EditSalePage = () => {
                   return;
                 }
               }
-              // Odd dates from an import don't stand in the way of a new title.
-              if (dateProblem && formData.saleType !== 'RETAIL' && (needsNewDates || saleDatesTouched(formData, sale ?? {}))) {
+              if (dateProblem) {
                 showToast(`Please fix the dates. ${dateProblem}`, 'error');
                 focusDateFields();
                 return;
               }
+              setStorefrontPlanError(null);
               updateMutation.mutate();
             }}
             className="space-y-6"
@@ -1108,28 +1136,59 @@ const EditSalePage = () => {
               <select
                 id="edit-saleType"
                 name="saleType"
-                value={formData.saleType}
-                onChange={(e) => setFormData((prev) => ({ ...prev, saleType: e.target.value }))}
+                value={saleTypeValue(formData)}
+                onChange={(e) => {
+                  const picked = parseSaleTypeValue(e.target.value);
+                  setFormData((prev) => ({ ...prev, ...picked }));
+                  setStorefrontPlanError(null);
+                }}
                 className="w-full px-4 py-2 border border-warm-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-amber-500 dark:bg-gray-700 dark:text-warm-100"
               >
-                <option value="ESTATE">Estate Sale</option>
-                <option value="YARD">Yard Sale</option>
-                <option value="AUCTION">Auction</option>
-                <option value="FLEA_MARKET">Flea Market</option>
-                <option value="CONSIGNMENT">Consignment</option>
-                <option value="GARAGE">Yard Sale (legacy)</option>
-                <option value="MOVING">Moving Sale</option>
-                <option value="DOWNSIZING">Downsizing Sale</option>
-                <option value="SWAP_MEET">Swap Meet</option>
-                <option value="POPUP">Pop-Up Sale</option>
-                <option value="LIQUIDATION">Liquidation Sale</option>
-                <option value="CHARITY">Charity Sale</option>
-                <option value="ONLINE">Online Sale</option>
-                <option value="BOOTH">Vendor Booth</option>
-                <option value="RETAIL">Retail Store</option>
-                <option value="DORM_DASH">Dorm Dash</option>
+                {saleTypeGroups(sale).map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </optgroup>
+                ))}
               </select>
+              {([
+                ['isCharitySale', 'This is a benefit or charity sale'],
+                ['isOnlineOnly', 'Online only. No physical address, items ship to buyers'],
+              ] as const).map(([field, label]) => (
+                <label key={field} className="mt-1 flex items-center gap-2 min-h-[44px] text-sm font-medium text-warm-700 dark:text-gray-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name={field}
+                    checked={formData[field]}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, [field]: e.target.checked }))}
+                    className="w-4 h-4 accent-amber-600"
+                  />
+                  {label}
+                </label>
+              ))}
             </div>
+
+            {/* The same as on the last step of create-sale */}
+            {storefrontPlanError && (
+              <div ref={storefrontPlanErrorRef} role="alert" className="p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg">
+                <p className="font-semibold text-amber-900 dark:text-amber-100 mb-1">Storefront requires TEAMS</p>
+                <p className="text-sm text-amber-800 dark:text-amber-200 mb-3">
+                  An always-on Storefront is a TEAMS-tier feature. Upgrade to have this as a Storefront, or pick another sale type.
+                </p>
+                <Link
+                  href={storefrontPlanError.upgradeUrl}
+                  className="inline-flex items-center min-h-[44px] bg-amber-600 hover:bg-amber-700 text-white font-semibold px-4 rounded-lg transition-colors"
+                >
+                  Upgrade to TEAMS
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setStorefrontPlanError(null)}
+                  className="ml-4 min-h-[44px] text-amber-700 dark:text-amber-300 font-semibold underline hover:no-underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
 
             {/* ADR vendor-booth-sale-onboarding-gate (2026-09-25) */}
             {showBoothOnboarding && (
@@ -1187,13 +1246,13 @@ const EditSalePage = () => {
               />
             </div>
 
-            {formData.saleType !== 'RETAIL' && (
+            {!isStorefront && (
               <>
                 {needsNewDates && (
                   <p className="text-sm text-warm-700 dark:text-gray-300">
                     {sale.saleType === 'RETAIL'
                       ? 'A storefront is always open. This kind of sale has dates, so set them here.'
-                      : 'This sale used to be a storefront and still shows as always open. Set its dates to change that.'}
+                      : 'This sale used to be a storefront and still shows as always open. Set its dates to change that. Other changes save without them.'}
                   </p>
                 )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1223,7 +1282,10 @@ const EditSalePage = () => {
                   <input
                     type="checkbox"
                     checked={formData.sameHoursEachDay}
-                    onChange={(e) => setFormData(prev => ({ ...prev, sameHoursEachDay: e.target.checked }))}
+                    onChange={(e) => {
+                      const same = e.target.checked;
+                      setFormData(prev => withSameHoursEachDay(prev, same));
+                    }}
                     className="w-4 h-4 accent-amber-600"
                   />
                   Same hours each day
@@ -1240,7 +1302,7 @@ const EditSalePage = () => {
                     />
                   </div>
                 ) : (
-                <div className="grid grid-cols-2 gap-4">
+                <div style={TIME_PAIR}>
                   <div>
                     <label htmlFor="edit-startTime" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">Start Time</label>
                     <input
@@ -1269,7 +1331,7 @@ const EditSalePage = () => {
               </>
             )}
 
-            {formData.saleType === 'RETAIL' && (
+            {isStorefront && (
               <div className="p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-lg">
                 <p className="text-sm text-blue-900 dark:text-blue-100">
                   ✓ Your retail store stays live automatically. Items stay listed until marked sold.
@@ -1323,8 +1385,8 @@ const EditSalePage = () => {
 
             {/* Neighborhood \u2014 autocomplete input */}
             <div>
-              <label htmlFor="neighborhood" className="block text-sm font-medium text-warm-700 mb-2">
-                Neighborhood <span className="text-warm-400 font-normal">(optional. Helps shoppers find you)</span>
+              <label htmlFor="neighborhood" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">
+                Neighborhood <span className="text-warm-400 dark:text-gray-500 font-normal">(optional. Helps shoppers find you)</span>
               </label>
               <input
                 id="neighborhood"

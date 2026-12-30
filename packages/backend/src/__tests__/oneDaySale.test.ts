@@ -96,9 +96,26 @@ it.each([
   expect(mockPrisma.sale.update).not.toHaveBeenCalled();
 });
 
-it('one new date is checked against the stored other one', async () => {
-  expect((await call(updateSale, { startDate: NINE })).statusCode).toBe(400);
+it('only a new end is checked against the stored start', async () => {
+  expect((await call(updateSale, { endDate: '2099-02-13T13:00:00.000Z' })).statusCode).toBe(400);
   expect((await call(updateSale, { endDate: THREE })).statusCode).toBe(200);
+});
+
+it('only a new start moves the sale: the end moves by the same length', async () => {
+  // Stored: Feb 13 9 AM to Feb 14 3 PM. Feb 20 is past that end, which gave a 400.
+  expect((await call(updateSale, { startDate: NINE })).statusCode).toBe(200);
+  expect([row.startDate.toISOString(), row.endDate.toISOString()]).toEqual([NINE, '2099-02-21T20:00:00.000Z']);
+  expect((await call(updateSale, { startDate: '2099-02-06T14:00:00.000Z' })).statusCode).toBe(200);
+  expect(row.endDate.toISOString()).toBe('2099-02-07T20:00:00.000Z');
+  // The start it has already moves nothing.
+  expect((await call(updateSale, { title: 'Same day', startDate: '2099-02-06T14:00:00.000Z' })).statusCode).toBe(200);
+  expect(row.endDate.toISOString()).toBe('2099-02-07T20:00:00.000Z');
+});
+
+it('a new start on a sale with a broken end needs an end too', async () => {
+  row.endDate = new Date('2099-02-12T00:00:00Z');
+  expect((await call(updateSale, { startDate: NINE })).statusCode).toBe(400);
+  expect((await call(updateSale, { startDate: NINE, endDate: THREE })).statusCode).toBe(200);
 });
 
 it('odd dates from before do not stand in the way of a new title', async () => {

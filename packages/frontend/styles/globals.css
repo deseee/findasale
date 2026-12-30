@@ -32,6 +32,14 @@
     max-width: 100%;
   }
 
+  /* The calendar and clock icons (and the box itself, where a page sets no background) follow the theme. They were dark on dark. */
+  .dark input[type='date'],
+  .dark input[type='time'],
+  .dark input[type='datetime-local'],
+  .dark input[type='month'] {
+    color-scheme: dark;
+  }
+
   h1, h2, h3, h4, h5, h6 {
     font-family: 'Montserrat', ui-sans-serif, system-ui, sans-serif;
   }

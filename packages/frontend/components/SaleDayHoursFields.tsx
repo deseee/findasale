@@ -3,10 +3,13 @@
  * from saleDayRows (lib/saleDateForm.ts), which also checks them; a day between the first and the last can be closed.
  */
 import React from 'react';
-import { dayName, MAX_SALE_DAYS, saleDayProblem, type SaleDayHours } from '../lib/saleDateForm';
+import { closesNextDayText, dayName, MAX_SALE_DAYS, saleDayProblem, type SaleDayHours } from '../lib/saleDateForm';
 
-/** Two time boxes beside each other, or below each other where they would cut off "AM". */
-export const TIME_PAIR: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 120px), 1fr))', gap: 10 };
+/**
+ * Two time boxes beside each other, or below each other where they would cut off "AM": with its clock icon and padding a box
+ * needs about 150px, the same as a date box.
+ */
+export const TIME_PAIR: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 10 };
 
 interface Props {
   rows: SaleDayHours[];
@@ -38,6 +41,7 @@ export default function SaleDayHoursFields({ rows, hasDates, onChange, onBlur, p
       {rows.map((row, i) => {
         const name = dayName(row.date);
         const wrong = problem && saleDayProblem(rows, i);
+        const pastMidnight = closesNextDayText(row);
         const canClose = row.date !== rows[0].date && row.date !== rows[rows.length - 1].date;
         const time = (field: 'startTime' | 'endTime', label: string) => (
           <label className="flex flex-col gap-1 min-w-0">
@@ -77,6 +81,7 @@ export default function SaleDayHoursFields({ rows, hasDates, onChange, onBlur, p
                 {time('endTime', 'Close')}
               </div>
             )}
+            {pastMidnight && <p role="status" className="text-xs mt-1 opacity-80">{pastMidnight}</p>}
             {wrong && alert(wrong)}
           </div>
         );

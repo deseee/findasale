@@ -854,6 +854,15 @@ async function resolveVendorBoothIdForSale(
   return { ok: true, vendorBoothId: undefined };
 }
 
+/** A storefront that never closes is for the TEAMS plan. On create, on edit when a sale becomes one, on a copy and on publish. */
+const STOREFRONT_NEEDS_TEAMS = {
+  message: 'Retail Mode requires TEAMS tier',
+  code: 'RETAIL_MODE_REQUIRES_TEAMS',
+  upgradeUrl: '/pricing',
+};
+const mayRunStorefront = (organizer: { subscriptionTier?: unknown } | null | undefined): boolean =>
+  organizer?.subscriptionTier === 'TEAMS' || organizer?.subscriptionTier === 'ENTERPRISE';
+
 export const createSale = async (req: AuthRequest, res: Response) => {
   try {
     const hasOrganizerRole = req.user?.roles?.includes('ORGANIZER') || req.user?.role === 'ORGANIZER';
@@ -912,13 +921,7 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     }
 
     // Feature: Retail Mode — TEAMS tier only
-    if (saleData.saleType === 'RETAIL' && (!organizer || (organizer.subscriptionTier as string) !== 'TEAMS' && (organizer.subscriptionTier as string) !== 'ENTERPRISE')) {
-      return res.status(403).json({
-        message: 'Retail Mode requires TEAMS tier',
-        code: 'RETAIL_MODE_REQUIRES_TEAMS',
-        upgradeUrl: '/pricing'
-      });
-    }
+    if (saleData.saleType === 'RETAIL' && !mayRunStorefront(organizer)) return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
 
     // Feature: Retail Mode — permanent storefront.
     // Mark isOngoing so the sale is always treated as current/live everywhere.
@@ -1056,6 +1059,10 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       if (!organizerProfile || existingSale.organizerId !== organizerProfile.id) {
         return res.status(403).json({ message: 'Access denied. You can only update your own sales.' });
       }
+      // One that is a storefront already can still be edited on any plan.
+      if (saleData.saleType === 'RETAIL' && existingSale.saleType !== 'RETAIL' && !mayRunStorefront(organizerProfile)) {
+        return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
+      }
     }
     
     const newAddress = addressChanged(existingSale, saleData);
@@ -1081,6 +1088,8 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
 
     const effectiveSaleType = saleData.saleType ?? existingSale.saleType;
     const isStorefront = effectiveSaleType === 'RETAIL';
+    // "Moving sale" says nothing about an auction: another type without a subtype of its own has none.
+    if (effectiveSaleType !== existingSale.saleType && saleData.saleSubtype === undefined) saleUpdate.saleSubtype = null;
 
     // ADR vendor-booth-sale-onboarding-gate (2026-09-25): same booth-ownership gate as
     // createSale, keyed off the resolved (existing-or-incoming) saleType so an edit to an
@@ -1095,6 +1104,13 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
     const requestedSaleDays = isStorefront ? [] : normalizeRequestedSaleDays(rawSaleDays);
     if (requestedSaleDays === 'invalid') return res.status(400).json(SALE_DAYS_INVALID);
     if (requestedSaleDays?.length) Object.assign(saleUpdate, windowOfDays(requestedSaleDays));
+
+    // Only a new start: the sale moves and stays as long as it was.
+    const bothDatesSent = saleUpdate.startDate !== undefined && saleUpdate.endDate !== undefined;
+    if (saleUpdate.startDate !== undefined && saleUpdate.endDate === undefined) {
+      const length = existingSale.endDate.getTime() - existingSale.startDate.getTime();
+      if (length > 0) saleUpdate.endDate = new Date(new Date(saleUpdate.startDate as Date | string).getTime() + length);
+    }
 
     const newDates = {
       startDate: new Date((saleUpdate.startDate ?? existingSale.startDate) as Date | string),
@@ -1112,7 +1128,7 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
     if (isStorefront) {
       saleUpdate.isOngoing = true;
     } else if (existingSale.saleType === 'RETAIL') {
-      const hasNewDates = datesMoved && saleUpdate.startDate !== undefined && saleUpdate.endDate !== undefined;
+      const hasNewDates = datesMoved && bothDatesSent;
       if (existingSale.status === 'PUBLISHED' && !(hasNewDates && newDates.endDate > new Date())) {
         return res.status(400).json(SALE_DATES_REQUIRED);
       }
@@ -1543,6 +1559,10 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({
         message: `Cannot transition from ${existingSale.status} to ${status}.`,
       });
+    }
+
+    if (status === 'PUBLISHED' && existingSale.saleType === 'RETAIL' && !isAdmin && !mayRunStorefront(organizerProfile)) {
+      return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
     }
 
     if (status === 'PUBLISHED' && lacksCity(existingSale)) return res.status(400).json(ADDRESS_LACKS_CITY);
@@ -2134,6 +2154,7 @@ export const cloneSale = async (req: AuthRequest, res: Response) => {
       if (!organizerProfile || sourceSale.organizerId !== organizerProfile.id) {
         return res.status(403).json({ message: 'Access denied. You can only clone your own sales.' });
       }
+      if (sourceSale.saleType === 'RETAIL' && !mayRunStorefront(organizerProfile)) return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
     }
 
     // Create a new sale with cloned data
@@ -2152,6 +2173,9 @@ export const cloneSale = async (req: AuthRequest, res: Response) => {
         photoUrls: sourceSale.photoUrls,
         tags: sourceSale.tags,
         saleType: sourceSale.saleType,
+        saleSubtype: sourceSale.saleSubtype,
+        isCharitySale: sourceSale.isCharitySale,
+        isOnlineOnly: sourceSale.isOnlineOnly,
         isOngoing: sourceSale.saleType === 'RETAIL', // a storefront is always open, its copy too
         status: 'DRAFT',
         startDate: new Date(), // Organizer will fill in dates

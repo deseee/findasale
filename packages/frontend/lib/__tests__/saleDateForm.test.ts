@@ -71,7 +71,10 @@ test('create-sale and edit-sale use this rule and none of their own', () => {
   const create = page('create-sale.tsx');
   assert.equal(create.match(/saleDateProblems\(form\)/g)!.length, 3); // while typing, on Continue, when a draft is refused
   assert.doesNotMatch(create, /ed <= sd|must be after start date/);
-  assert.match(page('edit-sale/[id].tsx'), /saleDateProblems\(formData, \{ allowPast: true \}\)/);
+  const edit = page('edit-sale/[id].tsx');
+  assert.match(edit, /const dateProblem = isStorefront \? null : storedSaleDateProblem\(formData, sale \?\? \{\}\)/); // tested in saleDayHours.test.ts
+  assert.match(edit, /if \(dateProblem\) \{\s*showToast\(/);
+  assert.doesNotMatch(edit, /[^d]saleDateProblems?\(/);
 });
 
 test('a one-day evening sale opens in edit-sale as one day and is saved as it was', () => {
