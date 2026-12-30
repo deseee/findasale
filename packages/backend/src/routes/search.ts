@@ -256,7 +256,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
         const saleIdSet = new Set(finalSalesResult.map((s: any) => s.id));
         const newSales = salesFromMatches.filter((s: any) => !saleIdSet.has(s.id));
         const merged = [...finalSalesResult, ...newSales];
-        if (endingSoon) merged.sort((a, b) => Number(a.isOngoing) - Number(b.isOngoing) || a.endDate.getTime() - b.endDate.getTime());
+        if (endingSoon && page === 1) merged.sort((a, b) => Number(a.isOngoing) - Number(b.isOngoing) || a.endDate.getTime() - b.endDate.getTime()); // later pages keep their own sales first
         finalSalesResult = merged.slice(0, limit);
       }
     }

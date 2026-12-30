@@ -112,6 +112,19 @@ describe('a product number', () => {
     expect(askedPath(1)).toBe('/buy/browse/v1/item/v1%7C22%7C0');
   });
 
+  it('a plainer title needs a majority of its own: two listings that state no number are not enough', async () => {
+    const five = [
+      listing({ itemId: 'v1|30|0', epid: undefined, title: 'Acme AP-40 Water Pump NEW' }),
+      listing({ itemId: 'v1|31|0', epid: '111', title: 'Acme AP-40 Water Pump sealed' }),
+      listing({ itemId: 'v1|32|0', epid: '222', title: 'Acme AP-40 Water Pump' }),
+      listing({ itemId: 'v1|33|0', epid: '333', title: 'Red wool scarf' }),
+      listing({ itemId: 'v1|34|0', epid: '444', title: 'Blue glass vase' }),
+    ];
+    ebaySays(five, full({ gtin: undefined }));
+    await lookupByBarcode(UPC, 'UPC');
+    expect(askedPath(1)).toBe('/buy/browse/v1/item/v1%7C30%7C0');
+  });
+
   it('an EAN or ISBN comes back as an EAN; an ISBN-10 is asked for as its ISBN-13', async () => {
     ebaySays([listing()], full({ gtin: EAN }));
     expect(await lookupByBarcode(EAN, 'EAN-13')).toMatchObject({ ean: EAN, upc: undefined });
