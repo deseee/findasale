@@ -10,6 +10,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import api from '../lib/api';
 import { getThumbnailUrl } from '../lib/imageUtils';
+import { inTurn, removePhotoPath } from '../lib/personCheck/takeBack';
 
 interface ItemPhotoManagerProps {
   itemId: string;
@@ -79,7 +80,7 @@ const ItemPhotoManager: React.FC<ItemPhotoManagerProps> = ({
         const url: string = uploadRes.data.url;
 
         // Step 2: Append URL to the item's photoUrls array
-        const addRes = await api.post(`/items/${itemId}/photos`, { url });
+        const addRes = await inTurn(itemId, () => api.post(`/items/${itemId}/photos`, { url }));
         currentPhotos = addRes.data.photoUrls;
       }
       syncPhotos(currentPhotos);
@@ -94,9 +95,10 @@ const ItemPhotoManager: React.FC<ItemPhotoManagerProps> = ({
   };
 
   const handleDelete = async (index: number) => {
+    const url = photos[index];
     setError('');
     try {
-      const res = await api.delete(`/items/${itemId}/photos/${index}`);
+      const res = await inTurn(itemId, () => api.delete(removePhotoPath(itemId, index, url)));
       syncPhotos(res.data.photoUrls);
     } catch {
       setError('Failed to remove photo. Please try again.');
@@ -110,7 +112,7 @@ const ItemPhotoManager: React.FC<ItemPhotoManagerProps> = ({
     try {
       const newPhotos = [...photos];
       [newPhotos[index], newPhotos[swapIdx]] = [newPhotos[swapIdx], newPhotos[index]];
-      const res = await api.patch(`/items/${itemId}/photos/reorder`, { photoUrls: newPhotos });
+      const res = await inTurn(itemId, () => api.patch(`/items/${itemId}/photos/reorder`, { photoUrls: newPhotos }));
       syncPhotos(res.data.photoUrls);
     } catch {
       setError('Failed to reorder photos. Please try again.');

@@ -14,6 +14,9 @@ import { getAiGate, resolveTier, MAX_RAPID_BATCH_FILES } from '../middleware/aiU
 import { checkAiTagQuota } from '../lib/aiTagsQuotaTracker';
 import { prepareImageForPublicUpload } from '../utils/imageMetadata';
 import { ensureCurrentTermsId } from '../services/consignorTermsService';
+import { capturedItemId, capturedPhotoName, findCapturedItem, isCapturedPhoto, isCaptureId, isTakenBack, markTakenBack, wasDeleted, CapturedItem } from '../services/captureIdempotency';
+import { createOrFindExisting } from '../utils/uniqueViolation';
+import { platformPublicIdFromUrl } from '../utils/cloudinaryOwnership';
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -96,10 +99,11 @@ export interface CloudinaryUrls {
 // Retry wrapper for Cloudinary 420 rate limit errors (rapid-fire mode fires in bursts)
 // Exported 2026-08-28 (Curio ADR) so curioController.ts can reuse this instead of duplicating
 // Cloudinary upload logic -- behavior is completely unchanged for every existing caller in this file.
-export const uploadToCloudinaryWithRetry = async (buffer: Buffer, folder = 'findasale', maxRetries = 3): Promise<CloudinaryUrls> => {
+// `name`: what to call the file in that folder. Without one Cloudinary makes one up.
+export const uploadToCloudinaryWithRetry = async (buffer: Buffer, folder = 'findasale', maxRetries = 3, name?: string): Promise<CloudinaryUrls> => {
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
-      return await uploadToCloudinary(buffer, folder);
+      return await uploadToCloudinary(buffer, folder, name);
     } catch (err: any) {
       const is420 = err?.http_code === 420 || err?.status === 420;
       if (is420 && attempt < maxRetries) {
@@ -116,7 +120,7 @@ export const uploadToCloudinaryWithRetry = async (buffer: Buffer, folder = 'find
 
 // Also tracks bandwidth usage (#105)
 // P1 SECURITY FIX: Validates magic bytes before upload, resource_type restricted to 'image'
-const uploadToCloudinary = (buffer: Buffer, folder = 'findasale'): Promise<CloudinaryUrls> =>
+const uploadToCloudinary = (buffer: Buffer, folder = 'findasale', name?: string): Promise<CloudinaryUrls> =>
   new Promise((resolve, reject) => {
     // P1 SECURITY FIX: Server-side file signature validation (magic bytes check)
     if (!validateImageMagicBytes(buffer)) {
@@ -131,6 +135,7 @@ const uploadToCloudinary = (buffer: Buffer, folder = 'findasale'): Promise<Cloud
       {
         resource_type: 'image', // P1 SECURITY FIX: Restrict to 'image' instead of 'auto' to prevent non-image uploads
         folder,
+        ...(name ? { public_id: name } : {}),
         ...publicImage.uploadOptions,
         // Note: aws_rek_tagging removed — requires paid Cloudinary add-on, caused 420 on all uploads
         // Note: not using eager transforms — transformation URLs are generated on-the-fly
@@ -511,9 +516,57 @@ export const analyzePhotoWithAI = async (req: Request, res: Response): Promise<v
   }
 };
 
+/** `photoUrl` is the captured photo itself, wherever it is on the item now, and null once it is not on it any more. */
+const itemOfCapture = (item: CapturedItem) => ({
+  itemId: item.id,
+  status: 'DRAFT',
+  photoUrl: item.photoUrls.find((url) => isCapturedPhoto(url, item.id)) ?? null,
+});
+
+/** An upload nothing refers to. Best effort, like every other image clean-up. */
+const destroyUnusedUpload = async (photoUrl: string): Promise<void> => {
+  const publicId = platformPublicIdFromUrl(photoUrl);
+  if (!publicId) return;
+  await cloudinary.uploader
+    .destroy(publicId)
+    .catch((err: unknown) => console.warn('[rapidfire] Could not delete an unused upload:', err));
+};
+
+// POST /api/upload/rapidfire/take-back { saleId, captureId }
+// For a photo that was sent to /rapidfire without an answer coming back: is there an item from it? Also stops an upload
+// of it that is still running. Returns { itemId, photoUrl } or { itemId: null }. photoUrl is null if the item is there
+// without the photo.
+export const takeBackRapidfire = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { saleId, captureId } = req.body ?? {};
+    if (!req.user || typeof saleId !== 'string' || !isCaptureId(captureId)) {
+      res.status(400).json({ message: 'saleId and captureId are required' });
+      return;
+    }
+    const sale = await prisma.sale.findUnique({
+      where: { id: saleId },
+      select: { organizer: { select: { id: true, userId: true } } },
+    });
+    if (!sale || sale.organizer.userId !== req.user.id) {
+      res.status(404).json({ message: 'Sale not found' });
+      return;
+    }
+    const itemId = capturedItemId(sale.organizer.id, saleId, captureId);
+    await markTakenBack(itemId);
+    const item = await findCapturedItem(itemId);
+    res.json(item ? itemOfCapture(item) : { itemId: null });
+  } catch (error) {
+    console.error('[rapidfire] takeBackRapidfire error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
 // POST /api/upload/rapidfire — Phase 2A: Single image upload for Rapidfire Mode
 // Accepts { saleId: string, imageBase64: string } OR multipart form
 // Creates DRAFT Item immediately, queues background AI processing
+// With a captureId (made on the device, one per photo) a repeat returns the first item instead of making another one.
+// POST /api/upload/rapidfire/capture is the same route. Servers from before the captureId don't have it, so a photo sent
+// there again and again never makes a second item.
 // Returns { itemId, status: 'DRAFT' }
 export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -523,7 +576,7 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
-    const { saleId, consignorId } = req.body;
+    const { saleId, consignorId, captureId } = req.body;
     const file = req.file;
 
     if (!saleId) {
@@ -552,6 +605,25 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
     if (sale.organizer.userId !== req.user.id) {
       res.status(403).json({ message: 'Not your sale' });
       return;
+    }
+
+    // Older app versions send no captureId. An empty or odd one would make different photos share an item.
+    if (captureId !== undefined && !isCaptureId(captureId)) {
+      res.status(400).json({ message: 'Invalid captureId' });
+      return;
+    }
+    const captured = captureId === undefined ? null : capturedItemId(sale.organizer.id, saleId, captureId);
+    const goneAnswer = () => res.status(410).json({ code: 'ITEM_DELETED', message: 'This photo or its item was deleted.' });
+    if (captured) {
+      const existing = await findCapturedItem(captured);
+      if (existing) {
+        res.json(itemOfCapture(existing));
+        return;
+      }
+      if ((await isTakenBack(captured)) || (await wasDeleted(captured))) {
+        goneAnswer();
+        return;
+      }
     }
 
     // Smart-tag metering (2026-09-29): the background job (jobs/processRapidDraft.ts) calls the paid
@@ -598,7 +670,7 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
     // Upload image to Cloudinary (with retry for 420 rate limits from rapid-fire bursts)
     let photoUrl: string;
     try {
-      const urls = await uploadToCloudinaryWithRetry(file.buffer);
+      const urls = await uploadToCloudinaryWithRetry(file.buffer, undefined, undefined, captured ? capturedPhotoName(captured) : undefined);
       photoUrl = urls.original;
     } catch (uploadErr) {
       console.error('[rapidfire] Cloudinary upload failed:', uploadErr);
@@ -608,8 +680,10 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
 
     // Create DRAFT Item with minimal required fields
     const autoEnhanced = req.body.autoEnhanced === true || req.body.autoEnhanced === 'true';
-    const item = await prisma.item.create({
+    const consignorTermsId = resolvedConsignorId ? await ensureCurrentTermsId(prisma, resolvedConsignorId) : undefined;
+    const create = () => prisma.item.create({
       data: {
+        ...(captured ? { id: captured } : {}),
         saleId,
         organizerId: sale.organizerId,
         title: 'Untitled Item',
@@ -621,9 +695,25 @@ export const uploadRapidfire = async (req: AuthRequest, res: Response): Promise<
         isActive: true,
         autoEnhanced,
         consignorId: resolvedConsignorId,
-        ...(resolvedConsignorId ? { consignorTermsId: await ensureCurrentTermsId(prisma, resolvedConsignorId) } : {}),
+        ...(consignorTermsId ? { consignorTermsId } : {}),
       }
     });
+    const { row: item, created } = captured
+      ? await createOrFindExisting<CapturedItem>(create, () => findCapturedItem(captured))
+      : { row: await create(), created: true };
+    if (!created) {
+      // The first try was still running when this one came in, and finished before it.
+      await destroyUnusedUpload(photoUrl);
+      res.json(itemOfCapture(item));
+      return;
+    }
+    if (captured && (await isTakenBack(captured))) {
+      // Retake or Delete came while this was uploading. Nobody has seen the item yet.
+      await prisma.item.delete({ where: { id: item.id } });
+      await destroyUnusedUpload(photoUrl);
+      goneAnswer();
+      return;
+    }
 
     // #319/#325/#328: Sync Photo table — fire-and-forget, never blocks response
     prisma.photo.create({

@@ -34,6 +34,7 @@
 
 import { useQuery, useMutation, QueryKey, UseQueryOptions } from '@tanstack/react-query';
 import api from '../lib/api';
+import { serverMessage } from '../lib/serverMessage';
 
 export interface SaleHubInfo {
   id: string;
@@ -288,7 +289,7 @@ export const useCreateHub = () => {
         const response = await api.post('/organizer/hubs', data);
         return response.data;
       } catch (err: any) {
-        throw new Error(err.response?.data?.message || 'Failed to create hub');
+        throw new Error(serverMessage(err, 'Failed to create hub'));
       }
     },
   });
@@ -316,7 +317,7 @@ export const useUpdateHub = (hubId: string) => {
         const response = await api.put(`/organizer/hubs/${hubId}`, data);
         return response.data;
       } catch (err: any) {
-        throw new Error(err.response?.data?.message || 'Failed to update hub');
+        throw new Error(serverMessage(err, 'Failed to update hub'));
       }
     },
   });
@@ -356,7 +357,7 @@ export interface HubMutationError extends Error {
  * changes behaviour.
  */
 const asHubMutationError = (err: any, fallback: string): HubMutationError => {
-  const wrapped: HubMutationError = new Error(err?.response?.data?.message || err?.message || fallback);
+  const wrapped: HubMutationError = new Error(serverMessage(err, err?.message || fallback));
   wrapped.status = err?.response?.status;
   wrapped.code = err?.response?.data?.code;
   wrapped.blockers = err?.response?.data?.blockers;
@@ -409,7 +410,7 @@ export const useSetHubEvent = (hubId: string) => {
         const response = await api.patch(`/organizer/hubs/${hubId}/event`, data);
         return response.data;
       } catch (err: any) {
-        throw new Error(err.response?.data?.message || 'Failed to set hub event');
+        throw new Error(serverMessage(err, 'Failed to set hub event'));
       }
     },
   });

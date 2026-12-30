@@ -7,6 +7,7 @@
  */
 import { prisma } from '../lib/prisma';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
+import { NO_PHOTOS } from './photoList';
 
 export const THIN_SALE_MIN_DESCRIPTION_CHARS = 50;
 
@@ -39,7 +40,7 @@ export async function listSitemapSales(take: number): Promise<Array<{ id: string
   });
   if (sales.length === 0) return sales;
   const descriptionOnly = await prisma.sale.findMany({
-    where: { id: { in: sales.map((s) => s.id) }, photoUrls: { isEmpty: true }, items: { none: PUBLIC_ITEM_FILTER } },
+    where: { id: { in: sales.map((s) => s.id) }, OR: NO_PHOTOS, items: { none: PUBLIC_ITEM_FILTER } },
     select: { id: true, description: true },
   });
   const thinIds = new Set(descriptionOnly.filter((s) => hasThinDescription(s.description)).map((s) => s.id));

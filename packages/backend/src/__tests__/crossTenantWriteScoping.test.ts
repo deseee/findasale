@@ -29,7 +29,7 @@ jest.mock('express', () => {
 
 const mockPrisma: any = {
   $transaction: jest.fn(),
-  sale: { findFirst: jest.fn() },
+  sale: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   saleSettlement: { findUnique: jest.fn() },
   organizer: { findUnique: jest.fn() },
   organizerWorkspace: { findUnique: jest.fn() },
@@ -262,5 +262,40 @@ describe('#142/#143/#144 sale bundles', () => {
     await post()(req({ saleId: 'sale-1' }, { title: 'Set', bundlePrice: 5, itemIds: ['i1', 'i2'] }), ok);
     expect(ok.statusCode).toBe(201);
     expect(mockPrisma.itemBundle.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a map position is stored only for the address it was found for', () => {
+  const saved = { id: 'sale-1', address: '5 Oak St', city: 'Troy', state: 'MI', zip: '48083' };
+  const send = async (body: any) => {
+    mockPrisma.organizer.findUnique.mockResolvedValue({ id: 'org-1' });
+    mockPrisma.sale.findFirst.mockResolvedValue(saved);
+    mockPrisma.sale.update.mockReset().mockImplementation(async ({ data }: any) => data);
+    mockPrisma.sale.updateMany.mockReset();
+    mockPrisma.sale.findUnique.mockResolvedValue({ entranceLat: 1.01, entranceLng: 2 });
+    const res = makeRes();
+    await findHandler('patch', '/:id/coordinates')({ params: { id: 'sale-1' }, body, user: { id: 'user-1' } }, res);
+    return res;
+  };
+
+  it('stores it for the saved address, and when no address comes with it', async () => {
+    for (const body of [{ lat: 1, lng: 2 }, { ...saved, lat: 1, lng: 2 }]) {
+      expect((await send(body)).statusCode).toBe(200);
+      expect(mockPrisma.sale.update).toHaveBeenCalledWith({ where: { id: 'sale-1' }, data: { lat: 1, lng: 2 } });
+    }
+  });
+
+  it('the entrance pin stays when it is near, and goes when it stood at the address before', async () => {
+    await send({ lat: 1, lng: 2 });
+    expect(mockPrisma.sale.updateMany).not.toHaveBeenCalled();
+    await send({ lat: 5, lng: 2 });
+    expect(mockPrisma.sale.updateMany).toHaveBeenCalledWith({
+      where: { id: 'sale-1', entranceLat: 1.01, entranceLng: 2 }, data: { entranceLat: null, entranceLng: null },
+    });
+  });
+
+  it('refuses it when another address was saved during the lookup', async () => {
+    expect((await send({ ...saved, address: '7 Elm St', lat: 1, lng: 2 })).statusCode).toBe(409);
+    expect(mockPrisma.sale.update).not.toHaveBeenCalled();
   });
 });
