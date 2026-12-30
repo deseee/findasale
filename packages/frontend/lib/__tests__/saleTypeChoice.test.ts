@@ -119,8 +119,8 @@ test('edit-sale builds its list from here, sends only what changed and shows the
   const server = read('../../../backend/src/controllers/saleController.ts');
   assert.match(server, /code: 'RETAIL_MODE_REQUIRES_TEAMS'/);
   assert.match(edit, /code !== 'RETAIL_MODE_REQUIRES_TEAMS'/);
-  // On Save, on Duplicate and on Publish.
-  assert.equal(edit.match(/showStorefrontPlanError\(error\)\)/g)!.length, 3);
+  // On Save and on Duplicate. Publishing or reopening is never refused for it.
+  assert.equal(edit.match(/showStorefrontPlanError\(error\)\)/g)!.length, 2);
   for (const name of ['create-sale.tsx', 'edit-sale/[id].tsx']) assert.match(read(`../../pages/organizer/${name}`), /Storefront requires TEAMS/);
 });
 

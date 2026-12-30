@@ -37,7 +37,7 @@ import VerifyEmailToPublishBanner from '../../../components/VerifyEmailToPublish
 import { saleDatesHavePassed } from '../../../lib/saleRedate';
 import { hasNoRealDates, moveOutDateOf, moveOutDateToSave, saleDatesToSave, saleDayRows, saleHoursFieldsOf, storedSaleDateProblem, withSameHoursEachDay, type SaleDayHours } from '../../../lib/saleDateForm';
 import { parseSaleTypeValue, saleTypeGroups, saleTypeOf, saleTypeToSave, saleTypeValue } from '../../../lib/saleTypeChoice';
-import { closeSaleMessage, type StorefrontRefusal } from '../../../lib/storefrontPlan';
+import type { StorefrontRefusal } from '../../../lib/storefrontPlan';
 import StorefrontPlanNotice from '../../../components/StorefrontPlanNotice';
 import SaleDayHoursFields, { TIME_PAIR } from '../../../components/SaleDayHoursFields';
 import { useSaleItemStatus, getSaleItemState, isSecondSaleOrLater } from '../../../hooks/useSaleItemStatus';
@@ -79,7 +79,7 @@ const EditSalePage = () => {
   const [geocodingAttempted, setGeocodingAttempted] = useState(false); // Track whether geocoding has been attempted
   const [isAutoGeocodingOnLoad, setIsAutoGeocodingOnLoad] = useState(false); // Track auto-geocoding in progress
   const [tierLimitError, setTierLimitError] = useState<any>(null); // Feature #249: Concurrent Sales Gate
-  // The server says a storefront needs another plan: on Save, Duplicate or Publish.
+  // The server says a storefront needs another plan: on Save or Duplicate.
   const [storefrontPlanError, setStorefrontPlanError] = useState<StorefrontRefusal | null>(null);
   const [suggestions, setSuggestions] = useState<Array<{lat: string, lng: string, displayName: string}>>([]);
   const [isSettingLocation, setIsSettingLocation] = useState(false);
@@ -527,8 +527,6 @@ const EditSalePage = () => {
     if (isTierLimitPublishError(error)) {
       setTierLimitError(error.response.data);
       showToast(error.response.data.message, 'error');
-    } else if (showStorefrontPlanError(error)) {
-      return;
     } else {
       showToast(error?.response?.data?.message || fallback, 'error');
     }
@@ -650,7 +648,7 @@ const EditSalePage = () => {
       }
 
       const getConfirmMessage = (status: string) => {
-        if (status === 'PUBLISHED') return closeSaleMessage(sale.saleType, { hasTeams: canAccess('TEAMS'), tierKnown });
+        if (status === 'PUBLISHED') return 'Close this sale early? You can reopen it later from your dashboard.';
         if (status === 'ENDED') return 'Reopen this sale? It will become visible to shoppers again.';
         return 'Make this sale visible to shoppers on the map?';
       };
