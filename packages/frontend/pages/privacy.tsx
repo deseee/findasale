@@ -45,7 +45,7 @@ const PrivacyPage = () => {
               If you ask for text updates about a sale, we collect your mobile number and a record of your consent
               (when, on which page, and from which device). Texts start only after you reply YES to a confirmation
               text. Reply STOP to any text to stop them all, or HELP for help. We keep a list of numbers that
-              replied STOP so we never text them again.
+              replied STOP so we don't text them again unless they ask us to.
             </p>
 
             <h3 className="text-lg font-semibold text-warm-700 dark:text-warm-300 mb-2">Location Information</h3>
