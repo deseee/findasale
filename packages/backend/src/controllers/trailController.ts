@@ -60,6 +60,16 @@ const clampStops = (raw: unknown, dflt: number): number => {
   return Math.min(Math.max(Math.round(n), TRAIL_MIN_STOPS), TRAIL_MAX_STOPS);
 };
 
+/**
+ * What a shopper earns for the whole trail: every stop, and the bonus, which is paid once when they have enough stops.
+ * Without the photos (+2 each), the Hunt Pass multiplier and the daily and monthly limits. A trail with too few stops to
+ * be completed pays its stops only.
+ */
+export function estimatedTrailXp(stopCount: number, minStopsRequired: number | null | undefined): number {
+  const enough = minStopsRequired || TRAIL_MIN_STOPS;
+  return stopCount * TRAIL_STOP_XP + (stopCount >= enough ? completionBonus(enough) : 0);
+}
+
 /** XP this user has already earned from trails since 00:00 UTC today. */
 async function trailXpEarnedTodayUtc(tx: Prisma.TransactionClient, userId: string): Promise<number> {
   const startOfDay = new Date();
@@ -239,7 +249,7 @@ export const getTrail = async (req: AuthRequest | Request, res: Response) => {
     let userProgress = {};
     if (userId) {
       const checkIns = await prisma.trailCheckIn.findMany({
-        where: { trailId, userId },
+        where: { trailId: trail.id, userId }, // the address can hold the share token instead of the id
         select: { stopId: true, baseXpAwarded: true, photoXpAwarded: true },
       });
       userProgress = checkIns.reduce(
@@ -256,7 +266,9 @@ export const getTrail = async (req: AuthRequest | Request, res: Response) => {
     return res.json({
       ...trailRest,
       organizer: publicOrganizer,
-      stops: gateTrailStops(stops, anchorSale, (req as AuthRequest).user),
+      // Each stop shows what it pays, whatever an older row says (rule 1 above)
+      stops: gateTrailStops(stops, anchorSale, (req as AuthRequest).user).map((stop) => ({ ...stop, baseXp: TRAIL_STOP_XP })),
+      estimatedXp: estimatedTrailXp(stops.length, trailRest.minStopsRequired),
       userProgress,
     });
   } catch (error) {
@@ -290,7 +302,7 @@ export const listTrails = async (req: Request, res: Response) => {
       take: 50,
     });
 
-    return res.json({ trails });
+    return res.json({ trails: trails.map((trail) => ({ ...trail, estimatedXp: estimatedTrailXp(trail.stops.length, trail.minStopsRequired) })) });
   } catch (error) {
     console.error('listTrails error:', error);
     return res.status(500).json({ message: 'Server error.' });
@@ -321,7 +333,10 @@ export const getMyTrails = async (req: AuthRequest, res: Response) => {
       prisma.treasureTrail.count({ where: { userId } }),
     ]);
 
-    return res.json({ trails, total });
+    return res.json({
+      trails: trails.map((trail) => ({ ...trail, estimatedXp: estimatedTrailXp(trail.stops.length, trail.minStopsRequired) })),
+      total,
+    });
   } catch (error) {
     console.error('getMyTrails error:', error);
     return res.status(500).json({ message: 'Server error.' });

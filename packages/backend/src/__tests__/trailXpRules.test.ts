@@ -114,7 +114,7 @@ jest.mock('../services/qrScanGuardService', () => ({ qrScanConfig: () => ({ maxS
 jest.mock('../lib/publicSaleGate', () => ({ GATE_ORGANIZER_SELECT: {}, gateSalesForViewer: jest.fn() }));
 jest.mock('../lib/saleLocationPrivacy', () => ({ redactSaleLocation: jest.fn() }));
 
-import { checkInAtStop, addStop, createTrail, postStopPhoto } from '../controllers/trailController';
+import { checkInAtStop, addStop, createTrail, estimatedTrailXp, getMyTrails, getTrail, listTrails, postStopPhoto } from '../controllers/trailController';
 
 const HERE = { latitude: 42.2178, longitude: -85.8911 }; // Paw Paw, MI
 const FAR = { latitude: 41.8781, longitude: -87.6298 }; // Chicago, ~170 km away
@@ -171,6 +171,37 @@ describe('legit path', () => {
     // The organizer's per-completion reward goes to their account (never to the Organizer row id), as its own type.
     expect(pointsFor('owner-user')).toEqual(['ORG_TRAIL_COMPLETION:15']);
     expect(pointsFor('org1')).toEqual([]);
+  });
+});
+
+describe('the XP shown before the walk', () => {
+  it('is what a shopper is paid for walking the whole trail, whether it has more stops than it takes to finish or not', async () => {
+    for (const [trailId, minStopsRequired, stops] of [['t1', 3, 3], ['t1', 3, 5], ['t1', 5, 5], ['t1', 5, 4]] as const) {
+      db.checkIns = []; db.points = []; db.completions = [];
+      db.trails.find((t) => t.id === trailId)!.minStopsRequired = minStopsRequired;
+      db.stops = Array.from({ length: stops }, (_, i) => ({ id: `w${i}`, trailId, ...HERE, baseXp: 3, order: i }));
+      for (const stop of db.stops) await checkIn('shopper', trailId, stop.id);
+      const paid = db.points.filter((p) => p.userId === 'shopper').reduce((sum, p) => sum + p.points, 0);
+      expect([stops, minStopsRequired, estimatedTrailXp(stops, minStopsRequired)]).toEqual([stops, minStopsRequired, paid]);
+    }
+    expect(estimatedTrailXp(3, 3)).toBe(49);
+  });
+
+  it('comes with every trail that is listed or opened, and each stop says 3', async () => {
+    const trail = { id: 't1', isPublic: true, minStopsRequired: 3, organizer: null, sale: null, stops: [{ id: 's1', baseXp: 1000000 }, { id: 's2', baseXp: 3 }, { id: 's3', baseXp: 3 }] };
+    mockPrisma.treasureTrail.findMany = jest.fn(async () => [trail]);
+    mockPrisma.treasureTrail.count = jest.fn(async () => 1);
+    mockPrisma.treasureTrail.findUnique.mockResolvedValueOnce(trail);
+    const open = async (handler: any) => {
+      const res = makeRes();
+      await handler({ params: { trailId: 't1' }, query: {}, user: { id: 'shopper' } }, res);
+      return res.body;
+    };
+    expect((await open(listTrails)).trails[0].estimatedXp).toBe(49);
+    expect(await open(getMyTrails)).toMatchObject({ total: 1, trails: [{ estimatedXp: 49 }] });
+    const opened = await open(getTrail);
+    expect(opened.estimatedXp).toBe(49);
+    expect(opened.stops.map((stop: Row) => stop.baseXp)).toEqual([3, 3, 3]);
   });
 });
 
