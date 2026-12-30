@@ -17,10 +17,10 @@ jest.mock('../lib/aiCostTracker', () => ({
 const { generateSaleDescription } = require('../services/cloudAIService');
 
 it.each([
-  ['2026-12-18', '2026-12-20', 'December 18 through December 20'],
-  ['2026-12-18', '2026-12-18', 'December 18 through December 18'],
+  ['2026-12-18', '2026-12-20', 'Sale runs December 18 through December 20.'],
+  ['2026-12-18', '2026-12-18', 'One-day sale on December 18.'],
 ])('%s to %s', async (startDate, endDate, expected) => {
   mockPost.mockClear();
   await generateSaleDescription({ title: 'Barn Sale', startDate, endDate });
-  expect(mockPost.mock.calls[0][1].messages[0].content).toContain(`Sale runs ${expected}.`);
+  expect(mockPost.mock.calls[0][1].messages[0].content).toContain(expected);
 });

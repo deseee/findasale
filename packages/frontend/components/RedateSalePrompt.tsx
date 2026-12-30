@@ -13,11 +13,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
 import { suggestNextWeekendDates, formatSaleRange, formatSaleDay } from '../lib/saleRedate';
+import { saleDateFieldsOf } from '../lib/saleDateForm';
 
 interface RedateSalePromptProps {
   saleId: string;
   startDate: string;
   endDate: string;
+  /** From the API: the dates are days with no hours (lib/saleDates.ts). */
+  datesAreDayOnly?: boolean | null;
   /** Called with the saved dates after a successful one-click re-date. */
   onRedated?: (dates: { startDate: string; endDate: string }) => void;
   /** edit-sale: focus its own date fields. Without it, "Pick other dates" links to edit-sale ?redate=1. */
@@ -32,13 +35,18 @@ const primaryClass =
 const linkClass = 'inline-flex items-center justify-center min-h-[44px] px-2 text-sm underline text-warm-700 dark:text-warm-300';
 
 const RedateSalePrompt = forwardRef<HTMLButtonElement, RedateSalePromptProps>(function RedateSalePrompt(
-  { saleId, startDate, endDate, onRedated, onPickOtherDates, variant = 'banner', className = '' },
+  { saleId, startDate, endDate, datesAreDayOnly, onRedated, onPickOtherDates, variant = 'banner', className = '' },
   buttonRef,
 ) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [saving, setSaving] = useState(false);
-  const suggestion = useMemo(() => suggestNextWeekendDates(startDate, endDate), [startDate, endDate]);
+  const suggestion = useMemo(() => {
+    if (!datesAreDayOnly) return suggestNextWeekendDates(startDate, endDate);
+    // Midnight UTC is the evening before here, which turned a one-day listing into "Fri 7 PM to Sat 6:59 PM".
+    const f = saleDateFieldsOf({ startDate, endDate, datesAreDayOnly });
+    return suggestNextWeekendDates(`${f.startDate}T${f.startTime}`, `${f.endDate}T${f.endTime}`);
+  }, [startDate, endDate, datesAreDayOnly]);
 
   const applySuggestion = async () => {
     setSaving(true);

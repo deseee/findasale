@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written',
   priority: 3,
-  relatedGuides: ['pricing-an-item-suggested-price-and-your-override', 'the-review-queue-from-photo-to-live-listing'],
+  relatedGuides: ['pricing-items', 'review-queue'],
   videoUrl: undefined,
   body: `When you can't find a comparable sale price for an unusual item, the community appraisal tool lets you ask experienced collectors for a valuation opinion. You get a response within 24–48 hours.
 
@@ -28,8 +28,8 @@ For details on how appraisers evaluate items and how to interpret the responses 
 
 ## Related guides
 
-- [Pricing an item: suggested price and your override](pricing-an-item-suggested-price-and-your-override.md)
-- [The review queue: from photo to live listing](the-review-queue-from-photo-to-live-listing.md)`,
+- [Pricing an item: suggested price and your override](pricing-items.md)
+- [The review queue: from photo to live listing](review-queue.md)`,
 };
 
 export default entry;

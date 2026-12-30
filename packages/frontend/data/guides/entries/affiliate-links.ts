@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written',
   priority: 2,
-  relatedGuides: ['ripples-page', 'schedule-a-sale-and-pick-your-visibility-window', 'build-organizer-reputation'],
+  relatedGuides: ['ripples-page', 'schedule-and-visibility', 'build-organizer-reputation'],
   videoUrl: undefined,
   body: `If you promote your sales on more than one platform (Nextdoor, Facebook, email, Instagram), affiliate links tell you which one is actually driving traffic. You generate a unique link for each source, share it, and the dashboard tracks what happens when people click.
 
@@ -98,7 +98,7 @@ No limit per sale or per account.
 ## Related guides
 
 - [The Ripples page: see who's talking about your sale](/guides/ripples-page)
-- [Schedule a sale and pick your visibility window](/guides/schedule-a-sale-and-pick-your-visibility-window)
+- [Choose your sale dates and when shoppers can see it](/guides/schedule-and-visibility)
 - [Build your reputation as an organizer](/guides/build-organizer-reputation)`,
 };
 

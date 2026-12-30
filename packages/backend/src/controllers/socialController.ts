@@ -1,8 +1,8 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
-import { formatSaleDate, DatedSale } from '../utils/saleTimeZone';
+import { formatSaleDate, isOneDaySale, DatedSale } from '../utils/saleTimeZone';
 
 /**
  * Social Template Controller — Sprint 2
@@ -37,6 +37,7 @@ function formatPrice(price: number | null): string {
  */
 function formatSaleDates(sale: DatedSale): string {
   const start = formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric' });
+  if (isOneDaySale(sale)) return start;
   const end = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric' });
   const [endMonth, endDay] = end.split(' ');
   return start.startsWith(`${endMonth} `) ? `${start}–${endDay}` : `${start} – ${end}`;

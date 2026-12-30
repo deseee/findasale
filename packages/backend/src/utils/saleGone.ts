@@ -12,7 +12,7 @@
  * The frontend turns citySlug into a 301 to /city/<slug>; without a slug it keeps the plain 404.
  */
 import { prisma } from '../lib/prisma';
-import { canonicalCitySlug, CITY_SLUG_PATTERN } from './citySlug';
+import { canonicalCitySlug, CITY_SLUG_PATTERN, normalizeCitySlug } from './citySlug';
 import { withCitySlugFallback } from './tombstoneCitySlugColumn';
 
 export const SALE_GONE_CODE = 'SALE_GONE' as const;
@@ -27,7 +27,7 @@ export interface SaleGoneBody {
 const GONE_STATUSES = new Set(['CANCELLED']);
 
 function goneBody(citySlug: string | null | undefined): SaleGoneBody {
-  const slug = typeof citySlug === 'string' && CITY_SLUG_PATTERN.test(citySlug) ? citySlug : null;
+  const slug = typeof citySlug === 'string' && CITY_SLUG_PATTERN.test(citySlug) ? normalizeCitySlug(citySlug) ?? citySlug : null;
   return { message: 'Sale removed', code: SALE_GONE_CODE, citySlug: slug };
 }
 

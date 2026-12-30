@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { newItemIdsFor } from '../services/itemSearchService';
 import { categoryWhere } from '../utils/categoryFilter';
@@ -226,6 +226,7 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
         createdAt: { gt: since },
         sale: {
           status: 'PUBLISHED',
+          deletedAt: null,
           ...(filters.saleType ? { saleType: String(filters.saleType) } : {}),
           ...(filters.saleSubtype ? { saleSubtype: String(filters.saleSubtype) } : {}),
           ...saleStatusWhere,

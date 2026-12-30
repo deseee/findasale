@@ -103,6 +103,7 @@ async function getOwnItemsForMetro(metro: MetroConfig): Promise<OwnItem[]> {
         isActive: true,
         sale: {
           status: 'PUBLISHED',
+          deletedAt: null,
           state: {
             equals: stateAbbrev,
             mode: 'insensitive',

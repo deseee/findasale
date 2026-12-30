@@ -9,7 +9,7 @@ const mockPrisma = {
   sale: { findUnique: jest.fn() },
   item: { findMany: jest.fn() },
 };
-jest.mock('../index', () => ({ prisma: mockPrisma }));
+jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 jest.mock('../utils/cloudinaryWatermark', () => ({
   getWatermarkedUrl: (u: string) => u,
   getWatermarkedUrlWithQR: (u: string) => u,

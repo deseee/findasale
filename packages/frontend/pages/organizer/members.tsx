@@ -906,7 +906,7 @@ const OrganizerMembersPage = () => {
                                           onChange={(e) =>
                                             setAvailabilityValue(member.id, day, 'start', e.target.value)
                                           }
-                                          className="flex-1 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                                          className="flex-1 min-w-0 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                                           placeholder="Start"
                                         />
                                         <input
@@ -915,7 +915,7 @@ const OrganizerMembersPage = () => {
                                           onChange={(e) =>
                                             setAvailabilityValue(member.id, day, 'end', e.target.value)
                                           }
-                                          className="flex-1 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                                          className="flex-1 min-w-0 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                                           placeholder="End"
                                         />
                                       </div>

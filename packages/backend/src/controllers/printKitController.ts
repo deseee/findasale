@@ -11,7 +11,7 @@ import { CHEATSHEET_PRICES } from '../constants/cheatsheet';
 import { canRemoveWatermark } from '../utils/watermarkPolicy';
 import { lockDownLabelPage } from './labelController'; // security fix 2026-11-04 (#38): no page JS, only data: requests
 import { escapeHtml } from '../utils/htmlEscape'; // security fix 2026-11-04 (#38)
-import { formatSaleDate } from '../utils/saleTimeZone';
+import { formatSaleDateRange } from '../utils/saleTimeZone';
 
 // Avery 5160 label dimensions: 1" × 2.625"
 const STICKER_W = 189; // 2.625 inches @ 72 dpi
@@ -61,7 +61,7 @@ export const getPrintKit = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found.' });
     }
 
@@ -242,7 +242,7 @@ export const getYardSignKit = async (req: AuthRequest, res: Response) => {
       include: { organizer: { select: { userId: true, timezone: true, subscriptionTier: true, removeWatermarkEnabled: true } } },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -283,14 +283,13 @@ export const getYardSignKit = async (req: AuthRequest, res: Response) => {
     doc.image(qrBuffer, qrX, qrY, { width: qrSize, height: qrSize });
 
     // Date range
-    const startDate = formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric', year: 'numeric' });
-    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
+    const saleDates = formatSaleDateRange(sale, { start: { month: 'short', day: 'numeric', year: 'numeric' } });
 
     doc
       .fontSize(18)
       .fillColor('#333333')
       .font('Helvetica-Bold')
-      .text(`${startDate} – ${endDate}`, PAGE_MARGIN, qrY + qrSize + 14, {
+      .text(saleDates, PAGE_MARGIN, qrY + qrSize + 14, {
         width: PAGE_W - PAGE_MARGIN * 2,
         align: 'center',
       });
@@ -360,7 +359,7 @@ export const getDirectionalSignKit = async (req: AuthRequest, res: Response) => 
       include: { organizer: { select: { userId: true } } },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -494,7 +493,7 @@ export const getTableTentKit = async (req: AuthRequest, res: Response) => {
       include: { organizer: { select: { userId: true, timezone: true } } },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -521,8 +520,7 @@ export const getTableTentKit = async (req: AuthRequest, res: Response) => {
     const PANEL_W = 306;  // each half of the folded tent (612 / 2)
     const TENT_H = 396;   // two tents per letter page (792 / 2)
 
-    const startDate = formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric' });
-    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric' });
+    const saleDates = formatSaleDateRange(sale, { start: { month: 'short', day: 'numeric' } });
 
     // Format sale type for human display
     const saleTypeLabel: Record<string, string> = {
@@ -553,8 +551,8 @@ export const getTableTentKit = async (req: AuthRequest, res: Response) => {
 
       // Sale type + date range row
       const typeAndDate = saleTypeStr
-        ? `${saleTypeStr}  ·  ${startDate} – ${endDate}`
-        : `${startDate} – ${endDate}`;
+        ? `${saleTypeStr}  ·  ${saleDates}`
+        : saleDates;
       doc
         .font('Helvetica-Bold')
         .fontSize(11)
@@ -678,7 +676,7 @@ export const getTearOffFlyer = async (req: AuthRequest, res: Response) => {
       include: { organizer: { select: { userId: true, timezone: true } } },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -711,8 +709,7 @@ export const getTearOffFlyer = async (req: AuthRequest, res: Response) => {
     doc.pipe(res);
 
     // Format dates
-    const startDate = formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric', year: 'numeric' });
-    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
+    const saleDates = formatSaleDateRange(sale, { start: { month: 'short', day: 'numeric', year: 'numeric' } });
 
     const TOP_SECTION_HEIGHT = 500;
     const CUT_LINE_Y = TOP_SECTION_HEIGHT;
@@ -735,8 +732,8 @@ export const getTearOffFlyer = async (req: AuthRequest, res: Response) => {
     };
     const saleTypeStr = saleTypeLabel[sale.saleType ?? ''] ?? '';
     const typeAndDate = saleTypeStr
-      ? `${saleTypeStr}  ·  ${startDate} – ${endDate}`
-      : `${startDate} – ${endDate}`;
+      ? `${saleTypeStr}  ·  ${saleDates}`
+      : saleDates;
 
     doc
       .font('Helvetica-Bold')
@@ -811,7 +808,7 @@ export const getTearOffFlyer = async (req: AuthRequest, res: Response) => {
     const addressLine = [sale.address, sale.city, sale.state].filter(Boolean).join(', ');
     const tabTextLines = [
       sale.title,
-      `${startDate} – ${endDate}`,
+      saleDates,
       addressLine,
       'finda.sale',
     ].filter(Boolean);
@@ -880,7 +877,7 @@ export const getHangTagKit = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -1236,7 +1233,7 @@ export const getFullSignKitPDF = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -1334,8 +1331,7 @@ export const getFullSignKitPDF = async (req: AuthRequest, res: Response) => {
     res.setHeader('Content-Disposition', `attachment; filename="full-sign-kit-${saleId}.pdf"`);
     doc.pipe(res);
 
-    const startDate = formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric', year: 'numeric' });
-    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
+    const saleDates = formatSaleDateRange(sale, { start: { month: 'short', day: 'numeric', year: 'numeric' } });
 
     // PAGE 1: Yard Sign (identical layout to standalone yard sign)
     const fkQrSize = 500; // ~6.9 inches
@@ -1354,7 +1350,7 @@ export const getFullSignKitPDF = async (req: AuthRequest, res: Response) => {
       .fontSize(18)
       .fillColor('#333333')
       .font('Helvetica-Bold')
-      .text(`${startDate} – ${endDate}`, PAGE_MARGIN, fkQrY + fkQrSize + 14, {
+      .text(saleDates, PAGE_MARGIN, fkQrY + fkQrSize + 14, {
         width: PAGE_W - PAGE_MARGIN * 2,
         align: 'center',
       });
@@ -1462,8 +1458,8 @@ export const getFullSignKitPDF = async (req: AuthRequest, res: Response) => {
     };
     const fkSaleTypeStr = fkSaleTypeLabel[sale.saleType ?? ''] ?? '';
     const fkTypeAndDate = fkSaleTypeStr
-      ? `${fkSaleTypeStr}  ·  ${startDate} – ${endDate}`
-      : `${startDate} – ${endDate}`;
+      ? `${fkSaleTypeStr}  ·  ${saleDates}`
+      : saleDates;
 
     const FK_QR_SIZE = 200;  // Reduced from 300pt — fits within 396pt panel (125+200+caption = 333pt)
     const FK_QR_X_FRONT = (PANEL_W_FULL - FK_QR_SIZE) / 2;               // 53
@@ -1560,8 +1556,8 @@ export const getFullSignKitPDF = async (req: AuthRequest, res: Response) => {
     };
     const toSaleTypeStr = toSaleTypeLabel[sale.saleType ?? ''] ?? '';
     const toTypeAndDate = toSaleTypeStr
-      ? `${toSaleTypeStr}  ·  ${startDate} – ${endDate}`
-      : `${startDate} – ${endDate}`;
+      ? `${toSaleTypeStr}  ·  ${saleDates}`
+      : saleDates;
 
     doc
       .font('Helvetica-Bold')
@@ -1633,7 +1629,7 @@ export const getFullSignKitPDF = async (req: AuthRequest, res: Response) => {
     const fkAddressLine = [sale.address, sale.city, sale.state].filter(Boolean).join(', ');
     const fkTabTextLines = [
       sale.title,
-      `${startDate} – ${endDate}`,
+      saleDates,
       fkAddressLine,
       'finda.sale',
     ].filter(Boolean);
@@ -1785,7 +1781,7 @@ export const getPriceSheet = async (req: AuthRequest, res: Response) => {
       include: { organizer: { select: { userId: true } } },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }

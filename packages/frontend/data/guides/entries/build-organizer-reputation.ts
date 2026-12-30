@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written',
   priority: 2,
-  relatedGuides: ['organizer-reputation', 'disputes-and-refunds', 'schedule-a-sale-and-pick-your-visibility-window'],
+  relatedGuides: ['organizer-reputation', 'disputes-and-refunds', 'schedule-and-visibility'],
   videoUrl: undefined,
   body: `Your reputation on FindA.Sale is the first thing a shopper checks before deciding to make the trip. A strong rating gets you better placement in search, makes shoppers more likely to place a hold, and gives new visitors a reason to trust you before they have ever been to one of your sales.
 
@@ -117,7 +117,7 @@ They do not disappear, but they become a smaller portion of your average as you 
 
 - [How organizer reputation works (and why you can trust ratings)](/guides/organizer-reputation)
 - [How disputes and refunds work](/guides/disputes-and-refunds)
-- [Schedule a sale and pick your visibility window](/guides/schedule-a-sale-and-pick-your-visibility-window)`,
+- [Choose your sale dates and when shoppers can see it](/guides/schedule-and-visibility)`,
 };
 
 export default entry;

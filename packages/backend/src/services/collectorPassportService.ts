@@ -363,6 +363,7 @@ export const getMatchingItems = async (passportId: string): Promise<any[]> => {
     where: {
       sale: {
         status: 'PUBLISHED',
+        deletedAt: null,
         createdAt: { gte: thirtyDaysAgo },
       },
       // 2026-10-13: public item filter + no early-access / embargoed items in shopper-facing matches

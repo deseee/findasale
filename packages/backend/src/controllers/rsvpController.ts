@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { awardXp, applyHuntPassMultiplier, checkMonthlyXpCap, XP_AWARDS } from '../services/xpService';
 import { createNotification } from '../services/notificationService';
@@ -38,6 +38,9 @@ export const toggleSaleRSVP = async (req: AuthRequest, res: Response) => {
         where: { id: existingRSVP.id },
       });
       res.json({ message: 'RSVP removed', isGoing: false });
+    } else if (sale.deletedAt) {
+      // Only taking an RSVP back is left on a deleted sale.
+      return res.status(404).json({ message: 'Sale not found' });
     } else {
       // Add RSVP
       const rsvp = await prisma.saleRSVP.create({
@@ -121,9 +124,11 @@ export const getRSVPCount = async (req: any, res: Response) => {
   try {
     const { id: saleId } = req.params;
 
-    const count = await prisma.saleRSVP.count({
-      where: { saleId },
-    });
+    const [count, sale] = await Promise.all([
+      prisma.saleRSVP.count({ where: { saleId } }),
+      prisma.sale.findUnique({ where: { id: saleId }, select: { deletedAt: true } }),
+    ]);
+    if (sale?.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     res.json({ count });
   } catch (error) {
@@ -177,13 +182,15 @@ export const getRSVPAttendees = async (req: AuthRequest, res: Response) => {
 
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true, organizerId: true },
+      select: { id: true, organizerId: true, deletedAt: true },
     });
     if (!sale) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
     const access = await resolveAudienceAccess(req, sale.organizerId);
+    // The organizer can still look up who meant to come to a deleted sale. The public list is gone with it.
+    if (sale.deletedAt && !access.allowed) return res.status(404).json({ message: 'Sale not found' });
 
     const [count, rows] = await Promise.all([
       prisma.saleRSVP.count({ where: { saleId } }),

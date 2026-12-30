@@ -116,7 +116,7 @@ If you're not sure, ask: could a buyer tell what this is, roughly what condition
 - High-value item ($50+) that would benefit from a back or label view
 - Jewelry, electronics, furniture where condition details matter
 
-See [Multi-angle photos for high-value items](#) for how to add photos after the initial session.
+See [Multi-angle photos for high-value items](multi-angle-photos.md) for how to add photos after the initial session.
 
 ---
 

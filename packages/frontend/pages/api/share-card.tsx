@@ -16,7 +16,7 @@
 
 import { ImageResponse } from 'next/og';
 import { formatPublicLocation } from '@/lib/seo/publicSaleLocation';
-import { formatSaleDate } from '@/lib/saleDates';
+import { SHORT_DAY_AND_YEAR, formatSaleDate, formatSaleDateRange } from '@/lib/saleDates';
 
 export const config = { runtime: 'edge' };
 
@@ -60,8 +60,7 @@ function renderClassic(
   saleTitle: string,
   address: string,
   city: string,
-  startDate: string,
-  endDate: string,
+  saleDates: string,
   itemCount: number,
   photoUrl: string | null,
   format: string
@@ -165,7 +164,7 @@ function renderClassic(
           }}
         >
           <div style={{ display: 'flex' }}>Location: {address}</div>
-          <div style={{ display: 'flex' }}>Date: {startDate} - {endDate}</div>
+          <div style={{ display: 'flex' }}>Date: {saleDates}</div>
           {itemCount > 0 && <div style={{ display: 'flex' }}>Items: {itemCount}</div>}
         </div>
       </div>
@@ -195,7 +194,6 @@ function renderVintage(
   address: string,
   city: string,
   startDate: string,
-  endDate: string,
   itemCount: number,
   photoUrl: string | null,
   format: string
@@ -290,8 +288,7 @@ function renderBold(
   saleTitle: string,
   address: string,
   city: string,
-  startDate: string,
-  endDate: string,
+  saleDates: string,
   itemCount: number,
   photoUrl: string | null,
   format: string
@@ -354,7 +351,7 @@ function renderBold(
             letterSpacing: '1px',
           }}
         >
-          <div style={{ display: 'flex' }}>{startDate.toUpperCase()} – {endDate.toUpperCase()}</div>
+          <div style={{ display: 'flex' }}>{saleDates.toUpperCase()}</div>
           <div style={{ display: 'flex' }}>Location: {address}</div>
         </div>
 
@@ -384,8 +381,7 @@ function renderPhotoFullBleed(
   saleTitle: string,
   address: string,
   city: string,
-  startDate: string,
-  endDate: string,
+  saleDates: string,
   itemCount: number,
   photoUrl: string | null,
   format: string
@@ -438,7 +434,7 @@ function renderPhotoFullBleed(
         </div>
 
         <div style={{ display: 'flex', fontSize: '18px', color: 'white', marginBottom: '10px' }}>
-          {startDate} - {endDate}
+          {saleDates}
         </div>
 
         <div style={{ display: 'flex', fontSize: '16px', color: '#fbbf24' }}>finda.sale</div>
@@ -452,8 +448,7 @@ function renderHaul(
   saleTitle: string,
   address: string,
   city: string,
-  startDate: string,
-  endDate: string,
+  saleDates: string,
   itemCount: number,
   photoUrl: string | null,
   format: string
@@ -629,8 +624,7 @@ export default async function handler(req: Request) {
     // XP gate deferred — guildXp not available via Authorization header auth
 
     // Format dates (this runs on the server, in UTC: lib/saleDates.ts gives the day at the sale)
-    const startDate = formatSaleDate(sale, 'startDate');
-    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
+    const saleDates = formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR, separator: ' - ' });
 
     // Location privacy (2026-10-13): a share card is posted publicly, so it carries the city,
     // state and zip only, never the street address (signed-in shoppers see that on the sale page
@@ -657,20 +651,20 @@ export default async function handler(req: Request) {
     let jsxContent;
     switch (theme) {
       case 'vintage':
-        jsxContent = renderVintage(sale.title, address, sale.city, startDate, endDate, itemCount, photoDataUri, format);
+        jsxContent = renderVintage(sale.title, address, sale.city, formatSaleDate(sale, 'startDate'), itemCount, photoDataUri, format);
         break;
       case 'bold':
-        jsxContent = renderBold(sale.title, address, sale.city, startDate, endDate, itemCount, photoDataUri, format);
+        jsxContent = renderBold(sale.title, address, sale.city, saleDates, itemCount, photoDataUri, format);
         break;
       case 'photo-fullbleed':
-        jsxContent = renderPhotoFullBleed(sale.title, address, sale.city, startDate, endDate, itemCount, photoDataUri, format);
+        jsxContent = renderPhotoFullBleed(sale.title, address, sale.city, saleDates, itemCount, photoDataUri, format);
         break;
       case 'haul':
-        jsxContent = renderHaul(sale.title, address, sale.city, startDate, endDate, itemCount, photoDataUri, format);
+        jsxContent = renderHaul(sale.title, address, sale.city, saleDates, itemCount, photoDataUri, format);
         break;
       case 'classic':
       default:
-        jsxContent = renderClassic(sale.title, address, sale.city, startDate, endDate, itemCount, photoDataUri, format);
+        jsxContent = renderClassic(sale.title, address, sale.city, saleDates, itemCount, photoDataUri, format);
     }
 
     // Generate image using ImageResponse (Edge Runtime)

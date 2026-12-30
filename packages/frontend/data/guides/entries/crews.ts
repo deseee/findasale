@@ -122,7 +122,7 @@ The founder can remove any member. You can also flag a photo or haul post the sa
 
 - [Post a haul](post-a-haul): approved haul posts from Crew members show up in that Crew's photo feed.
 - [Walk a Treasure Trail](treasure-trails-shopper): plan a multi-sale day and send the Trail link to your Crew.
-- [The leaderboard and monthly league](leaderboard-and-league): every Crew has its own leaderboard, separate from the monthly league.`,
+- [The leaderboard and the Collector's League](leaderboard-and-league): every Crew has its own leaderboard, separate from these.`,
 };
 
 export default entry;

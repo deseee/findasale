@@ -5,7 +5,7 @@
  */
 var mockPrisma: any;
 var mockRows: any[];
-jest.mock('../index', () => {
+jest.mock('../lib/prisma', () => {
   mockRows = [];
   const cmp = (a: any, op: string, b: any) => {
     const av = a instanceof Date ? a.getTime() : a;

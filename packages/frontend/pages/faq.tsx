@@ -284,7 +284,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What happens to my rank each year?',
     answer: (
       <>
-        On January 1st, everyone drops one tier. Grandmaster becomes Sage, Sage becomes Ranger, Ranger becomes Scout, Scout becomes Initiate. Your XP resets to the floor of your new rank. Reaching <strong>Grandmaster</strong> unlocks free Hunt Pass while you hold that rank. If you drop below Grandmaster the pass lapses, and it restores automatically the next time you re-qualify.
+        Nothing. You keep your rank and your XP on January 1st. A rank you have reached is yours to keep, and spending XP lowers your balance, not your rank. What starts over on January 1st (UTC) is the season board in the <Link href="/shopper/hall-of-fame" className="text-amber-600 hover:underline">Hall of Fame</Link>, which ranks Sage and Grandmaster members by the XP they earn that year. Reaching <strong>Grandmaster</strong> unlocks free Hunt Pass, and because the rank is permanent there is nothing to re-qualify for.
       </>
     ),
   },
@@ -308,7 +308,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What are seasonal challenges?',
     answer: (
       <>
-        Each quarter brings a themed adventure Spring Awakening, Summer Exploration, Fall Collection, Winter Treasures with challenges, exclusive cosmetics, and a fresh leaderboard. Hunt Pass subscribers get challenge access included; everyone else can buy a season pass for 250 XP (or $2.50). Details are in <Link href="/shopper/guild-primer" className="text-amber-600 hover:underline">the Guild walkthrough</Link> under "Seasonal Adventures".
+        Each season brings a themed adventure with challenges, exclusive cosmetics, and a fresh leaderboard: Spring Refresh (March to May), Summer Clearance Chase (June to August), Fall Harvest Hunt (September to November), and Holiday Treasure Hunt (December to February). Hunt Pass subscribers get challenge access included; everyone else can buy a season pass for 250 XP (or $2.50). Details are in <Link href="/shopper/guild-primer" className="text-amber-600 hover:underline">the Guild walkthrough</Link> under "Seasonal Adventures".
       </>
     ),
   },
@@ -344,8 +344,8 @@ const organizerFAQs: FAQItem[] = [
     question: 'What\'s the difference between SIMPLE, PRO, and TEAMS?',
     answer: (
       <>
-        SIMPLE is free. You get everything you need to run a single sale with unlimited items, and from your second sale you can add an optional $9.99 upgrade to one sale for 10 photos per item, 500 auto tags, the Flip Report and the Virtual Queue. PRO ($29/month) unlocks bulk operations, analytics, export tools, and more.
-        TEAMS ($79/month) adds multi-user workspaces with roles and permissions and the Command Center for organizations that run sales together.
+        SIMPLE is free. You get everything you need to run one sale at a time with unlimited items, and from your second sale you can add an optional $9.99 upgrade to one sale for 10 photos per item, 500 auto tags, the Flip Report and the Virtual Queue. PRO ($29/month) runs up to 3 sales at once and unlocks bulk operations, analytics, export tools, and more.
+        TEAMS ($79/month) has no limit on sales at once and adds multi-user workspaces with roles and permissions and the Command Center for organizations that run sales together.
       </>
     ),
   },

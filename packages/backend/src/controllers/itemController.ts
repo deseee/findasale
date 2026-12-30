@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { parse } from 'csv-parse';
 import { AuthRequest } from '../middleware/auth';
 import { Readable } from 'stream';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { actualDiscountPct, loadStickerContext, resolveStickerPct } from '../utils/markdownSticker';
 import { v2 as cloudinary } from 'cloudinary';
 import { isOwnCloudinaryImageUrl, cloudinaryPublicIdIfDeletable } from '../utils/cloudinaryOwnership'; // security fix 2026-11-04 (#110)
@@ -86,6 +86,7 @@ import { ensureCurrentTermsId } from '../services/consignorTermsService';
 import { normalizeTextField } from '../services/textHomoglyphs'; // 2026-10-27: mixed-script homoglyph fix on title/description writes
 import { recordItemPriceHistory, markdownRestorePrice, MANUAL_PRICE_MARKDOWN_CLEAR, EXCLUDE_MARKDOWN_RESET } from '../utils/itemPriceHistory'; // 2026-10-29: price audit trail + markdown state rules
 import { hideSourceName, saleDateFields } from '../utils/saleTimeZone';
+import { isOwnLocation, LOCATION_NOT_THEIRS } from '../utils/ownLocation';
 import { PHOTO_LIST_IS_NULL } from '../utils/photoList';
 
 /**
@@ -527,7 +528,7 @@ export const importItemsFromCSV = async (req: AuthRequest, res: Response) => {
       }
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -629,7 +630,7 @@ export const bulkImportCSV = async (req: AuthRequest, res: Response) => {
       where: { id: saleId },
       include: { organizer: { select: { userId: true, subscriptionTier: true } } },
     });
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       res.status(404).json({ error: 'Sale not found.' });
       return;
     }
@@ -1222,7 +1223,7 @@ export const getItemForEdit = async (req: AuthRequest, res: Response) => {
       // ADR-134 #640 (B2): the owner's edit read adds lockedFields + catalogPrintingId to the card block (never dedupKey/organizerId).
       // 2026-10-04 (U3): reverbListingId (so the Edit page can show the Reverb chip) and the eBay hold state (U2: the
       // "eBay sync paused" chip) are owner-only reads, added to THIS extra select only, never to the shared ITEM_DETAIL_SELECT.
-      select: { ...ITEM_DETAIL_SELECT, allowBestOffer: true, bestOfferAutoAcceptAmt: true, bestOfferMinimumAmt: true, excludeFromMarkdown: true, consignorId: true, lastEditedAt: true, lastSoldVia: true, reverbListingId: true, ebaySyncHeldAt: true, ebayHeldFields: true, ebayContentDirtyAt: true, card: { select: CARD_EDIT_SELECT } }
+      select: { ...ITEM_DETAIL_SELECT, allowBestOffer: true, bestOfferAutoAcceptAmt: true, bestOfferMinimumAmt: true, excludeFromMarkdown: true, consignorId: true, locationId: true, lastEditedAt: true, lastSoldVia: true, reverbListingId: true, ebaySyncHeldAt: true, ebayHeldFields: true, ebayContentDirtyAt: true, card: { select: CARD_EDIT_SELECT } }
     });
 
     if (!item) {
@@ -1754,7 +1755,7 @@ export const createItem = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Access denied. Organizer access required.' });
     }
 
-    const { saleId, title: rawTitle, description: rawDescription, price, auctionStartPrice, auctionReservePrice, bidIncrement, auctionEndTime, status, category, condition, conditionGrade, shippingAvailable, shippingPrice, reverseAuction, reverseDailyDrop, reverseFloorPrice, reverseStartDate, listingType, isAiTagged, rarity, aiConfidence, consignorId, card } = req.body;
+    const { saleId, title: rawTitle, description: rawDescription, price, auctionStartPrice, auctionReservePrice, bidIncrement, auctionEndTime, status, category, condition, conditionGrade, shippingAvailable, shippingPrice, reverseAuction, reverseDailyDrop, reverseFloorPrice, reverseStartDate, listingType, isAiTagged, rarity, aiConfidence, consignorId, locationId, card } = req.body;
     // 2026-10-27: organizer intent wins, but Cyrillic/Greek lookalikes inside Latin words and zero-width characters are a pure fix (logged when applied).
     const title = normalizeTextField(rawTitle, 'createItem title');
     const description = normalizeTextField(rawDescription, 'createItem description');
@@ -1817,13 +1818,15 @@ export const createItem = async (req: AuthRequest, res: Response) => {
       }
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Access denied. Not your sale.' });
     }
+
+    if (locationId && !(await isOwnLocation(locationId, sale.organizerId))) return res.status(400).json(LOCATION_NOT_THEIRS);
 
     // Feature #75: Check tier limits if organizer is in SIMPLE tier
     const organizer = await prisma.organizer.findUnique({
@@ -1913,6 +1916,7 @@ export const createItem = async (req: AuthRequest, res: Response) => {
         // Feature #309/#70 follow-up (2026-09-24): optional consignor attribution, resolved
         // and validated above. null when not provided -- same default the column already had.
         consignorId: resolvedConsignorId,
+        locationId: locationId || null, // #311
         // The item stays on the terms it comes in under, also when the consignor's rate changes later.
         ...(resolvedConsignorId ? { consignorTermsId: await ensureCurrentTermsId(prisma, resolvedConsignorId) } : {}),
         // P0 fix: ebayShippingClassification was never written by any backend write path.
@@ -2083,7 +2087,7 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     // "true", 1 and every other truthy value are ignored. The hold columns (ebaySyncHeldAt, ebayHeldFields,
     // ebayContentDirtyAt) are never read from the request body at all: this handler picks its fields explicitly.
     const skipMarketplaceSyncRequested = (req.body as { skipMarketplaceSync?: unknown } | undefined)?.skipMarketplaceSync === true;
-    const { title: rawTitle, description: rawDescription, price: priceFromBody, auctionStartPrice, auctionReservePrice, bidIncrement, auctionEndTime, status, category, condition, conditionGrade, shippingAvailable, shippingPrice, crosslisterFreeShipping, reverseAuction, reverseDailyDrop, reverseFloorPrice, reverseStartDate, listingType, isAiTagged, rarity, qrEmbedEnabled, tags, backgroundRemoved, draftStatus, isHighValue, estimatedValue, aiSuggestedPrice, aiConfidence, quantity, stockTotal: stockTotalBody, inStock: inStockBody, ebayShippingOverride, ebayFulfillmentPolicyOverrideId, packageWeightOz, packageLengthIn, packageWidthIn, packageHeightIn, packageType, packageConfirmedByOrganizer, packageEstimateSource, upc, ean, isbn, mpn, fccId, brand, size, color, material, ebayEpid, conditionNotes, allowBestOffer, bestOfferAutoAcceptAmt, bestOfferMinimumAmt, ebaySecondaryCategoryId, ebaySubtitle, ebayCategoryId, ebayCategoryName, isLegendary, lotNumber, costBasis, roomTag, consignorId, excludeFromMarkdown, card } = req.body;
+    const { title: rawTitle, description: rawDescription, price: priceFromBody, auctionStartPrice, auctionReservePrice, bidIncrement, auctionEndTime, status, category, condition, conditionGrade, shippingAvailable, shippingPrice, crosslisterFreeShipping, reverseAuction, reverseDailyDrop, reverseFloorPrice, reverseStartDate, listingType, isAiTagged, rarity, qrEmbedEnabled, tags, backgroundRemoved, draftStatus, isHighValue, estimatedValue, aiSuggestedPrice, aiConfidence, quantity, stockTotal: stockTotalBody, inStock: inStockBody, ebayShippingOverride, ebayFulfillmentPolicyOverrideId, packageWeightOz, packageLengthIn, packageWidthIn, packageHeightIn, packageType, packageConfirmedByOrganizer, packageEstimateSource, upc, ean, isbn, mpn, fccId, brand, size, color, material, ebayEpid, conditionNotes, allowBestOffer, bestOfferAutoAcceptAmt, bestOfferMinimumAmt, ebaySecondaryCategoryId, ebaySubtitle, ebayCategoryId, ebayCategoryName, isLegendary, lotNumber, costBasis, roomTag, locationId, consignorId, excludeFromMarkdown, card } = req.body;
     // 2026-10-29: `let` so a "Keep out of automatic markdowns" save can restore the pre-markdown price through the
     // same price block (eBay sync, rarity, originalPrice) as a typed price. See utils/itemPriceHistory.ts.
     let price = priceFromBody;
@@ -2235,6 +2239,10 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     }
     // Sale-derived organizer when present, else the inventory organizer: id/tier/lat/lng for the code below.
     const ownerOrganizer = ownerOrganizerRow;
+
+    if (locationId && locationId !== item.locationId && !(await isOwnLocation(locationId, ownerOrganizer.id))) {
+      return res.status(400).json(LOCATION_NOT_THEIRS);
+    }
 
     // 2026-10-23: publishing through the generic update needs a verified email too (lib/publishGate.ts).
     // Checked before anything is written.
@@ -2732,6 +2740,7 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     if (costBasis !== undefined) updateData.costBasis = costBasis !== null && costBasis !== '' ? parseFloat(costBasis) : null;
     // Feature #411: Dorm Dash — room/area tag for college move-out sales
     if (roomTag !== undefined) updateData.roomTag = roomTag ? String(roomTag).trim() : null;
+    if (locationId !== undefined) updateData.locationId = locationId || null; // #311
     // ADR-085: Quantity was destructured nowhere and never written to updateData --
     // organizer edits to the Quantity field silently no-opped (S1085, found via
     // real-item investigation on Solenoid Valve Actuator, 18 physical units).
@@ -4916,8 +4925,10 @@ export async function publishItemForUser(
         markdownApplied: true, // 2026-10-29: a publish-time price edit replaces any markdown (utils/itemPriceHistory.ts)
         card: { select: { id: true } }, // ADR-134 D3 (B2): marks a card item
         organizerId: true, // B1: inventory items (saleId null) resolve their owner through this
+        inInventory: true,
         sale: {
           select: {
+            deletedAt: true,
             organizer: {
               select: OWNER_ORGANIZER_SELECT
             }
@@ -4928,6 +4939,10 @@ export async function publishItemForUser(
 
     if (!item) {
       return { ok: false, status: 404, message: 'Item not found' };
+    }
+    // One in the inventory outlives the sale it came from, and can be pulled into another.
+    if (item.sale?.deletedAt && !item.inInventory) {
+      return { ok: false, status: 404, message: 'Sale not found' };
     }
 
     // Auth: only the organizer who owns the item can publish it (sale owner, or inventory owner when there is no sale)

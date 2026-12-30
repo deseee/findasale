@@ -297,7 +297,7 @@ const Leaderboard = ({
               </div>
               <div className="mt-6 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 text-center">
                 <p className="text-sm text-blue-700 dark:text-blue-300">
-                  Resets Jan 1 · Top 10 scouts earn XP at season end · {scoutSeason ? `Season ${scoutSeason}` : ''}
+                  {scoutSeason ? `Season ${scoutSeason} · ` : ''}Starts over every January 1 (UTC) · Top 10 scouts earn XP at season end · Your rank and XP carry over.
                 </p>
               </div>
             </div>

@@ -260,6 +260,23 @@ describe('Weekly Digest E2E', () => {
     });
   });
 
+  it('should not send a deleted sale, which stays PUBLISHED underneath', async () => {
+    // Without this week's marks everyone gets the digest again, so an empty run is about the sale.
+    const again = async () => {
+      await prisma.emailAutomationLog.deleteMany({ where: { userId: { in: [testUser.id, testOrganizerUser.id] } } });
+      mockEmailsSend.mockClear();
+      await sendWeeklyDigest();
+      return mockEmailsSend.mock.calls.map((c) => c[0].to as string);
+    };
+    expect(await again()).toContain(testUser.email);
+    await prisma.sale.update({ where: { id: testSale.id }, data: { deletedAt: new Date() } });
+    try {
+      expect(await again()).toEqual([]);
+    } finally {
+      await prisma.sale.update({ where: { id: testSale.id }, data: { deletedAt: null } });
+    }
+  });
+
   // ─── Per-user send failure → continue ──────────────────────────────────────
 
   describe('when one send call fails', () => {

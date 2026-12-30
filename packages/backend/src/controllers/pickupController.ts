@@ -85,7 +85,7 @@ export const createSlot = async (req: AuthRequest, res: Response) => {
       where: { id: saleId },
       include: { organizer: true },
     });
-    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Access denied. You do not own this sale.' });
     }
@@ -129,7 +129,7 @@ export const createSlotsBatch = async (req: AuthRequest, res: Response) => {
       where: { id: saleId },
       include: { organizer: true },
     });
-    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Access denied. You do not own this sale.' });
     }
@@ -255,9 +255,13 @@ export const bookSlot = async (req: AuthRequest, res: Response) => {
 
     const slot = await prisma.pickupSlot.findUnique({
       where: { id: slotId },
-      include: { bookings: true },
+      include: { bookings: true, sale: { select: { id: true, deletedAt: true } } },
     });
     if (!slot) return res.status(404).json({ message: 'Slot not found' });
+    // Of a deleted sale, what was bought is still picked up. Nobody else books there any more.
+    if (slot.sale.deletedAt && !(await buyerSaleIds(req.user.id, [slot.sale.id])).has(slot.sale.id)) {
+      return res.status(404).json({ message: 'Slot not found' });
+    }
 
     // Check if slot is full
     if (slot.bookings.length >= slot.capacity) {

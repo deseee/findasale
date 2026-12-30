@@ -97,7 +97,7 @@ const TreasureHuntQRManager: React.FC<TreasureHuntQRManagerProps> = ({
             <span className="text-sm font-medium text-warm-700 dark:text-gray-300">
               Enable Treasure Hunt QR for this sale
             </span>
-            <span className="text-xs text-warm-500 dark:text-gray-400 mt-1">
+            <span className="text-xs text-warm-600 dark:text-gray-400 mt-1">
               Shoppers scan QR codes to find items and earn XP. Completing all clues earns a 30 XP bonus.
             </span>
           </label>
@@ -156,9 +156,9 @@ const TreasureHuntQRManager: React.FC<TreasureHuntQRManagerProps> = ({
               Clues ({clues.length})
             </h4>
             {isLoading ? (
-              <div className="text-sm text-warm-500">Loading clues...</div>
+              <div className="text-sm text-warm-600 dark:text-gray-400">Loading clues...</div>
             ) : clues.length === 0 ? (
-              <div className="text-sm text-warm-500">No clues yet. Add one above!</div>
+              <div className="text-sm text-warm-600 dark:text-gray-400">No clues yet. Add one above!</div>
             ) : (
               <div className="space-y-3">
                 {clues.map((clue) => {

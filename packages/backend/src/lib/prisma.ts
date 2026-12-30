@@ -101,29 +101,31 @@ baseClient.$on('query', (e: Prisma.QueryEvent) => {
   }
 });
 
-// Connection pool monitoring — alert if pool pressure is high (>8 busy connections)
-const poolMonitorInterval = setInterval(async () => {
-  try {
-    const metrics = await (baseClient as any).$metrics?.json?.();
-    if (metrics) {
-      const busyConnections = metrics.gauges?.find((g: any) => g.key === 'prisma_pool_connections_busy')?.value ?? 0;
-      if (busyConnections > 8) {
-        const msg = `DB pool pressure: ${busyConnections} busy connections`;
-        console.warn('[prisma:pool]', msg);
-        try {
-          Sentry.captureMessage(msg, 'warning');
-        } catch (_err) {
-          // Sentry not initialized — continue
+/**
+ * Connection pool monitoring: alerts when pool pressure is high (>8 busy connections). Called by index.ts, never on
+ * import: everything imports this file.
+ */
+export function startPoolMonitor(): void {
+  const poolMonitorInterval = setInterval(async () => {
+    try {
+      const metrics = await (baseClient as any).$metrics?.json?.();
+      if (metrics) {
+        const busyConnections = metrics.gauges?.find((g: any) => g.key === 'prisma_pool_connections_busy')?.value ?? 0;
+        if (busyConnections > 8) {
+          const msg = `DB pool pressure: ${busyConnections} busy connections`;
+          console.warn('[prisma:pool]', msg);
+          try {
+            Sentry.captureMessage(msg, 'warning');
+          } catch (_err) {
+            // Sentry not initialized — continue
+          }
         }
       }
+    } catch (_err) {
+      // Metrics unavailable — continue
     }
-  } catch (_err) {
-    // Metrics unavailable — continue
-  }
-}, 5 * 60 * 1000); // every 5 minutes
+  }, 5 * 60 * 1000); // every 5 minutes
 
-// Cleanup on exit
-if (typeof process !== 'undefined') {
   process.on('exit', () => {
     clearInterval(poolMonitorInterval);
   });

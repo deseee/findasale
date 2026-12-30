@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
-import { format, parseISO, addDays, startOfDay } from 'date-fns';
+import { format, parseISO } from 'date-fns';
+import { saleDayKeys } from '../lib/saleDates';
 
 interface PickupSlot {
   id: string;
@@ -17,6 +18,11 @@ interface Sale {
   id: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
+  state?: string | null;
+  saleDays?: { startsAt: string; endsAt: string }[];
+  saleDaysSource?: string;
 }
 
 interface Props {
@@ -61,20 +67,6 @@ const generateSlotsForDay = (
   return slots;
 };
 
-// Helper: Generate dates between startDate and endDate
-const generateDateRange = (startDate: string, endDate: string): string[] => {
-  const dates = [];
-  let current = new Date(startDate);
-  const end = new Date(endDate);
-
-  while (current <= end) {
-    dates.push(current.toISOString().split('T')[0]);
-    current = addDays(current, 1);
-  }
-
-  return dates;
-};
-
 const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -106,8 +98,8 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
   // Pre-populate selected dates from sale
   useEffect(() => {
     if (sale?.startDate && sale?.endDate && selectedDates.length === 0) {
-      const dates = generateDateRange(sale.startDate, sale.endDate);
-      setSelectedDates(dates);
+      const dates = saleDayKeys(sale);
+      if (dates.length > 0) setSelectedDates(dates);
     }
   }, [sale, selectedDates]);
 
@@ -301,7 +293,7 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
             <label className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-3">Which days?</label>
             {sale?.startDate && sale?.endDate ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {generateDateRange(sale.startDate, sale.endDate).map((date) => (
+                {saleDayKeys(sale).map((date) => (
                   <label key={date} className="flex items-center cursor-pointer">
                     <input
                       type="checkbox"
@@ -333,7 +325,7 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
           </div>
 
           {/* Start and End Times */}
-          <div className="grid grid-cols-2 gap-4 mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
             <div>
               <label htmlFor="slot-start-time" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">Start time</label>
               <input
@@ -466,7 +458,7 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
         <form onSubmit={handleManualSubmit} className="bg-warm-50 dark:bg-gray-700 border border-warm-200 dark:border-gray-600 rounded-lg p-6">
           <h3 className="text-lg font-semibold text-warm-800 dark:text-gray-200 mb-4">Add a Single Slot</h3>
 
-          <div className="grid grid-cols-2 gap-4 mb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
             <div>
               <label htmlFor="manual-start-date" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">Start Date</label>
               <input
@@ -489,7 +481,7 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 mb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
             <div>
               <label htmlFor="manual-end-date" className="block text-sm font-medium text-warm-700 dark:text-gray-300 mb-2">End Date</label>
               <input

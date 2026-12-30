@@ -18,13 +18,18 @@ interface CacheEntry {
 
 const store = new Map<string, CacheEntry>();
 
-// Purge expired entries periodically
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, entry] of store.entries()) {
-    if (entry.expiresAt <= now) store.delete(key);
-  }
-}, 60_000);
+/**
+ * Purges expired entries every minute. Reads check the expiry themselves, so this only frees memory. Called by index.ts,
+ * never on import: many files import this one, and the timer kept every script and test that did alive.
+ */
+export function startRedisFallbackPurge(): void {
+  setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of store.entries()) {
+      if (entry.expiresAt <= now) store.delete(key);
+    }
+  }, 60_000);
+}
 
 const inMemoryFallback = {
   async get(key: string): Promise<string | null> {

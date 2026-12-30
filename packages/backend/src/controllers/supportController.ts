@@ -4,11 +4,19 @@ import { prisma } from '../lib/prisma';
 import Anthropic from '@anthropic-ai/sdk';
 import { isAICostCeilingExceeded, trackAITokens, recordApiUsage, ANTHROPIC_COST_PER_M_TOKENS, recordAnthropicUsageOrEstimate, isAIDailyCallCapAvailable, trackAICall } from '../lib/aiCostTracker';
 import { isAnthropicCreditError, alertAnthropicCreditExhausted } from '../lib/anthropicError';
+import { getTierLimit, type SubscriptionTier } from '../constants/tierLimits';
+
+const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
 
 // In-memory rate limiting map: userId -> { count, resetTime }
 const chatRateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const DAILY_LIMIT = 20;
 const RESET_INTERVAL = 24 * 60 * 60 * 1000; // 24 hours
+
+const salesAtOnce = (tier: SubscriptionTier): string => {
+  const limit = getTierLimit(tier, 'maxConcurrentSales');
+  return limit === Number.MAX_SAFE_INTEGER ? 'no limit' : String(limit);
+};
 
 interface ChatRequest {
   message: string;
@@ -132,6 +140,8 @@ You help both Organizers (who list sales) and Shoppers (who attend sales).
 
 Respond concisely and helpfully. If you don't know the answer, suggest contacting support@finda.sale.
 
+How many published sales can run at the same time: ${salesAtOnce('SIMPLE')} on SIMPLE, ${salesAtOnce('PRO')} on PRO, ${salesAtOnce('TEAMS')} on TEAMS.
+
 Context about the user:
 - Name: ${user.name}
 - Email: ${user.email}
@@ -146,7 +156,7 @@ Focus on helping with:
 
     // Call Anthropic API
     const message_obj = await client.messages.create({
-      model: 'claude-3-5-sonnet-20241022',
+      model: ANTHROPIC_MODEL,
       max_tokens: 1024,
       system: systemPrompt,
       messages: [
@@ -161,10 +171,9 @@ Focus on helping with:
     const responseText =
       message_obj.content[0].type === 'text' ? message_obj.content[0].text : 'Unable to generate response';
 
-    // Fix A: per-model pricing — this endpoint uses claude-3-5-sonnet-20241022 ($3/$15 per 1M),
-    // which the old flat-Haiku rate undercounted. Real input/output usage comes from the SDK response.
+    // Fix A: per-model pricing — the rate follows ANTHROPIC_MODEL. Real input/output usage comes from the SDK response.
     const realTokens = (message_obj.usage?.input_tokens ?? 0) + (message_obj.usage?.output_tokens ?? 0);
-    await recordAnthropicUsageOrEstimate('anthropic:support_planner_social', 'claude-3-5-sonnet-20241022', message_obj.usage, realTokens);
+    await recordAnthropicUsageOrEstimate('anthropic:support_planner_social', ANTHROPIC_MODEL, message_obj.usage, realTokens);
     await trackAICall();
 
     const response: ChatResponse = {

@@ -59,12 +59,14 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useGuardedPublish } from '../../hooks/useGuardedPublish';
 import VerifyEmailToPublishBanner from '../../components/VerifyEmailToPublishBanner';
 import { isTierLimitPublishError } from '../../lib/publishSale';
+import { storefrontRefusal, type StorefrontRefusal } from '../../lib/storefrontPlan';
+import StorefrontPlanNotice from '../../components/StorefrontPlanNotice';
 import SocialPostGenerator from '../../components/SocialPostGenerator';
 import SmartSearchViewsCard from '../../components/SmartSearchViewsCard';
 import DemandSignalsCard from '../../components/DemandSignalsCard';
 import PlatformHighlightsWidget from '../../components/PlatformHighlightsWidget';
 import { describeInclusiveRates, formatInclusiveFeeRate, getInclusivePlatformFeeRate } from '../../lib/platformFees';
-import { formatSaleDate } from '../../lib/saleDates';
+import { formatSaleDate, formatSaleDateRange } from '../../lib/saleDates';
 
 // DEAD CODE, intentionally kept (not approved for removal): this constant was never rendered.
 // The Selling Tools quick-access grid is now built from lib/organizerNav.ts (entries flagged
@@ -182,6 +184,9 @@ const OrganizerDashboard = () => {
     queryClient.invalidateQueries({ queryKey: ['organizer-sales', user?.id] });
     queryClient.invalidateQueries({ queryKey: ['organizer-stats', user?.id] });
   };
+
+  // The server says a storefront needs another plan: on copy.
+  const [refusedStorefront, setRefusedStorefront] = useState<StorefrontRefusal | null>(null);
 
   const showPublishError = (error: any, fallback: string) => {
     if (isTierLimitPublishError(error)) {
@@ -555,12 +560,15 @@ const OrganizerDashboard = () => {
   // Handle sale cloning
   const handleCloneSale = async (saleId: string) => {
     setCloningId(saleId);
+    setRefusedStorefront(null);
     try {
       const response = await api.post(`/sales/${saleId}/clone`);
       const newSaleId = response.data.id;
       router.push(`/organizer/edit-sale/${newSaleId}`);
     } catch (error: any) {
-      showToast(error.response?.data?.message || 'Failed to clone sale', 'error');
+      const refusal = storefrontRefusal(error);
+      setRefusedStorefront(refusal);
+      if (!refusal) showToast(error.response?.data?.message || 'Failed to clone sale', 'error');
     } finally {
       setCloningId(null);
     }
@@ -841,6 +849,11 @@ const OrganizerDashboard = () => {
                 Try Again
               </button>
             </div>
+          )}
+          {refusedStorefront && (
+            <StorefrontPlanNotice refusal={refusedStorefront} onDismiss={() => setRefusedStorefront(null)} className="mb-3">
+              Upgrade to copy this storefront.
+            </StorefrontPlanNotice>
           )}
           {/* Header */}
           <div className="mb-2">
@@ -1305,13 +1318,7 @@ const OrganizerDashboard = () => {
                                     {' • '}
                                     {activeSale.status === 'PUBLISHED' ? (
                                       <>
-                                        📅 {formatSaleDate(activeSale, 'startDate')}
-                                        {activeSale.endDate && (
-                                          <>
-                                            {' – '}
-                                            {formatSaleDate(activeSale, 'endDate')}
-                                          </>
-                                        )}
+                                        📅 {activeSale.endDate ? formatSaleDateRange(activeSale) : formatSaleDate(activeSale, 'startDate')}
                                       </>
                                     ) : (
                                       formatSaleDate(activeSale, 'startDate')

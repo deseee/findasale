@@ -89,6 +89,8 @@ import lineRoutes from './routes/lines';
 import geocodeRoutes from './routes/geocode';
 import uploadRoutes from './routes/upload';
 import organizerRoutes from './routes/organizers';
+import { startLabelBatchSweep, warmLabelBrowser } from './controllers/labelComposerController';
+import { startViewerCleanup } from './controllers/viewerController';
 import contactRoutes from './routes/contact';
 import pushRoutes from './routes/push';
 import feedRoutes from './routes/feed'; // Phase 28: personalized activity feed
@@ -270,7 +272,7 @@ import './jobs/reverseAuctionJob'; // CD2 Phase 4: Daily price drop processing
 import './jobs/organizerWeeklyDigestJob'; // Organizer weekly performance digest — Mondays 8 AM
 import './jobs/abandonedCheckoutJob'; // Abandoned Checkout Recovery — hourly email
 import './jobs/saleEndingSoonJob'; // Sale Ending Soon notifications — hourly check
-import './jobs/posStrandedSaleReconcileCron'; // ADR pos-webhook-idempotency-reconciliation (2026-07-23, S1151): auto-record stranded QR/POS sales every 10 min
+import { schedulePosStrandedSaleReconcileCron } from './jobs/posStrandedSaleReconcileCron'; // ADR pos-webhook-idempotency-reconciliation (2026-07-23, S1151): auto-record stranded QR/POS sales every 10 min
 import './jobs/boothCartAbandonmentSweepJob'; // Refresh-during-sale bug companion (2026-08-01): release abandoned PENDING/IN_PROGRESS booth carts every 10 min
 import './jobs/bulkLotHoldSweepJob'; // ADR-136 Addendum B #659: expired bulk lot holds give their cards back to the lot every 5 min (no-op unless CARD_BULK_LOTS_ENABLED)
 import './jobs/deferredEmailJob'; // Mail held back by the daily email budget
@@ -282,10 +284,10 @@ import './jobs/xpExpiryCron';      // D-XP-002: XP expiry system — daily at 02
 import './jobs/anniversaryXpJob';  // 30-day account anniversary XP bonus — daily at 02:45 UTC (wires ANNIVERSARY_30DAY into User.createdAt tenure tracking)
 import './jobs/huntPassExpiryCron'; // Hunt Pass: deactivate expired passes daily at 03:00 UTC
 import './jobs/squareBillingChargeJob'; // Square Plan B: PRO/TEAMS + Hunt Pass recurring billing scheduler, daily at 01:00 UTC
-import './jobs/deliverabilityMonitorJob'; // Email deliverability monitoring — Sundays 19:00 UTC
+import { scheduleDeliverabilityMonitorCrons } from './jobs/deliverabilityMonitorJob'; // Email deliverability monitoring — Sundays 19:00 UTC
 import './jobs/accountWatchCron'; // keeps address blocks current and logs an hourly sign of life
-import './jobs/organizerOnboardingDripJob'; // Organizer onboarding drip (Email 5a/5b/5c) — daily 11:00 UTC
-import './jobs/gmailHealthCron';          // Gmail OAuth health, daily send summary, suspension detect
+import { scheduleOrganizerOnboardingDripCron } from './jobs/organizerOnboardingDripJob'; // Organizer onboarding drip (Email 5a/5b/5c) — daily 11:00 UTC
+import { scheduleGmailHealthCrons } from './jobs/gmailHealthCron';          // Gmail OAuth health, daily send summary, suspension detect
 import './jobs/signupFunnelReportCron'; // 2026-11-19: weekly organizer signup funnel logged Mondays 13:00 UTC
 import { scheduleCleanupCron } from './jobs/cleanupStaleDrafts'; // Phase 2B: Cleanup stale DRAFT items daily
 import { syncAchievements } from './services/achievementService'; // Features #58-59: Initialize achievements
@@ -331,7 +333,7 @@ import { scheduleConsignorExpiryNoticeCron } from './jobs/consignorExpiryNoticeJ
 import { scheduleConsignmentUnclaimedItemsCron } from './jobs/consignmentUnclaimedItemsJob'; // ADR consignment-unclaimed-items (2026-09-25): daily per-organizer nudge on aging unsold consigned items
 import { scheduleResyncShippingDriftCron } from './jobs/resyncShippingDrift'; // ADR shipping-resync Phase 3 / Part C: daily carrier-rate drift re-pin (4 AM UTC)
 import { scheduleReputationScoreCron } from './jobs/reputationScoreJob'; // Feature: Referral reputation score recomputation
-import './jobs/curatorReviewJob'; // ADR-069 Phase 2: Automated curator review for AUTO_GENERATED Encyclopedia entries
+import { scheduleCuratorReviewCron } from './jobs/curatorReviewJob'; // ADR-069 Phase 2: Automated curator review for AUTO_GENERATED Encyclopedia entries
 import { runBackfillBenchmarks } from './jobs/backfillBenchmarks'; // ADR-069 Phase 1: Backfill PriceBenchmark from Items with aiSuggestedPrice
 import { initScraperCron } from './jobs/scraperCron'; // ADR-073 Phase 1: Directory scraper national cron
 import { initMetroSyncCron } from './jobs/metroSyncCron'; // ADR-074: Metro Sync — eBay sold items nightly cron
@@ -360,7 +362,8 @@ import clearanceRoutes from './routes/clearance'; // Feature #460: End-of-Sale A
 import widgetRoutes from './routes/widget'; // Public embeddable widget inventory
 
 // Import + re-export shared Prisma singleton — all controllers/services import from here or lib/prisma
-import { prisma } from './lib/prisma';
+import { prisma, startPoolMonitor } from './lib/prisma';
+import { startRedisFallbackPurge } from './lib/redis';
 import { setStockSyncRunner } from './services/cardIntake/stockSyncHook'; // 2026-10-13: card import re-syncs the one in-stock number (kept out of the intake import graph)
 import { syncItemStock } from './services/inventoryStockSync';
 export { prisma };
@@ -1109,6 +1112,21 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(`FindA.Sale backend running on port ${PORT} (HTTP + Socket.io)`);
   console.log('[boot] Card + Etsy mounts: /api/cards, /api/item-cards, /api/card-intake, /api/etsy/webhook, /api/etsy (connect + listings); both stay inert until CARD_CATALOG_ENABLED / ETSY_CONNECTOR_ENABLED are true');
+
+  // Label printing keeps one browser warm; start it with the server so the first print is quick
+  void warmLabelBrowser();
+
+  // Housekeeping timers of modules that routes and tests import too
+  startPoolMonitor();
+  startRedisFallbackPurge();
+  startViewerCleanup();
+  startLabelBatchSweep();
+  // Jobs whose files a controller imports too
+  schedulePosStrandedSaleReconcileCron();
+  scheduleDeliverabilityMonitorCrons();
+  scheduleOrganizerOnboardingDripCron();
+  scheduleGmailHealthCrons();
+  scheduleCuratorReviewCron();
 
   // S1065: one-time (self-limiting) reclassify-bounces backfill check -- no-op once caught up
   bounceSuppressService_runReclassifyBackfillIfNeeded();

@@ -13,7 +13,7 @@ import { filterBulkLotsForExport } from '../services/bulkLot/bulkLotExportFilter
 import { publicItemWhere } from '../lib/publicSaleGate'; // 2026-10-13: public feed lists only public, non-embargoed items
 import { applyKitIncludes } from '../services/itemKitListing'; // 2026-10-13: kits listed everywhere
 import { checkEligibility, buildListingEligibilityItem } from '../services/marketplaceEligibilityRules';
-import { formatSaleDate } from '../utils/saleTimeZone';
+import { formatSaleDateRange } from '../utils/saleTimeZone';
 
 // Items Facebook's rules forbid never go into a Facebook file or catalog feed.
 const facebookAllowedItems = <T>(items: T[]): T[] =>
@@ -474,7 +474,7 @@ export const exportCraigslistText = async (
     lines.push('--- SALE DETAILS ---');
     lines.push(sale.title);
     lines.push(
-      `When: ${formatSaleDate(sale, 'startDate', MM_DD_YYYY)} to ${formatSaleDate(sale, 'endDate', MM_DD_YYYY)}`
+      `When: ${formatSaleDateRange(sale, { start: MM_DD_YYYY, separator: ' to ' })}`
     );
     lines.push(
       `Where: ${sale.address}, ${sale.city}, ${sale.state || ''} ${sale.zip || ''}`.trim()

@@ -121,7 +121,7 @@ Cash transactions only. Venmo, Zelle, and payment links require a connection on 
 
 - [Settle up: reconcile sales, pay consignors, and get your payout](/guides/settlement-and-payouts)
 - [The line queue: manage walk-up traffic](/guides/line-queue)
-- [Onboard a consignor and set their split](/guides/onboard-a-consignor-and-set-their-split)`,
+- [Onboard a consignor and set their split](/guides/onboard-a-consignor)`,
 };
 
 export default entry;

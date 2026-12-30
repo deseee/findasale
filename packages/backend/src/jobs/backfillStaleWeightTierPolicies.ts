@@ -95,7 +95,7 @@
  * backfillStaleWeightTierPoliciesSweep() directly (e.g. via the internal
  * route in routes/internal.ts) until itemsExamined hits 0.
  */
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { resyncItemShippingPolicy, reviseNativeListingShippingPolicy } from '../controllers/ebayController';
 import { isEbayRateLimited } from '../lib/ebayRateLimiter';
 

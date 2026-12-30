@@ -46,7 +46,8 @@ export async function getOrganizerWeeklyStats(organizerId: string): Promise<Orga
     throw new Error(`Organizer not found: ${organizerId}`);
   }
 
-  // Get active sales (PUBLISHED or ENDED in past 30 days)
+  // Get active sales (PUBLISHED or ENDED in past 30 days). A deleted one isn't listed, but what was sold and paid there this week
+  // still counts in the totals below.
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
   const activeSales = await prisma.sale.findMany({
@@ -55,7 +56,7 @@ export async function getOrganizerWeeklyStats(organizerId: string): Promise<Orga
       status: { in: ['PUBLISHED', 'ENDED'] },
       createdAt: { gte: thirtyDaysAgo },
     },
-    select: { id: true, title: true },
+    select: { id: true, title: true, deletedAt: true },
   });
 
   // Get items sold in the past 7 days (from active/recently-ended sales)
@@ -112,6 +113,7 @@ export async function getOrganizerWeeklyStats(organizerId: string): Promise<Orga
 
   // Build active sales summary
   const activeSalesSummary: SaleSummary[] = activeSales
+    .filter((s) => !s.deletedAt)
     .map((s) => ({
       id: s.id,
       title: s.title,
@@ -396,6 +398,7 @@ export async function sendOrganizerWeeklyDigest(): Promise<void> {
         sales: {
           some: {
             status: { in: ['PUBLISHED', 'ENDED'] },
+            deletedAt: null,
             createdAt: { gte: thirtyDaysAgo },
           },
         },

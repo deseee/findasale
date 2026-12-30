@@ -190,9 +190,9 @@ export const batchAnalyzeImages = async (req: AuthRequest, res: Response): Promi
     // Fetch sale to get organizerId (needed to denormalize onto created Items)
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: SALE_ENTITLEMENT_SELECT,
+      select: { ...SALE_ENTITLEMENT_SELECT, deletedAt: true },
     });
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       res.status(404).json({ message: 'Sale not found' });
       return;
     }

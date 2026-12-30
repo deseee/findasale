@@ -39,7 +39,7 @@ You can share a city page link with anyone. They don't need an account to view i
 - **Map**: All active sales plotted as pins. Tap any pin to preview the sale.
 - **Sale list**: Scrollable list below the map, sorted by distance from city center. Each entry shows the sale name, type, distance, hours, and a sample photo.
 - **Trending items**: A row of items with recent saves and views across all the city's active sales.
-- **Sale type counts**: How many yard sales, estate sales, auctions, flea markets, and consignment events are active this weekend.
+- **Sale type counts**: How many yard sales, estate sales, auctions, flea markets, and resale listings (storefronts and consignment shops) are active.
 
 ---
 

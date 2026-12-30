@@ -2,7 +2,7 @@
  * Season standings (2026-09-29): who earned the most XP THIS season.
  *
  * WHY: the old seasonal board listed users stamped by an annual "reset" that lowered the stored
- * explorerRank but never guildXp. Every later XP award recomputes rank from guildXp (awardXp), so
+ * explorerRank but never guildXp. Every later XP award then recomputed rank from guildXp, so
  * demoted members snapped straight back and the board meant nothing. Industry standard for season
  * leaderboards (and this project's own rule, gamedesign S417 decision #14 and the guild primer line
  * "Your rank never resets. Your competition does.") is: rank is permanent, the SEASON BOARD is a
@@ -10,7 +10,8 @@
  * PointsTransaction ledger.
  *
  * WHAT COUNTS: positive ledger rows created on or after the season start (Jan 1 00:00 UTC).
- * Spends are negative rows and are ignored (spending never lowers a season score). Chargeback
+ * Spends are negative rows and are ignored (spending never lowers a season score), and so is XP given back for a
+ * refunded boost (type BOOST_REFUND): it was spent, not earned. Chargeback
  * clawbacks (type CHARGEBACK_XP_CLAWBACK) ARE subtracted so a disputed purchase does not keep a
  * place. Members flagged fraudSuspect never appear.
  *
@@ -54,6 +55,7 @@ export async function getSeasonXpLeaders(opts: {
     where: {
       createdAt,
       points: { gt: 0 },
+      type: { not: 'BOOST_REFUND' },
       user: { explorerRank: { in: [...ranks] }, fraudSuspect: false },
     },
     _sum: { points: true },

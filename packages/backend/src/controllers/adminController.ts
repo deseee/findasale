@@ -1915,7 +1915,7 @@ export const getDrilldown = async (req: AuthRequest, res: Response) => {
         prisma.sale.count({ where: { sourceName: null } }),
         prisma.sale.count({ where: { sourceName: { not: null } } }),
         prisma.sale.count({ where: { organizer: { isUnmanagedListing: false, isClaimed: true } } }),
-        prisma.sale.count({ where: { sourceName: null, status: 'PUBLISHED' } }),
+        prisma.sale.count({ where: { sourceName: null, status: 'PUBLISHED', deletedAt: null } }),
         prisma.sale.count({ where: { sourceName: null, status: 'ENDED' } }),
         prisma.sale.findMany({
           where: { sourceName: null },

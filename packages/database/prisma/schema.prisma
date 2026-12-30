@@ -200,7 +200,7 @@ model User {
   seasonalResetAt   DateTime? // Phase 2a: Most recent Jan 1 UTC seasonal reset timestamp
   rankUpHistory     Json          @default("[]") // Phase 2a: Array of { rank, timestamp, xpAtTime } for Hall of Fame + seasonal tracking
   // D-XP-002: XP Expiry System
-  lifetimeXpEarned  Int           @default(0) // Total XP ever earned (never decremented) — used for Grandmaster+ (5000+) expiry exemption
+  lifetimeXpEarned  Int           @default(0) // Total XP ever earned (only a chargeback takes the XP of the disputed purchase off) — used for Grandmaster+ (5000+) expiry exemption
   lastXpActivityAt  DateTime? // Last time XP-earning activity occurred (purchase, haul post, referral) — basis for expiry calculation
   xpExpiresAt       DateTime? // When remaining XP balance expires (computed: lastXpActivityAt + 365 days)
   xpExpiryWarned300 Boolean       @default(false) // Flag: 300-day warning (65 days remaining) notification sent

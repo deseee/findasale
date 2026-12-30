@@ -9,7 +9,7 @@
  *   - a plain item is not refused by either entry point's lot check
  */
 jest.mock('@sentry/node', () => ({ captureException: jest.fn(), captureMessage: jest.fn() }));
-jest.mock('../index', () => ({ prisma: { item: { findUnique: jest.fn(), updateMany: jest.fn() }, itemBulkLot: { findMany: jest.fn() } } }));
+jest.mock('../index', () => jest.requireMock('../lib/prisma')); // one database, whichever way it is imported
 jest.mock('../lib/prisma', () => ({ prisma: { item: { findUnique: jest.fn(), updateMany: jest.fn() }, itemBulkLot: { findMany: jest.fn() } } }));
 jest.mock('../services/notificationService', () => ({ createNotification: jest.fn() }));
 jest.mock('../services/itemStockService', () => ({ sellItemUnits: jest.fn(), InsufficientStockError: class extends Error {} }));
