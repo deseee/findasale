@@ -53,6 +53,7 @@ it.each([
   ['Desplaines', ["D'Esplaines", 'Des Plaines']],
   ['South Brunswick Township', ['South Brunswick']],
   ['Township Of Edison', ['Edison']],
+  ['Charter Township Of Kalamazoo', ['Kalamazoo']], // what counts as a township is the rule of utils/geocodedTown.ts
   ['Troy', []],
 ])('asks for %s as %p when the geocoder does not know it', (city, spellings) => {
   expect(otherWaysToWrite(city)).toEqual(spellings);

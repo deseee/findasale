@@ -13,6 +13,7 @@
 
 import axios from 'axios';
 import { NominatimUnavailableError, pagePatienceMs, searchNominatim, type NominatimPriority } from './nominatimClient';
+import { townshipName } from '../utils/geocodedTown';
 
 /** CityCoordinate.source of a centre whose match was checked to be a town of the name asked for (pickCityHit). */
 export const CHECKED_PLACE_SOURCE = 'nominatim-place';
@@ -345,14 +346,14 @@ const RUN_ON = /^(santa|north|south|mount|east|west|fort|lake|port|glen|san|des|
  */
 export function otherWaysToWrite(city: string): string[] {
   const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
-  const township = /^(.+?)\s+(?:charter\s+)?(?:township|twp\.?)$|^township\s+of\s+(.+)$/i.exec(city);
+  const township = townshipName(city);
   const twoWords = /^([a-z]{3,})\s+([a-z]{3,})$/i.exec(city);
   const runOn = RUN_ON.exec(city);
   const spellings = [
     /\bMc\s/i.test(city)
       ? city.replace(/\bMc\s+([a-z])/gi, (_m, first: string) => `Mc${first.toUpperCase()}`)
       : city.replace(/\b([ODL])([a-z]{4,})/, (_m, first: string, rest: string) => `${first}'${capital(rest)}`),
-    ...(township ? [township[1] ?? township[2]] : []),
+    ...(township ? [township] : []),
     ...(twoWords && !township ? [capital(twoWords[1] + twoWords[2])] : []),
     ...(runOn ? [`${capital(runOn[1])} ${capital(runOn[2])}`] : []),
   ];
