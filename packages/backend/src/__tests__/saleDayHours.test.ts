@@ -14,7 +14,7 @@ jest.mock('../services/revalidationService', () => ({
 }));
 
 import { prisma } from '../lib/prisma';
-import { cloneSale, createSale, getSale, redateSale, updateSale } from '../controllers/saleController';
+import { cloneSale, createSale, generateIcal, getSale, redateSale, updateSale } from '../controllers/saleController';
 import { MAX_EXPLICIT_DAYS } from '../utils/saleDays';
 
 const RUN = `sdh${Date.now()}`;
@@ -57,6 +57,38 @@ afterAll(async () => {
   await prisma.organizer.deleteMany({ where: { id: `${RUN}-o` } });
   await prisma.user.deleteMany({ where: { id: user.id } });
   await prisma.$disconnect();
+});
+
+describe('the calendar file', () => {
+  /** The start and end of every event in it. */
+  const events = async (id: string) => {
+    const res = { setHeader: jest.fn(), send: jest.fn() } as any;
+    await generateIcal({ params: { id }, headers: {}, query: {} } as any, res);
+    const ics: string = res.send.mock.calls[0][0];
+    return ics.split('BEGIN:VEVENT').slice(1).map((event) => ['DTSTART', 'DTEND', 'SEQUENCE'].map((name) => new RegExp(`${name}[:;]([^\\r]+)`).exec(event)?.[1]));
+  };
+  // Saturday 9 AM to Sunday 3 PM
+  const weekend = { startDate: new Date('2099-02-21T14:00:00Z'), endDate: new Date('2099-02-22T20:00:00Z'), status: 'PUBLISHED' };
+  const [SAT, SUN] = [['20990221T140000Z', '20990221T200000Z', '1'], ['20990222T140000Z', '20990222T200000Z', '1']];
+
+  it('has the hours of each day of a sale made here', async () => {
+    expect(await events(await stored(weekend))).toEqual([SAT, SUN]);
+  });
+
+  it('says of an import only when it starts and ends, like the sale page, and replaces an earlier download', async () => {
+    const id = await stored({ ...weekend, sourceName: 'FacebookEvents' });
+    expect(await events(id)).toEqual([['20990221T140000Z', '20990222T200000Z', '1']]);
+    expect(await shown(id)).toMatchObject({ source: 'single' });
+  });
+
+  it('has the hours that an import gave for each day', async () => {
+    const id = await stored({ ...weekend, sourceName: 'EstateSales.NET' });
+    await prisma.saleDay.createMany({ data: [
+      { saleId: id, startsAt: weekend.startDate, endsAt: new Date('2099-02-21T18:00:00Z') },
+      { saleId: id, startsAt: new Date('2099-02-22T15:00:00Z'), endsAt: weekend.endDate },
+    ] });
+    expect(await events(id)).toEqual([['20990221T140000Z', '20990221T180000Z', '1'], ['20990222T150000Z', '20990222T200000Z', '1']]);
+  });
 });
 
 describe('hours per day', () => {

@@ -25,10 +25,9 @@ const formatDate = (sale: DatedSale, field: SaleDateField): string =>
 
 /**
  * "Open 9:00 AM to 3:00 PM each day", for a sale of more days with the same hours. A start on Saturday 9 AM and an end on Sunday
- * 3 PM don't say when Saturday closes. Not for an import: its end is only the last closing (SaleHoursList.tsx has the same rule).
+ * 3 PM don't say when Saturday closes. Not for an import, whose hours in between nobody stated (resolveSaleDays).
  */
 export async function sameHoursLine(sale: DatedSale & { id: string; isOngoing?: boolean | null }): Promise<string | null> {
-  if (sale.sourceName) return null;
   const { source } = await resolveSaleDays(sale, sale.organizer?.timezone);
   return source === 'derived' ? `Open ${formatSaleTime(sale, 'startDate')} to ${formatSaleTime(sale, 'endDate')} each day` : null;
 }

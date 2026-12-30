@@ -12,6 +12,8 @@
  *   - Multi-day sales (2026-12-17): when `days` holds two or more windows, one VEVENT per day. The first
  *     day keeps the original UID (so re-importing replaces an old single long event); later days use
  *     sale-<id>-<YYYYMMDD>@finda.sale. SEQUENCE:1 marks these as newer than the old single event.
+ *   - A sale over more days whose daily hours nobody stated (an import, nights): one event from its start to its end.
+ *     SEQUENCE:1 too, so it replaces the first of the daily events that an import used to get (the later DTSTAMP wins).
  *   - Listings with days and no times (`dayOnly`): one all-day event (VALUE=DATE, end exclusive) that doesn't block the
  *     day and has no "starts in 1 hour" alarm. SEQUENCE:1 again, so it replaces an earlier download.
  *   - TEAMS "remove watermark" policy (#27b): the "Shared via FindA.Sale" footer is included unless the
@@ -32,7 +34,7 @@ export interface SaleIcsInput {
   endDate: Date;
   updatedAt?: Date | null;
   organizerName?: string | null;
-  /** Per-day open/close windows (utils/saleDays.resolveSaleDays). Two or more => one event per day. */
+  /** Per-day open/close windows (utils/saleDays.resolveSaleDays, which knows when there are none). Two or more => one event per day. */
   days?: { startsAt: Date | string; endsAt: Date | string }[] | null;
   /** The dates are days with no time (utils/saleTimeZone.datesAreDayOnly). Per-day windows, which have hours, win. */
   dayOnly?: boolean;
@@ -137,6 +139,7 @@ export function buildSaleIcs(sale: SaleIcsInput, opts: BuildSaleIcsOptions): str
   const multiDay = dayWindows.length >= 2;
   const allDay = !multiDay && sale.dayOnly === true;
   const windows = multiDay ? dayWindows : [{ start: new Date(sale.startDate), end: new Date(sale.endDate) }];
+  const overDays = !multiDay && windows[0].end.getTime() - windows[0].start.getTime() > 24 * 60 * 60 * 1000;
 
   const cityStateZip = [sale.city, [sale.state, sale.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const location = [sale.address, cityStateZip].filter(Boolean).join(', ');
@@ -173,7 +176,7 @@ export function buildSaleIcs(sale: SaleIcsInput, opts: BuildSaleIcsOptions): str
         ? [`DTSTART;VALUE=DATE:${icsUidDate(start)}`, `DTEND;VALUE=DATE:${icsUidDate(new Date(end.getTime() + 24 * 60 * 60 * 1000))}`]
         : [`DTSTART:${icsDateTime(start)}`, `DTEND:${icsDateTime(end)}`]),
     );
-    if (multiDay || allDay) lines.push('SEQUENCE:1');
+    if (multiDay || allDay || overDays) lines.push('SEQUENCE:1');
     if (sale.updatedAt) lines.push(`LAST-MODIFIED:${icsDateTime(new Date(sale.updatedAt))}`);
     lines.push(
       `SUMMARY:${icsEscapeText(sale.title)}`,

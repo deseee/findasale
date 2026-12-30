@@ -124,8 +124,9 @@ export interface SaleWithDays extends SaleDates {
 /**
  * The opening and closing time of every day, or null when only the start and end of the sale are known. An organizer who picks
  * "Same hours each day" stores exactly those two, so there every day has these hours ('derived'; the server leaves out nights,
- * days without a time and anything over two weeks). The end of an import is only its last closing, and the start of some is the
- * moment of the import, so nothing is known of the days between.
+ * days without a time, imports and anything over two weeks: resolveSaleDays in packages/backend/src/utils/saleDays.ts). The end
+ * of an import is only its last closing, so nothing is known of the days between. An answer cached before the server left
+ * imports out still calls them 'derived', so they are looked at here too.
  */
 export function saleDayWindows(sale: SaleWithDays): { startsAt: string; endsAt: string }[] | null {
   const days = sale.saleDays ?? [];

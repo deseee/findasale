@@ -14,8 +14,8 @@ interface AddToCalendarButtonProps {
   city: string;
   state: string;
   description?: string;
-  /** Per-day open/close windows from GET /sales/:id (saleDays). Two or more => one event per day. */
-  days?: { startsAt: string; endsAt: string }[];
+  /** The hours of every day (saleDayWindows in lib/saleDates.ts), null when they aren't known. Two or more => one event per day. */
+  days: { startsAt: string; endsAt: string }[] | null;
   /** From the API: the dates are days with no time, so the event is all day. */
   datesAreDayOnly?: boolean;
 }
@@ -78,6 +78,7 @@ const AddToCalendarButton: React.FC<AddToCalendarButtonProps> = ({
     const multiDay = windows.length >= 2;
     const sale = { startDate, endDate, state, datesAreDayOnly };
     const allDay = !multiDay && isDayOnly(sale, 'startDate');
+    const overDays = !multiDay && end.getTime() - start.getTime() > 24 * 60 * 60 * 1000;
     // An all-day event ends on the day after its last one.
     const dayAfterEnd = () => formatDate(new Date(Date.parse(saleDayKey(sale, 'endDate')) + 24 * 60 * 60 * 1000)).slice(0, 8);
     const events = windows.flatMap((w, i) => [
@@ -87,7 +88,7 @@ const AddToCalendarButton: React.FC<AddToCalendarButtonProps> = ({
       ...(allDay
         ? [`DTSTART;VALUE=DATE:${formatDate(w.start).slice(0, 8)}`, `DTEND;VALUE=DATE:${dayAfterEnd()}`, 'TRANSP:TRANSPARENT']
         : [`DTSTART:${formatDate(w.start)}`, `DTEND:${formatDate(w.end)}`]),
-      ...(multiDay || allDay ? ['SEQUENCE:1'] : []),
+      ...(multiDay || allDay || overDays ? ['SEQUENCE:1'] : []),
       `SUMMARY:${esc(title)}`,
       `DESCRIPTION:${esc(eventDescription)}`,
       `LOCATION:${esc(location)}`,

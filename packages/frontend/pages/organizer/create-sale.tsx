@@ -31,7 +31,7 @@ import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddres
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
 import { NO_PHOTOS, parseStoredPhotos, photosChanged, photosSentBefore, savePhotoChanges, seenPhotos, type SalePhotos } from '../../lib/salePhotos';
 import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, moveOutInstant, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, withSameHoursEachDay, type SaleHoursFields } from '../../lib/saleDateForm';
-import { draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, getOwnSale, isFinishedAs, keepDraftInTab, newDraftKey, readDraft, rememberDraftSale, saveDraft as storeDraft, saveDraftPhotos, saveDraftSale, type DraftSale } from '../../lib/saleDraft';
+import { draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, forgetPhotosSent, getOwnSale, isFinishedAs, keepDraftInTab, newDraftKey, photosSentFor, readDraft, rememberDraftSale, rememberPhotosSent, saveDraft as storeDraft, saveDraftPhotos, saveDraftSale, type DraftSale } from '../../lib/saleDraft';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -2534,6 +2534,7 @@ const CreateSalePage: React.FC = () => {
   // 2026-10-23 (first-sale QA): the draft is kept per browser, so on a shared device one account's half-finished sale showed
   // up in another account's wizard. Runs once the signed-in user is known; the page shows its loading state until then.
   const [draftOwnerChecked, setDraftOwnerChecked] = useState(false);
+  const draftOwner = useRef<string | null>(null); // whose form this is
   useEffect(() => {
     if (authLoading || !user?.id || draftOwnerChecked) return;
     forgetOthersDrafts(user.id);
@@ -2550,8 +2551,14 @@ const CreateSalePage: React.FC = () => {
       setLastSaved(own && new Date(own.savedAt));
     }
     if (own) keepDraftInTab(own);
+    draftOwner.current = user.id;
     setDraftOwnerChecked(true);
   }, [authLoading, user?.id, draftOwnerChecked, restored]);
+
+  // The photos of a new sale that was sent to the server without an answer so far. Also written down in the browser, because the
+  // page may be loaded again before the next try (rememberPhotosSent in lib/saleDraft.ts).
+  const photosSent = useRef<string[]>([]);
+  const photosSentEarlier = useCallback(() => [...photosSent.current, ...photosSentFor(form.draftKey)], [form.draftKey]);
 
   // A draft that is on the server already: its photos.
   const serverSaleId = serverSale?.id;
@@ -2565,7 +2572,8 @@ const CreateSalePage: React.FC = () => {
         if (data?.status !== 'DRAFT') return setServerSale(null); // published meanwhile: this form doesn't touch it any more
         if (photosKnownFor.current !== serverSaleId) { // else it was saved meanwhile, and this answer is the older one
           photosKnownFor.current = serverSaleId;
-          setPhotos(p => seenPhotos(p, data?.photoUrls));
+          const sent = photosSentEarlier();
+          setPhotos(p => seenPhotos(photosSentBefore(p, sent, data?.photoUrls), data?.photoUrls));
         }
         setPhotosLoading('done');
       })
@@ -2580,18 +2588,16 @@ const CreateSalePage: React.FC = () => {
       current = false;
       setPhotosLoading('done');
     };
-  }, [draftOwnerChecked, serverSaleId, photosAttempt, form.draftKey]);
+  }, [draftOwnerChecked, serverSaleId, photosAttempt, form.draftKey, photosSentEarlier]);
 
   // Set once the sale of this form is on its own. The page can stay open after that (the "is live" screen, the PRO pop-up, the
   // way to add-items), and the autosave would bring the finished form back as the draft of the next sale.
   const wizardDone = useRef(false);
-  // The photos of a new sale that was sent to the server without an answer so far.
-  const photosSent = useRef<string[]>([]);
 
-  // Auto-save in this browser: on every step transition, every 30 seconds, when the photos were changed and when the page goes away
+  // Auto-save in this browser: on every step transition, every 30 seconds, when the photos were changed and when the page is left
   const saveDraft = useCallback(() => {
-    // Never write (or overwrite) a draft before it is known whose it is.
-    if (!user?.id || !draftOwnerChecked || wizardDone.current) return;
+    // Never write (or overwrite) a draft before it is known whose it is, and not under the name of whoever signed in since.
+    if (!user?.id || !draftOwnerChecked || draftOwner.current !== user.id || wizardDone.current) return;
     if (isFinishedAs(form.draftKey, () => payloadContent(salePayload(form, photos.urls)))) return; // in another tab
     const now = new Date();
     if (storeDraft({ form: { ...form }, photos: JSON.stringify(photos), savedAt: now.getTime(), owner: user.id })) {
@@ -2609,18 +2615,32 @@ const CreateSalePage: React.FC = () => {
     saveDraft();
   }, [photoEdits, saveDraft]);
 
-  // A reload, a closed tab, or another app on a phone, which may never come back to this page. Only what is new: a form
-  // nobody touched makes no draft, and a tab left open doesn't replace the later draft of another one.
+  // Nobody asked for these saves, so only what is new: a form nobody touched makes no draft, and a tab left open doesn't replace
+  // the later draft of another one.
+  const saveIfNew = useCallback(() => {
+    if (draftContent(form, photos) !== keptContent.current) saveDraft();
+  }, [form, photos, saveDraft]);
+
   useEffect(() => {
-    const save = () => { if (draftContent(form, photos) !== keptContent.current) saveDraft(); };
-    const onVisibility = () => { if (document.visibilityState === 'hidden') save(); };
-    window.addEventListener('pagehide', save);
+    const id = setInterval(saveIfNew, 30_000);
+    return () => clearInterval(id);
+  }, [saveIfNew]);
+
+  // A reload, a closed tab, or another app on a phone, which may never come back to this page.
+  useEffect(() => {
+    const onVisibility = () => { if (document.visibilityState === 'hidden') saveIfNew(); };
+    window.addEventListener('pagehide', saveIfNew);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.removeEventListener('pagehide', save);
+      window.removeEventListener('pagehide', saveIfNew);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [form, photos, saveDraft]);
+  }, [saveIfNew]);
+
+  // A link to another page of the site, or Back: the browser says nothing then, the page is only taken off the screen.
+  const saveOnLeaving = useRef(saveIfNew);
+  useEffect(() => { saveOnLeaving.current = saveIfNew; }, [saveIfNew]);
+  useEffect(() => () => saveOnLeaving.current(), []);
 
   // Is a restored draft out of date? Any set start or end date before today counts.
   const restoredDraftIsStale = (() => {
@@ -2649,12 +2669,6 @@ const CreateSalePage: React.FC = () => {
     if (typeof window !== 'undefined') window.scrollTo(0, 0);
     showToast('Started a new sale.', 'success');
   };
-
-  // Auto-save periodically
-  useEffect(() => {
-    const id = setInterval(saveDraft, 30_000);
-    return () => clearInterval(id);
-  }, [saveDraft]);
 
   // An address needs its city and state, or nobody ever finds it on the map. A full address typed in the address line is
   // spread over the empty boxes. False (with a message) when the organizer has to complete or correct it.
@@ -2763,6 +2777,8 @@ const CreateSalePage: React.FC = () => {
 
   const photosAreSaved = (saleId: string, now: string[] | undefined) => {
     photosKnownFor.current = saleId;
+    photosSent.current = [];
+    forgetPhotosSent(form.draftKey);
     setPhotosLoading('done');
     setPhotos(p => seenPhotos(p, now ?? p.saved));
     // In this browser too, or a photo removed from the sale later would count as added here when the draft is restored.
@@ -2797,9 +2813,8 @@ const CreateSalePage: React.FC = () => {
         // status is never accepted by the sale schema; leave it out of the update. Photos go by themselves, if changed here.
         const { status: _status, photoUrls: _photoUrls, ...updateBody } = payload;
         const { data, oldPinKept } = await saveSale(api, existing.id, { ...updateBody, onlyIfDraft: true });
-        const here = photosSentBefore(photos, photosSent.current, data?.photoUrls);
+        const here = photosSentBefore(photos, photosSentEarlier(), data?.photoUrls);
         const savedPhotos = photosChanged(here) ? await savePhotoChanges(api, existing.id, here, data?.photoUrls) : data?.photoUrls;
-        photosSent.current = [];
         photosAreSaved(existing.id, savedPhotos);
         const record: DraftSale = { ...existing, savedAs: content };
         rememberDraftSale(form.draftKey, record, user?.id ?? '');
@@ -2817,6 +2832,7 @@ const CreateSalePage: React.FC = () => {
       create: async (idempotencyKey, update) => {
         const { lat, lng, ...withoutPin } = payload; // a new sale has no old position to drop
         photosSent.current = [...photosSent.current, ...payload.photoUrls];
+        rememberPhotosSent(form.draftKey, payload.photoUrls, user?.id ?? '');
         const response = await api.post('/sales', { ...(lat === null || lng === null ? withoutPin : payload), idempotencyKey });
         const record: DraftSale = {
           id: response.data.id,
@@ -2833,7 +2849,6 @@ const CreateSalePage: React.FC = () => {
           setServerSale(made);
           return update(made);
         }
-        photosSent.current = [];
         photosAreSaved(record.id, payload.photoUrls);
         rememberDraftSale(form.draftKey, record, user?.id ?? '');
         setServerSale(record);

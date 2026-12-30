@@ -3,7 +3,7 @@
  * live. The page saves its form every 30 seconds, also on the "is live" screen. That brought the finished form back as the
  * draft of the next sale, and publishing the next one replaced the name, address and dates of the live sale. A second tab with
  * the same draft did the same.
- * And what is typed or uploaded is still there when the page is loaded again before the 30 seconds are over.
+ * And what is typed or uploaded is still there when the page is loaded again, or left by a link, before the 30 seconds are over.
  * Run: npm test   (node:test through tsx)
  */
 import { afterEach, mock, test } from 'node:test';
@@ -104,7 +104,8 @@ const api = { get: (url: string) => call('GET')(url), put: call('PUT'), post: ca
 
 // ── the page, with everything around it that isn't about the sale replaced ──
 
-const user = { id: 'me', email: 'me@example.com', roles: ['USER', 'ORGANIZER'], emailVerified: true };
+const ME = { id: 'me', email: 'me@example.com', roles: ['USER', 'ORGANIZER'], emailVerified: true };
+let user = ME;
 let pushes: string[] = [];
 const router = { isReady: true, query: {}, pathname: '/', asPath: '/', push: async (to: string) => { pushes.push(to); return true; }, replace: async () => true, prefetch: async () => undefined, events: { on() {}, off() {} } };
 const toasts = { showToast: () => undefined };
@@ -153,10 +154,19 @@ class Tab {
     await this.do(() => this.root.render(React.createElement(CreateSalePage)));
     return this;
   }
-  async close() {
+  /** To another page of the site, by a link: this one is taken off the screen, and pagehide never comes. */
+  async byLink() {
     await this.do(() => this.root.unmount());
     this.box.remove();
     open.delete(this);
+    return this;
+  }
+  /** The tab is gone, or loaded again. The browser doesn't take the page apart then, so what that would store doesn't count. */
+  async close() {
+    const kept = [localStorage, this.session];
+    [localStorage, this.session] = [new Store(), new Store()];
+    await this.byLink();
+    [localStorage, this.session] = kept;
   }
   async reload() { await this.close(); return this.open(); }
   /** Longer than the autosave waits. */
@@ -239,6 +249,7 @@ const open = new Set<Tab>();
 afterEach(async () => {
   for (const tab of Array.from(open)) await tab.close();
   localStorage = new Store();
+  user = ME;
   sales = [];
   keys.clear();
   scrolledTo = null;
@@ -610,3 +621,94 @@ test('"Start fresh" stays fresh when the page is left', async () => {
   await tab.reload();
   assert.equal(tab.name(), '');
 });
+
+test('a tab left open with nothing in it stays away from the draft of another tab', async () => {
+  const empty = await new Tab().open();
+  const tab = await new Tab().open();
+  await tab.pick('YARD');
+  await tab.type(/Sale name/, 'Weekend sale');
+  await tab.halfAMinute(); // of both tabs: the empty one is first in line, then the other one
+  await tab.close();
+  await empty.halfAMinute();
+  await empty.byLink();
+  assert.equal(empty.session.items.size, 0);
+  assert.equal(JSON.parse(localStorage.getItem('findasale_create_sale_draft')!).title, 'Weekend sale');
+  assert.equal((await new Tab().open()).name(), 'Weekend sale');
+});
+
+test('the 30 seconds still save what was typed', async () => {
+  const tab = await new Tab().open();
+  await tab.pick('YARD');
+  await tab.type(/Sale name/, 'Weekend sale');
+  await tab.halfAMinute();
+  await tab.reload();
+  assert.equal(tab.name(), 'Weekend sale');
+});
+
+test('what was typed a moment ago is there after going to another page by a link', async () => {
+  const tab = await new Tab().open();
+  await tab.byLink();
+  assert.deepEqual(drafts(), []); // nothing typed, nothing kept
+  await tab.open();
+  await tab.pick('YARD');
+  await tab.type(/Sale name/, 'Weekend sale');
+  await tab.byLink();
+  assert.equal((await tab.open()).name(), 'Weekend sale');
+  await tab.type(/Sale name/, 'Summer sale');
+  await tab.byLink();
+  assert.equal((await new Tab().open()).name(), 'Summer sale'); // in the copy of the browser too
+});
+
+test("leaving a sale that is live by a link doesn't make it the next draft", async () => {
+  for (const exit of ['publish', 'add items'] as const) {
+    const tab = await new Tab().open();
+    await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+    await (exit === 'publish' ? tab.publish() : tab.click(/Save draft & exit/));
+    await tab.byLink();
+    assert.deepEqual(drafts(), []);
+    assert.equal(tab.session.items.size, 0);
+  }
+});
+
+test('what one account typed is not kept as the draft of the next one', async () => {
+  const tab = await new Tab().open();
+  await tab.pick('YARD');
+  user = { ...ME, id: 'someone else' };
+  await tab.type(/Sale name/, 'Weekend sale'); // the page finds out who is signed in now
+  await tab.halfAMinute();
+  await tab.byLink();
+  assert.deepEqual(drafts(), []);
+  assert.equal(tab.session.items.size, 0);
+});
+
+for (const [then, also] of [['published', null], ['published, and the photos fail once', /^PUT .sales.s1/], ['opened again after a failed try', /^PUT .sales.s1/]] as const) {
+  test(`the sale was made but the answer got lost, then a reload and one photo less: it stays away (${then})`, async () => {
+    const tab = await atPhotos();
+    await tab.upload(3);
+    await tab.toReview();
+    failure = { on: /^POST \/sales$/, when: 'after' };
+    await tab.publish();
+    assert.deepEqual(sales[0].photoUrls, ['photo-1', 'photo-2', 'photo-3']);
+    failure = null;
+    await tab.reload();
+    await tab.toPhotos();
+    await tab.press('Remove photo 2');
+    sales[0].photoUrls = ['photo-1', 'photo-2', 'photo-3', 'from the phone']; // added elsewhere: that one stays
+    await tab.toReview();
+    if (also) {
+      failure = { on: also, when: 'before', status: 500 };
+      await tab.publish();
+      failure = null;
+      if (then.startsWith('opened')) {
+        await tab.reload();
+        await tab.toPhotos();
+        assert.deepEqual(tab.photos(), ['photo-1', 'photo-3', 'from the phone']);
+        await tab.toReview();
+      }
+    }
+    await tab.publish();
+    assert.match(tab.text(), /is live/);
+    assert.deepEqual(sales.map((s) => s.photoUrls), [['photo-1', 'photo-3', 'from the phone']]);
+    assert.doesNotMatch(localStorage.getItem('findasale_create_sale_draft_server_sales')!, /photosSent/);
+  });
+}

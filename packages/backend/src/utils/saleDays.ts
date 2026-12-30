@@ -11,7 +11,12 @@
  *                  start's local opening time and the end's local closing time. This matches how the
  *                  create-sale form works (one start time and one end time that apply to every day).
  *   3. "single":   anything else (one-day sales, date-only sales, ongoing storefronts, overnight hours,
- *                  very long windows) keeps the old single startDate -> endDate window.
+ *                  very long windows) keeps the old single startDate -> endDate window. So does an imported sale: its
+ *                  start and end are not a form's "same hours each day". The end is only the last closing, and the start
+ *                  of some is the moment of the import, so daily hours would be hours that nobody stated.
+ *
+ * resolveSaleDays is the one place that decides this, for the calendar file, the marketing kit and, as saleDaysSource in
+ * GET /sales/:id, for the website (saleDayWindows in packages/frontend/lib/saleDates.ts).
  *
  * Every database read/write here is wrapped so that a missing SaleDay table (migration not yet applied)
  * degrades to "no explicit days" instead of failing the request.
@@ -261,6 +266,8 @@ export interface SaleForDays {
   endDate: Date | string;
   state?: string | null;
   isOngoing?: boolean | null;
+  /** Set on an imported listing. Required, so a query that forgets it doesn't compile. */
+  sourceName: string | null;
 }
 
 /** The windows to show and to put in the calendar file, with where they came from. */
@@ -276,7 +283,7 @@ export async function resolveSaleDays(
   const explicit = preloadedExplicit ?? (await loadSaleDays(sale.id));
   if (explicit.length > 0) return { days: explicit, source: 'explicit', timeZone };
 
-  if (!sale.isOngoing) {
+  if (!sale.isOngoing && !sale.sourceName) {
     const derived = deriveDailyWindows(start, end, timeZone);
     if (derived) return { days: derived, source: 'derived', timeZone };
   }

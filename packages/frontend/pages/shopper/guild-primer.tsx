@@ -77,7 +77,7 @@ const GuildPrimerPage = () => {
   const [expandedRank, setExpandedRank] = useState<ExplorerRank | null>(null);
 
   const currentRank = xpProfile?.explorerRank as ExplorerRank | undefined;
-  const currentXp = xpProfile?.guildXp ?? 0;
+  const spendableXp = xpProfile?.spendableXp ?? 0;
   const rankProgress = xpProfile?.rankProgress;
 
   return (
@@ -111,8 +111,8 @@ const GuildPrimerPage = () => {
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm text-warm-600 dark:text-warm-400 mb-1">Current XP</p>
-                    <p className="text-2xl font-bold text-purple-600 dark:text-purple-300">{currentXp.toLocaleString()}</p>
+                    <p className="text-sm text-warm-600 dark:text-warm-400 mb-1">XP to spend</p>
+                    <p className="text-2xl font-bold text-purple-600 dark:text-purple-300">{spendableXp.toLocaleString()}</p>
                   </div>
                 </div>
 
@@ -130,7 +130,7 @@ const GuildPrimerPage = () => {
                       />
                     </div>
                     <p className="text-xs text-warm-600 dark:text-warm-400">
-                      {rankProgress.currentXp.toLocaleString()} / {rankProgress.nextRankXp.toLocaleString()} XP
+                      {rankProgress.currentXp.toLocaleString()} / {rankProgress.nextRankXp.toLocaleString()} XP earned. XP you spend still counts here.
                     </p>
                   </>
                 )}

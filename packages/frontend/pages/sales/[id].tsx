@@ -5,7 +5,7 @@ import { buildSaleProductsJsonLd } from '@/lib/seo/productJsonLd';
 import { logIsrWrite } from '@/lib/isrWriteLogger'; // ADR-2026-09-16: ISR regeneration logging
 import { isValidSaleId, goneSaleRedirectPath, isThinSale } from '@/lib/seo/salePage'; // 2026-11-19: GSC 404 cleanup
 import { canonicalCitySlug } from '../../lib/seo/citySlug';
-import { formatSaleDate, saleIsoDate, SHORT_DAY_AND_YEAR, formatSaleDateRange } from '../../lib/saleDates';
+import { formatSaleDate, saleDayWindows, saleIsoDate, SHORT_DAY_AND_YEAR, formatSaleDateRange } from '../../lib/saleDates';
 import { removePhoto } from '../../lib/salePhotos';
 import SaleHoursList from '../../components/SaleHoursList';
 import Head from 'next/head';
@@ -1587,7 +1587,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                           {user && <div className="flex-1 min-w-0"><RemindMeButton saleId={sale.id} saleName={sale.title} disabled={saleHasEnded} /></div>}
                           <div className="flex-1 min-w-0"><SaleShareButton saleId={sale.id} saleTitle={sale.title} saleLocation={`${sale.city}, ${sale.state}`} saleDate={sale.startDate} userId={user?.id} /></div>
                           {!saleHasEnded && (
-                            <div className="flex-1 min-w-0"><AddToCalendarButton saleId={sale.id} title={sale.title} startDate={sale.startDate} endDate={sale.endDate} address={sale.address} city={sale.city} state={sale.state} description={sale.description} days={sale.saleDays} datesAreDayOnly={sale.datesAreDayOnly} /></div>
+                            <div className="flex-1 min-w-0"><AddToCalendarButton saleId={sale.id} title={sale.title} startDate={sale.startDate} endDate={sale.endDate} address={sale.address} city={sale.city} state={sale.state} description={sale.description} days={saleDayWindows(sale)} datesAreDayOnly={sale.datesAreDayOnly} /></div>
                           )}
                         </div>
                         {/* Primary CTA: Going */}

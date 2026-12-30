@@ -10,9 +10,13 @@ import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import SaleHoursList from '../../components/SaleHoursList';
-import { saleIsoDate, type SaleWithDays } from '../saleDates';
+import { saleDayWindows, saleIsoDate, type SaleWithDays } from '../saleDates';
 
-const { deriveDailyWindows } = require('../../../backend/src/utils/saleDays') as { deriveDailyWindows: (start: Date, end: Date, timeZone: string) => { startsAt: Date; endsAt: Date }[] | null };
+type Days = { startsAt: Date; endsAt: Date }[];
+const { deriveDailyWindows, resolveSaleDays } = require('../../../backend/src/utils/saleDays') as {
+  deriveDailyWindows: (start: Date, end: Date, timeZone: string) => Days | null;
+  resolveSaleDays: (sale: object, zone: string, stored: Days) => Promise<{ source: string; days: Days }>;
+};
 
 /** What GET /sales/:id sends (resolveSaleDays). */
 function sale(startDate: string, endDate: string, over: SaleWithDays = {}): SaleWithDays {
@@ -51,6 +55,17 @@ test('days with hours of their own keep them, imported or not', () => {
   // One evening past midnight is one day, not two.
   const night = { startsAt: '2027-02-19T23:00:00.000Z', endsAt: '2027-02-20T06:00:00.000Z' };
   assert.deepEqual(lines(sale(night.startsAt, night.endsAt, { saleDays: [night], saleDaysSource: 'explicit' })), ['Friday, February 19: 6:00 PM – 1:00 AM']);
+});
+
+test('the server says the same: it has daily hours for the calendar file exactly when this list does', async () => {
+  const nights = ['2027-02-19T23:00:00.000Z', '2027-02-21T06:00:00.000Z'];
+  for (const [startDate, endDate] of [[SAT_9, SUN_3], nights, ['2027-02-20T00:00:00.000Z', '2027-02-21T23:59:59.000Z']]) {
+    for (const sourceName of [null, 'FacebookEvents', 'GarageSaleFinder']) {
+      const { source, days } = await resolveSaleDays({ id: 's', startDate, endDate, state: 'MI', sourceName }, 'America/Detroit', []);
+      assert.equal(saleDayWindows(sale(startDate, endDate, { sourceName })) !== null, days.length > 1, `${startDate} ${sourceName}`);
+      assert.equal(source, days.length > 1 ? 'derived' : 'single');
+    }
+  }
 });
 
 test('one day, and days without a time, stay as they were', () => {
