@@ -203,7 +203,7 @@ export const createSquarePayment = async (req: AuthRequest, res: Response) => {
 
     const eligibility = await assertSaleCanAcceptSquarePayment({
       prisma,
-      sale: { id: item.sale!.id, status: item.sale!.status, paymentsHeldAt: item.sale!.paymentsHeldAt },
+      sale: { id: item.sale!.id, status: item.sale!.status, deletedAt: item.sale!.deletedAt, paymentsHeldAt: item.sale!.paymentsHeldAt },
       organizerSquareMerchantId: item.sale!.organizer.squareMerchantId,
       organizerSquareOnboarded: item.sale!.organizer.squareOnboarded,
     });
@@ -874,7 +874,7 @@ export const createSquareCartPayment = async (req: AuthRequest, res: Response) =
 
     const cartEligibility = await assertSaleCanAcceptSquarePayment({
       prisma,
-      sale: { id: saleId, status: items[0].sale!.status, paymentsHeldAt: items[0].sale!.paymentsHeldAt },
+      sale: { id: saleId, status: items[0].sale!.status, deletedAt: items[0].sale!.deletedAt, paymentsHeldAt: items[0].sale!.paymentsHeldAt },
       organizerSquareMerchantId: organizer?.squareMerchantId,
       organizerSquareOnboarded: organizer?.squareOnboarded,
     });

@@ -1,6 +1,6 @@
 /**
  * Follow-up rules for the Hunt Pass that Grandmaster rank includes:
- *  - one rank rule (lib/explorerRank): the higher of the stored rank and the rank the balance reaches;
+ *  - one rank rule (lib/explorerRank): the higher of the stored rank and the rank the XP ever earned reaches;
  *  - no included pass, and no place in the Collector's League, for flagged, suspended or deleted accounts;
  *  - a paying Grandmaster is told once, ever, and nothing about their subscription changes;
  *  - a sign-up charge Square never answered is only ever looked up for them, never sent again.
@@ -159,22 +159,26 @@ describe('one rank rule', () => {
     expect(rankForXp(xp as number)).toBe(rank);
   });
 
-  it('is the higher of the stored rank and the balance rank', () => {
+  it('is the higher of the stored rank and the rank of the XP ever earned', () => {
     expect(effectiveRank({ explorerRank: 'GRANDMASTER', guildXp: 3 })).toBe('GRANDMASTER'); // spent it since
     expect(effectiveRank({ explorerRank: 'SAGE', guildXp: 12000 })).toBe('GRANDMASTER'); // the stored rank lags
+    expect(effectiveRank({ explorerRank: 'SCOUT', guildXp: 40, lifetimeXpEarned: 5000 })).toBe('SAGE'); // spent XP still counts
+    expect(effectiveRank({ explorerRank: 'SCOUT', guildXp: 5000, lifetimeXpEarned: 0 })).toBe('SAGE'); // XP from before the lifetime total
+    expect(effectiveRank({ explorerRank: 'SCOUT', guildXp: 12000, lifetimeXpEarned: 12000, fraudSuspect: true })).toBe('SCOUT'); // keeps what it has
     expect(effectiveRank({ explorerRank: 'SCOUT' })).toBe('SCOUT');
     expect(effectiveRank(null)).toBe('INITIATE');
     expect(higherRank('nonsense', 'SCOUT')).toBe('SCOUT');
     expect(higherRank(null, undefined)).toBe('INITIATE');
   });
 
-  it('withHeldRank shows the rank and drops the balance', () => {
-    expect(withHeldRank({ id: 'u', name: 'Gina', explorerRank: 'SAGE', guildXp: 12500 })).toEqual({ id: 'u', name: 'Gina', explorerRank: 'GRANDMASTER' });
+  it('withHeldRank shows the rank and drops what it was worked out from', () => {
+    expect(withHeldRank({ id: 'u', name: 'Gina', explorerRank: 'SAGE', guildXp: 500, lifetimeXpEarned: 12500, fraudSuspect: false })).toEqual({ id: 'u', name: 'Gina', explorerRank: 'GRANDMASTER' });
   });
 
   it('the where-fragment selects the same members as the rule', () => {
-    const rows = [member('a', { explorerRank: 'SAGE' }), member('b', { guildXp: 5000 }), member('c', { explorerRank: 'RANGER', guildXp: 4999 })];
-    expect(rows.filter((r) => fits(r, rankAtLeastWhere('SAGE'))).map((r) => r.id)).toEqual(['a', 'b']);
+    const rows = [member('a', { explorerRank: 'SAGE' }), member('b', { guildXp: 5000 }), member('c', { explorerRank: 'RANGER', guildXp: 4999, lifetimeXpEarned: 4999 }), member('d', { guildXp: 10, lifetimeXpEarned: 5000 })];
+    expect(rows.filter((r) => fits(r, rankAtLeastWhere('SAGE'))).map((r) => r.id)).toEqual(['a', 'b', 'd']);
+    expect(rows.filter((r) => rankForXp(5000) === effectiveRank(r)).map((r) => r.id)).toEqual(['a', 'b', 'd']);
   });
 
   it('a lagging stored rank already holds the pass', () => {

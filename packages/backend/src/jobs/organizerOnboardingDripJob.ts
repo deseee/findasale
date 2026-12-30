@@ -520,4 +520,7 @@ export async function runOrganizerOnboardingDrip(): Promise<void> {
 }
 
 // Daily at 11:00 UTC — adjacent to, but distinct from, outwardEmailAutomationsJob's 10:00 UTC slot.
-cron.schedule('0 11 * * *', cronGuard({ jobName: 'organizerOnboardingDrip' }, runOrganizerOnboardingDrip));
+/** Called by index.ts, never when this file is imported: a controller imports it too, and so does every test of its routes. */
+export function scheduleOrganizerOnboardingDripCron(): void {
+  cron.schedule('0 11 * * *', cronGuard({ jobName: 'organizerOnboardingDrip' }, runOrganizerOnboardingDrip));
+}

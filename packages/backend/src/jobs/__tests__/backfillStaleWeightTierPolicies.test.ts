@@ -1,7 +1,7 @@
 const mockFindMany = jest.fn();
 const mockResync = jest.fn();
 const mockRevise = jest.fn();
-jest.mock('../../index', () => ({ prisma: { item: { findMany: (...a: any[]) => mockFindMany(...a) } } }));
+jest.mock('../../lib/prisma', () => ({ prisma: { item: { findMany: (...a: any[]) => mockFindMany(...a) } } }));
 jest.mock('../../controllers/ebayController', () => ({
   resyncItemShippingPolicy: (...a: any[]) => mockResync(...a),
   reviseNativeListingShippingPolicy: (...a: any[]) => mockRevise(...a),

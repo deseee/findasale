@@ -1,13 +1,13 @@
 import { Response } from 'express';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import type { Prisma } from '@prisma/client';
-import { newItemIdsFor } from '../services/itemSearchService';
+import { newItemIdsFor, newlyPublicFrom } from '../services/itemSearchService';
 import { categoryWhere } from '../utils/categoryFilter';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { parseRarityFilter, rarityWhere } from '../utils/rarityFilter';
 import { notEmbargoedForViewerWhere, viewerEarlyAccess } from '../lib/saleLocationPrivacy';
-import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Feature #595: match same public-item visibility rules as /api/search
+import { searchableItemGates } from '../lib/publicSaleGate'; // Feature #595: match same public-item visibility rules as /api/search
 
 export interface SearchFilters {
   q: string;
@@ -183,14 +183,101 @@ export const updateSavedSearch = async (req: AuthRequest, res: Response) => {
 // Early access (2026-12-30): an item is announced only once this member can see it, by their own pass or rank. An item
 // that was still held for them at the last check and is open now counts as new too. Its createdAt lies before the cursor
 // by then, so without that rule no Rare or Legendary item would ever be announced to a member who waits for them. A member
-// whose pass was still running at the last check had nothing held then. itemSearchService's newItemIdsFor holds a search
-// text to the same rule.
-const newForMemberWhere = (member: unknown, since: Date): Prisma.ItemWhereInput => ({
-  OR: [
-    { createdAt: { gt: since } },
-    ...(viewerEarlyAccess(member, since).everything ? [] : [{ NOT: notEmbargoedForViewerWhere(member, since) }]),
-  ],
-});
+// whose pass was still running at the last check had nothing held then. An item drafted before the last check and
+// published after it is new as well, by itself or together with its sale (newlyPublic). itemSearchService's newItemIdsFor
+// holds a search text to the same rule.
+const newForMemberWhere = (member: unknown, since: Date, now: Date, stampedSince: Date | null): Prisma.ItemWhereInput => {
+  const { everything } = viewerEarlyAccess(member, since);
+  const legendary: Prisma.ItemWhereInput[] = [{ isLegendary: true }, { rarity: 'LEGENDARY' }];
+  const from = newlyPublicFrom(since, stampedSince);
+  return {
+    OR: [
+      { createdAt: { gt: since } },
+      ...(everything ? [] : [{ NOT: notEmbargoedForViewerWhere(member, since) }]),
+      ...(from ? [{ legendaryVisibleAt: { gt: from.plain, lte: now }, NOT: { OR: legendary } }] : []),
+      // Everyone else hears of a Legendary item through its hold
+      ...(from && everything ? [{ legendaryVisibleAt: { gt: from.legendary }, OR: legendary }] : []),
+    ],
+  };
+};
+
+/** The row the backfill of Item.legendaryVisibleAt leaves behind (migration z20261229000002). */
+const BACKFILL_DONE = '__backfill_done__';
+
+// An alert names this many items. `count` says how many there really are, and `searchPath` opens the search with all of them.
+const ITEMS_IN_ALERT = 5;
+/** Postgres allows 32767 bound values in a statement. */
+const IDS_PER_QUERY = 5000;
+
+const ALERT_ITEM_SELECT = {
+  id: true,
+  title: true,
+  price: true,
+  saleId: true,
+  sale: { select: { title: true, city: true, state: true } },
+} as const;
+type AlertItem = Prisma.ItemGetPayload<{ select: typeof ALERT_ITEM_SELECT }>;
+type AlertWhere = Prisma.ItemWhereInput & { AND: Prisma.ItemWhereInput[] };
+
+/** Is this sale inside the saved radius? Haversine, same formula as wishlistAlertService.ts. No filter without one. */
+const radiusFilter = (filters: any): ((sale: { lat: number | null; lng: number | null }) => boolean) | null => {
+  if (filters.lat == null || filters.lng == null || filters.radius == null) return null;
+  const lat1 = Number(filters.lat);
+  const lng1 = Number(filters.lng);
+  const radiusMiles = Number(filters.radius);
+  const R = 3959;
+  return (s) => {
+    if (s.lat == null || s.lng == null) return false;
+    const dLat = ((s.lat - lat1) * Math.PI) / 180;
+    const dLng = ((s.lng - lng1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) * Math.cos((s.lat * Math.PI) / 180) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c <= radiusMiles;
+  };
+};
+
+/**
+ * Every new match counted, and the newest few to name. ids is what the search text finds, newest first (null: no text).
+ * The radius is worked out per sale, before anything is counted or cut off, so a match nearby never hides behind newer
+ * ones far away.
+ */
+async function findNewMatches(
+  where: AlertWhere,
+  ids: string[] | null,
+  isNear: ReturnType<typeof radiusFilter>
+): Promise<{ count: number; items: AlertItem[] }> {
+  let count = 0;
+  const items: AlertItem[] = [];
+  for (let start = 0; ids === null ? start === 0 : start < ids.length; start += IDS_PER_QUERY) {
+    const gates = ids === null ? where.AND : [...where.AND, { id: { in: ids.slice(start, start + IDS_PER_QUERY) } }];
+    let part: AlertWhere = { ...where, AND: gates };
+    if (isNear) {
+      const sales = await prisma.sale.findMany({ where: { items: { some: part } }, select: { id: true, lat: true, lng: true } });
+      part = { ...where, AND: [...gates, { saleId: { in: sales.filter(isNear).map((sale) => sale.id) } }] };
+    }
+    const wanted = ITEMS_IN_ALERT - items.length;
+    const newest = wanted > 0
+      ? await prisma.item.findMany({ where: part, select: ALERT_ITEM_SELECT, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: wanted })
+      : [];
+    items.push(...newest);
+    count += newest.length < wanted ? newest.length : await prisma.item.count({ where: part });
+  }
+  return { count, items };
+}
+
+/** The Items tab of /search with a saved search's filters (prices in cents), newest first. Mirrors buildSearchHref in the frontend. */
+function savedSearchPath(filters: any): string {
+  const params = new URLSearchParams();
+  for (const key of ['q', 'category', 'condition', 'rarity', 'saleStatus', 'saleType', 'saleSubtype', 'priceMin', 'priceMax']) {
+    const value = String(filters[key] ?? '').trim();
+    if (value && !(key === 'saleStatus' && value === 'all')) params.set(key, value);
+  }
+  params.set('tab', 'items');
+  params.set('sort', 'newest');
+  return `/search?${params.toString()}`;
+}
 
 // GET /api/saved-searches/check-new — poll for items matching notify-enabled saved searches
 // Feature #595: Saved-Search Desktop Deal Alerts. Called periodically by the browser extension's
@@ -199,9 +286,10 @@ const newForMemberWhere = (member: unknown, since: Date): Prisma.ItemWhereInput 
 // search's lastNotifiedAt cursor — or the search's own createdAt on the very first check, so a
 // freshly-saved search doesn't immediately dump its entire historical backlog as "new". The cursor
 // advances to now() on every check regardless of whether a match was found, so re-polling never
-// re-scans the same window twice. The search text is looked for by itemSearchService and the filters
-// below mean the same as there, so an alert only ever matches what that saved search would actually
-// return if re-run.
+// re-scans the same window twice. That is only right because every match up to now is counted in the
+// answer: a search whose check fails keeps its cursor, and its matches come with the next check.
+// The search text is looked for by itemSearchService and the filters below mean the same as there, so
+// an alert only ever matches what that saved search would actually return if re-run.
 export const checkNewMatches = async (req: AuthRequest, res: Response) => {
   try {
     if (!req.user) {
@@ -213,14 +301,20 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
     });
 
     const now = new Date();
+    // The table comes with a migration that runs just after the deploy: without it the alerts work as before
+    const backfill = searches.length > 0
+      ? await prisma.itemLegendaryHold.findUnique({ where: { itemId: BACKFILL_DONE }, select: { heldAt: true } }).catch(() => null)
+      : null;
+    const stampedSince = backfill?.heldAt ?? null;
     const results: Array<{
       savedSearchId: string;
       name: string;
       count: number;
+      searchPath: string;
       items: Array<{ id: string; title: string; price: number | null; saleId: string | null; saleTitle: string | null; city: string | null; state: string | null }>;
     }> = [];
 
-    for (const search of searches) {
+    for (const search of searches) try {
       const filters: any = withPricesInCents(search).filters;
       const since = search.lastNotifiedAt || search.createdAt;
       const rarity = parseRarityFilter(filters.rarity);
@@ -241,24 +335,21 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
       const itemWhere: any = {
         sale: {
           status: 'PUBLISHED',
+          deletedAt: null,
           ...(filters.saleType ? { saleType: String(filters.saleType) } : {}),
           ...(filters.saleSubtype ? { saleSubtype: String(filters.saleSubtype) } : {}),
           ...saleStatusWhere,
         },
         AND: [
-          PUBLIC_ITEM_FILTER,
-          { status: 'AVAILABLE' },
           // early-access / embargoed items are not announced before they open for this member
-          notEmbargoedForViewerWhere(req.user, now),
-          newForMemberWhere(req.user, since),
-          // the rest of what the search never shows
-          { inInventory: false, deletedAt: null, sale: { deletedAt: null } },
+          ...searchableItemGates(req.user, now),
+          newForMemberWhere(req.user, since, now, stampedSince),
           ...(rarity ? [rarityWhere(rarity)] : []),
         ],
       };
 
       const q = typeof filters.q === 'string' ? filters.q.trim() : '';
-      if (q) itemWhere.AND.push({ id: { in: await newItemIdsFor(q, since, req.user) } });
+      const ids = q ? await newItemIdsFor(q, since, req.user, stampedSince) : null;
       const category = String(filters.category ?? '');
       if (category.trim()) itemWhere.AND.push(categoryWhere(category));
       const conditionValues = conditionFilterValues(filters.condition == null ? undefined : String(filters.condition));
@@ -273,44 +364,15 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
         itemWhere.price = { ...(itemWhere.price || {}), lte: Number(filters.priceMax) / 100 };
       }
 
-      let matches = await prisma.item.findMany({
-        where: itemWhere,
-        select: {
-          id: true,
-          title: true,
-          price: true,
-          saleId: true,
-          sale: { select: { id: true, title: true, city: true, state: true, lat: true, lng: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-      });
+      const { count, items } = await findNewMatches(itemWhere, ids, radiusFilter(filters));
 
-      // Optional radius filter (Haversine) — same formula as wishlistAlertService.ts
-      if (filters.lat != null && filters.lng != null && filters.radius != null) {
-        const lat1 = Number(filters.lat);
-        const lng1 = Number(filters.lng);
-        const radiusMiles = Number(filters.radius);
-        const R = 3959;
-        matches = matches.filter((item) => {
-          const s = item.sale;
-          if (!s || s.lat == null || s.lng == null) return false;
-          const dLat = ((s.lat - lat1) * Math.PI) / 180;
-          const dLng = ((s.lng - lng1) * Math.PI) / 180;
-          const a =
-            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos((lat1 * Math.PI) / 180) * Math.cos((s.lat * Math.PI) / 180) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-          const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-          return R * c <= radiusMiles;
-        });
-      }
-
-      if (matches.length > 0) {
+      if (count > 0) {
         results.push({
           savedSearchId: search.id,
           name: search.name,
-          count: matches.length,
-          items: matches.slice(0, 5).map((item) => ({
+          count,
+          searchPath: savedSearchPath(filters),
+          items: items.map((item) => ({
             id: item.id,
             title: item.title,
             price: item.price != null ? Number(item.price) : null,
@@ -327,6 +389,9 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
         where: { id: search.id },
         data: { lastNotifiedAt: now },
       }).catch(() => {});
+    } catch (error) {
+      // One search that can't be checked never costs the others their alert: their cursors have moved already
+      console.error(`Check new matches error for saved search ${search.id}:`, error);
     }
 
     res.json({ matches: results });

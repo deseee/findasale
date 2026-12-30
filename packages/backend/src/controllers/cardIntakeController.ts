@@ -49,6 +49,8 @@ export interface IntakeControllerDeps extends IntakeDeps {
 
 interface SaleScope {
   id: string;
+  /** No new cards for it. What TCGplayer still lists for it (cardTcgplayerController) can be worked off. */
+  deleted: boolean;
   organizerId: string;
 }
 
@@ -111,13 +113,13 @@ export function createCardIntakeHandlers(deps: IntakeControllerDeps) {
       }
       const sale = await deps.db.sale.findUnique({
         where: { id: saleId },
-        select: { id: true, organizerId: true, organizer: { select: { userId: true } } },
+        select: { id: true, organizerId: true, deletedAt: true, organizer: { select: { userId: true } } },
       });
       if (!sale) return sendFailure(res, { ok: false, status: 404, code: 'SALE_NOT_FOUND', message: API_MESSAGES.SALE_NOT_FOUND });
       if (sale.organizer?.userId !== req.user.id) {
         return sendFailure(res, { ok: false, status: 403, code: 'NOT_YOUR_SALE', message: API_MESSAGES.NOT_YOUR_SALE });
       }
-      const scope: SaleScope = { id: sale.id, organizerId: sale.organizerId };
+      const scope: SaleScope = { id: sale.id, organizerId: sale.organizerId, deleted: !!sale.deletedAt };
       res.locals[SALE_LOCAL] = scope;
       return next();
     } catch (err) {
@@ -184,10 +186,11 @@ export function createCardIntakeHandlers(deps: IntakeControllerDeps) {
     try {
       const file = (req as Request & { file?: Express.Multer.File }).file;
       if (!file) return sendFailure(res, { ok: false, status: 400, code: 'NO_FILE', message: API_MESSAGES.NO_FILE });
+      const scope = res.locals[SALE_LOCAL] as SaleScope;
+      if (scope.deleted) return sendFailure(res, { ok: false, status: 404, code: 'SALE_NOT_FOUND', message: API_MESSAGES.SALE_NOT_FOUND });
       const cfg = getIntakeConfig(deps.env);
       const params = parseIntakeParams(req.body ?? {}, 'preview', cfg);
       if (isApiFailure(params)) return sendFailure(res, params);
-      const scope = res.locals[SALE_LOCAL] as SaleScope;
       const result = await runPreview(deps, {
         filePath: file.path,
         fileName: typeof file.originalname === 'string' ? file.originalname.slice(0, 200) : null,
@@ -216,10 +219,11 @@ export function createCardIntakeHandlers(deps: IntakeControllerDeps) {
     });
     try {
       if (!file) return sendFailure(res, { ok: false, status: 400, code: 'NO_FILE', message: API_MESSAGES.NO_FILE });
+      const scope = res.locals[SALE_LOCAL] as SaleScope;
+      if (scope.deleted) return sendFailure(res, { ok: false, status: 404, code: 'SALE_NOT_FOUND', message: API_MESSAGES.SALE_NOT_FOUND });
       const cfg = getIntakeConfig(deps.env);
       const params: IntakeParams | ApiFailure = parseIntakeParams(req.body ?? {}, 'confirm', cfg);
       if (isApiFailure(params)) return sendFailure(res, params);
-      const scope = res.locals[SALE_LOCAL] as SaleScope;
       const prepared = await prepareConfirm(deps, {
         filePath: file.path,
         fileName: typeof file.originalname === 'string' ? file.originalname.slice(0, 200) : null,

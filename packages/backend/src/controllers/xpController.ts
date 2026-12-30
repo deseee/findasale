@@ -10,7 +10,7 @@ import {
 } from '../services/xpService';
 import { issueOrganizerXpCoupon, XpCouponError } from '../services/xpCouponService';
 import { prisma } from '../lib/prisma';
-import { effectiveRank, higherRank } from '../lib/explorerRank';
+import { effectiveRank, higherRank, RANK_SELECT } from '../lib/explorerRank';
 const router = Router();
 
 /**
@@ -111,7 +111,7 @@ router.post(
       // Get user's current rank before spend
       const userBefore = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: RANK_SELECT,
       });
 
       // Attempt to spend XP
@@ -129,7 +129,7 @@ router.post(
       // Get updated user — spendXp already raised the stored rank where it lagged the balance
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: RANK_SELECT,
       });
 
       const rankBefore = effectiveRank(userBefore);
@@ -187,7 +187,7 @@ router.post(
 
       const userBefore = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: RANK_SELECT,
       });
 
       // Same coupon, same monthly limit as POST /api/coupons/generate: services/xpCouponService.ts
@@ -196,7 +196,7 @@ router.post(
       // spendXp already raised the stored rank where it lagged the balance
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: RANK_SELECT,
       });
       const rankBefore = effectiveRank(userBefore);
       const newRank = higherRank(rankBefore, effectiveRank(userAfter)); // spending never lowers a rank
@@ -284,7 +284,7 @@ router.post(
       // Get user's current rank before spend
       const userBefore = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: RANK_SELECT,
       });
 
       // Spend 5 XP
@@ -302,7 +302,7 @@ router.post(
       // Get updated user — spendXp already raised the stored rank where it lagged the balance
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: RANK_SELECT,
       });
 
       const rankBefore = effectiveRank(userBefore);
@@ -425,7 +425,7 @@ router.post(
       // Get user's current rank before spend
       const userBefore = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: RANK_SELECT,
       });
 
       // Spend 2 XP
@@ -443,7 +443,7 @@ router.post(
       // Get updated user — spendXp already raised the stored rank where it lagged the balance
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: RANK_SELECT,
       });
 
       const rankBefore = effectiveRank(userBefore);
@@ -529,7 +529,7 @@ router.post(
       // Get user's current rank before spend
       const userBefore = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: RANK_SELECT,
       });
 
       // Spend 10 XP
@@ -547,7 +547,7 @@ router.post(
       // Get updated user — spendXp already raised the stored rank where it lagged the balance
       const userAfter = await prisma.user.findUnique({
         where: { id: userId },
-        select: { guildXp: true, explorerRank: true },
+        select: RANK_SELECT,
       });
 
       const rankBefore = effectiveRank(userBefore);

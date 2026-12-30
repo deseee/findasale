@@ -18,12 +18,12 @@ export const CITY_SLUG_PATTERN = /^[a-z0-9-]+-[a-z]{2}$/;
 
 /**
  * Cheap pre-filter: true when a slug is already made only of slug-safe
- * characters, so callers on a hot path (middleware runs on every /city/,
+ * characters and holds no word with a second spelling, so callers on a hot path (middleware runs on every /city/,
  * /sales/, /this-weekend/, /companies/ and /organizers/ request) can skip the
  * full normalization for the overwhelming majority of URLs that need nothing.
  */
 export function isCitySlugSafe(slug: string): boolean {
-  return /^[a-z0-9-]+$/.test(slug);
+  return /^[a-z0-9-]+$/.test(slug) && !/(^|-)(saint|sainte|ft|mt)-/.test(slug);
 }
 
 function normalizeSlugPart(input: string): string {
@@ -36,6 +36,24 @@ function normalizeSlugPart(input: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+/** "Mt View" and "Mt Home" are short for Mountain, not Mount, so they are left as written. */
+const MOUNTAIN_NAMES = 'view|home|lakes?|brook|grove|iron|city|park|green|top|pine|ranch|village|center';
+const MT_AS_MOUNT = new RegExp(`^mt(?=-(?!(?:${MOUNTAIN_NAMES})(?:-|$)))`);
+
+/**
+ * One spelling per city (2026-12-29): "Saint Louis" and "St. Louis" were two pages, /city/saint-louis-mo and
+ * /city/st-louis-mo. St, Ste, Fort and Mount are the spellings the curated pages and their rankings already use.
+ * Only a word with more of the name behind it changes, so a town called just "Fort" or "Saint" keeps its name, and
+ * "Saint" and "Sainte" (different towns in Quebec) stay apart. Input is the slug's city part, without the state.
+ */
+function oneSpelling(cityPart: string): string {
+  return cityPart
+    .replace(/(^|-)saint(?=-)/g, '$1st')
+    .replace(/(^|-)sainte(?=-)/g, '$1ste')
+    .replace(/^ft(?=-)/, 'fort')
+    .replace(MT_AS_MOUNT, 'mount');
+}
+
 /** Build the canonical slug for a city + state pair. Null when impossible. */
 export function canonicalCitySlug(
   city: string | null | undefined,
@@ -43,7 +61,7 @@ export function canonicalCitySlug(
 ): string | null {
   if (!city || !state) return null;
 
-  const citySlug = normalizeSlugPart(city);
+  const citySlug = oneSpelling(normalizeSlugPart(city));
   const stateSlug = normalizeSlugPart(state);
 
   if (!citySlug) return null;
@@ -61,5 +79,6 @@ export function canonicalCitySlug(
 export function normalizeCitySlug(slug: string | null | undefined): string | null {
   if (!slug) return null;
   const normalized = normalizeSlugPart(slug);
-  return CITY_SLUG_PATTERN.test(normalized) ? normalized : null;
+  if (!CITY_SLUG_PATTERN.test(normalized)) return null;
+  return `${oneSpelling(normalized.slice(0, -3))}${normalized.slice(-3)}`;
 }

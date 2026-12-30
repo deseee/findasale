@@ -15,7 +15,7 @@ import { pushSaleStatus } from '../services/saleStatusService';
 import { sendHoldPlacedAlert, sendHoldPlacedToShopper, sendHoldStatusToShopper } from '../services/saleAlertEmailService';
 import { checkForFraud, calculateConfidenceScore } from '../services/fraudDetectionService';
 import { getRankBenefits } from '../utils/rankUtils';
-import { effectiveRank, withHeldRank } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT, withHeldRank } from '../lib/explorerRank';
 import { endEbayListingIfExists } from './ebayController'; // Feature #244 Phase 2: eBay direct push — withdraw on sale
 import { markShopifyItemSold } from '../services/shopifyService';
 import { withdrawDiscogsListingIfExists } from '../services/marketplace/discogsListingConnector';
@@ -184,7 +184,7 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
     const holdSettings = sale?.organizer?.holdSettings;
 
     // Security: reject holds on items whose parent sale is not published
-    if (sale?.status !== 'PUBLISHED') {
+    if (sale?.status !== 'PUBLISHED' || sale.deletedAt) {
       return res.status(403).json({ message: 'This sale is not currently available for holds.' });
     }
 
@@ -216,7 +216,7 @@ export const placeHold = async (req: AuthRequest, res: Response) => {
     // Fetch user with explorerRank for rank-based logic
     const user = await prisma.user.findUnique({
       where: { id: req.user!.id },
-      select: { id: true, explorerRank: true, guildXp: true },
+      select: { id: true, ...RANK_SELECT },
     });
     const explorerRank = effectiveRank(user);
 
@@ -804,7 +804,7 @@ export const getOrganizerHolds = async (req: AuthRequest, res: Response) => {
       prisma.itemReservation.findMany({
         where,
         include: {
-          user: { select: { id: true, name: true, email: true, explorerRank: true, guildXp: true } },
+          user: { select: { id: true, name: true, email: true, ...RANK_SELECT } },
           item: {
             select: {
               id: true,
@@ -1226,7 +1226,7 @@ export const batchUpdateHolds = async (req: AuthRequest, res: Response) => {
       const holds = await tx.itemReservation.findMany({
         where: { id: { in: ids }, status: { in: ['PENDING', 'CONFIRMED'] } },
         include: {
-          user: { select: { id: true, name: true, email: true, explorerRank: true, guildXp: true } },
+          user: { select: { id: true, name: true, email: true, ...RANK_SELECT } },
           item: {
             include: { sale: true },
           },
@@ -1871,11 +1871,11 @@ export const checkinAtSale = async (req: AuthRequest, res: Response) => {
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
       select: {
-        id: true, status: true, lat: true, lng: true, startDate: true, endDate: true,
+        id: true, status: true, deletedAt: true, lat: true, lng: true, startDate: true, endDate: true,
         organizer: { select: { timezone: true } },
       },
     });
-    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (sale.status !== 'PUBLISHED') return res.status(403).json({ message: 'Sale is not published' });
 
     // Anti-spoof guard (2026-09-30), the same one saleController.checkInToSale runs: sale active window in the sale's
@@ -2106,6 +2106,7 @@ export const markSoldAndCreateInvoice = async (req: AuthRequest, res: Response) 
       sale: {
         id: reservation.item.sale!.id,
         status: reservation.item.sale!.status,
+        deletedAt: reservation.item.sale!.deletedAt,
         paymentsHeldAt: reservation.item.sale!.paymentsHeldAt,
       },
       organizerStripeConnectId: organizer.stripeConnectId,

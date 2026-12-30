@@ -9,6 +9,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   buildItemSavePayload,
   inStockFromItem,
@@ -196,6 +198,22 @@ test('shipping touched sends the checkbox and a parsed price, or null when blank
 test('crosslisterFreeShipping is always sent, touched or not', () => {
   assert.equal(wire(buildItemSavePayload(stateOf(baseForm({ crosslisterFreeShipping: true })), NONE)).crosslisterFreeShipping, true);
   assert.equal(wire(buildItemSavePayload(stateOf(baseForm({ crosslisterFreeShipping: false })), NONE)).crosslisterFreeShipping, false);
+});
+
+test('the location is sent only when it was changed here, and null then clears it', () => {
+  const save = (locationId: string | null, touched: object) => wire(buildItemSavePayload(stateOf(baseForm({ locationId })), { ...NONE, ...touched }));
+  // A form that was open while the location was set elsewhere still has none, and cleared it.
+  assert.equal('locationId' in save(null, { locationTouched: false }), false);
+  assert.equal('locationId' in save('loc_1', { locationTouched: false }), false);
+  assert.equal(save('loc_1', { locationTouched: true }).locationId, 'loc_1');
+  assert.equal(save(null, { locationTouched: true }).locationId, null);
+});
+
+test('the item form says when the location was changed', () => {
+  const form = fs.readFileSync(path.join(__dirname, '../../components/itemForm/ItemFormBody.tsx'), 'utf8');
+  assert.match(form, /onChange=\{\(locationId\) => \{\s+setLocationTouched\(true\);/);
+  assert.match(form, /touched: \{ weightTouched, shippingTouched, consignorTouched, locationTouched \}/);
+  assert.match(form, /setConsignorTouched\(false\);\s+setLocationTouched\(false\);/);
 });
 
 test('consignor untouched omits consignorId even when one is set', () => {

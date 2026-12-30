@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { getPassport, getUnseenUnlocks, markPassportSeen } from '../services/loyaltyService';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { opaqueUserId } from '../utils/opaqueUserId';
 import { publicMemberLabel } from '../utils/publicDisplayName';
 import { HUNT_PASS_SELECT, goodStandingWhere, hasHuntPass, huntPassHolderWhere } from '../lib/huntPass';

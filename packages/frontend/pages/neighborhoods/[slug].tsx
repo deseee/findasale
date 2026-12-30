@@ -15,7 +15,7 @@ import { useClientNow } from '@/hooks/useClientNow';
 import { getSaleImageUrl } from '../../lib/imageUtils';
 import { serverFetch } from '@/lib/serverFetch';
 import { toPublicSaleList, formatPublicLocation } from '@/lib/seo/publicSaleLocation';
-import { formatSaleDate } from '@/lib/saleDates';
+import { formatSaleDateRange } from '@/lib/saleDates';
 
 interface NeighborhoodSale {
   id: string;
@@ -180,7 +180,7 @@ const NeighborhoodPage = ({ slug, name, description, sales, total }: Props) => {
                       </p>
 
                       <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">
-                        📅 {formatSaleDate(sale, 'startDate', WEEKDAY_AND_DATE)} – {formatSaleDate(sale, 'endDate', WEEKDAY_AND_DATE)}
+                        📅 {formatSaleDateRange(sale, { start: WEEKDAY_AND_DATE })}
                       </p>
 
                       <p className="text-xs text-warm-500 dark:text-warm-400 mt-0.5 truncate">

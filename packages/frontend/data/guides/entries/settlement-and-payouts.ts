@@ -90,8 +90,8 @@ The Settlement hub marks each consignor's row as "Email sent" with a timestamp a
 ## Related guides
 
 - [Run the POS: take payments in person](/guides/run-the-pos)
-- [Onboard a consignor and set their split](/guides/onboard-a-consignor-and-set-their-split)
-- [How disputes and refunds work](/guides/how-disputes-and-refunds-work)`,
+- [Onboard a consignor and set their split](/guides/onboard-a-consignor)
+- [How disputes and refunds work](/guides/disputes-and-refunds)`,
 };
 
 export default entry;

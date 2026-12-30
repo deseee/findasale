@@ -9,7 +9,7 @@ jest.mock('@sentry/node', () => {
   mockSentry = { captureMessage: jest.fn(), captureException: jest.fn() };
   return { __esModule: true, ...mockSentry };
 });
-jest.mock('../index', () => {
+jest.mock('../lib/prisma', () => {
   mockPrisma = {
     user: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), create: jest.fn(), count: jest.fn() },
     betaInvite: { findUnique: jest.fn(), update: jest.fn() },

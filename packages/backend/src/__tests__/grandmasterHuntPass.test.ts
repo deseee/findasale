@@ -141,7 +141,7 @@ describe('entitlement helpers', () => {
       OR: [
         { huntPassActive: true, huntPassExpiry: { gt: now } },
         {
-          OR: [{ explorerRank: 'GRANDMASTER' }, { guildXp: { gte: 12000 } }],
+          OR: [{ explorerRank: 'GRANDMASTER' }, { guildXp: { gte: 12000 } }, { lifetimeXpEarned: { gte: 12000 } }],
           fraudSuspect: false,
           suspendedAt: null,
           deletedAt: null,
@@ -204,7 +204,7 @@ describe('XP', () => {
     await awardXp('u1', 'VISIT', 15);
     await awardXp('u1', 'VISIT', 15); // a concurrent award that read the old rank
     expect(mockPrisma.user.updateMany.mock.calls[0][0]).toEqual({
-      where: { id: 'u1', explorerRank: { in: ['INITIATE', 'SCOUT', 'RANGER', 'SAGE'] } },
+      where: { id: 'u1', explorerRank: { in: ['INITIATE', 'SCOUT', 'RANGER', 'SAGE'] }, fraudSuspect: false },
       data: { explorerRank: 'GRANDMASTER' },
     });
     expect(mockNotify).toHaveBeenCalledTimes(1);
@@ -237,10 +237,29 @@ describe('spending XP while the stored rank lags the balance', () => {
     expect(mockNotify.mock.calls[0][3]).toMatch(/Hunt Pass is now included/);
   });
 
-  it('the lifetime total alone raises nothing: the same rule as earning XP', async () => {
-    mockPrisma.user.findUnique.mockResolvedValue({ ...sage, guildXp: 500, lifetimeXpEarned: 12500 });
+  it('XP spent earlier still counts: the same rule for spending, earning and the pass itself', async () => {
+    const spentMost = { ...sage, guildXp: 500, lifetimeXpEarned: 12500 };
+    expect(hasRankHuntPass(spentMost)).toBe(true);
+    mockPrisma.user.findUnique.mockResolvedValue(spentMost);
+    mockPrisma.user.update.mockResolvedValue(spentMost);
     expect(await spendXp('u1', 10, 'TEST')).toBe(true);
+    expect(await awardXp('u1', 'VISIT', 5)).toMatchObject({ newRank: 'GRANDMASTER', rankIncreased: true });
+    const raises = mockPrisma.user.updateMany.mock.calls.filter((c: any[]) => c[0].data.explorerRank);
+    expect(raises.map((c: any[]) => c[0].data.explorerRank)).toEqual(['GRANDMASTER', 'GRANDMASTER']);
+    expect(mockNotify.mock.calls[0][3]).toMatch(/Hunt Pass is now included/);
+  });
+
+  it('an account flagged for fraud is not raised, told or given the pass', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...sage, fraudSuspect: true });
+    expect(await spendXp('u1', 10, 'TEST')).toBe(true);
+    expect(await getUserXpProfile('u1')).toMatchObject({ explorerRank: 'SAGE', hasHuntPass: false });
     expect(mockPrisma.user.updateMany).toHaveBeenCalledTimes(1); // the spend itself
+    expect(mockNotify).not.toHaveBeenCalled();
+  });
+
+  it('opening the XP profile stores the rank it shows and says nothing', async () => {
+    expect(await getUserXpProfile('u1')).toMatchObject({ explorerRank: 'GRANDMASTER', hasHuntPass: true });
+    expect(mockPrisma.user.updateMany.mock.calls.map((c: any[]) => c[0].data)).toEqual([{ explorerRank: 'GRANDMASTER' }]);
     expect(mockNotify).not.toHaveBeenCalled();
   });
 
@@ -270,7 +289,7 @@ describe('a Grandmaster is never sold a Hunt Pass', () => {
     const res = await call(route('/subscribe-huntpass'), { id: 'u1' }, { sourceId: 's' });
     expect(res.code).toBe(409);
     expect(mockPrisma.user.updateMany.mock.calls[0][0].where.NOT).toMatchObject({
-      OR: [{ explorerRank: 'GRANDMASTER' }, { guildXp: { gte: 12000 } }],
+      OR: [{ explorerRank: 'GRANDMASTER' }, { guildXp: { gte: 12000 } }, { lifetimeXpEarned: { gte: 12000 } }],
     });
     expect(mockCard).not.toHaveBeenCalled();
     expect(mockCharge).not.toHaveBeenCalled();

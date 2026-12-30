@@ -41,6 +41,7 @@ import {
   queryWithItemFilters,
   type ItemSearchFilters,
 } from '../hooks/useItemSearch';
+import { usePhotoResults } from '../hooks/usePhotoResults';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/ToastContext';
 import { Bookmark, X } from 'lucide-react';
@@ -73,7 +74,7 @@ const SearchPage = () => {
   const [isSavingSearch, setIsSavingSearch] = useState(false);
   const [tab, setTab] = useState<SearchTab>(() => tabFromQuery(router.isReady ? router.query : {}));
   const openedTab = useRef(tab); // the tab asked for last, ahead of the address
-  const [visualResults, setVisualResults] = useState<VisualSearchData | null>(null);
+  const { results: visualResults, show: handleVisualSearchResults } = usePhotoResults<VisualSearchData>(user?.id ?? null, sessionLoading);
   const [isMobile, setIsMobile] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   // #455: Notify Me state
@@ -267,10 +268,6 @@ const SearchPage = () => {
     setTabParam(queryParams, openedTab.current);
 
     router.push(`/search?${queryParams.toString()}`);
-  };
-
-  const handleVisualSearchResults = (data: VisualSearchData) => {
-    setVisualResults(data);
   };
 
   // Save the current query + active filters as a Saved Search.

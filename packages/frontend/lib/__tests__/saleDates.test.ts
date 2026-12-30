@@ -9,10 +9,14 @@ import path from 'node:path';
 import {
   STATE_TIME_ZONES,
   dayKeyIn,
+  SHORT_DAY_AND_YEAR,
   formatSaleDate,
+  formatSaleDateRange,
   formatSaleTime,
   isDayOnly,
+  isOneDaySale,
   saleDayKey,
+  saleDayKeys,
   saleIsoDate,
   saleTimeZoneOf,
 } from '../saleDates';
@@ -149,4 +153,22 @@ test('structured data carries the local time with its offset, or just the day', 
   assert.equal(event?.startDate, '2026-10-31');
   assert.equal(event?.endDate, '2026-11-01');
   assert.equal(buildListingEvent({ id: 's1', title: 'Sale', city: 'Paw Paw', state: 'MI', startDate: null }), null);
+});
+
+test('a one-day sale is written as one day, longer ones as before', () => {
+  // 5 PM to 9 PM in Detroit ends on the next day in UTC.
+  const evening = { startDate: '2027-02-20T22:00:00Z', endDate: '2027-02-21T02:00:00Z', state: 'MI' };
+  const dayOnly = { startDate: '2027-02-20T00:00:00Z', endDate: '2027-02-20T23:59:59Z' };
+  for (const sale of [evening, dayOnly]) {
+    assert.equal(isOneDaySale(sale), true);
+    assert.equal(formatSaleDateRange(sale), 'Feb 20');
+    assert.equal(formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR }), 'Feb 20, 2027');
+    assert.deepEqual(saleDayKeys(sale), ['2027-02-20']);
+  }
+  const weekend = { startDate: '2027-02-26T22:00:00Z', endDate: '2027-03-01T02:00:00Z', state: 'MI' };
+  assert.equal(formatSaleDateRange(weekend, { end: SHORT_DAY_AND_YEAR, separator: '–' }), 'Feb 26–Feb 28, 2027');
+  assert.deepEqual(saleDayKeys(weekend), ['2027-02-26', '2027-02-27', '2027-02-28']);
+  assert.equal(formatSaleDateRange({}, { missing: 'TBA' }), 'TBA – TBA');
+  assert.equal(isOneDaySale({}), false);
+  assert.deepEqual(saleDayKeys({}), []);
 });

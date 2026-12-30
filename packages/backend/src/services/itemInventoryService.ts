@@ -116,10 +116,10 @@ export const pullFromInventory = async (
 
   const sale = await prisma.sale.findUnique({
     where: { id: saleId },
-    select: { organizerId: true },
+    select: { organizerId: true, deletedAt: true },
   });
 
-  if (!sale || sale.organizerId !== organizerId) {
+  if (!sale || sale.deletedAt || sale.organizerId !== organizerId) {
     throw new InventoryError('That sale was not found', 404);
   }
 

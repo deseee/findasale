@@ -21,7 +21,7 @@ export const getPerformanceMetricsHandler = async (req: AuthRequest, res: Respon
     }
 
     // Get organizer ID from user
-    const { prisma } = await import('../index');
+    const { prisma } = await import('../lib/prisma');
     const organizer = await prisma.organizer.findUnique({
       where: { userId: req.user.id },
     });

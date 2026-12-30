@@ -5,9 +5,12 @@ import api from '../lib/api';
 import SocialPostGenerator from './SocialPostGenerator';
 import BoostPurchaseModal from './BoostPurchaseModal';
 import ConfirmDialog from './ConfirmDialog';
+import StorefrontPlanNotice from './StorefrontPlanNotice';
+import { useOrganizerTier } from '../hooks/useOrganizerTier';
+import { closeSaleMessage, storefrontRefusal, type StorefrontRefusal } from '../lib/storefrontPlan';
 import { Clock, ShoppingCart } from 'lucide-react';
 import type { SaleMetrics } from '../types/commandCenter';
-import { formatSaleDate } from '../lib/saleDates';
+import { formatSaleDateRange } from '../lib/saleDates';
 
 interface CommandCenterCardProps {
   sale: SaleMetrics;
@@ -21,6 +24,8 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
   const [isClosing, setIsClosing] = useState(false);
   const [isCloning, setIsCloning] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [refusedStorefront, setRefusedStorefront] = useState<StorefrontRefusal | null>(null);
+  const { canAccess, tierKnown } = useOrganizerTier();
 
   const { startDate, now, displayStatus } = useMemo(() => {
     const start = new Date(sale.startDate);
@@ -73,12 +78,15 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
   const handleCloneSale = async () => {
     try {
       setIsCloning(true);
+      setRefusedStorefront(null);
       const response = await api.post(`/sales/${sale.id}/clone`);
       const newSaleId = response.data.id;
       window.location.href = `/organizer/edit-sale/${newSaleId}`;
     } catch (error: any) {
       console.error('Clone failed:', error);
-      showToast(error.response?.data?.message || 'Failed to clone sale', 'error');
+      const refusal = storefrontRefusal(error);
+      setRefusedStorefront(refusal);
+      if (!refusal) showToast(error.response?.data?.message || 'Failed to clone sale', 'error');
     } finally {
       setIsCloning(false);
     }
@@ -107,7 +115,7 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
           </div>
 
           <p className="text-sm text-warm-600 dark:text-gray-400 mb-4">
-            {formatSaleDate(sale, 'startDate')} – {formatSaleDate(sale, 'endDate')}
+            {formatSaleDateRange(sale)}
           </p>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -144,6 +152,12 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
                 )}
               </div>
             </div>
+          )}
+
+          {refusedStorefront && (
+            <StorefrontPlanNotice refusal={refusedStorefront} onDismiss={() => setRefusedStorefront(null)} className="mb-4">
+              Upgrade to copy this storefront.
+            </StorefrontPlanNotice>
           )}
 
           {/* Action Buttons */}
@@ -281,7 +295,7 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
       <ConfirmDialog
         isOpen={closeConfirmOpen}
         title="Close Sale"
-        message="Close this sale early? You can reopen it later from your dashboard."
+        message={closeSaleMessage(sale.saleType, { hasTeams: canAccess('TEAMS'), tierKnown })}
         confirmLabel="Close"
         onConfirm={() => {
           setCloseConfirmOpen(false);

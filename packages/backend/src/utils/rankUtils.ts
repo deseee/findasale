@@ -147,10 +147,11 @@ export interface RankProgressInfo {
 }
 
 /**
- * Get rank progression info for UI (next rank threshold, XP remaining)
- * @param heldRank the rank the member holds; spending XP can leave the balance below it
+ * Get rank progression info for UI (next rank threshold, XP remaining).
+ * Pass the XP ever earned (lib/explorerRank xpTowardRank), and the rank the member holds as heldRank: a rank already
+ * reached is kept, and spending XP can leave the balance below it.
  */
-export function getRankProgressInfo(guildXp: number, heldRank?: ExplorerRank): RankProgressInfo {
+export function getRankProgressInfo(guildXp: number, heldRank: ExplorerRank = 'INITIATE'): RankProgressInfo {
   const currentRank = higherRank(heldRank, rankForXp(guildXp));
   const nextRank = RANK_ORDER[RANK_ORDER.indexOf(currentRank) + 1] ?? null;
   const nextRankXp = nextRank ? RANK_THRESHOLDS[nextRank] : Infinity;

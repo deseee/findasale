@@ -2,57 +2,61 @@ import { GuideEntry } from '../index';
 
 const entry: GuideEntry = {
   slug: 'leaderboard-and-league',
-  title: "The leaderboard and monthly league",
+  title: "The leaderboard and the Collector's League",
   audience: 'shopper',
   format: 'written',
   priority: 3,
   relatedGuides: ['post-a-haul', 'bounties-shopper', 'crews'],
   videoUrl: undefined,
-  body: `The leaderboard shows the top XP earners in the community. The monthly league is a fresh competition that resets every calendar month. Your permanent rank and your monthly leaderboard position are two different things: understanding both helps you know what you're actually climbing toward.
+  body: `The leaderboard shows who leads the FindA.Sale community. The Collector's League is the same idea for Hunt Pass members. Your permanent rank and your place on a board are two different things: understanding both helps you know what you're actually climbing toward.
 
 ---
 
 ## What the leaderboard is
 
-Go to [/shopper/leaderboard](/shopper/leaderboard) and you'll see three tabs:
+Go to [/leaderboard](/leaderboard) and you'll see three tabs:
 
-**Monthly**: the top earners in the current calendar month, ranked by XP earned since the 1st. This resets to zero for everyone on the first of each month.
+**Top Shoppers**: the 50 shoppers with the most guild XP right now. There is no reset. It goes by your current XP balance, so spending XP can move you down.
 
-**Local**: the top earners in your city, based on your registered location. Same monthly reset logic.
+**Top Organizers**: organizers ranked by completed sales, then by items sold.
 
-**All-Time**: the top earners since they joined FindA.Sale, no reset. This list moves slowly.
+**Scout Leaderboard**: shoppers ranked by how many organizers they have introduced to FindA.Sale this year. This board starts over every January 1 (UTC).
 
-Tap any username on any leaderboard to open their public shopper profile. You can see their haul posts, what sales they've attended, and their badge history.
-
----
-
-## What the monthly league is
-
-The monthly league runs on the same calendar as the Monthly leaderboard tab. Every shopper starts the month at 0 league XP. At the end of the month, the top finishers earn:
-
-- **A monthly badge**: displayed on your profile for that month, permanently. It shows which month you placed and roughly where (top tier, mid tier, etc.; exact tiers are listed at [/shopper/league](/shopper/league)).
-- **A bonus XP credit**: deposited into your all-time total the first week of the following month.
-
-The bonus XP from a league finish does count toward your permanent rank. It does not appear in the monthly totals for the month it was earned: it posts the following month.
-
-There's no entry fee and no signup. If you're a shopper on FindA.Sale, you're in the league.
+Tap an organizer's name to open their public page.
 
 ---
 
-## How to climb the leaderboard
+## What the Collector's League is
+
+The [Collector's League](/shopper/league) ranks the top 50 Hunt Pass members by guild XP. If you are on the board, your own position is shown at the top of the page.
+
+There's no separate signup. If your Hunt Pass is active, you're in. If it ends, you leave the board, and your XP and rank stay with you.
+
+The league does not reset, and it does not pay a prize.
+
+---
+
+## The season board
+
+The board that starts fresh every year is This Season's Leaders in the [Hall of Fame](/shopper/hall-of-fame). It ranks Sage and Grandmaster members by the XP they have earned since January 1 (UTC). Spending XP does not lower your place there.
+
+On January 1 everyone starts that board at zero. Nothing else about your XP changes that day.
+
+---
+
+## How to climb
 
 Most XP-earning actions are things you'd do anyway:
 
-- **Purchases**: the most consistent source of XP per session.
-- **Haul posts**: one per sale, quick to do, earns a flat amount each time.
-- **Reviews**: written reviews of organizers earn more than a star-only rating.
+- **Purchases**: a flat amount for each completed purchase.
+- **Haul posts**: quick to do, and they earn a flat amount each time.
+- **Reviews**: a flat amount for each one.
 - **Referrals**: inviting friends with your referral link at [/shopper/referrals](/shopper/referrals).
-- **Daily streaks**: opening the app on consecutive days builds a streak multiplier.
 - **Trail completions**: finishing all stops on a Treasure Trail.
 
 The exact XP value for each action is at [/shopper/guild-primer](/shopper/guild-primer). The amounts update occasionally, so the Primer is the correct source, not this guide.
 
-In practice, the shoppers near the top of the monthly leaderboard are doing two or three things well, not all of them. Consistent haul posts plus regular purchases is a more reliable path than trying to optimize every mechanic at once.
+In practice, doing two or three things well works better than trying to do all of them. Regular haul posts plus regular purchases is a reliable path.
 
 ---
 
@@ -60,53 +64,35 @@ In practice, the shoppers near the top of the monthly leaderboard are doing two 
 
 These are not the same thing, and confusing them leads to frustration.
 
-**Your rank** (Newcomer, Scout, Regular, Veteran, Grandmaster, etc.) is based on your all-time XP total. It doesn't change when the month resets. Once you reach a rank tier, you stay there. Your rank badge appears on your profile and in the dashboard rank widget.
+**Your rank** (Initiate, Scout, Ranger, Sage or Grandmaster) is based on all the XP you have ever earned. Once you reach a rank, you stay there: spending XP does not lower it, and neither does a new year. Your rank badge appears on your profile and on your dashboard.
 
-**Your leaderboard position** is where you sit in the current month's XP totals relative to other shoppers. It resets to zero on the first of every month. A Grandmaster-ranked shopper who doesn't go to a single sale in a given month will finish at the bottom of that month's leaderboard. A newer shopper who hits a busy sale weekend and posts a dozen haul posts might finish in the top 20.
+**Your leaderboard position** is where your XP puts you next to other shoppers today. It can move down when you spend XP or when someone else earns more.
 
-The rank is cumulative. The leaderboard is competitive and periodic.
-
-Both are visible on your profile. The rank widget on the dashboard shows your permanent rank tier and your position on the current monthly leaderboard side by side.
-
----
-
-## What winning the monthly league gets you
-
-Finishing in the top tier of the monthly league earns a badge and an XP bonus. The badge stays on your profile permanently: it marks the months you competed well, not just your current standing.
-
-The XP bonus posts to your all-time total in the first week of the following month. It can push you into a new rank tier if you're close to a threshold.
-
-Exact bonus amounts and tier cutoffs are listed at [/shopper/league](/shopper/league) and [/shopper/guild-primer](/shopper/guild-primer). The platform adjusts these based on community size, so check the live pages rather than relying on a fixed number.
+The rank is permanent. The leaderboard is a competition.
 
 ---
 
 ## Common questions
 
-**Does my monthly XP reset affect my permanent rank?**
-No. Monthly XP reset only affects your standing on the Monthly leaderboard tab and in the monthly league. You can only go up in rank, never down, even when you spend XP.
+**Do I lose my rank or XP on January 1?**
+No. Your rank and your XP stay exactly as they were. Only two boards start over: This Season's Leaders in the Hall of Fame, and the Scout Leaderboard.
 
-**Can I see my own all-time leaderboard position?**
-Yes. Open the All-Time tab and scroll, or tap your avatar in the top right of the leaderboard page to jump to your position on any tab.
+**Does spending XP affect my position?**
+On Top Shoppers and in the Collector's League, yes, because both go by your current balance. On the season board, no. Your rank is never affected.
 
-**What if two shoppers have the same XP at the end of the month?**
-Ties are broken by who reached that XP total first. Earlier timestamps win in a tie.
+**Do my haul posts count?**
+Yes. The XP from a haul post counts on every board that goes by XP, up to the monthly limit in the [Guild Primer](/shopper/guild-primer).
 
-**Do haul posts I delete still count toward my XP?**
-No. Deleting a haul post removes the XP it earned. If the XP has already been counted and you delete the post, the amount is deducted from your current monthly and all-time totals.
-
-**Is the Local leaderboard based on where I am now or where I'm registered?**
-Your registered location, set during onboarding or in your profile settings. If you've moved or regularly shop in a different city, update your location at [/shopper/settings](/shopper/settings).
-
-**Can I opt out of the leaderboard?**
-You can set your profile to private, which removes your username from public leaderboard displays. Your XP still counts toward your rank and toward the monthly league results. You just won't appear by name in the public lists.
+**Will other people see my name?**
+Only if you choose to. Shoppers are listed without a name unless they turn on "Show my first name and last initial on leaderboards, crews and going lists" on their [dashboard](/shopper/dashboard). Then the board shows something like "Jane D.".
 
 ---
 
 ## Related guides
 
-- [Post a haul](post-a-haul): one of the fastest ways to earn consistent monthly XP.
-- [Bounties: get paid to find items](bounties-shopper): purchases from bounty claims count toward monthly XP totals.
-- [Create or join a Crew](crews): every crew has its own leaderboard of its members, ranked by guild XP. It is separate from the monthly league.`,
+- [Post a haul](post-a-haul): a steady way to earn XP.
+- [Bounties: get paid to find items](bounties-shopper): ask organizers to look out for something you want.
+- [Create or join a Crew](crews): every crew has its own leaderboard of its members, ranked by guild XP.`,
 };
 
 export default entry;

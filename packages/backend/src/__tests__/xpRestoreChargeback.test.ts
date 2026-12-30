@@ -5,22 +5,31 @@
 const ledger: Array<{ userId: string; type: string; points: number; purchaseId: string | null; description?: string }> = [];
 const guildXp: Record<string, number> = { u1: 100 };
 const lifetime: Record<string, number> = { u1: 100 };
+let mockInTransaction = false;
+const mockWrites: Array<{ what: string; inTransaction: boolean }> = [];
 jest.mock('../lib/prisma', () => {
   const prisma: any = {
-    $transaction: jest.fn(async (fn: any) => fn(prisma)),
+    $transaction: jest.fn(async (fn: any) => {
+      mockInTransaction = true;
+      try { return await fn(prisma); } finally { mockInTransaction = false; }
+    }),
     $executeRaw: jest.fn(),
     pointsTransaction: {
       findMany: jest.fn(async ({ where }: any) =>
         ledger.filter((l) => l.userId === where.userId && l.purchaseId === where.purchaseId && (!where.type || where.type.in.includes(l.type)))),
-      create: jest.fn(async ({ data }: any) => { ledger.push(data); return data; }),
+      create: jest.fn(async ({ data }: any) => {
+        mockWrites.push({ what: 'ledger', inTransaction: mockInTransaction });
+        ledger.push(data);
+        return data;
+      }),
     },
     user: {
-      findUnique: jest.fn(async ({ where }: any) => ({ lifetimeXpEarned: lifetime[where.id] })),
       update: jest.fn(async ({ where, data }: any) => {
         const move = (change: any) => (change?.increment ?? 0) - (change?.decrement ?? 0);
         guildXp[where.id] += move(data.guildXp);
         lifetime[where.id] += move(data.lifetimeXpEarned);
-        return {};
+        mockWrites.push({ what: 'user', inTransaction: mockInTransaction });
+        return { lifetimeXpEarned: lifetime[where.id] };
       }),
       updateMany: jest.fn(),
     },
@@ -37,6 +46,7 @@ beforeEach(() => {
   ledger.length = 0;
   guildXp.u1 = 100;
   lifetime.u1 = 100;
+  mockWrites.length = 0;
   jest.clearAllMocks();
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
@@ -50,6 +60,15 @@ describe('restoreChargebackXp', () => {
     const row = ledger[ledger.length - 1];
     expect(row).toMatchObject({ userId: 'u1', type: 'CHARGEBACK_XP_RESTORE', points: 30, purchaseId: 'p1' });
     expect(row.description).toContain('disp_9');
+    // In one transaction, or a retry after a failed ledger row would restore the XP twice
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(mockWrites).toEqual([{ what: 'user', inTransaction: true }, { what: 'ledger', inTransaction: true }]);
+  });
+
+  it('fails when the ledger row cannot be written, so the transaction gives no XP back and the webhook retries', async () => {
+    ledger.push({ userId: 'u1', type: 'CHARGEBACK_XP_CLAWBACK', points: -30, purchaseId: 'p1' });
+    db.pointsTransaction.create.mockRejectedValueOnce(new Error('ledger is down'));
+    await expect(restoreChargebackXp('p1', 'u1', 'disp_9')).rejects.toThrow('ledger is down');
   });
 
   it('is idempotent: a second call finds nothing left to restore', async () => {

@@ -11,7 +11,7 @@
  * - `price` is NOT converted here. The payload carries formData.price exactly as held in state (a string).
  *   A parsed number is used only to compute the best-offer dollar amounts.
  * - A key whose value is `undefined` is dropped by JSON.stringify. That is how "omit" is expressed for
- *   the touched-gated fields (package size, shipping, consignor) and the UI-only percent fields.
+ *   the touched-gated fields (package size, shipping, consignor, location) and the UI-only percent fields.
  * - `null` is sent as an explicit "clear this value".
  * - Anything else on `formData` is spread through unchanged, so a field added to the form state later is
  *   sent automatically unless it is listed as an override here.
@@ -116,6 +116,11 @@ export interface ItemSaveTouched {
   shippingTouched: boolean;
   /** The consignor picker was really edited this session. */
   consignorTouched: boolean;
+  /**
+   * False when the location picker was not used this session: locationId is then omitted, so a form opened before the
+   * location was set somewhere else doesn't clear it. Anything other than a strict false sends locationId.
+   */
+  locationTouched?: boolean;
 }
 
 export interface ItemSaveOptions {
@@ -143,6 +148,7 @@ export type ItemSavePayload = Omit<
   | 'bestOfferAcceptPct'
   | 'bestOfferDeclinePct'
   | 'consignorId'
+  | 'locationId'
   | 'reverseDailyDrop'
   | 'reverseFloorPrice'
 > & {
@@ -179,6 +185,8 @@ export type ItemSavePayload = Omit<
   bestOfferDeclinePct: undefined;
   /** string|null when consignor touched (null clears), otherwise undefined (omitted). */
   consignorId: string | null | undefined;
+  /** string|null when the location was changed (null clears), otherwise undefined (omitted). */
+  locationId: string | null | undefined;
   /** Present (true) only when the option was strictly true. */
   skipMarketplaceSync?: true;
 };
@@ -223,7 +231,7 @@ export function buildItemSavePayload(
   opts?: ItemSaveOptions,
 ): ItemSavePayload {
   const { formData, quantityText, inStockText, inStockTouched } = state;
-  const { weightTouched, shippingTouched, consignorTouched } = touched;
+  const { weightTouched, shippingTouched, consignorTouched, locationTouched } = touched;
 
   const price = parseFloat(String(formData.price)) || 0;
   const acceptPct = typeof formData.bestOfferAcceptPct === 'number' ? formData.bestOfferAcceptPct : null;
@@ -279,6 +287,7 @@ export function buildItemSavePayload(
     bestOfferDeclinePct: undefined,
     // Only sent when the consignor picker was touched. '' means clear the attribution, sent as null.
     consignorId: consignorTouched ? (formData.consignorId || null) : undefined,
+    locationId: locationTouched === false ? undefined : formData.locationId,
     ...(reverseAuctionFields(formData.listingType, dollarsToCents(reverseDailyDrop), dollarsToCents(reverseFloorPrice)) ?? {}),
   };
 

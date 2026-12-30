@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'both',
   format: 'written',
   priority: 3,
-  relatedGuides: ['organizer-reputation', 'build-organizer-reputation', 'manage-holds-approve-extend-cancel'],
+  relatedGuides: ['organizer-reputation', 'build-organizer-reputation', 'manage-holds'],
   videoUrl: undefined,
   body: `Most issues between shoppers and organizers resolve with a direct message. If that does not work, FindA.Sale has a dispute process. Here is how it works for both sides.
 
@@ -95,7 +95,7 @@ Organizers can report shoppers who do not show up for confirmed holds or who eng
 
 - [How organizer reputation works (and why you can trust ratings)](/guides/organizer-reputation)
 - [Build your reputation as an organizer](/guides/build-organizer-reputation)
-- [Manage holds: approve, extend, cancel](/guides/manage-holds-approve-extend-cancel)`,
+- [Manage holds: approve, extend, cancel](/guides/manage-holds)`,
 };
 
 export default entry;

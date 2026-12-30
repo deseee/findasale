@@ -105,7 +105,8 @@ export default function TrailDetailPage() {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['trail', trailId] });
-      showToast(`+${data.xpAwarded} XP earned!`, 'success');
+      // A second try that only completes the trail earns nothing for the stop itself
+      if (data.xpAwarded > 0 || !data.completionTriggered) showToast(`+${data.xpAwarded} XP earned!`, 'success');
       if (data.completionTriggered) {
         showToast(
           `🎉 Trail Complete! +${data.completionBonusXp} completion bonus XP!`,

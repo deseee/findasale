@@ -1,9 +1,9 @@
 import { Response } from 'express';
 import { randomUUID } from 'crypto';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { getRankBenefits } from '../utils/rankUtils';
-import { effectiveRank } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT } from '../lib/explorerRank';
 import { publicItemWhere } from '../lib/publicSaleGate';
 import { ITEM_VISIBILITY_SALE_SELECT, viewerMaySeeItem } from './itemController';
 import { firstNameLastInitial } from '../utils/publicDisplayName';
@@ -111,7 +111,7 @@ export const addToWishlist = async (req: AuthRequest, res: Response) => {
     // Phase 2a: Fetch user and enforce rank-based slot limit
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
-      select: { explorerRank: true, guildXp: true },
+      select: RANK_SELECT,
     });
 
     const rank = effectiveRank(user);

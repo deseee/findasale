@@ -110,12 +110,12 @@ const AlaCartePublishModal: React.FC<AlaCartePublishModalProps> = ({
                 Subscribe to PRO
               </h3>
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                $29/month. Unlimited sales + more features
+                $29/month. Up to 3 sales at once + more features
               </p>
               <ul className="text-sm space-y-2 text-gray-700 dark:text-gray-300 mb-6">
                 <li className="flex items-start gap-2">
                   <span className="text-green-600 dark:text-green-400 mt-0.5">✓</span>
-                  <span>Publish unlimited sales</span>
+                  <span>Run up to 3 sales at once</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-green-600 dark:text-green-400 mt-0.5">✓</span>

@@ -174,6 +174,14 @@ describe('sale type, subtype and status', () => {
     }
   });
 
+  it('the filter counts are for the same sales, and never for a deleted one', async () => {
+    await get({ q: 'chair', saleType: 'YARD', saleSubtype: 'moving' });
+    const facetCalls = (['category', 'condition', 'price'] as const).map(callOf);
+    for (const call of facetCalls) {
+      expect(matched(call)).toMatch(/s\.status = 'PUBLISHED' AND s\."deletedAt" IS NULL .* AND s\."saleType" = "YARD" AND s\."saleSubtype" = "moving"/);
+    }
+  });
+
   it('a request without them asks for neither', async () => {
     await get({ q: 'chair', saleType: ' ' });
     for (const call of calls()) {
@@ -488,7 +496,26 @@ describe('newItemIdsFor', () => {
     expect(await newItemIdsFor(' lamp ', since)).toEqual(['n']);
     const call = callOf('list');
     expect(sqlOf(call)).toContain(`AND (i."createdAt" > $5::timestamp OR NOT (true${notEmbargoedSql(undefined, '$5::timestamp')})) ORDER BY`);
-    expect(paramsOf(call)).toEqual(['%lamp%', 'lamp', 'lamp', phrase('lamp'), since, 5000]);
+    expect(paramsOf(call)).toEqual(['%lamp%', 'lamp', 'lamp', phrase('lamp'), since]);
+    expect(sqlOf(call)).not.toContain('LIMIT'); // one left out would never be announced
+  });
+
+  it('also what was first public after that time, by stamps younger than the backfill', async () => {
+    const since = new Date('2026-12-30T10:00:00Z');
+    const sqlFor = async (viewer: unknown, stampedSince: Date) => {
+      mockPrisma.$queryRawUnsafe.mockClear();
+      await newItemIdsFor('lamp', since, viewer, stampedSince);
+      expectAllBound(callOf('list'));
+      return { sql: sqlOf(callOf('list')), params: paramsOf(callOf('list')).slice(5) };
+    };
+    const later = new Date('2026-12-30T11:00:00Z');
+    const plain = (n: number) => `OR (NOT (i."isLegendary" = true OR i.rarity = 'LEGENDARY') AND i."legendaryVisibleAt" > $${n}::timestamp AND i."legendaryVisibleAt" <= NOW())`;
+    const visitor = await sqlFor(undefined, new Date('2026-12-29T00:00:00Z'));
+    expect(visitor.sql).toContain(plain(6));
+    expect(visitor.params).toEqual([since]);
+    const pass = await sqlFor({ explorerRank: 'GRANDMASTER' }, later);
+    expect(pass.sql).toContain(`${plain(6)} OR ((i."isLegendary" = true OR i.rarity = 'LEGENDARY') AND i."legendaryVisibleAt" > $7::timestamp)`);
+    expect(pass.params).toEqual([later, new Date('2026-12-30T23:00:00Z')]);
   });
 
   it('for a member: also what was held for them at that time, by their own rank, and nothing was with a pass', async () => {

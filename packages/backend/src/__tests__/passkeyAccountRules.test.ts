@@ -4,7 +4,7 @@
  */
 var mockPrisma: any;
 const mockNotify = jest.fn();
-jest.mock('../index', () => {
+jest.mock('../lib/prisma', () => {
   mockPrisma = {
     user: { findUnique: jest.fn() },
     passkeyCredential: { findUnique: jest.fn(), create: jest.fn(), updateMany: jest.fn() },

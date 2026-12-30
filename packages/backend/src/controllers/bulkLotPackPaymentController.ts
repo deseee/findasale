@@ -177,7 +177,7 @@ export async function handleBulkPackPayment(req: AuthRequest, res: Response, pac
 
     const eligibility = await assertSaleCanAcceptSquarePayment({
       prisma,
-      sale: { id: sale.id, status: sale.status, paymentsHeldAt: sale.paymentsHeldAt },
+      sale: { id: sale.id, status: sale.status, deletedAt: sale.deletedAt, paymentsHeldAt: sale.paymentsHeldAt },
       organizerSquareMerchantId: sale.organizer.squareMerchantId,
       organizerSquareOnboarded: sale.organizer.squareOnboarded,
     });

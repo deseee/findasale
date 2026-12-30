@@ -297,7 +297,8 @@ export async function purchaseBoost(
 
 /**
  * Refund a boost purchase.
- * XP rail: gives back exactly the XP that was spent, to the spendable balance only (BOOST_REFUND ledger row).
+ * XP rail: gives back exactly the XP that was spent, to the spendable balance only (BOOST_REFUND ledger row), together with
+ * the status. It was earned before, so it doesn't count as earned again.
  * Square rail: refunds the platform-level Square payment.
  * Stripe rail (historical rows only): Stripe is retired (2026-11-04), so the money cannot be returned from
  * here; the call throws STRIPE_RETIRED and the row is left unchanged for a manual refund.
@@ -313,16 +314,14 @@ export async function refundBoost(
   if (!boost) throw new Error(`[boostService] BoostPurchase ${boostPurchaseId} not found`);
   if (boost.status === 'REFUNDED') throw new Error(`[boostService] Already refunded`);
 
+  const refunded = { status: 'REFUNDED' as const, refundedAt: new Date(), refundReason: reason };
   if (boost.paymentMethod === 'XP' && boost.xpCost) {
-    // One transaction, and only for the caller that flips the row, so a refund can never be paid twice.
-    const xpCost = boost.xpCost;
+    const { userId, boostType, xpCost } = boost;
     await prisma.$transaction(async (tx) => {
-      const claimed = await tx.boostPurchase.updateMany({
-        where: { id: boostPurchaseId, status: { not: 'REFUNDED' } },
-        data: { status: 'REFUNDED', refundedAt: new Date(), refundReason: reason },
-      });
-      if (claimed.count !== 1) throw new Error(`[boostService] Already refunded`);
-      await refundSpentXp(boost.userId, xpCost, 'BOOST_REFUND', `Refund for ${boost.boostType} boost`, tx);
+      // Of two refunds at once, only the one that changes the status gives the XP back
+      const { count } = await tx.boostPurchase.updateMany({ where: { id: boostPurchaseId, status: { not: 'REFUNDED' } }, data: refunded });
+      if (count !== 1) throw new Error(`[boostService] Already refunded`);
+      await refundSpentXp(userId, xpCost, 'BOOST_REFUND', `Refund for ${boostType} boost`, tx);
     });
     return;
   } else if (boost.paymentMethod === 'STRIPE' && boost.stripePaymentIntentId) {
@@ -340,7 +339,7 @@ export async function refundBoost(
 
   await prisma.boostPurchase.update({
     where: { id: boostPurchaseId },
-    data: { status: 'REFUNDED', refundedAt: new Date(), refundReason: reason },
+    data: refunded,
   });
 }
 

@@ -170,6 +170,47 @@ describe('legit path', () => {
   });
 });
 
+describe('a completion that failed after its last check-in', () => {
+  const failOnce = () => mockPrisma.trailCompletion.create.mockRejectedValueOnce(new Error('connection lost'));
+
+  it('is made up for by the next try, and paid once', async () => {
+    await checkIn('shopper', 't1', 's1');
+    await checkIn('shopper', 't1', 's2');
+    failOnce();
+    expect((await checkIn('shopper', 't1', 's3')).statusCode).toBe(500);
+    expect(db.checkIns).toHaveLength(3); // the check-in itself was stored
+    expect(db.completions).toHaveLength(0);
+
+    const again = await checkIn('shopper', 't1', 's3');
+    expect(again.statusCode).toBe(200);
+    expect(again.body).toEqual({ xpAwarded: 0, completionTriggered: true, completionBonusXp: 40, totalXpAtStop: 0 });
+    expect(db.completions[0]).toEqual(expect.objectContaining({ completionBonusXp: 40, totalXpEarned: 49 }));
+
+    for (const stop of ['s1', 's3']) expect((await checkIn('shopper', 't1', stop)).statusCode).toBe(409);
+    expect(db.checkIns).toHaveLength(3);
+    expect(db.completions).toHaveLength(1);
+    expect(pointsFor('shopper')).toEqual(['TRAIL_STOP_CHECKIN:3', 'TRAIL_STOP_CHECKIN:3', 'TRAIL_STOP_CHECKIN:3', 'TRAIL_COMPLETION:40']);
+    expect(pointsFor('owner-user')).toEqual(['ORG_TRAIL_COMPLETION:15']);
+  });
+
+  it('two tries at the same moment pay it once', async () => {
+    for (const stop of ['s1', 's2']) await checkIn('shopper', 't1', stop);
+    failOnce();
+    await checkIn('shopper', 't1', 's3');
+    const tries = await Promise.all([checkIn('shopper', 't1', 's3'), checkIn('shopper', 't1', 's3')]);
+    expect(tries.map((res) => res.statusCode).sort()).toEqual([200, 409]);
+    expect(pointsFor('shopper').filter((paid) => paid.startsWith('TRAIL_COMPLETION'))).toEqual(['TRAIL_COMPLETION:40']);
+  });
+
+  it('a repeat before the trail is done stays a 409', async () => {
+    await checkIn('shopper', 't1', 's1');
+    const again = await checkIn('shopper', 't1', 's1');
+    expect(again.statusCode).toBe(409);
+    expect(again.body).toEqual({ message: 'Already checked in at this stop.' });
+    expect(db.completions).toHaveLength(0);
+  });
+});
+
 describe('rule 1: stop XP is a server constant of 3', () => {
   it('addStop ignores a client baseXp', async () => {
     const res = makeRes();

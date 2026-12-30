@@ -202,8 +202,8 @@ export function createBulkLotFollowupHandlers(deps: FollowupDeps) {
       select: { rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true },
     });
     if (!gate || isItemEmbargoedForViewer(gate, viewer)) return null;
-    const sale = await deps.db.sale.findUnique({ where: { id: lot.saleId }, select: { id: true, status: true, holdsEnabled: true } });
-    return sale && sale.status === 'PUBLISHED' ? { id: sale.id, holdsEnabled: sale.holdsEnabled !== false } : null;
+    const sale = await deps.db.sale.findUnique({ where: { id: lot.saleId }, select: { id: true, status: true, deletedAt: true, holdsEnabled: true } });
+    return sale && !sale.deletedAt && sale.status === 'PUBLISHED' ? { id: sale.id, holdsEnabled: sale.holdsEnabled !== false } : null;
   }
 
   async function ownLotItem(organizerId: string, itemId: string): Promise<{ id: string; organizerId: string; saleId: string | null } | null> {

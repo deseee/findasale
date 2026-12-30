@@ -6,7 +6,7 @@ const entry: GuideEntry = {
   audience: 'organizer',
   format: 'written',
   priority: 3,
-  relatedGuides: ['pricing-an-item-suggested-price-and-your-override', 'the-review-queue-from-photo-to-live-listing', 'schedule-a-sale-and-pick-your-visibility-window'],
+  relatedGuides: ['pricing-items', 'review-queue', 'schedule-and-visibility'],
   videoUrl: undefined,
   body: `A bounty is a buyer's public request. They post what they're looking for and what they'll pay. You can fulfill it if you come across the item.
 
@@ -87,9 +87,9 @@ That's rare, but it happens. If a buyer confirms and then cancels, the pre-commi
 
 ## Related guides
 
-- [Pricing an item: suggested price and your override](pricing-an-item-suggested-price-and-your-override.md)
-- [The review queue: from photo to live listing](the-review-queue-from-photo-to-live-listing.md)
-- [Schedule a sale and pick your visibility window](schedule-a-sale-and-pick-your-visibility-window.md)`,
+- [Pricing an item: suggested price and your override](pricing-items.md)
+- [The review queue: from photo to live listing](review-queue.md)
+- [Choose your sale dates and when shoppers can see it](schedule-and-visibility.md)`,
 };
 
 export default entry;

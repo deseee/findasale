@@ -13,7 +13,7 @@ import {
   withHuntPassBonus,
   type HuntPassUser,
 } from '../lib/huntPass';
-import { RANK_ORDER, RANK_THRESHOLDS, effectiveRank, higherRank, rankForXp } from '../lib/explorerRank';
+import { RANK_ORDER, RANK_THRESHOLDS, effectiveRank, higherRank, rankForXp, xpTowardRank } from '../lib/explorerRank';
 import { isUniqueViolation } from '../utils/uniqueViolation'; // 2026-11-05: PointsTransaction.idempotencyKey
 
 /**
@@ -191,7 +191,10 @@ export const DAILY_XP_CAPS = {
   APPRAISAL_SELECTED: 100,    // Max 100 XP/day from appraisal selections (5 selections × 20 XP) — P0 security fix
 };
 
-/** The rank an XP balance reaches. */
+/**
+ * The rank an XP total reaches. Not a member's rank on its own: a rank already held is kept, so never store or show this
+ * without the stored rank (effectiveRank and higherRank in lib/explorerRank).
+ */
 export function getRankForXp(xp: number): ExplorerRank {
   return rankForXp(xp);
 }
@@ -204,10 +207,11 @@ export function getXpForRank(rank: ExplorerRank): number {
 }
 
 /**
- * Get rank progression info: how much XP to next rank, percentage toward next rank
+ * Get rank progression info: how much XP to next rank, percentage toward next rank.
+ * Pass the member's stored rank as heldRank: progress runs from the rank they hold, never from a lower one.
  */
-export function getRankProgress(currentXp: number) {
-  const currentRank = getRankForXp(currentXp);
+export function getRankProgress(currentXp: number, heldRank: ExplorerRank = 'INITIATE') {
+  const currentRank = higherRank(heldRank, getRankForXp(currentXp));
   const nextRank = (
     Object.keys(RANK_THRESHOLDS) as ExplorerRank[]
   ).find((r) => RANK_THRESHOLDS[r] > RANK_THRESHOLDS[currentRank]);
@@ -227,9 +231,9 @@ export function getRankProgress(currentXp: number) {
   const currentRankThreshold = RANK_THRESHOLDS[currentRank];
   const xpInCurrentRank = currentXp - currentRankThreshold;
   const xpNeededForNextRank = nextRankThreshold - currentRankThreshold;
-  const progressPct = Math.round(
+  const progressPct = Math.max(0, Math.round(
     (xpInCurrentRank / xpNeededForNextRank) * 100
-  );
+  ));
 
   return {
     currentRank,
@@ -385,7 +389,7 @@ export async function awardCappedXp(
 
 /**
  * Award XP to a user for an event
- * Creates PointsTransaction record and updates guildXp + explorerRank
+ * Creates PointsTransaction record, updates guildXp and raises explorerRank when a new rank is reached (never lowers it)
  * Updates lastXpActivityAt and xpExpiresAt (D-XP-002)
  * Non-blocking: wraps in try/catch so failures don't break main flow
  * With tx, everything is written through that transaction and an error is thrown, so the caller's work rolls back with it.
@@ -472,7 +476,7 @@ export async function awardXp(
       },
     });
 
-    // Ranks are permanent milestones: guildXp is a spendable balance, so it may only ever RAISE the stored rank.
+    // Ranks are permanent milestones: this may only ever RAISE the stored rank. XP already spent still counts toward it.
     const newRank = effectiveRank(updatedUser);
     const rankIncreased = await raiseStoredRank(userId, newRank, updatedUser, tx);
 
@@ -517,25 +521,28 @@ const RATCHET_SELECT = {
 } as const;
 
 /**
- * Raise the stored rank to newRank, never lower it. awardXp and spendXp both use it with the rank the balance reaches.
- * The conditional write means only one caller performs the raise, so the notice goes out exactly once. Inside
- * withUserXpLock the notice waits for the commit; inside any other transaction it is written with it, so a rollback
- * takes it back too.
+ * The only writer that raises User.explorerRank as XP is earned or spent: to newRank, never lower. The conditional write
+ * means only one caller performs the raise, so the notice goes out exactly once. An account flagged for fraud earns no
+ * XP (awardXp) and gets no rank either. Inside withUserXpLock the notice waits for the commit; inside any other
+ * transaction it is written with it, so a rollback takes it back too. notify false raises without a notice.
  */
 async function raiseStoredRank(
   userId: string,
   newRank: ExplorerRank,
   user: Parameters<typeof rankUpMessage>[1],
-  tx?: SpendXpTx
+  tx?: SpendXpTx,
+  notify = true
 ): Promise<boolean> {
+  if (user.fraudSuspect) return false;
   const stored = higherRank(user.explorerRank, null);
   if (higherRank(stored, newRank) === stored) return false;
   const client: Prisma.TransactionClient = (tx ?? prisma) as Prisma.TransactionClient;
   const raised = await client.user.updateMany({
-    where: { id: userId, explorerRank: { in: RANK_ORDER.slice(0, RANK_ORDER.indexOf(newRank)) } },
+    where: { id: userId, explorerRank: { in: RANK_ORDER.slice(0, RANK_ORDER.indexOf(newRank)) }, fraudSuspect: false },
     data: { explorerRank: newRank },
   });
   if (raised.count !== 1) return false;
+  if (!notify) return true;
 
   const title = `You've reached ${newRank}!`;
   const body = rankUpMessage(newRank, user);
@@ -650,8 +657,8 @@ export async function spendXp(
     });
 
     // Ranks are permanent milestones, spending XP never demotes (gamedesign S417 decision #14). Same rule as awardXp:
-    // a stored rank that lags the balance is raised to what the balance had reached before this spend.
-    await raiseStoredRank(userId, rankForXp(updatedUser.guildXp + amount), updatedUser, tx);
+    // a stored rank that lags the XP earned is raised to what it had reached before this spend.
+    await raiseStoredRank(userId, effectiveRank({ ...updatedUser, guildXp: updatedUser.guildXp + amount }), updatedUser, tx);
 
     return true;
   } catch (error) {
@@ -662,7 +669,8 @@ export async function spendXp(
 
 /**
  * Give back XP that was spent, such as a refunded boost. Only the spendable balance comes back: spending never lowered
- * lifetimeXpEarned or the rank, so neither is touched, and the Hunt Pass multiplier never applies.
+ * lifetimeXpEarned or the rank, so neither is touched, and the Hunt Pass multiplier never applies. Pass the caller's tx:
+ * an error is thrown, so the caller's transaction rolls back.
  */
 export async function refundSpentXp(
   userId: string,
@@ -720,7 +728,7 @@ export async function getLeaderboard(limit: number = 50) {
  *
  * REDESIGNED 2026-09-29: this NO LONGER lowers anyone's rank and writes nothing. The old version
  * dropped stored explorerRank to SEASONAL_RESET_FLOOR without touching guildXp, but awardXp()
- * recomputes rank from guildXp on every award, so demoted members snapped back at their next XP
+ * recomputed rank from guildXp on every award, so demoted members snapped back at their next XP
  * event and the seasonal board could not be trusted. Ranks are permanent milestones (gamedesign
  * S417 decision #14); the season is a separate score, XP earned since Jan 1 UTC, computed from the
  * PointsTransaction ledger by services/seasonStandingsService.ts, which starts at zero on its own.
@@ -758,6 +766,9 @@ export async function isXpExpiryExempt(userId: string): Promise<boolean> {
 /**
  * Get user's XP profile for dashboard display
  * Returns: { guildXp, spendableXp, explorerRank, huntPassActive, huntPassExpiry, rankProgress }
+ * guildXp is the balance; rankProgress.currentXp is the XP earned toward the next rank (spent XP included).
+ * Holds, early access and the other perks read the stored rank, so a stored rank that lags is raised here first. No
+ * notification: opening a page is not reaching a rank.
  */
 export async function getUserXpProfile(userId: string) {
   try {
@@ -772,11 +783,10 @@ export async function getUserXpProfile(userId: string) {
 
     if (!user) return null;
 
-    const progress = getRankProgress(user.guildXp);
-    const spendable = await getSpendableXp(userId);
-
     const rank = effectiveRank(user);
+    await raiseStoredRank(userId, rank, user, undefined, false);
     const nextRank = RANK_ORDER[RANK_ORDER.indexOf(rank) + 1] ?? null;
+    const spendable = await getSpendableXp(userId);
 
     return {
       guildXp: user.guildXp,
@@ -786,7 +796,7 @@ export async function getUserXpProfile(userId: string) {
       huntPassExpiry: user.huntPassExpiry,
       ...huntPassFields(user),
       rankProgress: {
-        currentXp: progress.currentXp,
+        currentXp: xpTowardRank(user),
         nextRankXp: nextRank ? RANK_THRESHOLDS[nextRank] : null,
         nextRank,
       },
@@ -1004,16 +1014,19 @@ export async function applyHuntPassChurnHold(
   }
 }
 
-/** How much lifetimeXpEarned a claw-back or restore row moved. Older rows never say so: they moved none. */
+/**
+ * What a claw-back took off lifetimeXpEarned, or a restore put back, is noted on its ledger row. It can be less than the
+ * points of the row: lifetimeXpEarned stops at 0, and older claw-backs never say so because they didn't touch it.
+ */
 const lifetimeNote = (amount: number) => `(lifetime XP: ${amount})`;
 const lifetimeMoved = (row: { description?: string | null }): number =>
-  Number(row.description?.match(/\(lifetime XP: (\d+)\)/)?.[1] ?? 0);
+  Number(row.description?.match(/\(lifetime (?:XP: |[+-])(\d+)\)/)?.[1] ?? 0);
 
 /**
  * P0 Exploit Fix: Claw back XP earned from a disputed purchase
  * Called when charge.dispute.created webhook fires
- * Takes the purchase's XP out of the balance and out of lifetimeXpEarned (never below 0). The stored rank is never
- * touched: a dispute neither raises nor lowers it.
+ * Takes the purchase's XP out of the balance and out of lifetimeXpEarned (never below 0), the total ranks are read from.
+ * The stored rank is never touched: a dispute neither raises nor lowers it.
  */
 export async function clawBackChargebackXp(
   purchaseId: string,
@@ -1026,12 +1039,16 @@ export async function clawBackChargebackXp(
       const total = rows.reduce((sum, row) => sum + row.points, 0);
       if (total <= 0) return 0;
 
-      const user = await tx.user.findUnique({ where: { id: userId }, select: { lifetimeXpEarned: true } });
-      const lifetime = Math.min(total, Math.max(0, user?.lifetimeXpEarned ?? 0));
-      await tx.user.update({
+      // The first update locks the row, so the lifetime total it gives back holds until the second one.
+      const { lifetimeXpEarned } = await tx.user.update({
         where: { id: userId },
-        data: { guildXp: { decrement: total }, lifetimeXpEarned: { decrement: lifetime } },
+        data: { guildXp: { decrement: total } },
+        select: { lifetimeXpEarned: true },
       });
+      const lifetime = Math.min(total, Math.max(0, lifetimeXpEarned));
+      if (lifetime > 0) {
+        await tx.user.update({ where: { id: userId }, data: { lifetimeXpEarned: { decrement: lifetime } } });
+      }
       await tx.pointsTransaction.create({
         data: {
           userId,

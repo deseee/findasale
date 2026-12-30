@@ -26,7 +26,7 @@ import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import Head from 'next/head';
 import Link from 'next/link';
-import { formatSaleDate, type SaleDateField } from '../../../lib/saleDates';
+import { SHORT_DAY_AND_YEAR, formatSaleDateRange } from '../../../lib/saleDates';
 import { saleHasLineQueue } from '../../../lib/saleLineQueue';
 
 interface Sale {
@@ -238,9 +238,6 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
   const filteredItems = (items || []).filter(
     (item) => item.status === 'AVAILABLE' || item.status === 'RESERVED'
   );
-
-  // Format date for display
-  const saleDate = (field: SaleDateField) => (sale ? formatSaleDate(sale, field, { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 
   // Format sale type for display
   const formatSaleType = (type?: string) => {
@@ -787,7 +784,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                 )}
 
                 <div className="yard-sign-dates">
-                  {saleDate('startDate')} – {saleDate('endDate')}
+                  {formatSaleDateRange(sale, { start: SHORT_DAY_AND_YEAR })}
                 </div>
 
                 <div className="yard-sign-address">

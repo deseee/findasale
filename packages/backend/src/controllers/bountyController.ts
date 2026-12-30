@@ -897,7 +897,7 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
       where: { id: submissionId },
       include: {
         bounty: true,
-        item: { include: { sale: { select: { id: true, status: true, paymentsHeldAt: true, organizerId: true, organizer: { select: { stripeConnectId: true, stripeOnboarded: true, subscriptionTier: true, squareMerchantId: true, squareOnboarded: true, squareLocationId: true } } } } } },
+        item: { include: { sale: { select: { id: true, status: true, deletedAt: true, paymentsHeldAt: true, organizerId: true, organizer: { select: { stripeConnectId: true, stripeOnboarded: true, subscriptionTier: true, squareMerchantId: true, squareOnboarded: true, squareLocationId: true } } } } } },
         organizer: true,
       },
     });
@@ -1027,6 +1027,7 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
         sale: {
           id: submission.item.sale!.id,
           status: submission.item.sale!.status,
+          deletedAt: submission.item.sale!.deletedAt,
           paymentsHeldAt: submission.item.sale!.paymentsHeldAt,
         },
         organizerSquareMerchantId: squareMerchantId,
@@ -1306,6 +1307,7 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
       sale: {
         id: submission.item.sale!.id,
         status: submission.item.sale!.status,
+        deletedAt: submission.item.sale!.deletedAt,
         paymentsHeldAt: submission.item.sale!.paymentsHeldAt,
       },
       organizerStripeConnectId: stripeConnectId,

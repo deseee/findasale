@@ -61,6 +61,7 @@ export function scheduleMarkdownCron(): void {
     const salesToProcess = await prisma.sale.findMany({
       where: {
         status: 'PUBLISHED',
+        deletedAt: null,
         markdownEnabled: true,
         isOngoing: false, // permanent storefronts don't run time-based auto-markdown
           startDate: { lte: now },

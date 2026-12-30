@@ -47,7 +47,7 @@ Go to your profile (tap your avatar, top right) and tap Following. You'll see ev
 ## Common questions
 
 **Q: What's the difference between following an organizer and saving a sale?**
-Following is o`,
+Following is ongoing: you hear about every new sale that organizer publishes. Saving is about one sale: tap the heart on its page and it stays in your wishlist, under Saved Sales. Saving a sale doesn't follow its organizer, so do both if you want to know about their next one too.`,
 };
 
 export default entry;

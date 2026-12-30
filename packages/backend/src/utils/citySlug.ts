@@ -65,6 +65,24 @@ function normalizeSlugPart(input: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+/** "Mt View" and "Mt Home" are short for Mountain, not Mount, so they are left as written. */
+const MOUNTAIN_NAMES = 'view|home|lakes?|brook|grove|iron|city|park|green|top|pine|ranch|village|center';
+const MT_AS_MOUNT = new RegExp(`^mt(?=-(?!(?:${MOUNTAIN_NAMES})(?:-|$)))`);
+
+/**
+ * One spelling per city (2026-12-29): "Saint Louis" and "St. Louis" were two pages, /city/saint-louis-mo and
+ * /city/st-louis-mo. St, Ste, Fort and Mount are the spellings the curated pages and their rankings already use.
+ * Only a word with more of the name behind it changes, so a town called just "Fort" or "Saint" keeps its name, and
+ * "Saint" and "Sainte" (different towns in Quebec) stay apart. Input is the slug's city part, without the state.
+ */
+function oneSpelling(cityPart: string): string {
+  return cityPart
+    .replace(/(^|-)saint(?=-)/g, '$1st')
+    .replace(/(^|-)sainte(?=-)/g, '$1ste')
+    .replace(/^ft(?=-)/, 'fort')
+    .replace(MT_AS_MOUNT, 'mount');
+}
+
 /**
  * Build the canonical slug for a city + state pair.
  *
@@ -79,7 +97,7 @@ export function canonicalCitySlug(
 ): string | null {
   if (!city || !state) return null;
 
-  const citySlug = normalizeSlugPart(city);
+  const citySlug = oneSpelling(normalizeSlugPart(city));
   const stateSlug = normalizeSlugPart(state);
 
   if (!citySlug) return null;
@@ -92,7 +110,8 @@ export function canonicalCitySlug(
 /**
  * Normalize an already-formed slug string (as it arrives in a URL) to its
  * canonical form. Used to 301 legacy indexed URLs such as "st.-louis-mo" or
- * "coeur-d'alene-id" onto the form the API can actually serve.
+ * "coeur-d'alene-id" onto the form the API can actually serve, and a second
+ * spelling ("saint-louis-mo") onto the city's one page.
  *
  * Guaranteed idempotent: normalizeCitySlug(canonicalCitySlug(c, s)) === the
  * same value, so a caller can safely compare input vs output to decide whether
@@ -103,5 +122,39 @@ export function canonicalCitySlug(
 export function normalizeCitySlug(slug: string | null | undefined): string | null {
   if (!slug) return null;
   const normalized = normalizeSlugPart(slug);
-  return CITY_SLUG_PATTERN.test(normalized) ? normalized : null;
+  if (!CITY_SLUG_PATTERN.test(normalized)) return null;
+  return `${oneSpelling(normalized.slice(0, -3))}${normalized.slice(-3)}`;
+}
+
+const OTHER_SPELLINGS: Record<string, string[]> = { st: ['saint'], ste: ['sainte'], fort: ['ft'], mount: ['mt'] };
+
+/** The other slugs that lead to this one: "st-louis-mo" gives ["saint-louis-mo"]. Empty for most cities. */
+export function otherSlugSpellings(slug: string): string[] {
+  return wordSpellings(slug.split('-'), (w) => OTHER_SPELLINGS[w] ?? [])
+    .map((words) => words.join('-'))
+    .filter((s) => s !== slug && normalizeCitySlug(s) === slug);
+}
+
+/**
+ * How a city's name may be written in free text: "st-louis" and "Saint Louis" both give St Louis, St. Louis, Saint Louis.
+ * For searching text, where names can't be compared as slugs. The slug's own spelling comes first.
+ */
+export function citySpellings(city: string): string[] {
+  const title = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+  const words = oneSpelling(normalizeSlugPart(city)).split('-');
+  return wordSpellings(words, (w) => {
+    const all = OTHER_SPELLINGS[w] ? [w, ...OTHER_SPELLINGS[w]] : [];
+    return all.flatMap((form) => (form.length <= 3 ? [form, `${form}.`] : [form])).filter((form) => form !== w);
+  }).map((mix) => mix.map(title).join(' '));
+}
+
+/** Every mix of the words and their other spellings. The last word is never respelled. */
+function wordSpellings(words: string[], others: (word: string) => string[]): string[][] {
+  return words.reduce<string[][]>(
+    (mixes, w, i) => {
+      const forms = i === words.length - 1 ? [w] : [w, ...others(w)];
+      return mixes.flatMap((mix) => forms.map((form) => [...mix, form]));
+    },
+    [[]]
+  );
 }

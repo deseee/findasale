@@ -42,6 +42,7 @@ type PrismaClientLike = typeof prismaClient;
 export interface SaleEligibilityInput {
   id: string;
   status: string;
+  deletedAt: Date | null;
   paymentsHeldAt: Date | null;
 }
 
@@ -125,7 +126,7 @@ export async function assertSaleCanAcceptPayment(params: {
 
   // Fix 2 — sale must be PUBLISHED. Closes the gap that let 8 of 10 carding charges hit an
   // already-ENDED sale (only item.status was checked before this fix).
-  if (sale.status !== 'PUBLISHED') {
+  if (sale.status !== 'PUBLISHED' || sale.deletedAt) {
     return {
       blocked: true,
       status: 409,

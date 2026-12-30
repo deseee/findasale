@@ -25,7 +25,7 @@
  */
 import cron from 'node-cron';
 import { cronGuard } from '../utils/cronGuard';
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import {
   resyncItemShippingPolicy,
   currentEbayRateVersion,

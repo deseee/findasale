@@ -31,7 +31,7 @@ import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 import { hasQaBypass, isEmailRefusedForSignup, SIGNUP_EMAIL_REFUSED } from '../lib/signupEmailPolicy';
 import { withSaleDateFields } from '../utils/saleTimeZone';
 import { huntPassFields, hasRankHuntPass, RANK_PASS_SELECT } from '../lib/huntPass';
-import { effectiveRank } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT, xpTowardRank } from '../lib/explorerRank';
 import { organizerPinToSave } from '../lib/addressPin';
 import { lookUpOrganizerPin } from '../services/pinLookupService';
 
@@ -201,8 +201,7 @@ router.get('/xp-status', authenticate, async (req: AuthRequest, res: Response) =
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
       select: {
-        guildXp: true,
-        explorerRank: true,
+        ...RANK_SELECT,
       },
     });
 
@@ -958,7 +957,7 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
     }
 
     const rank = effectiveRank(user);
-    const progressInfo = getRankProgressInfo(user.guildXp, rank);
+    const progressInfo = getRankProgressInfo(xpTowardRank(user), rank);
     const benefits = getRankBenefits(rank);
 
     // Build list of human-readable perks
@@ -996,15 +995,16 @@ router.get('/:id/rank-info', authenticate, async (req: AuthRequest, res: Respons
     res.json({
       currentRank: rank,
       nextRankXp: progressInfo.nextRankXp,
-      // A member's XP is theirs to see. The percentage goes with it, since it gives the same number away.
+      // A member's XP is theirs to see. The percentage goes with it, since it gives the same number away, and so does the
+      // history, which holds the balance and the time of every rank up.
       ...(isSelf ? {
         guildXp: user.guildXp,
         xpToNextRank: progressInfo.xpToNextRank,
         percentToNextRank: progressInfo.percentToNextRank,
+        rankUpHistory: user.rankUpHistory || [],
       } : {}),
       perksUnlocked,
       unlockedPerks: benefits,
-      rankUpHistory: user.rankUpHistory || [],
     });
   } catch (error) {
     console.error('Error fetching user rank info:', error);

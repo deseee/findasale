@@ -1,4 +1,4 @@
-import { prisma } from '../index';
+import { prisma } from '../lib/prisma';
 import { gateCardCharge } from './restrictedItem/cardPaymentGate'; // 2026-11-06 restricted-item card gate
 import { createNotification } from './notificationService';
 import { sellItemUnits, InsufficientStockError } from './itemStockService';

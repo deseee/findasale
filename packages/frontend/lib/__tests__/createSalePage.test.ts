@@ -1,0 +1,561 @@
+/**
+ * The real create-sale page, in tabs of one browser against a small copy of the sales API: what happens to a sale once it is
+ * live. The page saves its form every 30 seconds, also on the "is live" screen. That brought the finished form back as the
+ * draft of the next sale, and publishing the next one replaced the name, address and dates of the live sale. A second tab with
+ * the same draft did the same.
+ * And what is typed or uploaded is still there when the page is loaded again before the 30 seconds are over.
+ * Run: npm test   (node:test through tsx)
+ */
+import { afterEach, mock, test } from 'node:test';
+import assert from 'node:assert/strict';
+import Module, { createRequire } from 'node:module';
+import path from 'node:path';
+
+const { JSDOM } = require('jsdom');
+const g = globalThis as any;
+
+// ── a browser window ──
+
+class Store {
+  items = new Map<string, string>();
+  getItem(key: string) { return this.items.get(key) ?? null; }
+  setItem(key: string, value: string) { this.items.set(key, String(value)); }
+  removeItem(key: string) { this.items.delete(key); }
+}
+let localStorage = new Store(); // of the browser
+let sessionStorage = new Store(); // of the tab in front
+
+const { window } = new JSDOM('<!doctype html><body></body>', { url: 'https://finda.sale/organizer/create-sale', pretendToBeVisual: true });
+Object.assign(g, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true });
+Object.defineProperty(g, 'navigator', { value: window.navigator, configurable: true });
+for (const name of ['HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLIFrameElement', 'Node', 'Element', 'Event', 'MouseEvent', 'MutationObserver', 'getComputedStyle']) g[name] = window[name];
+Object.defineProperty(window, 'localStorage', { configurable: true, get: () => localStorage });
+Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => sessionStorage });
+window.scrollTo = () => undefined;
+window.HTMLElement.prototype.scrollIntoView = () => undefined;
+window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+// A picture is uploaded as it is when it can't be read.
+window.Image = class { onerror?: () => void; set src(_: string) { queueMicrotask(() => this.onerror?.()); } };
+g.IntersectionObserver = g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+
+// ── the server ──
+
+interface Sale { id: string; status: string; [field: string]: unknown }
+let sales: Sale[] = [];
+let calls: string[] = [];
+let firstSaleIsFree = false;
+/** Makes one call fail, before or after the server did its work. */
+let failure: { on: RegExp; when: 'before' | 'after'; status?: number } | null = null;
+/** Happens on the server right after a GET was answered. */
+let afterLook: (() => void) | null = null;
+/** The sign-in cookie, which is gone after a while. A call that needs it gets a new one first (lib/api.ts), as long as the session lives. */
+let signedIn: 'yes' | 'cookie ran out' | 'session ended' = 'yes';
+
+/** Uploads wait for this. */
+let uploading: Promise<void> | null = null;
+let uploaded = 0;
+
+const refuse = (status: number, data: object = {}) => Object.assign(new Error(`HTTP ${status}`), { response: { status, data } });
+async function serve(method: string, url: string, body: any) {
+  const [, id, action] = /^\/sales(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(url) ?? [];
+  if (url === '/upload/sale-photos') {
+    await uploading;
+    return { urls: [`photo-${++uploaded}`] };
+  }
+  if (!url.startsWith('/sales')) return [];
+  if (method === 'POST' && !id) {
+    const sale = { ...body, id: `s${sales.length + 1}`, status: 'DRAFT' };
+    sales.push(sale);
+    return { ...sale, isFirstSaleFreePro: firstSaleIsFree };
+  }
+  const sale = sales.find((s) => s.id === id);
+  if (!sale || (signedIn !== 'yes' && sale.status !== 'PUBLISHED')) throw refuse(404); // to a visitor a draft isn't there
+  if (action === 'status') sale.status = body.status;
+  else if (method === 'PUT') {
+    const { onlyIfDraft, ...fields } = body;
+    if (onlyIfDraft && sale.status !== 'DRAFT') throw refuse(409, { code: 'SALE_NOT_DRAFT' });
+    Object.assign(sale, fields);
+  }
+  return { ...sale };
+}
+const call = (method: string) => async (url: string, body?: any) => {
+  calls.push(`${method} ${url}`);
+  const fails = failure?.on.test(`${method} ${url}`) ? failure : null;
+  if (fails?.when === 'before') throw fails.status ? refuse(fails.status) : new Error('Network Error');
+  // Anybody may look at a sale. That goes through without the cookie, so nothing renews it.
+  if (signedIn !== 'yes' && !(method === 'GET' && /^\/sales\/[^/]+$/.test(url))) {
+    if (signedIn === 'session ended') throw refuse(401);
+    signedIn = 'yes';
+  }
+  const data = await serve(method, url, body && JSON.parse(JSON.stringify(body)));
+  if (fails) throw new Error('Network Error');
+  if (method === 'GET') { afterLook?.(); afterLook = null; }
+  return { status: 200, data };
+};
+const api = { get: (url: string) => call('GET')(url), put: call('PUT'), post: call('POST'), patch: call('PATCH'), delete: call('DELETE') };
+
+// ── the page, with everything around it that isn't about the sale replaced ──
+
+const user = { id: 'me', email: 'me@example.com', roles: ['USER', 'ORGANIZER'], emailVerified: true };
+let pushes: string[] = [];
+const router = { isReady: true, query: {}, pathname: '/', asPath: '/', push: async (to: string) => { pushes.push(to); return true; }, replace: async () => true, prefetch: async () => undefined, events: { on() {}, off() {} } };
+const toasts = { showToast: () => undefined };
+const canAccess = () => true;
+const replaced: [RegExp, object][] = [
+  [/\/lib\/api\.ts$/, { default: api }],
+  [/\/components\/AuthContext\.tsx$/, { useAuth: () => ({ user, isLoading: false }) }],
+  [/\/components\/ToastContext\.tsx$/, { useToast: () => toasts }],
+  [/\/hooks\/useOrganizerTier\.tsx?$/, { useOrganizerTier: () => ({ canAccess, tier: 'TEAMS', tierKnown: true }) }],
+  [/\/next\/router\.js$/, { useRouter: () => router }],
+  [/\/next\/head\.js$/, { default: () => null }],
+];
+const loader = Module as any;
+const load = loader._load;
+loader._load = function (request: string, parent: any, isMain: boolean) {
+  let file = request;
+  try { file = loader._resolveFilename(request, parent, isMain); } catch { /* load says so */ }
+  const [, instead] = replaced.find(([name]) => name.test(file.replace(/\\/g, '/'))) ?? [];
+  return instead ? { __esModule: true, ...instead } : load.call(this, request, parent, isMain);
+};
+const fromHere = createRequire(path.join(__dirname, 'x.js'));
+const React = g.React = fromHere('react'); // the .tsx files get the classic JSX transform here
+const { createRoot } = fromHere('react-dom/client');
+const { act } = fromHere('react-dom/test-utils');
+
+mock.timers.enable({ apis: ['setInterval'] }); // before the page is loaded: only the autosave uses it
+const CreateSalePage = fromHere('../../pages/organizer/create-sale.tsx').default;
+loader._load = load;
+
+const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((done) => setTimeout(done, 2)); };
+const TYPES = { YARD: /^Yard/, ESTATE: /^Estate Sale$/ };
+
+/** A tab of the browser with create-sale open. */
+class Tab {
+  session = new Store();
+  root: any;
+  box: any;
+  async do(run: () => unknown) {
+    sessionStorage = this.session;
+    await act(async () => { await run(); await settle(); });
+  }
+  async open() {
+    this.box = window.document.body.appendChild(window.document.createElement('div'));
+    this.root = createRoot(this.box);
+    open.add(this);
+    await this.do(() => this.root.render(React.createElement(CreateSalePage)));
+    return this;
+  }
+  async close() {
+    await this.do(() => this.root.unmount());
+    this.box.remove();
+    open.delete(this);
+  }
+  async reload() { await this.close(); return this.open(); }
+  /** Longer than the autosave waits. */
+  halfAMinute() { return this.do(() => mock.timers.tick(31_000)); }
+  text(): string { return this.box.textContent; }
+  field(label: RegExp) {
+    for (const l of this.box.querySelectorAll('label')) {
+      const input = label.test(l.textContent) && (l.querySelector('input,textarea') ?? window.document.getElementById(l.htmlFor));
+      if (input) return input;
+    }
+    return Array.from<any>(this.box.querySelectorAll('input,textarea')).find((i) => label.test(i.placeholder) || label.test(i.getAttribute('aria-label') ?? ''));
+  }
+  async type(label: RegExp, value: string) {
+    const input = this.field(label);
+    assert.ok(input, `no field ${label}`);
+    const proto = input.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement : window.HTMLInputElement;
+    await this.do(() => {
+      Object.getOwnPropertyDescriptor(proto.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+  }
+  async click(name: RegExp) {
+    const button = Array.from<any>(this.box.querySelectorAll('button')).filter((b) => name.test(b.textContent)).pop();
+    assert.ok(button && !button.disabled, `no button ${name}`);
+    await this.do(() => button.click());
+  }
+  async pick(type: keyof typeof TYPES) {
+    const tile = Array.from<any>(this.box.querySelectorAll('div,span')).find((e) => e.children.length === 0 && TYPES[type].test(e.textContent.trim()));
+    assert.ok(tile, `no tile ${type}`);
+    await this.do(() => tile.click());
+  }
+  async press(label: string) {
+    const button = this.box.querySelector(`button[aria-label="${label}"]`);
+    assert.ok(button, `no button ${label}`);
+    await this.do(() => button.click());
+  }
+  async upload(count: number) {
+    const input = this.box.querySelector('input[type="file"]');
+    const files = Array.from({ length: count }, (_, i) => Object.assign(new Blob(['x']), { name: `${i}.png` }));
+    Object.defineProperty(input, 'files', { configurable: true, value: files });
+    await this.do(() => input.dispatchEvent(new window.Event('change', { bubbles: true })));
+  }
+  photos() { return Array.from<any>(this.box.querySelectorAll('img[alt^="Photo "]')).map((img) => img.getAttribute('src')); }
+  /** The browser says the page goes away. Every open tab hears it here, so only one may be open. */
+  async leave(how: Leaving) {
+    assert.equal(open.size, 1);
+    await this.do(() => {
+      if (how === 'pagehide') return window.dispatchEvent(new window.Event('pagehide'));
+      Object.defineProperty(window.document, 'visibilityState', { configurable: true, value: 'hidden' });
+      window.document.dispatchEvent(new window.Event('visibilitychange'));
+      delete window.document.visibilityState;
+    });
+  }
+  async toPhotos() { while (!/Photos of the sale/.test(this.text())) await this.click(/^Continue/); }
+  name() { return this.field(/Sale name/)?.value; }
+  /** Fills in the steps from the first one and stops at the last. */
+  async fill(name: string, address: string, day: string) {
+    if (!this.name()) await this.pick('YARD');
+    await this.type(/Sale name/, name);
+    await this.click(/^Continue/);
+    await this.type(/Start date/, day);
+    await this.type(/End date/, day);
+    await this.type(/address/i, address);
+    await this.type(/^City/, 'Paw Paw');
+    await this.type(/^State/, 'MI');
+    await this.type(/^ZIP/, '49079');
+    await this.toReview();
+  }
+  async toReview() {
+    for (let i = 0; i < 4 && !/Publish now/.test(this.text()); i++) await this.click(/^(Continue|Skip photos)/);
+  }
+  async publish() {
+    await this.click(/^Publish now/);
+    await this.click(/^Publish, then/);
+  }
+}
+type Leaving = 'pagehide' | 'hidden';
+const open = new Set<Tab>();
+
+afterEach(async () => {
+  for (const tab of Array.from(open)) await tab.close();
+  localStorage = new Store();
+  sales = [];
+  calls = [];
+  pushes = [];
+  failure = null;
+  afterLook = null;
+  signedIn = 'yes';
+  firstSaleIsFree = false;
+  uploading = null;
+  uploaded = 0;
+});
+
+const live = () => sales.map(({ title, address, status }) => [title, address, status]);
+const drafts = () => Array.from(localStorage.items.keys()).filter((key) => key !== 'findasale_create_sale_draft_server_sales');
+const FIRST = ['Weekend sale', '12 Oak St', 'PUBLISHED'];
+const SECOND = ['Summer sale', '77 Pine Ave', 'PUBLISHED'];
+
+for (const free of [false, true]) {
+  test(`a sale that is live isn't the draft of the next one, ${free ? 'behind the PRO pop-up' : 'on the "is live" screen'}`, async () => {
+    firstSaleIsFree = free;
+    const tab = await new Tab().open();
+    await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+    await tab.publish();
+    assert.match(tab.text(), free ? /first sale is on PRO/ : /is live/);
+    await tab.halfAMinute();
+    assert.deepEqual(drafts(), []);
+    assert.equal(tab.session.items.size, 0);
+
+    // Later, in the same tab and in a new one.
+    for (const next of [await tab.reload(), await new Tab().open()]) {
+      assert.equal(next.name(), '');
+      assert.doesNotMatch(next.text(), /Saved as draft/);
+      await next.close();
+    }
+    const next = await new Tab().open();
+    await next.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+    await next.publish();
+    assert.deepEqual(live(), [FIRST, SECOND]);
+  });
+}
+
+for (const exit of ['Save draft & exit', 'Add items first'] as const) {
+  test(`"${exit}" ends the form too, while the page is still there`, async () => {
+    const tab = await new Tab().open();
+    await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+    if (exit === 'Add items first') await tab.click(/^Publish now/);
+    await tab.click(new RegExp(exit));
+    assert.deepEqual(pushes, ['/organizer/add-items/s1']);
+    await tab.halfAMinute();
+    assert.deepEqual(drafts(), []);
+    const next = await tab.reload();
+    assert.equal(next.name(), '');
+    await next.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+    await next.publish();
+    assert.deepEqual(live(), [['Weekend sale', '12 Oak St', 'DRAFT'], SECOND]);
+  });
+}
+
+/** A draft that is on the server, open in two tabs at the last step. */
+async function twoTabs() {
+  const one = await new Tab().open();
+  await one.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  failure = { on: /PATCH/, when: 'before', status: 500 };
+  await one.publish();
+  failure = null;
+  assert.equal(sales[0].status, 'DRAFT');
+  const two = await new Tab().open();
+  assert.equal(two.name(), 'Weekend sale');
+  return [one, two];
+}
+
+for (const reload of [false, true]) {
+  for (const name of ['Summer sale', 'Weekend sale']) {
+    test(`two tabs with one draft: the live sale stays as it is, and the second tab makes "${name}"${reload ? ', reloaded' : ''}`, async () => {
+      const [one, two] = await twoTabs();
+      await one.publish();
+      if (reload) {
+        await two.reload();
+        assert.equal(two.name(), 'Weekend sale'); // what was typed is kept
+        assert.doesNotMatch(two.text(), /Saved as draft/);
+      }
+      calls = [];
+      await two.fill(name, '77 Pine Ave', '2099-06-05');
+      await two.publish();
+      assert.match(two.text(), /is live/);
+      assert.deepEqual(live(), [FIRST, [name, '77 Pine Ave', 'PUBLISHED']]);
+      assert.deepEqual(calls.filter((c) => !c.startsWith('GET')), ['POST /sales', 'PATCH /sales/s2/status']);
+    });
+  }
+}
+
+test('the same form published in both tabs is one sale, and the second tab leaves nothing behind', async () => {
+  const [one, two] = await twoTabs();
+  await one.publish();
+  await two.halfAMinute(); // forgotten in the background
+  assert.deepEqual(drafts(), []);
+  await two.toReview();
+  calls = [];
+  await two.publish();
+  assert.match(two.text(), /is live/);
+  assert.deepEqual(live(), [FIRST]);
+  assert.deepEqual(calls.filter((c) => !c.startsWith('GET')), []);
+});
+
+for (const moment of ['before the second tab saves', 'between its look at the sale and the save']) {
+  test(`published where this browser knows nothing of it, ${moment}: not saved over`, async () => {
+    const [one, two] = await twoTabs();
+    await one.close();
+    const publish = () => { sales[0].status = 'PUBLISHED'; }; // from add-items, or on the phone
+    await two.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+    if (moment.startsWith('before')) publish();
+    else afterLook = publish;
+    await two.publish();
+    assert.deepEqual(live(), [FIRST, SECOND]);
+  });
+}
+
+test('publishing worked but the answer got lost: trying again is the same sale', async () => {
+  const tab = await new Tab().open();
+  await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  failure = { on: /PATCH/, when: 'after' };
+  await tab.publish();
+  assert.doesNotMatch(tab.text(), /is live/);
+  failure = null;
+  await tab.publish();
+  assert.match(tab.text(), /is live/);
+  assert.deepEqual(live(), [FIRST]);
+});
+
+test('a draft that is still a draft is updated, also after a reload', async () => {
+  const [one, two] = await twoTabs();
+  await one.close();
+  await two.reload();
+  assert.match(two.text(), /Saved as draft/);
+  await two.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+  await two.publish();
+  assert.deepEqual(live(), [SECOND]);
+});
+
+/** A draft that was saved to the account an hour ago, with the page still open. */
+async function savedDraft() {
+  const [one, two] = await twoTabs();
+  await two.close();
+  calls = [];
+  return one;
+}
+
+test('the sign-in cookie ran out: the draft is still there, and stays the one sale', async () => {
+  const tab = await savedDraft();
+  signedIn = 'cookie ran out';
+  await tab.publish();
+  assert.match(tab.text(), /is live/);
+  assert.deepEqual(live(), [FIRST]);
+  assert.equal(calls.includes('POST /sales'), false);
+});
+
+test('the session ended: nothing is known of the draft, so no second sale and the form stays', async () => {
+  const tab = await savedDraft();
+  signedIn = 'session ended';
+  await tab.publish();
+  assert.doesNotMatch(tab.text(), /is live/);
+  signedIn = 'yes'; // signed in again
+  await tab.reload();
+  assert.match(tab.text(), /Saved as draft/);
+  await tab.toReview();
+  await tab.publish();
+  assert.deepEqual(live(), [FIRST]);
+});
+
+test('a page that opens without the cookie keeps its draft', async () => {
+  const tab = await savedDraft();
+  signedIn = 'cookie ran out';
+  await tab.reload();
+  assert.match(tab.text(), /Saved as draft/);
+  await tab.toReview();
+  await tab.publish();
+  assert.deepEqual(live(), [FIRST]);
+});
+
+test('a draft that really was deleted becomes a new sale', async () => {
+  const tab = await savedDraft();
+  sales[0].id = 'deleted';
+  signedIn = 'cookie ran out';
+  await tab.publish();
+  assert.match(tab.text(), /is live/);
+  assert.deepEqual(live(), [['Weekend sale', '12 Oak St', 'DRAFT'], FIRST]);
+  assert.equal(calls.filter((c) => c === 'POST /sales').length, 1);
+});
+
+/** At the photos, with the steps before them filled in. */
+async function atPhotos() {
+  const tab = await new Tab().open();
+  await tab.pick('YARD');
+  await tab.type(/Sale name/, 'Weekend sale');
+  await tab.click(/^Continue/);
+  await tab.type(/Start date/, '2099-05-01');
+  await tab.type(/End date/, '2099-05-01');
+  await tab.type(/address/i, '12 Oak St');
+  await tab.type(/^City/, 'Paw Paw');
+  await tab.type(/^State/, 'MI');
+  await tab.type(/^ZIP/, '49079');
+  await tab.toPhotos();
+  return tab;
+}
+
+test('every change of the photos is there after a reload right away', async () => {
+  const tab = await atPhotos();
+  const reloaded = async () => {
+    await tab.reload();
+    assert.equal(tab.name(), 'Weekend sale');
+    await tab.toPhotos();
+    return tab.photos();
+  };
+  await tab.upload(3);
+  assert.equal(tab.photos().length, 3);
+  assert.deepEqual(await reloaded(), ['photo-1', 'photo-2', 'photo-3']);
+  await tab.press('Move photo 2 left'); // another cover
+  assert.deepEqual(await reloaded(), ['photo-2', 'photo-1', 'photo-3']);
+  await tab.press('Move photo 2 right');
+  assert.deepEqual(await reloaded(), ['photo-2', 'photo-3', 'photo-1']);
+  await tab.press('Remove photo 1');
+  assert.deepEqual(await reloaded(), ['photo-3', 'photo-1']);
+  await tab.upload(1); // on top of the ones that came back
+  assert.deepEqual(await reloaded(), ['photo-3', 'photo-1', 'photo-4']);
+  await tab.toReview();
+  await tab.publish();
+  assert.deepEqual(sales[0].photoUrls, ['photo-3', 'photo-1', 'photo-4']);
+  assert.deepEqual(drafts(), []);
+});
+
+test('an upload that ends on a later step is kept, and one that ends when the sale is live brings nothing back', async () => {
+  for (const isLive of [false, true]) {
+    let end = () => {};
+    uploading = new Promise<void>((done) => { end = done; });
+    const tab = await atPhotos();
+    await tab.upload(1);
+    await tab.toReview();
+    if (isLive) await tab.publish();
+    await tab.do(() => end());
+    await tab.reload();
+    if (isLive) {
+      assert.deepEqual(drafts(), []);
+      assert.equal(tab.name(), '');
+    } else {
+      await tab.toPhotos();
+      assert.deepEqual(tab.photos(), ['photo-1']);
+    }
+    await tab.close();
+    localStorage = new Store();
+  }
+});
+
+test("photos of the account that didn't load are not replaced by the ones added meanwhile", async () => {
+  const tab = await savedDraft();
+  sales[0].photoUrls = ['a', 'b']; // added elsewhere, so this browser never had them
+  failure = { on: /^GET .sales.s1/, when: 'before', status: 500 };
+  await tab.reload();
+  await tab.leave('pagehide');
+  await tab.toPhotos();
+  assert.match(tab.text(), /couldn't load the photos/);
+  await tab.upload(1);
+  failure = null;
+  await tab.reload();
+  await tab.toPhotos();
+  assert.deepEqual(tab.photos(), ['a', 'b', 'photo-1']);
+  await tab.toReview();
+  await tab.publish();
+  assert.deepEqual(sales.map((s) => s.photoUrls), [['a', 'b', 'photo-1']]);
+});
+
+for (const how of ['pagehide', 'hidden'] as const) {
+  test(`what was typed a moment ago is there after a reload (${how})`, async () => {
+    const tab = await new Tab().open();
+    await tab.pick('YARD');
+    await tab.type(/Sale name/, 'Weekend sale');
+    await tab.leave(how);
+    await tab.reload();
+    assert.equal(tab.name(), 'Weekend sale');
+  });
+
+  test(`leaving saves nothing when there is nothing new (${how})`, async () => {
+    const empty = await new Tab().open();
+    await empty.leave(how);
+    assert.deepEqual(drafts(), []);
+    await empty.pick('YARD');
+    await empty.type(/Sale name/, 'Weekend sale');
+    await empty.leave(how);
+    // A later draft of another tab is the last one of this browser, and stays it.
+    const later = new Map(localStorage.items).set('findasale_create_sale_draft', '{"title":"Later","draftKey":"later"}');
+    localStorage.items = new Map(later);
+    await empty.leave(how);
+    await empty.reload();
+    assert.equal(empty.name(), 'Weekend sale');
+    await empty.leave(how);
+    assert.deepEqual(localStorage.items, later);
+  });
+
+  test(`leaving a sale that is live doesn't make it the next draft (${how})`, async () => {
+    const tab = await atPhotos();
+    await tab.upload(1);
+    await tab.toReview();
+    await tab.publish();
+    await tab.leave(how);
+    assert.deepEqual(drafts(), []);
+    assert.equal(tab.session.items.size, 0);
+    await tab.reload();
+    assert.equal(tab.name(), '');
+    await tab.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+    await tab.publish();
+    assert.deepEqual(live(), [FIRST, SECOND]);
+    assert.deepEqual(sales.map((s) => s.photoUrls), [['photo-1'], []]);
+  });
+}
+
+test('"Start fresh" stays fresh when the page is left', async () => {
+  const tab = await new Tab().open();
+  await tab.pick('YARD');
+  await tab.type(/Sale name/, 'Weekend sale');
+  await tab.leave('pagehide');
+  const form = JSON.parse(localStorage.getItem('findasale_create_sale_draft')!);
+  const old = JSON.stringify({ ...form, startDate: '2020-05-01', endDate: '2020-05-01' });
+  for (const store of [localStorage, tab.session]) store.setItem('findasale_create_sale_draft', old);
+  await tab.reload();
+  await tab.click(/^Start fresh/);
+  await tab.leave('pagehide');
+  assert.deepEqual(drafts(), []);
+  await tab.reload();
+  assert.equal(tab.name(), '');
+});

@@ -163,13 +163,17 @@ export async function writeLineMarker(db: Db, organizerId: string, saleId: strin
   });
 }
 
-/** The line that is open right now, or null. Fails closed. */
+/**
+ * The line that is open right now, or null. Fails closed. A deleted sale keeps its line only so the people in it can
+ * look up their place and leave, and the organizer can see who was there: nobody joins it (lineJoinBlock,
+ * joinOpenLine), and every action that moves the line answers 404 for a deleted sale before it gets here.
+ */
 export async function getLineSession(
   sale: LineSaleRecord,
   organizerTimeZone?: string | null,
   now: Date = new Date()
 ): Promise<LineSession | null> {
-  if (sale.deletedAt || sale.status !== 'PUBLISHED') return null;
+  if (sale.status !== 'PUBLISHED') return null;
   try {
     const timeZone = saleTimeZone(sale.state ?? null, organizerTimeZone);
     return await readLineSession(lineDb, sale, timeZone, await loadLineHours(sale), now);

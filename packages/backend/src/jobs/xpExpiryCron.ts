@@ -29,7 +29,7 @@
 import cron from 'node-cron';
 import { cronGuard } from '../utils/cronGuard';
 import { prisma } from '../lib/prisma';
-import { effectiveRank } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT } from '../lib/explorerRank';
 
 async function processXpExpiry(): Promise<void> {
   try {
@@ -50,8 +50,7 @@ async function processXpExpiry(): Promise<void> {
       },
       select: {
         id: true,
-        guildXp: true,
-        explorerRank: true,
+        ...RANK_SELECT,
       },
     });
 
@@ -61,7 +60,7 @@ async function processXpExpiry(): Promise<void> {
         where: { id: user.id },
         data: {
           guildXp: 0,
-          // Ranks are permanent: keep one that only the balance showed.
+          // Ranks are permanent: keep one that only the XP showed.
           ...(effectiveRank(user) !== user.explorerRank ? { explorerRank: effectiveRank(user) } : {}),
           xpExpiresAt: null,
           xpExpiryWarned300: false,

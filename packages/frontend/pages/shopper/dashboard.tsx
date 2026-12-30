@@ -433,7 +433,7 @@ const ShopperDashboard = () => {
             ) : xpProfile ? (
               <RankHeroSection
                 rank={xpProfile.explorerRank}
-                guildXp={xpProfile.guildXp}
+                rankXp={xpProfile.rankProgress.currentXp}
                 xpToNext={NEXT_RANK_THRESHOLDS[xpProfile.explorerRank]}
                 userName={user?.firstName || user?.name || 'Explorer'}
                 huntPassIncluded={huntPassIncludedWithRank(xpProfile)}

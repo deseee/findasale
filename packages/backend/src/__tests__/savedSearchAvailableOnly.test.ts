@@ -6,20 +6,21 @@
 const mockSearchFindMany = jest.fn();
 const mockSearchUpdate = jest.fn();
 const mockItemFindMany = jest.fn();
-jest.mock('../index', () => ({
-  prisma: {
-    savedSearch: {
-      findMany: (...a: any[]) => mockSearchFindMany(...a),
-      update: (...a: any[]) => mockSearchUpdate(...a),
-    },
-    item: { findMany: (...a: any[]) => mockItemFindMany(...a) },
-  },
-}));
+const mockItemCount = jest.fn();
+const mockBackfill = jest.fn();
+const mockSaleFindMany = jest.fn();
 // The text search: no item has the words, so it looks for the start of one and finds these items
 let mockFound = ['i1'];
 const mockTextSearch = jest.fn();
 jest.mock('../lib/prisma', () => ({
   prisma: {
+    savedSearch: {
+      findMany: (...a: any[]) => mockSearchFindMany(...a),
+      update: (...a: any[]) => mockSearchUpdate(...a),
+    },
+    item: { findMany: (...a: any[]) => mockItemFindMany(...a), count: (...a: any[]) => mockItemCount(...a) },
+    sale: { findMany: (...a: any[]) => mockSaleFindMany(...a) },
+    itemLegendaryHold: { findUnique: (...a: any[]) => mockBackfill(...a) },
     $queryRawUnsafe: async (sql: string, ...params: unknown[]) => {
       mockTextSearch(sql, ...params);
       return sql.includes('EXISTS') ? [{ found: false }] : mockFound.map((id) => ({ id }));
@@ -48,6 +49,7 @@ beforeEach(() => {
   ]);
   mockSearchUpdate.mockResolvedValue({});
   mockItemFindMany.mockResolvedValue([]);
+  mockBackfill.mockResolvedValue(null);
 });
 
 describe('checkNewMatches item filter', () => {
@@ -58,7 +60,7 @@ describe('checkNewMatches item filter', () => {
     expect(where.status).toBeUndefined();
     expect(where.AND).toEqual(expect.arrayContaining([PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }]));
     expect(JSON.stringify(where.AND)).toContain('earlyAccessUntil');
-    expect(where.sale).toEqual(expect.objectContaining({ status: 'PUBLISHED' }));
+    expect(where.sale).toEqual(expect.objectContaining({ status: 'PUBLISHED', deletedAt: null }));
     expect(where.AND).toContainEqual({ id: { in: ['i1'] } }); // the text query still applies
   });
 
@@ -116,6 +118,33 @@ describe('which items a saved search announces, and when', () => {
     expect((await announced(ranOut)).ids).toEqual(['new']);
   });
 
+  describe('an item drafted before the last check and published after it', () => {
+    const drafts = [
+      row('published', { createdAt: ago(200), legendaryVisibleAt: ago(0.2) }),
+      row('publishedLongAgo', { createdAt: ago(200), legendaryVisibleAt: ago(150) }),
+      row('legendaryPublished', { createdAt: ago(200), isLegendary: true, legendaryVisibleAt: ago(-11.8) }),
+      row('legendaryPublishedLongAgo', { createdAt: ago(200), isLegendary: true, legendaryVisibleAt: ago(-6) }),
+      row('noLongerLegendary', { createdAt: ago(200), legendaryVisibleAt: ago(-6) }), // its old hold ends later: not new every time
+    ];
+    beforeAll(() => void rows.push(...drafts));
+    afterAll(() => void rows.splice(-drafts.length));
+
+    it('is announced, a Legendary one to a pass holder at once', async () => {
+      mockBackfill.mockResolvedValue({ heldAt: ago(300) });
+      expect((await announced(NEWCOMER)).ids).toEqual(['new', 'rareJustOpened', 'legendaryJustOpened', 'published']);
+      expect((await announced(PASS)).ids).toEqual(['new', 'rareHeld', 'published', 'legendaryPublished']);
+      const sql: string = mockTextSearch.mock.calls.at(-1)![0];
+      expect(sql).toContain('AND i."legendaryVisibleAt" <= NOW())'); // the text search brings them too
+    });
+
+    it('is not when its stamp may come from the backfill, which gave every older item the time it ran', async () => {
+      for (const heldAt of [null, ago(0.1)]) {
+        mockBackfill.mockResolvedValue(heldAt && { heldAt });
+        expect((await announced(PASS)).ids).toEqual(['new', 'rareHeld']);
+      }
+    });
+  });
+
   it('looks for the text among the items this member may see, now and at the last check', async () => {
     for (const member of [NEWCOMER, SAGE, PASS]) {
       mockTextSearch.mockClear();
@@ -136,5 +165,80 @@ describe('which items a saved search announces, and when', () => {
 
   it('reads the saved prices as cents, like the search page', async () => {
     expect((await announced(NEWCOMER, { priceMin: 500, priceMax: '7550', pricesIn: 'cents' })).where.price).toEqual({ gte: 5, lte: 75.5 });
+  });
+});
+
+describe('no match is left out of an alert', () => {
+  const lamp = (n: number) => ({ id: `i${n}`, title: `Lamp ${n}`, price: 10, saleId: 's1', sale: { title: 'S', city: 'Paw Paw', state: 'MI' } });
+  /** The database holds this many matches. */
+  const holds = (total: number) => {
+    mockItemFindMany.mockImplementation(async ({ take }: any) => Array.from({ length: Math.min(take, total) }, (_, n) => lamp(n)));
+    mockItemCount.mockResolvedValue(total);
+  };
+  const check = async () => {
+    const res = mockRes();
+    await checkNewMatches({ user: { id: 'u1' } } as any, res);
+    expect(res.status).not.toHaveBeenCalled();
+    return res.json.mock.calls[0][0].matches;
+  };
+  const idsIn = (where: any): string[] => where.AND.find((gate: any) => gate.id)?.id.in;
+
+  it('counts every match, names the newest few and links to the search with all of them', async () => {
+    holds(47);
+    mockSearchFindMany.mockResolvedValue([
+      { id: 'ss1', name: 'Lamps', filters: { q: 'lamp', category: 'Home & Garden', saleStatus: 'all', priceMin: 20 }, lastNotifiedAt: null, createdAt: new Date('2026-10-01') },
+    ]);
+    const [match] = await check();
+    expect(match.count).toBe(47);
+    expect(match.items.map((item: any) => item.id)).toEqual(['i0', 'i1', 'i2', 'i3', 'i4']);
+    // the 20 of an old search are dollars
+    expect(match.searchPath).toBe('/search?q=lamp&category=Home+%26+Garden&priceMin=2000&tab=items&sort=newest');
+    expect(mockItemCount.mock.calls[0][0].where).toEqual(mockItemFindMany.mock.calls[0][0].where);
+    expect(mockSearchUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a few matches need no second query', async () => {
+    holds(3);
+    expect((await check())[0].count).toBe(3);
+    expect(mockItemCount).not.toHaveBeenCalled();
+  });
+
+  it('a search text with more items than one query may hold is counted in parts, each item once', async () => {
+    mockFound = Array.from({ length: 12000 }, (_, n) => `x${n}`);
+    const seen: string[][] = [];
+    mockItemFindMany.mockImplementation(async ({ where, take }: any) => idsIn(where).slice(0, take).map((id) => ({ ...lamp(0), id })));
+    mockItemCount.mockImplementation(async ({ where }: any) => seen.push(idsIn(where)) && idsIn(where).length);
+    const [match] = await check();
+    expect(match.count).toBe(12000);
+    expect(seen.map((ids) => ids.length)).toEqual([5000, 5000, 2000]);
+    expect(seen.flat()).toEqual(mockFound);
+    expect(match.items).toHaveLength(5);
+  });
+
+  it('looks for the radius in the database, so matches nearby never hide behind newer ones far away', async () => {
+    holds(1);
+    mockSaleFindMany.mockResolvedValue([{ id: 'near', lat: 42.22, lng: -85.89 }, { id: 'far', lat: 41.88, lng: -87.63 }, { id: 'nowhere', lat: null, lng: null }]);
+    mockSearchFindMany.mockResolvedValue([
+      { id: 'ss1', name: 'Lamps', filters: { q: 'lamp', lat: 42.2178, lng: -85.8911, radius: 25 }, lastNotifiedAt: null, createdAt: new Date('2026-10-01') },
+    ]);
+    expect((await check())[0].count).toBe(1);
+    expect(mockItemFindMany.mock.calls[0][0].where.AND).toContainEqual({ saleId: { in: ['near'] } });
+    expect(mockSaleFindMany.mock.calls[0][0].where.items.some.AND).toContainEqual({ id: { in: ['i1'] } }); // only sales with a match
+  });
+
+  it('without the table of the holds (the migration runs just after the deploy) the alerts still come', async () => {
+    holds(2);
+    mockBackfill.mockRejectedValue(new Error('The table does not exist'));
+    expect((await check())[0].count).toBe(2);
+  });
+
+  it('a search that cannot be checked keeps its cursor, and the others still get their alert', async () => {
+    const quiet = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockSearchFindMany.mockResolvedValue(['bad', 'good'].map((id) => ({ id, name: id, filters: { q: 'lamp' }, lastNotifiedAt: null, createdAt: new Date('2026-10-01') })));
+    holds(2);
+    mockItemFindMany.mockRejectedValueOnce(new Error('canceling statement'));
+    expect((await check()).map((match: any) => match.savedSearchId)).toEqual(['good']);
+    expect(mockSearchUpdate.mock.calls.map(([args]) => args.where.id)).toEqual(['good']);
+    quiet.mockRestore();
   });
 });

@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { formatSaleDate } from '../lib/saleDates';
+import { formatSaleDate, formatSaleDateRange } from '../lib/saleDates';
 import { getSaleImageUrl } from '../lib/imageUtils';
 
 interface SecondarySaleCardProps {
@@ -105,13 +105,7 @@ const SecondarySaleCard: React.FC<SecondarySaleCardProps> = ({
                   {' • '}
                   {sale.status === 'LIVE' || sale.status === 'PUBLISHED' ? (
                     <>
-                      📅 {formatSaleDate(sale, 'startDate')}
-                      {sale.endDate && (
-                        <>
-                          {' – '}
-                          {formatSaleDate(sale, 'endDate')}
-                        </>
-                      )}
+                      📅 {sale.endDate ? formatSaleDateRange(sale) : formatSaleDate(sale, 'startDate')}
                     </>
                   ) : (
                     formatSaleDate(sale, 'startDate')

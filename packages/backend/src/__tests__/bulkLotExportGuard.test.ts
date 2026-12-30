@@ -4,7 +4,7 @@
  * with the flag on, open with it off) and a real export handler (the CSV export) with a lot in the sale. No network,
  * no real database.
  */
-jest.mock('../index', () => ({ prisma: require('./__fixtures__/exportMocks').mockPrisma }));
+jest.mock('../lib/prisma', () => ({ prisma: require('./__fixtures__/exportMocks').mockPrisma }));
 jest.mock('../utils/cloudinaryWatermark', () => ({
   getWatermarkedUrl: (u: string) => u,
   getWatermarkedUrlWithQR: (u: string) => u,

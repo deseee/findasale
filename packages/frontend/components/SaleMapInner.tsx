@@ -6,7 +6,7 @@ import EntranceMarker from './EntranceMarker'; // Feature 35: Front Door Locator
 import HeatmapOverlay from './HeatmapOverlay'; // Feature #28
 import PhotoOpMarker from './PhotoOpMarker'; // Feature #39: Photo Op Stations
 import Link from 'next/link';
-import { formatSaleDate } from '../lib/saleDates';
+import { formatSaleDateRange } from '../lib/saleDates';
 import { getSaleImageUrl } from '../lib/imageUtils';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
@@ -332,7 +332,7 @@ const SaleMapInner = ({
                     {pin.city}, {pin.state}
                   </span>
                   <span style={{ fontSize: '12px', color: '#666', display: 'block', marginBottom: '8px' }}>
-                    {formatSaleDate(pin, 'startDate', PIN_DATE) || 'TBA'} – {formatSaleDate(pin, 'endDate', PIN_DATE) || 'TBA'}
+                    {formatSaleDateRange(pin, { start: PIN_DATE, missing: 'TBA' })}
                   </span>
                   <span style={{ fontSize: '12px', color: '#888', display: 'block', marginBottom: '8px' }}>
                     by {pin.organizerName}

@@ -9,7 +9,7 @@
 
 import axios from 'axios';
 import { prisma } from '../lib/prisma';
-import { effectiveRank } from '../lib/explorerRank';
+import { effectiveRank, RANK_SELECT } from '../lib/explorerRank';
 import { isAICostCeilingExceeded, trackAITokens, estimateTokensForRequest, recordApiUsage, ANTHROPIC_COST_PER_M_TOKENS, recordAnthropicUsageOrEstimate, isAIDailyCallCapAvailable, trackAICall } from '../lib/aiCostTracker';
 import { isAnthropicCreditError, alertAnthropicCreditExhausted } from '../lib/anthropicError';
 import { awardXp, computeTreasureHuntScanXp } from './xpService'; // Daily hunt claim XP (2026-09-29)
@@ -273,7 +273,7 @@ async function loadHuntItem(itemId: string) {
       isActive: true,
       draftStatus: true,
       saleId: true,
-      sale: { select: { id: true, status: true, organizer: { select: { userId: true } } } },
+      sale: { select: { id: true, status: true, deletedAt: true, organizer: { select: { userId: true } } } },
     },
   });
 }
@@ -285,7 +285,8 @@ function isLiveHuntItem(item: any): boolean {
     item.draftStatus === 'PUBLISHED' &&
     item.status !== 'GRACE_LOCKED' &&
     item.status !== 'DONATED' &&
-    item.sale?.status === 'PUBLISHED'
+    item.sale?.status === 'PUBLISHED' &&
+    !item.sale.deletedAt
   );
 }
 
@@ -371,7 +372,7 @@ export async function claimDailyHunt(userId: string, itemId: string, clientHuntI
   let explorerRank: string | undefined;
   let rankIncreased = false;
   try {
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { explorerRank: true, guildXp: true } });
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: RANK_SELECT });
     const xp = await computeTreasureHuntScanXp(userId, effectiveRank(user));
     const result = await awardXp(userId, 'TREASURE_HUNT_DAILY', xp, {
       itemId,

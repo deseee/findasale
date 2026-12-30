@@ -11,6 +11,8 @@ interface SaleBody {
   zip?: string;
   lat?: number | null;
   lng?: number | null;
+  /** Refused with SALE_NOT_DRAFT once the sale is published. */
+  onlyIfDraft?: boolean;
 }
 interface Api {
   put: (url: string, body: any) => Promise<{ data: any }>;

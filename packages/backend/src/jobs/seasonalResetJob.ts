@@ -2,7 +2,7 @@
  * Seasonal Rollover Job — Explorer's Guild annual season boundary.
  *
  * REDESIGNED 2026-09-29: this job no longer demotes anyone. The old reset lowered the stored
- * explorerRank but not guildXp, and every XP award recomputes rank from guildXp, so ranks snapped
+ * explorerRank but not guildXp, and every XP award then recomputed rank from guildXp, so ranks snapped
  * back and the seasonal board was meaningless. Now rank is permanent and the Hall of Fame
  * "This Season's Leaders" board ranks XP EARNED THIS SEASON straight from the PointsTransaction
  * ledger (services/seasonStandingsService.ts), so it starts fresh on Jan 1 UTC with no write at all.

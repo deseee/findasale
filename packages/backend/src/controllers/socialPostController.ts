@@ -6,7 +6,7 @@ import { isAICostCeilingExceeded, trackAITokens, estimateTokensForRequest, recor
 import { isAnthropicCreditError, alertAnthropicCreditExhausted } from '../lib/anthropicError';
 import { getWatermarkedUrl } from '../utils/cloudinaryWatermark';
 import { canRemoveWatermark } from '../utils/watermarkPolicy';
-import { formatSaleDate } from '../utils/saleTimeZone';
+import { formatSaleDateRange } from '../utils/saleTimeZone';
 
 const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
 
@@ -131,8 +131,7 @@ export const generateSocialPost = async (req: AuthRequest, res: Response) => {
       threads: 'Threads: conversational and authentic, max 500 words, include 2-3 relevant hashtags. Encourage replies and community discussion about the sale and items.',
     };
 
-    const startDate = formatSaleDate(sale, 'startDate', { weekday: 'long', month: 'long', day: 'numeric' });
-    const endDate = formatSaleDate(sale, 'endDate', { weekday: 'long', month: 'long', day: 'numeric' });
+    const saleDates = formatSaleDateRange(sale, { start: { weekday: 'long', month: 'long', day: 'numeric' }, separator: ' through ' });
 
     const topItems = sale.items
       .map(i => `- ${i.title} ($${(i.price ?? 0).toFixed(2)})`)
@@ -143,7 +142,7 @@ export const generateSocialPost = async (req: AuthRequest, res: Response) => {
 
 Sale Details:
 - Title: ${sale.title}
-- Dates: ${startDate} through ${endDate}
+- Dates: ${saleDates}
 - Location: ${sale.address || ''}, ${sale.city}, ${sale.state}
 - Top items:
 ${topItems || 'Various household items, furniture, collectibles'}

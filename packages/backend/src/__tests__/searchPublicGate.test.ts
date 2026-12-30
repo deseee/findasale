@@ -1,7 +1,7 @@
 /**
  * 2026-10-13 public gates on the anonymous search surfaces:
- *  - POST /api/search/visual: the item list excludes items still inside an early-access window (evaluated against
- *    sample rows with the real where).
+ *  - POST /api/search/visual: the item list excludes items still inside an early-access window, kept in the inventory or
+ *    deleted (evaluated against sample rows with the real where).
  *  - GET /api/search, GET /api/search/categories/:category, GET /api/items/search, GET /api/items/categories and
  *    GET /api/search/random: every raw query carries the embargo gates, for the lists, the counts and the filter counts,
  *    and only items those queries found are loaded. The radius filter of random runs on coarse coordinates.
@@ -91,6 +91,8 @@ const row = (id: string, over: Record<string, any> = {}) => ({
   earlyAccessUntil: null,
   isLegendary: false,
   legendaryVisibleAt: null,
+  inInventory: false,
+  deletedAt: null,
   ...over,
 });
 const sampleRows = [
@@ -101,8 +103,13 @@ const sampleRows = [
   row('legendaryNotYet', { isLegendary: true, legendaryVisibleAt: new Date(NOW + 3600000) }),
   row('oldRare', { rarity: 'RARE', createdAt: hoursAgo(10) }),
 ];
+/** Not for sale to anyone, whatever pass or rank they have. */
+const goneRows = [row('inInventory', { inInventory: true }), row('deleted', { deletedAt: hoursAgo(1) }), row('sold', { status: 'SOLD' })];
 /** Applies only the AND gates of a where (relation filters / insensitive search are not evaluated here). */
-const visibleIds = (where: any) => sampleRows.filter((r) => matchesWhere(r, { AND: where.AND })).map((r) => r.id).sort();
+const visibleIds = (where: any) => {
+  const gates = where.AND.map(({ sale: _sale, ...gate }: any) => gate);
+  return [...sampleRows, ...goneRows].filter((r) => matchesWhere(r, { AND: gates })).map((r) => r.id).sort();
+};
 
 const LOCATION_KEYS = ['address', 'lat', 'lng', 'entranceLat', 'entranceLng', 'entranceNote'];
 const expectNoLocation = (select: any) => {
@@ -176,6 +183,7 @@ describe('GET /api/search (anonymous)', () => {
     expect(res.statusCode).toBe(200);
     const args = mockPrisma.item.findMany.mock.calls[0][0];
     expect(visibleIds(args.where)).toEqual(['oldRare', 'visible']);
+    expect(args.where.AND).toContainEqual(expect.objectContaining({ sale: { deletedAt: null } }));
     expectNoLocation(args.select.sale.select);
   });
 

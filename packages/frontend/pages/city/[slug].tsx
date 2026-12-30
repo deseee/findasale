@@ -11,7 +11,7 @@ import { GetStaticProps, GetStaticPaths } from 'next';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
-import { formatSaleDate } from '@/lib/saleDates';
+import { SHORT_DAY_AND_YEAR, formatSaleDateRange } from '@/lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
 import WeekendEmailSignup from '../../components/WeekendEmailSignup';
@@ -20,6 +20,7 @@ import ListingPhoto from '@/components/ListingPhoto';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import { buildFaqJsonLd } from '@/lib/seo/cityData';
 import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import CityLiveStats from '@/components/CityLiveStats';
 // ADR-074 city cluster (wired 2026-09-29): fresh finds, editorial tips, public directory, internal links.
 import { CityTopFinds } from '@/components/CityTopFinds';
@@ -317,11 +318,7 @@ export default function CityPage({
 
                       <p className="text-xs text-warm-600 dark:text-warm-400">
                         {sale.isOngoing ? 'Always open' : (
-                          <>
-                            {formatSaleDate(sale, 'startDate')}
-                            {' – '}
-                            {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
-                          </>
+                          formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR })
                         )}
                       </p>
 
@@ -425,7 +422,9 @@ export const getStaticPaths: GetStaticPaths = async () => {
 };
 
 export const getStaticProps: GetStaticProps<CityPageProps> = async ({ params }) => {
-  const citySlug = params?.slug as string;
+  // One spelling per city: middleware already redirects the others, this keeps the canonical tag right without it.
+  const requestedSlug = params?.slug as string;
+  const citySlug = normalizeCitySlug(requestedSlug) ?? requestedSlug;
 
   // Reject malformed/garbage slugs (e.g. a literal, unsubstituted route
   // placeholder like "[city-slug]" reaching this handler via a redirect,

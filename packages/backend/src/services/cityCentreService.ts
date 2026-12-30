@@ -9,7 +9,8 @@
  * looked up again once, in the background, unless the site has a listing of its own under that name.
  */
 import { prisma } from '../lib/prisma';
-import { canonicalCitySlug } from '../utils/citySlug';
+import { canonicalCitySlug, otherSlugSpellings } from '../utils/citySlug';
+import { storedStates } from './storedCityNames';
 import { geocodeCityStateWithStatus, CHECKED_PLACE_SOURCE, type GeocodeCityStateResult } from './geocodingService';
 
 export interface CityCentre {
@@ -24,7 +25,7 @@ const rechecking = new Set<string>();
 /** Whether the site has, or had, a listing under this city's own name. Compared as slugs, so "O'Fallon" is found for "ofallon-mo". */
 export async function hasOwnListing(slug: string, stateCode: string): Promise<boolean> {
   const rows = await prisma.sale.findMany({
-    where: { status: { in: ['PUBLISHED', 'ENDED'] }, deletedAt: null, state: { equals: stateCode, mode: 'insensitive' } },
+    where: { status: { in: ['PUBLISHED', 'ENDED'] }, deletedAt: null, state: { in: storedStates(stateCode), mode: 'insensitive' } },
     select: { city: true },
     distinct: ['city'],
   });
@@ -67,8 +68,21 @@ export async function recheckSavedCity(slug: string, city: string, state: string
   }
 }
 
+/** A centre saved under the city's other spelling ("saint-louis-mo", before 2026-12-29), copied to this one. */
+async function takeOverOtherSpelling(slug: string, city: string, state: string) {
+  const others = otherSlugSpellings(slug);
+  if (others.length === 0) return null;
+  const row = await prisma.cityCoordinate.findFirst({ where: { slug: { in: others } } });
+  if (!row) return null;
+  const place = { lat: row.lat, lng: row.lng, source: row.source };
+  await prisma.cityCoordinate
+    .upsert({ where: { slug }, create: { slug, city, state, ...place }, update: {} })
+    .catch((err) => console.error('[sales/by-city] CityCoordinate persist error (non-fatal):', err));
+  return row;
+}
+
 export async function resolveCityCentre(slug: string, cityName: string, stateCode: string): Promise<CityCentre> {
-  const saved = await prisma.cityCoordinate.findUnique({ where: { slug } });
+  const saved = (await prisma.cityCoordinate.findUnique({ where: { slug } })) ?? (await takeOverOtherSpelling(slug, cityName, stateCode));
   if (saved) {
     if (saved.source !== CHECKED_PLACE_SOURCE) void recheckSavedCity(slug, cityName, stateCode);
     return { centroid: { lat: saved.lat, lng: saved.lng }, geocoderStatus: 'ok' };

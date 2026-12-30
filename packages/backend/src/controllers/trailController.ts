@@ -414,6 +414,100 @@ export const searchNearby = async (req: AuthRequest, res: Response) => {
 };
 
 /**
+ * Records the completion of a trail and pays its bonus once the member has enough stops. Safe to call again: a trail
+ * already completed is left alone, so a completion that failed after its last check-in is made up for by the next try.
+ */
+async function completeTrailIfDone(
+  trailId: string,
+  userId: string,
+  trail: { minStopsRequired: number; organizer?: { userId: string } | null },
+  earnsXp: boolean
+): Promise<{ completionTriggered: boolean; completionBonusXp: number }> {
+  const allCheckIns = await prisma.trailCheckIn.findMany({
+    where: { trailId, userId },
+    distinct: ['stopId'],
+  });
+
+  if (allCheckIns.length >= (trail.minStopsRequired || 3)) {
+    // Check if completion already recorded
+    const existing = await prisma.trailCompletion.findUnique({
+      where: { trailId_userId: { trailId, userId } },
+    });
+
+    if (!existing) {
+      const firstCheckIn = await prisma.trailCheckIn.findFirst({
+        where: { trailId, userId },
+        orderBy: { checkedInAt: 'asc' },
+        select: { checkedInAt: true },
+      });
+
+      const now = new Date();
+      const daysToComplete = firstCheckIn
+        ? Math.floor((now.getTime() - firstCheckIn.checkedInAt.getTime()) / (1000 * 60 * 60 * 24))
+        : 0;
+
+      const stopsXp = allCheckIns.reduce((sum, ci) => sum + (ci.baseXpAwarded || 0), 0);
+
+      // #189: completionBonus() unchanged; 0 for the organizer/team, and within the daily trail cap.
+      const completion = await recordWithTrailXp(
+        {
+          userId,
+          type: 'TRAIL_COMPLETION',
+          baseXp: earnsXp ? completionBonus(allCheckIns.length) : 0,
+          description: `Trail completion bonus (${allCheckIns.length} stops)`,
+        },
+        async (tx, xp) => {
+          // Two last stops at the same moment complete the trail once
+          if (await tx.trailCompletion.findUnique({ where: { trailId_userId: { trailId, userId } } })) return null;
+          return tx.trailCompletion.create({
+            data: {
+              trailId,
+              userId,
+              completionBonusXp: xp,
+              totalXpEarned: stopsXp + xp,
+              stopCountCompleted: allCheckIns.length,
+              photoCountPosted: 0,
+              firstCheckInAt: firstCheckIn?.checkedInAt || new Date(),
+              completedAt: new Date(),
+              daysToComplete,
+            },
+          });
+        }
+      );
+      const completionTriggered = completion.row !== null;
+
+      // The organizer's own or their team's walk-through is not a shopper completion: no bonus, no referral
+      // tranche, no organizer reward, no completion count (#189 rule 3).
+      if (earnsXp && completionTriggered) {
+        // Feature: Record referral tranche trail completion (non-blocking)
+        try {
+          await referralTrancheService.recordTrailCompletion(userId);
+        } catch (err) {
+          console.error('[referralTranche] recordTrailCompletion failed:', err);
+          // Never fail the trail completion due to tranche logic
+        }
+
+        // Award the organizer 15 XP per unique completion, at most 100 a month. Paid to their account: trail.organizerId
+        // is the Organizer row, which no XP can be paid to. Its own type, so it never mixes with what they earn as a shopper.
+        if (trail.organizer?.userId) {
+          await awardCappedXp(trail.organizer.userId, 'ORG_TRAIL_COMPLETION', XP_AWARDS.ORG_TRAIL_COMPLETION, {
+            description: 'Trail completion reward (shopper completed)',
+          });
+        }
+
+        // Update trail completion count
+        await prisma.treasureTrail.update({
+          where: { id: trailId },
+          data: { completionCount: { increment: 1 } },
+        });
+      }
+      return { completionTriggered, completionBonusXp: completion.xp };
+    }
+  }
+  return { completionTriggered: false, completionBonusXp: 0 };
+}
+
+/**
  * POST /api/trails/:trailId/stops/:stopId/checkin
  * Shopper checks in at a trail stop
  */
@@ -451,6 +545,9 @@ export const checkInAtStop = async (req: AuthRequest, res: Response) => {
       where: { trailId_stopId_userId: { trailId, stopId, userId } },
     });
     if (existing) {
+      // The check-in is stored before the completion: when that failed, this try is the one that completes the trail
+      const completion = await completeTrailIfDone(trailId, userId, trail, earnsXp);
+      if (completion.completionTriggered) return res.json({ xpAwarded: 0, ...completion, totalXpAtStop: 0 });
       return res.status(409).json({ message: 'Already checked in at this stop.' });
     }
 
@@ -491,91 +588,7 @@ export const checkInAtStop = async (req: AuthRequest, res: Response) => {
       (tx, xp) => tx.trailCheckIn.create({ data: { trailId, stopId, userId, latitude, longitude, baseXpAwarded: xp } })
     );
 
-    // Check if all stops now complete
-    const allCheckIns = await prisma.trailCheckIn.findMany({
-      where: { trailId, userId },
-      distinct: ['stopId'],
-    });
-
-    let completionTriggered = false;
-    let completionBonusXp = 0;
-
-    if (allCheckIns.length >= (trail?.minStopsRequired || 3)) {
-      // Check if completion already recorded
-      const existing = await prisma.trailCompletion.findUnique({
-        where: { trailId_userId: { trailId, userId } },
-      });
-
-      if (!existing) {
-        const firstCheckIn = await prisma.trailCheckIn.findFirst({
-          where: { trailId, userId },
-          orderBy: { checkedInAt: 'asc' },
-          select: { checkedInAt: true },
-        });
-
-        const now = new Date();
-        const daysToComplete = firstCheckIn
-          ? Math.floor((now.getTime() - firstCheckIn.checkedInAt.getTime()) / (1000 * 60 * 60 * 24))
-          : 0;
-
-        const stopsXp = allCheckIns.reduce((sum, ci) => sum + (ci.baseXpAwarded || 0), 0);
-
-        // #189: completionBonus() unchanged; 0 for the organizer/team, and within the daily trail cap.
-        const completion = await recordWithTrailXp(
-          {
-            userId,
-            type: 'TRAIL_COMPLETION',
-            baseXp: earnsXp ? completionBonus(allCheckIns.length) : 0,
-            description: `Trail completion bonus (${allCheckIns.length} stops)`,
-          },
-          async (tx, xp) => {
-            // Two last stops at the same moment complete the trail once
-            if (await tx.trailCompletion.findUnique({ where: { trailId_userId: { trailId, userId } } })) return null;
-            return tx.trailCompletion.create({
-              data: {
-                trailId,
-                userId,
-                completionBonusXp: xp,
-                totalXpEarned: stopsXp + xp,
-                stopCountCompleted: allCheckIns.length,
-                photoCountPosted: 0,
-                firstCheckInAt: firstCheckIn?.checkedInAt || new Date(),
-                completedAt: new Date(),
-                daysToComplete,
-              },
-            });
-          }
-        );
-        completionTriggered = completion.row !== null;
-        completionBonusXp = completion.xp;
-
-        // The organizer's own or their team's walk-through is not a shopper completion: no bonus, no referral
-        // tranche, no organizer reward, no completion count (#189 rule 3).
-        if (earnsXp && completionTriggered) {
-          // Feature: Record referral tranche trail completion (non-blocking)
-          try {
-            await referralTrancheService.recordTrailCompletion(userId);
-          } catch (err) {
-            console.error('[referralTranche] recordTrailCompletion failed:', err);
-            // Never fail the trail completion due to tranche logic
-          }
-
-          // Award the organizer 15 XP per unique completion, at most 100 a month. Paid to their account: trail.organizerId
-          // is the Organizer row, which no XP can be paid to. Its own type, so it never mixes with what they earn as a shopper.
-          if (trail.organizer?.userId) {
-            await awardCappedXp(trail.organizer.userId, 'ORG_TRAIL_COMPLETION', XP_AWARDS.ORG_TRAIL_COMPLETION, {
-              description: 'Trail completion reward (shopper completed)',
-            });
-          }
-
-          // Update trail completion count
-          await prisma.treasureTrail.update({
-            where: { id: trailId },
-            data: { completionCount: { increment: 1 } },
-          });
-        }
-      }
-    }
+    const { completionTriggered, completionBonusXp } = await completeTrailIfDone(trailId, userId, trail, earnsXp);
 
     return res.json({
       xpAwarded: stopXpAwarded,

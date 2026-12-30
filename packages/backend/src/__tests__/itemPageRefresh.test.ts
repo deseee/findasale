@@ -5,12 +5,14 @@
  */
 const mockTrigger = jest.fn();
 const mockDebounced = jest.fn();
+const mockLater = jest.fn();
 const mockSales = jest.fn();
 jest.mock('../lib/prisma', () => ({ prisma: { sale: { findMany: (...a: unknown[]) => mockSales(...a) } } }));
 jest.mock('../services/revalidationService', () => ({
   MAX_TAKEDOWN_ITEM_PATHS: 100,
   citySlugFromCityState: (city: string, state: string) => (city ? `${city}-${state}`.toLowerCase() : null),
   triggerRevalidation: (...a: unknown[]) => mockTrigger(...a),
+  revalidateLater: (...a: unknown[]) => mockLater(...a),
   debouncedTriggerSaleAndCityRevalidation: (...a: unknown[]) => mockDebounced(...a),
 }));
 
@@ -33,6 +35,7 @@ beforeEach(async () => {
   mockTrigger.mockClear();
   mockSales.mockClear();
   mockDebounced.mockReset();
+  mockLater.mockReset();
 });
 
 describe('pagesToRefresh', () => {
@@ -88,7 +91,7 @@ describe('refreshItemPages', () => {
     expect(new Set(mockTrigger.mock.calls.flatMap((c: any[]) => c[0])).size).toBe(46);
   });
 
-  it('caps the item pages: sale pages first, then what the public may no longer see, and says what waits', async () => {
+  it('sale pages first, then what the public may no longer see, and the pages past the limit follow later', async () => {
     const quiet = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const back = [...Array(60).keys()].map((i) => item({ id: `back${i}`, isActive: false }));
     const gone = [...Array(70).keys()].map((i) => item({ id: `gone${i}`, saleId: 's2' }));
@@ -99,6 +102,10 @@ describe('refreshItemPages', () => {
     expect(sent.slice(2, 72).every((path) => path.startsWith('/items/gone'))).toBe(true);
     expect(quiet.mock.calls[0][0]).toContain('30 of 130 item pages');
     quiet.mockRestore();
+    expect(mockLater).toHaveBeenCalledTimes(1);
+    const later: string[] = mockLater.mock.calls[0][0];
+    expect(later).toHaveLength(30);
+    expect(new Set([...sent, ...later]).size).toBe(132); // every page is in one of the two
   });
 
   it('asks once more for the pages that failed, and only for those', async () => {
@@ -145,11 +152,34 @@ describe('the pages that list many items', () => {
     expect(mockSales).toHaveBeenCalledTimes(1);
     expect(mockSales.mock.calls[0][0].where).toEqual({ id: { in: ['s0', 's1', 's2'] } });
     expect(paths().sort()).toEqual([
-      '/categories/Furniture', '/categories/Home%20%26%20Garden', '/categories/furniture', '/city/paw-paw-mi', '/inspiration', '/tags/oak',
+      '/categories/Furniture', '/categories/Home', '/categories/Home%20%26%20Garden', '/categories/furniture', '/city/paw-paw-mi', '/inspiration', '/tags/oak',
     ]);
     mockTrigger.mockClear();
     await refreshListPages(); // nothing left
     expect(mockTrigger).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Jewelry & Watches', ['jewelry', 'Jewelry', 'Jewelry & Watches']],
+    ['Clothing, Shoes & Accessories', ['clothing', 'Clothing', 'Clothing, Shoes', 'Clothing, Shoes & Accessories']],
+    ['Furniture:Chairs', ['furniture', 'Furniture', 'Furniture:Chairs']],
+    ['Home & Garden', ['Home', 'Home & Garden']],
+    ['Artwork', ['Artwork']],
+    ['ART', ['art', 'ART']],
+  ])('%s: every category page that lists it', async (category, names) => {
+    await refreshItemPages([item({ category })], []);
+    mockTrigger.mockClear();
+    await refreshListPages();
+    expect(paths()).toEqual(['/inspiration', ...names.map((name) => `/categories/${encodeURIComponent(name)}`)]);
+  });
+
+  it('the short category pages are never the ones left out by the limit', async () => {
+    const lots = [...Array(200).keys()].map((i) => item({ id: `i${i}`, category: `Path ${i}` }));
+    await refreshItemPages([...lots, item({ id: 'ring', category: 'Jewelry & Watches' })], []);
+    mockTrigger.mockClear();
+    await refreshListPages();
+    expect(paths()).toHaveLength(MAX_LIST_PATHS);
+    expect(paths()).toEqual(expect.arrayContaining(['/categories/jewelry', '/categories/Jewelry']));
   });
 
   it('waits for nothing when nobody can see the change', async () => {
