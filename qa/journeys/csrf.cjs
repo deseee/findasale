@@ -57,6 +57,7 @@ async function ask(page, q, { lose = false } = {}) {
     replies: await page.locator('[class*="chatMessage"][class*="assistant"]').allInnerTexts(),
     left: await page.locator('[class*="requestsLeft"]').innerText(),
     error: (await page.locator('[class*="chatError"]').allInnerTexts()).join(' / '),
+    inView: await page.evaluate(() => { const box = document.querySelector('[class*="chatMessages"]'), last = [...box.querySelectorAll('[class*="chatMessage"]')].pop(); const a = box.getBoundingClientRect(), b = last?.getBoundingClientRect(); return b ? { ok: b.top >= a.top - 2 && b.top < a.bottom - 20, text: `the newest message starts ${Math.round(b.top - a.top)}px below the top of a list ${Math.round(a.height)}px high, scrolled ${Math.round(box.scrollTop)} of ${box.scrollHeight - box.clientHeight}` } : { ok: false, text: 'no message' }; }),
     popups: (await W.said(page)).slice(said).split(' || ').filter((s) => /Rate limited|wait|limit/i.test(s)),
   };
 }
@@ -80,13 +81,18 @@ async function chat(ctx, tag, i) {
     check('A2', `the cookie is back afterwards ${tag}`, await hasToken(ctx));
     const c = await ask(page, q3);
     check('A2', `the next question needs one request again ${tag}`, statuses(c.sent) === '200' && c.reached === 1 && c.left === '17 requests left today', `${say(c.sent)} ; ${c.left}`);
+    check('A9', `the answer to the third question is in sight without scrolling ${tag}`, c.inView.ok, c.inView.text);
     await shoot(page, `A2-chat-after-an-hour-${tag}`, { full: false, at: '[class*="chatWidget"]' });
-    await L.readable(page, 'A3', `chat texts can be read ${tag}`, '[class*="chatWidget"]', [/requests left today/, /Close Early/]);
+    await L.readable(page, 'A3', `chat texts can be read ${tag}`, '[class*="chatWidget"]', [/^Support Chat/, /^To close a sale/]);
     if (i === 0) {
       // Without the header, or with a wrong one, the server still refuses. Nothing reaches the assistant.
       const before = lines('questions.jsonl').length;
       const raw = await page.evaluate(async () => { const go = async (h) => { const r = await fetch('/api/support/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', ...h }, body: '{"message":"raw"}' }); return `${r.status} ${await r.text()}`; }; return [await go({}), await go({ 'x-csrf-token': 'wrong' })]; });
       check('E2', 'on the PR the server still refuses the same request without the header, and with a wrong one', raw.every((r) => /^403 .*CSRF_FAILED/.test(r)) && lines('questions.jsonl').length === before, raw.join(' ; '));
+      // A server that keeps refusing: one more try, then its words, and no endless repeating.
+      await page.route('**/api/support/chat', (r) => { const h = { ...r.request().headers() }; delete h['x-csrf-token']; return r.continue({ headers: h }); });
+      const s = await ask(page, 'header always lost'); await page.unroute('**/api/support/chat');
+      check('E2', 'when the check keeps refusing the page tries once more and then stops', statuses(s.sent) === '403,403' && s.reached === 0 && /CSRF token validation failed/.test(s.error), `${say(s.sent)} (the header is taken off on the way) ; reached ${s.reached} ; ${s.error}`);
       const f = await ask(page, 'break now please');
       check('A4', 'a fault at the assistant shows the server\'s words', /Something went wrong\. Please try again shortly or email support@finda\.sale/.test(f.error), `${say(f.sent)} ; ${f.error} ; tries at the assistant ${f.reached}`);
       await shoot(page, `A4-chat-fault-${tag}`, { full: false, at: '[class*="chatWidget"]' });
@@ -298,6 +304,13 @@ async function portal(view, theme, n, tag) {
   await ctx.close();
 }
 /** Someone whose sign-in here ended long ago (the browser remembers there was one, no cookies are left) opens a consignor link. */
+async function organizerTold() {
+  await step('B9', 'the organizer hears of a return request', async () => {
+    const n = await db.notification.findMany({ where: { userId: 'qa-owner' } });
+    const stored = await db.returnRequest.count();
+    check('B9', 'the organizer is told of the return requests (notice or mail)', n.some((x) => /return/i.test(x.title + x.body)) || mails(/return/i) > 0, `${stored} requests stored ; notices about a return ${n.filter((x) => /return/i.test(x.title + x.body)).length} of ${n.length} ; mails about a return ${mails(/return/i)} of ${lines('mails.jsonl').length}: ${lines('mails.jsonl').map((x) => x.subject).slice(0, 12).join(' | ')}`);
+  });
+}
 async function former() {
   await step('C8', 'consignor link in a browser that was signed in once', async () => {
     const ctx = await context('phone', 'light');
@@ -347,6 +360,6 @@ main(async () => {
     await org.close(); await shopper.close();
   }
   await former();
-  if (!MAIN) await limits();
+  if (!MAIN) { await organizerTold(); await limits(); }
   console.log('QUESTIONS THAT REACHED THE ASSISTANT', lines('questions.jsonl').length, 'MAILS', lines('mails.jsonl').length);
 });
