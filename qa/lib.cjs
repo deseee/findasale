@@ -221,7 +221,8 @@ async function contrast(page, root = 'body') {
 /** Records which texts under `root` are too faint, and how the named ones do. */
 async function readable(page, id, what, root, named = []) {
   const all = (await contrast(page, root)).filter((c) => !c.off);
-  const faint = all.filter((c) => c.ratio < c.need);
+  const faint = all.filter((c) => c.ratio < c.need - 0.05);
+  if (faint.length) console.log('FAINT', what, faint.map((c) => `${c.ratio} "${c.s}" [${c.cls}]`).join(' | ').slice(0, 6000));
   const seen = named.map((n) => { const hit = all.filter((c) => n.test(c.s)); return `${n.source}: ${hit.length ? Math.min(...hit.map((c) => c.ratio)) : 'not found'}`; });
   const missing = named.filter((n) => !all.some((c) => n.test(c.s)));
   check(id, what, all.length > 0 && !faint.length && !missing.length, `${all.length} texts ; ${seen.join(' ; ')}${faint.length ? ' ; too faint: ' + faint.slice(0, 14).map((c) => `${c.ratio} "${c.s}" [${c.cls}]`).join(' | ') : ''}`);

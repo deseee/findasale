@@ -179,7 +179,7 @@ main(async () => {
       const ctx = await context(view, theme, 'new');
       const page = await open(ctx, '/shopper/guild-primer');
       const b = await text(page);
-      check('2.7', `primer states the limits (${view} ${theme})`, /2 sales a day, up to 100 XP a month/.test(b), (b.match(/[^\n]*2 sales a day[^\n]*/) || [''])[0], await shoot(page, `guild-primer-${view}-${theme}`));
+      check('2.7', `primer states the limits (${view} ${theme})`, /earns XP at 2 sales a day/.test(b) && /together earn up to 100 XP a month/.test(b) && /Max 20 XP\/month: 10 RSVPs, or 7 with Hunt Pass/.test(b), (b.match(/[^\n]*(2 sales a day|100 XP a month|RSVPs)[^\n]*/g) || ['']).join(' / '), await shoot(page, `guild-primer-${view}-${theme}`));
       await L.pix(page, `primer-table-${view}-${theme}`, 'table >> nth=0'); await L.pix(page, `primer-table2-${view}-${theme}`, 'td:has-text("RSVP to a sale")');
       await L.readable(page, '2.7', `primer tables are readable (${view} ${theme})`, 'table', [/⭐ Hunt Pass/]);
       const cut = await page.evaluate(() => [...document.querySelectorAll('table')].map((t) => { let b = t.parentElement; while (b && b !== document.body && getComputedStyle(b).overflowX === 'visible') b = b.parentElement; const r = t.getBoundingClientRect(), w = b.getBoundingClientRect(); return { over: Math.round(r.right - Math.min(w.right, innerWidth)), scroll: getComputedStyle(b).overflowX }; }).filter((x) => x.over > 1));

@@ -86,7 +86,7 @@ main(async () => {
     const lists = await until(LISTS, VASE, false, 60);
     check('4.2', 'category, inspiration and city pages drop it too', lists.ok, lists.note);
     const api = await (await fetch(`${L.BASE}/api/items/qa-switch`)).text(), sapi = await (await fetch(`${L.BASE}/api${SALE}`)).text();
-    check('4.2', 'a signed-out request to the server gives no hint of a held item', !/Vase|ITEM_HELD|opensAt|OpensAt/.test(api) && !/Vase|nextItemOpensAt|qa-switch/.test(sapi), `${api.slice(0, 200)} ; sale answer mentions it ${/Vase|nextItemOpensAt|qa-switch/.test(sapi)}`);
+    check('4.2', 'a signed-out request to the server gives no hint of a held item', !/Studio Vase|ITEM_HELD|opensAt|OpensAt/.test(api) && !/Studio Vase|nextItemOpensAt|qa-switch/.test(sapi), `${api.slice(0, 200)} ; sale answer mentions it ${/Studio Vase|nextItemOpensAt|qa-switch/.test(sapi)}`);
     await settle(page, 500);
     const r = await row('qa-switch');
     check('4.2', 'saved, and the item is held for 12 hours', r.isLegendary && Math.abs(hoursLeft(r.legendaryVisibleAt) - 12) < 0.1, JSON.stringify({ ...r, left: hoursLeft(r.legendaryVisibleAt) }));

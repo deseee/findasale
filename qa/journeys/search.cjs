@@ -7,7 +7,7 @@ const HEAD = { '': 0, new: 0, scout: 1, sage: 4, gmfraud: 6, gm: 99, gmtrial: 99
 const age = (hours) => db.item.update({ where: { id: GID }, data: { legendaryVisibleAt: new Date(Date.now() + (12 - hours) * H), earlyAccessUntil: null } });
 const link = (page, id = GID) => page.locator(`main a[href*="/items/${id}"]`);
 const tab = async (page, name) => { await page.locator('main button').filter({ hasText: new RegExp(`^${name}( \\(|$)`, 'i') }).first().click(); await settle(page, 700); };
-const inTab = async (page, id = GID) => { await page.waitForTimeout(300); return (await link(page, id).count()) > 0; };
+const inTab = async (page, id = GID) => { await page.waitForFunction(() => !document.querySelector('main .animate-pulse'), null, { timeout: 12000 }).catch(() => {}); await page.waitForTimeout(300); return (await link(page, id).count()) > 0; };
 const titles = (page) => page.locator('main a[href^="/items/"]').evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute('href')))].join(', '));
 const inside = (page) => page.locator('main').innerText();
 
@@ -65,6 +65,28 @@ main(async () => {
     const same = (await page.evaluate(() => window.__sameTab)) === mark;
     check('7.2', 'nobody after the member sees the member\'s results', first && !anonAll && !anonItems && !all && !items && !cat.some((x) => /true/.test(x)), `member items ${first} ; signed out all ${anonAll} items ${anonItems} ; INITIATE all ${all} items ${items} ; ${cat.join(' ; ')} ; same page memory ${same} ; after sign out ${outNow}`);
     await ctx.close();
+  });
+
+  await step('7.2b', 'the same with a slow session check', async () => {
+    // On a slow connection the page asks for its list before it knows who is signed in. That answer already belongs to the member.
+    const pages = [['/search?q=Pocket+Watch', 'All tab', ''], ['/search?q=Pocket+Watch', 'Items tab', 'items'], ['/categories/furniture', 'category page', ''], ['/surprise-me', 'Surprise me', '']];
+    for (const [url, what, t] of pages) {
+      const ctx = await context('desk', 'light', 'payer'); const page = await ctx.newPage();
+      await page.route('**/api/auth/me', async (route) => { await new Promise((r) => setTimeout(r, 3500)); return route.fallback(); });
+      await page.goto(L.BASE + url); await page.waitForTimeout(t ? 1500 : 6500); if (t) { await tab(page, t); await page.waitForTimeout(5000); }
+      const member = await inTab(page);
+      await page.unroute('**/api/auth/me');
+      await page.locator('button[aria-label^="User menu"]:visible').first().click(); await page.waitForTimeout(300);
+      await page.getByRole('button', { name: /(Sign|Log) ?out/i }).first().click(); await page.waitForURL(/login/, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(400);
+      await page.evaluate((u) => window.next.router.push(u), url); await page.waitForTimeout(250);
+      if (t) await page.locator('main button').filter({ hasText: /^items/i }).first().click().catch(() => {});
+      let first = 0; const from = Date.now();
+      while (Date.now() - from < 2500) { if (await link(page).count()) { first = first || Date.now() - from + 1; } await page.waitForTimeout(100); }
+      const still = await inTab(page); const signedOut = (await page.locator('button[aria-label^="User menu"]:visible').count()) === 0;
+      const truth = await page.evaluate(async () => JSON.stringify(await (await fetch('/api/search?q=Pocket+Watch')).json()).includes('qa-draft-gold'));
+      check('7.2b', `${what}: signed out, the held item is not shown`, member && signedOut && !first && !still, `member saw it ${member} ; signed out ${signedOut} ; shown to the signed-out visitor ${first ? 'yes, after ' + first + ' ms' : 'no'} ; still there 2.5 s later ${still} ; the server gives it to a signed-out visitor ${truth}`, first ? await shoot(page, `search-leak-${what.replace(/ /g, '-').toLowerCase()}-desk-light`, { full: false }) : '');
+      await ctx.close();
+    }
   });
 
   await step('7.3', 'rarity filter, desktop', async () => {
@@ -134,8 +156,10 @@ main(async () => {
         const d = page.locator('[role="dialog"][aria-label="Search filters"]');
         const box = d.locator('label').filter({ hasText: /^Rare and Legendary/ });
         await box.scrollIntoViewIfNeeded(); await pix(page, `search-items-drawer-${view}-${theme}`);
-        check('7.5', `phone Items filters show it ticked, and Show Results can be pressed ${theme}`, await box.locator('input').isChecked());
-        await d.getByRole('button', { name: 'Show Results' }).click({ timeout: 4000 }); await page.waitForTimeout(400);
+        check('7.5', `phone Items filters show it ticked ${theme}`, await box.locator('input').isChecked());
+        const over = await d.getByRole('button', { name: 'Show Results' }).evaluate((b) => { const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { button: [Math.round(r.top), Math.round(r.bottom)], screen: innerHeight, hit: b.contains(hit) ? 'the button' : `${hit?.closest('nav') ? 'the bottom bar: ' : ''}${hit?.tagName} "${(hit?.innerText || '').slice(0, 20)}"` }; });
+        check('7.5', `Show Results can be pressed ${theme}`, over.hit === 'the button', JSON.stringify(over));
+        await d.getByRole('button', { name: 'Close filters' }).click({ timeout: 4000 }); await page.waitForTimeout(400);
         check('7.5', `the filter drawer closes ${theme}`, !(await d.count()));
       }
       await ctx.close();
