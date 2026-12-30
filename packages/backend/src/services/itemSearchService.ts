@@ -354,6 +354,7 @@ export async function searchItemIds(query: SearchQuery, want: { items?: boolean;
 /**
  * The items a search text finds that are new to this member since a time, newest first, for saved search alerts: listed
  * after it, or still held for them at that time and open to them now (see newForMemberWhere in savedSearchController).
+ * All of them: the alert is only sent once, so one left out here would never be announced.
  */
 export async function newItemIdsFor(q: string, since: Date, viewer?: unknown): Promise<string[]> {
   return withTextMatch(q, viewer, async (text) => {
@@ -361,7 +362,7 @@ export async function newItemIdsFor(q: string, since: Date, viewer?: unknown): P
     const at = `${bind(since)}::timestamp`;
     const heldThen = viewerEarlyAccess(viewer, since).everything ? '' : ` OR NOT (true${notEmbargoedSql(viewer, at)})`;
     const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
-      `SELECT i.id ${sql} AND (i."createdAt" > ${at}${heldThen}) ORDER BY i."createdAt" DESC, i.id LIMIT ${bind(MAX_IDS)}`,
+      `SELECT i.id ${sql} AND (i."createdAt" > ${at}${heldThen}) ORDER BY i."createdAt" DESC, i.id`,
       ...params,
     );
     return rows.map((row) => row.id);

@@ -496,7 +496,8 @@ describe('newItemIdsFor', () => {
     expect(await newItemIdsFor(' lamp ', since)).toEqual(['n']);
     const call = callOf('list');
     expect(sqlOf(call)).toContain(`AND (i."createdAt" > $5::timestamp OR NOT (true${notEmbargoedSql(undefined, '$5::timestamp')})) ORDER BY`);
-    expect(paramsOf(call)).toEqual(['%lamp%', 'lamp', 'lamp', phrase('lamp'), since, 5000]);
+    expect(paramsOf(call)).toEqual(['%lamp%', 'lamp', 'lamp', phrase('lamp'), since]);
+    expect(sqlOf(call)).not.toContain('LIMIT'); // one left out would never be announced
   });
 
   it('for a member: also what was held for them at that time, by their own rank, and nothing was with a pass', async () => {
