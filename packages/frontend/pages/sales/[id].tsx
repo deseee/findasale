@@ -3,8 +3,8 @@ import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildEventPlace, buildEventOrganizer, buildSeriesSubEvent, saleEventStatus, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { buildSaleProductsJsonLd } from '@/lib/seo/productJsonLd';
 import { logIsrWrite } from '@/lib/isrWriteLogger'; // ADR-2026-09-16: ISR regeneration logging
-import { isValidSaleId, goneSaleRedirectPath, isThinSale } from '@/lib/seo/salePage'; // 2026-11-19: GSC 404 cleanup
-import { canonicalCitySlug } from '../../lib/seo/citySlug';
+import { isValidSaleId, goneSaleRedirectPath, isThinSale, saleHeadTitle, saleMetaDescription, saleRevalidateSeconds } from '@/lib/seo/salePage'; // 2026-11-19: GSC 404 cleanup
+import SaleServerCopy, { SaleCityLinks } from '../../components/SaleServerCopy';
 import { formatSaleDate, saleDayWindows, saleIsoDate, SHORT_DAY_AND_YEAR, formatSaleDateRange } from '../../lib/saleDates';
 import { removePhoto } from '../../lib/salePhotos';
 import SaleHoursList from '../../components/SaleHoursList';
@@ -138,6 +138,11 @@ function resolveSaleType(
   // unmanaged scraped records: there is no organizer-set value to respect.)
   if (isUnmanaged && inferred && inferred !== stored) return inferred;
   return stored;
+}
+
+function saleTypeLabelOf(sale: { saleType?: string | null; title?: string | null; organizer?: { isUnmanagedListing?: boolean } | null }): string | null {
+  const type = resolveSaleType(sale.saleType, sale.title, sale.organizer?.isUnmanagedListing);
+  return type ? (SALE_TYPE_LABELS[type] ?? type.replace(/_/g, ' ')) : null;
 }
 
 interface Sale {
@@ -293,6 +298,7 @@ interface InitialSaleData {
   saleTimeZone?: string | null;
   datesAreDayOnly?: boolean | null;
   saleType?: string;
+  typeLabel?: string | null; // the type shown to people: "Estate Sale"
   isOngoing?: boolean; // permanent storefront (RETAIL)
   status?: string | null; // Sale.status: drives JSON-LD eventStatus (CANCELLED -> EventCancelled)
   photoUrls: string[];
@@ -931,7 +937,9 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
   // renders the full og + JSON-LD markup from the getStaticProps props
   // (ogData / initialData / eventSeriesData). This keeps all interactive/CSR
   // behavior identical once mounted, and is purely additive to SSR head output.
-  if (mounted && isLoading) {
+  // 2026-12-30: with server data the page keeps the copy the server sent (SaleServerCopy, below) until the live one is ready,
+  // and also when the live one can't be loaded. Only a 404, a sale deleted since, still says "not found".
+  if (mounted && isLoading && !initialData) {
     return (
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
         <main className="container mx-auto px-4 py-8">
@@ -951,9 +959,11 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
     );
   }
 
-  if (mounted && (isError || !sale)) {
+  const liveStatus = (queryError as any)?.response?.status;
+  const keepServerCopy = !!initialData && !sale && liveStatus !== 404;
+  if (mounted && !isLoading && (liveStatus === 404 || (!sale && !keepServerCopy))) {
     // Bug #19: Check for 429 rate limit vs 404 not found
-    const status = (queryError as any)?.response?.status;
+    const status = liveStatus;
     const is429 = status === 429;
 
     return (
@@ -1028,6 +1038,8 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
       }}
       canonicalUrl={`https://finda.sale/sales/${ogData.id}`}
       organizer={ogData.organizer}
+      headTitle={initialData ? saleHeadTitle(initialData) : undefined}
+      description={initialData ? saleMetaDescription(initialData) : undefined}
     />
   ) : null;
 
@@ -1051,7 +1063,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
     ? buildEventOrganizer({ id: initialData.organizerId, businessName: initialData.organizer?.businessName })
     : undefined;
 
-  if (!mounted || isLoading) {
+  if (!mounted || isLoading || keepServerCopy) {
     return (
       <>
         {ogHead}
@@ -1072,7 +1084,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
         {initialData && (
           <Head>
             {/* An Event with no usable location is invalid for Google: skip it (Store is fine). */}
-            {(initialData.isOngoing || ssrEventPlace) && (
+            {(initialData.isOngoing || (ssrEventPlace && initialData.startDate)) && (
             <script type="application/ld+json" dangerouslySetInnerHTML={{
               __html: jsonLdSafe({
                 '@context': 'https://schema.org',
@@ -1196,21 +1208,25 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
             }} />
           </Head>
         )}
-        <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
-          <main className="container mx-auto px-4 py-8">
-            <Skeleton className="h-5 w-28 mb-6" />
-            <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 mb-8"></div>
-            <Skeleton className="h-64 mb-8" />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-              <div className="md:col-span-2">
-                <Skeleton className="h-96" />
+        {initialData ? (
+          <SaleServerCopy sale={initialData} liveFailed={mounted && !isLoading} />
+        ) : (
+          <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
+            <main className="container mx-auto px-4 py-8">
+              <Skeleton className="h-5 w-28 mb-6" />
+              <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 mb-8"></div>
+              <Skeleton className="h-64 mb-8" />
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div className="md:col-span-2">
+                  <Skeleton className="h-96" />
+                </div>
+                <div>
+                  <Skeleton className="h-40" />
+                </div>
               </div>
-              <div>
-                <Skeleton className="h-40" />
-              </div>
-            </div>
-          </main>
-        </div>
+            </main>
+          </div>
+        )}
       </>
     );
   }
@@ -2529,45 +2545,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
         </div>{/* end two-col grid */}
 
       {/* SEO Internal Links: city + sale-type discovery (helps Google index /city/* pages) */}
-      {sale?.city && sale?.state && (() => {
-        // Was a 4th hand-rolled slug chain; now the one shared generator (2026-07-28).
-        // Null when the city cannot yield a valid slug: render no links rather
-        // than link to a URL the by-city API would reject with a 400.
-        const citySlug = canonicalCitySlug(sale.city, sale.state);
-        if (!citySlug) return null;
-        const saleTypes = [
-          { label: 'Estate Sales', slug: 'estate-sales' },
-          { label: 'Yard Sales', slug: 'yard-sales' },
-          { label: 'Auctions', slug: 'auctions' },
-          { label: 'Flea Markets', slug: 'flea-markets' },
-        ];
-        return (
-          <div className="border-t border-warm-200 dark:border-gray-700 bg-warm-50 dark:bg-gray-900 py-6 px-4 mt-4">
-            <div className="max-w-4xl mx-auto">
-              <p className="text-xs font-semibold uppercase tracking-wider text-warm-400 dark:text-gray-500 mb-3">
-                More in {sale.city}, {sale.state}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  href={`/city/${citySlug}`}
-                  className="text-xs px-3 py-1.5 rounded-full bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-700 text-warm-700 dark:text-gray-300 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
-                >
-                  All sales in {sale.city}
-                </Link>
-                {saleTypes.map(({ label, slug }) => (
-                  <Link
-                    key={slug}
-                    href={`/city/${citySlug}/${slug}`}
-                    className="text-xs px-3 py-1.5 rounded-full bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-700 text-warm-700 dark:text-gray-300 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
-                  >
-                    {label} in {sale.city}
-                  </Link>
-                ))}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      <SaleCityLinks city={sale.city} state={sale.state} />
 
       {/* Weekend sales email signup (2026-11-26): logged-out visitors; account holders already get the digest */}
       {!user && (
@@ -2691,6 +2669,34 @@ function resolveApiBase(): string | null {
   );
 }
 
+/**
+ * The backend could not answer for a sale (2026-12-30). Thrown, as on the city pages: Next then keeps serving the last good copy,
+ * and a page that has none answers 500, which nothing caches. An empty page used to be stored for a day instead, over the good
+ * copy, and every such page was the same to a search engine.
+ */
+class SaleUnavailableError extends Error {}
+
+/** One more try, with more time, before giving up on the backend. 404 and 410 are answers. */
+async function fetchSaleForPage(url: string): Promise<Response> {
+  const attempt = async (timeoutMs: number): Promise<Response> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, {
+        signal: controller.signal,
+        // Server-only secret: exempts this ISR fetch from the backend's per-IP rate limit
+        // (Vercel egress IPs are shared across all crawler traffic). Never NEXT_PUBLIC_.
+        headers: process.env.REVALIDATE_SECRET ? { 'x-ssr-secret': process.env.REVALIDATE_SECRET } : undefined,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+  const first = await attempt(3000).catch(() => null);
+  if (first && (first.ok || first.status === 404 || first.status === 410)) return first;
+  return attempt(5000);
+}
+
 export const getStaticPaths: GetStaticPaths = async () => {
   // Sale IDs are effectively unbounded and change constantly: do NOT pre-render any
   // at build time. fallback:'blocking' renders on first request, then ISR caches it.
@@ -2724,17 +2730,9 @@ export const getStaticProps: GetStaticProps<SaleDetailPageProps> = async ({ para
   }
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
     // 2026-11-04: encode the decoded route param so "..%2Fadmin" cannot walk to another API path with the
     // privileged x-ssr-secret header attached.
-    const res = await fetch(`${apiUrl}/sales/${encodeURIComponent(id)}`, {
-      signal: controller.signal,
-      // Server-only secret: exempts this ISR fetch from the backend's per-IP rate limit
-      // (Vercel egress IPs are shared across all crawler traffic). Never NEXT_PUBLIC_.
-      headers: process.env.REVALIDATE_SECRET ? { 'x-ssr-secret': process.env.REVALIDATE_SECRET } : undefined,
-    });
-    clearTimeout(timeout);
+    const res = await fetchSaleForPage(`${apiUrl}/sales/${encodeURIComponent(id)}`);
 
     if (!res.ok) {
       if (res.status === 410) {
@@ -2772,10 +2770,7 @@ export const getStaticProps: GetStaticProps<SaleDetailPageProps> = async ({ para
       }
       console.warn('[getStaticProps:fallback] backend-non-2xx', { id, status: res.status });
       await logIsrWrite('sales/[id]', 'backend_non_2xx');
-      return {
-        props: { ogData: null, initialData: null, eventSeriesData: null, noindex: false, unavailableAfter: null },
-        revalidate: 86400,
-      };
+      throw new SaleUnavailableError(`backend answered ${res.status} for sale ${id}`);
     }
     const sale = await res.json();
 
@@ -2821,6 +2816,7 @@ export const getStaticProps: GetStaticProps<SaleDetailPageProps> = async ({ para
       saleTimeZone: sale.saleTimeZone || null,
       datesAreDayOnly: sale.datesAreDayOnly ?? null,
       saleType: sale.saleType || undefined,
+      typeLabel: saleTypeLabelOf(sale),
       isOngoing: sale.isOngoing ?? false,
       status: sale.status || null,
       photoUrls: sale.photoUrls || [],
@@ -2897,15 +2893,13 @@ export const getStaticProps: GetStaticProps<SaleDetailPageProps> = async ({ para
     await logIsrWrite('sales/[id]', isEnded ? 'success_ended' : 'success_active');
     return {
       props: { ogData, initialData, eventSeriesData, noindex, unavailableAfter },
-      revalidate: isEnded ? 2592000 : 604800,
+      revalidate: saleRevalidateSeconds(sale),
     };
   } catch (err) {
-    // Network/timeout/parse failure: render the shell, let the client fetch and ISR retry
+    if (err instanceof SaleUnavailableError) throw err;
+    // Network/timeout/parse failure
     console.warn('[getStaticProps:fallback] catch-network-error', { id, err: err instanceof Error ? err.message : String(err) });
     await logIsrWrite('sales/[id]', 'catch_network_error');
-    return {
-      props: { ogData: null, initialData: null, eventSeriesData: null, noindex: false, unavailableAfter: null },
-      revalidate: 86400,
-    };
+    throw err;
   }
 };
