@@ -12,13 +12,15 @@
  * Four more pages print items in their saved source: the city page (its "Fresh finds"), the category page, the tag page
  * and /inspiration. The home page and organizer pages print sales only, and the category index prints counts. Those four
  * hold many items each, so they are collected for a short while and each is made again once, whatever number of items
- * changed. Pages beyond the limit wait for their own timer (1 hour for tags, 3 for categories, 24 for cities).
+ * changed. Pages beyond the limit wait for their own timer (1 hour for tags, 3 for categories, 24 for cities). A category
+ * page also lists the longer stored names it covers (utils/categoryFilter), so every page that covers one is made again.
  */
 import { prisma } from '../lib/prisma';
 import { CURATED_TAGS } from '../lib/curatedTags';
 import { isPublicItem } from '../helpers/itemQueries';
 import { isItemEmbargoedForViewer, isLegendaryItem } from '../lib/saleLocationPrivacy';
-import { MAX_TAKEDOWN_ITEM_PATHS, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation, triggerRevalidation } from './revalidationService';
+import { nameCovers, shorterNames } from '../utils/categoryFilter';
+import { MAX_TAKEDOWN_ITEM_PATHS, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation, revalidateLater, triggerRevalidation } from './revalidationService';
 
 export interface PageItem {
   id: string;
@@ -149,11 +151,14 @@ export async function refreshListPages(): Promise<void> {
   try {
     const paths = new Set(await cityPages([...saleIds]));
     paths.add('/inspiration');
-    for (const category of categories) {
-      const lower = category.toLowerCase();
-      if (LOWERCASE_CATEGORY_PAGES.includes(lower)) paths.add(`/categories/${lower}`);
-      paths.add(`/categories/${encodeURIComponent(category)}`);
-    }
+    // The pages most people open come first, so the limit never leaves them out for one long name among many
+    const stored = [...categories];
+    const names = [
+      ...LOWERCASE_CATEGORY_PAGES.filter((page) => stored.some((category) => nameCovers(page, category))),
+      ...stored.flatMap(shorterNames),
+      ...stored,
+    ];
+    for (const name of names) paths.add(`/categories/${encodeURIComponent(name)}`);
     for (const tag of tags) paths.add(`/tags/${tag}`);
     const wanted = [...paths].slice(0, MAX_LIST_PATHS);
     await makeAgain(wanted, LIST_PATHS_PER_REQUEST);
@@ -178,11 +183,12 @@ export async function refreshItemPages(before: PageItem[], after: PageItem[]): P
     const now = new Date();
     refreshListPagesSoon(publicChanges(before, after, now));
     const paths = pagesToRefresh(before, after, now);
-    // Each page made again is one paid write, so a very large change is capped, like a sale that is taken down
+    // The first ones right away, the rest of a very large change in the background, like a sale that is taken down
     const itemPaths = paths.filter((path) => path.startsWith('/items/'));
     const leftOut = itemPaths.slice(MAX_TAKEDOWN_ITEM_PATHS);
     if (leftOut.length > 0) {
-      console.warn(`[itemPageRefresh] ${leftOut.length} of ${itemPaths.length} item pages wait for their own timer:`, leftOut.slice(0, 5));
+      console.warn(`[itemPageRefresh] ${leftOut.length} of ${itemPaths.length} item pages follow in later batches:`, leftOut.slice(0, 5));
+      revalidateLater(leftOut);
     }
     const skip = new Set(leftOut);
     await makeAgain(paths.filter((path) => !skip.has(path)), PATHS_PER_REQUEST);

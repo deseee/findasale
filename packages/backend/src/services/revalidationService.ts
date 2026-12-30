@@ -120,12 +120,68 @@ export async function triggerSaleAndCityRevalidation(
 }
 
 /**
- * Upper bound on item detail paths revalidated when a sale is taken down
- * (deleted, cancelled, archived). Item pages are only ISR-cached once visited,
- * and each revalidated path is one ISR write, so a very large sale is capped
- * rather than firing hundreds of writes; the rest age out on their own timer.
+ * Upper bound on item detail paths revalidated right away when a sale is taken
+ * down (deleted, cancelled, archived). Each path is one ISR write, so a very
+ * large sale isn't fired off all at once; the rest follow through revalidateLater.
  */
 export const MAX_TAKEDOWN_ITEM_PATHS = 100;
+
+export const LATER_BATCH_PATHS = 100;
+export const LATER_BATCH_WAIT_MS = 30000;
+/** The page server makes the pages of one request one after the other, inside REVALIDATE_TIMEOUT_MS. */
+const LATER_PATHS_PER_REQUEST = 5;
+const LATER_MAX_TRIES = 3;
+/** Far more than one change ever holds. Only there so that the list cannot grow without end. */
+export const MAX_LATER_PATHS = 50000;
+
+/** Paths still to be made again, each once, with how often that has failed so far. */
+const laterPaths = new Map<string, number>();
+let laterPlanned = false; // a batch is waiting or running: there is never a second one beside it
+
+/**
+ * Makes the pages again in the background: a batch every half minute, one small request at a time, until none is left.
+ * In memory only, like the debounce below: what is left at a restart waits for its own timer.
+ */
+export function revalidateLater(paths: string[]): void {
+  let noRoom = 0;
+  for (const path of paths) {
+    if (laterPaths.has(path) || laterPaths.size < MAX_LATER_PATHS) laterPaths.set(path, 0);
+    else noRoom += 1;
+  }
+  if (noRoom > 0) console.error(`[revalidationService] ${noRoom} page(s) found no room in the list and wait for their own timer`);
+  planLaterBatch();
+}
+
+function planLaterBatch(): void {
+  if (laterPlanned || laterPaths.size === 0) return;
+  laterPlanned = true;
+  setTimeout(() => {
+    void runLaterBatch()
+      .catch((err) => console.error('[revalidationService] later batch failed:', err))
+      .finally(() => {
+        laterPlanned = false;
+        planLaterBatch();
+      });
+  }, LATER_BATCH_WAIT_MS).unref?.();
+}
+
+async function runLaterBatch(): Promise<void> {
+  const batch = [...laterPaths].slice(0, LATER_BATCH_PATHS);
+  const tries = new Map(batch);
+  for (const [path] of batch) laterPaths.delete(path);
+  const givenUp: string[] = [];
+  for (let i = 0; i < batch.length; i += LATER_PATHS_PER_REQUEST) {
+    const failed = await triggerRevalidation(batch.slice(i, i + LATER_PATHS_PER_REQUEST).map(([path]) => path));
+    for (const path of failed) {
+      const failures = (tries.get(path) ?? 0) + 1;
+      if (failures >= LATER_MAX_TRIES) givenUp.push(path);
+      else if (!laterPaths.has(path)) laterPaths.set(path, failures); // to the back of the list
+    }
+  }
+  if (givenUp.length > 0) {
+    console.error(`[revalidationService] ${givenUp.length} page(s) failed ${LATER_MAX_TRIES} times and wait for their own timer:`, givenUp.slice(0, 5));
+  }
+}
 
 /**
  * 2026-10-23 (first-sale QA): a sale that stops being public (soft-deleted,
@@ -140,10 +196,9 @@ export async function triggerSaleTakedownRevalidation(
   itemIds: string[],
   citySlug: string | null
 ): Promise<void> {
-  const itemPaths = Array.from(new Set(itemIds.filter(Boolean)))
-    .slice(0, MAX_TAKEDOWN_ITEM_PATHS)
-    .map((id) => `/items/${id}`);
-  const paths = [`/sales/${saleId}`, ...(citySlug ? [`/city/${citySlug}`] : []), ...itemPaths];
+  const itemPaths = Array.from(new Set(itemIds.filter(Boolean))).map((id) => `/items/${id}`);
+  const paths = [`/sales/${saleId}`, ...(citySlug ? [`/city/${citySlug}`] : []), ...itemPaths.slice(0, MAX_TAKEDOWN_ITEM_PATHS)];
+  revalidateLater(itemPaths.slice(MAX_TAKEDOWN_ITEM_PATHS));
   await triggerRevalidation(paths);
 }
 
