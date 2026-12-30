@@ -15,9 +15,11 @@ const CONFIGS = [['desk', 'light'], ['desk', 'dark'], ['phone', 'light'], ['phon
 const results = [];
 const health = [];
 const outside = {};
-let browser;
+let browser, lastPage;
 const PIXDIR = path.join(process.env.QA_OUT || '/tmp', 'pix');
 const PIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'pix.json'), 'utf8')); // screenshot name -> what to scroll to ('' = as it is)
+// These journeys print every screenshot in the log; the others only the ones named in pix.json.
+const ALL_PIX = ['dates', 'photos', 'storefront', 'ordinary', 'release'].includes(process.env.QA_JOURNEY);
 const PIC = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#b9a68a"/><circle cx="200" cy="150" r="70" fill="#7d6a4f"/></svg>';
 
 const save = () => fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ results, health, outside }, null, 1));
@@ -28,7 +30,7 @@ const check = (id, what, ok, detail = '', shot = '') => {
 };
 /** Runs a step; a thrown error is a recorded failure of the step, never the end of the journey. */
 const step = async (id, what, fn) => {
-  try { await fn(); } catch (e) { check(id, `${what} (step did not finish)`, false, e.message.split('\n').slice(0, 40).join(' ')); }
+  try { await fn(); } catch (e) { if (lastPage && !lastPage.isClosed()) { console.log('AT FAILURE', lastPage.url(), (await text(lastPage).catch(() => '')).slice(0, 1200).replace(/\n+/g, ' | ')); await pix(lastPage, `fault-${id}-${results.length}`); } check(id, `${what} (step did not finish)`, false, e.message.split('\n').slice(0, 40).join(' ')); }
 };
 
 const states = {};
@@ -53,10 +55,15 @@ async function context(view, theme, role, opts = {}) {
     const local = url.hostname === 'localhost';
     // Every browser is a different person at a different address, as on the real site.
     if (local && !url.pathname.startsWith('/_next/image')) return route.continue(url.port === '3000' ? { headers: { ...route.request().headers(), 'x-forwarded-for': address } } : undefined);
+    // The faked photo host: the very file that went through the real upload route, or a seeded one.
+    const asked = url.pathname.startsWith('/_next/image') ? url.searchParams.get('url') || '' : route.request().url();
+    const stored = asked.startsWith('https://res.cloudinary.com/qa/') && path.join(OUT, 'uploads', path.basename(new URL(asked).pathname));
+    if (stored && fs.existsSync(stored)) return route.fulfill({ contentType: 'image/jpeg', body: fs.readFileSync(stored) });
     if (!local) outside[url.origin + url.pathname.slice(0, 60)] = (outside[url.origin + url.pathname.slice(0, 60)] || 0) + 1;
     if (route.request().resourceType() === 'image') return route.fulfill({ contentType: 'image/svg+xml', body: PIC });
     return route.abort();
   });
+  ctx.on('page', (p) => { lastPage = p; });
   ctx.tag = `${view}-${theme}${role ? '-' + role : ''}`;
   return ctx;
 }
@@ -77,6 +84,8 @@ async function open(ctx, url, opts = {}) {
   if (!opts.page) watch(page, ctx.tag);
   await page.goto(BASE + url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await settle(page);
+  const junk = (await text(page).catch(() => '')).match(/[^\n]*(Invalid Date|\bNaN\b|\bundefined\b|\[object Object\])[^\n]*/);
+  if (junk) health.push({ tag: ctx.tag, kind: 'junk', url, text: junk[0].trim().slice(0, 120) });
   return page;
 }
 async function settle(page, ms = 700) {
@@ -192,7 +201,7 @@ async function contrast(page, root = 'body') {
       const seen = new Set();
       while (walker.nextNode()) {
         const s = walker.currentNode.textContent.trim(), el = walker.currentNode.parentElement;
-        if (!s || !el || seen.has(el) || /script|style/i.test(el.tagName)) continue;
+        if (!s || !el || seen.has(el) || /script|style/i.test(el.tagName) || /^[\p{Extended_Pictographic}\uFE0F\u200D\s]+$/u.test(s)) continue; // an emoji brings its own colours
         seen.add(el);
         const cs = getComputedStyle(el), r = el.getBoundingClientRect();
         if (!r.width || !r.height || cs.visibility === 'hidden') continue;
@@ -229,9 +238,9 @@ async function readable(page, id, what, root, named = []) {
   return faint;
 }
 /** Screenshot plus the page-health checks every screen gets. */
-async function shoot(page, name, { full = true, health: h = true } = {}) {
+async function shoot(page, name, { full = true, health: h = true, at = '' } = {}) {
   const file = `${name}.png`;
-  if (name in PIX) await pix(page, name, PIX[name]);
+  if (name in PIX || ALL_PIX) await pix(page, name, at || PIX[name] || '');
   await page.screenshot({ path: path.join(OUT, 'shots', file), fullPage: full, animations: 'disabled' }).catch((e) => console.log('shot failed', name, e.message.split('\n')[0]));
   if (h) {
     const wide = await overflow(page).catch(() => null);
@@ -267,7 +276,15 @@ const call = (page, method, url, body) =>
 /** The open pop-up. ConfirmDialog has no dialog role, so it is found by its backdrop. */
 const popup = (page) => page.locator('[role="dialog"]:not(#mobile-drawer):visible, div.fixed.inset-0.z-50:has(> div > h2):visible').last();
 const tally = (rows) => { const m = new Map(); for (const [k, v] of rows) { const e = m.get(k) || { n: 0, where: new Set() }; e.n++; if (e.where.size < 5) e.where.add(v); m.set(k, e); } return [...m].sort((a, b) => b[1].n - a[1].n); };
+// 5xx answers that are right here: services the test copy has no key for. A journey adds the ones it fakes on purpose.
+const expected = [/^503 GET \/api\/etsy\/connection/];
 const finish = async () => {
+  const bad5 = health.filter((h) => h.kind === '5xx' && !expected.some((r) => r.test(h.text)));
+  check('health', 'no 5xx answer that was not faked on purpose', !bad5.length, [...new Set(bad5.map((h) => `${h.text} <- ${h.tag} ${h.url}`))].join(' ; '));
+  const thrown = health.filter((h) => h.kind === 'pageerror');
+  check('health', 'no uncaught error in the browser', !thrown.length, [...new Set(thrown.map((h) => `${h.text} <- ${h.tag} ${h.url}`))].join(' ; '));
+  const junk = health.filter((h) => h.kind === 'junk');
+  check('health', 'no "Invalid Date", "NaN" or "undefined" on any page', !junk.length, [...new Set(junk.map((h) => `"${h.text}" <- ${h.tag} ${h.url}`))].join(' ; '));
   save();
   await browser?.close();
   await db.$disconnect();
@@ -283,4 +300,4 @@ const finish = async () => {
 };
 const main = (fn) => fn().catch((e) => { check('journey', 'journey crashed', false, e.stack); }).then(finish);
 const backendLog = () => { try { return fs.readFileSync(path.join(OUT, 'backend.log'), 'utf8'); } catch { return ''; } };
-module.exports = { db, H, BASE, OUT, CONFIGS, VIEWS, check, step, context, open, settle, text, shoot, signIn, call, main, states, backendLog, overflow, popup, pix, readable, contrast };
+module.exports = { expected, PASSWORD, db, H, BASE, OUT, CONFIGS, VIEWS, check, step, context, open, settle, text, shoot, signIn, call, main, states, backendLog, overflow, popup, pix, readable, contrast };

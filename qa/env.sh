@@ -13,3 +13,6 @@ export WEBAUTHN_RP_ID=localhost WEBAUTHN_ORIGIN=http://localhost:3000
 export RESEND_FROM_EMAIL=qa@example.com SUPPORT_EMAIL=qa@example.com
 export SQUARE_ENVIRONMENT=sandbox OUTREACH_ENABLED=false SCRAPER_ENABLED=false
 export NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=4096
+# The photo host is a small server on this machine (qa/photohost.cjs). The key and secret are made up.
+export CLOUDINARY_URL="cloudinary://qa-key:qa-throwaway@qa?upload_prefix=http://localhost:4010"
+export CLOUDINARY_CLOUD_NAME=qa CLOUDINARY_API_KEY=qa-key CLOUDINARY_API_SECRET=qa-throwaway

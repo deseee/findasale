@@ -138,6 +138,7 @@ const LAT = 42.9634, LNG = -85.6681;
     await db.visitStreak.create({ data: { userId: `qa-${k}`, currentStreak: 30 + place, longestStreak: 40 + place, lastVisitWeek: isoWeek(new Date()) } });
     await db.pointsTransaction.create({ data: { userId: `qa-${k}`, type: 'PURCHASE', points: 9000 + place, description: 'Bought at a sale', createdAt: new Date(Math.max(now - 48 * H, Date.UTC(new Date().getUTCFullYear(), 0, 1) + 60000)) } });
   }
+  await require('./photos.cjs')();
   console.log('seeded', await db.user.count(), 'users', await db.sale.count(), 'sales', await db.item.count(), 'items');
   await db.$disconnect();
 })().catch((e) => { console.error(e); process.exit(1); });

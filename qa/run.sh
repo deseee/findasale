@@ -9,8 +9,14 @@ source qa/env.sh
 export QA_OUT=$OUT QA_JOURNEY=$J
 # proof that this group cannot reach the internet
 curl -sS -m 5 https://example.com >/dev/null 2>"$OUT/egress.txt" && { echo "egress is open, stopping"; exit 1; }
-node qa/seed.cjs || exit 1
+mkdir -p "$OUT/uploads"
+node qa/photohost.cjs >"$OUT/photohost.log" 2>&1 &
+# the journeys of the one-day sale release have a data set of their own
+case $J in dates|photos|storefront|ordinary) SEED=qa/seed130.cjs ;; *) SEED=qa/seed.cjs ;; esac
+node $SEED || exit 1
 node qa/cities.cjs
+# built against an empty database and kept for six hours: made anew at the first visit here
+rm -f packages/frontend/.next/server/pages/leaderboard.html packages/frontend/.next/server/pages/leaderboard.json
 (cd packages/backend && NODE_ENV=development PORT=3001 npx tsx src/index.ts >"$OUT/backend.log" 2>&1) &
 if [ "$J" = content ]; then
   (cd packages/frontend && QA_CLOCK_DAYS=60 NODE_OPTIONS="--require $ROOT/qa/clock.cjs" npx next start -p 3000 >"$OUT/frontend.log" 2>&1) &
@@ -26,4 +32,6 @@ timeout 1080 node qa/journeys/$J.cjs 2>&1 | tee "$OUT/run.log"
 CODE=${PIPESTATUS[0]}
 grep -aE ' 5[0-9][0-9] |rror' "$OUT/backend.log" | sort | uniq -c | sort -rn | head -60 >"$OUT/backend-errors.txt"
 echo "BACKEND ERRORS"; cut -c1-260 "$OUT/backend-errors.txt"
+echo "FRONTEND LOG"; grep -aiE "error|⨯" "$OUT/frontend.log" | sort | uniq -c | sort -rn | head -30 | cut -c1-260
+echo "PHOTO HOST"; tail -5 "$OUT/photohost.log"
 exit "$CODE"

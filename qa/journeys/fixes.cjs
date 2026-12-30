@@ -8,7 +8,7 @@ const PHONE = CONFIGS.filter(([v]) => v === 'phone');
 /** Rarity badge and heart of every item card on the page, with how they lie. */
 const cards = (page, sel = 'main a[href^="/items/"]') => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((card) => {
   const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
-  const badge = [...card.querySelectorAll('span,div')].filter((e) => /^\W*(Uncommon|Rare|Legendary)\b/i.test(e.textContent.trim()) && e.textContent.trim().length < 40).pop();
+  const badge = [...card.querySelectorAll('span,div')].filter((e) => /^\W*(Uncommon|Rare|Legendary)(\s*\(.*\))?$/i.test(e.textContent.trim())).pop();
   const scope = card.querySelector('button') ? card : card.parentElement; const heart = [...scope.querySelectorAll('button')].find((b) => /save|favorite|heart|wishlist/i.test(b.getAttribute('aria-label') || b.title || '') || b.querySelector('svg'));
   const c = box(card), b = badge && box(badge), h = heart && box(heart);
   return { id: card.getAttribute('href').split('/').pop(), badge: badge ? badge.textContent.trim().replace(/^\W+/, '') : '', b, h, overlap: b && h ? Math.max(0, Math.min(b[2], h[2]) - Math.max(b[0], h[0])) * Math.max(0, Math.min(b[3], h[3]) - Math.max(b[1], h[1])) : null, inside: !b || (b[0] >= c[0] && b[2] <= c[2] + 1) };
@@ -22,7 +22,9 @@ main(async () => {
   await db.item.update({ where: { id: 'qa-switch' }, data: { isLegendary: true, legendaryVisibleAt: soon, rarity: 'COMMON' } });
   await db.item.update({ where: { id: 'qa-rare' }, data: { isLegendary: true, legendaryVisibleAt: soon, rarity: 'RARE', createdAt: new Date(Date.now() - 24 * H) } });
   await db.item.update({ where: { id: 'qa-lot-one' }, data: { rarity: 'RARE' } });
-  await db.item.update({ where: { id: 'qa-lamp' }, data: { isLegendary: true, legendaryVisibleAt: new Date(Date.now() - 20 * H), rarity: 'RARE' } }); // switched long ago: open to everyone
+  await db.item.update({ where: { id: 'qa-lamp' }, data: { isLegendary: true, rarity: 'RARE' } }); // switched long ago: open to everyone
+  // Turning the switch on starts a hold of 12 hours in the database itself, so the times are set afterwards.
+  for (const [id, at] of [['qa-switch', soon], ['qa-rare', soon], ['qa-lamp', new Date(Date.now() - 20 * H)]]) await db.item.update({ where: { id }, data: { legendaryVisibleAt: at } });
 
   await step('10.2', 'Show Results in the phone filter drawer', async () => {
     for (const [view, theme] of PHONE) {
@@ -200,8 +202,8 @@ main(async () => {
       const ctx = await context(view, theme, 'pro'); const page = await open(ctx, `/organizer/line-queue/${LINE}`); const first = view === 'desk' && theme === 'light'; let b = await text(page);
       if (first) {
         check('10.9c', 'before the start: names the sale, says nobody is waiting, and does not talk about running it again', /Virtual Line\s*\n\s*Maple Street Estate Sale/.test(b) && /Nobody waiting/.test(b) && !/Call Next #/.test(b) && !/safe to run again/i.test(b), b.slice(0, 700), await shoot(page, 'line2-before-desk-light', { full: false }));
-        for (const [i, u] of [[1, 'line1'], [2, 'line2'], [3, 'line3']]) await db.lineEntry.create({ data: { saleId: LINE, userId: `qa-${u}`, position: i, status: i === 3 ? 'NOTIFIED' : 'WAITING' } });
         await page.getByRole('button', { name: 'Start Line' }).click(); await page.waitForTimeout(400); await L.popup(page).getByRole('button', { name: 'Start Line' }).click(); await settle(page, 1200);
+        for (const [i, u] of [[1, 'line1'], [2, 'line2'], [3, 'line3']]) await db.lineEntry.create({ data: { saleId: LINE, userId: `qa-${u}`, position: i, status: i === 3 ? 'NOTIFIED' : 'WAITING' } });
         await page.reload(); await settle(page, 900); b = await text(page);
       }
       const start = await page.getByRole('button', { name: /^Start Line/ }).evaluate((x) => ({ t: x.innerText, bg: getComputedStyle(x).backgroundColor, h: x.offsetHeight }));

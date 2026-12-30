@@ -57,6 +57,8 @@ main(async () => {
 
   // Signed-out visitors first, before any member has been near the pages.
   await step('9.1', 'signed-out visitors and the page source', async () => {
+    // The pages were built against an empty database, so they are made anew first, as a few hours do on the real site.
+    await fetch(`${L.BASE}/api/revalidate?secret=${process.env.REVALIDATE_SECRET}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths: ['/categories/furniture', SALE, '/items/qa-lamp'] }) });
     const srcOf = async (u) => (await fetch(L.BASE + u)).text();
     const src = { sale: await srcOf(SALE), lamp: await srcOf('/items/qa-lamp'), cat: await srcOf('/categories/furniture') };
     check('9.1', 'the page source still holds the public items (sale page, item page, category list) and never the held one', src.sale.includes(LAMP) && src.lamp.includes(LAMP) && src.cat.includes(LAMP) && !Object.values(src).some((s) => s.includes(GOLD) || s.includes('qa-draft-gold')), Object.entries(src).map(([k, s]) => `${k}: ${s.length} bytes, lamp ${s.includes(LAMP)}, watch ${s.includes(GOLD)}`).join(' ; '));
@@ -139,6 +141,8 @@ main(async () => {
 
   await step('9.6', 'a sign-in that has lapsed and is renewed as the page opens', async () => {
     for (const pl of PLACES) {
+      // A tab does not renew twice within some seconds, and here the last renewal was a moment ago, so its time is taken out.
+      for (const o of L.states.gm.origins) o.localStorage = o.localStorage.filter((x) => x.name !== 'fas_last_refresh');
       const ctx = await context('desk', 'light', 'gm'); await ctx.clearCookies({ name: 'accessToken' }); await recorder(ctx); const page = await ctx.newPage(); const seen = watchApi(page); const t = Date.now();
       await open(ctx, pl.u, { page }); const member = await find(page, pl); const l = await logOf(page);
       check('9.6', `${pl.n}: the member sees the early item`, member, `asked ${JSON.stringify(twice(seen, t, Date.now(), pl.api))}`);
