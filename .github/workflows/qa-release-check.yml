@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: ${{ fromJSON('["line","xp","early","hold","search","items","content","huntpass","boards","session","fixes","finder","smoke","release","dates","photos","storefront","ordinary"]') }}
+        journey: ${{ fromJSON('["line","xp","early","hold","search","items","content","huntpass","boards","session","fixes","finder","smoke","release","dates","photos","storefront","ordinary","camera","limits","linedel","walkpublic","walkshopper","walkorg1","walkorg2","walkadmin"]') }}
     services:
       postgres:
         image: pgvector/pgvector:pg16

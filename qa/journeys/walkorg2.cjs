@@ -1,0 +1,8 @@
+// The other organizer pages, at both widths and in both themes.
+const L = require('../lib.cjs');
+const { walk, furnish, MAIN } = require('../walk.cjs');
+L.main(async () => {
+  await furnish();
+  for (const r of ['pro']) await L.step('W-setup', `sign in ${r}`, async () => { const { ctx } = await L.signIn(r); await ctx.close(); });
+  await walk('org2', [['pro', ['/organizer/command-center', '/organizer/workspace', '/organizer/members', '/organizer/staff', '/organizer/locations', '/organizer/webhooks', '/organizer/consignors', '/organizer/consignors/qa-consignor', '/organizer/consignor-settlement', `/organizer/consignor-settlement/${MAIN}`, '/organizer/commission-tiers', '/organizer/intake-appointments', '/organizer/brand-kit', '/organizer/bounties', '/organizer/appraisals', '/organizer/affiliate', '/organizer/coupons', '/organizer/discount-rules', '/organizer/color-rules', '/organizer/markdown-cycles', '/organizer/markdown-retag', '/organizer/message-templates', '/organizer/email-digest-preview', '/organizer/flip-report', `/organizer/flip-report/${MAIN}`, '/organizer/fraud-signals', '/organizer/hubs', '/organizer/hubs/create', `/organizer/bulk-lots/${MAIN}`, `/organizer/kits/${MAIN}`, `/organizer/label-composer/${MAIN}`, '/organizer/marketplace-extension', '/organizer/off-platform-sales', `/organizer/photo-ops/${MAIN}`, '/organizer/platforms', '/organizer/price-book', '/organizer/print-inventory', '/organizer/referrals', '/organizer/ripples', '/organizer/send-invoice', '/organizer/shopify', '/organizer/starter-kit', `/organizer/trails/${MAIN}`, '/organizer/ugc-moderation', '/organizer/vinted-bundle', '/organizer/settings/ebay', `/organizer/card-intake/${MAIN}`, '/workspace/qa-olive-pro']]]);
+});
