@@ -181,7 +181,7 @@ const CommandCenterPage = () => {
                     {data.technicalAlerts.map((alert) => (
                       <Link
                         key={`${alert.saleId}-${alert.alertType}`}
-                        href={`/organizer/sales/${alert.saleId}/manage`}
+                        href={`/organizer/sales/${alert.saleId}`}
                         className="block p-3 rounded-lg border-l-4 transition-colors hover:bg-warm-50 dark:hover:bg-gray-700"
                         style={{
                           borderLeftColor:

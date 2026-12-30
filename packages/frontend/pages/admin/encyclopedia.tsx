@@ -214,7 +214,7 @@ const AdminEncyclopedia = () => {
                   </td>
                   <td className="px-6 py-4 text-sm text-warm-600 dark:text-warm-400">
                     {entry.triggerItemId ? (
-                      <a href={`/organizer/items/${entry.triggerItemId}`} className="text-blue-600 dark:text-blue-400 hover:underline">
+                      <a href={`/items/${entry.triggerItemId}`} className="text-blue-600 dark:text-blue-400 hover:underline">
                         Item #{entry.triggerItemId.substring(0, 8)}
                       </a>
                     ) : (

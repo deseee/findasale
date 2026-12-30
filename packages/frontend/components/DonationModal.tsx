@@ -102,7 +102,7 @@ export default function DonationModal({
 
   const handleDownloadReceipt = () => {
     if (donation) {
-      const receiptUrl = `/organizers/donations/${donation.id}/receipt`;
+      const receiptUrl = `/api/organizers/donations/${donation.id}/receipt`;
       window.open(receiptUrl, '_blank');
       showToast('Receipt downloaded!', 'success');
       onSuccess?.();

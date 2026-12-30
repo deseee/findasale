@@ -77,7 +77,7 @@ import { formatSaleDate, formatSaleDateRange } from '../../lib/saleDates';
 const SELLING_TOOLS = [
   { label: 'Create Sale', icon: '📋', href: '/organizer/create-sale', requiredTier: null },
   { label: 'Add Items', icon: '📷', href: (saleId: string) => `/organizer/add-items/${saleId}`, requiredTier: null },
-  { label: 'QR Codes', icon: '📱', href: '/organizer/qr', requiredTier: null },
+  { label: 'QR Codes', icon: '📱', href: '/organizer/qr-codes', requiredTier: null },
   { label: 'POS Checkout', icon: '💳', href: '/organizer/pos', requiredTier: null },
   { label: 'Print Inventory', icon: '🖨️', href: '/organizer/print-inventory', requiredTier: 'PRO' },
   { label: 'Analytics', icon: '📊', href: '/organizer/insights', requiredTier: 'SIMPLE' },

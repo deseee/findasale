@@ -256,7 +256,7 @@ const AdminFraudSignals = () => {
                     </td>
                     <td className="px-4 py-3 text-warm-900 dark:text-warm-100">
                       {record.sale ? (
-                        <a href={`/sale/${record.sale.id}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
+                        <a href={`/sales/${record.sale.id}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
                           {record.sale.title}
                         </a>
                       ) : (
@@ -264,7 +264,7 @@ const AdminFraudSignals = () => {
                       )}
                       {record.item && (
                         <div className="text-xs text-warm-500 dark:text-warm-400">
-                          Item: <a href={`/item/${record.item.id}`} target="_blank" rel="noopener noreferrer" className="hover:underline">{record.item.title}</a>
+                          Item: <a href={`/items/${record.item.id}`} target="_blank" rel="noopener noreferrer" className="hover:underline">{record.item.title}</a>
                         </div>
                       )}
                     </td>

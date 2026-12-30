@@ -121,7 +121,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
   const { data: clues } = useQuery<Array<{id: string; category: string | null; createdAt: string}>>({
     queryKey: ['print-kit-clues', saleId],
     queryFn: async () => {
-      const response = await api.get(`/sales/${saleId}/treasure-hunt-qr`);
+      const response = await api.get(`/sales/${saleId}/treasure-hunt-qr/progress`);
       return response.data.clues ?? [];
     },
     enabled: !!saleId && typeof saleId === 'string',
@@ -739,7 +739,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                       ) : (
                         <div className="text-center">
                           <button
-                            onClick={() => printQRPage(`https://finda.sale/sales/${sale?.id}/treasure-hunt-qr`, '🗺️ Treasure Hunt', 'Scan at this location to unlock the next clue and earn XP rewards.', canRemoveWatermark)}
+                            onClick={() => printQRPage(`https://finda.sale/sales/${sale?.id}/treasure-hunt-qr/progress`, '🗺️ Treasure Hunt', 'Scan at this location to unlock the next clue and earn XP rewards.', canRemoveWatermark)}
                             className="w-full bg-teal-700 hover:bg-teal-800 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
                           >
                             🗺️ Treasure Hunt

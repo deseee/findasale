@@ -206,7 +206,7 @@ const RareFindsPage = () => {
                 return (
                   <Link
                     key={item.id}
-                    href={`/item/${item.id}`}
+                    href={`/items/${item.id}`}
                     className="group block rounded-lg border border-warm-200 dark:border-gray-600 overflow-hidden hover:shadow-lg hover:border-warm-300 dark:hover:border-gray-500 transition-all"
                   >
                     {/* Photo */}
