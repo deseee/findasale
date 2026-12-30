@@ -1,5 +1,7 @@
 // Treasure Trails controller — Explorer's Guild gamification
 import type { Prisma } from '@prisma/client';
+import { shownXp } from '../lib/explorerRank';
+import { answeredBusy } from '../utils/busyAnswer';
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
@@ -151,7 +153,7 @@ export const createTrail = async (req: AuthRequest, res: Response) => {
     });
 
     if (!user || user.guildXp < 100) {
-      const currentXp = user?.guildXp || 0;
+      const currentXp = shownXp(user?.guildXp);
       return res.status(400).json({
         message: `Creating a Treasure Trail costs 100 XP. You have ${currentXp} XP.`,
       });
@@ -615,6 +617,7 @@ export const checkInAtStop = async (req: AuthRequest, res: Response) => {
       totalXpAtStop: stopXpAwarded,
     });
   } catch (error) {
+    if (answeredBusy(error, res, 'check you in')) return;
     console.error('checkInAtStop error:', error);
     return res.status(500).json({ message: 'Server error.' });
   }
@@ -673,6 +676,7 @@ export const postStopPhoto = async (req: AuthRequest, res: Response) => {
 
     return res.status(201).json({ success: true, xpAwarded: photoXp });
   } catch (error) {
+    if (answeredBusy(error, res, 'save your photo')) return;
     console.error('postStopPhoto error:', error);
     return res.status(500).json({ message: 'Server error.' });
   }
