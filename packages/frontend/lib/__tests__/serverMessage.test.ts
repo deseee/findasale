@@ -12,3 +12,13 @@ test('the message to show is always text', () => {
     assert.equal(serverMessage(err, 'Failed'), 'Failed');
   }
 });
+
+test('a text in error counts, a code does not, and a rate limit may answer with the text alone', () => {
+  const answered = (status: number, data: unknown) => ({ response: { status, data } });
+  assert.equal(serverMessage(answered(429, { error: 'Too many requests. Please wait.' }), 'Failed'), 'Too many requests. Please wait.');
+  assert.equal(serverMessage(answered(409, { error: 'TERMS_CHANGED', message: 'The terms changed.' }), 'Failed'), 'The terms changed.');
+  assert.equal(serverMessage(answered(400, { error: 'NO_VENDOR_BOOTH' }), 'Failed'), 'Failed');
+  assert.equal(serverMessage(answered(429, 'Too many requests submitted.'), 'Failed'), 'Too many requests submitted.');
+  assert.equal(serverMessage(answered(429, '<html> <body>Busy</body></html>'), 'Failed'), 'Failed');
+  assert.equal(serverMessage(answered(502, 'Bad Gateway'), 'Failed'), 'Failed');
+});

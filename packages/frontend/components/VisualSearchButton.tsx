@@ -66,7 +66,7 @@ const VisualSearchButton: React.FC<VisualSearchButtonProps> = ({ onResults, onCl
       formData.append('photo', file);
       const response = await api.post('/search/visual', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        _showRateLimit429Toast: false, // the answer says more than "wait 60 seconds"
+        rateLimitToast: false, // the answer says more than "wait 60 seconds"
       } as any);
       if (mine !== latest.current) return;
       if (photoWasRead(response.data)) onResults(response.data);

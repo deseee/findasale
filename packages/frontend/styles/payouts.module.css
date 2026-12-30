@@ -1,0 +1,123 @@
+/* Earnings Breakdown on Payouts. The room the list has decides, not the screen: without room for seven columns each item is a
+   block of its own, with the whole name, the sale and date beside the button, and the figures under their labels. */
+.box {
+  container-type: inline-size;
+}
+
+.table,
+.body,
+.note,
+.note > td {
+  display: block;
+}
+
+/* Hidden to the eye only: a screen reader still names the columns */
+.head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas: 'name name name' 'sale sale action' 'date date action' 'price fee net';
+  gap: 0.25rem 0.5rem;
+  padding: 0.75rem 0;
+}
+
+.item > td {
+  display: block;
+  padding: 0;
+}
+
+.name { grid-area: name; }
+.sale { grid-area: sale; }
+.date { grid-area: date; }
+.price { grid-area: price; }
+.fee { grid-area: fee; }
+.net { grid-area: net; }
+
+.name,
+.sale,
+.figure {
+  overflow-wrap: anywhere;
+}
+
+.net,
+.action {
+  text-align: right;
+}
+
+.action {
+  grid-area: action;
+  align-self: center;
+  white-space: nowrap;
+}
+
+.figure::before {
+  content: attr(data-label);
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: #4b5563; /* gray-600 */
+}
+
+:global(.dark) .figure::before {
+  color: #9ca3af; /* gray-400 */
+}
+
+@container (min-width: 46rem) {
+  .table {
+    display: table;
+  }
+
+  .head {
+    display: table-header-group;
+    position: static;
+    clip-path: none;
+  }
+
+  .body {
+    display: table-row-group;
+  }
+
+  .item,
+  .note {
+    display: table-row;
+  }
+
+  .item > td,
+  .note > td {
+    display: table-cell;
+  }
+
+  .item > td {
+    padding: 0.5rem 1rem 0.5rem 0;
+    vertical-align: middle;
+  }
+
+  .item > td:last-child {
+    padding-right: 0;
+  }
+
+  .name {
+    min-width: 10rem;
+  }
+
+  .sale {
+    min-width: 7rem;
+  }
+
+  .figure {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .figure::before {
+    display: none;
+  }
+}

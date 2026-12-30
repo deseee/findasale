@@ -230,8 +230,11 @@ const shopperFAQs: FAQItem[] = [
     answer: (
       <>
         Secondhand sale items are generally sold as-is. If an item arrives damaged or doesn't match its
-        description, contact the organizer immediately with photos. The organizer may offer a refund
-        at their discretion. If you can't resolve the issue, contact{' '}
+        description, contact the organizer immediately with photos. You can also choose{' '}
+        <strong>Request Return</strong> on the receipt in{' '}
+        <Link href="/shopper/history?view=receipts" className="text-amber-600 hover:underline">your purchase history</Link>{' '}
+        until 48 hours after the sale ends, or 48 hours after you pay if the sale had already ended. From a storefront that is
+        always open you have 30 days from your payment. The organizer approves or declines the request, and makes any refund themselves, at their discretion. If you can't resolve the issue, contact{' '}
         <Link href="/contact" className="text-amber-600 hover:underline">our support team</Link> for assistance.
         All refunds are returned to your original payment method.
       </>
@@ -551,10 +554,11 @@ const organizerFAQs: FAQItem[] = [
     question: 'Do you offer refunds to shoppers?',
     answer: (
       <>
-        All sales are final once payment is completed. If there's a genuine issue (item not as described,
-        damage, etc.), the organizer can issue a refund directly from their{' '}
+        Shoppers can ask to return an item from their receipt until 48 hours after your sale ends (or after they pay, if
+        that is later), or 30 days after they buy from an always-open storefront. You approve or decline each request and make any
+        refund yourself. If there's a genuine issue (item not as described, damage, etc.), you can issue a refund directly from your{' '}
         <Link href="/organizer/orders" className="text-amber-600 hover:underline">Orders page</Link>{' '}
-        within 30 days of purchase. Our support team can also help mediate disputes. Contact us at{' '}
+        within 30 days of purchase, or within 30 days of approving a return request. Our support team can also help mediate disputes. Contact us at{' '}
         <Link href="/contact" className="text-amber-600 hover:underline">support@finda.sale</Link>.
       </>
     ),

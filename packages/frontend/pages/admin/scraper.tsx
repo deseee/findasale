@@ -6,6 +6,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
+import { csrfFetch } from '../../lib/csrfHeader';
 
 interface Source {
   source: string;
@@ -37,14 +38,6 @@ interface ScrapedSale {
   sourceName: string;
   organizer: { businessName: string; isClaimed: boolean; isUnmanagedListing: boolean };
   claimEmails: Array<{ sentAt: string; claimed: boolean }>;
-}
-
-function getCsrfToken(): string {
-  return document.cookie
-    .split(';')
-    .map(c => c.trim())
-    .find(c => c.startsWith('csrf-token='))
-    ?.split('=')[1] ?? '';
 }
 
 export default function ScraperAdminPage() {
@@ -104,9 +97,9 @@ export default function ScraperAdminPage() {
   const handleTriggerScrape = async () => {
     try {
       setTriggering(true);
-      const res = await fetch('/api/admin/scraper/runs', {
+      const res = await csrfFetch('/api/admin/scraper/runs', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': getCsrfToken() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source: selectedSource, metro: selectedMetro }),
       });
 
@@ -130,9 +123,9 @@ export default function ScraperAdminPage() {
     }
 
     try {
-      const res = await fetch('/api/admin/scraper/takedown', {
+      const res = await csrfFetch('/api/admin/scraper/takedown', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-csrf-token': getCsrfToken() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source }),
       });
 
