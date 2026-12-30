@@ -121,8 +121,8 @@ export function organizerAiGate(options: OrganizerAiGateOptions = {}): RequestHa
       }
 
       if (saleId) {
-        const sale = await prisma.sale.findUnique({ where: { id: saleId }, select: { organizerId: true } });
-        if (!sale) {
+        const sale = await prisma.sale.findUnique({ where: { id: saleId }, select: { organizerId: true, deletedAt: true } });
+        if (!sale || sale.deletedAt) {
           res.status(404).json({ message: 'Sale not found.' });
           return;
         }

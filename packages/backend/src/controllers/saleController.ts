@@ -1903,7 +1903,7 @@ export const generateQRCode = async (req: AuthRequest, res: Response) => {
 
     const { id } = req.params;
     const existingSale = await prisma.sale.findUnique({ where: { id } });
-    if (!existingSale) return res.status(404).json({ message: 'Sale not found' });
+    if (!existingSale || existingSale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     if (!isAdmin) {
       const organizerProfile = await prisma.organizer.findUnique({ where: { userId: req.user.id } });
@@ -2502,7 +2502,7 @@ export const updateMarkdownConfig = async (req: AuthRequest, res: Response) => {
     }
 
     const existingSale = await prisma.sale.findUnique({ where: { id: saleId } });
-    if (!existingSale) {
+    if (!existingSale || existingSale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -2537,12 +2537,13 @@ export const getMarkdownConfig = async (req: AuthRequest, res: Response) => {
       select: {
         id: true,
         organizerId: true,
+        deletedAt: true,
         markdownEnabled: true,
         markdownFloor: true,
       },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -2551,7 +2552,7 @@ export const getMarkdownConfig = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Access denied. You can only see your own sales.' });
     }
 
-    const { organizerId: _organizerId, ...config } = sale;
+    const { organizerId: _organizerId, deletedAt: _deletedAt, ...config } = sale;
     res.json(convertDecimalsToNumbers(config));
   } catch (error) {
     console.error(error);
@@ -2579,7 +2580,7 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
       }
     });
 
-    if (!existingSale) {
+    if (!existingSale || existingSale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -2678,7 +2679,7 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
       where: { id: saleId },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       res.status(404).json({ message: 'Sale not found.' });
       return;
     }
@@ -2841,12 +2842,12 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
       select: {
-        id: true, title: true, status: true, lat: true, lng: true, startDate: true, endDate: true,
+        id: true, title: true, status: true, deletedAt: true, lat: true, lng: true, startDate: true, endDate: true,
         organizer: { select: { timezone: true } },
       },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 

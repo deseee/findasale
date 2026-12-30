@@ -14,8 +14,12 @@ jest.mock('../services/revalidationService', () => ({
 
 import os from 'os';
 import { prisma } from '../lib/prisma';
-import { cloneSale, deleteSale, getSale, getSalePublishReadinessHandler, redateSale, updateSale, updateSaleStatus } from '../controllers/saleController';
-import { bulkImportCSV, createItem, importItemsFromCSV } from '../controllers/itemController';
+import {
+  cancelSale, checkInToSale, cloneSale, deleteSale, generateQRCode, getMarkdownConfig, getSale, getSalePublishReadinessHandler, recordVisit, redateSale,
+  updateMarkdownConfig, updateSale, updateSaleStatus,
+} from '../controllers/saleController';
+import { bulkImportCSV, createItem, importItemsFromCSV, publishItem, publishItemForUser } from '../controllers/itemController';
+import { organizerAiGate } from '../middleware/aiUploadGate';
 import { uploadRapidfire } from '../controllers/uploadController';
 import { batchAnalyzeImages } from '../controllers/batchAnalyzeController';
 import { batchSync } from '../controllers/syncController';
@@ -36,6 +40,7 @@ async function call(handler: any, over: any = {}) {
   const res: any = { statusCode: 200, headersSent: false, locals: over.locals ?? {}, on: () => res, set: () => res, setHeader: () => res };
   res.status = (c: number) => { res.statusCode = c; return res; };
   res.json = (b: any) => { res.body = JSON.parse(JSON.stringify(b)); return res; };
+  res.send = (b: any) => { res.body = b; return res; };
   await handler({ params: { id: SALE, saleId: SALE }, headers: {}, query: {}, body: {}, user, get: () => undefined, ...over }, res, () => undefined);
   return res;
 }
@@ -86,6 +91,10 @@ describe('a deleted sale', () => {
     ['new dates', redateSale, DATES],
     ['the check before publishing', getSalePublishReadinessHandler, {}],
     ['deleting it once more', deleteSale, {}],
+    ['cancelling', cancelSale, {}],
+    ['its QR code', generateQRCode, {}],
+    ['its markdown settings', getMarkdownConfig, {}],
+    ['new markdown settings', updateMarkdownConfig, { markdownEnabled: true, markdownFloor: 5 }],
   ])('answers 404 to %s, for the organizer and an admin', async (_what, handler, body) => {
     for (const who of [user, admin]) expect((await call(handler, { body, user: who })).statusCode).toBe(404);
     expect(await prisma.sale.findMany({ where: { organizerId: ORG }, select: { id: true, title: true, status: true } })).toEqual([{ id: SALE, title: 'Yard sale', status: 'DRAFT' }]);
@@ -114,5 +123,42 @@ describe('a deleted sale', () => {
     const { body } = await call(batchSync, { body: { operations: [operation] } });
     expect(body).toMatchObject({ synced: [], failed: [{ localId: 'l1', retryable: false }] });
     expect(await itemsInSale()).toBe(0);
+  });
+
+  it('gives no XP for a visit or a check-in, and keeps no place in its line', async () => {
+    await prisma.sale.update({ where: { id: SALE }, data: { status: 'PUBLISHED', startDate: new Date(Date.now() - 3_600_000), endDate: new Date(Date.now() + 3_600_000) } });
+    try {
+      for (const handler of [recordVisit, checkInToSale]) expect((await call(handler)).statusCode).toBe(404);
+    } finally {
+      await prisma.sale.update({ where: { id: SALE }, data: { status: 'DRAFT' } });
+    }
+    expect(await prisma.pointsTransaction.count({ where: { userId: user.id } })).toBe(0);
+    expect(await prisma.lineEntry.count({ where: { saleId: SALE } })).toBe(0);
+  });
+
+  it('spends no Smart tags on its photos', async () => {
+    const spent = async () => (await prisma.organizer.findUniqueOrThrow({ where: { id: ORG } })).aiTagsUsedThisMonth;
+    const before = await spent();
+    const next = jest.fn();
+    for (const options of [{}, { requireSaleId: true }]) {
+      const res: any = { locals: {}, once: () => undefined, json: () => res, status: (c: number) => { res.statusCode = c; return res; } };
+      await organizerAiGate(options)({ user, body: { saleId: SALE }, query: {} } as any, res, next);
+      expect([res.statusCode, res.locals.aiGate]).toEqual([404, undefined]);
+    }
+    expect(next).not.toHaveBeenCalled();
+    expect(await spent()).toBe(before);
+  });
+
+  it('publishes none of the items in it, alone or in bulk, but still the ones in the inventory', async () => {
+    const make = (over: object) => prisma.item.create({ data: { title: 'Lamp', price: 5, saleId: SALE, organizerId: ORG, draftStatus: 'PENDING_REVIEW', embedding: [], photoUrls: [], ...over } as any });
+    const [gone, kept] = [await make({}), await make({ inInventory: true })];
+    try {
+      expect((await call(publishItem, { params: { itemId: gone.id } })).statusCode).toBe(404);
+      expect(await publishItemForUser({ id: user.id }, gone.id, {}, { dryRun: true })).toMatchObject({ ok: false, status: 404 });
+      expect((await prisma.item.findUniqueOrThrow({ where: { id: gone.id } })).draftStatus).toBe('PENDING_REVIEW');
+      expect(await publishItemForUser({ id: user.id }, kept.id, {}, { dryRun: true })).toMatchObject({ ok: true });
+    } finally {
+      await prisma.item.deleteMany({ where: { id: { in: [gone.id, kept.id] } } });
+    }
   });
 });

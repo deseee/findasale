@@ -31,12 +31,13 @@ Shoppers search by keywords, and your sale name is indexed.
 
 ## Step 3: Pick a sale type
 
-Tap **Sale Type** and choose from the list: Estate Sale, Yard Sale, Auction, Flea Market, Consignment, or Pop-Up/Retail.
+Under **What kind of sale are you putting on?**, tap one of these: Estate Sale, Yard & Moving, Auction, Market & Pop-Up, Dorm Dash, Storefront, or Vendor Booth.
+Then tap the closest fit if you see that question. A consignment shop, for example, is a kind of Storefront. Storefront needs the TEAMS plan.
 
 Not sure which to pick? See [Pick the right sale type](pick-the-right-sale-type.md).
 
-Sale type affects which features are available after you publish. Pick the right one before you go live.
-You can change it in edit-sale before publishing, not after.
+Sale type affects which features are available, so pick the right one if you can.
+If you picked the wrong one, change it in **Edit Sale**, before or after you publish.
 
 ---
 
@@ -114,7 +115,7 @@ Shoppers can find it in search results, on the map, and via direct link.
 Check your Visibility Window setting. If your sale starts more than 14 days out and your window is set to 7 days, it won't appear yet. Edit your sale and adjust the Visibility Window.
 
 **Can I edit the sale after publishing?**
-Yes. Tap the sale name from your dashboard, then tap **Edit Sale**. You can change the description, hours, and address at any time. Sale type is locked after publish.
+Yes. Tap the sale name from your dashboard, then tap **Edit Sale**. You can change the description, hours, address, and sale type at any time, and the sale stays live. Changing to or from a Storefront, or to a Vendor Booth, asks for something more: see [Pick the right sale type](pick-the-right-sale-type.md).
 
 **What's the difference between Draft and Published?**
 Draft is invisible to shoppers. Published means the sale is live and searchable. You control when it goes live. Nothing publishes automatically.
@@ -150,7 +151,7 @@ No. You can publish an empty sale. But shoppers who visit before you add items w
 [0:03: Form opens, cursor moves to Sale Name field]
 "Give it a name. Be specific: shoppers search by keyword."
 
-[0:08: Cursor clicks Sale Type dropdown]
+[0:08: Cursor clicks one of the sale type tiles]
 "Pick your sale type. Estate sale, yard sale, auction: whatever fits what you're running."
 
 [0:14: Cursor clicks Start Date field]

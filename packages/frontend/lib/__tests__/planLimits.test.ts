@@ -1,6 +1,7 @@
 /**
- * How many sales can be live at once: every page, guide and help text says what the server allows. The guide to the plans and
- * the upgrade window sold PRO with unlimited sales, while the server stops at 3.
+ * How many sales can be live at once, and how many items a sale can have: every page, guide and help text says what the server
+ * allows. The guide to the plans and the upgrade window sold PRO with unlimited sales, while the server stops at 3. The text for
+ * assistants (llms.txt) had 200 and 500 items per sale, while the server counts none.
  * Run: npm test   (node:test through tsx)
  */
 import test from 'node:test';
@@ -39,4 +40,22 @@ test('and nothing sells unlimited sales outside TEAMS', () => {
   assert.ok(pricing.search(/unlimited sales/i) > pricing.indexOf("id: 'TEAMS'"));
   const teams = read('pages/organizer/subscription.tsx');
   assert.ok(teams.indexOf('Unlimited concurrent sales') > teams.indexOf('Upgrade to TEAMS ($79/month)'));
+});
+
+test('no plan has a limit on the items in a sale, and no text says one has', () => {
+  const server = read('../backend/src/constants/tierLimits.ts');
+  assert.deepEqual(server.match(/(?<=itemsPerSale: )[\w.]+/g), ['number', ...Array(4).fill('Number.MAX_SAFE_INTEGER')]); // a limit: change the texts below too
+
+  assert.match(read('public/llms.txt'), /SIMPLE[^\n]*unlimited items per sale,[^\n]*\n- PRO[^\n]*unlimited items per sale,[^\n]*\n- TEAMS[^\n]*unlimited items\/sales/);
+  assert.match(read('data/guides/entries/choose-a-plan.ts'), /- Unlimited items per sale/);
+  assert.match(read('pages/pricing.tsx'), /'Unlimited items per sale, 5 photos each',[\s\S]*'3 concurrent sales, unlimited items each',[\s\S]*Unlimited Items\*/);
+  assert.match(read('components/TierComparisonTable.tsx'), /name: 'Item uploads per sale',\s+simple: 'Unlimited',\s+pro: 'Unlimited',\s+teams: 'Unlimited\*'/);
+  assert.match(read('pages/faq.tsx'), /run one sale at a time with unlimited items/);
+
+  const files = (dir: string): string[] =>
+    fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((f) =>
+      f.isDirectory() ? (f.name === 'blog' ? [] : files(`${dir}/${f.name}`)) : /\.(tsx?|txt)$/.test(f.name) ? [`${dir}/${f.name}`] : []); // the blog names the limits of others
+  const found = ['data', 'components', 'pages', 'public', '../shared/src'].flatMap(files).flatMap((name) =>
+    read(name).split('\n').filter((line) => /\b\d[\d,]* items per sale|\), \d[\d,]* items,|items? limit reached|items max for your tier/i.test(line)).map((line) => `${name}: ${line.trim()}`));
+  assert.deepEqual(found, ["pages/shopper/ranks.tsx: 'Auto-confirm 2 items per sale',"]); // holds a shopper may have
 });

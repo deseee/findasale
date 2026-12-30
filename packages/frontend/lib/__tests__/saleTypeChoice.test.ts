@@ -134,3 +134,16 @@ test('the guide to sale types says what the forms do', () => {
   assert.match(guide, /Choose \*\*Storefront\*\*, then \*\*Consignment Shop\*\* as the closest fit/);
   assert.doesNotMatch(guide, /^## Consignment|^\| Consignment|Pick Consignment/m);
 });
+
+test('the guides name the kinds that can be picked, and say they can be changed after publishing', () => {
+  const first = read('../../data/guides/entries/create-your-first-sale.ts');
+  const organizerGuide = read('../../pages/guide.tsx').replace(/&amp;/g, '&');
+  for (const label of Object.values(SALE_TYPES)) {
+    assert.ok(/tap one of these: [^\n]+/.exec(first)![0].includes(label), label); // had Consignment and Pop-Up/Retail
+    assert.ok(/<strong>Sale Type<\/strong>[\s\S]+?Edit Sale\./.exec(organizerGuide)![0].includes(label), label); // had Regular or Auction
+  }
+  const dir = path.join(__dirname, '../../data/guides/entries');
+  for (const name of fs.readdirSync(dir)) {
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, name), 'utf8'), /type is locked|before publishing, not after|Pop-Up\/Retail|^\| Consignment \|/m, name);
+  }
+});

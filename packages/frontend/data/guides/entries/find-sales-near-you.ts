@@ -40,7 +40,7 @@ Tap a day to see all sales starting on that date. Useful for planning a Saturday
 
 Once you're looking at the map or list, tap "Filter" to narrow things down:
 
-- **Sale type**: Yard sale, estate sale, auction, flea market, consignment, or any combination.
+- **Sale type**: All types, or one at a time: estate sale, yard sale, auction, flea market, resale (shops that are always open, consignment shops too), or dorm dash.
 - **Date range**: Only show sales that start (or are still running) within a date window.
 - **Distance**: Set a radius in miles from your current location.
 

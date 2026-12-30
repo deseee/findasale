@@ -5,6 +5,12 @@ import { prisma } from '../lib/prisma';
 // #311: Multi-Location Inventory View — location management for TEAMS tier organizers
 
 /**
+ * The items a location counts and is held back by. One left in a deleted sale is gone with that sale. One in the inventory is
+ * not, also when it still names the deleted sale it came from.
+ */
+const ITEMS_STILL_HERE = { OR: [{ saleId: null }, { inInventory: true }, { sale: { deletedAt: null } }] };
+
+/**
  * GET /api/locations
  * List all locations for organizer's workspace
  * Requires: TEAMS subscription tier
@@ -53,7 +59,7 @@ export const listLocations = async (req: AuthRequest, res: Response) => {
         },
         _count: {
           select: {
-            items: true,
+            items: { where: ITEMS_STILL_HERE },
             sales: { where: { deletedAt: null } },
           },
         },
@@ -146,7 +152,7 @@ export const createLocation = async (req: AuthRequest, res: Response) => {
         },
         _count: {
           select: {
-            items: true,
+            items: { where: ITEMS_STILL_HERE },
             sales: { where: { deletedAt: null } },
           },
         },
@@ -244,7 +250,7 @@ export const updateLocation = async (req: AuthRequest, res: Response) => {
         },
         _count: {
           select: {
-            items: true,
+            items: { where: ITEMS_STILL_HERE },
             sales: { where: { deletedAt: null } },
           },
         },
@@ -305,7 +311,7 @@ export const deleteLocation = async (req: AuthRequest, res: Response) => {
 
     // Check if location has items or sales
     const itemCount = await prisma.item.count({
-      where: { locationId: id },
+      where: { locationId: id, ...ITEMS_STILL_HERE },
     });
 
     // A deleted sale can't be moved to another location any more, so it doesn't hold this one back.

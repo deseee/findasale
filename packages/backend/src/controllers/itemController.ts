@@ -4925,8 +4925,10 @@ export async function publishItemForUser(
         markdownApplied: true, // 2026-10-29: a publish-time price edit replaces any markdown (utils/itemPriceHistory.ts)
         card: { select: { id: true } }, // ADR-134 D3 (B2): marks a card item
         organizerId: true, // B1: inventory items (saleId null) resolve their owner through this
+        inInventory: true,
         sale: {
           select: {
+            deletedAt: true,
             organizer: {
               select: OWNER_ORGANIZER_SELECT
             }
@@ -4937,6 +4939,10 @@ export async function publishItemForUser(
 
     if (!item) {
       return { ok: false, status: 404, message: 'Item not found' };
+    }
+    // One in the inventory outlives the sale it came from, and can be pulled into another.
+    if (item.sale?.deletedAt && !item.inInventory) {
+      return { ok: false, status: 404, message: 'Sale not found' };
     }
 
     // Auth: only the organizer who owns the item can publish it (sale owner, or inventory owner when there is no sale)

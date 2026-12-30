@@ -57,7 +57,7 @@ How far in advance should you publish before your start date?
 | Auction (timed, online) | 7–14 days |
 | Auction (live, in-person) | 7–10 days |
 | Flea Market | 5–7 days |
-| Consignment | 7–10 days |
+| Any of these with consigned items | 7–10 days |
 
 These are guidelines. You can publish as little as one day in advance.
 But shoppers who follow saved-sale notifications need time to plan, especially for multi-day events.

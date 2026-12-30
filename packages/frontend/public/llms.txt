@@ -17,8 +17,8 @@ Organizers use FindA.Sale to:
 - **Scale operations**: Run multiple concurrent sales, use command center for team management (PRO/TEAMS tiers)
 
 **Plans:**
-- SIMPLE (Free): 8% in person / 9.5% online platform fee (card processing included), 200 items per sale, 1 active sale, 100 auto tags/month
-- PRO ($29/month): 6% in person / 7.5% online platform fee (card processing included), 500 items, 3 concurrent sales, 2,000 auto tags/month, Smart Pricing, Flip Report, Command Center
+- SIMPLE (Free): 8% in person / 9.5% online platform fee (card processing included), unlimited items per sale, 1 active sale, 100 auto tags/month
+- PRO ($29/month): 6% in person / 7.5% online platform fee (card processing included), unlimited items per sale, 3 concurrent sales, 2,000 auto tags/month, Smart Pricing, Flip Report, Command Center
 - TEAMS ($79/month): 6% in person / 7.5% online platform fee (card processing included), unlimited items/sales, multi-user workspaces with roles, webhooks, Command Center
 - Enterprise (starting $500/month): Custom integrations, white labeling, API access
 

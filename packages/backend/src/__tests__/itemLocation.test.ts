@@ -9,7 +9,7 @@ jest.mock('../services/achievementService', () => ({ checkAndAward: jest.fn(asyn
 import { prisma } from '../lib/prisma';
 import { createItem, getItemById, getItemForEdit, updateItem } from '../controllers/itemController';
 import { getInventoryItems } from '../services/itemInventoryService';
-import { deleteLocation } from '../controllers/locationController';
+import { deleteLocation, listLocations } from '../controllers/locationController';
 
 const RUN = `ilo${Date.now()}`;
 const person = (key: string) => ({
@@ -118,5 +118,26 @@ describe('the location of an item', () => {
     expect((await call(deleteLocation, {}, barn)).statusCode).toBe(409);
     await call(updateItem, { locationId: null }, id);
     expect((await call(deleteLocation, {}, barn)).statusCode).toBe(200);
+  });
+
+  it('of a deleted sale holds nothing back, unless the item is in the inventory', async () => {
+    const [attic, gone] = [`${RUN}-attic`, `${RUN}-gone-sale`];
+    await prisma.location.create({ data: { id: attic, workspaceId: `${mine.id}-w`, name: attic } });
+    const { id: _id, ...sale } = await prisma.sale.findUniqueOrThrow({ where: { id: SALE } });
+    await prisma.sale.create({ data: { ...sale, id: gone, deletedAt: new Date() } as any });
+    const counted = async () => (await call(listLocations, {})).body.find((l: any) => l.id === attic)._count.items;
+    try {
+      const left = await rackItem({ saleId: gone, inInventory: false, locationId: attic });
+      expect(await counted()).toBe(0); // the page only offers to delete a location that counts none
+      const kept = await rackItem({ saleId: gone, locationId: attic });
+      expect(await counted()).toBe(1);
+      expect((await call(deleteLocation, {}, attic)).statusCode).toBe(409);
+      await prisma.item.update({ where: { id: kept.id }, data: { locationId: null } });
+      expect((await call(deleteLocation, {}, attic)).statusCode).toBe(200); // was 409, for an item nobody can see or move
+      expect(await locationOf(left.id)).toBeNull(); // the item itself stays
+    } finally {
+      await prisma.item.deleteMany({ where: { saleId: gone } });
+      await prisma.sale.deleteMany({ where: { id: gone } });
+    }
   });
 });

@@ -73,7 +73,8 @@ const sections: Section[] = [
             and used to display your sale on the map.
           </li>
           <li>
-            <strong>Sale Type</strong>. Choose Regular (fixed price) or Auction (competitive bidding).
+            <strong>Sale Type</strong>. Choose Estate Sale, Yard &amp; Moving, Auction (competitive bidding), Market &amp; Pop-Up,
+            Dorm Dash, Storefront (always open, needs the TEAMS plan) or Vendor Booth. You can change it later in Edit Sale.
             All items carry the platform fee for your plan ({FEE_SIMPLE} on SIMPLE, {FEE_PRO} on PRO and TEAMS, card processing included) regardless of sale type. On auctions, the winning
             bidder also pays a separate 5% buyer&apos;s premium on top of their bid, set by FindA.Sale.
           </li>
