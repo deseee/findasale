@@ -98,7 +98,7 @@ async function shopperAsks(ctx, n, tag) {
     await ask(page, vase).click(); await page.locator(MODAL).waitFor();
     check('R8', `the list now has the other two ${tag}`, (await page.locator('#return-item option').allInnerTexts()).length === 2 && !(await page.locator('#return-item option').allInnerTexts()).includes(brass));
     // Two quick presses on Submit.
-    await page.locator('#return-item').selectOption({ index: 1 }); await page.locator('#reason').fill('Two napkins are missing.');
+    await page.locator('#return-item').selectOption(buyId('linen', n)); await page.locator('#reason').fill('Two napkins are missing.');
     await page.getByRole('button', { name: 'Submit Return' }).dblclick(); await page.waitForTimeout(1500);
     const linen = await rows('linen', n);
     check('R8', `a double press stores one request ${tag}`, linen.length === 1 && /Return request sent/.test(await page.locator(MODAL).innerText()), `rows ${linen.length} ; ${page.sent.join(', ')}`);
@@ -233,7 +233,7 @@ async function shopperHears(ctx, sctx, n, tag, i) {
     check('H2', `the bell has both answers and opens the Returns tab with them ${tag}`, u === 2 && /Returns \(3\)/.test(t) && /\| Approved \|/.test(t) && /\| Declined \|/.test(t) && /The seller makes the refund\. Message them to agree how you hand the item back\./.test(t) && (t.match(/Answered \d/g) || []).length === 2, `bell ${u} ; ${t.slice(t.indexOf('Returns ('), t.indexOf('Returns (') + 600)}`);
     await L.readable(page, 'H2n', `the Returns tab ${tag}`, 'div.shadow-sm', [/^Approved$/, /^Declined$/]);
     await shoot(page, `H2-returns-answered-${tag}`, { full: false, at: page.getByText('Approved', { exact: true }).filter({ visible: true }).first() });
-    await page.getByRole('button', { name: 'Receipts', exact: true }).last().click(); await card(page, chair).waitFor(); await settle(page);
+    await page.getByRole('button', { name: /^Receipts \(/ }).click(); await card(page, chair).waitFor(); await settle(page);
     const c1 = flat(await card(page, chair).innerText()), c2 = flat(await card(page, vase).innerText());
     check('H3', `the receipts say approved and declined; approved cannot be asked again ${tag}`, /Return approved \(/.test(c1) && (await ask(page, chair).count()) === 0 && c2.includes(`Return declined: ${brass}`), `${c1} || ${c2}`);
     await shoot(page, `H3-receipt-declined-${tag}`, { full: false, at: page.getByText(`Return declined: ${brass}`) });

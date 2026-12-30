@@ -103,9 +103,19 @@ async function crossTheme(role, theme, tag) {
       await L.readable(page, 'A11', `chat ${t}`, '[class*="chatWidget"]', [/^To close a sale/, /questions left/]);
       await shoot(page, `A11-chat-${t}`, { full: false, at: '[class*="chatWidget"]' });
       await L.readable(page, 'A11n', `rest of the support page ${t}`, 'main');
+      await longLink(page, t);
       await ctx.close();
     }
   });
+}
+/** Somebody pastes the address of one of their sales, 64 letters without a break. */
+async function longLink(page, tag) {
+  const look = () => page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), w = r('[class*="chatWidget"]'), b = r('[class*="chatSubmit"]'); return { screen: window.outerWidth || innerWidth, layout: document.documentElement.clientWidth, widget: [Math.round(w.left), Math.round(w.right)], send: Math.round(b.right) }; });
+  const a = await look(), v = page.viewportSize().width, y = await page.evaluate(() => scrollY);
+  await ask(page, 'My link https://finda.sale/organizer/edit-sale/cmf8x2k1p0001qz9d3hj7k2l4');
+  const b = await look();
+  check('A12', `${P}a long link in a question does not push the chat off the screen ${tag}`, b.widget[1] <= v && b.send <= v && b.widget[1] - b.widget[0] <= a.widget[1] - a.widget[0] + 1, `screen ${v} ; before ${JSON.stringify(a)} ; after ${JSON.stringify(b)} ; page scrolled from ${y} to ${await page.evaluate(() => scrollY)}`);
+  await pix(page, `${P}A12-long-link-${tag}`);
 }
 async function chat(ctx, tag, i) {
   await step('A1', `support chat ${tag}`, async () => {
@@ -189,6 +199,8 @@ async function limits() {
       check('A7', `exactly one message, no pop-up (hourly limit) ${p.tag}`, !r.popups.length && !r.toasts.length && r.shown === 1, `${r.shown} on the page ; pop-ups ${r.popups.concat(r.toasts).join(' / ') || 'none'}`);
       check('A7', `the day's counter is not touched by the refusal ${p.tag}`, r.left === '10 questions left today', r.left);
       await L.readable(p.page, 'A7', `the hourly limit can be read ${p.tag}`, '[class*="chatWidget"]', [/a lot of questions/]);
+      const cut = await p.page.evaluate(() => { const l = document.querySelector('[class*="chatMessages"]').getBoundingClientRect(), m = [...document.querySelectorAll('[class*="chatMessage"][class*="user"]')].pop().getBoundingClientRect(); return Math.round(m.bottom - l.bottom); });
+      check('A7', `the refused question itself is in full view above the message ${p.tag}`, cut <= 0, `${cut}px of it below the edge of the list`);
       await shoot(p.page, `A7-hourly-limit-${p.tag}`, { full: false, at: '[class*="chatError"]' });
     }
     await later(61); await round(11, 20, true);
@@ -441,6 +453,11 @@ async function editSale(ctx, n, tag) {
 }
 
 main(async () => {
+  if (process.env.QA_LINK_ONLY) {
+    await (await signIn('draft2')).ctx.close();
+    for (const view of ['desk', 'phone']) { const ctx = await context(view, 'light', 'draft2'); await longLink(await openChat(ctx), `${view}-light`); await ctx.close(); }
+    return;
+  }
   for (const [i, [view, theme]] of CONFIGS.entries()) {
     const n = i + 1, tag = `${view}-${theme}`;
     await step('A0', `sign in ${tag}`, async () => { for (const r of [`org${n}`, `ret${n}`]) await (await signIn(r, view, theme)).ctx.close(); });

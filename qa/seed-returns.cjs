@@ -49,6 +49,8 @@ const D = 24 * 3600000, t = (d) => new Date(Date.now() + d * D);
     await buy('foreign', `Otto's Anvil ${n}`, s.other, 0.2, { userId: `qa-other${n}` });
     await db.item.create({ data: { id: `qa-rt-shelf${n}`, title: `Pine Shelf ${n}`, description: 'Good.', saleId: s.open.id, organizerId: `qa-org-seller${n}`, price: 25, category: 'Furniture', condition: 'GOOD', photoUrls: [], draftStatus: 'PUBLISHED', embedding: [] } });
   }
+  // Without a workspace the dashboard of a TEAMS organizer opens with a welcome window over everything.
+  for (const n of [1, 2, 3, 4]) for (const o of [`seller${n}`, `other${n}`, `org${n}`]) await db.organizerWorkspace.create({ data: { name: `Workspace ${o}`, slug: `qa-ws-${o}`, ownerId: `qa-org-${o}` } });
   console.log('returns data ready');
   await db.$disconnect();
 })().catch((e) => { console.error(e); process.exit(1); });
