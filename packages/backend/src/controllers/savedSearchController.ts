@@ -197,9 +197,9 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
       // sales the saved search would actually surface if re-run on the /search page.
       let saleStatusWhere: any = {};
       if (filters.saleStatus === 'active') {
-        saleStatusWhere = { OR: [{ isOngoing: true }, { startDate: { lte: now }, endDate: { gte: now } }] };
+        saleStatusWhere = { startDate: { lte: now }, OR: [{ isOngoing: true }, { endDate: { gte: now } }] };
       } else if (filters.saleStatus === 'upcoming') {
-        saleStatusWhere = { isOngoing: false, startDate: { gt: now } };
+        saleStatusWhere = { startDate: { gt: now } };
       }
 
       // 2026-10-13 (security): PUBLIC_ITEM_FILTER carries its own `status` key, so spreading it after

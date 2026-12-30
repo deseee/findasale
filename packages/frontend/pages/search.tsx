@@ -4,7 +4,7 @@
  * Searches across published sales and available items with tabbed results.
  * Advanced filters: price range, condition, category, sale status, sort
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -42,6 +42,7 @@ interface SearchPageData {
   sales: any[];
   items: any[];
   hasMoreSales?: boolean;
+  asOf?: string;
 }
 
 interface VisualSearchData {
@@ -165,6 +166,7 @@ const SearchPage = () => {
 
   // Page 1 is the search itself. "Show more sales" adds the next pages of sales only. A change of search, tab or
   // filter is a new key, so it starts at page 1 and a late answer to the old search is never shown.
+  // Each later page sends back the time the first one was made for, so a sale that ends in between hides no other.
   const {
     data,
     isLoading,
@@ -178,7 +180,7 @@ const SearchPage = () => {
   } = useInfiniteQuery({
     queryKey: ['search-pages', q, tab, filters],
     queryFn: async ({ pageParam }) => {
-      const params: any = pageParam > 1 ? { q, type: 'sales', page: pageParam } : { q, type: tab };
+      const params: any = pageParam.page > 1 ? { q, type: 'sales', ...pageParam } : { q, type: tab };
       if (filters.priceMin !== null) params.priceMin = filters.priceMin;
       if (filters.priceMax !== null) params.priceMax = filters.priceMax;
       if (filters.condition) params.condition = filters.condition;
@@ -191,11 +193,29 @@ const SearchPage = () => {
       const res = await api.get('/search', { params });
       return res.data as SearchPageData;
     },
-    initialPageParam: 1,
-    getNextPageParam: (lastPage, _pages, lastPageParam) => (lastPage.hasMoreSales ? lastPageParam + 1 : undefined),
+    initialPageParam: { page: 1 } as { page: number; asOf?: string },
+    getNextPageParam: (lastPage, _pages, lastPageParam) =>
+      lastPage.hasMoreSales ? { page: lastPageParam.page + 1, asOf: lastPage.asOf } : undefined,
     enabled: q.length >= 2,
     staleTime: 30_000,
   });
+
+  // The last page takes the "Show more sales" button away, and keyboard focus with it. Move focus to the first sale
+  // that press added, or to the status line when it added none, unless the shopper has moved on meanwhile.
+  const salesGridRef = useRef<HTMLDivElement>(null);
+  const salesStatusRef = useRef<HTMLParagraphElement>(null);
+  const shownBeforePress = useRef<number | null>(null);
+  useEffect(() => {
+    shownBeforePress.current = null; // another search: the press was for the old one
+  }, [q, tab, filters]);
+  useEffect(() => {
+    const shown = shownBeforePress.current;
+    if (shown === null || isFetchingNextPage) return;
+    shownBeforePress.current = null;
+    if (hasNextPage || document.activeElement !== document.body) return;
+    const firstNew = salesGridRef.current?.children[shown]?.querySelector('a');
+    (firstNew ?? salesStatusRef.current)?.focus();
+  }, [isFetchingNextPage, hasNextPage]);
 
   // Update URL when filters change
   const handleFiltersChange = (newFilters: SearchFilters) => {
@@ -533,7 +553,7 @@ const SearchPage = () => {
                                 </button>
                               </div>
                             )}
-                            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                            <div ref={salesGridRef} className="grid grid-cols-2 md:grid-cols-3 gap-4">
                               {sales.map((sale: any) => (
                                 <SaleCard key={sale.id} sale={sale} />
                               ))}
@@ -548,7 +568,11 @@ const SearchPage = () => {
                                 {/* aria-disabled, not disabled: a keyboard user keeps their place while it loads */}
                                 <button
                                   type="button"
-                                  onClick={() => { if (!isFetchingNextPage) fetchNextPage(); }}
+                                  onClick={() => {
+                                    if (isFetchingNextPage) return;
+                                    shownBeforePress.current = salesCount;
+                                    fetchNextPage();
+                                  }}
                                   aria-disabled={isFetchingNextPage}
                                   className={`w-full sm:w-auto min-h-[44px] px-6 py-2 bg-white dark:bg-gray-800 border border-amber-300 dark:border-amber-700 hover:border-amber-500 dark:hover:border-amber-500 text-amber-700 dark:text-amber-300 text-sm font-semibold rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                                     isFetchingNextPage ? 'opacity-50 cursor-not-allowed' : ''
@@ -558,7 +582,7 @@ const SearchPage = () => {
                                 </button>
                               </div>
                             )}
-                            <p role="status" className="sr-only">
+                            <p ref={salesStatusRef} role="status" tabIndex={-1} className="sr-only">
                               {isFetchingNextPage ? 'Loading more sales' : `Showing ${salesCount} sales`}
                             </p>
                           </>

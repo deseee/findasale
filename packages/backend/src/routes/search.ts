@@ -5,7 +5,7 @@ import { prisma } from '../lib/prisma';
 import { getVisionLabels } from '../services/cloudAIService';
 import { upload } from '../controllers/uploadController';
 import { notifyOnSearch } from '../controllers/searchNotificationController'; // #455
-import { searchItems } from '../services/itemSearchService';
+import { searchItemSaleIds } from '../services/itemSearchService';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { searchLimiter } from '../middleware/rateLimiter';
 import { optionalAuthenticate, AuthRequest } from '../middleware/auth';
@@ -20,7 +20,7 @@ const router = Router();
 
 // Search query validation schemas
 const searchQuerySchema = z.object({
-  q: z.string().min(2, 'Search query must be at least 2 characters'),
+  q: z.string().trim().min(2, 'Search query must be at least 2 characters'),
   type: z.enum(['all', 'sales', 'items']).optional().default('all'),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().min(1).max(20).optional().default(10),
@@ -33,6 +33,8 @@ const searchQuerySchema = z.object({
   saleType: z.string().optional(),
   // ADR-023 Phase 2: allow filtering /api/search sale results by saleSubtype, same pattern as saleType
   saleSubtype: z.string().optional(),
+  // The asOf of an earlier page. One that isn't a time is ignored, not refused.
+  asOf: z.coerce.date().optional().catch(undefined),
 });
 
 const categoriesQuerySchema = z.object({
@@ -53,11 +55,13 @@ const randomQuerySchema = z.object({
  * GET /api/search?q=&type=all|sales|items&page=&limit=&priceMin=&priceMax=&condition=&category=&saleStatus=&sortBy=
  * Phase 29: Full-text search across published sales and available items with advanced filters.
  * hasMoreSales says whether type=sales has another page after this one (type=all always holds the first sales page).
+ * asOf is the time the sale dates were held against. Send it back with the next page, so a sale that ends in between
+ * doesn't move the pages along and hide another.
  */
 router.get('/', searchLimiter, async (req: Request, res: Response) => {
   try {
     const validatedQuery = searchQuerySchema.parse(req.query);
-    const { q, type, page, limit, priceMin, priceMax, condition, category, saleStatus, sortBy, saleType, saleSubtype } = validatedQuery;
+    const { q, type, page, limit, priceMin, priceMax, condition, category, saleStatus, sortBy, saleType, saleSubtype, asOf } = validatedQuery;
     const skip = (page - 1) * limit;
 
     // Strip ", ST" state suffix so "san diego, CA" → "san diego" for city matching
@@ -65,14 +69,16 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
 
     // Sale status filter, for sales and for the sale an item is in. A permanent shop's dates are frozen, so it is
     // always active and never upcoming.
-    const now = new Date();
-    const notEnded: Prisma.SaleWhereInput = { OR: [{ isOngoing: true }, { endDate: { gte: now } }] };
+    const now = new Date(); // early access is always held against the real time
+    const asOfAge = asOf ? now.getTime() - asOf.getTime() : -1;
+    const saleNow = asOf && asOfAge >= 0 && asOfAge <= 60 * 60 * 1000 ? asOf : now;
+    const notEnded: Prisma.SaleWhereInput = { OR: [{ isOngoing: true }, { endDate: { gte: saleNow } }] };
     const endingSoon = sortBy === 'ending_soon';
     let saleStatusWhere: Prisma.SaleWhereInput = {};
     if (saleStatus === 'active') {
-      saleStatusWhere = { OR: [{ isOngoing: true }, { startDate: { lte: now }, endDate: { gte: now } }] };
+      saleStatusWhere = { OR: [{ isOngoing: true }, { startDate: { lte: saleNow }, endDate: { gte: saleNow } }] };
     } else if (saleStatus === 'upcoming') {
-      saleStatusWhere = { isOngoing: false, startDate: { gt: now } };
+      saleStatusWhere = { isOngoing: false, startDate: { gt: saleNow } };
     }
     const itemSaleGates = [
       ...(endingSoon ? [notEnded] : []), // a sale that is over isn't ending soon
@@ -119,7 +125,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
       itemOrderBy = [{ sale: { isOngoing: 'asc' } }, { sale: { endDate: 'asc' } }, { createdAt: 'desc' }]; // nested form for a related sale; ongoing sales have no real end, so they come last
     }
 
-    const [itemsResult, itemSearchResult, organizerSearchResult] = await Promise.all([
+    const [itemsResult, itemSaleIds] = await Promise.all([
       type !== 'sales'
         ? prisma.item.findMany({
             where: itemWhere,
@@ -153,46 +159,36 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
             orderBy: itemOrderBy,
           })
         : Promise.resolve([]),
-      // Search items by FTS to find sale IDs that have matching items
-      type !== 'items' && q
-        ? searchItems({ q, limit: 100, offset: 0 })
-        : Promise.resolve(null),
-      // Search organizers by business name
-      type !== 'items' && q
-        ? prisma.organizer.findMany({
-            where: {
-              businessName: { contains: q, mode: 'insensitive' },
-              user: { role: 'ORGANIZER' },
-            },
-            select: {
-              id: true,
-            },
-            orderBy: { id: 'asc' as const },
-            take: 100,
+      // Sales with a matching item, held to the same item filters as the item list (dollars here, cents in the request)
+      type !== 'items'
+        ? searchItemSaleIds({
+            q,
+            category,
+            condition,
+            priceMin: priceMin !== undefined ? priceMin / 100 : undefined,
+            priceMax: priceMax !== undefined ? priceMax / 100 : undefined,
           })
         : Promise.resolve([]),
     ]);
 
     // One query for every way a sale can match (its own text, its seller's name, an item in it), so the filters,
     // the order and the paging hold for all of them.
-    const organizerIds = organizerSearchResult.map((org) => org.id);
-    const itemSaleIds = Array.from(new Set((itemSearchResult?.data ?? []).map((item) => item.saleId).filter(Boolean)));
     const saleMatches: Prisma.SaleWhereInput[] = [
       { title: { contains: q, mode: 'insensitive' } },
       { description: { contains: q, mode: 'insensitive' } },
       { city: { contains: cityQuery, mode: 'insensitive' } },
-      ...(organizerIds.length > 0 ? [{ organizerId: { in: organizerIds } }] : []),
+      { organizer: { businessName: { contains: q, mode: 'insensitive' }, user: { role: 'ORGANIZER' } } },
       ...(itemSaleIds.length > 0 ? [{ id: { in: itemSaleIds } }] : []),
     ];
-    const salesResult = type !== 'items'
-      ? await prisma.sale.findMany({
+    const findSales = (also: Prisma.SaleWhereInput[], take: number, skipSales: number) =>
+        prisma.sale.findMany({
           where: {
             status: 'PUBLISHED',
             deletedAt: null,
             isInventoryContainer: false,
             ...(saleType ? { saleType } : {}),
             ...(saleSubtype ? { saleSubtype } : {}),
-            AND: [notEnded, saleStatusWhere, { OR: saleMatches }],
+            AND: [notEnded, saleStatusWhere, { OR: saleMatches }, ...also],
           },
           select: {
             id: true,
@@ -209,16 +205,27 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
             sourceName: true,
             organizer: { select: { id: true, businessName: true, reputationTier: true, timezone: true } },
           },
-          take: limit + 1, // one more than a page, to know if there is another
-          skip: type === 'sales' ? skip : 0,
+          take,
+          skip: skipSales,
           // id settles ties, so a sale doesn't show up on two pages. Price sorts are for items; sales stay newest first.
           orderBy: endingSoon
             ? [{ isOngoing: 'asc' as const }, { endDate: 'asc' as const }, { id: 'asc' as const }]
             : [{ createdAt: 'desc' as const }, { id: 'asc' as const }],
-        })
-      : [];
+        });
+    const exactName = { equals: q, mode: 'insensitive' as const };
+    const [salesResult, exactSales] = await Promise.all([
+      type !== 'items' ? findSales([], limit + 1, type === 'sales' ? skip : 0) : [], // one more than a page, to know if there is another
+      // A sale or seller with exactly this name comes first, however old it is
+      type !== 'items' && page === 1 && !endingSoon
+        ? findSales([{ OR: [{ title: exactName }, { organizer: { businessName: exactName } }] }], 5, 0)
+        : [],
+    ]);
     const hasMoreSales = salesResult.length > limit;
-    const salesPage = salesResult.slice(0, limit);
+    // Exact names are extra: page 1 can hold up to 5 more than the limit. It isn't cut back to the limit, because page 2
+    // starts at `limit`, so a sale cut here would show nowhere. A sale put first can come again on a later page; the
+    // search page leaves out one it already shows.
+    const exactIds = new Set(exactSales.map((sale) => sale.id));
+    const salesPage = [...exactSales, ...salesResult.slice(0, limit).filter((sale) => !exactIds.has(sale.id))];
 
     // Feature #453: Capture unmet demand signals for low-result queries
     // Page 1 only: a short last page of a longer list isn't unmet demand
@@ -232,6 +239,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
       query: q,
       sales: salesPage.map((sale: any) => withSaleDateFields(sale)),
       hasMoreSales,
+      asOf: saleNow.toISOString(),
       items: itemsResult.map((item: any) => ({
         ...item,
         sale: item.sale && withSaleDateFields(item.sale),
