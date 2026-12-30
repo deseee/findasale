@@ -135,6 +135,14 @@ const getOrganizerForSale = async (userId: string, saleId: string) => {
   return { organizer, sale };
 };
 
+/** Deleted or cancelled by its organizer. The line pages know one word for both: saleDeleted. */
+const isCalledOff = (sale: { status: string; deletedAt?: Date | null }): boolean => !!sale.deletedAt || sale.status === 'CANCELLED';
+/**
+ * A cancelled sale, for reading the line it had: as with a deleted one, the people in it can still look up their place and
+ * leave, and the organizer can see who was there. Never for anything that moves the line.
+ */
+const asBeforeCancel = <T extends { status: string }>(sale: T): T => (sale.status === 'CANCELLED' ? { ...sale, status: 'PUBLISHED' } : sale);
+
 // SmsSendLog.message for the Start Line text.
 const LINE_OPENED_LOG = '[line] line opened';
 const NOT_WAITING = 'That person is no longer waiting in line';
@@ -413,7 +421,7 @@ export const closeLine = async (req: AuthRequest, res: Response) => {
 
     const hours = await loadLineHours(ctx.sale);
     const timeZone = saleTimeZone(ctx.sale.state ?? null, ctx.organizer.timezone);
-    const closed = await withLineLock(saleId, async (tx) => {
+    const closed = ctx.sale.status === 'PUBLISHED' && await withLineLock(saleId, async (tx) => {
       const line = await readLineSession(tx, ctx.sale, timeZone, hours);
       if (!line?.acceptingJoins) return false;
       await writeLineMarker(tx, ctx.organizer.id, saleId, LINE_CLOSE_MARKER);
@@ -446,7 +454,7 @@ export const getLineStatus = async (req: AuthRequest, res: Response) => {
       },
       orderBy: { position: 'asc' },
     });
-    const line = await getLineSession(ctx.sale, ctx.organizer.timezone);
+    const line = await getLineSession(asBeforeCancel(ctx.sale), ctx.organizer.timezone);
 
     // Never send shoppers' phone numbers to the organizer's browser (2026-09-29): masked form only.
     const visible = (line ? line.current(entries) : []).slice(0, 500).map((entry) => ({
@@ -455,14 +463,14 @@ export const getLineStatus = async (req: AuthRequest, res: Response) => {
       waitingSince: line!.isCurrent({ updatedAt: entry.createdAt }) ? entry.createdAt : entry.updatedAt,
       user: entry.user ? { ...entry.user, phone: maskPhoneDisplay(entry.user.phone) } : entry.user,
     }));
-    // ?detail=1 also says whether the line is open and whether the sale was deleted. Without it the answer stays a plain list.
+    // ?detail=1 also says whether the line is open and whether the sale was called off. Without it the answer stays a plain list.
     res.json(
       req.query?.detail
         ? {
             saleTitle: ctx.sale.title,
-            saleDeleted: !!ctx.sale.deletedAt,
+            saleDeleted: isCalledOff(ctx.sale),
             open: !!line,
-            acceptingJoins: !!line?.acceptingJoins && !ctx.sale.deletedAt,
+            acceptingJoins: !!line?.acceptingJoins && !isCalledOff(ctx.sale),
             closesAt: line?.window.endsAt ?? null,
             entries: visible,
           }
@@ -697,7 +705,7 @@ export const getMyPosition = async (req: AuthRequest, res: Response) => {
       where: { id: sale.organizerId },
       select: { id: true, timezone: true, subscriptionTier: true },
     });
-    const line = await getLineSession(sale, organizer?.timezone);
+    const line = await getLineSession(asBeforeCancel(sale), organizer?.timezone);
     const canJoin =
       !!line?.acceptingJoins &&
       !lineJoinBlock(sale, organizer) &&
@@ -714,12 +722,12 @@ export const getMyPosition = async (req: AuthRequest, res: Response) => {
         message: 'You are not in this line',
         canJoin,
         closed: !!line?.closedByOrganizer,
-        saleDeleted: !!sale.deletedAt,
+        saleDeleted: isCalledOff(sale),
       });
     }
-    // A sale that is over shows no line, even while the organizer finishes it. Of a deleted one, the people in its line
-    // are told by name that it was called off, and can still leave.
-    const open = !sale.deletedAt && !saleIsOver(sale, organizer?.timezone);
+    // A sale that is over shows no line, even while the organizer finishes it. Of one that was called off, the people in its line
+    // are told by name, and can still leave.
+    const open = !isCalledOff(sale) && !saleIsOver(sale, organizer?.timezone);
 
     // Count how many people are ahead in WAITING status
     const ahead = line
@@ -732,7 +740,7 @@ export const getMyPosition = async (req: AuthRequest, res: Response) => {
       status: entry.status,
       canJoin,
       open,
-      saleDeleted: !!sale.deletedAt,
+      saleDeleted: isCalledOff(sale),
       saleTitle: sale.title,
     });
   } catch (error) {
@@ -871,7 +879,7 @@ export const leaveLine = async (req: AuthRequest, res: Response) => {
     const organizer = sale
       ? await prisma.organizer.findUnique({ where: { id: sale.organizerId }, select: { timezone: true } })
       : null;
-    const line = sale ? await getLineSession(sale, organizer?.timezone) : null;
+    const line = sale ? await getLineSession(asBeforeCancel(sale), organizer?.timezone) : null;
     const userId = req.user.id;
     // Only a place in the open line can be given up. A row from an earlier day is never touched.
     const changed = !line

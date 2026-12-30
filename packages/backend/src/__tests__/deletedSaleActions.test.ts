@@ -270,6 +270,41 @@ describe('people in line when the organizer calls the sale off', () => {
     expect(await told()).toEqual([[regular.id, `The organizer ${what} "Yard sale", so nobody will be called from its line.`, `/sales/${SALE}`]]);
   });
 
+  it.each([['deleted', deleteSale], ['cancelled', cancelSale]])('%s by two requests at the same moment: one does it, and nobody is told twice', async (_what, handler) => {
+    const codes = (await Promise.all([1, 2, 3].map(() => call(handler, { user: organizer })))).map((res) => res.statusCode).sort();
+    expect(codes[0]).toBe(200);
+    for (const code of codes.slice(1)) expect([400, 404, 409]).toContain(code); // depends on how far the first one was
+    await settle();
+    expect(await told()).toHaveLength(1);
+  });
+
+  it('cancelled and then deleted: they were told already', async () => {
+    await call(cancelSale, { user: organizer });
+    expect((await call(deleteSale, { user: organizer })).body.counts.waitingInLine).toBe(0);
+    await settle();
+    expect(await told()).toHaveLength(1);
+  });
+
+  it('cancelled: the line pages say the sale is off, nothing moves its line any more, and leaving still works', async () => {
+    await call(cancelSale, { user: organizer });
+    expect((await call(getMyPosition, { user: regular })).body).toMatchObject({ position: 1, status: 'WAITING', open: false, canJoin: false, saleDeleted: true, saleTitle: 'Yard sale' });
+    const gone = await call(getMyPosition, { user: stranger });
+    expect([gone.statusCode, gone.body.saleDeleted, gone.body.canJoin]).toEqual([404, true, false]);
+    const line = (await call(getLineStatus, { user: organizer, query: { detail: '1' } })).body;
+    expect(line).toMatchObject({ saleDeleted: true, acceptingJoins: false });
+    expect(line.entries.map((entry: any) => entry.id)).toContain(id('entry'));
+    const before = await rows();
+    const entry = { lineEntryId: id('entry') };
+    for (const [handler, over] of [
+      [startLine, { user: organizer }], [joinLine, { user: stranger }], [callNext, { user: organizer }], [closeLine, { user: organizer }],
+      [markAsEntered, { user: organizer, params: entry }], [skipEntry, { user: organizer, params: entry }], [removeEntry, { user: organizer, params: entry }],
+    ] as Array<[any, any]>) {
+      expect((await call(handler, over)).statusCode).toBeGreaterThanOrEqual(400);
+    }
+    expect(await rows()).toBe(before);
+    expect((await call(leaveLine, { user: regular })).statusCode).toBe(200);
+  });
+
   it('a line of an earlier day is not told', async () => {
     await prisma.lineEntry.updateMany({ where: { id: id('entry') }, data: { updatedAt: new Date(Date.now() - 86_400_000) } });
     expect((await call(deleteSale, { user: organizer })).body.counts.waitingInLine).toBe(0);
