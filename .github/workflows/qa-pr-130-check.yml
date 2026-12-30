@@ -1,0 +1,109 @@
+name: QA PR 130 check
+
+# Test copy for the qa/pr-130-check branch only. Everything runs on the runner: its own Postgres, backend, frontend and
+# browser. No secrets are read, every third-party key is unset, and the app, the browser and the scripts run in a group
+# (qanet) that may only talk to this machine.
+
+on:
+  push:
+    branches: [qa/pr-130-check]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-pr-130-check
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: findasale
+          POSTGRES_PASSWORD: findasale
+          POSTGRES_DB: findasale_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: packages/frontend/.next
+          key: qa130-next-${{ hashFiles('packages/frontend/**', 'packages/shared/**', 'pnpm-lock.yaml') }}
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: corepack enable
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v7
+        with: { node-version: '22', cache: pnpm }
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Build against an empty local backend
+        run: |
+          pnpm --filter ./packages/database exec prisma generate
+          DATABASE_URL=postgresql://findasale:findasale@localhost:5432/findasale_test pnpm --filter ./packages/database exec prisma migrate deploy | tail -3
+          sudo bash qa/isolate.sh
+          sg qanet -c "bash qa/build.sh"
+          rm -rf packages/frontend/.next/cache
+
+  qa:
+    name: QA ${{ matrix.journey }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        journey: ${{ fromJSON('["dates","photos","storefront","ordinary"]') }}
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: findasale
+          POSTGRES_PASSWORD: findasale
+          POSTGRES_DB: findasale_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v4
+        with:
+          path: packages/frontend/.next
+          key: qa130-next-${{ hashFiles('packages/frontend/**', 'packages/shared/**', 'pnpm-lock.yaml') }}
+          fail-on-cache-miss: true
+      - run: corepack enable
+      - uses: actions/setup-node@v7
+        with: { node-version: '22', cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ./packages/database exec prisma generate
+      - name: Migrate the CI Postgres
+        run: pnpm --filter ./packages/database exec prisma migrate deploy
+        env:
+          DATABASE_URL: postgresql://findasale:findasale@localhost:5432/findasale_test
+      - name: Browser
+        run: pnpm --filter ./packages/backend exec playwright install --with-deps chromium
+      - name: Isolate
+        run: sudo bash qa/isolate.sh
+      - name: Run
+        run: sg qanet -c "bash qa/run.sh ${{ matrix.journey }}"
+      - name: Pictures
+        if: always()
+        run: node qa/pix.cjs
+      - name: Outside traffic refused
+        if: always()
+        run: sudo iptables -vnL OUTPUT | tee qa/out/iptables.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa130-${{ matrix.journey }}
+          path: qa/out
+          retention-days: 30
