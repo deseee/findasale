@@ -182,7 +182,7 @@ describe('the window, on the receipt and for the request', () => {
     const id = await purchase();
     await ask(id);
     const receipt = (await call(getMyReceipts, SHOPPER)).body.receipts[0];
-    expect(receipt.items[0]).toMatchObject({ canRequestReturn: false, returnRequest: { status: 'PENDING' } });
+    expect(receipt.items[0]).toMatchObject({ itemId: `${id}-item`, canRequestReturn: false, returnRequest: { status: 'PENDING' } });
     expect(receipt.purchase.sale).toEqual({ id: expect.any(String), title: 'Oak Street sale', organizer: { id: ORG, businessName: 'Oak Street Estates' } });
     expect(JSON.stringify(receipt)).not.toMatch(/isClaimed|isUnmanagedListing|"userId"/);
   });
@@ -282,6 +282,18 @@ describe('answering', () => {
     expect((await call(getOrganizerReturns, OTHER_OWNER)).body).toEqual({ pendingCount: 0, returnRequests: [] });
     expect((await call(getOrganizerReturns, SHOPPER)).statusCode).toBe(403);
     expect((await call(getReturnRequests, SHOPPER)).body.returnRequests).toHaveLength(2);
+  });
+
+  it('an open one is listed however many newer ones are settled', async () => {
+    const { id } = await requested({ createdAt: ago(40) });
+    await prisma.returnRequest.update({ where: { id }, data: { requestedAt: ago(20) } });
+    const other = await purchase({}, { status: 'REFUNDED' });
+    await prisma.returnRequest.createMany({ data: Array.from({ length: 105 }, () => ({ purchaseId: other, reason: 'x', requestedAt: ago(2) })) });
+    const { body } = await call(getOrganizerReturns, OWNER);
+    expect(body.pendingCount).toBe(1);
+    expect(body.returnRequests).toHaveLength(100);
+    expect(body.returnRequests[0]).toMatchObject({ id, settled: null });
+    expect(new Set(body.returnRequests.map((r: any) => r.id)).size).toBe(100);
   });
 
   it('something bought at a register shared by booths is answered by the organizer of the hub', async () => {

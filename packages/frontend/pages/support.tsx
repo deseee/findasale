@@ -80,7 +80,7 @@ const FAQ_DATA = [
     category: 'Sales Management',
     question: 'How do return requests work?',
     answer:
-      'A shopper can choose Request Return on their receipt until 48 hours after your sale ends. If they paid after the sale ended, like an auction winner, they have 48 hours from the payment. From a storefront that is always open they have 30 days from the payment. They can ask up to 3 times for the same purchase. You get an email and a notification, and the request shows under Return requests on your Orders page. Approve or decline it there, once. The shopper is told your answer. Approving does not send any money back: make the refund yourself with the Refund button on your Payouts page.',
+      'A shopper can choose Request Return on their receipt until 48 hours after your sale ends. If they paid after the sale ended, like an auction winner, they have 48 hours from the payment. From a storefront that is always open they have 30 days from the payment. They can ask up to 3 times for the same purchase. You get an email and a notification, and the request shows under Return requests on your Orders page. Approve or decline it there, once. The shopper is told your answer. Approving does not send any money back: make the refund yourself with the Refund button on your Payouts page, within 30 days of approving.',
   },
 
   // Item Management FAQs

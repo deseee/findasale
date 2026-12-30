@@ -183,6 +183,19 @@ test('the organizer sees who wants to return what and why, and approves it witho
   assert.ok(Array.from<any>(page.box.querySelectorAll('a')).every((a) => a.getAttribute('href') === '/organizer/payouts'));
 });
 
+test('an approved return says until when it can be refunded on Payouts, and what to do after that', async () => {
+  const [soon, past] = [5, -5].map((days) => new Date(Date.now() + days * 24 * 3600 * 1000).toISOString());
+  const approved = { ...open, status: 'APPROVED', resolvedAt: '2026-12-30T13:00:00Z' };
+  respond = () => list([{ ...approved, refundUntil: soon }, { ...approved, id: 8, refundUntil: past }, { ...approved, id: 9, refundUntil: past, onPayouts: false }]);
+  const page = await show(React.createElement(OrganizerReturnRequests, { enabled: true }));
+  const [now, late, booth] = Array.from<any>(page.box.querySelectorAll('li')).map((li) => li.textContent);
+  const day = (iso: string) => new Date(iso).toLocaleDateString();
+  assert.ok(now.includes(`Refund it with the Refund button on Payouts until ${day(soon)}.`), now);
+  assert.ok(late.includes(`until ${day(past)}. Refund it in your Square Dashboard now, or hand back the cash.`), late);
+  assert.doesNotMatch(late, /Refund button/);
+  assert.match(booth, /Refund it in your Square Dashboard, or hand back the cash\.$/);
+});
+
 test('nothing can be answered once the money is back or settled elsewhere', async () => {
   respond = () => ({ pendingCount: 0, returnRequests: [
     { ...open, refunded: true, settled: 'This purchase has already been refunded.' },
@@ -238,6 +251,10 @@ test('every text about returns has the window the server uses', () => {
     assert.match(read(file), new RegExp(`${days} days (after they buy|from (the|your) payment)`), file);
   }
   for (const file of ['pages/return-policy.tsx', 'pages/support.tsx']) assert.match(read(file), new RegExp(`can ask up to ${times} times for the same purchase`), file);
+  const refund = /REFUND_WINDOW_DAYS = (\d+);/.exec(server)![1];
+  assert.match(read('pages/support.tsx'), new RegExp(`Payouts page, within ${refund} days of approving`));
+  assert.match(read('pages/faq.tsx'), new RegExp(`within ${refund} days of purchase, or within ${refund} days of approving a return request`));
+  assert.match(read('components/OrganizerReturnRequests.tsx'), new RegExp(`on Payouts, within ${refund} days\\.`));
   assert.match(read('pages/sales/[id].tsx'), new RegExp(`sale\\.isOngoing \\? '${days} days'`));
   assert.doesNotMatch(read('pages/faq.tsx'), /All sales are final/);
   assert.doesNotMatch(read('pages/organizer/settings.tsx'), /Return Window&quot; field/, 'there is no such field');

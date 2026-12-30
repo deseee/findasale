@@ -6,6 +6,7 @@ import { noteRefundAfterPaidPayout } from './consignorPayoutRefundNotice'; // a 
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { createNotification } from '../lib/notificationService'; // organizer clawback notification (see below)
 import { escapeHtml } from '../utils/htmlEscape';
+import { refundTooLate } from './returnService'; // the 30-day limit, and the approved return that has its own
 import {
   applyBulkRefundReturn,
   isBulkRefundError,
@@ -450,16 +451,9 @@ export async function executeVerifiedRefund(
     );
   }
 
-  // P2-2: Verify purchase is within 30 days
-  const purchaseAgeMs = Date.now() - purchase.createdAt.getTime();
-  const purchaseAgeDays = purchaseAgeMs / (1000 * 60 * 60 * 24);
-  if (purchaseAgeDays > 30) {
-    throw new RefundError(
-      'Refunds can only be issued within 30 days of purchase',
-      400,
-      { purchaseAgeDays: Math.floor(purchaseAgeDays) }
-    );
-  }
+  // P2-2: Verify purchase is within 30 days, or that the seller refunds a return approved in the last 30 days
+  const tooLate = await refundTooLate(purchase, initiatedBy);
+  if (tooLate) throw new RefundError(tooLate.message, 400, { purchaseAgeDays: tooLate.purchaseAgeDays });
 
   // Hardening (added after independent security review of the disputeController wiring):
   // executeVerifiedRefund now has a second caller (disputeController) that passes an
