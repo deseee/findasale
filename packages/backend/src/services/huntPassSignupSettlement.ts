@@ -8,7 +8,7 @@
  *   unknown      the row stays, untouched, and is looked at again on the next daily run
  */
 import { prisma } from '../lib/prisma';
-import { rankHuntPassWhere } from '../lib/huntPass';
+import { HUNT_PASS_SIGNUP_NOTICE_PREFIX, rankHuntPassWhere } from '../lib/huntPass';
 import { addDaysUtc } from '../utils/billingPeriod';
 import { BILLING_INTERVAL_DAYS, findStoredCardPayment } from './squareBillingService';
 import { completeBillingCharge, failBillingCharge, readUnansweredCharge, UNANSWERED_SIGNUP_WHERE } from './organizerBillingLedger';
@@ -82,14 +82,17 @@ export async function settleUnansweredSignup(userId: string, now: Date = new Dat
   }
 }
 
-/** One in-app notice per charge and outcome: the id is fixed, so a second one cannot be written. */
+/**
+ * One in-app notice per charge and outcome: the id is fixed, so a second one cannot be written. The inbox keeps the row
+ * when the member deletes the notice (notificationInboxController isOnceEverNotice), so that holds after a delete too.
+ */
 async function tellOnce(rowId: string, userId: string, outcome: 'paid' | 'unknown'): Promise<void> {
   await prisma.notification.createMany({
     data: [
       {
         id: `huntpass-signup-${outcome}-${rowId}`,
         userId,
-        type: `huntpass_signup_${outcome}`,
+        type: `${HUNT_PASS_SIGNUP_NOTICE_PREFIX}${outcome}`,
         title: outcome === 'paid' ? 'Your earlier Hunt Pass payment went through' : 'Please check your card for a Hunt Pass charge',
         body: `${outcome === 'paid' ? SIGNUP_PAID_TEXT : SIGNUP_UNKNOWN_TEXT} Hunt Pass is included free with your Grandmaster rank.`,
         link: '/shopper/hunt-pass',

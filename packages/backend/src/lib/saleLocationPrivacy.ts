@@ -8,6 +8,7 @@
 //     2 decimals (~1 km) and no entrance pin. Owning organizer, its staff and admin always see everything.
 // Responses from cached/ISR/anonymous endpoints are public: gating must happen here, server-side.
 // ---------------------------------------------------------------------------------------------
+import type { Prisma } from '@prisma/client';
 import { datesAreDayOnly, knownSaleTimeZone } from '../utils/saleTimeZone';
 import { getRankBenefits } from '../utils/rankUtils';
 import { hasHuntPass } from './huntPass';
@@ -96,6 +97,34 @@ export function legendaryHoldEndsAt(item: any): Date | null {
   return times.length ? new Date(Math.max(...times)) : null;
 }
 
+/** When the public (no account, no pass) may see this item: the last of its holds to end. Null: it was never held. */
+export function publicHoldEndsAt(item: any): Date | null {
+  const times: number[] = [];
+  if (item.rarity === 'RARE' && item.createdAt) {
+    times.push(new Date(item.createdAt).getTime() + RARE_EARLY_ACCESS_HOURS * 3600000);
+  }
+  const other = isLegendaryItem(item) ? legendaryHoldEndsAt(item) : item.earlyAccessUntil ? new Date(item.earlyAccessUntil) : null;
+  if (other) times.push(other.getTime());
+  return times.length ? new Date(Math.max(...times)) : null;
+}
+
+/** When the next item of this list that the public cannot see yet opens. Null when nothing is held. */
+export function nextPublicReleaseAt(items: any[], now: Date = new Date()): Date | null {
+  const times = items
+    .filter((item) => isItemEmbargoedForViewer(item, null, now))
+    .map((item) => publicHoldEndsAt(item)?.getTime() ?? NaN)
+    .filter((time) => !Number.isNaN(time));
+  return times.length ? new Date(Math.min(...times)) : null;
+}
+
+/** How many hours before the public this viewer's rank opens Legendary items. */
+const legendaryHeadStartHours = (viewer: any): number => (viewer ? getRankBenefits(effectiveRank(viewer)).legendaryEarlyAccessHours : 0);
+
+/** What this viewer sees early: everything with a Hunt Pass, else a head start in hours on Legendary items by rank. */
+export function viewerEarlyAccess(viewer: any, now: Date = new Date()): { everything: boolean; headStartHours: number } {
+  return hasHuntPass(viewer, now) ? { everything: true, headStartHours: 0 } : { everything: false, headStartHours: legendaryHeadStartHours(viewer) };
+}
+
 /**
  * True when the viewer is NOT entitled to see this item yet (embargo / early-access windows).
  *  - Hunt Pass holders (paid, trial or included with Grandmaster, lib/huntPass): nothing is held.
@@ -111,8 +140,7 @@ export function isItemEmbargoedForViewer(item: any, viewer: any, now: Date = new
   if (isLegendaryItem(item)) {
     const endsAt = legendaryHoldEndsAt(item);
     if (!endsAt) return false;
-    const headStartHours = viewer ? getRankBenefits(effectiveRank(viewer)).legendaryEarlyAccessHours : 0;
-    return now.getTime() < endsAt.getTime() - headStartHours * 3600000;
+    return now.getTime() < endsAt.getTime() - legendaryHeadStartHours(viewer) * 3600000;
   }
   return Boolean(item.earlyAccessUntil && new Date(item.earlyAccessUntil) > now);
 }
@@ -208,21 +236,43 @@ export function redactSalesForViewer<T extends Record<string, any>>(
  * (anonymous / no Hunt Pass / Initiate). Mirrors isItemEmbargoedForViewer for that viewer, for use in
  * public lists and _count so counts never reveal a hidden item. Combine with PUBLIC_ITEM_FILTER via AND.
  */
-export function notEmbargoedForPublicWhere(now: Date = new Date()) {
-  const h = (hours: number) => new Date(now.getTime() - hours * 3600000);
+export function notEmbargoedForPublicWhere(now: Date = new Date()): Prisma.ItemWhereInput {
+  return notEmbargoedWhere(now, 0);
+}
+
+/**
+ * The same query form for one signed-in viewer, mirroring isItemEmbargoedForViewer: no hold at all with a Hunt Pass, the
+ * rank's head start on Legendary items otherwise. The answer is personal: never let a shared cache keep it.
+ */
+export function notEmbargoedForViewerWhere(viewer: any, now: Date = new Date()): Prisma.ItemWhereInput {
+  const { everything, headStartHours } = viewerEarlyAccess(viewer, now);
+  return everything ? {} : notEmbargoedWhere(now, headStartHours);
+}
+
+function notEmbargoedWhere(now: Date, headStartHours: number): Prisma.ItemWhereInput {
+  const legendary: Prisma.ItemWhereInput[] = [{ isLegendary: true }, { rarity: 'LEGENDARY' }];
+  const legendaryNow = new Date(now.getTime() + headStartHours * 3600000); // a hold that ends by then is over for them
+  const hoursBefore = (from: Date, hours: number) => new Date(from.getTime() - hours * 3600000);
   return {
     AND: [
-      { OR: [{ earlyAccessUntil: null }, { earlyAccessUntil: { lte: now } }] },
+      {
+        OR: [
+          { earlyAccessUntil: null },
+          { earlyAccessUntil: { lte: now } },
+          ...(headStartHours > 0 ? [{ earlyAccessUntil: { lte: legendaryNow }, OR: legendary }] : []),
+        ],
+      },
       // Never-stamped LEGENDARY rows fall back to 12h from creation; stamped rows follow legendaryVisibleAt below.
-      { NOT: { rarity: 'LEGENDARY' as const, legendaryVisibleAt: null, createdAt: { gt: h(LEGENDARY_EARLY_ACCESS_HOURS) } } },
-      { NOT: { rarity: 'RARE' as const, createdAt: { gt: h(RARE_EARLY_ACCESS_HOURS) } } },
-      // not: null keeps SQL NULL semantics from hiding Legendary items that have no reveal time
       {
         NOT: {
-          legendaryVisibleAt: { not: null, gt: now },
-          OR: [{ isLegendary: true }, { rarity: 'LEGENDARY' as const }],
+          rarity: 'LEGENDARY',
+          legendaryVisibleAt: null,
+          createdAt: { gt: hoursBefore(legendaryNow, LEGENDARY_EARLY_ACCESS_HOURS) },
         },
       },
+      { NOT: { rarity: 'RARE', createdAt: { gt: hoursBefore(now, RARE_EARLY_ACCESS_HOURS) } } },
+      // not: null keeps SQL NULL semantics from hiding Legendary items that have no reveal time
+      { NOT: { legendaryVisibleAt: { not: null, gt: legendaryNow }, OR: legendary } },
     ],
   };
 }

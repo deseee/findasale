@@ -31,6 +31,7 @@ import {
 import { normalizePhoneE164 } from '../services/smsComplianceService';
 import { isSaleLocked } from '../services/rankService';
 import { saleTimeZone } from '../utils/saleTimeZone';
+import { organizerTeamUserIds, runsOrganizerSales } from '../utils/saleStaffAccess';
 import { sendPushNotification } from '../utils/webpush';
 
 // Initialize Twilio client only if credentials are available
@@ -137,6 +138,7 @@ const getOrganizerForSale = async (userId: string, saleId: string) => {
 // SmsSendLog.message for the Start Line text.
 const LINE_OPENED_LOG = '[line] line opened';
 const NOT_WAITING = 'That person is no longer waiting in line';
+const RUNS_THIS_SALE = 'You run this sale, so you do not need a place in line';
 
 // "Your turn" texts per person per line: skipping and calling again cannot keep texting them.
 const TURN_TEXT_GAP_MS = 10 * 60 * 1000;
@@ -203,6 +205,8 @@ export const startLine = async (req: AuthRequest, res: Response) => {
       take: 1000,
     });
 
+    // The organizer and their team never take a place in their own line, checked in or subscribed.
+    const team = await organizerTeamUserIds(ctx.organizer.id);
     const hours = await loadLineHours(ctx.sale);
     const confirmEndPrevious = req.body?.confirmEndPrevious === true;
     const opened = await withLineLock(saleId, async (tx) => {
@@ -224,7 +228,7 @@ export const startLine = async (req: AuthRequest, res: Response) => {
       const have = new Set(kept.map((e) => e.userId));
       const added: string[] = [];
       for (const userId of [...checkins.map((c) => c.userId), ...subscribers.map((sub) => sub.userId as string)]) {
-        if (have.has(userId)) continue;
+        if (have.has(userId) || team.has(userId)) continue;
         have.add(userId);
         added.push(userId);
       }
@@ -618,6 +622,7 @@ export const joinLine = async (req: AuthRequest, res: Response) => {
     }
 
     const userId = req.user.id;
+    if (await runsOrganizerSales(userId, sale.organizerId)) return res.status(403).json({ message: RUNS_THIS_SALE });
     const joined = await joinOpenLine(sale, saleOrganizer?.timezone, userId);
     if (!joined) {
       return res.status(400).json({ message: 'The line is not open right now' });
@@ -688,7 +693,8 @@ export const getMyPosition = async (req: AuthRequest, res: Response) => {
     const canJoin =
       !!line?.acceptingJoins &&
       !lineJoinBlock(sale, organizer) &&
-      !(sale.publishedAt && isSaleLocked(sale.publishedAt, req.user.explorerRank || 'INITIATE'));
+      !(sale.publishedAt && isSaleLocked(sale.publishedAt, req.user.explorerRank || 'INITIATE')) &&
+      !(await runsOrganizerSales(req.user.id, sale.organizerId));
 
     const entry = await prisma.lineEntry.findUnique({
       where: { saleId_userId: { saleId, userId: req.user.id } },

@@ -5,11 +5,13 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { getSubtypesFor } from '../lib/sale-subtypes';
 import { SHOPPER_CONDITION_FILTER_OPTIONS, normalizeConditionFilterValue } from '../lib/shopperCondition';
+import { RARITY_FILTER_OPTIONS, parseRarityFilterValue, type RarityFilterValue } from '../lib/rarityFilter';
 
 export interface SearchFilters {
   priceMin: number | null;
   priceMax: number | null;
   condition: string;
+  rarity: RarityFilterValue;
   category: string;
   saleStatus: 'all' | 'active' | 'upcoming';
   sortBy: 'recent' | 'price_asc' | 'price_desc' | 'ending_soon';
@@ -77,6 +79,7 @@ const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
   const activeFilterCount = [
     filters.priceMin !== null || filters.priceMax !== null ? 1 : 0,
     filters.condition ? 1 : 0,
+    filters.rarity ? 1 : 0,
     filters.category ? 1 : 0,
     filters.saleStatus !== 'all' ? 1 : 0,
     filters.saleType ? 1 : 0,
@@ -136,6 +139,7 @@ const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
       priceMin: null,
       priceMax: null,
       condition: '',
+      rarity: '',
       category: '',
       saleStatus: 'all',
       sortBy: 'recent',
@@ -189,6 +193,24 @@ const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
           className="w-full px-3 py-2 border border-warm-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 text-sm bg-white dark:bg-gray-700 text-warm-900 dark:text-warm-100"
         >
           {CONDITION_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Rarity */}
+      <div>
+        <label htmlFor="rarity-select" className="font-semibold text-warm-900 dark:text-gray-200 mb-3 block">Item Rarity</label>
+        <select
+          id="rarity-select"
+          value={filters.rarity}
+          onChange={(e) => onFiltersChange({ ...filters, rarity: parseRarityFilterValue(e.target.value) })}
+          className="w-full px-3 py-2 border border-warm-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 text-sm bg-white dark:bg-gray-700 text-warm-900 dark:text-warm-100"
+        >
+          <option value="">Any</option>
+          {RARITY_FILTER_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
             </option>

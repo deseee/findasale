@@ -1,6 +1,6 @@
 /**
- * POST /api/points/track-visit: page-visit XP is awarded for a live sale, once per member and sale, inside the visit
- * budget every sale visit source shares (services/saleVisitXpService.ts, covered in saleVisitXp.test.ts). Prisma and the
+ * POST /api/points/track-visit: page-visit XP is awarded for a live sale, once per member and sale, inside the limits
+ * on sale visit XP (services/saleVisitXpService.ts, covered in saleVisitXp.test.ts). Prisma and the
  * XP service are mocks.
  */
 jest.mock('../lib/prisma', () => ({
@@ -76,6 +76,13 @@ describe('trackSaleVisit', () => {
     expect((await visit()).body).toMatchObject({ xpAwarded: 0, noXpReason: 'MONTHLY_LIMIT' });
     expect(award).not.toHaveBeenCalled();
     expect(referralTrancheService.recordSaleVisit).toHaveBeenCalledTimes(2); // the visit itself still counts
+  });
+
+  it('gives no reason when the XP could not be added, so a flagged account cannot tell', async () => {
+    award.mockResolvedValue(null);
+    const { code, body } = await visit();
+    expect(code).toBe(200);
+    expect(body).toEqual({ message: 'Sale visit tracked', xpAwarded: 0, authenticated: true });
   });
 
   it('awards nothing, and credits no referrer, when the organizer looks at their own sale', async () => {

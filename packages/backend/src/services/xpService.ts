@@ -5,6 +5,7 @@ import { publicMemberLabel } from '../utils/publicDisplayName';
 import {
   HUNT_PASS_SELECT,
   PAID_PASS_STILL_RENEWS,
+  goodStandingWhere,
   hasHuntPass,
   hasPaidHuntPass,
   hasRankHuntPass,
@@ -69,7 +70,7 @@ export const XP_AWARDS = {
   PHOTO_STATION_SCAN: 5,
 
   // RSVPs and engagement
-  RSVP: 2, // Feature #154: Shopper RSVPs to sale (capped 10/month)
+  RSVP: 2, // Feature #154: Shopper RSVPs to sale (10 a month earn XP, see MONTHLY_XP_CAPS.RSVP)
 
   // Streak and anniversary milestones (weekly cadence, not daily)
   STREAK_7DAY_BONUS: 100, // 7-day active week bonus (once/month)
@@ -172,14 +173,15 @@ export const MONTHLY_XP_CAPS = {
   ORG_TRAIL_COMPLETION: 100,  // Organizer: shoppers completing their trails (the shopper's own award is TRAIL_COMPLETION)
   REFERRAL_SIGNUP: 100,       // Referrer: friends signing up with their code
   BOUNTY_FULFILLMENT_SHOPPER: 100, // Shopper: their item requests being fulfilled
-  RSVP: 10,                   // Max 10 XP from RSVPs per calendar month
+  RSVP: 20,                   // 10 RSVPs a calendar month earn XP (10 x 2 XP)
   CONDITION_RATING: 50,       // Organizer earns max 50 XP/month from condition submissions
   COMMUNITY_VALUATION: 100,   // Max 100 XP/month from price opinions (20 valuations × 5 XP)
   ORGANIZER_CLAIMED_MONTHLY: 1000,  // Max XP from organizer-claimed rewards per month (≈5 organizers) — S627
 };
 
-// Limits on XP for turning up at, looking at or sharing a sale: at most this many sales earn it per UTC day, and at most
-// this much XP per calendar month. One budget for every source; services/saleVisitXpService.ts applies it.
+// Limits on XP for turning up at, looking at or sharing a sale. salesPerDay counts turning up (check-ins, photo station
+// scans) apart from looking and sharing (page views, shares); xpPerMonth is for all of them together.
+// services/saleVisitXpService.ts applies both.
 export const VISIT_XP_LIMITS = { salesPerDay: 2, xpPerMonth: 100 };
 
 // Daily XP caps (exploit prevention)
@@ -666,6 +668,7 @@ export async function getLeaderboard(limit: number = 50) {
     const topUsers = await prisma.user.findMany({
       where: {
         guildXp: { gt: 0 },
+        ...goodStandingWhere(), // as on every other board, so comparing two boards shows nobody's flag
       },
       select: {
         name: true,

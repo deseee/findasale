@@ -186,13 +186,13 @@ const CheckInPage: React.FC = () => {
               <div className="flex gap-3">
                 <button
                   onClick={handleRetry}
-                  className="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg transition-colors"
+                  className="flex-1 bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded-lg transition-colors"
                 >
                   Try Again
                 </button>
                 <button
                   onClick={() => router.push('/sales')}
-                  className="flex-1 bg-gray-400 hover:bg-gray-500 text-white font-bold py-3 px-4 rounded-lg transition-colors"
+                  className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-bold py-3 px-4 rounded-lg transition-colors"
                 >
                   Back to Sales
                 </button>
@@ -298,13 +298,13 @@ const CheckInPage: React.FC = () => {
 
             <button
               onClick={handleBrowseItems}
-              className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
+              className="w-full bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
             >
               Browse Items →
             </button>
             <button
               onClick={() => router.push('/sales')}
-              className="w-full bg-gray-400 hover:bg-gray-500 text-white font-bold py-3 px-4 rounded-lg transition-colors"
+              className="w-full bg-gray-600 hover:bg-gray-700 text-white font-bold py-3 px-4 rounded-lg transition-colors"
             >
               Back to Sales
             </button>

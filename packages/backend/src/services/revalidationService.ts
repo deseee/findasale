@@ -174,6 +174,7 @@ export function debouncedTriggerSaleAndCityRevalidation(saleId: string, citySlug
     if (citySlug) existing.citySlugs.add(citySlug);
     clearTimeout(existing.timer);
     existing.timer = setTimeout(() => flushPendingRevalidation(saleId), DEBOUNCE_MS);
+    existing.timer.unref?.();
     return;
   }
 
@@ -181,6 +182,7 @@ export function debouncedTriggerSaleAndCityRevalidation(saleId: string, citySlug
   if (citySlug) citySlugs.add(citySlug);
 
   const timer = setTimeout(() => flushPendingRevalidation(saleId), DEBOUNCE_MS);
+  timer.unref?.();
   pendingRevalidations.set(saleId, { timer, citySlugs });
 }
 

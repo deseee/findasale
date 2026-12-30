@@ -180,6 +180,31 @@ describe('1. getItemById: staff without any special permission see the address a
     const res = await run(item(EMBARGOED), SHOPPER);
     expect(res.statusCode).toBe(404);
   });
+  it('our own page renderer is told when a held item opens; a shopper cannot tell it from a missing one', async () => {
+    const saved = process.env.REVALIDATE_SECRET;
+    process.env.REVALIDATE_SECRET = 'ssr-secret-for-tests';
+    try {
+      const as = async (row: any, secret?: string) => {
+        mockPrisma.item.findUnique.mockResolvedValue(row);
+        const res = makeRes();
+        await getItemById({ params: { id: 'i1' }, headers: secret ? { 'x-ssr-secret': secret } : {} }, res);
+        return res;
+      };
+      const held = item(EMBARGOED);
+      const renderer = await as(held, 'ssr-secret-for-tests');
+      expect(renderer.statusCode).toBe(404);
+      expect(renderer.body).toEqual({ message: 'Item not found', code: 'ITEM_HELD', opensAt: EMBARGOED.earlyAccessUntil });
+      const missing = await as(null);
+      for (const secret of [undefined, 'a guess']) {
+        const res = await as(held, secret);
+        expect([res.statusCode, res.body]).toEqual([missing.statusCode, missing.body]);
+      }
+      expect((await as(null, 'ssr-secret-for-tests')).body).not.toHaveProperty('opensAt');
+    } finally {
+      if (saved === undefined) delete process.env.REVALIDATE_SECRET;
+      else process.env.REVALIDATE_SECRET = saved;
+    }
+  });
   it('signed-in shopper before the window: address removed, pin coarse', async () => {
     const res = await run(item(), SHOPPER);
     expect(res.statusCode).toBe(200);

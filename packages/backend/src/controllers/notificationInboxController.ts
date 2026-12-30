@@ -1,12 +1,14 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
-import { HUNT_PASS_INCLUDED_NOTICE, PAID_PASS_STILL_RENEWS } from '../lib/huntPass';
+import { HUNT_PASS_INCLUDED_NOTICE, HUNT_PASS_SIGNUP_NOTICE_PREFIX, PAID_PASS_STILL_RENEWS } from '../lib/huntPass';
 
 /** Channel of a deleted notice whose row has to stay, because "tell each person once, ever" is decided from it. */
 const DISMISSED = 'DISMISSED';
 const isOnceEverNotice = (n: { type: string; body: string }): boolean =>
-  n.type === HUNT_PASS_INCLUDED_NOTICE || (n.type === 'RANK_UP' && n.body.includes(PAID_PASS_STILL_RENEWS));
+  n.type === HUNT_PASS_INCLUDED_NOTICE ||
+  n.type.startsWith(HUNT_PASS_SIGNUP_NOTICE_PREFIX) ||
+  (n.type === 'RANK_UP' && n.body.includes(PAID_PASS_STILL_RENEWS));
 
 /**
  * GET /api/notifications/inbox

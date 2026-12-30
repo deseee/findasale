@@ -8,8 +8,8 @@ import type { NextApiRequest, NextApiResponse } from 'next';
  * publish/update/cancel/delete) so unclaimed listing pages update immediately
  * instead of waiting on the blanket time-based `revalidate` fallback.
  *
- * Scope (strict — see ADR 2): only /sales/[id] and /city/[slug] are revalidated
- * through this route today. Do not widen without a follow-up ADR.
+ * Scope (strict — see ADR 2): only /sales/[id], /city/[slug] and /items/[id] (an item or its sale
+ * going on hold, off, or back on) are revalidated through this route today. Do not widen without a follow-up ADR.
  *
  * Auth: `secret` query param (or `x-revalidate-secret` header) must match
  * process.env.REVALIDATE_SECRET.

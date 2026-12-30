@@ -24,7 +24,7 @@ import { checkAiTagQuota, incrementAiTagCount } from '../lib/aiTagsQuotaTracker'
 import { notifyPriceDropAlerts } from '../services/priceDropService'; // Price drop alerts
 import { pushEvent } from '../services/liveFeedService'; // Feature #70: Live Sale Feed
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
-import { isItemEmbargoedForViewer, LEGENDARY_EARLY_ACCESS_HOURS, saleAddressGateForViewer, redactSaleLocation, notEmbargoedForPublicWhere, SaleAddressGate } from '../lib/saleLocationPrivacy'; // 2026-10-13 public sale privacy gates
+import { isItemEmbargoedForViewer, publicHoldEndsAt, LEGENDARY_EARLY_ACCESS_HOURS, saleAddressGateForViewer, redactSaleLocation, notEmbargoedForPublicWhere, SaleAddressGate } from '../lib/saleLocationPrivacy'; // 2026-10-13 public sale privacy gates
 import { isOrganizerStaff, isAdminViewer } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff (address gate, early-access items)
 import { listPublicItemIds, parseSitemapPaging } from '../services/publicItemIndexService'; // GET /items/sitemap
 import { computeHealthScore, HealthResult } from '../utils/listingHealthScore'; // Sprint 1: Listing Health Score
@@ -91,6 +91,8 @@ import { hasHuntPass } from '../lib/huntPass';
 import { effectiveRank } from '../lib/explorerRank';
 import { isOwnSaleForXp, noSaleVisitXpMessage } from '../services/saleVisitXpService';
 import { PHOTO_LIST_IS_NULL } from '../utils/photoList';
+import { PAGE_ITEM_SELECT, refreshItemPages } from '../services/itemPageRefreshService'; // saved item and sale pages when an item goes on hold, off, or back on
+import { isTrustedServerRequest } from '../middleware/rateLimitShared'; // getItemById tells our page renderer when a held item opens
 
 /**
  * Bug #469: Live-listing edit propagation.
@@ -1144,7 +1146,10 @@ export const getItemById = async (req: Request, res: Response) => {
       if (isStaff) saleGate = { visible: true };
     }
     if (embargoed && !isOwner && !isAdmin && !isStaff) {
-      return res.status(404).json({ message: 'Item not found' });
+      // Only our own page renderer (x-ssr-secret) learns when the item opens, so that the empty copy it saves does not
+      // outlive the hold. Everyone else gets the same answer as for an item that does not exist.
+      const opensAt = isTrustedServerRequest(req) ? publicHoldEndsAt(item) : null;
+      return res.status(404).json({ message: 'Item not found', ...(opensAt ? { code: 'ITEM_HELD', opensAt } : {}) });
     }
     let publicSale: any = item.sale;
     if (item.sale) {
@@ -1951,6 +1956,8 @@ export const createItem = async (req: AuthRequest, res: Response) => {
         ...(cardCreateBase ? pinnedCardCategoryFields(cardCreateBase, null, null) : {}),
       }
     });
+
+    void refreshItemPages([], [item]);
 
     // ADR-134 #640 (B2): read the stored card back in its owner shape (includes lockedFields). Card path only.
     const createdCard = cardCreateBase
@@ -3006,6 +3013,8 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
         ...(cardPatch !== undefined || soldTransitionCommitted ? organizerEditStampAlways() : organizerEditStamp(item, updateData)),
       }
     });
+    // The Legendary switch, a rarity that comes with a new price, hiding and unpublishing all change what the public may see.
+    void refreshItemPages([item], [updatedItem]);
     // Back on sale by a status edit. Raising the in-stock number instead adds new units: the units that sold stay sold.
     if (item.status === 'SOLD' && updatedItem.status === 'AVAILABLE' && inStockRequested === undefined && !itemIsLot) {
       await onSoldItemMadeAvailable(item, restoredOneUnit ? 1 : 0);
@@ -4098,6 +4107,7 @@ export const deleteItem = async (req: AuthRequest, res: Response) => {
     await prisma.item.delete({
       where: { id }
     });
+    void refreshItemPages([item], []);
 
     // Audit row (never throws into the delete path).
     await recordItemDeletion(deletionSnapshot, 'single_delete', req.user.id);
@@ -4907,6 +4917,7 @@ export async function publishItemForUser(
     const item = await db.item.findUnique({
       where: { id: itemId },
       select: {
+        ...PAGE_ITEM_SELECT, // refreshItemPages
         id: true,
         saleId: true,
         draftStatus: true,
@@ -5069,6 +5080,9 @@ export async function publishItemForUser(
     // Post-publish side effects. Deferred when the caller publishes inside a transaction (opts.deferSideEffects),
     // so they only ever fire for a publish that actually committed.
     const runSideEffects = () => {
+      // Published again after it was taken down: the saved pages still say it is not there.
+      void refreshItemPages([item], [{ ...item, ...updateData }]);
+
       // Fire webhooks for published item (X1: Zapier integration)
       fireWebhooks(user.id, 'item.published', {
         itemId: updatedItem.id,

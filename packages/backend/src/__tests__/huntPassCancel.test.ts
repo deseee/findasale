@@ -299,7 +299,7 @@ describe('streak routes no longer fake success', () => {
     expect(body.leaderboard[1]).toMatchObject({ position: 2, displayName: 'Sam' });
     const where = db.visitStreak.findMany.mock.calls[0][0].where;
     expect(where.currentStreak).toEqual({ gt: 0 });
-    expect(where.user).toEqual({ fraudSuspect: false });
+    expect(where.user).toEqual({ fraudSuspect: false, suspendedAt: null, deletedAt: null });
 
     // no opt-in (or an email address as the account name): never shown by name
     db.visitStreak.findMany.mockResolvedValue([

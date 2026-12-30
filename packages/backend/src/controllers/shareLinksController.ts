@@ -3,7 +3,7 @@
  *
  * Endpoints for generating shareable sale links and tracking verified clicks with XP awards.
  * XP is awarded only for clicks by signed-in people (2 XP per unique click, capped at 20 XP per link), inside the link
- * owner's shared visit budget (services/saleVisitXpService.ts) and never for a sale the link owner runs.
+ * owner's limits on visit XP (services/saleVisitXpService.ts) and never for a sale the link owner runs.
  */
 
 import { Request, Response } from 'express';

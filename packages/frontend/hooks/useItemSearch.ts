@@ -8,11 +8,14 @@ import { useRouter } from 'next/router';
 import { useEffect, useRef } from 'react';
 import api from '../lib/api';
 import { normalizeConditionFilterValue } from '../lib/shopperCondition';
+import { parseRarityFilterValue, type RarityFilterValue } from '../lib/rarityFilter';
+import { useAuth } from '../components/AuthContext';
 
 export interface ItemSearchFilters {
   q: string;
   category: string;
   condition: string;
+  rarity: RarityFilterValue;
   priceMin: string;
   priceMax: string;
   sort: 'relevance' | 'newest' | 'price_asc' | 'price_desc';
@@ -50,16 +53,19 @@ export interface ItemSearchResponse {
 const LIMIT = 20;
 
 export function useItemSearch(filters: ItemSearchFilters) {
-  const { q, category, condition, priceMin, priceMax, sort, offset } = filters;
+  const { q, category, condition, rarity, priceMin, priceMax, sort, offset } = filters;
+  // Results are personal (a pass or a rank opens items early), so one person's list is never shown to the next.
+  const { user } = useAuth();
 
   return useQuery<ItemSearchResponse>({
-    queryKey: ['itemSearch', q, category, condition, priceMin, priceMax, sort, offset],
+    queryKey: ['itemSearch', user?.id ?? null, q, category, condition, rarity, priceMin, priceMax, sort, offset],
     queryFn: async () => {
       const params: Record<string, string | number> = { limit: LIMIT, offset };
 
       if (q.trim()) params.q = q.trim();
       if (category) params.category = category;
       if (condition) params.condition = condition;
+      if (rarity) params.rarity = rarity;
       if (priceMin) params.priceMin = priceMin;
       if (priceMax) params.priceMax = priceMax;
       if (sort !== 'relevance') params.sort = sort;
@@ -68,7 +74,8 @@ export function useItemSearch(filters: ItemSearchFilters) {
       return res.data as ItemSearchResponse;
     },
     staleTime: 5 * 60 * 1000, // 5 min
-    placeholderData: (prev) => prev, // keep showing previous results while fetching
+    // Keep showing the previous results while fetching, unless someone else signed in meanwhile
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === (user?.id ?? null) ? prev : undefined),
   });
 }
 
@@ -79,6 +86,7 @@ export function filtersFromQuery(query: Record<string, string | string[] | undef
     category: (query.category as string) || '',
     // Old bookmarked values (excellent, Very Good, poor ...) read as the condition they mean today.
     condition: normalizeConditionFilterValue(query.condition),
+    rarity: parseRarityFilterValue(query.rarity),
     priceMin: (query.priceMin as string) || '',
     priceMax: (query.priceMax as string) || '',
     sort: ((query.sort as string) || 'relevance') as ItemSearchFilters['sort'],
@@ -102,6 +110,7 @@ export function useFilterSync(filters: ItemSearchFilters, enabled: boolean) {
     if (filters.q) params.set('q', filters.q);
     if (filters.category) params.set('category', filters.category);
     if (filters.condition) params.set('condition', filters.condition);
+    if (filters.rarity) params.set('rarity', filters.rarity);
     if (filters.priceMin) params.set('priceMin', filters.priceMin);
     if (filters.priceMax) params.set('priceMax', filters.priceMax);
     if (filters.sort !== 'relevance') params.set('sort', filters.sort);
@@ -111,5 +120,5 @@ export function useFilterSync(filters: ItemSearchFilters, enabled: boolean) {
     const target = queryStr ? `/search?${queryStr}` : '/search';
     router.push(target, undefined, { shallow: true });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters.q, filters.category, filters.condition, filters.priceMin, filters.priceMax, filters.sort, filters.offset]);
+  }, [filters.q, filters.category, filters.condition, filters.rarity, filters.priceMin, filters.priceMax, filters.sort, filters.offset]);
 }

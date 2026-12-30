@@ -4,8 +4,9 @@
  * (which Grandmaster rank includes).
  */
 import { canViewerBuyItemOnline } from '../helpers/purchasableItem';
-import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
+import { isItemEmbargoedForViewer, nextPublicReleaseAt, notEmbargoedForViewerWhere, publicHoldEndsAt } from '../lib/saleLocationPrivacy';
 import { getRankBenefits } from '../utils/rankUtils';
+import { matchesWhere } from './helpers/prismaWhereMatcher';
 
 const HOUR = 3600000;
 const PUBLISHED_AT = new Date('2026-12-29T00:00:00Z');
@@ -61,6 +62,53 @@ it('an old draft published today is held from publish, not from creation', () =>
 it('a stamp in the past (already public) is not held again by a fresh creation date', () => {
   const item = { createdAt: PUBLISHED_AT, rarity: 'LEGENDARY', isLegendary: false, legendaryVisibleAt: PUBLISHED_AT };
   expect(isItemEmbargoedForViewer(item, null, after(1))).toBe(false);
+});
+
+describe('the list query and the page follow one rule', () => {
+  const rare = { createdAt: PUBLISHED_AT, rarity: 'RARE', isLegendary: false, legendaryVisibleAt: null, earlyAccessUntil: null };
+  const items: Array<[string, Record<string, unknown>]> = [
+    ['switch-marked', switched],
+    ['LEGENDARY rarity', rarityLegendary],
+    ['LEGENDARY never stamped', { ...rare, rarity: 'LEGENDARY' }],
+    ['LEGENDARY already public', { ...rarityLegendary, legendaryVisibleAt: PUBLISHED_AT, earlyAccessUntil: null }],
+    ['RARE', rare],
+    ['RARE marked Legendary', { ...switched, createdAt: PUBLISHED_AT, rarity: 'RARE' }],
+    ['plain with a hold', { ...rare, rarity: 'COMMON', earlyAccessUntil: after(5) }],
+    ['plain', { ...rare, rarity: 'COMMON' }],
+  ];
+  const viewers = [
+    null,
+    ...['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'].map((rank) => viewer(rank)),
+    viewer('INITIATE', { huntPassActive: true, huntPassExpiry: after(500) }),
+    viewer('GRANDMASTER', { fraudSuspect: true }),
+  ];
+
+  it.each(items)('%s', (_label, item) => {
+    for (const who of viewers) {
+      for (let hour = 0; hour <= 13; hour += 0.5) {
+        const now = after(hour);
+        expect([who?.explorerRank, hour, matchesWhere(item, notEmbargoedForViewerWhere(who, now))]).toEqual([
+          who?.explorerRank, hour, !isItemEmbargoedForViewer(item, who, now),
+        ]);
+      }
+    }
+  });
+
+  it.each(items)('%s: publicHoldEndsAt is the minute it opens for everyone', (_label, item) => {
+    const endsAt = publicHoldEndsAt(item);
+    expect(isItemEmbargoedForViewer(item, null, endsAt ?? PUBLISHED_AT)).toBe(false);
+    const heldNow = isItemEmbargoedForViewer(item, null, PUBLISHED_AT);
+    if (heldNow) expect(isItemEmbargoedForViewer(item, null, new Date(endsAt!.getTime() - 60000))).toBe(true);
+  });
+
+  it('nextPublicReleaseAt names the first item to open, and nothing once all are open', () => {
+    const list = items.map(([, item]) => item);
+    expect(nextPublicReleaseAt(list, PUBLISHED_AT)).toEqual(after(5));
+    expect(nextPublicReleaseAt(list, after(5))).toEqual(after(6));
+    expect(nextPublicReleaseAt(list, after(6))).toEqual(after(12));
+    expect(nextPublicReleaseAt(list, after(12))).toBeNull();
+    expect(nextPublicReleaseAt([], PUBLISHED_AT)).toBeNull();
+  });
 });
 
 it('online checkout follows the same rule', () => {

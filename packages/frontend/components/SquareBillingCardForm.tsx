@@ -169,13 +169,13 @@ export const SquareBillingCardForm: React.FC<SquareBillingCardFormProps> = ({
           Card Details
         </label>
         <div ref={cardContainerRef} />
-        {!isReady && <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">Loading card form…</p>}
+        {!isReady && <p className="text-sm text-gray-600 dark:text-gray-300 mt-2">Loading card form…</p>}
       </div>
 
       <button
         type="submit"
         disabled={isDisabled}
-        className="w-full bg-sage-600 hover:bg-sage-700 disabled:bg-gray-300 text-white font-semibold py-3 px-4 rounded-lg transition-colors"
+        className="w-full bg-sage-600 hover:bg-sage-700 disabled:bg-gray-300 disabled:text-gray-700 text-white font-semibold py-3 px-4 rounded-lg transition-colors"
       >
         {isSubmitting || isProcessing ? 'Processing…' : submitLabel}
       </button>

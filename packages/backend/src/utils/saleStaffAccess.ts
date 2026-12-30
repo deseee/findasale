@@ -68,6 +68,22 @@ export async function runsOrganizerSales(
 }
 
 /**
+ * User ids of everyone runsOrganizerSales says yes to for this organizer: the organizer account and the accepted, not
+ * grace-removed members of its workspace, by their own account or by their organizer account. Throws on a database error.
+ */
+export async function organizerTeamUserIds(organizerId: string): Promise<Set<string>> {
+  const [owner, members] = await Promise.all([
+    prisma.organizer.findUnique({ where: { id: organizerId }, select: { userId: true } }),
+    prisma.workspaceMember.findMany({
+      where: { acceptedAt: { not: null }, graceRemovedAt: null, workspace: { ownerId: organizerId } },
+      select: { userId: true, organizer: { select: { userId: true } } },
+    }),
+  ]);
+  const ids = [owner?.userId, ...members.flatMap((m) => [m.userId, m.organizer?.userId])];
+  return new Set(ids.filter((id): id is string => !!id));
+}
+
+/**
  * Is this user the organizer or active staff of that organizer (2026-10-13)? Staff = accepted, not
  * grace-removed member of the organizer's workspace, any role and any permission. This is the staff
  * rule for the sale street address and early-access items (GET /sales/:id, its calendar file and

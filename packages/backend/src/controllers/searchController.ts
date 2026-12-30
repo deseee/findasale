@@ -4,13 +4,16 @@
  */
 
 import { Request, Response } from 'express';
+import type { AuthRequest } from '../middleware/auth';
 import { searchItems, getItemCategories, SearchQuery } from '../services/itemSearchService';
+import { parseRarityFilter } from '../utils/rarityFilter';
 
 // ---------------------------------------------------------------------------
 // GET /api/items/search
-// Query params: q, category, condition, saleId, priceMin, priceMax, sort, limit, offset
+// Query params: q, category, condition, rarity, saleId, priceMin, priceMax, sort, limit, offset
+// Signed-in shoppers also find the held items their pass or rank opens early.
 // ---------------------------------------------------------------------------
-export const searchItemsHandler = async (req: Request, res: Response): Promise<void> => {
+export const searchItemsHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const q = (req.query.q as string | undefined)?.trim();
     const category = (req.query.category as string | undefined)?.trim() || undefined;
@@ -48,7 +51,11 @@ export const searchItemsHandler = async (req: Request, res: Response): Promise<v
       return;
     }
 
-    const result = await searchItems({ q, category, condition, saleId, priceMin, priceMax, sort, limit, offset });
+    const rarity = parseRarityFilter(req.query.rarity);
+    const viewer = req.user ?? undefined;
+    if (viewer) res.set('Cache-Control', 'private, no-store'); // their own results, never for a shared cache
+
+    const result = await searchItems({ q, category, condition, rarity, saleId, priceMin, priceMax, sort, limit, offset, viewer });
 
     res.json(result);
   } catch (err) {

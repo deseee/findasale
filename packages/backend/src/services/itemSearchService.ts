@@ -8,29 +8,55 @@
  */
 
 import { prisma } from '../lib/prisma';
+import type { RarityFilter } from '../utils/rarityFilter';
 import { conditionFilterValues, canonicalConditionCounts } from '../utils/conditionFilter';
-import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
+import {
+  LEGENDARY_EARLY_ACCESS_HOURS,
+  RARE_EARLY_ACCESS_HOURS,
+  notEmbargoedForPublicWhere,
+  notEmbargoedForViewerWhere,
+  viewerEarlyAccess,
+} from '../lib/saleLocationPrivacy';
 
-// 2026-10-13: public search never lists or counts an item still inside an early-access window (Hunt Pass
+// 2026-10-13: search never lists or counts an item still inside an early-access window for this viewer (Hunt Pass
 // embargo, fresh RARE / LEGENDARY rarity delay, Legendary before legendaryVisibleAt). SQL mirror of
-// notEmbargoedForPublicWhere (lib/saleLocationPrivacy), used by every raw query below.
-const NOT_EMBARGOED_SQL = `
-      AND (i."earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= NOW())
-      AND NOT (i.rarity = 'LEGENDARY' AND i."legendaryVisibleAt" IS NULL AND i."createdAt" > NOW() - INTERVAL '12 hours')
-      AND NOT (i.rarity = 'RARE' AND i."createdAt" > NOW() - INTERVAL '6 hours')
-      AND NOT ((i."isLegendary" = true OR i.rarity = 'LEGENDARY') AND i."legendaryVisibleAt" IS NOT NULL AND i."legendaryVisibleAt" > NOW())`;
+// notEmbargoedForViewerWhere (lib/saleLocationPrivacy), used by every raw query below. No viewer: the public rule.
+function notEmbargoedSql(viewer: unknown): string {
+  const { everything, headStartHours } = viewerEarlyAccess(viewer);
+  if (everything) return '';
+  const hours = Math.trunc(headStartHours); // from utils/rankUtils, never from the request
+  const legendary = `(i."isLegendary" = true OR i.rarity = 'LEGENDARY')`;
+  const legendaryNow = hours > 0 ? `NOW() + INTERVAL '${hours} hours'` : 'NOW()';
+  return `
+      AND (i."earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= NOW()${hours > 0 ? ` OR (${legendary} AND i."earlyAccessUntil" <= ${legendaryNow})` : ''})
+      AND NOT (i.rarity = 'LEGENDARY' AND i."legendaryVisibleAt" IS NULL AND i."createdAt" > NOW() - INTERVAL '${LEGENDARY_EARLY_ACCESS_HOURS - hours} hours')
+      AND NOT (i.rarity = 'RARE' AND i."createdAt" > NOW() - INTERVAL '${RARE_EARLY_ACCESS_HOURS} hours')
+      AND NOT (${legendary} AND i."legendaryVisibleAt" IS NOT NULL AND i."legendaryVisibleAt" > ${legendaryNow})`;
+}
+
+const RARITY_SQL: Record<RarityFilter, string> = {
+  LEGENDARY: `AND (i."isLegendary" = true OR i.rarity = 'LEGENDARY')`,
+  RARE: `AND i.rarity = 'RARE'`,
+  RARE_OR_LEGENDARY: `AND (i."isLegendary" = true OR i.rarity IN ('RARE', 'LEGENDARY'))`,
+};
 
 export interface SearchQuery {
   q?: string;
   category?: string;
   condition?: string;
+  rarity?: RarityFilter;
   saleId?: string;
   priceMin?: number;
   priceMax?: number;
+  /** The signed-in member asking (req.user). Their results are personal: never let a shared cache keep them. */
+  viewer?: unknown;
   sort?: 'relevance' | 'newest' | 'price_asc' | 'price_desc';
   limit?: number;
   offset?: number;
 }
+
+/** What narrows the items, and who is asking: every list, count and facet query of one search gets the same set. */
+type ItemFilters = Pick<SearchQuery, 'category' | 'condition' | 'rarity' | 'saleId' | 'priceMin' | 'priceMax' | 'viewer'>;
 
 export interface ItemSearchResult {
   id: string;
@@ -69,9 +95,11 @@ export async function searchItems(query: SearchQuery): Promise<SearchResponse> {
     q = '',
     category,
     condition,
+    rarity,
     saleId,
     priceMin,
     priceMax,
+    viewer,
     sort = 'relevance',
     limit: rawLimit = 20,
     offset: rawOffset = 0,
@@ -90,9 +118,11 @@ export async function searchItems(query: SearchQuery): Promise<SearchResponse> {
       q: qTrimmed,
       category,
       condition,
+      rarity,
       saleId,
       priceMin,
       priceMax,
+      viewer,
       sort,
       limit,
       offset,
@@ -102,16 +132,18 @@ export async function searchItems(query: SearchQuery): Promise<SearchResponse> {
     ({ data, total } = await filteredSearch({
       category,
       condition,
+      rarity,
       saleId,
       priceMin,
       priceMax,
+      viewer,
       sort,
       limit,
       offset,
     }));
   }
 
-  const facets = await getItemFacets({ category, condition, saleId, priceMin, priceMax });
+  const facets = await getItemFacets({ category, condition, rarity, saleId, priceMin, priceMax, viewer });
 
   return { data, total, limit, offset, facets };
 }
@@ -123,6 +155,8 @@ async function ftsSearch(params: {
   q: string;
   category?: string | undefined;
   condition?: string | undefined;
+  rarity?: RarityFilter | undefined;
+  viewer?: unknown;
   saleId?: string | undefined;
   priceMin?: number | undefined;
   priceMax?: number | undefined;
@@ -130,7 +164,7 @@ async function ftsSearch(params: {
   limit: number;
   offset: number;
 }) {
-  const { q, category, condition, saleId, priceMin, priceMax, sort, limit, offset } = params;
+  const { q, category, condition, rarity, saleId, priceMin, priceMax, viewer, sort, limit, offset } = params;
 
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -159,7 +193,7 @@ async function ftsSearch(params: {
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
-      AND i."saleId" IS NOT NULL${NOT_EMBARGOED_SQL}
+      AND i."saleId" IS NOT NULL${notEmbargoedSql(viewer)}
       AND (
         i."searchVector" @@ plainto_tsquery('english', $${idx + 1})
         OR o."businessName" ILIKE '%' || $${idx} || '%'
@@ -170,7 +204,7 @@ async function ftsSearch(params: {
   sqlParams.push(q, q);
   idx += 2;
 
-  idx = appendFilters(sqlParts, sqlParams, idx, { category, condition, saleId, priceMin, priceMax });
+  idx = appendFilters(sqlParts, sqlParams, idx, { category, condition, rarity, saleId, priceMin, priceMax, viewer });
 
   // ORDER BY
   sqlParts.push(orderByClause(sort));
@@ -183,7 +217,7 @@ async function ftsSearch(params: {
 
   try {
     const rows = (await prisma.$queryRawUnsafe<any[]>(sql, ...sqlParams)).map(mapRow);
-    const total = await countFts(q, { category, condition, saleId, priceMin, priceMax });
+    const total = await countFts(q, { category, condition, rarity, saleId, priceMin, priceMax, viewer });
     return { data: rows, total };
   } catch (err) {
     // FTS index might not exist yet on this environment — fall back to ILIKE
@@ -199,6 +233,8 @@ async function ilikeSearch(params: {
   q: string;
   category?: string | undefined;
   condition?: string | undefined;
+  rarity?: RarityFilter | undefined;
+  viewer?: unknown;
   saleId?: string | undefined;
   priceMin?: number | undefined;
   priceMax?: number | undefined;
@@ -206,7 +242,7 @@ async function ilikeSearch(params: {
   limit: number;
   offset: number;
 }) {
-  const { q, category, condition, saleId, priceMin, priceMax, sort, limit, offset } = params;
+  const { q, category, condition, rarity, saleId, priceMin, priceMax, viewer, sort, limit, offset } = params;
 
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -233,7 +269,7 @@ async function ilikeSearch(params: {
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
-      AND i."saleId" IS NOT NULL${NOT_EMBARGOED_SQL}
+      AND i."saleId" IS NOT NULL${notEmbargoedSql(viewer)}
       AND (
         i.title ILIKE '%' || $${idx} || '%'
         OR i.description ILIKE '%' || $${idx} || '%'
@@ -243,10 +279,10 @@ async function ilikeSearch(params: {
         OR s.tags @> ARRAY[$${idx}]
       )
   `);
-  sqlParams.push(q, q, q);
-  idx += 3;
+  sqlParams.push(q);
+  idx += 1;
 
-  idx = appendFilters(sqlParts, sqlParams, idx, { category, condition, saleId, priceMin, priceMax });
+  idx = appendFilters(sqlParts, sqlParams, idx, { category, condition, rarity, saleId, priceMin, priceMax, viewer });
 
   sqlParts.push(orderByClause(sort, false));
   sqlParts.push(`LIMIT $${idx} OFFSET $${idx + 1}`);
@@ -254,15 +290,65 @@ async function ilikeSearch(params: {
 
   const sql = sqlParts.join('\n');
   const rows = (await prisma.$queryRawUnsafe<any[]>(sql, ...sqlParams)).map(mapRow);
-  const total = await countIlike(q, { category, condition, saleId, priceMin, priceMax });
+  const total = await countIlike(q, { category, condition, rarity, saleId, priceMin, priceMax, viewer });
   return { data: rows, total };
+}
+
+// ---------------------------------------------------------------------------
+// searchItemSaleIds: every sale with an item that searchItems would find, without the rows, the count or the facets
+// ---------------------------------------------------------------------------
+// The ids go back into one `id IN (...)`, and Postgres allows 32767 bound values in a statement.
+const MAX_ITEM_SALE_IDS = 5000;
+
+export async function searchItemSaleIds(
+  query: Pick<SearchQuery, 'q' | 'category' | 'condition' | 'rarity' | 'priceMin' | 'priceMax' | 'viewer'>,
+): Promise<string[]> {
+  const q = (query.q ?? '').trim();
+  if (!q) return [];
+
+  const run = async (textMatch: string): Promise<string[]> => {
+    const sqlParts: string[] = [`
+    SELECT DISTINCT i."saleId"
+    FROM "Item" i
+    JOIN "Sale" s ON i."saleId" = s.id
+    JOIN "Organizer" o ON s."organizerId" = o.id
+    WHERE i.status = 'AVAILABLE'
+      AND s.status = 'PUBLISHED'
+      AND i."isActive" = true
+      AND i."draftStatus" = 'PUBLISHED'
+      AND i."inInventory" = false
+      AND i."saleId" IS NOT NULL${notEmbargoedSql(query.viewer)}
+      AND (
+        ${textMatch}
+        OR o."businessName" ILIKE '%' || $1 || '%'
+        OR i.tags @> ARRAY[$1]
+        OR s.tags @> ARRAY[$1]
+      )
+  `];
+    const sqlParams: (string | number)[] = [q];
+    const idx = appendFilters(sqlParts, sqlParams, 2, query);
+    // A fixed order, so every page of one search works from the same sales if there are ever more than the bound
+    sqlParts.push(`ORDER BY i."saleId" DESC LIMIT $${idx}`);
+    sqlParams.push(MAX_ITEM_SALE_IDS);
+    const rows = await prisma.$queryRawUnsafe<{ saleId: string }[]>(sqlParts.join('\n'), ...sqlParams);
+    return rows.map((row) => row.saleId);
+  };
+
+  try {
+    return await run(`i."searchVector" @@ plainto_tsquery('english', $1)`);
+  } catch (err) {
+    console.warn('[itemSearch] FTS failed, falling back to ILIKE:', (err as Error).message);
+    return run(`i.title ILIKE '%' || $1 || '%'
+        OR i.description ILIKE '%' || $1 || '%'
+        OR i.category ILIKE '%' || $1 || '%'`);
+  }
 }
 
 // ---------------------------------------------------------------------------
 // filteredSearch — no q, return all items matching filters
 // ---------------------------------------------------------------------------
 async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<SearchQuery, 'limit' | 'offset' | 'sort'>>) {
-  const { category, condition, saleId, priceMin, priceMax, sort, limit, offset } = params;
+  const { category, condition, rarity, saleId, priceMin, priceMax, viewer, sort, limit, offset } = params;
 
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -289,10 +375,10 @@ async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<Sea
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
-      AND i."saleId" IS NOT NULL${NOT_EMBARGOED_SQL}
+      AND i."saleId" IS NOT NULL${notEmbargoedSql(viewer)}
   `);
 
-  idx = appendFilters(sqlParts, sqlParams, idx, { category, condition, saleId, priceMin, priceMax });
+  idx = appendFilters(sqlParts, sqlParams, idx, { category, condition, rarity, saleId, priceMin, priceMax, viewer });
 
   sqlParts.push(orderByClause(sort, false));
   sqlParts.push(`LIMIT $${idx} OFFSET $${idx + 1}`);
@@ -300,7 +386,7 @@ async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<Sea
 
   const sql = sqlParts.join('\n');
   const rows = (await prisma.$queryRawUnsafe<any[]>(sql, ...sqlParams)).map(mapRow);
-  const total = await countFiltered({ category, condition, saleId, priceMin, priceMax });
+  const total = await countFiltered({ category, condition, rarity, saleId, priceMin, priceMax, viewer });
   return { data: rows, total };
 }
 
@@ -309,7 +395,7 @@ async function filteredSearch(params: Omit<SearchQuery, 'q'> & Required<Pick<Sea
 // ---------------------------------------------------------------------------
 async function countFts(
   q: string,
-  filters: Pick<SearchQuery, 'category' | 'condition' | 'saleId' | 'priceMin' | 'priceMax'>,
+  filters: ItemFilters,
 ): Promise<number> {
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -325,7 +411,7 @@ async function countFts(
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
-      AND i."saleId" IS NOT NULL${NOT_EMBARGOED_SQL}
+      AND i."saleId" IS NOT NULL${notEmbargoedSql(filters.viewer)}
       AND (
         i."searchVector" @@ plainto_tsquery('english', $${idx})
         OR o."businessName" ILIKE '%' || $${idx} || '%'
@@ -343,7 +429,7 @@ async function countFts(
 
 async function countIlike(
   q: string,
-  filters: Pick<SearchQuery, 'category' | 'condition' | 'saleId' | 'priceMin' | 'priceMax'>,
+  filters: ItemFilters,
 ): Promise<number> {
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -359,7 +445,7 @@ async function countIlike(
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
-      AND i."saleId" IS NOT NULL${NOT_EMBARGOED_SQL}
+      AND i."saleId" IS NOT NULL${notEmbargoedSql(filters.viewer)}
       AND (
         i.title ILIKE '%' || $${idx} || '%'
         OR i.description ILIKE '%' || $${idx} || '%'
@@ -369,8 +455,8 @@ async function countIlike(
         OR s.tags @> ARRAY[$${idx}]
       )
   `);
-  sqlParams.push(q, q, q);
-  idx += 3;
+  sqlParams.push(q);
+  idx += 1;
   appendFilters(sqlParts, sqlParams, idx, filters);
 
   const rows = await prisma.$queryRawUnsafe<{ count: number }[]>(sqlParts.join('\n'), ...sqlParams);
@@ -378,7 +464,7 @@ async function countIlike(
 }
 
 async function countFiltered(
-  filters: Pick<SearchQuery, 'category' | 'condition' | 'saleId' | 'priceMin' | 'priceMax'>,
+  filters: ItemFilters,
 ): Promise<number> {
   const sqlParts: string[] = [];
   const sqlParams: (string | number)[] = [];
@@ -394,7 +480,7 @@ async function countFiltered(
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."inInventory" = false
-      AND i."saleId" IS NOT NULL${NOT_EMBARGOED_SQL}
+      AND i."saleId" IS NOT NULL${notEmbargoedSql(filters.viewer)}
   `);
   appendFilters(sqlParts, sqlParams, idx, filters);
 
@@ -409,10 +495,10 @@ function appendFilters(
   sqlParts: string[],
   sqlParams: (string | number)[],
   startIdx: number,
-  filters: Pick<SearchQuery, 'category' | 'condition' | 'saleId' | 'priceMin' | 'priceMax'>,
+  filters: ItemFilters,
 ): number {
   let idx = startIdx;
-  const { category, condition, saleId, priceMin, priceMax } = filters;
+  const { category, condition, rarity, saleId, priceMin, priceMax } = filters;
 
   if (category) {
     sqlParts.push(`AND i.category ILIKE $${idx}`);
@@ -428,6 +514,7 @@ function appendFilters(
     sqlParams.push(...conditionValues);
     idx += conditionValues.length;
   }
+  if (rarity) sqlParts.push(RARITY_SQL[rarity]);
   if (saleId) {
     sqlParts.push(`AND i."saleId" = $${idx}`);
     sqlParams.push(saleId);
@@ -492,23 +579,24 @@ function mapRow(row: any): ItemSearchResult {
 // getItemFacets — counts by category, condition, price range (for filter UI)
 // ---------------------------------------------------------------------------
 export async function getItemFacets(
-  filters: Pick<SearchQuery, 'category' | 'condition' | 'saleId' | 'priceMin' | 'priceMax'> = {},
+  filters: ItemFilters = {},
 ): Promise<SearchFacets> {
+  const early = filters.viewer ? notEmbargoedForViewerWhere(filters.viewer) : notEmbargoedForPublicWhere();
   const [categoryRows, conditionRows, priceRows] = await Promise.all([
     prisma.item.groupBy({
       by: ['category'],
-      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED' }, category: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
+      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED' }, category: { not: null }, draftStatus: 'PUBLISHED', AND: [early] },
       _count: { id: true },
       orderBy: { _count: { id: 'desc' } },
     }),
     prisma.item.groupBy({
       by: ['condition'],
-      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED' }, condition: { not: null }, draftStatus: 'PUBLISHED', AND: [notEmbargoedForPublicWhere(new Date())] },
+      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED' }, condition: { not: null }, draftStatus: 'PUBLISHED', AND: [early] },
       _count: { id: true },
       orderBy: { _count: { id: 'desc' } },
     }),
     prisma.item.aggregate({
-      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED' }, price: { not: null }, AND: [notEmbargoedForPublicWhere(new Date())] },
+      where: { status: 'AVAILABLE', sale: { status: 'PUBLISHED' }, price: { not: null }, AND: [early] },
       _min: { price: true },
       _max: { price: true },
     }),
