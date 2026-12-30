@@ -32,7 +32,7 @@ jobs:
       - id: p
         run: |
           J=$(tr -s ' \n' ' ' < qa/only.txt | xargs)
-          J=${J:-dates photos drafts storefront ranks ordinary csrf csrf-main}
+          J=${J:-dates photos drafts storefront ranks ordinary csrf csrf-main returns touched}
           echo "journeys=$(jq -cn --arg j "$J" '$j | split(" ")')" | tee -a "$GITHUB_OUTPUT"
           case " $J " in *" csrf-main "*) echo 'sides=["head","main"]';; *) echo 'sides=["head"]';; esac | tee -a "$GITHUB_OUTPUT"
 

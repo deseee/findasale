@@ -251,7 +251,7 @@ async function shoot(page, name, { full = true, health: h = true, at = '' } = {}
 async function signIn(role, view = 'desk', theme = 'light') {
   const ctx = await context(view, theme);
   const page = await open(ctx, '/login');
-  await page.locator('input[type="email"]').first().fill(`qa-${role}@example.com`);
+  await page.locator('input[type="email"]').first().fill((await db.user.findUnique({ where: { id: `qa-${role}` }, select: { email: true } })).email);
   await page.locator('input[type="password"]').first().fill(PASSWORD);
   await page.locator('form button[type="submit"]').first().click();
   await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 30000 });
@@ -292,4 +292,4 @@ const finish = async () => {
 };
 const main = (fn) => fn().catch((e) => { check('journey', 'journey crashed', false, e.stack); }).then(finish);
 const backendLog = () => { try { return fs.readFileSync(path.join(OUT, 'backend.log'), 'utf8'); } catch { return ''; } };
-module.exports = { watch, expected, PASSWORD, db, H, BASE, OUT, CONFIGS, VIEWS, check, step, context, open, settle, text, shoot, signIn, call, main, states, backendLog, overflow, popup, pix, readable, contrast };
+module.exports = { health, watch, expected, PASSWORD, db, H, BASE, OUT, CONFIGS, VIEWS, check, step, context, open, settle, text, shoot, signIn, call, main, states, backendLog, overflow, popup, pix, readable, contrast };

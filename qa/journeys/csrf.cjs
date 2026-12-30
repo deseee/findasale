@@ -51,20 +51,67 @@ async function ask(page, q, { lose = false } = {}) {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await page.waitForTimeout(150);
   await page.waitForFunction(() => !/Thinking\.\.\./.test(document.body.innerText), null, { timeout: 30000 });
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(1100); // the list glides to the newest message
+  const error = (await page.locator('[class*="chatError"]').allInnerTexts()).join(' / ');
   return {
     sent: answers(page, CHAT, from), reached: asked(q),
     replies: await page.locator('[class*="chatMessage"][class*="assistant"]').allInnerTexts(),
     left: await page.locator('[class*="requestsLeft"]').innerText(),
-    error: (await page.locator('[class*="chatError"]').allInnerTexts()).join(' / '),
-    inView: await page.evaluate(() => { const box = document.querySelector('[class*="chatMessages"]'), last = [...box.querySelectorAll('[class*="chatMessage"]')].pop(); const a = box.getBoundingClientRect(), b = last?.getBoundingClientRect(); return b ? { ok: b.top >= a.top - 2 && b.top < a.bottom - 20, text: `the newest message starts ${Math.round(b.top - a.top)}px below the top of a list ${Math.round(a.height)}px high, scrolled ${Math.round(box.scrollTop)} of ${box.scrollHeight - box.clientHeight}` } : { ok: false, text: 'no message' }; }),
-    popups: (await W.said(page)).slice(said).split(' || ').filter((s) => /Rate limited|wait|limit/i.test(s)),
+    error,
+    inView: await page.evaluate(() => { const box = document.querySelector('[class*="chatMessages"]'), last = [...box.querySelectorAll('[class*="chatMessage"]')].pop(); const a = box.getBoundingClientRect(), b = last?.getBoundingClientRect(); return b ? { ok: b.top >= a.top - 2 && b.top < a.top + 60 + Math.max(0, a.height - b.height - 30), text: `the newest message starts ${Math.round(b.top - a.top)}px below the top of a list ${Math.round(a.height)}px high, scrolled ${Math.round(box.scrollTop)} of ${box.scrollHeight - box.clientHeight}` } : { ok: false, text: 'no message' }; }),
+    popups: (await W.said(page)).slice(said).split(' || ').filter((s) => /Rate limited|wait|limit|a lot of/i.test(s) && s.trim() !== error.trim()),
+    toasts: await page.locator('div.fixed.right-4 > div').allInnerTexts(),
+    shown: await page.evaluate(() => (document.body.innerText.match(/Chat limit reached|a lot of questions|a lot of requests|Rate limited|Please wait/g) || []).length),
   };
+}
+/** Four long answers one after the other: marks drawn, newest answer read from its first line, the page itself stays put. */
+async function longAnswers(page, tag) {
+  for (let n = 1; n <= 4; n++) {
+    const y = await page.evaluate(() => scrollY), r = await ask(page, `Long answer ${n} please (${tag})`);
+    const moved = Math.abs((await page.evaluate(() => scrollY)) - y);
+    check('A9', `long answer ${n}: its first line is in sight, the page does not jump ${tag}`, r.inView.ok && r.replies[r.replies.length - 1].startsWith(`Guide number ${n}`) && moved < 3, `${r.inView.text} ; page moved ${moved}px ; "${r.replies[r.replies.length - 1].slice(0, 40)}"`);
+  }
+  await shoot(page, `A9-long-answer-${tag}`, { full: false });
+  const drawn = await page.evaluate(() => {
+    const m = [...document.querySelectorAll('[class*="chatMessage"][class*="assistant"]')].pop(), list = m.parentElement, t = m.innerText;
+    const p = [...m.querySelectorAll('p')].find((e) => /First line/.test(e.innerText)), li = m.querySelector('ol li');
+    return {
+      stars: /\*\*|\]\(|^#|^- /m.test(t), bold: [...m.querySelectorAll('strong')].map((e) => `${e.innerText}/${getComputedStyle(e).fontWeight}`), ol: [...m.querySelectorAll('ol')].map((e) => `${e.children.length} from ${e.start} ${getComputedStyle(e).listStyleType}`),
+      ul: [...m.querySelectorAll('ul')].map((e) => `${e.children.length} ${getComputedStyle(e).listStyleType}`), number: li && getComputedStyle(li).display,
+      lines: p && Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)), links: [...m.querySelectorAll('a')].map((a) => `${a.innerText} -> ${a.getAttribute('href')}${a.target ? ' ' + a.target + ' ' + a.rel : ''}`),
+      html: m.querySelectorAll('script, img, u').length, raw: /<u>not html<\/u>/.test(t), wide: list.scrollWidth - list.clientWidth, out: Math.round(m.getBoundingClientRect().right - list.getBoundingClientRect().right),
+    };
+  });
+  check('A10', `bold, numbered steps, lists, line breaks and links are drawn, no marks left, HTML stays text ${tag}`, !drawn.stars && drawn.bold.length >= 2 && drawn.bold.every((b) => /\/(600|700|bolder)$/.test(b)) && drawn.ol.join() === '6 from 1 decimal' && drawn.ul.some((u) => /^2 disc/.test(u)) && drawn.number === 'list-item' && drawn.lines >= 3 && drawn.html === 0 && drawn.raw && drawn.wide <= 0 && drawn.out <= 0, JSON.stringify(drawn));
+  check('A10', `links: another site in a new tab, this site, an email address, and no script link ${tag}`, drawn.links.some((l) => /example\.com\/help _blank noopener/.test(l)) && drawn.links.some((l) => /-> \/organizer\/orders$/.test(l)) && drawn.links.some((l) => /-> mailto:support@finda\.sale$/.test(l)) && !drawn.links.some((l) => /javascript/i.test(l)), drawn.links.join(' ; '));
+  await L.readable(page, 'A3', `chat texts can be read, long answers ${tag}`, '[class*="chatWidget"]', [/^Guide number 4/, /Settings/, /questions left today/, /^✕$/]);
+  const first = page.locator('[class*="chatMessage"][class*="user"]').first();
+  await first.scrollIntoViewIfNeeded();
+  check('A9', `older messages can be scrolled back to ${tag}`, await first.isVisible());
+}
+/** The page the other way round than the device. */
+async function crossTheme(role, theme, tag) {
+  await step('A11', `page ${theme}, device the other way ${tag}`, async () => {
+    const device = theme === 'dark' ? 'light' : 'dark';
+    for (const view of ['desk', 'phone']) {
+      const ctx = await context(view, theme, role, { colorScheme: device }), page = await openChat(ctx), t = `${view}-page-${theme}-device-${device}`;
+      await L.readable(page, 'A11', `empty chat ${t}`, '[class*="chatWidget"]', [/Welcome! How can we help/, /Up to 10 questions/]);
+      await ask(page, `How do I close a sale? cross ${t}`);
+      const c = await page.evaluate(() => { const lum = (e) => { const m = getComputedStyle(e).backgroundColor.match(/[\d.]+/g).map(Number); return Math.round((m[0] + m[1] + m[2]) / 3); }; const q = (s) => document.querySelector(s); return { dark: document.documentElement.classList.contains('dark'), device: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', widget: lum(q('[class*="chatWidget"]')), header: lum(q('[class*="chatHeader"]')), answer: lum(q('[class*="assistant"]')), input: lum(q('[class*="chatInput"]')), footer: lum(q('[class*="chatFooter"]')) }; });
+      const parts = [c.widget, c.header, c.answer, c.input, c.footer];
+      check('A11', `every part of the chat follows the page, not the device ${t}`, c.dark === (theme === 'dark') && c.device === device && parts.every((v) => (theme === 'dark' ? v < 110 : v > 200)), JSON.stringify(c));
+      await L.readable(page, 'A11', `chat ${t}`, '[class*="chatWidget"]', [/^To close a sale/, /questions left/]);
+      await shoot(page, `A11-chat-${t}`, { full: false, at: '[class*="chatWidget"]' });
+      await L.readable(page, 'A11n', `rest of the support page ${t}`, 'main');
+      await ctx.close();
+    }
+  });
 }
 async function chat(ctx, tag, i) {
   await step('A1', `support chat ${tag}`, async () => {
     const page = await openChat(ctx);
     const q1 = `How do I close a sale early? (${tag})`, q2 = `Which plan do I have? (${tag})`, q3 = `Can I reopen a sale? (${tag})`;
+    if (!MAIN) check('A5', `before the first question the counter names the limits and no number of its own ${tag}`, (await page.locator('[class*="requestsLeft"]').innerText()) === 'Up to 10 questions an hour and 20 a day', await page.locator('[class*="requestsLeft"]').innerText());
     const a = await ask(page, q1);
     await shoot(page, `${P}A1-chat-answer-${tag}`, { full: false, at: '[class*="chatWidget"]' });
     if (MAIN) {
@@ -74,16 +121,17 @@ async function chat(ctx, tag, i) {
       await page.close(); return;
     }
     check('A1', `a TEAMS organizer asks and gets the answer ${tag}`, statuses(a.sent) === '200' && a.sent[0].token && a.reached === 1 && a.replies.length === 1 && /Close Early/.test(a.replies[0]) && !a.error, `${say(a.sent)} ; reached ${a.reached} ; ${a.replies[0]?.replace(/\n/g, ' ').slice(0, 200)}`);
-    check('A1', `the count goes down ${tag}`, a.left === '19 requests left today', a.left);
-    check('A1n', `marks such as ** in an answer ${tag}`, null, a.replies[0]);
+    check('A1', `the count goes down ${tag}`, a.left === '19 questions left today', a.left);
+    check('A1', `no marks such as ** in the answer ${tag}`, !/\*\*/.test(a.replies[0]), a.replies[0]);
     const b = await ask(page, q2, { lose: true });
-    check('A2', `after an hour (cookie gone) the question still goes through, once ${tag}`, statuses(b.sent) === '403,200' && !b.sent[0].token && b.sent[1].token && b.reached === 1 && b.replies.length === 2 && b.replies[1].includes(q2) && !b.error && b.left === '18 requests left today', `${say(b.sent)} ; reached the assistant ${b.reached} time(s) ; answers on the page ${b.replies.length} ; ${b.left} ; error "${b.error}"`);
+    check('A2', `after an hour (cookie gone) the question still goes through, once ${tag}`, statuses(b.sent) === '403,200' && !b.sent[0].token && b.sent[1].token && b.reached === 1 && b.replies.length === 2 && b.replies[1].includes(q2) && !b.error && b.left === '18 questions left today', `${say(b.sent)} ; reached the assistant ${b.reached} time(s) ; answers on the page ${b.replies.length} ; ${b.left} ; error "${b.error}"`);
     check('A2', `the cookie is back afterwards ${tag}`, await hasToken(ctx));
     const c = await ask(page, q3);
-    check('A2', `the next question needs one request again ${tag}`, statuses(c.sent) === '200' && c.reached === 1 && c.left === '17 requests left today', `${say(c.sent)} ; ${c.left}`);
+    check('A2', `the next question needs one request again ${tag}`, statuses(c.sent) === '200' && c.reached === 1 && c.left === '17 questions left today', `${say(c.sent)} ; ${c.left}`);
     check('A9', `the answer to the third question is in sight without scrolling ${tag}`, c.inView.ok, c.inView.text);
     await shoot(page, `A2-chat-after-an-hour-${tag}`, { full: false, at: '[class*="chatWidget"]' });
     await L.readable(page, 'A3', `chat texts can be read ${tag}`, '[class*="chatWidget"]', [/^Support Chat/, /^To close a sale/]);
+    await longAnswers(page, tag);
     if (i === 0) {
       // Without the header, or with a wrong one, the server still refuses. Nothing reaches the assistant.
       const before = lines('questions.jsonl').length;
@@ -97,7 +145,10 @@ async function chat(ctx, tag, i) {
       check('A4', 'a fault at the assistant shows the server\'s words', /Something went wrong\. Please try again shortly or email support@finda\.sale/.test(f.error), `${say(f.sent)} ; ${f.error} ; tries at the assistant ${f.reached}`);
       await shoot(page, `A4-chat-fault-${tag}`, { full: false, at: '[class*="chatWidget"]' });
       await page.reload(); await settle(page); await page.getByRole('button', { name: /Chat with Support/ }).click();
-      check('A5n', 'what the counter says after a reload (4 of 20 used)', null, await page.locator('[class*="requestsLeft"]').innerText());
+      const c0 = await page.locator('[class*="requestsLeft"]').innerText();
+      check('A5', 'after a reload the counter claims no number it does not know', c0 === 'Up to 10 questions an hour and 20 a day', c0);
+      const again = await ask(page, 'after the reload');
+      check('A5', 'and the next answer brings the true number (9 of 20 used)', again.left === '11 questions left today', again.left);
     }
     check('A1', `never sent to the login page ${tag}`, page.logins === 0);
     await page.close();
@@ -135,20 +186,25 @@ async function limits() {
     for (const p of people) {
       const r = await ask(p.page, `${p.role} question 11 too soon`);
       check('A7', `the 11th question in an hour: the server's words, no answer ${p.tag}`, /That is a lot of questions in one hour/.test(r.error) && statuses(r.sent) === '429' && r.reached === 0, `${say(r.sent)} ; ${r.error} ; ${r.left}`);
-      check('A7', `no pop-up that says something else (hourly limit) ${p.tag}`, !r.popups.length, r.popups.join(' / '));
+      check('A7', `exactly one message, no pop-up (hourly limit) ${p.tag}`, !r.popups.length && !r.toasts.length && r.shown === 1, `${r.shown} on the page ; pop-ups ${r.popups.concat(r.toasts).join(' / ') || 'none'}`);
+      check('A7', `the day's counter is not touched by the refusal ${p.tag}`, r.left === '10 questions left today', r.left);
+      await L.readable(p.page, 'A7', `the hourly limit can be read ${p.tag}`, '[class*="chatWidget"]', [/a lot of questions/]);
       await shoot(p.page, `A7-hourly-limit-${p.tag}`, { full: false, at: '[class*="chatError"]' });
     }
     await later(61); await round(11, 20, true);
     for (const p of people) {
       check('A8', `more than an hour later, sign-in and cookie both old: the question goes through once ${p.tag}`, p.first.reached === 1 && !p.first.error && p.page.logins === 0, `${say(p.first.sent)} ; ${p.first.left}`);
-      check('A8', `after 20 questions the counter is at 0 ${p.tag}`, p.last.left === '0 requests left today', p.last.left);
+      check('A8', `after 20 questions the counter is at 0 ${p.tag}`, p.last.left === '0 questions left today', p.last.left);
     }
     await later(122);
     for (const p of people) {
       const r = await ask(p.page, `${p.role} question 21`);
-      check('A8', `the 21st question of a day: the server's words ${p.tag}`, r.error === 'Chat limit reached (20 per day). Please try again tomorrow.' && r.reached === 0 && r.left === '0 requests left today', `${say(r.sent)} ; ${r.error} ; ${r.left}`);
-      check('A8', `no pop-up that says something else (daily limit) ${p.tag}`, !r.popups.length, r.popups.join(' / '));
+      check('A8', `the 21st question of a day: the server's words ${p.tag}`, r.error === 'Chat limit reached (20 per day). Please try again tomorrow.' && r.reached === 0 && r.left === '0 questions left today', `${say(r.sent)} ; ${r.error} ; ${r.left}`);
+      check('A8', `exactly one message, no pop-up (daily limit) ${p.tag}`, !r.popups.length && !r.toasts.length && r.shown === 1, `${r.shown} on the page ; pop-ups ${r.popups.concat(r.toasts).join(' / ') || 'none'}`);
       await shoot(p.page, `A8-daily-limit-${p.tag}`, { full: false, at: '[class*="chatError"]' });
+      await p.page.reload(); await settle(p.page); await p.page.getByRole('button', { name: /Chat with Support/ }).click();
+      const c0 = await p.page.locator('[class*="requestsLeft"]').innerText(), r2 = await ask(p.page, `${p.role} question 22`);
+      check('A8', `at the daily limit a reload claims no free questions; the next try says 0 ${p.tag}`, c0 === 'Up to 10 questions an hour and 20 a day' && r2.left === '0 questions left today' && r2.shown === 1 && r2.reached === 0, `${c0} -> ${r2.left} ; ${r2.error}`);
       await p.ctx.close();
     }
   });
@@ -195,30 +251,27 @@ async function returns(ctx, n, tag, theme) {
     const ph = await page.evaluate(() => { const e = document.querySelector('#reason'); return `text ${getComputedStyle(e).color} on ${getComputedStyle(e).backgroundColor}, placeholder ${getComputedStyle(e, '::placeholder').color}`; });
     check('B2n', `colours of the text box ${tag}`, null, ph);
     await page.getByRole('button', { name: 'Cancel' }).click();
-    const seen = (await text(page));
     const r = await request(page, `Walnut Side Table ${n}`, 'One leg is loose.');
     await shoot(page, `B1-after-sending-${tag}`, { full: false });
     let kept = await rows(`qa-buy-a${n}`);
-    check('B1', `the request is stored exactly once with its reason ${tag}`, statuses(r.sent) === '201' && r.sent[0].token && !r.open && kept.length === 1 && kept[0].reason === 'One leg is loose.' && kept[0].status === 'PENDING', `${say(r.sent)} ; rows ${kept.length} ; window open ${r.open}`);
-    const after = await text(page);
-    const fresh = after.split('\n').filter((l) => l.trim() && !seen.includes(l.trim()));
-    check('B3', `the shopper is told that the request was sent ${tag}`, /request (was |has been )?(sent|submitted|received)|return requested|we got your/i.test(r.said + fresh.join(' ')), `new on the page: ${fresh.join(' | ') || 'nothing'} ; pop-ups: ${r.said || 'none'} ; tab says ${after.match(/Returns \(\d+\)/)?.[0]} ; the card still offers "Request Return": ${await cardOf(page, `Walnut Side Table ${n}`).getByRole('button', { name: 'Request Return' }).count()}`);
-    const twice = await request(page, `Walnut Side Table ${n}`, 'Asking again.');
+    const told = await page.locator(MODAL).innerText();
+    check('B1', `the request is stored exactly once with its reason ${tag}`, statuses(r.sent) === '201' && r.sent[0].token && kept.length === 1 && kept[0].reason === 'One leg is loose.' && kept[0].status === 'PENDING', `${say(r.sent)} ; rows ${kept.length}`);
+    check('B3', `the shopper is told that the request was sent ${tag}`, /Return request sent/.test(told) && told.includes(`Olive Owner Sales has your request to return Walnut Side Table ${n}`), told.replace(/\n+/g, ' | '));
+    await page.getByRole('button', { name: 'Done' }).click(); await page.waitForTimeout(500);
+    const card = () => cardOf(page, `Walnut Side Table ${n}`);
+    check('B4', `the card says "Return requested" and offers no second request ${tag}`, /Return requested \(/.test(await card().innerText()) && (await card().getByRole('button', { name: 'Request Return' }).count()) === 0, (await card().innerText()).replace(/\n+/g, ' | '));
+    const twice = await call(page, 'POST', '/returns/request', { purchaseId: `qa-buy-a${n}`, reason: 'Asking again.' });
     kept = await rows(`qa-buy-a${n}`);
-    check('B4', `asking twice for one purchase: still one row ${tag}`, statuses(twice.sent) === '400' && kept.length === 1, `${say(twice.sent)} ; rows ${kept.length} ; the window says: ${twice.error}`);
-    await page.getByRole('button', { name: 'Cancel' }).click();
+    check('B4', `asking twice past the page: refused, still one row ${tag}`, twice.status === 409 && twice.data.code === 'RETURN_ALREADY_REQUESTED' && kept.length === 1, `${twice.status} ${twice.data.message} ; rows ${kept.length}`);
     const late = await request(page, `Copper Tea Kettle ${n}`, 'The lid does not fit.', { lose: true });
     kept = await rows(`qa-buy-b${n}`);
-    check('B5', `after an hour (cookie gone) the request still goes through, one row ${tag}`, statuses(late.sent) === '403,201' && !late.sent[0].token && late.sent[1].token && !late.open && kept.length === 1, `${say(late.sent)} ; rows ${kept.length}`);
-    // Bought at a sale that ended ten days ago: the window is 48 hours after the end.
-    const no = await request(page, `Ship Model in Glass ${n}`, 'The glass is cracked.');
-    kept = await rows(`qa-buy-c${n}`);
-    check('B6', `outside the return window: refused, nothing stored, the server's words shown ${tag}`, statuses(no.sent) === '400' && kept.length === 0 && /return window closed/.test(no.error), `${say(no.sent)} ; rows ${kept.length} ; ${no.error}`);
-    await L.readable(page, 'B2', `the refusal can be read ${tag}`, '#reason-error', [/Cannot create return request/]);
-    await shoot(page, `B6-return-refused-${tag}`, { full: false });
-    await page.getByRole('button', { name: 'Cancel' }).click();
-    const old = cardOf(page, `Porcelain Clock ${n}`);
-    check('B7', `a purchase of 61 days ago offers no return ${tag}`, (await old.getByRole('button', { name: 'Request Return' }).count()) === 0 && /Return window has closed/.test(await old.innerText()));
+    check('B5', `after an hour (cookie gone) the request still goes through, one row ${tag}`, statuses(late.sent) === '403,201' && !late.sent[0].token && late.sent[1].token && /Return request sent/.test(await page.locator(MODAL).innerText()) && kept.length === 1, `${say(late.sent)} ; rows ${kept.length}`);
+    await page.getByRole('button', { name: 'Done' }).click();
+    // Bought at a sale that ended ten days ago, and one of 60 days ago: the window is 48 hours after the end.
+    for (const [k, title] of [['c', 'Ship Model in Glass'], ['d', 'Porcelain Clock']]) {
+      const old = cardOf(page, `${title} ${n}`), said = await old.innerText(), no = await call(page, 'POST', '/returns/request', { purchaseId: `qa-buy-${k}${n}`, reason: 'Late.' });
+      check('B6', `${title}: outside the window no button, the closing date is named, the server refuses too, nothing stored ${tag}`, (await old.getByRole('button', { name: 'Request Return' }).count()) === 0 && /The return window for this purchase closed on [A-Z][a-z]+ \d+, 20\d\d\./.test(said) && no.status === 400 && no.data.code === 'RETURN_WINDOW_CLOSED' && (await rows(`qa-buy-${k}${n}`)).length === 0, `${said.match(/The return window[^\n]*/)?.[0]} ; ${no.status} ${no.data?.code}`);
+    }
     await page.reload(); await settle(page);
     const tab = page.getByRole('button', { name: /^Returns \(/ });
     await page.getByRole('button', { name: 'Returns (2)' }).waitFor({ timeout: 10000 }).catch(() => {});
@@ -248,6 +301,12 @@ async function portal(view, theme, n, tag) {
     await page.getByRole('button', { name: 'Review Agreement' }).click();
     const agree = page.getByRole('button', { name: 'I Agree' });
     await shoot(page, `${P}C1-agreement-${tag}`, { full: false, at: agree });
+    if (!MAIN) {
+      const t = await text(page), line = t.match(/Your current preference on file:[^\n]*/)?.[0] || 'not found';
+      const want = { 1: 'Unsold items will be returned to you. Items', 2: 'Unsold items will be donated on your behalf. Items', 3: 'Unsold items will be relisted for continued sale. Items', 4: 'with the organizer. Items' }[n];
+      check('C9', `the agreement has one full stop after the unsold items ${tag}`, line.includes(want) && !/\.\s*\./.test(t.replace(/\.\.\./g, '')), line);
+      await shoot(page, `C9-unsold-items-${tag}`, { full: false, at: page.getByText(/Your current preference on file/) });
+    }
     const a = await bare(ctx, page, agree, /\/agreement\/accept$/);
     const con = () => db.consignor.findUnique({ where: { id: `qa-con${n}` }, include: { terms: true } });
     let c = await con();
@@ -303,12 +362,36 @@ async function portal(view, theme, n, tag) {
   });
   await ctx.close();
 }
+/** Six people behind one address use the consign form within the hour; somebody at another address is not held up. */
+async function intakeLimit(view, theme, tag) {
+  await step('C10', `consign form six times ${tag}`, async () => {
+    const send = async (page, who) => {
+      await page.getByLabel('Name', { exact: true }).fill(who); await page.getByLabel('Email', { exact: true }).fill(`${who.replace(/\W/g, '').toLowerCase()}@example.com`);
+      const from = page.posts.length, said = (await W.said(page)).length;
+      await page.getByRole('button', { name: 'Send Request' }).click();
+      await page.waitForTimeout(300); await settle(page, 900);
+      return { sent: statuses(answers(page, /\/submit$/, from)), said: (await W.said(page)).slice(said) };
+    };
+    const ctx = await context(view, theme), got = [];
+    let page, r;
+    for (let n = 1; n <= 6; n++) { page = await start(ctx, '/consign/qa-intake-link-token'); r = await send(page, `Lim Person ${tag} ${n}`); got.push(r.sent); if (n < 6) await page.close(); }
+    const t = await text(page), words = 'Too many requests were sent from your connection. Please wait an hour and try again, or contact the organizer directly.';
+    const toasts = await page.locator('div.fixed.right-4 > div').allInnerTexts();
+    check('C10', `the sixth within an hour is refused and says so once, no pop-up ${tag}`, got.join() === '201,201,201,201,201,429' && t.split(words).length === 2 && !toasts.length && !/Rate limited|wait \d+ ?s/i.test(t + r.said), `${got.join()} ; the text shows ${t.split(words).length - 1} time(s) ; pop-ups ${toasts.join(' / ') || 'none'}`);
+    check('C10', `what was typed is still there ${tag}`, (await page.getByLabel('Name', { exact: true }).inputValue()) === `Lim Person ${tag} 6`);
+    await L.readable(page, 'C10', `the consign form with its refusal can be read ${tag}`, 'form', [/Too many requests were sent/]);
+    await shoot(page, `C10-consign-limit-${tag}`, { full: false, at: page.getByText('Too many requests were sent') });
+    await ctx.close();
+    const other = await context(view, theme), p2 = await start(other, '/consign/qa-intake-link-token'), ok = await send(p2, `Other Address ${tag}`);
+    check('C10', `someone at another address can still send it ${tag}`, ok.sent === '201', ok.sent); await other.close();
+  });
+}
 /** Someone whose sign-in here ended long ago (the browser remembers there was one, no cookies are left) opens a consignor link. */
 async function organizerTold() {
   await step('B9', 'the organizer hears of a return request', async () => {
     const n = await db.notification.findMany({ where: { userId: 'qa-owner' } });
     const stored = await db.returnRequest.count();
-    check('B9', 'the organizer is told of the return requests (notice or mail)', n.some((x) => /return/i.test(x.title + x.body)) || mails(/return/i) > 0, `${stored} requests stored ; notices about a return ${n.filter((x) => /return/i.test(x.title + x.body)).length} of ${n.length} ; mails about a return ${mails(/return/i)} of ${lines('mails.jsonl').length}: ${lines('mails.jsonl').map((x) => x.subject).slice(0, 12).join(' | ')}`);
+    check('B9', 'the organizer gets one notice and one mail for each of the 8 return requests', stored === n.filter((x) => /^Return request:/.test(x.title)).length && stored === mails(/^Return request:/) && stored === 8, `${stored} requests stored ; notices about a return ${n.filter((x) => /return/i.test(x.title + x.body)).length} of ${n.length} ; mails about a return ${mails(/return/i)} of ${lines('mails.jsonl').length}: ${lines('mails.jsonl').map((x) => x.subject).slice(0, 12).join(' | ')}`);
   });
 }
 async function former() {
@@ -341,9 +424,16 @@ async function editSale(ctx, n, tag) {
         await page.close(); continue;
       }
       check('D1', `save an edit, ${k} ${tag}`, ok && after.title === title && W.same({ ...after, title: '' }, { ...before, title: '' }) && statuses(sent) === want && page.logins === 0, `${say(sent)} ; stored "${after.title}" ; everything else unchanged ${W.same({ ...after, title: '' }, { ...before, title: '' })}`);
-      await page.waitForTimeout(5000); await settle(page);
+      // Every 100 ms from the moment the dashboard opens: what name does it show?
+      const names = [], t0 = Date.now(); let first = null;
+      while (Date.now() - t0 < 5000) {
+        const now = [...new Set((await text(page)).match(new RegExp(`Evening Lantern Sale ${n}[^\\n]*`, 'g')) || [])].map((x) => x.replace(' has no items yet', ''));
+        for (const x of now) if (!names.includes(x)) names.push(x);
+        if (first === null && now.length && now.every((x) => x === title)) first = Date.now() - t0;
+        await page.waitForTimeout(100);
+      }
       const shown = [...new Set((await text(page)).match(new RegExp(`Evening Lantern Sale ${n}[^\\n]*`, 'g')) || [])].map((x) => x.replace(' has no items yet', ''));
-      check('D2', `${MAIN ? 'main: ' : ''}the dashboard shows the new name after the save, ${k} ${tag}`, MAIN ? null : shown.length > 0 && shown.every((x) => x === title), `saved "${title}" ; on the dashboard 5 s later: ${[...new Set(shown)].join(' | ')}`);
+      check('D2', `${MAIN ? 'main: ' : ''}the dashboard shows the new name after the save, ${k} ${tag}`, MAIN ? null : first !== null && first < 2000 && shown.length > 0 && shown.every((x) => x === title), `new name everywhere after ${first} ms ; names seen in 5 s: ${names.join(' | ')}`);
       if (lose) await shoot(page, `D1-after-save-${tag}`, { full: false });
       await page.close();
     }
@@ -358,7 +448,7 @@ main(async () => {
     await chat(org, tag, i);
     await returns(shopper, n, tag, theme);
     await portal(view, theme, n, tag);
-    if (i === 0 || i === 3) await editSale(org, n, tag);
+    if (!MAIN || i === 0 || i === 3) await editSale(org, n, tag);
     if (!MAIN) {
       const anon = await context(view, theme); await noChat(anon, 'signed out', tag); await anon.close();
       if (i === 0) await (await signIn('simple', view, theme)).ctx.close();
@@ -367,6 +457,11 @@ main(async () => {
     await org.close(); await shopper.close();
   }
   await former();
-  if (!MAIN) { await organizerTold(); await limits(); }
+  if (!MAIN) {
+    await organizerTold();
+    await intakeLimit('desk', 'light', 'desk-light'); await intakeLimit('phone', 'dark', 'phone-dark');
+    for (const [who, th] of [['draft2', 'dark'], ['draft3', 'light']]) { await (await signIn(who)).ctx.close(); await crossTheme(who, th, ''); }
+    await limits();
+  }
   console.log('QUESTIONS THAT REACHED THE ASSISTANT', lines('questions.jsonl').length, 'MAILS', lines('mails.jsonl').length);
 });

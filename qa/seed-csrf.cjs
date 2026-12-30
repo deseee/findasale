@@ -29,7 +29,7 @@ const D = 24 * 3600000, t = (d) => new Date(Date.now() + d * D);
   const ws = await db.organizerWorkspace.create({ data: { name: 'Olive Owner Sales', slug: 'qa-olive-owner', ownerId: org } });
   await db.workspaceSettings.create({ data: { workspaceId: ws.id, intakeLinkToken: 'qa-intake-link-token' } });
   for (const n of [1, 2, 3, 4]) {
-    await db.consignor.create({ data: { id: `qa-con${n}`, workspaceId: ws.id, name: `Connie Consignor ${n}`, email: `qa-con${n}@example.com`, commissionRate: 60, portalToken: `qa-portal-token-${n}`, squareAccountId: `QAMERCHANT${n}`, squareAccessTokenEncrypted: 'not-a-real-token' } });
+    await db.consignor.create({ data: { id: `qa-con${n}`, workspaceId: ws.id, name: `Connie Consignor ${n}`, email: `qa-con${n}@example.com`, commissionRate: 60, portalToken: `qa-portal-token-${n}`, squareAccountId: `QAMERCHANT${n}`, squareAccessTokenEncrypted: 'not-a-real-token', unsoldItemDisposition: [null, 'RETURN', 'DONATE', 'RELIST', null][n] } });
     await db.consignor.create({ data: { id: `qa-pay${n}`, workspaceId: ws.id, name: `Paul Payout ${n}`, email: `qa-pay${n}@example.com`, commissionRate: 60, portalToken: `qa-payout-token-${n}` } });
     const code = String(n).repeat(64);
     await db.consignorPayoutAccountChange.create({ data: { consignorId: `qa-pay${n}`, pendingKey: `qa-pay${n}`, source: 'PORTAL', squareAccountId: `QANEW${n}`, squareOnboarded: true, codeHash: crypto.createHash('sha256').update(code).digest('hex'), codeSentAt: new Date(), codeExpiresAt: t(1) } });
