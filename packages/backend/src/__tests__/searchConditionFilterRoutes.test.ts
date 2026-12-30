@@ -23,11 +23,12 @@ jest.mock('express', () => {
 const mockPrisma: any = {
   item: { findMany: jest.fn() },
   sale: { findMany: jest.fn() },
+  itemLegendaryHold: { findUnique: jest.fn() },
   savedSearch: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
 };
 jest.mock('../lib/prisma', () => ({ __esModule: true, prisma: mockPrisma }));
 jest.mock('../index', () => ({ __esModule: true, prisma: mockPrisma }));
-jest.mock('../services/itemSearchService', () => ({ __esModule: true, searchItemIds: jest.fn(), newItemIdsFor: jest.fn() }));
+jest.mock('../services/itemSearchService', () => ({ __esModule: true, searchItemIds: jest.fn(), newItemIdsFor: jest.fn(), newlyPublicFrom: () => null }));
 jest.mock('../services/cloudAIService', () => ({ __esModule: true, getVisionLabels: jest.fn() }));
 jest.mock('../controllers/uploadController', () => ({ __esModule: true, upload: { single: () => (_q: unknown, _r: unknown, n: () => void) => n() } }));
 jest.mock('../controllers/searchNotificationController', () => ({ __esModule: true, notifyOnSearch: jest.fn() }));
@@ -463,7 +464,7 @@ describe('saved-search new-match check asks for what the search page would show'
 
   it('the text is looked for by the item search, among the items listed since the last check', async () => {
     const where = await alertWhere({ q: ' lamp ' });
-    expect((newItemIdsFor as jest.Mock).mock.calls.at(-1)).toEqual(['lamp', new Date('2026-01-01'), { id: 'u1' }]);
+    expect((newItemIdsFor as jest.Mock).mock.calls.at(-1)).toEqual(['lamp', new Date('2026-01-01'), { id: 'u1' }, null]);
     expect(where.AND).toContainEqual({ id: { in: ['new1'] } });
     expect(where.OR).toBeUndefined(); // no second way of matching the text beside it
     (newItemIdsFor as jest.Mock).mockClear();

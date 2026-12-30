@@ -352,17 +352,34 @@ export async function searchItemIds(query: SearchQuery, want: { items?: boolean;
 }
 
 /**
+ * When an item was first public is in Item.legendaryVisibleAt: that moment itself, or for a Legendary item the end of its
+ * hold. These are the values above which it was first public after `since`. Items that were public before the column was
+ * filled in all carry the time of that backfill, which says nothing, so only stamps from after it (stampedSince) count.
+ */
+export function newlyPublicFrom(since: Date, stampedSince?: Date | null): { plain: Date; legendary: Date } | null {
+  if (!stampedSince) return null;
+  const plain = since > stampedSince ? since : stampedSince;
+  return { plain, legendary: new Date(plain.getTime() + LEGENDARY_EARLY_ACCESS_HOURS * 3600000) };
+}
+
+/**
  * The items a search text finds that are new to this member since a time, newest first, for saved search alerts: listed
- * after it, or still held for them at that time and open to them now (see newForMemberWhere in savedSearchController).
+ * after it, first public after it, or still held for them at that time and open to them now (see newForMemberWhere in
+ * savedSearchController).
  * All of them: the alert is only sent once, so one left out here would never be announced.
  */
-export async function newItemIdsFor(q: string, since: Date, viewer?: unknown): Promise<string[]> {
+export async function newItemIdsFor(q: string, since: Date, viewer?: unknown, stampedSince?: Date | null): Promise<string[]> {
   return withTextMatch(q, viewer, async (text) => {
     const { sql, params, bind } = matching({ viewer }, text);
     const at = `${bind(since)}::timestamp`;
-    const heldThen = viewerEarlyAccess(viewer, since).everything ? '' : ` OR NOT (true${notEmbargoedSql(viewer, at)})`;
+    const { everything } = viewerEarlyAccess(viewer, since);
+    const heldThen = everything ? '' : ` OR NOT (true${notEmbargoedSql(viewer, at)})`;
+    const from = newlyPublicFrom(since, stampedSince);
+    const legendary = `(i."isLegendary" = true OR i.rarity = 'LEGENDARY')`;
+    const published = from ? ` OR (NOT ${legendary} AND i."legendaryVisibleAt" > ${bind(from.plain)}::timestamp AND i."legendaryVisibleAt" <= NOW())` : '';
+    const publishedLegendary = from && everything ? ` OR (${legendary} AND i."legendaryVisibleAt" > ${bind(from.legendary)}::timestamp)` : '';
     const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
-      `SELECT i.id ${sql} AND (i."createdAt" > ${at}${heldThen}) ORDER BY i."createdAt" DESC, i.id`,
+      `SELECT i.id ${sql} AND (i."createdAt" > ${at}${heldThen}${published}${publishedLegendary}) ORDER BY i."createdAt" DESC, i.id`,
       ...params,
     );
     return rows.map((row) => row.id);

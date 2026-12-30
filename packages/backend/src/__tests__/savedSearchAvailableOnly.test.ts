@@ -7,6 +7,7 @@ const mockSearchFindMany = jest.fn();
 const mockSearchUpdate = jest.fn();
 const mockItemFindMany = jest.fn();
 const mockItemCount = jest.fn();
+const mockBackfill = jest.fn();
 const mockSaleFindMany = jest.fn();
 // The text search: no item has the words, so it looks for the start of one and finds these items
 let mockFound = ['i1'];
@@ -19,6 +20,7 @@ jest.mock('../lib/prisma', () => ({
     },
     item: { findMany: (...a: any[]) => mockItemFindMany(...a), count: (...a: any[]) => mockItemCount(...a) },
     sale: { findMany: (...a: any[]) => mockSaleFindMany(...a) },
+    itemLegendaryHold: { findUnique: (...a: any[]) => mockBackfill(...a) },
     $queryRawUnsafe: async (sql: string, ...params: unknown[]) => {
       mockTextSearch(sql, ...params);
       return sql.includes('EXISTS') ? [{ found: false }] : mockFound.map((id) => ({ id }));
@@ -47,6 +49,7 @@ beforeEach(() => {
   ]);
   mockSearchUpdate.mockResolvedValue({});
   mockItemFindMany.mockResolvedValue([]);
+  mockBackfill.mockResolvedValue(null);
 });
 
 describe('checkNewMatches item filter', () => {
@@ -113,6 +116,33 @@ describe('which items a saved search announces, and when', () => {
   it('a pass that ran out since the last check brings nothing the member had already seen', async () => {
     const ranOut = { ...PASS, huntPassExpiry: ago(0.1) };
     expect((await announced(ranOut)).ids).toEqual(['new']);
+  });
+
+  describe('an item drafted before the last check and published after it', () => {
+    const drafts = [
+      row('published', { createdAt: ago(200), legendaryVisibleAt: ago(0.2) }),
+      row('publishedLongAgo', { createdAt: ago(200), legendaryVisibleAt: ago(150) }),
+      row('legendaryPublished', { createdAt: ago(200), isLegendary: true, legendaryVisibleAt: ago(-11.8) }),
+      row('legendaryPublishedLongAgo', { createdAt: ago(200), isLegendary: true, legendaryVisibleAt: ago(-6) }),
+      row('noLongerLegendary', { createdAt: ago(200), legendaryVisibleAt: ago(-6) }), // its old hold ends later: not new every time
+    ];
+    beforeAll(() => void rows.push(...drafts));
+    afterAll(() => void rows.splice(-drafts.length));
+
+    it('is announced, a Legendary one to a pass holder at once', async () => {
+      mockBackfill.mockResolvedValue({ heldAt: ago(300) });
+      expect((await announced(NEWCOMER)).ids).toEqual(['new', 'rareJustOpened', 'legendaryJustOpened', 'published']);
+      expect((await announced(PASS)).ids).toEqual(['new', 'rareHeld', 'published', 'legendaryPublished']);
+      const sql: string = mockTextSearch.mock.calls.at(-1)![0];
+      expect(sql).toContain('AND i."legendaryVisibleAt" <= NOW())'); // the text search brings them too
+    });
+
+    it('is not when its stamp may come from the backfill, which gave every older item the time it ran', async () => {
+      for (const heldAt of [null, ago(0.1)]) {
+        mockBackfill.mockResolvedValue(heldAt && { heldAt });
+        expect((await announced(PASS)).ids).toEqual(['new', 'rareHeld']);
+      }
+    });
   });
 
   it('looks for the text among the items this member may see, now and at the last check', async () => {
@@ -194,6 +224,12 @@ describe('no match is left out of an alert', () => {
     expect((await check())[0].count).toBe(1);
     expect(mockItemFindMany.mock.calls[0][0].where.AND).toContainEqual({ saleId: { in: ['near'] } });
     expect(mockSaleFindMany.mock.calls[0][0].where.items.some.AND).toContainEqual({ id: { in: ['i1'] } }); // only sales with a match
+  });
+
+  it('without the table of the holds (the migration runs just after the deploy) the alerts still come', async () => {
+    holds(2);
+    mockBackfill.mockRejectedValue(new Error('The table does not exist'));
+    expect((await check())[0].count).toBe(2);
   });
 
   it('a search that cannot be checked keeps its cursor, and the others still get their alert', async () => {

@@ -43,6 +43,7 @@ const ITEMS: Record<string, Record<string, unknown>> = {
   legendaryHeld: { createdAt: ago(3), rarity: 'LEGENDARY', legendaryVisibleAt: null },
   markedHeld: { createdAt: ago(8.2), isLegendary: true, rarity: 'RARE', legendaryVisibleAt: ago(-3.8) }, // open to a Sage since 0.2 hours
   markedJustOpened: { createdAt: ago(12.2), isLegendary: true, legendaryVisibleAt: ago(0.2) },
+  publishedLater: { createdAt: ago(200), legendaryVisibleAt: ago(0.2) }, // drafted long before
   // Text only: the whole word is on a held item, and the start of it on an open one
   heldClock: { createdAt: ago(1), rarity: 'RARE', title: `${WORD}clock` },
   openClockwork: { createdAt: ago(48), title: `${WORD}clockwork` },
@@ -83,7 +84,7 @@ afterAll(async () => {
   }
 });
 
-const OPEN = ['brandNew', 'markedJustOpened', 'open', 'rareJustOpened', 'rareOpen'];
+const OPEN = ['brandNew', 'markedJustOpened', 'open', 'publishedLater', 'rareJustOpened', 'rareOpen'];
 const SHOPPERS: Array<[string, unknown, string[]]> = [
   ['nobody signed in', undefined, OPEN],
   ['a member with no early access', NEWCOMER, OPEN],
@@ -134,6 +135,13 @@ it('an alert brings what opened for the member since the last check, once', asyn
   expect(await alerted(PASS)).toEqual(['brandNew']);
   // A pass that ran out a moment ago: nothing was held at the last check, so nothing opened since
   expect(await alerted({ ...PASS, huntPassExpiry: ago(0.1) })).toEqual(['brandNew']);
+});
+
+it('an alert brings what was drafted before the last check and published after it, unless the backfill wrote its stamp', async () => {
+  const alerted = async (viewer: unknown, stampedSince: Date) => names(await newItemIdsFor(WORD, ago(25 / 60), viewer, stampedSince));
+  expect(await alerted(NEWCOMER, ago(300))).toEqual(['brandNew', 'markedJustOpened', 'publishedLater', 'rareJustOpened']);
+  expect(await alerted(PASS, ago(300))).toEqual(['brandNew', 'publishedLater']);
+  expect(await alerted(PASS, ago(0.1))).toEqual(['brandNew']);
 });
 
 it('the SQL holds exactly what the item page holds, at any hour and for every rank', async () => {

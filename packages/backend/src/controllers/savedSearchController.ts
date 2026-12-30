@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import type { Prisma } from '@prisma/client';
-import { newItemIdsFor } from '../services/itemSearchService';
+import { newItemIdsFor, newlyPublicFrom } from '../services/itemSearchService';
 import { categoryWhere } from '../utils/categoryFilter';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { parseRarityFilter, rarityWhere } from '../utils/rarityFilter';
@@ -183,14 +183,26 @@ export const updateSavedSearch = async (req: AuthRequest, res: Response) => {
 // Early access (2026-12-30): an item is announced only once this member can see it, by their own pass or rank. An item
 // that was still held for them at the last check and is open now counts as new too. Its createdAt lies before the cursor
 // by then, so without that rule no Rare or Legendary item would ever be announced to a member who waits for them. A member
-// whose pass was still running at the last check had nothing held then. itemSearchService's newItemIdsFor holds a search
-// text to the same rule.
-const newForMemberWhere = (member: unknown, since: Date): Prisma.ItemWhereInput => ({
-  OR: [
-    { createdAt: { gt: since } },
-    ...(viewerEarlyAccess(member, since).everything ? [] : [{ NOT: notEmbargoedForViewerWhere(member, since) }]),
-  ],
-});
+// whose pass was still running at the last check had nothing held then. An item drafted before the last check and
+// published after it is new as well, by itself or together with its sale (newlyPublic). itemSearchService's newItemIdsFor
+// holds a search text to the same rule.
+const newForMemberWhere = (member: unknown, since: Date, now: Date, stampedSince: Date | null): Prisma.ItemWhereInput => {
+  const { everything } = viewerEarlyAccess(member, since);
+  const legendary: Prisma.ItemWhereInput[] = [{ isLegendary: true }, { rarity: 'LEGENDARY' }];
+  const from = newlyPublicFrom(since, stampedSince);
+  return {
+    OR: [
+      { createdAt: { gt: since } },
+      ...(everything ? [] : [{ NOT: notEmbargoedForViewerWhere(member, since) }]),
+      ...(from ? [{ legendaryVisibleAt: { gt: from.plain, lte: now }, NOT: { OR: legendary } }] : []),
+      // Everyone else hears of a Legendary item through its hold
+      ...(from && everything ? [{ legendaryVisibleAt: { gt: from.legendary }, OR: legendary }] : []),
+    ],
+  };
+};
+
+/** The row the backfill of Item.legendaryVisibleAt leaves behind (migration z20261229000002). */
+const BACKFILL_DONE = '__backfill_done__';
 
 // An alert names this many items. `count` says how many there really are, and `searchPath` opens the search with all of them.
 const ITEMS_IN_ALERT = 5;
@@ -289,6 +301,11 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
     });
 
     const now = new Date();
+    // The table comes with a migration that runs just after the deploy: without it the alerts work as before
+    const backfill = searches.length > 0
+      ? await prisma.itemLegendaryHold.findUnique({ where: { itemId: BACKFILL_DONE }, select: { heldAt: true } }).catch(() => null)
+      : null;
+    const stampedSince = backfill?.heldAt ?? null;
     const results: Array<{
       savedSearchId: string;
       name: string;
@@ -326,13 +343,13 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
         AND: [
           // early-access / embargoed items are not announced before they open for this member
           ...searchableItemGates(req.user, now),
-          newForMemberWhere(req.user, since),
+          newForMemberWhere(req.user, since, now, stampedSince),
           ...(rarity ? [rarityWhere(rarity)] : []),
         ],
       };
 
       const q = typeof filters.q === 'string' ? filters.q.trim() : '';
-      const ids = q ? await newItemIdsFor(q, since, req.user) : null;
+      const ids = q ? await newItemIdsFor(q, since, req.user, stampedSince) : null;
       const category = String(filters.category ?? '');
       if (category.trim()) itemWhere.AND.push(categoryWhere(category));
       const conditionValues = conditionFilterValues(filters.condition == null ? undefined : String(filters.condition));
