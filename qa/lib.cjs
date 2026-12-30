@@ -279,6 +279,7 @@ const finish = async () => {
     for (const [k, e] of tally(rows.map((h) => [h.text.slice(0, 260), `${h.tag} ${h.url}`.slice(0, 90)])).slice(0, 45)) console.log(`  ${e.n}x ${k.replace(/\n/g, ' ')} <- ${[...e.where].join(' ; ')}`);
   }
   console.log(`${results.length} checks, ${bad} failed, ${health.length} page-health notes`);
+  process.exitCode = bad ? 1 : 0;
 };
 const main = (fn) => fn().catch((e) => { check('journey', 'journey crashed', false, e.stack); }).then(finish);
 const backendLog = () => { try { return fs.readFileSync(path.join(OUT, 'backend.log'), 'utf8'); } catch { return ''; } };
