@@ -46,6 +46,7 @@ import MessageComposeModal from '../../components/MessageComposeModal'; // ADR-0
 import BulkLotCard from '../../components/BulkLotCard'; // ADR-136 (#659): bulk lot price per 1,000 in place of the buy buttons
 import BulkPackCheckoutModal from '../../components/BulkPackCheckoutModal'; // ADR-136 Addendum E: buy whole packs of a lot online
 import { BulkLot, readBulkStatus } from '../../lib/bulkLot';
+import { KitContents, contentsPreviewText, contentsSchemaText, kitContentsView, lotPieceText } from '../../lib/itemContents';
 import { serverFetch } from '@/lib/serverFetch';
 
 interface Item {
@@ -144,6 +145,8 @@ interface Item {
   organizerDiscountXp?: number; // D-XP-003: XP cost of discount
   stockTotal?: number | null; // ADR-087 P2: multi-unit stock pool total (null/1 = single-unit)
   stockSold?: number; // ADR-087 P2: units sold so far across all channels (server-owned)
+  lotPieceCount?: number | null; // pieces sold together as one lot (never stock)
+  kitContents?: KitContents | null; // kit items only: titles and per-kit counts
 }
 
 interface BidHistory {
@@ -168,6 +171,7 @@ interface OGItemData {
   photoUrl: string | null;
   saleId: string;
   saleName: string;
+  contentsText?: string | null; // "Kit of 3 pieces" / "Lot of 8 pieces" for link previews
   organizer?: {
     subscriptionTier?: string;
     removeWatermarkEnabled?: boolean;
@@ -565,6 +569,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
       saleId={ogData.saleId}
       canonicalUrl={`https://finda.sale/items/${ogData.id}`}
       organizer={ogData.organizer}
+      contentsText={ogData.contentsText}
     />
   ) : null;
 
@@ -610,7 +615,10 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
   // Single-unit items (stockTotal null/1) show nothing new: the 99% case, no regression.
   const stockTotalUnits = item.stockTotal ?? 1;
   const unitsRemaining = stockTotalUnits - (item.stockSold ?? 0);
-  const showUnitsAvailable = stockTotalUnits > 1 && !isAuction && !isReverseAuction && !isSold && unitsRemaining > 0;
+  // A bulk lot's stock is a count of cards, which the bulk lot card words itself.
+  const showUnitsAvailable = stockTotalUnits > 1 && !bulkLotInfo && !isAuction && !isReverseAuction && !isSold && unitsRemaining > 0;
+  const lotText = lotPieceText(item.lotPieceCount, { sold: isSold, stockTotal: item.stockTotal });
+  const kitView = kitContentsView(item.kitContents, { sold: isSold });
 
   // A reverse auction's daily drops are already in item.price (reverseAuctionJob lowers it each day), and that is what
   // checkout charges. The drop and the floor come from the API in cents.
@@ -636,6 +644,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
           saleId={item.sale?.id || ''}
           organizer={ogData?.organizer}
           canonicalUrl={`https://finda.sale/items/${item.id}`}
+          contentsText={contentsPreviewText(item.lotPieceCount, item.kitContents)}
         />
       ) : (
         // CSR fallback: used only when getStaticProps didn't return ogData
@@ -644,6 +653,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
           saleName={item.sale?.title || 'FindA.Sale'}
           saleId={item.sale?.id || ''}
           canonicalUrl={`https://finda.sale/items/${item.id}`}
+          contentsText={contentsPreviewText(item.lotPieceCount, item.kitContents)}
         />
       )}
 
@@ -666,7 +676,9 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
               };
 
               // Add optional fields only if data exists
-              if (item.description) schema.description = item.description;
+              const contentsText = contentsSchemaText(item.lotPieceCount, item.kitContents, item.stockTotal);
+              const fullDescription = [item.description, contentsText].filter(Boolean).join('\n\n');
+              if (fullDescription) schema.description = fullDescription;
 
               // Image(s): include all available photos for rich snippets
               if (item.photoUrls && item.photoUrls.length > 0) {
@@ -927,6 +939,30 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
               <div className="text-gray-700 dark:text-gray-300 text-sm leading-relaxed">
                 <p className="whitespace-pre-wrap">{item.description}</p>
               </div>
+
+              {lotText && (
+                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100" data-testid="lot-piece-count">
+                  {lotText}
+                </p>
+              )}
+
+              {kitView && (
+                <section
+                  className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4"
+                  data-testid="kit-contents"
+                >
+                  <h2 className="text-base font-bold text-gray-900 dark:text-gray-100">{kitView.heading}</h2>
+                  <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">{kitView.summary}</p>
+                  <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+                    {kitView.lines.map((line, index) => (
+                      <li key={index} className="break-words">
+                        {line}
+                      </li>
+                    ))}
+                    {kitView.otherLine && <li className="text-gray-600 dark:text-gray-400">{kitView.otherLine}</li>}
+                  </ul>
+                </section>
+              )}
 
               {/* Tags */}
               {item.tags && item.tags.length > 0 && (
@@ -1563,6 +1599,7 @@ export async function getStaticProps(context: GetStaticPropsContext) {
         : null,
       saleId: item.sale?.id || '',
       saleName: item.sale?.title || 'FindA.Sale',
+      contentsText: contentsPreviewText(item.lotPieceCount, item.kitContents),
       organizer: item.sale?.organizer ? {
         subscriptionTier: item.sale.organizer.subscriptionTier,
         removeWatermarkEnabled: item.sale.organizer.removeWatermarkEnabled,
