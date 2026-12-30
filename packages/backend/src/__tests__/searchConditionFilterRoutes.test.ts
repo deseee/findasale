@@ -79,6 +79,7 @@ beforeEach(() => {
   (newItemIdsFor as jest.Mock).mockResolvedValue(['new1']);
   mockPrisma.item.findMany.mockResolvedValue([]);
   mockPrisma.sale.findMany.mockResolvedValue([]);
+  mockPrisma.itemLegendaryHold.findUnique.mockResolvedValue(null); // no backfill marker; callers use .then/.catch on it
 });
 
 describe('GET /api/search items', () => {
