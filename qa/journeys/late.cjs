@@ -112,6 +112,8 @@ main(async () => {
       const ok = await press(p, 'Approved Almost A Month Ago'); check('F1', 'approved 29.8 days ago: refunded', !ok && (await get(last)).status === 'REFUNDED' && square(last).length === 1, ok); await p.close();
       const o = await open(seller, '/organizer/orders'), li = o.locator('#returns li').filter({ hasText: 'Approved Over A Month Ago' }); await li.waitFor({ timeout: 20000 }); const t = flat(await li.innerText());
       check('F2', 'Orders says that the time to refund it here is over, and what to do', t.includes(`It could be refunded on Payouts until ${day(Date.now() - 0.2 * D)}. Refund it in your Square Dashboard now, or hand back the cash.`), t);
+      const t33 = flat(await o.locator('#returns li').filter({ hasText: 'Asked For On Day 33' }).innerText()), [ap, un] = [t33.match(/Approved ([\d/]+)\./)?.[1], t33.match(/until ([\d/]+)/)?.[1]];
+      check('F2', 'approved after the time to refund it here was over: the text gives no date before the approval', !un || new Date(un) >= new Date(ap), t33);
       await shoot(o, 'F2-time-over-desk-light', { full: false, at: li }); await o.close();
       const strange = await open(shopper, '/'), mine = await sold(n, 'mine', 'Not For The Shopper', 'CASH', 31, { asked: 2, answered: 0.1 }), r = await call(strange, 'POST', `/stripe/refund/${mine}`); check('F3', 'the shopper cannot refund it themselves', r.status === 403 && (await get(mine)).status === 'PAID', `${r.status} ${r.data?.message}`); await strange.close();
     });
@@ -122,6 +124,17 @@ main(async () => {
       check('F4', 'it is listed after the latest 100, and the note says so', (await line(p, 'Old Clock Under A Hundred Sales').count()) === 1 && count > 100 && /Showing your latest 100 items and any older one with a return approved in the last 30 days\./.test(t), `${count} rows`);
       await L.pix(p, 'F4-older-approved-desk-light', line(p, 'Old Clock Under A Hundred Sales'));
       const no = await press(p, 'Old Clock Under A Hundred Sales'); check('F4', 'and can be refunded there', !no && (await get(id)).status === 'REFUNDED' && square(id).length === 1, no); await p.close();
+    });
+    // The FAQ sends sellers to the Refund button on Orders too: an order that still has to be handed over.
+    if (i === 0 || i === 3) await step('F5', `a late refund from the Orders page ${tag}`, async () => {
+      const title = `Ladder To Be Picked Up ${n}`, id = await sold(n, 'orders', title, 'SQUARE', 31, { asked: 2, answered: 0.1 }), no = await sold(n, 'ordersno', `Stepstool To Be Picked Up ${n}`, 'SQUARE', 31);
+      await db.purchase.updateMany({ where: { id: { in: [id, no] } }, data: { deliveryMethod: 'LOCAL_PICKUP' } });
+      const p = await watched(seller, '/organizer/orders'), row = (t) => p.locator('div.border-b').filter({ hasText: t }).filter({ has: p.getByRole('button', { name: 'Refund', exact: true }) }).last();
+      const go = async (t) => { await row(t).getByRole('button', { name: 'Refund', exact: true }).click(); const b = p.locator('div.fixed.inset-0').filter({ has: p.getByRole('button', { name: 'Cancel' }) }).last(); await b.waitFor({ timeout: 6000 }); await b.getByRole('button', { name: 'Refund', exact: true }).click(); await p.waitForTimeout(1200); return (await b.count()) ? flat(await b.innerText()) : ''; };
+      await row(title).waitFor({ timeout: 20000 }); await settle(p);
+      const said = await go(`Stepstool To Be Picked Up ${n}`); check('F5', `Orders, day 31 without a request: refused with the same words ${tag}`, said.includes(`${DASH} ${INSTEAD.SQUARE}`) && (await get(no)).status === 'PAID' && !square(no).length, said);
+      await shoot(p, `F5-orders-refused-${tag}`, { full: false }); await p.locator('div.fixed.inset-0').getByRole('button', { name: 'Cancel' }).last().click();
+      const left = await go(title); check('F5', `Orders, day 31 with an approved request: refunded once ${tag}`, !left && (await get(id)).status === 'REFUNDED' && (await get(id)).refundedAmount === 40 && square(id).length === 1, left); await p.close();
     });
     await shopper.close(); await seller.close();
   }

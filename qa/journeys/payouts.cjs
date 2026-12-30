@@ -50,7 +50,7 @@ main(async () => {
         });
       }
       check('P3', `opening and cancelling refunded nothing ${tag}`, !page.sent.length && (await db.purchase.findUnique({ where: { id: `qa-rtbuy-grand${n}` } })).status === 'PAID', page.sent.join());
-      await L.readable(page, 'P5', `the earnings can be read ${tag}`, EARN, [/^Refund$/, /^\$12480\.50/]);
+      await L.readable(page, 'P5', `the earnings can be read ${tag}`, EARN, [/^Refund$/, /^\$$/, /^−/]);
       const faint = (await L.contrast(page, HIST)).filter((c) => c.ratio < c.need - 0.05); // these colours are from before this change
       check('P5n', `faint text in the refund history ${tag}`, null, faint.map((c) => `${c.ratio} "${c.s}" [${c.cls}]`).join(' | ') || 'none');
       // A name without a single space, and a card typed in by hand: its fee stands under the refunded amount.
