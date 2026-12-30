@@ -8,7 +8,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import api from '../lib/api';
 import SaleCard from '../components/SaleCard';
 import VisualSearchButton from '../components/VisualSearchButton';
@@ -36,6 +36,13 @@ import { Bookmark } from 'lucide-react';
 type SearchTab = 'all' | 'sales' | 'items';
 
 const SUGGESTED_CATEGORIES = ['Furniture', 'Antiques', 'Clothing', 'Books', 'Tools', 'Jewelry'];
+
+interface SearchPageData {
+  query: string;
+  sales: any[];
+  items: any[];
+  hasMoreSales?: boolean;
+}
 
 interface VisualSearchData {
   detectedLabels: string[];
@@ -74,6 +81,7 @@ const SearchPage = () => {
     saleStatus: 'all',
     sortBy: 'recent',
     saleType: '',
+    saleSubtype: '',
   });
 
   const q = ((router.query.q as string) || '').trim();
@@ -144,8 +152,9 @@ const SearchPage = () => {
     const saleStatus = (router.query.saleStatus as string || 'all') as any;
     const sortBy = (router.query.sortBy as string || 'recent') as any;
     const saleType = (router.query.saleType as string) || '';
+    const saleSubtype = (router.query.saleSubtype as string) || '';
 
-    setFilters({ priceMin, priceMax, condition, category, saleStatus, sortBy, saleType });
+    setFilters({ priceMin, priceMax, condition, category, saleStatus, sortBy, saleType, saleSubtype });
 
     // Detect mobile
     setIsMobile(window.innerWidth < 768);
@@ -154,10 +163,22 @@ const SearchPage = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, [router.isReady, router.query]);
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['search', q, tab, filters],
-    queryFn: async () => {
-      const params: any = { q, type: tab };
+  // Page 1 is the search itself. "Show more sales" adds the next pages of sales only. A change of search, tab or
+  // filter is a new key, so it starts at page 1 and a late answer to the old search is never shown.
+  const {
+    data,
+    isLoading,
+    isError,
+    isRefetching,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useInfiniteQuery({
+    queryKey: ['search-pages', q, tab, filters],
+    queryFn: async ({ pageParam }) => {
+      const params: any = pageParam > 1 ? { q, type: 'sales', page: pageParam } : { q, type: tab };
       if (filters.priceMin !== null) params.priceMin = filters.priceMin;
       if (filters.priceMax !== null) params.priceMax = filters.priceMax;
       if (filters.condition) params.condition = filters.condition;
@@ -165,10 +186,13 @@ const SearchPage = () => {
       if (filters.saleStatus !== 'all') params.saleStatus = filters.saleStatus;
       if (filters.sortBy !== 'recent') params.sortBy = filters.sortBy;
       if (filters.saleType) params.saleType = filters.saleType;
+      if (filters.saleSubtype) params.saleSubtype = filters.saleSubtype;
 
       const res = await api.get('/search', { params });
-      return res.data as { query: string; sales: any[]; items: any[] };
+      return res.data as SearchPageData;
     },
+    initialPageParam: 1,
+    getNextPageParam: (lastPage, _pages, lastPageParam) => (lastPage.hasMoreSales ? lastPageParam + 1 : undefined),
     enabled: q.length >= 2,
     staleTime: 30_000,
   });
@@ -185,6 +209,7 @@ const SearchPage = () => {
     if (newFilters.saleStatus !== 'all') queryParams.set('saleStatus', newFilters.saleStatus);
     if (newFilters.sortBy !== 'recent') queryParams.set('sortBy', newFilters.sortBy);
     if (newFilters.saleType) queryParams.set('saleType', newFilters.saleType);
+    if (newFilters.saleSubtype) queryParams.set('saleSubtype', newFilters.saleSubtype);
 
     router.push(`/search?${queryParams.toString()}`, undefined, { shallow: true });
   };
@@ -203,6 +228,7 @@ const SearchPage = () => {
     if (filters.saleStatus !== 'all') queryParams.set('saleStatus', filters.saleStatus);
     if (filters.sortBy !== 'recent') queryParams.set('sortBy', filters.sortBy);
     if (filters.saleType) queryParams.set('saleType', filters.saleType);
+    if (filters.saleSubtype) queryParams.set('saleSubtype', filters.saleSubtype);
 
     router.push(`/search?${queryParams.toString()}`);
   };
@@ -274,8 +300,15 @@ const SearchPage = () => {
   const itemHasActiveFilters = !!(itemFilters.category || itemFilters.condition || itemFilters.priceMin || itemFilters.priceMax);
 
   const isShowingVisualResults = visualResults && visualResults.results.length > 0;
-  const salesCount = data?.sales?.length ?? 0;
-  const itemsCount = data?.items?.length ?? 0;
+  // A sale listed between two loads moves the pages along, so the next one can repeat a sale already shown.
+  const loadedSales = data?.pages.flatMap((page) => page.sales ?? []) ?? [];
+  const sales = loadedSales.filter((sale, i) => loadedSales.findIndex((s) => s.id === sale.id) === i);
+  const items = data?.pages[0]?.items;
+  const salesCount = sales.length;
+  const salesCountLabel = `${salesCount}${hasNextPage ? '+' : ''}`;
+  const itemsCount = items?.length ?? 0;
+  // The "Show more sales" button reports its own failure, beside the sales that are still on the page.
+  const searchFailed = isError && !isFetchNextPageError && !isRefetching;
 
   return (
     <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
@@ -336,7 +369,7 @@ const SearchPage = () => {
         )}
 
         {/* Error message: shows when main search API fails */}
-        {q && q.length >= 2 && isError && (
+        {q && q.length >= 2 && searchFailed && (
           <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-300 dark:border-red-700 rounded-lg text-center">
             <p className="text-red-800 dark:text-red-300 font-semibold mb-3">Search failed. Please check your connection and try again.</p>
             <button onClick={() => refetch()} className="bg-red-600 hover:bg-red-700 text-white font-semibold px-4 py-2 rounded-lg transition-colors text-sm">Try again</button>
@@ -349,7 +382,7 @@ const SearchPage = () => {
             filters={filters}
             onFiltersChange={handleFiltersChange}
             categories={CATEGORIES}
-            resultCount={data?.items?.length}
+            resultCount={items?.length}
             isMobile={true}
           />
         )}
@@ -411,7 +444,7 @@ const SearchPage = () => {
               filters={filters}
               onFiltersChange={handleFiltersChange}
               categories={CATEGORIES}
-              resultCount={data?.items?.length}
+              resultCount={items?.length}
               isMobile={false}
             />
           ) : null}
@@ -455,7 +488,7 @@ const SearchPage = () => {
                       }`}
                     >
                       {t}
-                      {!isLoading && t === 'sales' && ` (${salesCount})`}
+                      {!isLoading && t === 'sales' && ` (${salesCountLabel})`}
                       {!isLoading && t === 'items' && ` (${itemsCount})`}
                     </button>
                   ))}
@@ -470,7 +503,7 @@ const SearchPage = () => {
                       <section className="mb-10">
                         {tab === 'all' && (
                           <h2 className="text-lg font-semibold text-warm-900 dark:text-warm-100 mb-4">
-                            Sales <span className="text-warm-400 font-normal">({salesCount})</span>
+                            Sales <span className="text-warm-400 font-normal">({salesCountLabel})</span>
                           </h2>
                         )}
                         {salesCount > 0 ? (
@@ -479,15 +512,16 @@ const SearchPage = () => {
                               <div className="mb-4 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700/50 rounded-lg">
                                 <button
                                   onClick={() => {
-                                    const addresses = data!.sales
-                                      .filter((s: any) => s.address && s.city && s.state)
-                                      .map((s: any) => `${s.address}, ${s.city}, ${s.state}`)
-                                      .slice(0, 10);
+                                    // Search results carry a city, not a street address, so the route goes city to city.
+                                    const stops = Array.from(
+                                      new Set(sales.filter((s: any) => s.city && s.state).map((s: any) => `${s.city}, ${s.state}`))
+                                    ).slice(0, 10);
 
-                                    if (addresses.length > 0) {
-                                      const waypointsParam = addresses.slice(1).map(a => encodeURIComponent(a)).join('|');
-                                      const mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(addresses[0])}${waypointsParam ? `&waypoints=${waypointsParam}` : ''}`;
-                                      window.open(mapsUrl, '_blank');
+                                    if (stops.length > 0) {
+                                      // Maps needs a destination; with no origin it starts from where the shopper is
+                                      const params = new URLSearchParams({ api: '1', destination: stops[stops.length - 1] });
+                                      if (stops.length > 1) params.set('waypoints', stops.slice(0, -1).join('|'));
+                                      window.open(`https://www.google.com/maps/dir/?${params.toString()}`, '_blank');
                                     }
                                   }}
                                   className="w-full px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium flex items-center justify-center gap-2 transition-colors text-sm"
@@ -500,10 +534,33 @@ const SearchPage = () => {
                               </div>
                             )}
                             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                              {data!.sales.map((sale: any) => (
+                              {sales.map((sale: any) => (
                                 <SaleCard key={sale.id} sale={sale} />
                               ))}
                             </div>
+                            {hasNextPage && (
+                              <div className="mt-6 text-center">
+                                {isFetchNextPageError && !isFetchingNextPage && (
+                                  <p role="alert" className="mb-3 text-sm text-red-700 dark:text-red-300">
+                                    Could not load more sales. Please try again.
+                                  </p>
+                                )}
+                                {/* aria-disabled, not disabled: a keyboard user keeps their place while it loads */}
+                                <button
+                                  type="button"
+                                  onClick={() => { if (!isFetchingNextPage) fetchNextPage(); }}
+                                  aria-disabled={isFetchingNextPage}
+                                  className={`w-full sm:w-auto min-h-[44px] px-6 py-2 bg-white dark:bg-gray-800 border border-amber-300 dark:border-amber-700 hover:border-amber-500 dark:hover:border-amber-500 text-amber-700 dark:text-amber-300 text-sm font-semibold rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                                    isFetchingNextPage ? 'opacity-50 cursor-not-allowed' : ''
+                                  }`}
+                                >
+                                  {isFetchingNextPage ? 'Loading more sales...' : 'Show more sales'}
+                                </button>
+                              </div>
+                            )}
+                            <p role="status" className="sr-only">
+                              {isFetchingNextPage ? 'Loading more sales' : `Showing ${salesCount} sales`}
+                            </p>
                           </>
                         ) : (
                           <p className="text-warm-400 text-sm py-4">No sales found for "{q}".</p>
@@ -519,7 +576,7 @@ const SearchPage = () => {
                         </h2>
                         {itemsCount > 0 ? (
                           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                            {data!.items.map((item: any) => (
+                            {items!.map((item: any) => (
                               <ItemCard key={item.id} item={item} />
                             ))}
                           </div>

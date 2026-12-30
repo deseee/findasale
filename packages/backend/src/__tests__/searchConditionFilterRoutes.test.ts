@@ -2,6 +2,7 @@
  * Shopper condition filter on the two Prisma-based paths: GET /api/search (items) and the saved-search
  * new-match check. A condition filter must match the canonical value AND legacy stored words (LIKE_NEW, GOOD,
  * FAIR, POOR, ...), case-insensitively, so old rows and old bookmarked links still resolve.
+ * Also GET /api/search sales: one query for every way a sale can match, so filters, order and paging hold for all.
  * Express Router is a recording stub; handlers are invoked directly. Prisma is a jest stand-in.
  */
 const mockRoutes: Array<{ method: string; path: string; handlers: any[] }> = [];
@@ -39,6 +40,9 @@ jest.mock('../middleware/rateLimiter', () => ({
 
 import searchRouter from '../routes/search';
 import { checkNewMatches } from '../controllers/savedSearchController';
+import { searchItems } from '../services/itemSearchService';
+import { captureUnmetDemand } from '../services/unmetDemandService';
+import { matchesWhere } from './helpers/prismaWhereMatcher';
 
 void searchRouter;
 
@@ -91,25 +95,139 @@ describe('GET /api/search item sort', () => {
     expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({ status: 'PUBLISHED' });
   });
 
-  it('ending soon puts the sale that ends first at the top, and always-open ones last, matches by item included', async () => {
-    const day = (n: number) => new Date(Date.UTC(2099, 0, n));
-    const sale = (id: string, end: Date, isOngoing = false) => ({ id, title: id, startDate: day(1), endDate: end, isOngoing, city: 'Paw Paw', state: 'MI' });
-    mockPrisma.organizer.findMany.mockResolvedValue([{ id: 'org' }]);
-    mockPrisma.sale.findMany
-      .mockResolvedValueOnce([sale('later', day(9)), sale('shop', day(2), true)])
-      .mockResolvedValueOnce([{ id: 'soon' }])
-      .mockResolvedValueOnce([sale('soon', day(3))]);
-    const res = makeRes();
-    await searchHandler()({ query: { q: 'chair', type: 'sales', sortBy: 'ending_soon' } }, res);
-    expect(res.statusCode).toBe(200);
-    expect(mockPrisma.sale.findMany.mock.calls[0][0].orderBy).toEqual([{ isOngoing: 'asc' }, { endDate: 'asc' }]);
-    expect(res.body.sales.map((s: any) => s.id)).toEqual(['soon', 'later', 'shop']);
-  });
-
   it('the other sorts are known item fields, and anything else is newest first', async () => {
     expect(await orderFor('price_asc')).toEqual({ price: 'asc' });
     expect(await orderFor('price_desc')).toEqual({ price: 'desc' });
     for (const value of [undefined, 'recent', 'sale.endDate', '__proto__']) expect(await orderFor(value)).toEqual({ createdAt: 'desc' });
+  });
+});
+
+describe('GET /api/search sales', () => {
+  const day = (n: number) => new Date(Date.now() + n * 86400000);
+  const sale = (id: string, start: Date, end: Date, isOngoing = false) => ({ id, title: id, startDate: start, endDate: end, isOngoing, city: 'Springfield', state: 'IL', sourceName: null });
+  const manySales = (n: number) => Array.from({ length: n }, (_, i) => sale(`s${i + 1}`, day(-1), day(1)));
+  const run = async (query: Record<string, string> = {}) => {
+    const res = makeRes();
+    await searchHandler()({ query: { q: 'chair', type: 'sales', ...query } }, res);
+    expect(res.statusCode).toBe(200);
+    return res.body;
+  };
+  const saleArgs = () => {
+    expect(mockPrisma.sale.findMany).toHaveBeenCalledTimes(1);
+    return mockPrisma.sale.findMany.mock.calls[0][0];
+  };
+  const notEnded = { OR: [{ isOngoing: true }, { endDate: { gte: expect.any(Date) } }] };
+  const textMatches = ['title', 'description', 'city'].map((field) => ({ [field]: { contains: 'chair', mode: 'insensitive' } }));
+
+  it('text, seller and item matches share one OR in one query, beside the gate that leaves out sales that are over', async () => {
+    mockPrisma.organizer.findMany.mockResolvedValue([{ id: 'org1' }, { id: 'org2' }]);
+    (searchItems as jest.Mock).mockResolvedValueOnce({ data: [{ saleId: 'a' }, { saleId: 'b' }, { saleId: 'a' }, { saleId: null }] });
+    await run();
+    expect(saleArgs().where).toEqual({
+      status: 'PUBLISHED',
+      deletedAt: null,
+      isInventoryContainer: false,
+      AND: [notEnded, {}, { OR: [...textMatches, { organizerId: { in: ['org1', 'org2'] } }, { id: { in: ['a', 'b'] } }] }],
+    });
+  });
+
+  it('with no seller or item match, only the text is searched', async () => {
+    await run();
+    expect(saleArgs().where.AND[2]).toEqual({ OR: textMatches });
+  });
+
+  it('sale type and subtype apply to every match, not only the ones by text', async () => {
+    mockPrisma.organizer.findMany.mockResolvedValue([{ id: 'org1' }]);
+    (searchItems as jest.Mock).mockResolvedValueOnce({ data: [{ saleId: 'a' }] });
+    await run({ saleType: 'YARD', saleSubtype: 'moving' });
+    const { where } = saleArgs();
+    expect(where).toMatchObject({ saleType: 'YARD', saleSubtype: 'moving' });
+    expect(where.OR).toBeUndefined();
+    expect(where.AND[2].OR).toEqual(expect.arrayContaining([{ organizerId: { in: ['org1'] } }, { id: { in: ['a'] } }]));
+  });
+
+  it('an items search asks for no sales', async () => {
+    const body = await run({ type: 'items' });
+    expect(mockPrisma.sale.findMany).not.toHaveBeenCalled();
+    expect(body).toMatchObject({ sales: [], hasMoreSales: false });
+  });
+
+  describe('sale status', () => {
+    const rows = [
+      sale('running', day(-1), day(1)),
+      sale('coming', day(2), day(3)),
+      sale('over', day(-3), day(-2)),
+      sale('shop', day(-90), day(-60), true),
+      sale('shopDatedAhead', day(2), day(3), true),
+    ];
+    // The text part is left out: the matcher has no `contains`, and every row stands for a sale that matched.
+    const saleIds = (saleStatus: string) => run({ type: 'all', saleStatus }).then(() => {
+      const [gate, status] = saleArgs().where.AND;
+      return rows.filter((r) => matchesWhere(r, { AND: [gate, status] })).map((r) => r.id);
+    });
+    const itemSaleIds = () => {
+      const { AND } = mockPrisma.item.findMany.mock.calls[0][0].where.sale;
+      return rows.filter((r) => matchesWhere(r, { AND })).map((r) => r.id);
+    };
+
+    it('active: running sales and permanent shops, whatever dates a shop holds, for sales and items', async () => {
+      expect(await saleIds('active')).toEqual(['running', 'shop', 'shopDatedAhead']);
+      expect(itemSaleIds()).toEqual(['running', 'shop', 'shopDatedAhead']);
+    });
+
+    it('upcoming: sales that have not started, and never a permanent shop, for sales and items', async () => {
+      expect(await saleIds('upcoming')).toEqual(['coming']);
+      expect(itemSaleIds()).toEqual(['coming']);
+    });
+
+    it('all: every sale that is not over', async () => {
+      expect(await saleIds('all')).toEqual(['running', 'coming', 'shop', 'shopDatedAhead']);
+      expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({ status: 'PUBLISHED' });
+    });
+
+    it('works together with ending soon on items', async () => {
+      await run({ type: 'items', saleStatus: 'upcoming', sortBy: 'ending_soon' });
+      expect(mockPrisma.item.findMany.mock.calls[0][0].where.sale).toEqual({
+        status: 'PUBLISHED',
+        AND: [notEnded, { isOngoing: false, startDate: { gt: expect.any(Date) } }],
+      });
+    });
+  });
+
+  it('ending soon puts the sale that ends first at the top and permanent shops last; every other sort is newest first', async () => {
+    const orderFor = async (sortBy?: string) => {
+      mockPrisma.sale.findMany.mockClear();
+      await run(sortBy ? { sortBy } : {});
+      return saleArgs().orderBy;
+    };
+    expect(await orderFor('ending_soon')).toEqual([{ isOngoing: 'asc' }, { endDate: 'asc' }, { id: 'asc' }]);
+    for (const value of [undefined, 'recent', 'price_asc', 'price_desc']) expect(await orderFor(value)).toEqual([{ createdAt: 'desc' }, { id: 'asc' }]);
+  });
+
+  it('sends one page in the order of the query, and says when there are more', async () => {
+    mockPrisma.sale.findMany.mockResolvedValue(manySales(4));
+    const more = await run({ limit: '3' });
+    expect(saleArgs()).toMatchObject({ take: 4, skip: 0 });
+    expect(more.sales.map((s: any) => s.id)).toEqual(['s1', 's2', 's3']);
+    expect(more.hasMoreSales).toBe(true);
+
+    mockPrisma.sale.findMany.mockResolvedValue(manySales(3));
+    const last = await run({ limit: '3' });
+    expect(last.sales).toHaveLength(3);
+    expect(last.hasMoreSales).toBe(false);
+  });
+
+  it('page 2 starts after page 1', async () => {
+    await run({ page: '2', limit: '3' });
+    expect(saleArgs()).toMatchObject({ take: 4, skip: 3 });
+  });
+
+  it('a search with few results is noted once, not again for each later page', async () => {
+    await run({ page: '2' });
+    expect(captureUnmetDemand).not.toHaveBeenCalled();
+    await run();
+    expect(captureUnmetDemand).toHaveBeenCalledTimes(1);
+    expect(captureUnmetDemand).toHaveBeenCalledWith('chair', 'chair', null, 0);
   });
 });
 
