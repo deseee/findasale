@@ -296,3 +296,23 @@ describe('checkDuplicate integration notes', () => {
     expect(true).toBe(true);
   });
 });
+
+describe('a Facebook event posted once with a time and once with only a day', () => {
+  // Friday January 8, 2027, 7 to 10 PM in Michigan, and the same Friday without a time.
+  const evening = { startDate: new Date('2027-01-09T00:00:00Z'), endDate: new Date('2027-01-09T03:00:00Z') };
+  const day = (d: string) => ({ startDate: new Date(`${d}T00:00:00Z`), endDate: new Date(`${d}T23:59:59Z`) });
+  const check = (stored: object, incoming: object) => {
+    mockFindMany.mockResolvedValueOnce([{ id: 'evening', title: 'Zebra Barn Sale', ...stored }]);
+    return checkDuplicate({ title: 'Zebra Barn Sale', city: 'Paw Paw', state: 'MI', ...incoming }, 'Facebook Events', '');
+  };
+
+  test('matches in either order', async () => {
+    expect(await check(evening, day('2027-01-08'))).toMatchObject({ isDuplicate: true, existingSaleId: 'evening', action: 'skip' });
+    expect(await check(day('2027-01-08'), evening)).toMatchObject({ isDuplicate: true, action: 'skip' });
+  });
+
+  test('another day stays its own sale', async () => {
+    expect((await check(evening, day('2027-01-07'))).isDuplicate).toBe(false);
+    expect((await check(day('2027-01-08'), day('2027-01-07'))).isDuplicate).toBe(false);
+  });
+});

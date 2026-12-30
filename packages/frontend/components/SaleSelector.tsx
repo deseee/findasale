@@ -6,11 +6,15 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import api from '../lib/api';
+import { formatSaleDate, NUMERIC_DATE } from '../lib/saleDates';
 
 interface Sale {
   id: string;
   title: string;
+  startDate?: string;
   endDate?: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
 }
 
 interface SaleSelectorProps {
@@ -64,7 +68,7 @@ const SaleSelector: React.FC<SaleSelectorProps> = ({ onSaleChange, selectedSaleI
                 <div className="font-medium text-warm-900 dark:text-warm-100">{sale.title}</div>
                 {sale.endDate && (
                   <div className="text-xs text-warm-600">
-                    Ends: {new Date(sale.endDate).toLocaleDateString()}
+                    Ends: {formatSaleDate(sale, 'endDate', NUMERIC_DATE)}
                   </div>
                 )}
               </button>

@@ -2,7 +2,8 @@ import { Request, Response } from 'express';
 import axios from 'axios';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
-import { GATE_ORGANIZER_SELECT, gateSalesForViewer } from '../lib/publicSaleGate';
+import { GATE_ORGANIZER_SELECT } from '../lib/publicSaleGate';
+import { redactSalesForViewer } from '../lib/saleLocationPrivacy';
 
 const OSRM_URL = process.env.OSRM_API_URL || 'https://router.project-osrm.org';
 const MAX_SALES = 5;
@@ -59,14 +60,14 @@ export const planRoute = async (req: Request, res: Response): Promise<void> => {
       },
       select: {
         id: true, title: true, address: true, city: true, state: true, lat: true, lng: true,
-        startDate: true, organizer: { select: GATE_ORGANIZER_SELECT },
+        startDate: true, endDate: true, sourceName: true, organizer: { select: GATE_ORGANIZER_SELECT },
       },
     });
 
     // Gate street address / exact pin for this viewer. The gated (coarse) coordinates are also what is
     // sent to the router, so the returned distance/duration cannot be used to locate a hidden pin.
-    const gated = gateSalesForViewer(sales, (req as AuthRequest).user).map(
-      ({ startDate: _s, organizer: _o, ...s }) => s,
+    const gated = redactSalesForViewer(sales, (req as AuthRequest).user).map(
+      ({ startDate: _s, endDate: _e, sourceName: _n, organizer: _o, ...s }) => s,
     );
 
     // Re-order to match user's saleIds order

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { getFullUrl } from '../lib/imageUtils';
+import { getFullUrl, getItemImageUrl } from '../lib/imageUtils';
 
 interface PhotoLightboxProps {
   /** Array of original photo URLs */
@@ -69,7 +69,7 @@ const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
     touchStartX.current = null;
   };
 
-  const photoUrl = getFullUrl(photos[index]) || photos[index];
+  const photoUrl = getItemImageUrl(getFullUrl(photos[index])) || photos[index];
   const multiple = photos.length > 1;
 
   return (

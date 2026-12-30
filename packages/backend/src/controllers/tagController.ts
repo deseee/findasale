@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../index';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
+import { saleDateFields } from '../utils/saleTimeZone';
 /**
  * Curated tag vocabulary — mirrors packages/shared/src/constants/tagVocabulary.ts
  * Duplicated here because backend tsconfig rootDir=./src blocks cross-package source imports.
@@ -124,6 +125,8 @@ export const getItemsByTag = async (req: Request, res: Response) => {
               state: true,
               startDate: true,
               endDate: true,
+              sourceName: true,
+              organizer: { select: { timezone: true } },
             },
           },
         },
@@ -157,6 +160,7 @@ export const getItemsByTag = async (req: Request, res: Response) => {
           state: item.sale.state,
           startDate: item.sale.startDate,
           endDate: item.sale.endDate,
+          ...saleDateFields(item.sale),
         });
       }
     }

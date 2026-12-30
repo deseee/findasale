@@ -21,6 +21,7 @@ import api from '../../../../lib/api';
 import { describeBlockedPushes } from '../../../../lib/marketplaceImpact';
 import BlockedPushSummary from '../../../../components/BlockedPushSummary';
 import { useAuth } from '../../../../components/AuthContext';
+import { useRedirectWhen } from '../../../../hooks/useRedirect';
 import { useToast } from '../../../../components/ToastContext';
 import { useEbayConnection } from '../../../../lib/useEbayConnection';
 import { useOrganizerTier } from '../../../../hooks/useOrganizerTier';
@@ -35,7 +36,12 @@ import PriceResearchPanel from '../../../../components/PriceResearchPanel';
 import PricingSignalBanners from '../../../../components/PricingSignalBanners';
 import ConfirmDialog from '../../../../components/ConfirmDialog';
 import { CURATED_TAGS } from '../../../../../shared/src'; // Sprint 1: Listing Factory tag vocabulary
-import RapidCapture, { RapidItem } from '../../../../components/RapidCapture';
+import RapidCapture from '../../../../components/RapidCapture';
+import PersonNotice from '../../../../components/PersonNotice';
+import { usePersonCheck } from '../../../../hooks/usePersonCheck';
+import { useInlineCamera } from '../../../../hooks/useInlineCamera';
+import UnsentPhotos from '../../../../components/UnsentPhotos';
+import { inTurn } from '../../../../lib/personCheck/takeBack';
 import EbayCategoryPicker from '../../../../components/EbayCategoryPicker';
 import ConsignorSearchSelect from '../../../../components/ConsignorSearchSelect'; // TEAMS-only per-item consignor picker
 import { CATEGORIES, CONDITIONS, CONDITION_LABELS, CONDITION_MAP, formatCondition } from '../../../../lib/itemConstants';
@@ -438,11 +444,16 @@ const ReviewPage = () => {
   const [showBuyerPreview, setShowBuyerPreview] = useState(router.query.preview === 'true');
   const [sortBy, setSortBy] = useState<'name' | 'price' | 'status' | 'date'>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
-  const [inlineCameraOpen, setInlineCameraOpen] = useState(false);
   const [inlineCaptureMode, setInlineCaptureMode] = useState<'rapidfire' | 'regular'>('regular');
   const [inlineCaptureItemId, setInlineCaptureItemId] = useState<string | null>(null);
   const [inlineCaptureItem, setInlineCaptureItem] = useState<Item | null>(null);
-  const [inlineRapidItems, setInlineRapidItems] = useState<RapidItem[]>([]);
+  const personCheck = usePersonCheck();
+  const inlineCamera = useInlineCamera({
+    saleId: saleId as string | undefined,
+    personCheck,
+    onPhotosChanged: () => queryClient.invalidateQueries({ queryKey: ['items', saleId, 'review'] }),
+  });
+  const { open: inlineCameraOpen, setOpen: setInlineCameraOpen } = inlineCamera;
   const [ebayPushItems, setEbayPushItems] = useState<ItemEbayPushState>({});
   // Within-session tag suppression: track how many times a suggested tag has been removed
   const [removedTagCounts, setRemovedTagCounts] = useState<Map<string, number>>(new Map());
@@ -579,6 +590,10 @@ const ReviewPage = () => {
     enabled: !!saleId,
     refetchOnMount: 'always',
   });
+  // An item that lost a photo has room again for one that did not fit.
+  useEffect(() => {
+    items.forEach((i) => inlineCamera.captures.photosOnItem(i.id, i.photoUrls?.length ?? 0));
+  }, [items, inlineCamera.captures]);
 
   // 2026-10-23 (first-sale QA): approved items are only "live" when the sale itself is PUBLISHED.
   // Same query key/shape as the Add Items page so the cache is shared.
@@ -719,6 +734,7 @@ const ReviewPage = () => {
       return await Promise.all(itemIds.map((id) => api.delete(`/items/${id}`)));
     },
     onSuccess: (_data, itemIds) => {
+      inlineCamera.captures.itemsDeleted(itemIds);
       queryClient.invalidateQueries({ queryKey: ['items', saleId, 'review'] });
       setSelectedItems(new Set());
       if (itemIds.length === 1 && expandedItemId === itemIds[0]) setExpandedItemId(null);
@@ -816,7 +832,7 @@ const ReviewPage = () => {
         const url: string = uploadRes.data.url;
 
         // Step 2: Append URL to item's photoUrls
-        const addRes = await api.post(`/items/${itemId}/photos`, { url });
+        const addRes = await inTurn(itemId, () => api.post(`/items/${itemId}/photos`, { url }));
         currentPhotos = addRes.data.photoUrls;
       }
 
@@ -829,56 +845,6 @@ const ReviewPage = () => {
       showToast(message, 'error');
     }
   };
-
-  const handleInlineCameraCapture = async (photo: { blob: Blob; previewUrl: string }) => {
-    if (!inlineCaptureItemId || !saleId) return;
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    // Add temp thumbnail immediately so the strip updates
-    setInlineRapidItems(prev => [...prev, { id: tempId, thumbnailUrl: photo.previewUrl, draftStatus: 'DRAFT' }]);
-    try {
-      const fd = new FormData();
-      fd.append('photos', photo.blob, 'capture.jpg');
-      fd.append('saleId', String(saleId));
-      const res = await api.post('/upload/sale-photos', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      const urls: string[] = res.data?.urls || [];
-      if (urls[0]) {
-        await api.post(`/items/${inlineCaptureItemId}/photos`, { url: urls[0] });
-        // Remove temp entry, update target item's photoUrls
-        setInlineRapidItems(prev =>
-          prev.filter(i => i.id !== tempId).map(i =>
-            i.id === inlineCaptureItemId ? { ...i, photoUrls: [...(i.photoUrls || []), urls[0]] } : i
-          )
-        );
-        queryClient.invalidateQueries({ queryKey: ['items', saleId, 'review'] });
-      }
-    } catch (err: any) {
-      setInlineRapidItems(prev => prev.filter(i => i.id !== tempId));
-      showToast('Photo upload failed', 'error');
-    }
-  };
-
-  const handleInlineCameraAnalyze = async (photos: { blob: Blob; previewUrl: string }[]) => {
-    for (const photo of photos) await handleInlineCameraCapture(photo);
-    setInlineCameraOpen(false);
-    // Explicit post-close refetch so thumbnails update without a page refresh
-    queryClient.invalidateQueries({ queryKey: ['items', saleId, 'review'] });
-  };
-
-  // Intercept mobile swipe-back so it closes the inline camera instead of navigating away
-  useEffect(() => {
-    if (!inlineCameraOpen) return;
-    const closedByBack = { current: false };
-    window.history.pushState({ inlineCameraOpen: true }, '');
-    const handlePopState = () => {
-      closedByBack.current = true;
-      setInlineCameraOpen(false);
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => {
-      window.removeEventListener('popstate', handlePopState);
-      if (!closedByBack.current) window.history.back();
-    };
-  }, [inlineCameraOpen]);
 
   const getSortedItems = useCallback((itemsToSort: Item[]) => {
     return [...itemsToSort].sort((a, b) => {
@@ -952,10 +918,9 @@ const ReviewPage = () => {
   }, [bulkPanelOpen, overlayOpen]);
 
   // Auth + saleId guards (MUST be after all hooks to respect Rules of Hooks)
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   if (!saleId) {
     return (
@@ -2765,9 +2730,9 @@ const ReviewPage = () => {
                                   <div className="flex gap-1">
                                     <button type="button" title="Upload files" onClick={() => ((window as any)[`uploadInput_${item.id}`] as any)?.click()}
                                       className="w-7 h-7 flex items-center justify-center bg-amber-100 text-amber-700 rounded hover:bg-amber-200 text-sm">📁</button>
-                                    <button type="button" title="Camera" onClick={() => { setInlineCaptureMode('regular'); setInlineCaptureItemId(item.id); setInlineCaptureItem(item); setInlineRapidItems([{ id: item.id, thumbnailUrl: item.photoUrls?.[0], draftStatus: 'PENDING_REVIEW', title: item.title, photoUrls: item.photoUrls || [] }]); setInlineCameraOpen(true); }}
+                                    <button type="button" title="Camera" onClick={() => { setInlineCaptureMode('regular'); setInlineCaptureItemId(item.id); setInlineCaptureItem(item); inlineCamera.start(item); }}
                                       className="w-7 h-7 flex items-center justify-center bg-blue-100 text-blue-700 rounded hover:bg-blue-200 text-sm">📷</button>
-                                    <button type="button" title="Rapidfire" onClick={() => { setInlineCaptureMode('rapidfire'); setInlineCaptureItemId(item.id); setInlineCaptureItem(item); setInlineRapidItems([{ id: item.id, thumbnailUrl: item.photoUrls?.[0], draftStatus: 'PENDING_REVIEW', title: item.title, photoUrls: item.photoUrls || [] }]); setInlineCameraOpen(true); }}
+                                    <button type="button" title="Rapidfire" onClick={() => { setInlineCaptureMode('rapidfire'); setInlineCaptureItemId(item.id); setInlineCaptureItem(item); inlineCamera.start(item); }}
                                       className="w-7 h-7 flex items-center justify-center bg-purple-100 text-purple-700 rounded hover:bg-purple-200 text-sm">⚡</button>
                                   </div>
                                 }
@@ -3009,24 +2974,36 @@ const ReviewPage = () => {
             </div>
           )}
 
+          {/* What is left to deal with after the camera closed: photos that failed, and people in a photo */}
+          {!inlineCameraOpen && (
+            <div className="fixed bottom-24 inset-x-2 mx-auto max-w-md z-40 space-y-2 pointer-events-none">
+              <UnsentPhotos captures={inlineCamera.captures} className="pointer-events-auto shadow-lg" />
+              <PersonNotice
+                check={personCheck}
+                onRetake={(key) => { personCheck.retake(key); inlineCamera.retake(key); }}
+                retakeLabel="Remove photo"
+                className="pointer-events-auto"
+              />
+            </div>
+          )}
+
           {/* ── Inline camera overlay ── */}
           {inlineCameraOpen && (
             <RapidCapture
               mode={inlineCaptureMode}
               onModeChange={setInlineCaptureMode}
-              rapidItems={inlineRapidItems}
+              rapidItems={inlineCamera.strip}
               addingToItemId={inlineCaptureItemId}
-              onAddToItem={(itemId) => setInlineCaptureItemId(itemId)}
-              onThumbnailTap={(itemId) => setInlineCaptureItemId(itemId)}
+              onAddToItem={() => {}}
+              onThumbnailTap={inlineCamera.tapUnsent}
               onNavigateToReview={() => setInlineCameraOpen(false)}
               readyCount={0}
-              onPhotoCapture={handleInlineCameraCapture}
-              onAnalyze={handleInlineCameraAnalyze}
-              onComplete={(photos) => {
-                photos.forEach((p) => handleInlineCameraCapture(p));
-                setInlineCameraOpen(false);
-              }}
+              onPhotoCapture={(photo) => inlineCaptureItemId && inlineCamera.add(inlineCaptureItemId, photo)}
+              onAnalyze={(photos) => { if (inlineCaptureItemId) void inlineCamera.save(inlineCaptureItemId, photos); }}
+              onComplete={() => setInlineCameraOpen(false)}
               onCancel={() => setInlineCameraOpen(false)}
+              personCheck={personCheck}
+              onRetakeCaptured={inlineCamera.retake}
             />
           )}
 

@@ -48,7 +48,10 @@ import { prisma } from '../lib/prisma';
 import { resolveCityCentre } from '../services/cityCentreService';
 import { getSaleOgBuyerCount } from '../services/badgeService'; // Feature #404: OG Buyer count
 import { redactSalesForViewer, notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // public address gate + early-access embargo
+import { addressChanged } from '../lib/addressPin';
+import { dropFarEntrance } from '../services/pinLookupService';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
+import { saleDateFields } from '../utils/saleTimeZone';
 import { canAccessOrganizerSales } from '../utils/saleStaffAccess';
 import { listSitemapSales } from '../utils/thinSale'; // 2026-11-19: thin sales stay out of the sitemap
 
@@ -412,6 +415,7 @@ router.get('/by-city/:citySlug', async (req, res) => {
       return {
         ...rest,
         ...(rest.organizer ? { organizer } : {}),
+        ...saleDateFields(s), // saleTimeZone and datesAreDayOnly: how the page shows startDate and endDate
         startDate: s.startDate instanceof Date ? s.startDate.toISOString() : s.startDate,
         endDate: s.endDate instanceof Date ? s.endDate.toISOString() : s.endDate,
         photoUrl: s.photoUrls?.[0] ?? null,
@@ -452,6 +456,7 @@ router.get('/city-slugs', async (req, res) => {
         COUNT(*) AS count
       FROM "Sale"
       WHERE status IN ('PUBLISHED', 'ENDED')
+        AND "deletedAt" IS NULL
         AND city IS NOT NULL
         AND state IS NOT NULL
       GROUP BY city, state
@@ -459,6 +464,9 @@ router.get('/city-slugs', async (req, res) => {
       LIMIT 200
     `;
 
+    // Removed sales don't count: /by-city ignores them too (cityCentreService hasOwnListing), so a city known only from a
+    // removed listing would be in the sitemap while its page answers 404.
+    //
     // S1071 crawl-budget: per-saleType ACTIVE counts per city, so the sitemap can emit
     // city×type URLs only where real inventory exists. "Active" mirrors /sales/by-city:
     // status='PUBLISHED' AND endDate >= NOW(). saleType values per schema.prisma:
@@ -467,6 +475,7 @@ router.get('/city-slugs', async (req, res) => {
       SELECT city, state, "saleType", COUNT(*) AS count
       FROM "Sale"
       WHERE status = 'PUBLISHED'
+        AND "deletedAt" IS NULL
         AND "endDate" >= NOW()
         AND city IS NOT NULL
         AND state IS NOT NULL
@@ -601,7 +610,13 @@ router.patch('/:id/coordinates', authenticate, requireOrganizer, async (req: Aut
     if (!organizerProfile) return res.status(403).json({ message: 'Organizer profile not found' });
     const sale = await prisma.sale.findFirst({ where: { id, organizerId: organizerProfile.id } });
     if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    // Found for another address than the one saved now (it was corrected during the lookup): not this sale's position.
+    const { address, city, state, zip } = req.body;
+    if (addressChanged(sale, { address, city, state, zip })) {
+      return res.status(409).json({ message: 'The address was changed meanwhile. Please try again.' });
+    }
     const updated = await prisma.sale.update({ where: { id }, data: { lat, lng } });
+    await dropFarEntrance(id, { lat, lng });
     return res.json({ lat: updated.lat, lng: updated.lng });
   } catch (err: any) {
     console.error('Coordinates update error:', err);
@@ -754,8 +769,9 @@ router.get('/organizer/:organizerId/recurring', async (req, res) => {
         city: true,
         state: true,
         saleType: true,
+        sourceName: true,
         organizer: {
-          select: { id: true, businessName: true },
+          select: { id: true, businessName: true, timezone: true },
         },
       },
     });
@@ -775,6 +791,7 @@ router.get('/organizer/:organizerId/recurring', async (req, res) => {
         endDate: s.endDate,
         city: s.city,
         state: s.state,
+        ...saleDateFields(s),
       })),
     });
   } catch (err) {

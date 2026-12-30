@@ -41,6 +41,7 @@ import {
   MIN_TAG_PRICE_CENTS,
   MAX_TAG_PRICE_CENTS,
 } from '../services/consignorTagService';
+import { formatSaleDate, DatedSale } from '../utils/saleTimeZone';
 
 // ---------------------------------------------------------------------------
 // Avery 5160 constants (all in points, 72 DPI)
@@ -121,15 +122,12 @@ function generateId(length = 10): string {
   return crypto.randomBytes(Math.ceil(length / 2)).toString('hex').slice(0, length);
 }
 
-function formatDateRange(start: Date, end: Date): string {
-  const sMonth = start.getMonth() + 1;
-  const sDay = start.getDate();
-  const eDay = end.getDate();
-  if (start.getMonth() === end.getMonth()) {
-    return `${sMonth}/${sDay}–${eDay}`;
-  }
-  const eMonth = end.getMonth() + 1;
-  return `${sMonth}/${sDay}–${eMonth}/${eDay}`;
+/** "12/18–20", or "12/30–1/2" across months, on the calendar at the sale. */
+function formatDateRange(sale: DatedSale): string {
+  const start = formatSaleDate(sale, 'startDate', { month: 'numeric', day: 'numeric' });
+  const end = formatSaleDate(sale, 'endDate', { month: 'numeric', day: 'numeric' });
+  const [endMonth, endDay] = end.split('/');
+  return `${start}–${start.startsWith(`${endMonth}/`) ? endDay : end}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -137,7 +135,7 @@ function formatDateRange(start: Date, end: Date): string {
 // ---------------------------------------------------------------------------
 type AuthResult =
   | { ok: false; error: string; status: number }
-  | { ok: true; sale: NonNullable<Awaited<ReturnType<typeof prisma.sale.findUnique>>> };
+  | { ok: true; sale: NonNullable<Awaited<ReturnType<typeof prisma.sale.findUnique>>> & { organizer: { timezone: string | null } } };
 
 async function authorizeOrganizerForSale(req: AuthRequest, saleId: string): Promise<AuthResult> {
   const hasOrganizerRole = req.user?.roles?.includes('ORGANIZER') || req.user?.role === 'ORGANIZER';
@@ -145,7 +143,7 @@ async function authorizeOrganizerForSale(req: AuthRequest, saleId: string): Prom
 
   const sale = await prisma.sale.findUnique({
     where: { id: saleId },
-    include: { organizer: { select: { userId: true } } },
+    include: { organizer: { select: { userId: true, timezone: true } } },
   });
   if (!sale) return { ok: false, error: 'Sale not found.', status: 404 };
   if (sale.organizer.userId !== req.user.id) return { ok: false, error: 'Not your sale.', status: 403 };
@@ -492,7 +490,7 @@ export const createLabelBatch = async (req: AuthRequest, res: Response) => {
     }
 
     const sale = auth.sale;
-    const saleDates = formatDateRange(new Date(sale.startDate), new Date(sale.endDate));
+    const saleDates = formatDateRange(sale);
 
     batchStore.set(batchId, {
       batchId,

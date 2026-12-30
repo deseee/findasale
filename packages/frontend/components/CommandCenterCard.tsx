@@ -7,6 +7,7 @@ import BoostPurchaseModal from './BoostPurchaseModal';
 import ConfirmDialog from './ConfirmDialog';
 import { Clock, ShoppingCart } from 'lucide-react';
 import type { SaleMetrics } from '../types/commandCenter';
+import { formatSaleDate } from '../lib/saleDates';
 
 interface CommandCenterCardProps {
   sale: SaleMetrics;
@@ -21,11 +22,10 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
   const [isCloning, setIsCloning] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
 
-  const { startDate, endDate, formatDate, now, displayStatus } = useMemo(() => {
+  const { startDate, now, displayStatus } = useMemo(() => {
     const start = new Date(sale.startDate);
     const end = new Date(sale.endDate);
     const current = new Date();
-    const fmt = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
     // Compute date-aware display status
     let status: 'LIVE' | 'UPCOMING' | 'DRAFT' | 'ENDED';
@@ -39,7 +39,7 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
       status = 'ENDED';
     }
 
-    return { startDate: start, endDate: end, formatDate: fmt, now: current, displayStatus: status };
+    return { startDate: start, now: current, displayStatus: status };
   }, [sale.startDate, sale.endDate, sale.status]);
 
   const statusStyles = {
@@ -107,7 +107,7 @@ const CommandCenterCard: React.FC<CommandCenterCardProps> = ({ sale }) => {
           </div>
 
           <p className="text-sm text-warm-600 dark:text-gray-400 mb-4">
-            {formatDate(startDate)} – {formatDate(endDate)}
+            {formatSaleDate(sale, 'startDate')} – {formatSaleDate(sale, 'endDate')}
           </p>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">

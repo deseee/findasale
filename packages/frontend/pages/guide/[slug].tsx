@@ -78,7 +78,7 @@ export default function GuidePage({
         <link rel="canonical" href={canonicalUrl} key="canonical" />
 
         {/* Open Graph */}
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta property="og:title" content={metaTitle} />
         <meta property="og:description" content={metaDescription} />
         <meta property="og:url" content={canonicalUrl} />
@@ -136,7 +136,7 @@ export default function GuidePage({
             <div className="flex items-center gap-4 text-sm text-warm-600 dark:text-warm-400">
               <span>FindA.Sale Guide</span>
               <span>•</span>
-              <span>Updated {new Date(updatedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</span>
+              <span>Updated {new Date(updatedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })}</span>
             </div>
           </div>
         </div>

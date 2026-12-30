@@ -15,6 +15,7 @@ import { sendPushNotification } from '../utils/webpush';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation } from '../lib/messageSaleLocation';
+import { formatSaleDateTime } from '../utils/saleTimeZone';
 
 
 interface SaleInfo {
@@ -25,6 +26,8 @@ interface SaleInfo {
   state: string;
   zip?: string | null;
   startDate: Date;
+  endDate: Date;
+  sourceName: string | null;
   organizerId: string;
 }
 
@@ -55,14 +58,7 @@ export const notifyFollowersOfNewSale = async (sale: SaleInfo): Promise<void> =>
 
     const saleUrl       = `${process.env.FRONTEND_URL || 'https://finda.sale'}/sales/${sale.id}`;
     const manageUrl     = `${process.env.FRONTEND_URL || 'https://finda.sale'}/organizers/${sale.organizerId}`;
-    const formattedDate = new Date(sale.startDate).toLocaleString('en-US', {
-      weekday: 'short',
-      month:   'short',
-      day:     'numeric',
-      hour:    '2-digit',
-      minute:  '2-digit',
-      hour12:  true,
-    });
+    const formattedDate = formatSaleDateTime({ ...sale, organizer }, 'startDate');
 
     // 2026-10-13: followers are account holders, but the street address still waits for the day before the
     // sale starts (organizer's time zone, evaluated now = send time). Publish usually happens earlier.

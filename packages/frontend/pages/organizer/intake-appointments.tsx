@@ -8,11 +8,11 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import TierGate from '../../components/TierGate';
 import { ArrowLeft, Clock, Mail, Phone, Plus, X } from 'lucide-react';
@@ -54,7 +54,6 @@ const dayLabel = (dateStr: string): string => {
 };
 
 const IntakeAppointmentsPage: React.FC = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
 
@@ -103,10 +102,9 @@ const IntakeAppointmentsPage: React.FC = () => {
     return Array.from(byDay.entries());
   }, [appointments]);
 
-  if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const handleUpdateStatus = async (appt: Appointment, status: string) => {
     try {

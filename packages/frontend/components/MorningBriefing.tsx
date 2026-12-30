@@ -295,7 +295,7 @@ function PrepThermometer({
                 type="checkbox"
                 checked={newUrgent}
                 onChange={(e) => setNewUrgent(e.target.checked)}
-                className="accent-coral-500"
+                className="accent-[#C5634A]"
               />
               Urgent (before doors open)
             </label>

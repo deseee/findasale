@@ -7,6 +7,7 @@ import { isAdminViewer } from '../utils/saleStaffAccess';
 import { stripSensitiveUserFields } from '../utils/authSecurity';
 import { firstNameLastInitial, publicMemberLabel } from '../utils/publicDisplayName';
 import { handOffCrewsBeforeUserDeletion } from '../services/crewService'; // crew founder/memberCount handoff before user.delete
+import { withSaleDateFields } from '../utils/saleTimeZone';
 
 // Helper function to convert Decimal values to numbers recursively
 const convertDecimalsToNumbers = (obj: any) => {
@@ -53,10 +54,11 @@ export const getPurchases = async (req: AuthRequest, res: Response) => {
         sale: {
           select: {
             id: true, title: true, lat: true, lng: true,
-            startDate: true, endDate: true, address: true, city: true, state: true, zip: true,
+            startDate: true, endDate: true, address: true, city: true, state: true, zip: true, sourceName: true,
             organizer: {
               select: {
                 businessName: true,
+                timezone: true,
                 user: { select: { name: true } },
               },
             },
@@ -74,6 +76,7 @@ export const getPurchases = async (req: AuthRequest, res: Response) => {
       const converted = convertDecimalsToNumbers(purchase);
       return {
         ...converted,
+        sale: converted.sale && withSaleDateFields(converted.sale),
         createdAt: converted.createdAt instanceof Date ? converted.createdAt.toISOString() : converted.createdAt,
         updatedAt: converted.updatedAt instanceof Date ? converted.updatedAt.toISOString() : converted.updatedAt,
       };
@@ -106,6 +109,8 @@ export const getFavorites = async (req: AuthRequest, res: Response) => {
             city: true,
             state: true,
             photoUrls: true,
+            sourceName: true,
+            organizer: { select: { timezone: true } },
           },
         },
       },
@@ -115,7 +120,7 @@ export const getFavorites = async (req: AuthRequest, res: Response) => {
       take: 50,
     });
 
-    res.json(favorites);
+    res.json(favorites.map((f) => ({ ...f, sale: f.sale && withSaleDateFields(f.sale) })));
   } catch (error) {
     console.error('Error fetching favorites:', error);
     res.status(500).json({ message: 'Server error while fetching favorites' });

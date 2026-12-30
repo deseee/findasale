@@ -20,8 +20,11 @@ import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { hasKnownCityRegion } from '@/lib/seo/cityRegion';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { formatSaleDate } from '@/lib/saleDates';
 import Head from 'next/head';
 import Link from 'next/link';
+import { useClientNow } from '@/hooks/useClientNow';
+import ListingPhoto from '@/components/ListingPhoto';
 import {
   CityMeta,
   FaqItem,
@@ -76,6 +79,8 @@ interface SaleListing {
   saleType: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   city: string;
   state: string;
   address: string;
@@ -109,6 +114,10 @@ export default function AuctionsCityPage({
   activeByType,
   stats,
 }: AuctionsCityPageProps) {
+  // Null on the server and on the first client render (this page is cached for a day), so the
+  // Live and Ended badges only appear after mount. See hooks/useClientNow.ts.
+  const clientNow = useClientNow();
+
   const title = buildSeoTitle(cityName, cityState, totalCount, 'Auctions');
   const description = buildSeoDescription(cityName, cityState, totalCount, 'auctions');
   const canonicalUrl = `https://finda.sale/auctions/${citySlug}`;
@@ -175,7 +184,7 @@ export default function AuctionsCityPage({
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
@@ -315,9 +324,8 @@ export default function AuctionsCityPage({
               {sales.map((sale) => {
                 const start = new Date(sale.startDate);
                 const end = new Date(sale.endDate);
-                const now = new Date();
-                const isActive = start <= now && now <= end;
-                const isEnded = now > end;
+                const isActive = clientNow !== null && start <= clientNow && clientNow <= end;
+                const isEnded = clientNow !== null && clientNow > end;
 
                 return (
                   <Link
@@ -326,20 +334,7 @@ export default function AuctionsCityPage({
                     className="card overflow-hidden hover:shadow-lg transition-shadow"
                   >
                     {/* Photo */}
-                    {sale.photoUrl ? (
-                      <div className="aspect-video w-full overflow-hidden bg-warm-100 dark:bg-gray-800">
-                        <img
-                          src={sale.photoUrl}
-                          alt={sale.title}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
-                        />
-                      </div>
-                    ) : (
-                      <div className="aspect-video w-full bg-warm-100 dark:bg-gray-800 flex items-center justify-center">
-                        <span className="text-warm-400 dark:text-gray-500 text-sm">No photo</span>
-                      </div>
-                    )}
+                    <ListingPhoto photoUrl={sale.photoUrl} alt={sale.title} />
 
                     {/* Content */}
                     <div className="p-4">
@@ -366,14 +361,9 @@ export default function AuctionsCityPage({
                       )}
 
                       <p className="text-xs text-warm-600 dark:text-warm-400">
-                        {start.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                        {formatSaleDate(sale, 'startDate')}
                         {' – '}
-                        {end.toLocaleDateString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                          timeZone: 'UTC',
-                        })}
+                        {formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}
                       </p>
 
                       {sale.address && (

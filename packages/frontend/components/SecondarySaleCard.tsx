@@ -1,5 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
+import { formatSaleDate } from '../lib/saleDates';
+import { getSaleImageUrl } from '../lib/imageUtils';
 
 interface SecondarySaleCardProps {
   sale: {
@@ -8,6 +10,8 @@ interface SecondarySaleCardProps {
     status: string;
     startDate?: string | Date;
     endDate?: string | Date;
+    saleTimeZone?: string;
+    datesAreDayOnly?: boolean;
     saleType?: string;
     city?: string;
     state?: string;
@@ -51,7 +55,7 @@ const SecondarySaleCard: React.FC<SecondarySaleCardProps> = ({
   stats = {},
   onMakePrimary,
 }) => {
-  const thumbnail = sale.photoUrls?.[0] || null;
+  const thumbnail = getSaleImageUrl(sale.photoUrls?.[0]);
   const visitorCount = stats.visitorCount || 0;
   const itemCount = stats.itemCount || 0;
   const holdCount = stats.holdCount || 0;
@@ -101,25 +105,16 @@ const SecondarySaleCard: React.FC<SecondarySaleCardProps> = ({
                   {' • '}
                   {sale.status === 'LIVE' || sale.status === 'PUBLISHED' ? (
                     <>
-                      📅 {new Date(sale.startDate).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                      })}
+                      📅 {formatSaleDate(sale, 'startDate')}
                       {sale.endDate && (
                         <>
                           {' – '}
-                          {new Date(sale.endDate).toLocaleDateString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                          })}
+                          {formatSaleDate(sale, 'endDate')}
                         </>
                       )}
                     </>
                   ) : (
-                    new Date(sale.startDate).toLocaleDateString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                    })
+                    formatSaleDate(sale, 'startDate')
                   )}
                 </>
               )}

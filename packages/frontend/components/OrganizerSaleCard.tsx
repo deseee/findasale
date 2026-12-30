@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { format } from 'date-fns';
+import { formatSaleDate } from '../lib/saleDates';
 import { getSaleImageUrl, isCloudinaryUrl } from '../lib/imageUtils';
 import Skeleton from './Skeleton';
 import api from '../lib/api';
@@ -13,6 +13,8 @@ interface Sale {
   description?: string;
   startDate?: string;
   endDate?: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   address?: string;
   city?: string;
   state?: string;
@@ -78,17 +80,6 @@ const OrganizerSaleCard: React.FC<OrganizerSaleCardProps> = ({ sale }) => {
       else setImgError(true);
     }
   }, [optimizedUrl]);
-
-  const formatSaleDate = (dateString: string | null | undefined): string => {
-    if (!dateString) return 'TBA';
-    try {
-      const date = new Date(dateString);
-      if (isNaN(date.getTime())) return 'TBA';
-      return format(date, 'MMM d');
-    } catch {
-      return 'TBA';
-    }
-  };
 
   const lqipUrl = lqipUrl_calc;
 
@@ -183,7 +174,7 @@ const OrganizerSaleCard: React.FC<OrganizerSaleCardProps> = ({ sale }) => {
               {sale.title}
             </h3>
             <p className="text-xs text-warm-500 dark:text-gray-400">
-              {formatSaleDate(sale.startDate)} – {formatSaleDate(sale.endDate)}&nbsp;·&nbsp;{sale.city}, {sale.state}
+              {formatSaleDate(sale, 'startDate') || 'TBA'} – {formatSaleDate(sale, 'endDate') || 'TBA'}&nbsp;·&nbsp;{sale.city}, {sale.state}
             </p>
           </Link>
 

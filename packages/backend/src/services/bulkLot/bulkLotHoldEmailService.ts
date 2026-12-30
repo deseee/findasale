@@ -213,7 +213,7 @@ export async function sendHoldEmail(deps: HoldEmailDeps, kind: HoldEmailKind, ho
     try {
       const [item, sale, organizer] = await Promise.all([
         deps.db.item.findUnique({ where: { id: hold.itemId }, select: { title: true } }),
-        deps.db.sale.findUnique({ where: { id: hold.saleId }, select: { id: true, title: true, address: true, city: true, state: true, startDate: true, lat: true, lng: true } }),
+        deps.db.sale.findUnique({ where: { id: hold.saleId }, select: { id: true, title: true, address: true, city: true, state: true, startDate: true, endDate: true, sourceName: true, lat: true, lng: true } }),
         deps.db.organizer.findUnique({ where: { id: hold.organizerId }, select: { businessName: true, timezone: true } }),
       ]);
       // Same rule as the sale page: the street address shows from the day before the sale starts, before that city and state only.

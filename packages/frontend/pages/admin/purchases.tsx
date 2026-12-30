@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { useAuth } from '../../components/AuthContext';
+import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
 
 interface AdminPurchase {
@@ -76,7 +77,7 @@ const AdminPurchases = () => {
 
   useEffect(() => {
     if (!isLoading && (!user || !user.roles?.includes('ADMIN'))) {
-      router.push('/access-denied');
+      router.push(accessDeniedPath());
     }
   }, [user, isLoading, router]);
 

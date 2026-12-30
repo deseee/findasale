@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import TierGate from '../../components/TierGate';
+import { formatSaleDate, NUMERIC_DATE, saleDayKey } from '../../lib/saleDates';
 
 interface Sale {
   id: string;
@@ -13,6 +14,8 @@ interface Sale {
   saleType: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   status: string;
   qrScanCount: number;
 }
@@ -89,12 +92,9 @@ export default function OrganizerCalendarPage() {
   // Get sales for a specific day
   const getSalesForDay = (dayNum: number) => {
     if (!dayNum) return [];
-    const dayDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), dayNum);
-    return sales.filter(sale => {
-      const startDate = new Date(sale.startDate);
-      const endDate = new Date(sale.endDate);
-      return dayDate >= startDate && dayDate <= endDate;
-    });
+    const two = (n: number) => String(n).padStart(2, '0');
+    const day = `${currentDate.getFullYear()}-${two(currentDate.getMonth() + 1)}-${two(dayNum)}`;
+    return sales.filter(sale => saleDayKey(sale, 'startDate') <= day && day <= saleDayKey(sale, 'endDate'));
   };
 
   // Upcoming sales (next 5)
@@ -272,8 +272,6 @@ export default function OrganizerCalendarPage() {
                   <div className="space-y-3">
                     {upcomingSales.map(sale => {
                       const colors = STATUS_COLORS[sale.status] || STATUS_COLORS.DRAFT;
-                      const startDate = new Date(sale.startDate);
-                      const endDate = new Date(sale.endDate);
 
                       return (
                         <button
@@ -294,7 +292,7 @@ export default function OrganizerCalendarPage() {
                               <span className="font-medium">Type:</span> {sale.saleType || 'ESTATE'}
                             </p>
                             <p>
-                              <span className="font-medium">Dates:</span> {startDate.toLocaleDateString()} – {endDate.toLocaleDateString()}
+                              <span className="font-medium">Dates:</span> {formatSaleDate(sale, 'startDate', NUMERIC_DATE)} – {formatSaleDate(sale, 'endDate', NUMERIC_DATE)}
                             </p>
                           </div>
                         </button>

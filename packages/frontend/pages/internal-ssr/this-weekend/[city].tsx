@@ -26,10 +26,14 @@ import { GetServerSideProps } from 'next';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
 import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
-import { CITY_SLUG_PATTERN } from '@/lib/seo/citySlug';
-import { hasKnownCityRegion } from '@/lib/seo/cityRegion';
+import { formatSaleDate } from '@/lib/saleDates';
+import { getThisWeekendRange, isOnWeekend } from '@/lib/seo/cityStats';
+import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
 import Head from 'next/head';
 import Link from 'next/link';
+import CityPageUnavailable from '@/components/CityPageUnavailable';
+import { useClientNow } from '@/hooks/useClientNow';
+import ListingPhoto from '@/components/ListingPhoto';
 
 interface SaleListing {
   id: string;
@@ -37,6 +41,9 @@ interface SaleListing {
   saleType: string;
   startDate: string;
   endDate: string;
+  isOngoing?: boolean; // Permanent storefront: always open, no real end date
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   city: string;
   state: string;
   address: string;
@@ -46,6 +53,7 @@ interface SaleListing {
 }
 
 interface ThisWeekendPageProps {
+  unavailable?: boolean; // the backend could not answer: 503, never cached
   citySlug: string;
   cityName: string;
   cityState: string;
@@ -56,34 +64,15 @@ interface ThisWeekendPageProps {
   activeCount: number;   // city-wide ACTIVE (any type) sale count -- drives the noindex gate below, mirrors the sitemap's own thisWeekendUrls >=3 threshold (server-sitemap.xml.tsx)
 }
 
-/** Returns the next Friday–Sunday range (handles all day-of-week cases). */
-function getThisWeekendRange(): { start: Date; end: Date } {
-  const now = new Date();
-  const day = now.getDay(); // 0=Sun, 1=Mon…6=Sat
-  // Fri/Sat/Sun: use the weekend currently in progress (offset back to this Friday).
-  // Mon-Thu: use the upcoming weekend (offset forward to the next Friday).
-  // Fixed 2026-08-28 (seo-geo-monitor S dispatch) — the old `|| 7` fallback always
-  // jumped to NEXT Friday even when today WAS Friday/Sat/Sun, so the page showed next
-  // weekend instead of the one that's happening right now on 3 of every 7 days.
-  const fridayOffset = day === 5 ? 0 : day === 6 ? -1 : day === 0 ? -2 : 5 - day;
-  const friday = new Date(now);
-  friday.setDate(now.getDate() + fridayOffset);
-  friday.setHours(0, 0, 0, 0);
-  const sunday = new Date(friday);
-  sunday.setDate(friday.getDate() + 2);
-  sunday.setHours(23, 59, 59, 999);
-  return { start: friday, end: sunday };
-}
-
 /** Format a date range as "May 23–25, 2026" or "May 30 – Jun 1, 2026" */
 function formatWeekendRange(start: Date, end: Date): string {
-  const startMonth = start.toLocaleDateString('en-US', { month: 'long' });
-  const endMonth = end.toLocaleDateString('en-US', { month: 'long' });
-  const year = end.getFullYear();
+  const startMonth = start.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+  const endMonth = end.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+  const year = end.getUTCFullYear();
   if (startMonth === endMonth) {
-    return `${startMonth} ${start.getDate()}–${end.getDate()}, ${year}`;
+    return `${startMonth} ${start.getUTCDate()}–${end.getUTCDate()}, ${year}`;
   }
-  return `${startMonth} ${start.getDate()} – ${endMonth} ${end.getDate()}, ${year}`;
+  return `${startMonth} ${start.getUTCDate()} – ${endMonth} ${end.getUTCDate()}, ${year}`;
 }
 
 export default function ThisWeekendPage({
@@ -95,7 +84,13 @@ export default function ThisWeekendPage({
   weekendStart,
   weekendEnd,
   activeCount,
+  unavailable,
 }: ThisWeekendPageProps) {
+  // Null on the server and on the first client render (this page is cached for a day), so the
+  // Live and Ended badges only appear after mount. See hooks/useClientNow.ts.
+  const clientNow = useClientNow();
+  if (unavailable) return <CityPageUnavailable cityName={cityName} cityState={cityState} />;
+
   const title = `Sales This Weekend in ${cityName}, ${cityState} | FindA.Sale`;
   const description = `Browse ${totalCount > 0 ? totalCount : ''} sales happening this weekend in ${cityName}, ${cityState}. Estate sales, yard sales, auctions, flea markets, and consignment events.`.trim();
   const canonicalUrl = `https://finda.sale/this-weekend/${citySlug}`;
@@ -156,7 +151,7 @@ export default function ThisWeekendPage({
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="website" key="og:type" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
@@ -225,9 +220,8 @@ export default function ThisWeekendPage({
               {sales.map((sale) => {
                 const start = new Date(sale.startDate);
                 const end = new Date(sale.endDate);
-                const now = new Date();
-                const isActive = start <= now && now <= end;
-                const isEnded = now > end;
+                const isActive = sale.isOngoing || (clientNow !== null && start <= clientNow && clientNow <= end);
+                const isEnded = !sale.isOngoing && clientNow !== null && clientNow > end;
 
                 return (
                   <Link
@@ -236,20 +230,7 @@ export default function ThisWeekendPage({
                     className="card overflow-hidden hover:shadow-lg transition-shadow"
                   >
                     {/* Photo */}
-                    {sale.photoUrl ? (
-                      <div className="aspect-video w-full overflow-hidden bg-warm-100 dark:bg-gray-800">
-                        <img
-                          src={sale.photoUrl}
-                          alt={sale.title}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
-                        />
-                      </div>
-                    ) : (
-                      <div className="aspect-video w-full bg-warm-100 dark:bg-gray-800 flex items-center justify-center">
-                        <span className="text-warm-400 dark:text-gray-500 text-sm">No photo</span>
-                      </div>
-                    )}
+                    <ListingPhoto photoUrl={sale.photoUrl} alt={sale.title} />
 
                     {/* Content */}
                     <div className="p-4">
@@ -276,9 +257,9 @@ export default function ThisWeekendPage({
                       )}
 
                       <p className="text-xs text-warm-600 dark:text-warm-400">
-                        {start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                        {' – '}
-                        {end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                        {sale.isOngoing
+                          ? 'Always open'
+                          : `${formatSaleDate(sale, 'startDate')} – ${formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' })}`}
                       </p>
 
                       {sale.address && (
@@ -344,18 +325,12 @@ export const getServerSideProps: GetServerSideProps<ThisWeekendPageProps> = asyn
   // Also reject slugs whose region code is not a real US state/territory or
   // Canadian province (e.g. "nowhere-zz"), which otherwise rendered a 200
   // empty soft-404. Static check, so a real city with no sales stays 200 and
-  // a backend outage can never 404 a real page. See lib/seo/cityRegion.ts.
-  if (!CITY_SLUG_PATTERN.test(citySlug) || !hasKnownCityRegion(citySlug)) {
+  // a backend outage can never 404 a real page. See lib/seo/cityPage.ts.
+  const place = cityFromSlug(citySlug);
+  if (!place) {
     return { notFound: true };
   }
-
-  // Parse display name + state from slug
-  const parts = citySlug.split('-');
-  const stateCode = parts[parts.length - 1].toUpperCase();
-  const cityName = parts
-    .slice(0, -1)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
+  const { cityName, cityState: stateCode } = place;
 
   // Compute this weekend at request time
   const { start: friday, end: sunday } = getThisWeekendRange();
@@ -371,70 +346,55 @@ export const getServerSideProps: GetServerSideProps<ThisWeekendPageProps> = asyn
   // failure/timeout, or a geocoder error, must never render as the
   // unconditional 24h-cacheable 200/404 set above -- override with a 503 +
   // no-store. Only geocoderStatus === 'not_found' 404s.
+  const unavailable = (reason: string, err?: unknown) => {
+    console.error(reason, ...(err === undefined ? [] : [err]));
+    res.statusCode = 503;
+    res.setHeader('Cache-Control', 'no-store');
+    return {
+      props: {
+        citySlug,
+        cityName,
+        cityState: stateCode,
+        sales: [],
+        totalCount: 0,
+        weekendStart: friday.toISOString(),
+        weekendEnd: sunday.toISOString(),
+        activeCount: 0,
+        unavailable: true,
+      },
+    };
+  };
+
   let apiRes: Response;
   try {
     apiRes = await fetch(url, { headers: { 'Content-Type': 'application/json', ...(process.env.REVALIDATE_SECRET ? { 'x-ssr-secret': process.env.REVALIDATE_SECRET } : {}) } });
   } catch (err) {
-    console.error(`[internal-ssr/this-weekend] fetch threw for ${citySlug}:`, err);
-    res.statusCode = 503;
-    res.setHeader('Cache-Control', 'no-store');
-    return { props: {
-        citySlug, cityName, cityState: stateCode,
-        sales: [], totalCount: 0,
-        weekendStart: friday.toISOString(), weekendEnd: sunday.toISOString(),
-        activeCount: 0,
-      } };
+    return unavailable(`[internal-ssr/this-weekend] fetch threw for ${citySlug}:`, err);
   }
 
-  let data: any;
-  if (apiRes.ok) {
-    data = await apiRes.json();
-  } else {
-    // Endpoint may not support date params — fetch all and filter below.
-    let fallbackRes: Response;
+  if (!apiRes.ok) {
+    // Endpoint may not support date params: fetch all and filter below.
     try {
-      fallbackRes = await fetch(
+      apiRes = await fetch(
         `${apiBaseUrl}/sales/by-city/${encodeURIComponent(citySlug)}`,
         { headers: { 'Content-Type': 'application/json', ...(process.env.REVALIDATE_SECRET ? { 'x-ssr-secret': process.env.REVALIDATE_SECRET } : {}) } }
       );
     } catch (err) {
-      console.error(`[internal-ssr/this-weekend] fallback fetch threw for ${citySlug}:`, err);
-      res.statusCode = 503;
-      res.setHeader('Cache-Control', 'no-store');
-      return { props: {
-        citySlug, cityName, cityState: stateCode,
-        sales: [], totalCount: 0,
-        weekendStart: friday.toISOString(), weekendEnd: sunday.toISOString(),
-        activeCount: 0,
-      } };
+      return unavailable(`[internal-ssr/this-weekend] fallback fetch threw for ${citySlug}:`, err);
     }
-    if (!fallbackRes.ok) {
-      console.error(`[internal-ssr/this-weekend] by-city returned ${fallbackRes.status} (both attempts) for ${citySlug}`);
-      res.statusCode = 503;
-      res.setHeader('Cache-Control', 'no-store');
-      return { props: {
-        citySlug, cityName, cityState: stateCode,
-        sales: [], totalCount: 0,
-        weekendStart: friday.toISOString(), weekendEnd: sunday.toISOString(),
-        activeCount: 0,
-      } };
+    if (!apiRes.ok) {
+      return unavailable(`[internal-ssr/this-weekend] by-city returned ${apiRes.status} (both attempts) for ${citySlug}`);
     }
-    data = await fallbackRes.json();
   }
 
-  if (data.geocoderStatus === 'not_found') {
+  const data = await apiRes.json().catch(() => null);
+
+  const lookup = cityLookup(data);
+  if (lookup === 'not-found') {
     return { notFound: true };
   }
-  if (data.geocoderStatus === 'error') {
-    console.error(`[internal-ssr/this-weekend] geocoderStatus=error for ${citySlug}`);
-    res.statusCode = 503;
-    res.setHeader('Cache-Control', 'no-store');
-    return { props: {
-        citySlug, cityName, cityState: stateCode,
-        sales: [], totalCount: 0,
-        weekendStart: friday.toISOString(), weekendEnd: sunday.toISOString(),
-        activeCount: 0,
-      } };
+  if (lookup === 'unavailable') {
+    return unavailable(`[internal-ssr/this-weekend] no usable answer for ${citySlug}`);
   }
 
   allSales = toPublicSaleList(data.sales); // location privacy: no street address / exact coords in cached HTML
@@ -442,15 +402,7 @@ export const getServerSideProps: GetServerSideProps<ThisWeekendPageProps> = asyn
   // via /sales/by-city's activeCount. Used only for isGatedThin above.
   activeCount = Number(data.activeCount) || 0;
 
-  // Filter to sales that overlap the Friday–Sunday window
-  const fridayMs = friday.getTime();
-  const sundayMs = sunday.getTime();
-  const weekendSales = allSales.filter((sale) => {
-    const saleStart = new Date(sale.startDate).getTime();
-    const saleEnd = new Date(sale.endDate).getTime();
-    // Overlap: sale starts before Sunday ends AND sale ends after Friday starts
-    return saleStart <= sundayMs && saleEnd >= fridayMs;
-  });
+  const weekendSales = allSales.filter((sale) => isOnWeekend(sale, friday, sunday));
 
   return {
     props: {

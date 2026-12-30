@@ -14,6 +14,8 @@ import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
+import { accessDeniedPath } from '../../lib/loginArrival';
 import Skeleton from '../../components/Skeleton';
 import PlatformGapPanel from '../../components/PlatformGapPanel';
 import SyncIssuesPanel from '../../components/SyncIssuesPanel';
@@ -413,10 +415,9 @@ export default function PlatformsPage() {
   });
 
   // Auth guard
-  if (!authLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER' || user.role === 'ADMIN'))) {
-    router.push('/access-denied');
-    return null;
-  }
+  const noAccess = !authLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER' || user.role === 'ADMIN'));
+  useRedirectWhen(noAccess, accessDeniedPath());
+  if (noAccess) return null;
 
   const isLoading = authLoading || statsLoading;
 

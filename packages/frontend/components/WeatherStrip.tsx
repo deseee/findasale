@@ -7,6 +7,7 @@ import React, { useMemo } from 'react';
 
 interface WeatherStripProps {
   saleStartDate: string;
+  dateLabel: string; // the start date as shown, worked out by the page (lib/saleDates.ts)
   saleCity?: string;
   status?: string; // Sale status for condition to also render on LIVE sales
 }
@@ -35,7 +36,7 @@ function getApproxWeather(dateStr: string): { tempHigh: number; tempLow: number;
   return monthData[month] || null;
 }
 
-export default function WeatherStrip({ saleStartDate, saleCity, status }: WeatherStripProps) {
+export default function WeatherStrip({ saleStartDate, dateLabel, saleCity, status }: WeatherStripProps) {
   const shouldShow = useMemo(() => {
     if (!saleStartDate) return false;
     const saleDate = new Date(saleStartDate);
@@ -49,18 +50,11 @@ export default function WeatherStrip({ saleStartDate, saleCity, status }: Weathe
 
   if (!shouldShow || !weather) return null;
 
-  const saleDate = new Date(saleStartDate);
-  const dateStr = saleDate.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-
   return (
-    <div className="bg-gradient-to-r from-blue-50 to-sky-50 dark:from-gray-800 dark:to-gray-750 rounded-lg px-4 py-2 flex items-center gap-3 border border-blue-100 dark:border-gray-700 w-full overflow-hidden">
+    <div className="bg-gradient-to-r from-blue-50 to-sky-50 dark:from-gray-800 dark:to-gray-700 rounded-lg px-4 py-2 flex items-center gap-3 border border-blue-100 dark:border-gray-700 w-full overflow-hidden">
       <span className="text-xl flex-shrink-0">{weather.icon}</span>
       <div className="flex-1 flex items-center gap-4 flex-wrap min-w-0">
-        <span className="text-sm font-medium text-gray-700 dark:text-gray-200 whitespace-nowrap">{dateStr}</span>
+        <span className="text-sm font-medium text-gray-700 dark:text-gray-200 whitespace-nowrap">{dateLabel}</span>
         <span className="text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
           {weather.tempHigh}° / {weather.tempLow}°F
         </span>

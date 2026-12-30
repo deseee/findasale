@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { signIn } from 'next-auth/react';
-import api from '../lib/api';
+import api, { hasSessionMarker } from '../lib/api';
+import { claimArrivalRedirect, isSigningOut, signedInArrivalTarget } from '../lib/loginArrival';
 import { safeReturnTo } from '../lib/safeUrl';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/ToastContext';
@@ -11,7 +12,7 @@ import { usePasskey } from '../hooks/usePasskey';
 
 const LoginPage = () => {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const { authenticatePasskey, isSupported: passkeySupported, isLoading: passkeyLoading, error: passkeyError } = usePasskey();
   const [email, setEmail] = useState('');
@@ -30,6 +31,19 @@ const LoginPage = () => {
     }
   }, [router.query.message]);
 
+  // A visitor who is already signed in does not need this form. Decided once, when the session check for this visit
+  // finishes: a sign-in made on this page sets `user` too, and handleSubmit and handlePasskeySignin navigate for it.
+  const arrivalSettled = useRef(false);
+  useEffect(() => {
+    if (arrivalSettled.current || authLoading || !router.isReady) return;
+    arrivalSettled.current = true;
+    // `user` can outlive the session after an in-app navigation. api.ts clears the marker once a session is proven
+    // dead (and so does logging out in another tab), so without it the form is what this visitor needs.
+    if (!user || !hasSessionMarker() || isSigningOut()) return;
+    const target = signedInArrivalTarget(user, router.query);
+    if (target && claimArrivalRedirect()) router.replace(target);
+  }, [authLoading, user, router]);
+
   // Accept the magic link invite; when it is refused (email not verified yet, a different account), the invite page
   // says why and lets them try again.
   const acceptInviteOrExplain = async (inviteToken: string) => {
@@ -44,6 +58,7 @@ const LoginPage = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    arrivalSettled.current = true;
     setLoading(true);
     setError('');
 
@@ -85,6 +100,7 @@ const LoginPage = () => {
   };
 
   const handlePasskeySignin = async () => {
+    arrivalSettled.current = true;
     setError('');
     try {
       const result = await authenticatePasskey();

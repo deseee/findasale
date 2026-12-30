@@ -55,8 +55,7 @@ interface Sale {
 }
 
 const PlanPage = () => {
-  const defaultCity = process.env.NEXT_PUBLIC_DEFAULT_CITY || 'your area';
-  const defaultState = process.env.NEXT_PUBLIC_DEFAULT_STATE || 'your state';
+  const defaultState = process.env.NEXT_PUBLIC_DEFAULT_STATE || 'my state';
   const { user, isLoading: authLoading } = useAuth();
 
   // Chat state
@@ -98,7 +97,7 @@ const PlanPage = () => {
   const starterPrompts = [
     'Where do I start planning a sale?',
     'How do I price items for my sale?',
-    `What are ${defaultState} sale laws and regulations?`,
+    `What are the sale laws and regulations in ${defaultState}?`,
     'How do I handle unsold items after the sale?',
   ];
 

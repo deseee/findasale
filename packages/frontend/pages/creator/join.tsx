@@ -187,7 +187,7 @@ const CreatorJoinPage = () => {
           name="description"
           content="Share links to public sales on FindA.Sale and earn a commission when shoppers you send make a purchase."
         />
-        <link rel="canonical" href="https://finda.sale/creator/join" />
+        <link rel="canonical" href="https://finda.sale/creator/join" key="canonical" />
       </Head>
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
         <div className="max-w-2xl mx-auto px-4 py-12">{body}</div>

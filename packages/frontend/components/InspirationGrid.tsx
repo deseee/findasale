@@ -2,7 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import FavoriteButton from './FavoriteButton';
-import { getThumbnailUrl, isCloudinaryUrl } from '../lib/imageUtils';
+import { getItemImageUrl, getThumbnailUrl, isCloudinaryUrl } from '../lib/imageUtils';
 
 interface InspirationItem {
   id: string;
@@ -61,7 +61,7 @@ const InspirationGrid: React.FC<InspirationGridProps> = ({ items, isLoading = fa
     <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
       {items.map((item) => {
         const primaryPhotoUrl = item.photoUrls?.[0];
-        const photoUrl = primaryPhotoUrl ? getThumbnailUrl(primaryPhotoUrl) : null;
+        const photoUrl = primaryPhotoUrl ? getItemImageUrl(getThumbnailUrl(primaryPhotoUrl)) : null;
         const displayPrice = item.price ? `$${item.price.toFixed(2)}` : 'No price';
 
         return (

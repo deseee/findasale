@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
+import { getItemImageUrl } from '../../lib/imageUtils';
 import BadgeDisplay from '../../components/BadgeDisplay';
 
 interface Badge {
@@ -162,7 +163,7 @@ const ShopperProfilePage = () => {
                   <div className="relative aspect-square overflow-hidden bg-gray-200 dark:bg-gray-600">
                     {purchase.item.photoUrls && purchase.item.photoUrls.length > 0 ? (
                       <img
-                        src={purchase.item.photoUrls[0]}
+                        src={getItemImageUrl(purchase.item.photoUrls[0]) ?? purchase.item.photoUrls[0]}
                         alt={purchase.item.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                       />

@@ -13,6 +13,8 @@ import { useRouter } from 'next/router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
+import { accessDeniedPath } from '../../lib/loginArrival';
 import { CLAIM_COPY, classifyClaim, forgetClaim, rememberedClaim } from '../../lib/claimOutcome';
 import { useToast } from '../../components/ToastContext';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -62,6 +64,7 @@ import SmartSearchViewsCard from '../../components/SmartSearchViewsCard';
 import DemandSignalsCard from '../../components/DemandSignalsCard';
 import PlatformHighlightsWidget from '../../components/PlatformHighlightsWidget';
 import { describeInclusiveRates, formatInclusiveFeeRate, getInclusivePlatformFeeRate } from '../../lib/platformFees';
+import { formatSaleDate } from '../../lib/saleDates';
 
 // DEAD CODE, intentionally kept (not approved for removal): this constant was never rendered.
 // The Selling Tools quick-access grid is now built from lib/organizerNav.ts (entries flagged
@@ -89,6 +92,8 @@ interface Sale {
   saleType?: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   photoUrls: string[];
   city: string;
   state: string;
@@ -617,10 +622,9 @@ const OrganizerDashboard = () => {
   });
 
   // Auth guard: after all hooks
-  if (!authLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER' || user.role === 'ADMIN'))) {
-    router.push('/access-denied');
-    return null;
-  }
+  const noAccess = !authLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER' || user.role === 'ADMIN'));
+  useRedirectWhen(noAccess, accessDeniedPath());
+  if (noAccess) return null;
 
   const isLoading = !isClient || authLoading || salesLoading;
 
@@ -1301,25 +1305,16 @@ const OrganizerDashboard = () => {
                                     {' • '}
                                     {activeSale.status === 'PUBLISHED' ? (
                                       <>
-                                        📅 {new Date(activeSale.startDate).toLocaleDateString('en-US', {
-                                          month: 'short',
-                                          day: 'numeric',
-                                        })}
+                                        📅 {formatSaleDate(activeSale, 'startDate')}
                                         {activeSale.endDate && (
                                           <>
                                             {' – '}
-                                            {new Date(activeSale.endDate).toLocaleDateString('en-US', {
-                                              month: 'short',
-                                              day: 'numeric',
-                                            })}
+                                            {formatSaleDate(activeSale, 'endDate')}
                                           </>
                                         )}
                                       </>
                                     ) : (
-                                      new Date(activeSale.startDate).toLocaleDateString('en-US', {
-                                        month: 'short',
-                                        day: 'numeric',
-                                      })
+                                      formatSaleDate(activeSale, 'startDate')
                                     )}
                                   </>
                                 )}
@@ -1359,7 +1354,7 @@ const OrganizerDashboard = () => {
                               ) : null; })()}
                               {/* Weather Strip: own row on mobile, inline with badges on desktop */}
                               <div className="w-full sm:w-auto sm:flex-shrink-0">
-                                <WeatherStrip saleStartDate={activeSale.startDate} saleCity={activeSale.city} status={activeSale?.status === 'PUBLISHED' ? 'LIVE' : undefined} />
+                                <WeatherStrip saleStartDate={activeSale.startDate} dateLabel={formatSaleDate(activeSale, 'startDate', { weekday: 'short', month: 'short', day: 'numeric' })} saleCity={activeSale.city} status={activeSale?.status === 'PUBLISHED' ? 'LIVE' : undefined} />
                               </div>
                             </div>
                           </div>

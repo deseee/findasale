@@ -534,6 +534,7 @@ function buildScrapedItem(
       sourceApi,
       sourceItemId:    `fb:events:${fbEventId}`,
       dateApproximate: parsedStart === null,
+      dateOnly:        parsedStart !== null, // a snippet names the day; the 9:00 above is a placeholder
       endSource:       'derived',
       // 2026-10-25: provenance of city/state. Only a URL-slug parse comes from
       // the event itself; otherwise it is the searched metro and the runner's
@@ -969,6 +970,7 @@ export async function scrapeFacebookEventsForMetro(
       const enrichment = await fetchFacebookEventPage(item.sourceUrl);
       if (enrichment?.startDate) {
         item.startDate = enrichment.startDate;
+        if (item.scrapedMetadata) item.scrapedMetadata.dateOnly = enrichment.dateOnly === true;
         if (enrichment.endDate && enrichment.endDate.getTime() >= enrichment.startDate.getTime()) {
           item.endDate = enrichment.endDate;
           if (item.scrapedMetadata) item.scrapedMetadata.endSource = 'event';

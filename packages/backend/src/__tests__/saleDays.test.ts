@@ -4,6 +4,7 @@
 jest.mock('../lib/prisma', () => ({ prisma: { saleDay: { findMany: jest.fn().mockResolvedValue([]) } } }));
 
 import { saleTimeZone, deriveDailyWindows, sanitizeSaleDays, zonedWallTimeToUtc, resolveSaleDays } from '../utils/saleDays';
+import { buildSaleIcs } from '../utils/icalBuilder';
 
 describe('saleDays', () => {
   it('picks the organizer time zone, then the state, then Michigan', () => {
@@ -31,6 +32,22 @@ describe('saleDays', () => {
     expect(deriveDailyWindows(new Date('2026-12-18T14:00:00Z'), new Date('2026-12-18T19:00:00Z'), 'America/New_York')).toBeNull();
     expect(deriveDailyWindows(new Date('2026-12-18T00:00:00Z'), new Date('2026-12-20T00:00:00Z'), 'America/New_York')).toBeNull();
     expect(deriveDailyWindows(new Date('2026-12-01T14:00:00Z'), new Date('2026-12-30T19:00:00Z'), 'America/New_York')).toBeNull();
+  });
+
+  // Midnight UTC on March 13 is 7 PM in Detroit, and 23:59:59 UTC on the 15th is 7:59 PM once the clocks have changed on the 14th.
+  it.each(['America/Detroit', 'America/Los_Angeles', 'UTC'])('days with no time are one all-day event, clock change or not (%s)', async (zone) => {
+    const sale = { id: 's1', startDate: new Date('2027-03-13T00:00:00Z'), endDate: new Date('2027-03-15T23:59:59Z'), state: 'MI' };
+    const r = await resolveSaleDays(sale, zone);
+    expect(r.source).toBe('single');
+    expect(r.days).toEqual([{ startsAt: sale.startDate, endsAt: sale.endDate }]);
+    const ics = buildSaleIcs({ ...sale, title: 'Yard sale', days: r.days, dayOnly: true } as any, { frontendUrl: 'https://finda.sale', includeWatermark: false });
+    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270313\r\nDTEND;VALUE=DATE:20270316');
+  });
+
+  it('a sale with real hours still gets one window per day across the clock change', () => {
+    const w = deriveDailyWindows(new Date('2027-03-13T14:00:00Z'), new Date('2027-03-14T20:00:00Z'), 'America/Detroit');
+    expect(w?.map((d) => d.startsAt.toISOString())).toEqual(['2027-03-13T14:00:00.000Z', '2027-03-14T13:00:00.000Z']);
   });
 
   it('cleans input: sorts, drops bad, overlapping and over-24h windows', () => {

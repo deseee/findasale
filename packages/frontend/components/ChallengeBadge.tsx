@@ -23,7 +23,7 @@ export const ChallengeBadge: React.FC<ChallengeBadgeProps> = ({
     return (
       <div className={`flex items-center justify-center w-16 h-16 rounded-full border-2 ${
         earned
-          ? 'bg-sage-green/10 border-sage-green shadow-sm'
+          ? 'bg-sage-600/10 border-sage-600 shadow-sm'
           : 'bg-gray-100 border-gray-300 dark:bg-gray-800 dark:border-gray-600 opacity-50'
       }`}>
         <span className="text-2xl">{emoji}</span>
@@ -34,13 +34,13 @@ export const ChallengeBadge: React.FC<ChallengeBadgeProps> = ({
   return (
     <div className={`flex flex-col items-center p-6 rounded-lg border-2 transition-all ${
       earned
-        ? 'bg-sage-green/5 border-sage-green shadow-md'
+        ? 'bg-sage-600/5 border-sage-600 shadow-md'
         : 'bg-gray-50 border-gray-200 dark:bg-gray-800 dark:border-gray-700 opacity-60'
     }`}>
       <div className="relative">
         <span className="text-5xl">{emoji}</span>
         {earned && (
-          <div className="absolute -top-2 -right-2 w-6 h-6 bg-sage-green rounded-full flex items-center justify-center">
+          <div className="absolute -top-2 -right-2 w-6 h-6 bg-sage-600 rounded-full flex items-center justify-center">
             <span className="text-white text-xs font-bold">✓</span>
           </div>
         )}
@@ -57,7 +57,7 @@ export const ChallengeBadge: React.FC<ChallengeBadgeProps> = ({
       )}
 
       {earned && (
-        <div className="mt-3 px-3 py-1 bg-sage-green text-white text-xs font-semibold rounded-full">
+        <div className="mt-3 px-3 py-1 bg-sage-600 text-white text-xs font-semibold rounded-full">
           EARNED
         </div>
       )}

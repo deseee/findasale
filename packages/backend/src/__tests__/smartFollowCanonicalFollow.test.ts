@@ -76,7 +76,7 @@ describe('smartFollowService reads/writes Follow', () => {
 });
 
 describe('checkFollowsForNewSale dedupe', () => {
-  const sale: any = { id: 's1', title: 'T', address: 'a', city: 'c', state: 'MI', startDate: new Date(), organizerId: 'o1' };
+  const sale: any = { id: 's1', title: 'T', address: 'a', city: 'c', state: 'MI', startDate: new Date('2099-07-04T00:00:00Z'), endDate: new Date('2099-07-05T00:00:00Z'), sourceName: null, organizerId: 'o1' };
   const follower = (id: string) => ({ notifyEmail: true, notifyPush: false, user: { id, email: `${id}@gmail.com`, pushSubscriptions: [] } });
 
   it('emails only legacy-only followers; users who also have a Follow row are left to followerNotificationService', async () => {
@@ -85,6 +85,7 @@ describe('checkFollowsForNewSale dedupe', () => {
     await svc.checkFollowsForNewSale(sale);
     expect(mockSend).toHaveBeenCalledTimes(1);
     expect(mockSend.mock.calls[0][0].to).toBe('legacyOnly@gmail.com');
+    expect(mockSend.mock.calls[0][0].html).toContain('Fri, Jul 3, 8:00 PM');
   });
 
   it('sends nothing when every SmartFollow user is also in Follow', async () => {

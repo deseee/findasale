@@ -7,13 +7,13 @@
  */
 
 import React, { useState } from 'react';
-import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Head from 'next/head';
 import Link from 'next/link';
 import { Ticket, Sparkles, Lock } from 'lucide-react';
 import api from '../lib/api';
 import { useAuth } from '../components/AuthContext';
+import { useRedirectWhen } from '../hooks/useRedirect';
 import { useToast } from '../components/ToastContext';
 import { RarityBoostModal } from '../components/RarityBoostModal';
 import StreakWidget from '../components/StreakWidget';
@@ -96,7 +96,6 @@ const SHOPPER_TIERS_BASE: Record<ShopperTier, {
 };
 
 const CouponsPage = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -167,10 +166,9 @@ const CouponsPage = () => {
 
 
   // Redirect to login if not authenticated
-  if (!authLoading && !user) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   const copyCode = async (code: string) => {
     try {

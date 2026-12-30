@@ -12,6 +12,7 @@ import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import HoldTimer from '../../components/HoldTimer';
 import FraudBadge from '../../components/FraudBadge';
@@ -363,10 +364,9 @@ const OrganizerHoldsPage = () => {
   // Accordion state for buyer groups
   const [expandedBuyers, setExpandedBuyers] = useState<Set<string>>(new Set());
 
-  if (!isLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = !isLoading && (!user || !user.roles?.includes('ORGANIZER'));
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   // Selection helpers
   const toggleSelect = (id: string) => {

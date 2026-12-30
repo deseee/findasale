@@ -11,6 +11,7 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { useAuth } from '@/components/AuthContext';
+import { useRedirectWhen } from '@/hooks/useRedirect';
 import { useToast } from '@/components/ToastContext';
 import api from '@/lib/api';
 import { getItemImageUrl } from '@/lib/imageUtils';
@@ -82,10 +83,9 @@ function LootLegendPage() {
   };
 
   // Redirect if not authenticated
-  if (mounted && !authLoading && !user) {
-    router.push('/login');
-    return null;
-  }
+  const needsLogin = mounted && !authLoading && !user;
+  useRedirectWhen(needsLogin, '/login');
+  if (needsLogin) return null;
 
   if (!mounted || authLoading || loading) {
     return (

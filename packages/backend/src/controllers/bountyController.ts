@@ -4,6 +4,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { GATE_ORGANIZER_SELECT, gateNestedSales } from '../lib/publicSaleGate';
+import { hideSourceName } from '../utils/saleTimeZone';
 import { createNotification } from '../services/notificationService';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
 import { awardXp, spendXp, getSpendableXp, XP_AWARDS } from '../services/xpService';
@@ -178,14 +179,14 @@ export const getMyBounties = async (req: AuthRequest, res: Response) => {
     const bounties = await prisma.missingListingBounty.findMany({
       where: { userId: req.user.id },
       include: {
-        sale: { select: { id: true, title: true, address: true, startDate: true, organizer: { select: GATE_ORGANIZER_SELECT } } },
+        sale: { select: { id: true, title: true, address: true, startDate: true, endDate: true, state: true, sourceName: true, organizer: { select: GATE_ORGANIZER_SELECT } } },
         item: { select: { id: true, title: true, price: true } },
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
     // 2026-10-13: street address only from the day before the sale (public sale gate)
-    return res.json(gateNestedSales(bounties, req.user));
+    return res.json(gateNestedSales(bounties, req.user).map((b) => ({ ...b, sale: b.sale && hideSourceName(b.sale) })));
   } catch (error) {
     console.error('getMyBounties error:', error);
     return res.status(500).json({ message: 'Server error.' });
@@ -321,7 +322,7 @@ export const getLocalBounties = async (req: AuthRequest, res: Response) => {
       include: {
         user: { select: { id: true, name: true, roles: true } },
         // address + organizer gate keys so the public sale gate can coarsen lat/lng (2026-10-13)
-        sale: { select: { id: true, title: true, startDate: true, lat: true, lng: true, address: true, organizer: { select: GATE_ORGANIZER_SELECT } } },
+        sale: { select: { id: true, title: true, startDate: true, endDate: true, state: true, sourceName: true, lat: true, lng: true, address: true, organizer: { select: GATE_ORGANIZER_SELECT } } },
         submissions: { where: { organizerId: req.user.id } },
       },
       orderBy,
@@ -343,7 +344,7 @@ export const getLocalBounties = async (req: AuthRequest, res: Response) => {
       description: b.description,
       offerPrice: b.offerPrice,
       user: b.user,
-      sale: b.sale,
+      sale: b.sale && hideSourceName(b.sale),
       distance: null, // NOTE (deferred): calculate if lat/lng available
       createdAt: b.createdAt,
       submissionCount: b.submissions.length,

@@ -15,8 +15,10 @@ import ReputationBadge from '../../components/ReputationBadge'; // Feature #71
 import Skeleton from '../../components/Skeleton';
 import ReviewsSection from '../../components/ReviewsSection';
 import { useAuth } from '../../components/AuthContext';
+import { useClientNow } from '@/hooks/useClientNow';
 import { safeHref, UNTRUSTED_LINK_REL } from '@/lib/safeUrl';
 import { toPublicOrganizer, toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { formatSaleDate } from '@/lib/saleDates';
 
 interface ScrapedMetadata {
   aiEnriched?: {
@@ -36,6 +38,8 @@ interface Sale {
   zip: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   photoUrls: string[];
   status: string;
   isAuctionSale: boolean;
@@ -113,9 +117,15 @@ const formatBusinessCategory = (raw?: string | null): string | null => {
 
 interface OrganizerPageProps {
   organizer: OrganizerProfile | null;
+  /**
+   * Sales already over when this page was generated. The first client render has to split the
+   * lists exactly as the cached HTML did; the visitor's own clock takes over after mount.
+   */
+  endedSaleIds?: string[];
 }
 
-const OrganizerProfilePage = ({ organizer: staticOrganizer }: OrganizerPageProps) => {
+const OrganizerProfilePage = ({ organizer: staticOrganizer, endedSaleIds = [] }: OrganizerPageProps) => {
+  const clientNow = useClientNow();
   const router = useRouter();
   const { user } = useAuth();
   const [stickyVisible, setStickyVisible] = useState(false);
@@ -179,8 +189,10 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer }: OrganizerPageProps
     </div>
   );
 
-  const upcomingSales = organizer.sales.filter(s => new Date(s.endDate) >= new Date());
-  const pastSales = organizer.sales.filter(s => new Date(s.endDate) < new Date());
+  const isPastSale = (s: Sale): boolean =>
+    clientNow ? new Date(s.endDate) < clientNow : endedSaleIds.includes(s.id);
+  const upcomingSales = organizer.sales.filter(s => !isPastSale(s));
+  const pastSales = organizer.sales.filter(isPastSale);
 
   // Extract city and state from first sale if available
   const firstSale = organizer.sales?.[0];
@@ -243,7 +255,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer }: OrganizerPageProps
         <meta property="og:title" content={`${organizer.businessName} | FindA.Sale`} />
         <meta property="og:image" content="https://finda.sale/og-image.png" />
         <meta property="og:description" content={`Garage sales, auctions, and more from ${organizer.businessName}${locationSuffix}.`} />
-        <meta property="og:type" content="business.business" />
+        <meta property="og:type" content="business.business" key="og:type" />
         <meta property="og:url" content={`https://finda.sale/organizers/${organizer.id}`} />
         {/* 2026-11-19 (GSC thin-page cleanup): a profile with no sales is a name and nothing else; noindex it.
             Organizer profiles are not in the sitemap (S1071). */}
@@ -781,15 +793,10 @@ const SocialLink = ({ href, label, children }: { href: string; label: string; ch
 };
 
 const SaleCard = ({ sale }: { sale: Sale }) => {
+  const clientNow = useClientNow();
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
-
-  const formatDate = (d: string) => {
-    try {
-      return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    } catch { return ''; }
-  };
 
   const photoUrl = sale.photoUrls?.[0] ?? null;
   const optimizedUrl = photoUrl ? getSaleImageUrl(photoUrl) : null;
@@ -809,12 +816,8 @@ const SaleCard = ({ sale }: { sale: Sale }) => {
     }
   }, [optimizedUrl]);
 
-  const isToday = (): boolean => {
-    try {
-      const now = new Date();
-      return new Date(sale.startDate) <= now && now <= new Date(sale.endDate);
-    } catch { return false; }
-  };
+  const isToday = (): boolean =>
+    clientNow !== null && new Date(sale.startDate) <= clientNow && clientNow <= new Date(sale.endDate);
 
   return (
     <div className="card overflow-hidden hover:shadow-card-hover transition-shadow flex flex-col">
@@ -845,7 +848,7 @@ const SaleCard = ({ sale }: { sale: Sale }) => {
           <div className="absolute inset-0 bg-gray-800 border border-gray-700 rounded-lg flex flex-col items-center justify-center p-4">
             <div className="text-3xl mb-2">📍</div>
             <h4 className="text-white text-sm font-semibold text-center line-clamp-2 mb-1">{sale.title}</h4>
-            <p className="text-gray-400 text-xs text-center">{formatDate(sale.startDate)}</p>
+            <p className="text-gray-400 text-xs text-center">{formatSaleDate(sale, 'startDate')}</p>
           </div>
         )}
         {/* Badge overlays */}
@@ -862,7 +865,7 @@ const SaleCard = ({ sale }: { sale: Sale }) => {
       <div className="flex flex-col flex-1 p-3">
         <Link href={`/sales/${sale.id}`}>
           <h3 className="font-semibold text-sm text-warm-900 dark:text-gray-100 leading-snug line-clamp-1 mb-1">{sale.title}</h3>
-          <p className="text-xs text-warm-500 dark:text-gray-400">{formatDate(sale.startDate)}</p>
+          <p className="text-xs text-warm-500 dark:text-gray-400">{formatSaleDate(sale, 'startDate')}</p>
         </Link>
         {/* Enriched listing metadata for scraped sales */}
         {sale.scrapedMetadata?.aiEnriched && (
@@ -873,7 +876,7 @@ const SaleCard = ({ sale }: { sale: Sale }) => {
               </p>
             )}
             {sale.scrapedMetadata.aiEnriched.summary && (
-              <p className="text-xs text-warm-600 dark:text-gray-350 leading-snug">
+              <p className="text-xs text-warm-600 dark:text-gray-400 leading-snug">
                 {sale.scrapedMetadata.aiEnriched.summary}
               </p>
             )}
@@ -977,8 +980,13 @@ export const getStaticProps: GetStaticProps<OrganizerPageProps> = async ({ param
     return { notFound: true, revalidate: 86400 };
   }
 
+  const generatedAt = new Date();
+
   return {
     props: {
+      endedSaleIds: Array.isArray(organizer.sales)
+        ? (organizer.sales as Sale[]).filter((s) => new Date(s.endDate) < generatedAt).map((s) => s.id)
+        : [],
       // isFollowing is per-viewer -- ship a safe static default, corrected client-side.
       // Location privacy (2026-10-13): this page is ISR cached for anonymous visitors, so the
       // organizer's street address and phone number never ship in it, and each sale loses its

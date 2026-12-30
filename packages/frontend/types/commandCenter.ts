@@ -16,6 +16,8 @@ export interface SaleMetrics {
   status: 'DRAFT' | 'PUBLISHED' | 'ENDED';
   startDate: string; // ISO
   endDate: string; // ISO
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   daysUntilStart: number;
   itemsListed: number;
   itemsSold: number;

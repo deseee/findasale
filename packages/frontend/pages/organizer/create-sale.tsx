@@ -23,6 +23,9 @@ import AddressAutocomplete from '../../components/AddressAutocomplete';
 import SaleNameHint from '../../components/SaleNameHint';
 import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialog';
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
+import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
+import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
+import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
 import Head from 'next/head';
@@ -140,8 +143,9 @@ interface WizardFormData {
   city: string;
   state: string;
   zip: string;
-  lat: number | null;
-  lng: number | null;
+  // The address whose map position is known (a picked suggestion or the booth's hub). It is only the sale's position while
+  // the address, city, state and ZIP are still exactly these (pinFor); any other address is looked up by the server.
+  placed: PlacedAddress | null;
   isOnlineOnly: boolean; // Maps to Sale.isOnlineOnly schema field
   entranceNote: string;
   entranceLat: number | null;
@@ -259,8 +263,7 @@ const DEFAULT_FORM: WizardFormData = {
   city: '',
   state: '',
   zip: '',
-  lat: null,
-  lng: null,
+  placed: null,
   isOnlineOnly: false,
   entranceNote: '',
   entranceLat: null,
@@ -714,8 +717,11 @@ interface Step1Props {
   // isn't BOOTH). Owned by CreateSalePage so the same fetch also drives validateStep/publish.
   vendorBooths: VendorBoothOption[] | null;
   vendorBoothsLoading: boolean;
+  /** The check itself failed, so we do not know how many booths they have (not the same as zero). */
+  vendorBoothsError: boolean;
+  onRetryVendorBooths: () => void;
 }
-function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading }: Step1Props) {
+function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading, vendorBoothsError, onRetryVendorBooths }: Step1Props) {
   const [showDescription, setShowDescription] = useState(!!form.description);
 
   const selectedTile = SALE_TYPE_TILES.find(t => t.key === form.saleType);
@@ -733,6 +739,8 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading }: Step1Pro
   // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
   const showBoothOnboarding = form.saleType === 'BOOTH' && !vendorBoothsLoading && vendorBooths !== null && vendorBooths.length === 0;
   const showBoothPicker = form.saleType === 'BOOTH' && !vendorBoothsLoading && vendorBooths !== null && vendorBooths.length > 1;
+  const showBoothError = form.saleType === 'BOOTH' && vendorBoothsError;
+  const showBoothChecking = form.saleType === 'BOOTH' && !vendorBoothsError && (vendorBoothsLoading || vendorBooths === null);
 
   return (
     <div style={{ padding: '0 0 24px' }}>
@@ -937,6 +945,48 @@ function Step1({ c, form, setForm, vendorBooths, vendorBoothsLoading }: Step1Pro
       }}>
         ℹ Online-only sales? Set that on the next step, "No physical address. Items ship to buyers".
       </div>
+
+      {showBoothChecking && (
+        <div
+          role="status"
+          style={{
+            marginBottom: 20, padding: 20,
+            background: c.surface, border: `1.5px dashed ${c.borderStrong}`, borderRadius: 14,
+            fontSize: 13.5, color: c.textDim, fontFamily: 'Inter, sans-serif',
+          }}
+        >
+          Checking your vendor booths...
+        </div>
+      )}
+
+      {showBoothError && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: 20, padding: 20,
+            background: c.surface, border: `1.5px solid ${c.warn}`, borderRadius: 14,
+            fontFamily: 'Inter, sans-serif',
+          }}
+        >
+          <div style={{ fontSize: 15, fontWeight: 600, color: c.text, marginBottom: 6 }}>
+            Couldn't check your vendor booths
+          </div>
+          <p style={{ fontSize: 13.5, color: c.textDim, lineHeight: 1.5, margin: '0 0 12px' }}>
+            Something went wrong on our side or with your connection. Try again to keep going.
+          </p>
+          <button
+            type="button"
+            onClick={onRetryVendorBooths}
+            style={{
+              minHeight: 44, padding: '10px 18px', borderRadius: 8,
+              background: c.accent, color: c.accentInk, border: 'none',
+              fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: 'Inter, sans-serif',
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {showBoothPicker && (
         <div style={{
@@ -1296,8 +1346,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                     city: suggestion.city,
                     state: suggestion.state,
                     zip: suggestion.zip,
-                    lat: suggestion.lat,
-                    lng: suggestion.lng,
+                    placed: suggestion,
                   }));
                 }}
                 placeholder="123 Main St"
@@ -1343,7 +1392,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
                 formatted address line (no separate city/state/zip on older hubs saved
                 before 2026-09-25) -- when that's the case, show the raw line so the
                 organizer can copy city/state/zip by eye instead of guessing/re-typing the
-                whole address from memory. Never auto-splits it into the fields below. */}
+                whole address from memory. Next fills them in from a line that is complete. */}
             {form.saleType === 'BOOTH' && !form.city && (() => {
               const hub = vendorBooths?.find(b => b.id === form.vendorBoothId)?.hub;
               return hub?.address ? (
@@ -1354,7 +1403,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
             })()}
 
             {/* Map pin preview placeholder */}
-            {form.lat && form.lng && (
+            {pinFor(form, form.placed) && (
               <div style={{
                 height: 120, borderRadius: 10, overflow: 'hidden',
                 border: `1px solid ${c.border}`, marginBottom: 14,
@@ -2565,14 +2614,18 @@ const CreateSalePage: React.FC = () => {
   // ADR vendor-booth-sale-onboarding-gate (2026-09-25): the user's own claimed vendor
   // booths, fetched lazily the first time 'BOOTH' is selected as the sale type (same
   // GET /api/vendor-booth/my-booths call MyVendorBoothsCard.tsx already makes). null =
-  // not fetched yet; [] = fetched, zero booths (onboarding panel gate).
+  // not fetched yet (or the last check failed: vendorBoothsError); [] = fetched, zero booths
+  // (onboarding panel gate).
   const [vendorBooths, setVendorBooths] = useState<VendorBoothOption[] | null>(null);
   const [vendorBoothsLoading, setVendorBoothsLoading] = useState(false);
+  const [vendorBoothsError, setVendorBoothsError] = useState(false);
+  const [vendorBoothsAttempt, setVendorBoothsAttempt] = useState(0); // bumped by "Try again"
 
   useEffect(() => {
     if (form.saleType !== 'BOOTH' || vendorBooths !== null || vendorBoothsLoading) return;
     let cancelled = false;
     setVendorBoothsLoading(true);
+    setVendorBoothsError(false);
     api.get('/vendor-booth/my-booths')
       .then(response => {
         if (cancelled) return;
@@ -2580,14 +2633,20 @@ const CreateSalePage: React.FC = () => {
       })
       .catch(() => {
         if (cancelled) return;
-        // Fail closed: treat a fetch failure the same as zero booths rather than silently
-        // letting the organizer past a gate we could not actually verify.
-        setVendorBooths([]);
+        // Fail closed: vendorBooths stays null, which blocks Next and publish just like zero
+        // booths does. It is NOT recorded as zero booths, because that told people who have a
+        // booth to go and get one when only the check had failed.
+        setVendorBoothsError(true);
       })
       .finally(() => {
         if (!cancelled) setVendorBoothsLoading(false);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      // Switching to another sale type mid-check drops this request, so it can never clear the
+      // loading flag itself. Clear it here or switching back to BOOTH would wait forever.
+      setVendorBoothsLoading(false);
+    };
     // Deliberately NOT depending on vendorBooths/vendorBoothsLoading: this effect's own
     // setVendorBoothsLoading(true) call changes vendorBoothsLoading, and if that were a
     // dependency, React tears this effect down (running the cleanup above, which sets
@@ -2597,10 +2656,15 @@ const CreateSalePage: React.FC = () => {
     // rebuilt effect's own guard (vendorBoothsLoading is now true) blocks any replacement
     // fetch from starting, so state gets stuck at {vendorBooths: null, vendorBoothsLoading:
     // true} forever, no matter how many times the request actually succeeds server-side.
-    // Only form.saleType should gate when this effect (re)runs; vendorBooths/
+    // Only form.saleType (or a "Try again" tap, which bumps vendorBoothsAttempt after the last
+    // request has settled) should gate when this effect (re)runs; vendorBooths/
     // vendorBoothsLoading are read once per run purely as one-shot guards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.saleType]);
+  }, [form.saleType, vendorBoothsAttempt]);
+
+  // Step 1 is waiting on the booth check (drives the footer label and validateStep).
+  const checkingVendorBooths =
+    form.saleType === 'BOOTH' && !vendorBoothsError && (vendorBoothsLoading || vendorBooths === null);
 
   // Auto-select silently when exactly one claimed booth exists.
   useEffect(() => {
@@ -2645,15 +2709,14 @@ const CreateSalePage: React.FC = () => {
     // until organizers actually fill in Business Hours.
     const resolvedHours = resolveStructuredHours(hub.organizer?.hours) ?? (hub.hoursText ? parseHoursTextToRange(hub.hoursText) : null);
 
+    const hubAddress = hub.address
+      ? { address: hub.address, city: hub.city ?? '', state: hub.state ?? '', zip: hub.zip ?? '' }
+      : null;
     setForm(f => ({
       ...f,
       hubAutoFillAppliedForBoothId: form.vendorBoothId,
-      ...(hub.address ? { address: hub.address } : {}),
-      ...(hub.city ? { city: hub.city } : {}),
-      ...(hub.state ? { state: hub.state } : {}),
-      ...(hub.zip ? { zip: hub.zip } : {}),
-      ...(hub.lat != null ? { lat: hub.lat } : {}),
-      ...(hub.lng != null ? { lng: hub.lng } : {}),
+      // All of the hub's address or nothing: its position must not end up with a city left over from another draft.
+      ...(hubAddress ? { ...hubAddress, placed: { ...hubAddress, lat: hub.lat, lng: hub.lng } } : {}),
       // Best-effort hours auto-fill (S-hours-never-autofill fix, 2026-09-25; precedence
       // updated same day, structured-hours-preference follow-up): only applied when
       // resolvedHours above found an unambiguous pair, structured or parsed. Otherwise
@@ -2750,6 +2813,25 @@ const CreateSalePage: React.FC = () => {
     return () => clearInterval(id);
   }, [saveDraft]);
 
+  // An address needs its city and state, or nobody ever finds it on the map. A full address typed in the address line is
+  // spread over the empty boxes. False (with a message) when the organizer has to complete or correct it.
+  const checkAddress = (f: WizardFormData): boolean => {
+    if (f.isOnlineOnly) return true;
+    if (!f.address.trim()) {
+      if (f.saleType === 'RETAIL') return true;
+      showToast('Please enter a sale address.', 'error');
+      return false;
+    }
+    const settled = settleAddress(f);
+    if ('problem' in settled) {
+      showToast(settled.problem, 'error');
+      return false;
+    }
+    const { address, city, state, zip } = settled;
+    setForm(prev => ({ ...prev, address, city, state, zip }));
+    return true;
+  };
+
   const validateStep = (step: number): boolean => {
     if (step === 1) {
       if (!form.saleType) {
@@ -2758,6 +2840,10 @@ const CreateSalePage: React.FC = () => {
       }
       // ADR vendor-booth-sale-onboarding-gate (2026-09-25)
       if (form.saleType === 'BOOTH') {
+        if (vendorBoothsError) {
+          showToast("Couldn't check your vendor booths. Tap Try again.", 'error');
+          return false;
+        }
         if (vendorBoothsLoading || vendorBooths === null) {
           showToast('Still checking your vendor booths. Try again in a moment.', 'error');
           return false;
@@ -2796,11 +2882,8 @@ const CreateSalePage: React.FC = () => {
           showToast('Please fix date errors.', 'error');
           return false;
         }
-        if (!form.address.trim()) {
-          showToast('Please enter a sale address.', 'error');
-          return false;
-        }
       }
+      if (!checkAddress(form)) return false;
     }
     return true;
   };
@@ -2841,7 +2924,11 @@ const CreateSalePage: React.FC = () => {
   const buildPayload = (overrideForm?: WizardFormData) => {
     const f = overrideForm ?? form;
     const isRetail = f.saleType === 'RETAIL';
-    const { lat, lng, entranceLat, entranceLng } = f;
+    const { entranceLat, entranceLng } = f;
+    const settled = settleAddress(f);
+    const { address, city, state, zip } = 'problem' in settled ? f : settled;
+    // null is sent too: it tells the server to drop the position of an address saved before and look this one up.
+    const pin = pinFor(f, f.placed);
 
     return {
       title: f.title,
@@ -2857,12 +2944,10 @@ const CreateSalePage: React.FC = () => {
         : f.endDate
           ? new Date(`${f.endDate}T${f.endTime}`).toISOString()
           : undefined,
-      address: f.address || undefined,
-      city: f.city || undefined,
-      state: f.state || undefined,
-      zip: f.zip || undefined,
-      ...(lat !== null ? { lat } : {}),
-      ...(lng !== null ? { lng } : {}),
+      // Always all four, also when empty: a part left out would keep what the saved draft had.
+      address, city, state, zip,
+      lat: pin?.lat ?? null,
+      lng: pin?.lng ?? null,
       photoUrls,
       tags: f.tags,
       notes: f.notes || undefined,
@@ -2897,8 +2982,9 @@ const CreateSalePage: React.FC = () => {
         // status is never accepted by the sale schema; leave it out of the update.
         const { status: _ignored, ...updateBody } = payload;
         void _ignored;
-        const res = await api.put(`/sales/${existing.id}`, updateBody);
-        return { id: existing.id, status: res.data?.status, record: existing };
+        const { data, oldPinKept } = await saveSale(api, existing.id, updateBody);
+        if (oldPinKept) showToast(OLD_PIN_KEPT, 'warning');
+        return { id: existing.id, status: data?.status, record: existing };
       } catch (error: unknown) {
         const status = (error as { response?: { status?: number } })?.response?.status;
         // The remembered sale is gone or no longer ours: forget it and create a new one below.
@@ -2906,7 +2992,8 @@ const CreateSalePage: React.FC = () => {
         rememberServerSale(null);
       }
     }
-    const response = await api.post('/sales', payload);
+    const { lat, lng, ...withoutPin } = payload; // a new sale has no old position to drop
+    const response = await api.post('/sales', lat === null || lng === null ? withoutPin : payload);
     const record: WizardServerSale = {
       id: response.data.id,
       isFirstSaleFreePro: !!response.data.isFirstSaleFreePro,
@@ -2977,21 +3064,27 @@ const CreateSalePage: React.FC = () => {
         // Verify to publish (2026-10-23): the sale itself is saved as a draft (creating one no longer needs a
         // verified email), only publishing does. Send a fresh link once, then let them keep going: add items.
         let linkSent = false;
+        let undeliverable: string | null = null; // we can't mail that address: say so, a link will never arrive
         if (!verificationResentRef.current && user?.email) {
           verificationResentRef.current = true;
           try {
             await api.post('/auth/resend-verification', { email: user.email });
             linkSent = true;
-          } catch {
+          } catch (resendErr) {
             verificationResentRef.current = false;
+            undeliverable = undeliverableEmailMessage(resendErr);
           }
         }
-        showToast(
-          `Your sale is saved as a draft. Verify your email to publish it${
-            linkSent ? `: we just sent a new link to ${user?.email}` : ''
-          }. You can add items while you wait.`,
-          'info'
-        );
+        if (undeliverable) {
+          showToast(`Your sale is saved as a draft. You need to verify your email to publish it. ${undeliverable}`, 'warning');
+        } else {
+          showToast(
+            `Your sale is saved as a draft. Verify your email to publish it${
+              linkSent ? `: we just sent a new link to ${user?.email}` : ''
+            }. You can add items while you wait.`,
+            'info'
+          );
+        }
         clearStoredWizardDraft();
         setServerSale(null);
         router.push(`/organizer/add-items/${savedSaleId}`);
@@ -3005,9 +3098,9 @@ const CreateSalePage: React.FC = () => {
           try {
             await api.post('/auth/resend-verification', { email: user.email });
             showToast(`Please verify your email first. We just sent a new verification link to ${user.email}. Check your inbox and spam folder.`, 'error');
-          } catch {
+          } catch (resendErr) {
             verificationResentRef.current = false;
-            showToast(err.response.data.message || 'Please verify your email address before creating a sale.', 'error');
+            showToast(undeliverableEmailMessage(resendErr) ?? (err.response.data.message || 'Please verify your email address before creating a sale.'), 'error');
           }
         } else {
           showToast(`Please verify your email first. We sent a verification link to ${user?.email ?? 'your email'}. Check your inbox and spam folder.`, 'error');
@@ -3051,6 +3144,11 @@ const CreateSalePage: React.FC = () => {
 
   const handlePublish = async () => {
     if (!validateStep(currentStep)) return;
+    if (!checkAddress(form)) {
+      setCurrentStep(2);
+      window.scrollTo(0, 0);
+      return;
+    }
     setShowPublishDialog(true);
   };
 
@@ -3121,6 +3219,10 @@ const CreateSalePage: React.FC = () => {
       endTime: form.endTime || '15:00',
     };
     setForm(updatedForm);
+    if (!checkAddress(updatedForm)) {
+      setCurrentStep(2);
+      return;
+    }
     showToast(
       form.startDate
         ? 'Switched to Yard Sale. Publishing now…'
@@ -3290,6 +3392,8 @@ const CreateSalePage: React.FC = () => {
                   c={c} form={form} setForm={setForm}
                   vendorBooths={vendorBooths}
                   vendorBoothsLoading={vendorBoothsLoading}
+                  vendorBoothsError={vendorBoothsError}
+                  onRetryVendorBooths={() => setVendorBoothsAttempt(n => n + 1)}
                 />
               )}
               {currentStep === 2 && (
@@ -3336,6 +3440,8 @@ const CreateSalePage: React.FC = () => {
                   ? (isSubmitting ? 'Publishing…' : 'Publish now')
                   : currentStep === 3 && photoUrls.length === 0
                   ? 'Skip photos'
+                  : currentStep === 1 && checkingVendorBooths
+                  ? 'Checking...'
                   : 'Continue'
               }
               warn={

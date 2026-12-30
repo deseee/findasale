@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
-import { useRouter } from 'next/router';
 import Head from 'next/head';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import {
   BarChart,
   Bar,
@@ -57,7 +57,6 @@ interface SaleWithRipples extends RippleSummaryDTO {
  * Displays ripple activity across all organizer's sales.
  */
 export default function RipplesPage() {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const [trendHours, setTrendHours] = useState(24);
@@ -129,11 +128,11 @@ export default function RipplesPage() {
   }, [salesWithRipples, selectedSaleId]);
 
   // Auth guards — after all hooks
+  const needsLogin = !user || !user.roles?.includes('ORGANIZER');
+  useRedirectWhen(!authLoading && needsLogin, '/login');
+
   if (authLoading) return null;
-  if (!user || !user.roles?.includes('ORGANIZER')) {
-    router.push('/login');
-    return null;
-  }
+  if (needsLogin) return null;
 
   const selectedSale = salesWithRipples?.find((s) => s.saleId === selectedSaleId);
 

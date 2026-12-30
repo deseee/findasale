@@ -20,13 +20,15 @@ it('skips a follower who switched the mail off and escapes names and titles', as
   mockSend.mockResolvedValue({});
   mockFindMany.mockResolvedValue([{
     businessName: 'Smith & Sons <Antiques>',
+    timezone: null,
     user: { name: 'S' },
     followers: [follower(1, { emailNewSalesFromFollowed: false }), follower(2, null), follower(3, { emailNewSalesFromFollowed: true })],
-    sales: [{ id: 's1', title: 'Chairs <b>& more</b>', city: 'Springfield', state: 'IL', startDate: new Date(), endDate: new Date(), isOngoing: false }],
+    sales: [{ id: 's1', title: 'Chairs <b>& more</b>', city: 'Springfield', state: 'IL', startDate: new Date('2027-01-02T01:00:00Z'), endDate: new Date('2027-01-03T01:00:00Z'), sourceName: null, isOngoing: false }],
   }]);
   await sendWeeklyCuratorDigest();
   expect(mockSend.mock.calls.map((c: any[]) => c[0].to)).toEqual(['person2@example.com', 'person3@example.com']);
   const { html } = mockSend.mock.calls[0][0];
   expect(html).toContain('Chairs &lt;b&gt;&amp; more&lt;/b&gt;');
   expect(html).not.toContain('<Antiques>');
+  expect(html).toContain('Fri, Jan 1 – Sat, Jan 2'); // 7 PM in Illinois, already the next day in UTC
 });

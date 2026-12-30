@@ -28,9 +28,15 @@
  *
  * RATE-LIMITING WITHOUT A SCHEMA CHANGE: Notification has no batchId column, and
  * this dispatch is under a zero-schema-changes constraint, so "already nagged this
- * batch today" is derived from existing data: notifyAdminsBatchStalled() always
+ * batch" is derived from existing data: notifyAdminsBatchStalled() always
  * embeds the raw batchId in the notification body, so a repeat nag is detected
- * with `body: { contains: batchId }` on rows created in the last 24h.
+ * with `body: { contains: batchId }` on recent rows.
+ *
+ * BACK-OFF (2026-12-29): the check only looked back 24h, so an unanswered batch emailed
+ * every admin every day (one did so for ~100 days). shouldSendStallReminder() now allows
+ * the first reminder at the stall threshold, then at most one per 7 days, and none once
+ * the batch has been untouched for more than 30 days. The batch keeps its status, so it
+ * stays listed on /admin/video-pipeline.
  *
  * notifyAdminsBatchStalled() below is a local, standalone notify helper --
  * deliberately NOT the private notifyAdminsBatchNeedsAttention() in
@@ -124,26 +130,47 @@ async function notifyAdminsBatchStalled(
   }
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const STALL_REMINDER_INTERVAL_DAYS = 7;
+export const STALL_REMINDER_GIVE_UP_DAYS = 30;
+
 /**
- * Has this batch already been nagged (NAG kind only) within the last 24h? Derived
- * from the Notification table instead of a schema column -- see file header.
+ * Pure rule for the "still needs your input" reminder. `lastReminderAt` is the newest
+ * reminder already sent for this batch, or null.
  */
-async function alreadyNaggedToday(batchId: string): Promise<boolean> {
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+export function shouldSendStallReminder(input: {
+  updatedAt: Date;
+  lastReminderAt: Date | null;
+  now: Date;
+  nagDays: number;
+}): boolean {
+  const untouchedMs = input.now.getTime() - input.updatedAt.getTime();
+  if (untouchedMs <= input.nagDays * DAY_MS) return false;
+  if (untouchedMs > STALL_REMINDER_GIVE_UP_DAYS * DAY_MS) return false;
+  if (!input.lastReminderAt) return true;
+  return input.now.getTime() - input.lastReminderAt.getTime() >= STALL_REMINDER_INTERVAL_DAYS * DAY_MS;
+}
+
+/**
+ * When was this batch last nagged (NAG kind only), if within the reminder interval?
+ * Derived from the Notification table instead of a schema column -- see file header.
+ */
+async function lastStallReminderAt(batchId: string, now: Date): Promise<Date | null> {
   const existing = await prisma.notification.findFirst({
     where: {
       type: 'video_batch_stall_nag',
-      createdAt: { gte: since },
+      createdAt: { gte: new Date(now.getTime() - STALL_REMINDER_INTERVAL_DAYS * DAY_MS) },
       body: { contains: batchId },
     },
-    select: { id: true },
+    orderBy: { createdAt: 'desc' },
+    select: { createdAt: true },
   });
-  return !!existing;
+  return existing?.createdAt ?? null;
 }
 
 /** Part (a): re-nag admins on batches that have sat NEEDS_INPUT/AWAITING_REVIEW too long. */
-async function nagStalledHumanBlockedBatches(nagDays: number): Promise<number> {
-  const cutoff = new Date(Date.now() - nagDays * 24 * 60 * 60 * 1000);
+export async function nagStalledHumanBlockedBatches(nagDays: number, now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - nagDays * DAY_MS);
 
   const candidates = await prisma.footageBatch.findMany({
     where: {
@@ -155,12 +182,16 @@ async function nagStalledHumanBlockedBatches(nagDays: number): Promise<number> {
 
   let nagged = 0;
   for (const batch of candidates) {
-    if (await alreadyNaggedToday(batch.id)) {
-      console.log(`[footage-stall] Skipping nag for batch ${batch.id} -- already nagged within last 24h`);
+    const lastReminderAt = await lastStallReminderAt(batch.id, now);
+    if (!shouldSendStallReminder({ updatedAt: batch.updatedAt, lastReminderAt, now, nagDays })) {
+      console.log(
+        `[footage-stall] Skipping nag for batch ${batch.id} -- ` +
+          (lastReminderAt ? `last reminder ${lastReminderAt.toISOString()}` : `untouched for more than ${STALL_REMINDER_GIVE_UP_DAYS} days`)
+      );
       continue;
     }
 
-    const staleDays = Math.round((Date.now() - batch.updatedAt.getTime()) / (24 * 60 * 60 * 1000));
+    const staleDays = Math.round((now.getTime() - batch.updatedAt.getTime()) / DAY_MS);
     const detail =
       batch.status === 'NEEDS_INPUT'
         ? `stuck NEEDS_INPUT for ~${staleDays} day(s) -- ${batch.openQuestion ?? 'a question is staged'}`

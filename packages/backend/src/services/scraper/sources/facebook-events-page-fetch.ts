@@ -44,9 +44,10 @@ export interface FbEventPageData {
   // scrapedMetadata rather than writing junk into address.
   rawPlaceText?: string;
   // true when startDate came from a date-only og:description ("on Saturday,
-  // October 24 2026") with no time of day. Such dates are anchored at 12:00 UTC
-  // (see parseDateFromOgDescription) so they fall on the same calendar day in
-  // every US timezone.
+  // October 24 2026") or a plain JSON-LD day ("2026-10-24") with no time of day.
+  // Such dates, and the endDate beside them, are anchored at 12:00 UTC (see
+  // parseDateFromOgDescription) so they fall on the same calendar day in every
+  // US timezone. Ingest (../index.ts) stores them as days.
   dateOnly?: boolean;
 }
 
@@ -102,16 +103,24 @@ function extractOgTags(html: string): { title?: string; description?: string; up
   };
 }
 
+/** 12:00 UTC on the day an ISO 8601 string names, whatever time follows it. */
+const noonUtcOfDay = (iso: string): Date => new Date(`${iso.trim().slice(0, 10)}T12:00:00.000Z`);
+
 /**
  * Parse a JSON-LD Event's startDate/endDate/location into our shape.
- * JSON-LD dates are ISO 8601 — Date constructor handles them directly.
+ * JSON-LD dates are ISO 8601 — Date constructor handles them directly, except a
+ * plain day ("2026-10-24"), which it reads as midnight UTC: 7 PM the evening before.
  */
 function mapJsonLdToPageData(event: Record<string, any>): FbEventPageData {
   const result: FbEventPageData = {};
 
   if (event.startDate) {
-    const d = new Date(event.startDate);
-    if (!isNaN(d.getTime())) result.startDate = d;
+    const plainDay = /^\s*\d{4}-\d{2}-\d{2}\s*$/.test(event.startDate);
+    const d = plainDay ? noonUtcOfDay(event.startDate) : new Date(event.startDate);
+    if (!isNaN(d.getTime())) {
+      result.startDate = d;
+      if (plainDay) result.dateOnly = true;
+    }
   }
   if (event.endDate) {
     const d = new Date(event.endDate);
@@ -349,6 +358,11 @@ export async function fetchFacebookEventPage(
           result.dateOnly = true;
         }
       }
+    }
+
+    // The start is a day with no time, so the end is read as a day too.
+    if (result.dateOnly && result.endDate) {
+      result.endDate = noonUtcOfDay(String(jsonLdEvent?.endDate));
     }
 
     // ADR-081 address upgrade: the individual event PAGE embeds the same FB

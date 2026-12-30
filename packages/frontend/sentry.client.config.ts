@@ -76,6 +76,16 @@ Sentry.init({
     // Sentry, so this is not something FindA.Sale's own code can trigger or fix. Only 2 events
     // ever, both from one visitor's single session -- not actionable.
     if (msg.includes('Cannot redefine property')) return null;
+    // Known noise: third-party code running in the visitor's browser, never ours. Checked on the
+    // event too, because the SDK can add the "(host)" suffix to the reported message only.
+    //  - "Invalid call to runtime.sendMessage(). Tab not found.": a Safari extension talking to its
+    //    own closed tab. FindA.Sale's pages never call runtime.sendMessage.
+    //  - "Failed to fetch (safesearchinc.com)": adware that redirects searches and wraps fetch.
+    const messages = [msg, event.message ?? '', ...(event.exception?.values ?? []).map((v: any) => v.value ?? '')];
+    if (messages.some((m) =>
+      m.includes('Invalid call to runtime.sendMessage(). Tab not found.') ||
+      m.includes('Failed to fetch (safesearchinc.com)')
+    )) return null;
     return event;
   },
 });

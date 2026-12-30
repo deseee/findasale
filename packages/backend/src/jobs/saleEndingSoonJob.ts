@@ -8,6 +8,7 @@ import { buildEmail } from '../services/emailTemplateService';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { createNotification } from '../lib/notificationService';
 import { escapeHtml } from '../utils/htmlEscape';
+import { formatSaleDateTime } from '../utils/saleTimeZone';
 
 
 interface EmailTemplate {
@@ -17,21 +18,12 @@ interface EmailTemplate {
 
 const getEmailTemplate = (
   saleTitle: string,
-  endDate: Date,
+  endsAt: string,
   city: string,
   saleUrl: string,
   topCategories: string[],
   unsubUrl: string
 ): EmailTemplate => {
-  const formattedDate = endDate.toLocaleString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
-
   const categoryList =
     topCategories.length > 0
       ? topCategories.slice(0, 3).join(', ')
@@ -40,7 +32,7 @@ const getEmailTemplate = (
   const html = buildEmail({
     preheader: `Last chance: ${saleTitle} ends tomorrow`,
     headline: 'Last chance! This sale ends tomorrow',
-    body: `<div style="background: #fef2f2; padding: 16px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #dc2626;"><h3 style="margin-top: 0; color: #333; margin-bottom: 12px;">${escapeHtml(saleTitle)}</h3><p style="margin: 8px 0; color: #666;">${escapeHtml(city)}</p><p style="margin: 8px 0; color: #666;">Ends ${formattedDate}</p><p style="margin: 8px 0; color: #666;">Featured: ${escapeHtml(categoryList)}</p></div>`,
+    body: `<div style="background: #fef2f2; padding: 16px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #dc2626;"><h3 style="margin-top: 0; color: #333; margin-bottom: 12px;">${escapeHtml(saleTitle)}</h3><p style="margin: 8px 0; color: #666;">${escapeHtml(city)}</p><p style="margin: 8px 0; color: #666;">Ends ${endsAt}</p><p style="margin: 8px 0; color: #666;">Featured: ${escapeHtml(categoryList)}</p></div>`,
     ctaText: 'View Sale Now',
     ctaUrl: saleUrl,
     accentColor: '#dc2626',
@@ -81,6 +73,7 @@ export const processSaleEndingSoonNotifications = async (): Promise<void> => {
           select: {
             businessName: true,
             userId: true,
+            timezone: true,
           },
         },
         subscribers: {
@@ -129,6 +122,7 @@ export const processSaleEndingSoonNotifications = async (): Promise<void> => {
           .map(([cat]) => cat);
 
         const saleUrl = `${process.env.FRONTEND_URL || 'https://finda.sale'}/sales/${sale.id}`;
+        const endsAt = formatSaleDateTime(sale, 'endDate');
 
         // NOTE: the email template (and specifically its unsubscribe link) is built
         // PER RECIPIENT inside the subscriber loop below, not once here -- a single
@@ -148,20 +142,11 @@ export const processSaleEndingSoonNotifications = async (): Promise<void> => {
           ).length;
 
           if (itemsRemaining > 0) {
-            const formattedEndDate = sale.endDate.toLocaleString('en-US', {
-              weekday: 'short',
-              month: 'short',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: true,
-            });
-
             createNotification({
               userId: sale.organizer.userId,
               type: 'sale_ending_soon_organizer',
               title: 'Your sale ends soon',
-              body: `"${sale.title}" ends ${formattedEndDate}. ${itemsRemaining} item${itemsRemaining === 1 ? '' : 's'} still unsold.`,
+              body: `"${sale.title}" ends ${endsAt}. ${itemsRemaining} item${itemsRemaining === 1 ? '' : 's'} still unsold.`,
               link: `/organizer/sales/${sale.id}`,
               sendEmail: true,
               emailSubject: `"${sale.title}" ends soon: ${itemsRemaining} item${itemsRemaining === 1 ? '' : 's'} still unsold`,
@@ -235,7 +220,7 @@ export const processSaleEndingSoonNotifications = async (): Promise<void> => {
 
             const emailTemplate = getEmailTemplate(
               sale.title,
-              sale.endDate,
+              endsAt,
               sale.city,
               saleUrl,
               topCategories,
@@ -282,13 +267,7 @@ export const processSaleEndingSoonNotifications = async (): Promise<void> => {
               for (const ps of pushSubs) {
                 await sendPushNotification(ps, {
                   title: `Last chance: ${sale.title}`,
-                  body: `Sale ends tomorrow at ${sale.endDate.toLocaleString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: true,
-                  })}`,
+                  body: `Sale ends tomorrow: ${endsAt}`,
                   url: saleUrl,
                 }, { userId: subscriber.userId, type: 'SALE_ENDING_SOON' }).catch((err) =>
                   console.warn(

@@ -11,6 +11,7 @@ import { CHEATSHEET_PRICES } from '../constants/cheatsheet';
 import { canRemoveWatermark } from '../utils/watermarkPolicy';
 import { lockDownLabelPage } from './labelController'; // security fix 2026-11-04 (#38): no page JS, only data: requests
 import { escapeHtml } from '../utils/htmlEscape'; // security fix 2026-11-04 (#38)
+import { formatSaleDate } from '../utils/saleTimeZone';
 
 // Avery 5160 label dimensions: 1" × 2.625"
 const STICKER_W = 189; // 2.625 inches @ 72 dpi
@@ -238,7 +239,7 @@ export const getYardSignKit = async (req: AuthRequest, res: Response) => {
 
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      include: { organizer: { select: { userId: true, subscriptionTier: true, removeWatermarkEnabled: true } } },
+      include: { organizer: { select: { userId: true, timezone: true, subscriptionTier: true, removeWatermarkEnabled: true } } },
     });
 
     if (!sale) return res.status(404).json({ message: 'Sale not found.' });
@@ -282,16 +283,8 @@ export const getYardSignKit = async (req: AuthRequest, res: Response) => {
     doc.image(qrBuffer, qrX, qrY, { width: qrSize, height: qrSize });
 
     // Date range
-    const startDate = new Date(sale.startDate).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-    const endDate = new Date(sale.endDate).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    const startDate = formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric', year: 'numeric' });
+    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
 
     doc
       .fontSize(18)
@@ -498,7 +491,7 @@ export const getTableTentKit = async (req: AuthRequest, res: Response) => {
 
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      include: { organizer: { select: { userId: true } } },
+      include: { organizer: { select: { userId: true, timezone: true } } },
     });
 
     if (!sale) return res.status(404).json({ message: 'Sale not found.' });
@@ -528,14 +521,8 @@ export const getTableTentKit = async (req: AuthRequest, res: Response) => {
     const PANEL_W = 306;  // each half of the folded tent (612 / 2)
     const TENT_H = 396;   // two tents per letter page (792 / 2)
 
-    const startDate = new Date(sale.startDate).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-    });
-    const endDate = new Date(sale.endDate).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-    });
+    const startDate = formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric' });
+    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric' });
 
     // Format sale type for human display
     const saleTypeLabel: Record<string, string> = {
@@ -688,7 +675,7 @@ export const getTearOffFlyer = async (req: AuthRequest, res: Response) => {
 
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      include: { organizer: { select: { userId: true } } },
+      include: { organizer: { select: { userId: true, timezone: true } } },
     });
 
     if (!sale) return res.status(404).json({ message: 'Sale not found.' });
@@ -724,16 +711,8 @@ export const getTearOffFlyer = async (req: AuthRequest, res: Response) => {
     doc.pipe(res);
 
     // Format dates
-    const startDate = new Date(sale.startDate).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-    const endDate = new Date(sale.endDate).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    const startDate = formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric', year: 'numeric' });
+    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
 
     const TOP_SECTION_HEIGHT = 500;
     const CUT_LINE_Y = TOP_SECTION_HEIGHT;
@@ -1253,7 +1232,7 @@ export const getFullSignKitPDF = async (req: AuthRequest, res: Response) => {
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
       include: {
-        organizer: { select: { userId: true } },
+        organizer: { select: { userId: true, timezone: true } },
       },
     });
 
@@ -1355,16 +1334,8 @@ export const getFullSignKitPDF = async (req: AuthRequest, res: Response) => {
     res.setHeader('Content-Disposition', `attachment; filename="full-sign-kit-${saleId}.pdf"`);
     doc.pipe(res);
 
-    const startDate = new Date(sale.startDate).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-    const endDate = new Date(sale.endDate).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    const startDate = formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric', year: 'numeric' });
+    const endDate = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
 
     // PAGE 1: Yard Sign (identical layout to standalone yard sign)
     const fkQrSize = 500; // ~6.9 inches

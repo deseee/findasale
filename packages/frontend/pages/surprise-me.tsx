@@ -9,7 +9,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
 import api from '../lib/api';
-import { isCloudinaryUrl } from '../lib/imageUtils';
+import { getItemImageUrl, isCloudinaryUrl } from '../lib/imageUtils';
 
 const CATEGORIES = [
   'furniture', 'decor', 'vintage', 'textiles', 'collectibles',
@@ -226,7 +226,7 @@ const SurpriseMePage = () => {
                     {item.photoUrls?.[0] ? (
                       <Image
                         key={item.photoUrls[0]}
-                        src={item.photoUrls[0]}
+                        src={getItemImageUrl(item.photoUrls[0]) ?? item.photoUrls[0]}
                         alt={item.title}
                         fill
                         className="object-cover group-hover:scale-105 transition-transform duration-300"

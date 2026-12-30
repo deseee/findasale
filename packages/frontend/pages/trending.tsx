@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
 import api from '../lib/api';
 import { getSaleImageUrl, getItemImageUrl, isCloudinaryUrl } from '../lib/imageUtils';
+import { formatSaleDate } from '../lib/saleDates';
 import ItemCard from '../components/ItemCard';
 import { SkeletonCard, SkeletonSaleCard } from '../components/SkeletonCards';
 
@@ -26,6 +27,8 @@ interface TrendingSale {
   state: string;
   startDate: string;
   endDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   photoUrls: string[];
   organizer: { name: string };
   _count: { items: number; followers: number; rsvps: number };
@@ -45,7 +48,6 @@ export default function TrendingPage() {
   });
 
   const formatPrice = (p: number) => `$${p.toFixed(2)}`;
-  const formatDate = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
   return (
     <>
@@ -109,7 +111,7 @@ export default function TrendingPage() {
                         <div className="flex items-center gap-3 mt-2 text-xs text-warm-500 dark:text-gray-400">
                           <span>❤️ {sale._count.followers}</span>
                           <span>📦 {sale._count.items} items</span>
-                          <span>📅 {formatDate(sale.startDate)}</span>
+                          <span>📅 {formatSaleDate(sale, 'startDate')}</span>
                         </div>
                       </div>
                     </div>

@@ -23,6 +23,7 @@ export interface SaleWithScore {
   organizerId: string;
   createdAt: Date;
   updatedAt: Date;
+  sourceName: string | null; // for datesAreDayOnly; stripped again in routes/feed.ts
   organizer: {
     id: string;
     businessName: string;
@@ -107,6 +108,7 @@ export async function getPersonalizedFeed(
       organizerId: true,
       createdAt: true,
       updatedAt: true,
+      sourceName: true, // for datesAreDayOnly; stripped again in routes/feed.ts
       organizer: {
         select: {
           id: true,

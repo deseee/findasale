@@ -15,7 +15,7 @@ import { useToast } from './ToastContext';
 import { useAuth } from './AuthContext';
 import { useShopperCart } from '../hooks/useShopperCart';
 import HoldTimer from './HoldTimer';
-import { getThumbnailUrl } from '../lib/imageUtils';
+import { getItemImageUrl, getThumbnailUrl } from '../lib/imageUtils';
 import { SquarePaymentRequestForm } from './SquarePaymentRequestForm';
 import { getAffiliateLinkIdForCheckout } from '../lib/affiliateAttribution';
 
@@ -456,7 +456,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose }) => {
                               <img
                                 src={
                                   hold.item.photoUrls?.[0]
-                                    ? getThumbnailUrl(hold.item.photoUrls[0])
+                                    ? getItemImageUrl(getThumbnailUrl(hold.item.photoUrls[0])) ?? hold.item.photoUrls[0]
                                     : '/images/placeholder.svg'
                                 }
                                 alt={hold.item.title}
@@ -540,7 +540,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose }) => {
                               <div className="w-20 h-20 bg-warm-100 dark:bg-gray-700 rounded-lg overflow-hidden flex items-center justify-center">
                                 {item.photoUrl ? (
                                   <img
-                                    src={getThumbnailUrl(item.photoUrl)}
+                                    src={getItemImageUrl(getThumbnailUrl(item.photoUrl)) ?? item.photoUrl}
                                     alt={item.title}
                                     className="w-full h-full object-cover hover:opacity-90 transition-opacity"
                                   />

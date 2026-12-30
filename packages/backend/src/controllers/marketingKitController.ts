@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { canRemoveWatermark } from '../utils/watermarkPolicy';
+import { formatSaleDate, formatSaleTime, DatedSale, SaleDateField } from '../utils/saleTimeZone';
 
 /**
  * Sale-type label mapping (mirrors the pattern already used in
@@ -17,17 +18,9 @@ const SALE_TYPE_LABELS: Record<string, string> = {
   FLEA_MARKET: 'Flea Market', CONSIGNMENT: 'Consignment Sale',
 };
 
-const formatDate = (dateStr: string | Date): string => {
-  const date = new Date(dateStr);
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).format(date);
-};
+/** "December 18, 2026 at 7:00 PM", or just the date when the listing gives only a day. */
+const formatDate = (sale: DatedSale, field: SaleDateField): string =>
+  [formatSaleDate(sale, field, { month: 'long', day: 'numeric', year: 'numeric' }), formatSaleTime(sale, field)].filter(Boolean).join(' at ');
 
 export const generateMarketingKit = async (req: AuthRequest, res: Response) => {
   try {
@@ -43,7 +36,7 @@ export const generateMarketingKit = async (req: AuthRequest, res: Response) => {
       where: { id },
       include: {
         organizer: {
-          select: { id: true, userId: true, businessName: true, subscriptionTier: true, removeWatermarkEnabled: true },
+          select: { id: true, userId: true, businessName: true, subscriptionTier: true, removeWatermarkEnabled: true, timezone: true },
         },
       },
     });
@@ -152,8 +145,8 @@ export const generateMarketingKit = async (req: AuthRequest, res: Response) => {
       .fillColor('#4b5563')
       .font('Helvetica')
       .fontSize(14)
-      .text(`Start: ${formatDate(sale.startDate)}`, margin, doc.y + 6, { width: contentWidth, align: 'center' })
-      .text(`End:    ${formatDate(sale.endDate)}`, { width: contentWidth, align: 'center' });
+      .text(`Start: ${formatDate(sale, 'startDate')}`, margin, doc.y + 6, { width: contentWidth, align: 'center' })
+      .text(`End:    ${formatDate(sale, 'endDate')}`, { width: contentWidth, align: 'center' });
 
     // ── QR section ─────────────────────────────────────────
     const qrLabelY = doc.y + 26;

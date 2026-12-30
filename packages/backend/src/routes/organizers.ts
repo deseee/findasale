@@ -9,6 +9,8 @@ import { saleHasProFeatures } from '../lib/saleProFeatures'; // 2026-10-23: per-
 import { authenticate, optionalAuthenticate, AuthRequest, checkTierLapse, requireOrganizer, requireAdmin } from '../middleware/auth';
 import { gateSalesForViewer } from '../lib/publicSaleGate';
 import { coarseCoord } from '../lib/saleLocationPrivacy';
+import { organizerPinToSave } from '../lib/addressPin';
+import { lookUpOrganizerPin } from '../services/pinLookupService';
 import { getPerformanceMetricsHandler } from '../controllers/performanceController';
 import { exportOrganizer, exportOrganizerCommerceManagerFeed } from '../controllers/exportController';
 import { getCsvExportHandler } from '../controllers/csvExportController';
@@ -52,6 +54,7 @@ import { notifyAdminsOfClaim, notifyAdminsOfClaimRequest, SYSTEM_SCRAPER_EMAIL }
 import { approveClaim, approvedClaimFor, claimProof, listClaims, rejectClaim } from '../services/claimRequestService';
 import { foreignOnlyOrganizerWhere } from '../lib/foreignListings';
 import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
+import { withSaleDateFields } from '../utils/saleTimeZone';
 
 const router = Router();
 
@@ -564,7 +567,7 @@ router.patch('/me', authenticate, async (req: AuthRequest, res: Response) => {
         ...(organizerTypes !== undefined && { organizerTypes }),
         ...(ebayDefaultShippingPolicyId !== undefined && { ebayDefaultShippingPolicyId }),
         ...(ebayStoreUrl !== undefined && { ebayStoreUrl }),
-        ...(address !== undefined && { address }),
+        ...(address !== undefined && { address, ...organizerPinToSave(organizer, { address }) }),
         ...(skuAppendDate !== undefined && { skuAppendDate }),
         ...(skuAppendCost !== undefined && { skuAppendCost }),
         ...(skuAppendLocation !== undefined && { skuAppendLocation }),
@@ -580,6 +583,7 @@ router.patch('/me', authenticate, async (req: AuthRequest, res: Response) => {
     });
 
     res.json(stripOrganizerCredentials(updated));
+    if (address !== undefined) void lookUpOrganizerPin(updated);
   } catch (error) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ message: 'Validation error', errors: error.errors });
@@ -885,6 +889,8 @@ router.get('/me/sales', authenticate, async (req: AuthRequest, res: Response) =>
         status: true,
         startDate: true,
         endDate: true,
+        state: true,
+        sourceName: true,
         saleType: true,
         qrScanCount: true,
         organizerId: true,
@@ -896,7 +902,10 @@ router.get('/me/sales', authenticate, async (req: AuthRequest, res: Response) =>
 
     // hasProFeatures: PRO/TEAMS, or this sale has the paid $9.99 a-la-carte upgrade (lib/saleProFeatures.ts). The
     // line-queue page uses it to unlock the Virtual Queue for that one sale.
-    res.json(sales.map((s) => ({ ...s, hasProFeatures: saleHasProFeatures(s, organizer) })));
+    res.json(sales.map((s) => ({
+      ...withSaleDateFields({ ...s, organizer: { timezone: organizer.timezone } }),
+      hasProFeatures: saleHasProFeatures(s, organizer),
+    })));
   } catch (error) {
     console.error('Error fetching organizer sales:', error);
     res.status(500).json({ message: 'Server error' });

@@ -18,9 +18,12 @@
  *  - If there is no usable location at all (no city or postal code), or no
  *    startDate, the builder returns null so the caller skips that Event instead of
  *    emitting an invalid one.
+ *  - dates are the day at the sale (saleIsoDate): a Friday 7 PM start written in UTC reads as Saturday.
  *  - organizer is an Organization with the organizer's business name and their public
  *    organizer page (canonical: /organizers/{id}); omitted only when no name exists.
  */
+
+import { saleIsoDate } from '../saleDates';
 
 const SITE_URL = 'https://finda.sale';
 
@@ -103,6 +106,8 @@ export interface ListingEventInput {
   title: string;
   startDate?: string | null;
   endDate?: string | null;
+  saleTimeZone?: string | null;
+  datesAreDayOnly?: boolean | null;
   address?: string | null;
   city?: string | null;
   state?: string | null;
@@ -117,7 +122,7 @@ export interface ListingEventInput {
  * Returns null when the listing cannot produce a valid Event.
  */
 export function buildListingEvent(sale: ListingEventInput): JsonLdNode | null {
-  const startDate = clean(sale.startDate);
+  const startDate = saleIsoDate(sale, 'startDate');
   if (!startDate) return null;
   const location = buildEventPlace({
     placeName: clean(sale.organizer?.businessName) || sale.title,
@@ -128,7 +133,7 @@ export function buildListingEvent(sale: ListingEventInput): JsonLdNode | null {
   });
   if (!location) return null;
   const organizer = buildEventOrganizer(sale.organizer);
-  const endDate = clean(sale.endDate);
+  const endDate = saleIsoDate(sale, 'endDate');
   const image = clean(sale.photoUrl);
   return {
     '@type': 'Event',
@@ -149,6 +154,8 @@ export interface SeriesSaleInput {
   title: string;
   startDate?: string | null;
   endDate?: string | null;
+  saleTimeZone?: string | null;
+  datesAreDayOnly?: boolean | null;
   city?: string | null;
   state?: string | null;
   status?: string | null;
@@ -162,12 +169,12 @@ export function buildSeriesSubEvent(
   sale: SeriesSaleInput,
   organizer: EventOrganizerInput | null | undefined
 ): JsonLdNode | null {
-  const startDate = clean(sale.startDate);
+  const startDate = saleIsoDate(sale, 'startDate');
   if (!startDate) return null;
   const location = buildEventPlace({ city: sale.city, state: sale.state });
   if (!location) return null;
   const org = buildEventOrganizer(organizer);
-  const endDate = clean(sale.endDate);
+  const endDate = saleIsoDate(sale, 'endDate');
   return {
     '@type': 'Event',
     name: sale.title,

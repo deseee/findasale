@@ -10,7 +10,7 @@ import { useShopperCart } from '../hooks/useShopperCart';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 import api from '../lib/api';
-import { getThumbnailUrl } from '../lib/imageUtils';
+import { getItemImageUrl, getThumbnailUrl } from '../lib/imageUtils';
 
 interface ShopperCartDrawerProps {
   isOpen: boolean;
@@ -148,7 +148,7 @@ const ShopperCartDrawer: React.FC<ShopperCartDrawerProps> = ({ isOpen, onClose, 
                       <div className="w-20 h-20 bg-warm-100 dark:bg-gray-700 rounded-lg overflow-hidden flex items-center justify-center">
                         {item.photoUrl ? (
                           <img
-                            src={getThumbnailUrl(item.photoUrl)}
+                            src={getItemImageUrl(getThumbnailUrl(item.photoUrl)) ?? item.photoUrl}
                             alt={item.title}
                             className="w-full h-full object-cover"
                           />

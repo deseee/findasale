@@ -11,6 +11,7 @@ import { sendPushNotification } from '../utils/webpush';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
 import { messageSaleLocation, addressNoteHtml } from '../lib/messageSaleLocation';
+import { formatSaleDateTime } from '../utils/saleTimeZone';
 
 
 interface SaleInfo {
@@ -21,6 +22,8 @@ interface SaleInfo {
   state: string;
   zip?: string | null;
   startDate: Date;
+  endDate: Date;
+  sourceName: string | null;
   organizerId: string;
 }
 
@@ -215,14 +218,7 @@ export const checkFollowsForNewSale = async (sale: SaleInfo): Promise<void> => {
     if (legacyOnlyFollowers.length === 0) return;
 
     const saleUrl = `${process.env.FRONTEND_URL || 'https://finda.sale'}/sales/${sale.id}`;
-    const formattedDate = new Date(sale.startDate).toLocaleString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true,
-    });
+    const formattedDate = formatSaleDateTime({ ...sale, organizer }, 'startDate');
 
     // 2026-10-13: account holders, but the street waits for the day before the sale (organizer time zone, send time).
     const location = messageSaleLocation(sale, organizer.timezone, true, new Date());

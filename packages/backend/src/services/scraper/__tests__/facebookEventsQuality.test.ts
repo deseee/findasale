@@ -397,6 +397,22 @@ describe('event-page place is scoped to the target event id', () => {
     expect(page!.address).toBe('407 NE 6th Street, Hubbard, TX 76648');
     expect([page!.city, page!.state]).toEqual(['Hubbard', 'TX']);
   });
+
+  const datesOf = async (ld: Record<string, string>, og = '') => {
+    mockPage(`<meta property="og:description" content="${og}"><script type="application/ld+json">${JSON.stringify({ '@type': 'Event', ...ld })}</script>`);
+    const page = await fetchFacebookEventPage(`https://www.facebook.com/events/${TARGET}/`, 5000, { requireDate: false });
+    return [page!.startDate?.toISOString(), page!.endDate?.toISOString(), page!.dateOnly === true];
+  };
+  test('plain days in the structured data are days at noon UTC, not midnight', async () => {
+    expect(await datesOf({ startDate: '2027-01-09' })).toEqual(['2027-01-09T12:00:00.000Z', undefined, true]);
+    expect(await datesOf({ startDate: '2027-01-09', endDate: '2027-01-10' })).toEqual(['2027-01-09T12:00:00.000Z', '2027-01-10T12:00:00.000Z', true]);
+    // The end's own day, though it is already the 11th in UTC
+    expect(await datesOf({ startDate: '2027-01-09', endDate: '2027-01-10T20:00:00-05:00' })).toEqual(['2027-01-09T12:00:00.000Z', '2027-01-10T12:00:00.000Z', true]);
+    expect(await datesOf({ endDate: '2027-01-10' }, 'Event by Someone on Saturday, January 9 2027')).toEqual(['2027-01-09T12:00:00.000Z', '2027-01-10T12:00:00.000Z', true]);
+  });
+  test('real times in the structured data are kept', async () => {
+    expect(await datesOf({ startDate: '2027-01-09T09:00:00-05:00', endDate: '2027-01-10T15:00:00-05:00' })).toEqual(['2027-01-09T14:00:00.000Z', '2027-01-10T20:00:00.000Z', false]);
+  });
 });
 
 

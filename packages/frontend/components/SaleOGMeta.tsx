@@ -7,6 +7,7 @@
 
 import Head from 'next/head';
 import { generateSaleOGImage } from '../lib/ogImage';
+import { formatSaleDate } from '../lib/saleDates';
 
 interface Sale {
   id: string;
@@ -14,6 +15,8 @@ interface Sale {
   description?: string;
   startDate?: string;
   endDate?: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   city?: string;
   state?: string;
   saleType?: string;
@@ -90,17 +93,8 @@ export default function SaleOGMeta({
   // Format dates for display
   let dateRange = '';
   if (sale.startDate && sale.endDate) {
-    const start = new Date(sale.startDate);
-    const end = new Date(sale.endDate);
-    const startStr = start.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-    });
-    const endStr = end.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    const startStr = formatSaleDate(sale, 'startDate');
+    const endStr = formatSaleDate(sale, 'endDate', { month: 'short', day: 'numeric', year: 'numeric' });
     dateRange = `${startStr}–${endStr}`;
   }
 
@@ -166,8 +160,8 @@ export default function SaleOGMeta({
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
       <meta property="og:url" content={url} />
-      <meta property="og:type" content="website" />
-      <meta property="og:site_name" content="FindA.Sale" />
+      <meta property="og:type" content="website" key="og:type" />
+      <meta property="og:site_name" content="FindA.Sale" key="og:site_name" />
 
       {/* Twitter Card */}
       <meta name="twitter:card" content="summary_large_image" />

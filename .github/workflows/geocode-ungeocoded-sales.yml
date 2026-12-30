@@ -12,14 +12,15 @@ on:
         required: false
         default: ''
   schedule:
-    # Run 1× daily — backlog now ~165 (was 15,792); 1 run/day handles ~785 new/day intake
-    # 02:00 UTC — after nightly scrapes
-    - cron: '0 2 * * *'
+    # Run 1× daily, after the nightly scrapes. The backend hands out only the sales that are due on the schedule of its own
+    # geocodeBacklogJob (every even hour): new ones, and earlier misses after a day, then after a week. What isn't found here
+    # counts on that schedule too. 03:00 UTC, between two of the job's runs, so that both don't look up the same sales.
+    - cron: '0 3 * * *'
 
 jobs:
   geocode:
     runs-on: ubuntu-24.04
-    timeout-minutes: 360  # 6 hours max — 500 sales × 1.1s/req ≈ 9 min per batch; multiple batches possible
+    timeout-minutes: 360  # 6 hours max — 500 sales × 2 requests × 15 s ≈ 4 hours
 
     steps:
       - name: Fetch batch of ungeocoded sales
@@ -39,7 +40,7 @@ jobs:
           TOTAL=$(python3 -c "import json; d=json.load(open('/tmp/ungeocoded_sales.json')); print(d['total'])")
           echo "sale_count=${SALE_COUNT}" >> $GITHUB_OUTPUT
           echo "total_ungeocoded=${TOTAL}" >> $GITHUB_OUTPUT
-          echo "Fetched ${SALE_COUNT} ungeocoded sales (${TOTAL} total pending)"
+          echo "Fetched ${SALE_COUNT} ungeocoded sales (${TOTAL} total due)"
 
       - name: Geocode addresses via Nominatim + Census fallback
         if: steps.fetch.outputs.sale_count != '0'
@@ -53,59 +54,64 @@ jobs:
           import urllib.error
 
           USER_AGENT = 'FindA.Sale/1.0 (contact@finda.sale)'
-          MIN_NOMINATIM_INTERVAL = 1.1  # seconds — Nominatim ToS: max 1 req/sec
+          MIN_NOMINATIM_INTERVAL = 15  # seconds: OpenStreetMap allows scripts that run regularly 4 requests per minute
+          CANADA = {'AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT'}
           last_nominatim_time = 0
+          nominatim_refused = False  # then it isn't asked again in this run
+          lookup_failed = False  # a lookup for the current sale got no answer, so a miss proves nothing
 
           def nominatim_wait():
               global last_nominatim_time
-              elapsed = time.time() - last_nominatim_time
-              if elapsed < MIN_NOMINATIM_INTERVAL:
+              elapsed = time.monotonic() - last_nominatim_time
+              if last_nominatim_time and elapsed < MIN_NOMINATIM_INTERVAL:
                   time.sleep(MIN_NOMINATIM_INTERVAL - elapsed)
-              last_nominatim_time = time.time()
+              last_nominatim_time = time.monotonic()
+
+          def nominatim_search(params, state, strategy):
+              global nominatim_refused, lookup_failed
+              if nominatim_refused:
+                  lookup_failed = True
+                  return None, None, None
+              nominatim_wait()
+              url = 'https://nominatim.openstreetmap.org/search?' + urllib.parse.urlencode(
+                  {**params, 'format': 'json', 'limit': '1', 'addressdetails': '1'})
+              req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
+              try:
+                  with urllib.request.urlopen(req, timeout=10) as resp:
+                      data = json.loads(resp.read().decode())
+                  if data:
+                      # Like the backend: a Canadian address is never placed in another province.
+                      region = data[0].get('address', {}).get('ISO3166-2-lvl4')
+                      if state not in CANADA or not region or region == f'CA-{state}':
+                          return float(data[0]['lat']), float(data[0]['lon']), strategy
+              except Exception as e:
+                  print(f"  {strategy} error: {e}")
+                  lookup_failed = True
+                  # A web page instead of JSON is a refusal too.
+                  if isinstance(e, ValueError) or getattr(e, 'code', 0) in (403, 429, 503, 509) or getattr(e, 'code', 0) >= 600:
+                      nominatim_refused = True
+                      print("  Nominatim refuses lookups: only the Census is asked from here on")
+              return None, None, None
 
           def nominatim_structured(address, city, state, zip_code):
-              nominatim_wait()
               params = {
                   'street': address,
                   'city': city,
                   'state': state,
-                  'country': 'us',
-                  'format': 'json',
-                  'limit': '1',
+                  'country': 'ca' if state in CANADA else 'us',
               }
               if zip_code:
                   params['postalcode'] = zip_code
-              url = 'https://nominatim.openstreetmap.org/search?' + urllib.parse.urlencode(params)
-              req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
-              try:
-                  with urllib.request.urlopen(req, timeout=10) as resp:
-                      data = json.loads(resp.read().decode())
-                      if data:
-                          return float(data[0]['lat']), float(data[0]['lon']), 'nominatim-structured'
-              except Exception as e:
-                  print(f"  Nominatim structured error: {e}")
-              return None, None, None
+              return nominatim_search(params, state, 'nominatim-structured')
 
-          def nominatim_freetext(full_address):
-              nominatim_wait()
-              params = {
-                  'q': full_address,
-                  'format': 'json',
-                  'limit': '1',
-                  'countrycodes': 'us',
-              }
-              url = 'https://nominatim.openstreetmap.org/search?' + urllib.parse.urlencode(params)
-              req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
-              try:
-                  with urllib.request.urlopen(req, timeout=10) as resp:
-                      data = json.loads(resp.read().decode())
-                      if data:
-                          return float(data[0]['lat']), float(data[0]['lon']), 'nominatim-freetext'
-              except Exception as e:
-                  print(f"  Nominatim freetext error: {e}")
-              return None, None, None
+          def nominatim_freetext(full_address, state):
+              params = {'q': full_address, 'countrycodes': 'ca' if state in CANADA else 'us'}
+              return nominatim_search(params, state, 'nominatim-freetext')
 
           def census_geocode(address, city, state, zip_code):
+              global lookup_failed
+              if state in CANADA:
+                  return None, None, None
               params = {
                   'street': address,
                   'city': city,
@@ -126,6 +132,7 @@ jobs:
                           return float(coords['y']), float(coords['x']), 'census'
               except Exception as e:
                   print(f"  Census error: {e}")
+                  lookup_failed = True
               return None, None, None
 
           with open('/tmp/ungeocoded_sales.json') as f:
@@ -137,13 +144,15 @@ jobs:
               sys.exit(0)
 
           results = []
+          not_found_keys = []
           not_found = 0
 
           for i, sale in enumerate(sales):
+              lookup_failed = False
               sale_id = sale['id']
-              address = sale.get('address', '').strip()
-              city = sale.get('city', '').strip()
-              state = sale.get('state', '').strip()
+              address = (sale.get('address') or '').strip()
+              city = (sale.get('city') or '').strip()
+              state = (sale.get('state') or '').strip().upper()
               zip_code = (sale.get('zip') or '').strip()
               source = sale.get('sourceName', 'unknown')
 
@@ -156,12 +165,13 @@ jobs:
 
               if is_city_only:
                   # Facebook Events city-only record — geocode to city center
-                  city_query = f"{city}, {state}, US"
+                  country = 'Canada' if state in CANADA else 'US'
+                  city_query = f"{city}, {state}, {country}"
                   print(f"[{i+1}/{len(sales)}] City-center geocoding [{source}] {city_query}")
-                  lat, lng, strat = nominatim_freetext(city_query)
+                  lat, lng, strat = nominatim_freetext(city_query, state)
                   if lat is None:
                       # Fallback: try with state spelled out via freetext
-                      lat, lng, strat = nominatim_freetext(f"{city} {state} United States")
+                      lat, lng, strat = nominatim_freetext(f"{city} {state} {'Canada' if state in CANADA else 'United States'}", state)
               else:
                   full_address = f"{address}, {city}, {state}"
                   if zip_code:
@@ -174,21 +184,23 @@ jobs:
 
                   # Strategy 2: Nominatim freetext
                   if lat is None:
-                      lat, lng, strat = nominatim_freetext(full_address)
+                      lat, lng, strat = nominatim_freetext(full_address, state)
 
-                  # Strategy 3: Census (no rate limit)
+                  # Strategy 3: Census (no rate limit, US only)
                   if lat is None:
                       lat, lng, strat = census_geocode(address, city, state, zip_code)
 
               if lat is not None:
-                  results.append({'id': sale_id, 'lat': lat, 'lng': lng})
+                  results.append({'id': sale_id, 'lat': lat, 'lng': lng, 'key': sale.get('key')})
                   print(f"  -> ({lat:.6f}, {lng:.6f}) via {strat}")
               else:
                   not_found += 1
-                  print(f"  -> FAILED — all strategies exhausted")
+                  if not lookup_failed and sale.get('key'):
+                      not_found_keys.append(sale['key'])
+                  print(f"  -> FAILED — {'lookup unavailable' if lookup_failed else 'all strategies exhausted'}")
 
           with open('/tmp/geocoding_results.json', 'w') as f:
-              json.dump({'results': results}, f)
+              json.dump({'results': results, 'notFound': not_found_keys}, f)
 
           print(f"\nDone: {len(results)}/{len(sales)} geocoded, {not_found} not found")
           EOF
@@ -201,14 +213,14 @@ jobs:
             exit 0
           fi
 
-          RESULT_COUNT=$(python3 -c "import json; d=json.load(open('/tmp/geocoding_results.json')); print(len(d['results']))")
+          RESULT_COUNT=$(python3 -c "import json; d=json.load(open('/tmp/geocoding_results.json')); print(len(d['results']) + len(d['notFound']))")
 
           if [ "$RESULT_COUNT" -eq "0" ]; then
-            echo "No geocoded results to post (all addresses failed resolution)"
+            echo "Nothing to post (no address found, and no miss confirmed)"
             exit 0
           fi
 
-          echo "Posting ${RESULT_COUNT} geocoded results to backend..."
+          echo "Posting ${RESULT_COUNT} results (found and confirmed misses) to backend..."
 
           curl -s -f -X POST \
             -H "Content-Type: application/json" \
@@ -216,11 +228,11 @@ jobs:
             -d @/tmp/geocoding_results.json \
             "${{ secrets.RAILWAY_BACKEND_URL }}/api/internal/geocode-ungeocoded-sales/bulk"
 
-          echo "Posted ${RESULT_COUNT} geocoded results"
+          echo "Posted ${RESULT_COUNT} results"
 
       - name: Summary
         run: |
-          echo "Total ungeocoded in DB: ${{ steps.fetch.outputs.total_ungeocoded }}"
+          echo "Ungeocoded sales due: ${{ steps.fetch.outputs.total_ungeocoded }}"
           echo "Batch processed: ${{ steps.fetch.outputs.sale_count }}"
           if [ -f /tmp/geocoding_results.json ]; then
             GEOCODED=$(python3 -c "import json; d=json.load(open('/tmp/geocoding_results.json')); print(len(d['results']))")

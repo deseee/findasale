@@ -12,6 +12,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import {
   useMyAppraisals,
   useAppraisalFeed,
@@ -61,6 +62,9 @@ const AppraisalsPage = () => {
 
 
   // Auth checks
+  const needsLogin = !user || !user.roles?.includes('ORGANIZER');
+  useRedirectWhen(!authLoading && needsLogin, '/login');
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900">
@@ -72,10 +76,7 @@ const AppraisalsPage = () => {
     );
   }
 
-  if (!user || !user.roles?.includes('ORGANIZER')) {
-    router.push('/login');
-    return null;
-  }
+  if (needsLogin) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

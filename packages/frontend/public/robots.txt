@@ -10,5 +10,29 @@ Disallow: /embed/
 Disallow: /internal-ssr/
 Crawl-delay: 2
 
+# AI crawlers, named so their access is explicit. A bot that finds its own name here ignores the
+# "*" group above, so the rules are repeated in full. Keep both groups identical.
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: Bytespider
+Allow: /
+Allow: /organizer/storefront/
+Disallow: /organizer/
+Disallow: /shopper/
+Disallow: /admin/
+Disallow: /api/
+Disallow: /auth/
+Disallow: /embed/
+Disallow: /internal-ssr/
+Crawl-delay: 2
+
 Sitemap: https://finda.sale/sitemap.xml
 Sitemap: https://finda.sale/server-sitemap.xml

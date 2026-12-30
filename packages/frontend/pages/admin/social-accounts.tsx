@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
+import { accessDeniedPath } from '../../lib/loginArrival';
 import api from '../../lib/api';
 
 // Local types (never import from @findasale/shared — breaks Vercel build).
@@ -122,7 +123,7 @@ const AdminSocialAccounts = () => {
   // Admin guard — identical pattern to other admin pages (e.g. demand-signals.tsx).
   useEffect(() => {
     if (!isLoading && (!user || !user.roles?.includes('ADMIN'))) {
-      router.push('/access-denied');
+      router.push(accessDeniedPath());
     }
   }, [user, isLoading, router]);
 

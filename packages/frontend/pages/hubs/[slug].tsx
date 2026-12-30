@@ -32,7 +32,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import dynamic from 'next/dynamic';
 import { format, parseISO } from 'date-fns';
-import { useHub } from '../../hooks/useHubs';
+import { useHub, type HubLinkedSale } from '../../hooks/useHubs';
+import { formatSaleDate } from '../../lib/saleDates';
 
 // Same no-SSR dynamic import pattern used everywhere else SaleMap is rendered
 // (components/SaleMap.tsx wraps SaleMapInner the same way) — Leaflet cannot run
@@ -40,14 +41,11 @@ import { useHub } from '../../hooks/useHubs';
 const SaleMap = dynamic(() => import('../../components/SaleMap'), { ssr: false });
 
 /** "Sat, Oct 24" or "Sat, Oct 24 - Sun, Oct 25" for the linked sale. Bad dates render nothing. */
-function formatSaleDates(start: string, end: string): string {
-  try {
-    const s = format(parseISO(start), 'EEE, MMM d');
-    const e = end ? format(parseISO(end), 'EEE, MMM d') : s;
-    return s === e ? s : `${s} - ${e}`;
-  } catch {
-    return '';
-  }
+function formatSaleDates(sale: HubLinkedSale): string {
+  const options = { weekday: 'short', month: 'short', day: 'numeric' } as const;
+  const start = formatSaleDate(sale, 'startDate', options);
+  const end = formatSaleDate(sale, 'endDate', options) || start;
+  return start === end ? start : `${start} - ${end}`;
 }
 
 export default function HubLandingPage() {
@@ -85,7 +83,7 @@ export default function HubLandingPage() {
         <meta name="description" content={pageDescription} />
         {hub && <meta property="og:title" content={pageTitle} />}
         {hub && <meta property="og:description" content={pageDescription} />}
-        {hub && <meta property="og:type" content="event" />}
+        {hub && <meta property="og:type" content="event" key="og:type" />}
       </Head>
 
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
@@ -175,7 +173,7 @@ export default function HubLandingPage() {
                       <span className="block text-sm text-warm-700 dark:text-gray-300 truncate">
                         {hub.sale.title}
                         {!hub.sale.isOngoing && hub.sale.startDate && (
-                          <> · {formatSaleDates(hub.sale.startDate, hub.sale.endDate)}</>
+                          <> · {formatSaleDates(hub.sale)}</>
                         )}
                       </span>
                     </span>

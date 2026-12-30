@@ -3,7 +3,7 @@
  * Form to create a new sale hub
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -12,6 +12,8 @@ import { useAuth } from '../../../components/AuthContext';
 import { useToast } from '../../../components/ToastContext';
 import { useQueryClient } from '@tanstack/react-query';
 import AddressAutocomplete from '../../../components/AddressAutocomplete';
+import api from '../../../lib/api';
+import { addressLine, knownAddress, locateTypedAddress, splitTypedAddress, type PlacedAddress } from '../../../lib/typedAddress';
 import TierGate from '../../../components/TierGate';
 
 function generateSlug(name: string): string {
@@ -41,9 +43,12 @@ export default function CreateHubPage() {
     phone: '',
     contactEmail: '',
     hoursText: '',
-    lat: 0,
-    lng: 0,
+    /** The address whose position is known: the suggestion picked last, or the line looked up last. */
+    placed: null as PlacedAddress | null,
   });
+  const latestForm = useRef(formData);
+  latestForm.current = formData;
+  const [isLocating, setIsLocating] = useState(false);
 
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const name = e.target.value;
@@ -67,13 +72,24 @@ export default function CreateHubPage() {
       return;
     }
 
-    if (!formData.lat || !formData.lng) {
-      showToast("Please select this hub's address from the suggestions", 'error');
+    setIsLocating(true);
+    const found = await locateTypedAddress(formData.address, formData, [formData.placed], api.get);
+    setIsLocating(false);
+    const { placed, ...latest } = latestForm.current; // may have been corrected during the lookup
+    if (latest.address !== formData.address || placed !== formData.placed) {
+      showToast('The address was changed while we looked it up. Please press Create Hub again.', 'error');
       return;
     }
+    if ('problem' in found) {
+      showToast(found.problem, 'error');
+      return;
+    }
+    const hub = { ...latest, ...found };
+    const { lat: _lat, lng: _lng, ...parts } = found;
+    setFormData((prev) => ({ ...prev, ...parts, placed: found }));
 
     try {
-      const result = await createHubMutation.mutateAsync(formData);
+      const result = await createHubMutation.mutateAsync(hub);
       queryClient.invalidateQueries({ queryKey: ['hubs', 'my'] });
 
       // Redirect to manage page
@@ -83,6 +99,9 @@ export default function CreateHubPage() {
       showToast(err instanceof Error ? err.message : 'Failed to create hub', 'error');
     }
   };
+
+  const shown = knownAddress(formData.address, [formData.placed]);
+  const toLookUp = shown ? null : splitTypedAddress(formData.address, formData);
 
   if (!user?.roles || !user.roles.includes('ORGANIZER')) {
     return (
@@ -180,7 +199,7 @@ export default function CreateHubPage() {
                 <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Venue Address</h3>
                 <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
                   Where is this market or mall located? Start typing and pick your address from the
-                  suggestions below.
+                  suggestions below, or type it in full: street, city, state and ZIP.
                 </p>
 
                 <label htmlFor="address" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
@@ -190,7 +209,7 @@ export default function CreateHubPage() {
                   id="address"
                   name="address"
                   value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value }))}
                   onSuggestionSelected={(suggestion) =>
                     setFormData((prev) => ({
                       ...prev,
@@ -198,8 +217,7 @@ export default function CreateHubPage() {
                       city: suggestion.city,
                       state: suggestion.state,
                       zip: suggestion.zip,
-                      lat: suggestion.lat,
-                      lng: suggestion.lng,
+                      placed: suggestion,
                     }))
                   }
                   placeholder="123 Main St, Grand Rapids, MI"
@@ -207,9 +225,11 @@ export default function CreateHubPage() {
                 />
 
                 <p className="text-sm text-gray-600 dark:text-gray-400 mt-3">
-                  {formData.lat && formData.lng
-                    ? `📍 ${formData.address}`
-                    : "Select an address from the suggestions to set this hub's location"}
+                  {shown
+                    ? `📍 ${addressLine(shown)}`
+                    : toLookUp
+                      ? `We'll look up ${addressLine(toLookUp)} when you save. For another town, type the city, state and ZIP too.`
+                      : 'Without a pick from the suggestions, we look up the typed address when you save. Type it in full: street, city, state and ZIP.'}
                 </p>
               </div>
 
@@ -271,10 +291,10 @@ export default function CreateHubPage() {
               <div className="flex gap-3 pt-6 border-t border-gray-200 dark:border-gray-700">
                 <button
                   type="submit"
-                  disabled={createHubMutation.isPending}
+                  disabled={createHubMutation.isPending || isLocating}
                   className="flex-1 bg-sage-600 hover:bg-sage-700 disabled:opacity-50 text-white font-medium py-3 rounded-lg transition-colors"
                 >
-                  {createHubMutation.isPending ? 'Creating Hub...' : 'Create Hub'}
+                  {createHubMutation.isPending || isLocating ? 'Creating Hub...' : 'Create Hub'}
                 </button>
                 <Link
                   href="/organizer/hubs"

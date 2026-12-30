@@ -8,6 +8,8 @@ import type {
   TeamMember,
   TechnicalAlert,
 } from '../types/commandCenter';
+import { saleDateFields } from '../utils/saleTimeZone';
+import { NO_PHOTOS } from '../utils/photoList';
 
 /**
  * Get Command Center summary for an organizer
@@ -82,6 +84,9 @@ export async function getCommandCenterSummary(
       status: true,
       startDate: true,
       endDate: true,
+      state: true,
+      sourceName: true,
+      organizer: { select: { timezone: true } },
       qrScanCount: true,
       _count: {
         select: {
@@ -213,7 +218,7 @@ export async function getCommandCenterSummary(
     where: {
       saleId: { in: saleIds },
       draftStatus: { not: 'DRAFT' }, listingType: { not: 'CONSIGNOR_TAG' },
-      photoUrls: { equals: [] },
+      OR: NO_PHOTOS,
     },
     _count: { id: true },
   });
@@ -255,6 +260,7 @@ export async function getCommandCenterSummary(
       status: sale.status as 'DRAFT' | 'PUBLISHED' | 'ENDED',
       startDate: sale.startDate.toISOString(),
       endDate: sale.endDate.toISOString(),
+      ...saleDateFields(sale),
       daysUntilStart: Math.round(daysUntilStart),
       itemsListed,
       itemsSold,

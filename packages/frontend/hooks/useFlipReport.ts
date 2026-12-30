@@ -35,6 +35,8 @@ export interface FlipReport {
   saleType: string; // Feature #300
   saleStartDate: string;
   saleEndDate: string;
+  saleTimeZone?: string;
+  datesAreDayOnly?: boolean;
   sellThroughRate: number;
   totalRevenue: number;
   totalCostBasis: number;

@@ -18,6 +18,7 @@ import Head from 'next/head';
 import Skeleton from '../../components/Skeleton';
 import PickupBookingCard from '../../components/PickupBookingCard';
 import { getItemImageUrl } from '../../lib/imageUtils';
+import { formatSaleDate } from '../../lib/saleDates';
 
 const CheckoutSuccessPage = () => {
   const router = useRouter();
@@ -133,7 +134,7 @@ const CheckoutSuccessPage = () => {
   const item = purchase.item;
   const sale = purchase.sale;
   const pickupDates = sale?.startDate && sale?.endDate
-    ? `${new Date(sale.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${new Date(sale.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+    ? `${formatSaleDate(sale, 'startDate')} – ${formatSaleDate(sale, 'endDate')}`
     : null;
   const pickupAddress = sale?.address && sale?.city ? `${sale.address}, ${sale.city}, ${sale.state} ${sale.zip}` : null;
   const organizer = sale?.organizer;

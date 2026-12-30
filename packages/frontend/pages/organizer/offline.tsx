@@ -12,8 +12,8 @@
 import React, { useEffect } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import { useAuth } from '../../components/AuthContext';
+import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import {
   useOfflineStatus,
@@ -39,7 +39,6 @@ const operationTypeColors: Record<SyncOperationType, string> = {
 };
 
 const OfflinePage = () => {
-  const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const offlineStatus = useOfflineStatus();
@@ -48,6 +47,9 @@ const OfflinePage = () => {
   const syncMutation = useTriggerSync();
 
   // Show loading spinner during auth check
+  const needsLogin = !user || !user.roles?.includes('ORGANIZER');
+  useRedirectWhen(!authLoading && needsLogin, '/login');
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-warm-50 dark:bg-gray-900">
@@ -60,10 +62,7 @@ const OfflinePage = () => {
   }
 
   // Redirect if not authenticated or not organizer
-  if (!user || !user.roles?.includes('ORGANIZER')) {
-    router.push('/login');
-    return null;
-  }
+  if (needsLogin) return null;
 
   const handleSync = async () => {
     try {

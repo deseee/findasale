@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Camera, X, Sparkles, Trash2, Tag } from 'lucide-react';
 import { useAuth } from '@/components/AuthContext';
 import { useToast } from '@/components/ToastContext';
+import { getItemImageUrl } from '@/lib/imageUtils';
 import {
   useSubmitCurioScan,
   useCurioFinds,
@@ -167,7 +168,7 @@ function IdentificationCard({ result }: { result: CurioScanResult }) {
               >
                 <div className="w-full aspect-square bg-gray-200 dark:bg-gray-600 flex items-center justify-center overflow-hidden">
                   {listing.imageUrl ? (
-                    <img src={listing.imageUrl} alt={listing.title} className="w-full h-full object-cover" />
+                    <img src={getItemImageUrl(listing.imageUrl) ?? listing.imageUrl} alt={listing.title} className="w-full h-full object-cover" />
                   ) : (
                     <Tag size={20} className="text-gray-400 dark:text-gray-500" />
                   )}

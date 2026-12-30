@@ -42,11 +42,17 @@ export interface PreviewModalProps {
   }) => Promise<void>;
   // May be async: the modal closes only if it resolves, and stays open if it rejects.
   onDelete: (itemId: string) => void | Promise<void>;
+  /** Says what Delete deletes: the item, with photos of it that are not uploaded yet, or only a photo. */
+  deleteQuestion?: string;
   onRetake: (itemId: string) => void;
   // Re-run Smart tagging on this item's already-stored photos (no re-upload).
-  // Optional so existing PreviewModal call sites (e.g. quality/face-detection
-  // retake flows) that don't wire this up keep working unchanged.
+  // Optional so existing PreviewModal call sites (e.g. the quality
+  // retake flow) that don't wire this up keep working unchanged.
   onReanalyze?: (itemId: string) => void;
+  // Sends a photo that failed to upload again. Given only while the parent still holds that photo.
+  onRetryUpload?: () => void;
+  /** The photo that failed may be saved already, so it is not for trying again: the page asks about it. */
+  maybeSaved?: boolean;
   // Parent (owns rapidItems state) tracks in-flight re-analyze per item and
   // passes the current item's loading state down.
   reanalyzing?: boolean;
@@ -61,8 +67,11 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
   onClose,
   onSave,
   onDelete,
+  deleteQuestion = 'Delete this item? This cannot be undone.',
   onRetake,
   onReanalyze,
+  onRetryUpload,
+  maybeSaved = false,
   reanalyzing = false,
   reanalyzeError = null,
 }) => {
@@ -235,13 +244,29 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
         {aiErrored && (
           <div className="bg-red-50 dark:bg-red-950/30 border-b border-red-200 dark:border-red-900 p-4 text-sm text-red-700 dark:text-red-400">
             {item.aiError || 'Analysis failed. Please review and fill in details manually.'}
-            {isUnsavedTemp ? (
+            {isUnsavedTemp && maybeSaved ? (
+              <p className="mt-2 text-xs text-red-800 dark:text-red-300">
+                The photo is kept on this page. Close the camera to see your items and say whether it is there.
+              </p>
+            ) : isUnsavedTemp && onRetryUpload ? (
+              <div className="mt-2">
+                <p className="text-xs text-red-800 dark:text-red-300">
+                  The photo is kept on this page. Try again when you have a signal.
+                </p>
+                <button
+                  onClick={onRetryUpload}
+                  className="mt-3 min-h-[44px] px-4 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-medium transition-colors"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : isUnsavedTemp ? (
               // This item was never actually created server-side -- Re-analyze/Full Edit/
               // Retake all target a real item id and don't work against a temp- placeholder.
               // Delete (in the footer below) is the one action that's actually safe here --
               // it just removes this local placeholder, no server item exists to delete.
               <p className="mt-2 text-xs text-red-800 dark:text-red-300">
-                This photo couldn't be turned into an item. Use Delete below to remove it, then capture the photo again.
+                This photo isn't saved. Use Delete below to remove it.
               </p>
             ) : (
               <div className="flex flex-wrap items-center gap-3 mt-2">
@@ -539,9 +564,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
           {/* Buttons */}
           {showDeleteConfirm ? (
             <div className="pt-4 border-t border-warm-200 dark:border-gray-700 space-y-3">
-              <p className="text-sm text-warm-700 dark:text-warm-300">
-                Delete this item? This cannot be undone.
-              </p>
+              <p className="text-sm text-warm-700 dark:text-warm-300">{deleteQuestion}</p>
               <div className="flex gap-3">
                 <button
                   onClick={() => setShowDeleteConfirm(false)}

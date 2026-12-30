@@ -7,14 +7,12 @@
 //  - everyone else gets "City, ST 12345" plus a short line pointing to the sale page.
 // Items: messages never list an item still inside an early-access / rarity / Legendary window.
 // ---------------------------------------------------------------------------------------------
-import { getSaleAddressGate, isItemEmbargoedForViewer } from './saleLocationPrivacy';
+import { getSaleAddressGate, isItemEmbargoedForViewer, type GatedSaleDates } from './saleLocationPrivacy';
 
-export interface MessageSaleLike {
+export interface MessageSaleLike extends GatedSaleDates {
   address?: string | null;
   city?: string | null;
-  state?: string | null;
   zip?: string | null;
-  startDate: Date | string | null;
 }
 
 export interface MessageSaleLocation {
@@ -39,7 +37,7 @@ export function formatLocality(sale: { city?: string | null; state?: string | nu
 
 /**
  * Location text for one recipient of one message.
- * @param timeZone   the organizer's IANA time zone (Organizer.timezone); null falls back to the default.
+ * @param timeZone   the organizer's IANA time zone (Organizer.timezone); null falls back to the sale's state.
  * @param isAccountHolder true only when the recipient is a real User account.
  * @param now        the send time.
  */
@@ -53,7 +51,7 @@ export function messageSaleLocation(
   const street = clean(sale.address);
   // Online-only / no street on file: nothing to withhold.
   if (!street) return { visible: true, line: locality, locality, note: '' };
-  const gate = getSaleAddressGate({ startDate: sale.startDate }, timeZone, isAccountHolder, now);
+  const gate = getSaleAddressGate(sale, timeZone, isAccountHolder, now);
   if (gate.visible) {
     return { visible: true, line: [street, locality].filter(Boolean).join(', '), locality, note: '' };
   }
