@@ -3,7 +3,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 
 const PrivacyPage = () => {
-  const effectiveDate = 'March 5, 2026';
+  const effectiveDate = 'December 30, 2026';
 
   return (
     <>
@@ -38,6 +38,14 @@ const PrivacyPage = () => {
               We record purchase history, bid history, and payout records. Payment card details are never stored on our
               servers. They are transmitted directly to the applicable payment processor (currently Square) and
               handled under that processor's own PCI-compliant infrastructure. We retain payment processor identifiers (such as transaction IDs and card fingerprints used for fraud prevention) for records and dispute purposes.{/* [ATTORNEY REVIEW: Is retaining processor identifiers and card fingerprints for the 7-year records period acceptable, and does it need separate disclosure or a shorter period?] */}
+            </p>
+
+            <h3 className="text-lg font-semibold text-warm-700 dark:text-warm-300 mb-2">Text Messages</h3>
+            <p className="text-warm-700 dark:text-warm-300 leading-relaxed mb-4">
+              If you ask for text updates about a sale, we collect your mobile number and a record of your consent
+              (when, on which page, and from which device). Texts start only after you reply YES to a confirmation
+              text. Reply STOP to any text to stop them all, or HELP for help. We keep a list of numbers that
+              replied STOP so we don't text them again unless they ask us to.
             </p>
 
             <h3 className="text-lg font-semibold text-warm-700 dark:text-warm-300 mb-2">Location Information</h3>
@@ -79,6 +87,7 @@ const PrivacyPage = () => {
               <li>To send transactional emails (purchase confirmations, payout notices, sale reminders)</li>
               <li>To send weekly curator emails and deal alerts if you subscribe (you can unsubscribe at any time)</li>
               <li>To send push notifications for sales you follow (if you grant permission)</li>
+              <li>To send text messages about a sale you signed up for (you can stop them at any time)</li>
               <li>To detect fraud and enforce our Terms of Service</li>
               <li>To monitor Platform performance via Sentry error tracking</li>
               <li>To improve the Platform through aggregate analytics</li>
@@ -106,6 +115,11 @@ const PrivacyPage = () => {
               </li>
               <li>
                 <strong>Cloudinary:</strong> Item photos are stored and served via Cloudinary's CDN.
+              </li>
+              <li>
+                <strong>Twilio:</strong> Mobile numbers and message text are shared with Twilio to deliver the texts you
+                asked for. We do not share mobile numbers or text message consent with anyone for their own marketing.
+                Organizers who send text updates see only a shortened form of your number, never the full one.
               </li>
               <li>
                 <strong>Sentry:</strong> Error and performance data (which may include anonymized request details) is

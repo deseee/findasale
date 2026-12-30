@@ -9,7 +9,7 @@ const mockPrisma: any = {
 };
 jest.mock('../lib/prisma', () => ({ __esModule: true, prisma: mockPrisma }));
 
-import { searchItems } from '../services/itemSearchService';
+import { searchItems, searchItemSaleIds } from '../services/itemSearchService';
 
 const sqlOf = (call: any[]) => String(call[0]);
 const paramsOf = (call: any[]) => call.slice(1);
@@ -102,5 +102,50 @@ describe('searchItems condition filter', () => {
       { name: 'USED', count: 15 },
       { name: 'PARTS_OR_REPAIR', count: 1 },
     ]);
+  });
+});
+
+describe('searchItemSaleIds', () => {
+  const query = { q: 'oak chair', category: 'Furniture', condition: 'USED', priceMin: 12.5, priceMax: 99 };
+  /** The FROM ... WHERE of a query, without what comes after its filters. */
+  const body = (sql: string) => sql.replace(/\s+/g, ' ').replace(/^.*? FROM /, '').replace(/ ORDER BY .*$/, '').trim();
+  const calls = () => mockPrisma.$queryRawUnsafe.mock.calls as any[][];
+
+  it('finds the sales of exactly the items searchItems counts, once each, in a fixed order and bounded', async () => {
+    await searchItems(query);
+    const count = calls().find((c) => /COUNT\(\*\)/.test(sqlOf(c)))!;
+    mockPrisma.$queryRawUnsafe.mockClear();
+    mockPrisma.item.groupBy.mockClear();
+    mockPrisma.$queryRawUnsafe.mockResolvedValue([{ saleId: 'b' }, { saleId: 'a' }]);
+
+    expect(await searchItemSaleIds(query)).toEqual(['b', 'a']);
+    expect(calls()).toHaveLength(1);
+    expect(mockPrisma.item.groupBy).not.toHaveBeenCalled();
+    const [ids] = calls();
+    expect(body(sqlOf(ids))).toBe(body(sqlOf(count)));
+    expect(sqlOf(ids)).toContain('SELECT DISTINCT i."saleId"');
+    expect(paramsOf(ids)).toEqual([...paramsOf(count), 5000]);
+    expect(sqlOf(ids)).toMatch(new RegExp(`ORDER BY i\\."saleId" DESC LIMIT \\$${paramsOf(ids).length}$`));
+    for (const value of ['oak chair', 'Furniture', '12.5']) expect(sqlOf(ids)).not.toContain(value);
+  });
+
+  it('falls back to plain text matching, with the same gates and filters, when full text search fails', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockPrisma.$queryRawUnsafe.mockRejectedValueOnce(new Error('no such column')).mockResolvedValueOnce([{ saleId: 'a' }]);
+    expect(await searchItemSaleIds(query)).toEqual(['a']);
+    const [fts, plain] = calls();
+    const fromTags = (sql: string) => sql.slice(sql.indexOf('OR o."businessName"'));
+    const gates = (sql: string) => sql.slice(0, sql.indexOf('AND ('));
+    expect(sqlOf(plain)).toContain("i.title ILIKE '%' || $1 || '%'");
+    expect(sqlOf(plain)).not.toContain('plainto_tsquery');
+    expect(gates(sqlOf(plain))).toBe(gates(sqlOf(fts)));
+    expect(fromTags(sqlOf(plain))).toBe(fromTags(sqlOf(fts)));
+    expect(paramsOf(plain)).toEqual(paramsOf(fts));
+    warn.mockRestore();
+  });
+
+  it('asks nothing for a blank search', async () => {
+    expect(await searchItemSaleIds({ q: '  ' })).toEqual([]);
+    expect(calls()).toHaveLength(0);
   });
 });
