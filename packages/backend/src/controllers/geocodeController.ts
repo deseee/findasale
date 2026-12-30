@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { geocodeAddressWithStatus, US_STATE_NAMES } from '../services/geocodingService';
 import { NominatimUnavailableError, searchNominatim } from '../services/nominatimClient';
+import { postalTown } from '../services/postalTown';
+import { geocodedTown } from '../utils/geocodedTown';
 
 // Reverse lookup: full state name -> USPS 2-letter code, built once from the
 // existing US_STATE_NAMES map (geocodingService.ts) so we don't hand-maintain
@@ -78,10 +80,10 @@ export const autocompleteAddress = async (req: Request, res: Response) => {
 
     const results = await suggestionHits(text, typeof countrycodes === 'string' && countrycodes ? countrycodes : 'us');
 
-    const suggestions = results.map((item: any) => {
+    const suggestions = await Promise.all(results.map(async (item: any) => {
       const addr = item.address || {};
       const streetLine = [addr.house_number, addr.road].filter(Boolean).join(' ');
-      const city = addr.city || addr.town || addr.village || '';
+      const city = geocodedTown(addr, text, await postalTown(addr, text));
       const stateCode = stateNameToCode(addr.state);
 
       return {
@@ -93,7 +95,7 @@ export const autocompleteAddress = async (req: Request, res: Response) => {
         state: stateCode,
         postcode: addr.postcode || '',
       };
-    });
+    }));
 
     return res.json(suggestions);
   } catch (error: any) {

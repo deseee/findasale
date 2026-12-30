@@ -10,6 +10,7 @@ import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import Module, { createRequire } from 'node:module';
 import path from 'node:path';
+import { contrast, over, rgb } from './fixtures/contrast';
 
 const { JSDOM } = require('jsdom');
 const g = globalThis as any;
@@ -55,6 +56,9 @@ let afterLook: (() => void) | null = null;
 /** The sign-in cookie, which is gone after a while. A call that needs it gets a new one first (lib/api.ts), as long as the session lives. */
 let signedIn: 'yes' | 'cookie ran out' | 'session ended' = 'yes';
 
+/** What the address search answers. */
+let suggested: object[] = [];
+
 /** Uploads wait for this. */
 let uploading: Promise<void> | null = null;
 let uploaded = 0;
@@ -66,6 +70,7 @@ async function serve(method: string, url: string, body: any) {
     await uploading;
     return { urls: [`photo-${++uploaded}`] };
   }
+  if (url === '/geocode/autocomplete') return suggested;
   if (!url.startsWith('/sales')) return [];
   if (method === 'POST' && !id) {
     // The same key gives the same draft (packages/backend/src/utils/saleCreateKey.ts and its test).
@@ -265,6 +270,7 @@ afterEach(async () => {
   firstSaleIsFree = false;
   uploading = null;
   uploaded = 0;
+  suggested = [];
 });
 
 const live = () => sales.map(({ title, address, status }) => [title, address, status]);
@@ -748,4 +754,52 @@ test('the photo tips have no figures that nobody measured', async () => {
   assert.doesNotMatch(tab.text(), /47%|more saves|view-through/);
   assert.match(tab.text(), /wide room shot/);
   assert.match(tab.text(), /3\+ rooms or sale areas/);
+});
+
+for (const dark of [false, true]) {
+  test(`a picked address reads as it is saved, and its preview can be read in ${dark ? 'dark' : 'light'} mode`, async () => {
+    window.document.documentElement.classList.toggle('dark', dark);
+    try {
+      const tab = await new Tab().open();
+      await tab.pick('YARD');
+      await tab.type(/Sale name/, 'Weekend sale');
+      await tab.click(/^Continue/);
+      suggested = [{
+        display_name: '219, East Michigan Avenue, Paw Paw Township, Van Buren County, Michigan, 49079, United States',
+        lat: '42.2', lon: '-85.9', address: '219 East Michigan Avenue', city: 'Paw Paw', state: 'MI', postcode: '49079',
+      }];
+      await tab.do(() => window.document.getElementById('address').focus());
+      await tab.type(/Sale address/, '219 E Michigan Ave, Paw Paw, MI');
+      await tab.do(() => new Promise((done) => setTimeout(done, 1100)));
+      const option = tab.box.querySelector('[role="option"]');
+      assert.deepEqual(Array.from<any>(option.children).map((line) => line.textContent), ['219 East Michigan Avenue', 'Paw Paw, MI 49079']);
+      await tab.do(() => option.click());
+      assert.deepEqual([/Sale address/, /^City/, /^State/, /^ZIP/].map((label) => tab.field(label).value), ['219 East Michigan Avenue', 'Paw Paw', 'MI', '49079']);
+
+      const preview = Array.from<any>(tab.box.querySelectorAll('div')).find((e) => e.children.length === 0 && /^📍/.test(e.textContent.trim()));
+      const props = preview[Object.keys(preview).find((key) => key.startsWith('__reactProps'))!].style; // jsdom doesn't keep a gradient
+      const grounds = props.background.match(/#[0-9a-f]{6}/gi);
+      assert.equal(grounds.length, 2);
+      const [, r, g_, b, a] = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(props.color) ?? [];
+      for (const ground of grounds.map(rgb)) {
+        const ratio = contrast(r ? over([r, g_, b].map(Number), Number(a), ground) : rgb(props.color), ground);
+        assert.ok(ratio >= 4.5, `${props.color} on ${ground}: ${ratio.toFixed(2)}`);
+      }
+    } finally {
+      window.document.documentElement.classList.remove('dark');
+    }
+  });
+}
+
+test('nothing says how many seconds an item takes: that was never measured', async () => {
+  const tab = await atPhotos();
+  assert.match(tab.text(), /One photo.*Smart tagging suggests a title and price/);
+  assert.doesNotMatch(tab.text(), /\b15 ?s/);
+  await tab.close();
+  localStorage = new Store();
+  const next = await new Tab().open();
+  await next.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  await next.publish();
+  assert.match(next.text(), /Snap one photo and Smart tagging suggests a title and price/);
+  assert.doesNotMatch(next.text(), /seconds per item/);
 });

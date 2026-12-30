@@ -62,6 +62,7 @@ const DARK = {
   warn: '#E0A85B',
   error: '#FF9B8F', // 8.7:1 on surface
   chipBg: 'rgba(255,255,255,0.06)',
+  mapGround: 'linear-gradient(135deg, #19202F 0%, #263044 100%)', // text on it: 11:1 or more
 };
 
 const LIGHT = {
@@ -80,6 +81,7 @@ const LIGHT = {
   warn: '#9A3412', // amber-700: 6.4:1 on bg. Was #A87420, 3.5 to 4.0
   error: '#B42318', // 6.2:1 on surface
   chipBg: 'rgba(20,18,14,0.05)',
+  mapGround: 'linear-gradient(135deg, #e8e2d6 0%, #d6cfc0 100%)', // text on it: 11:1 or more
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1220,9 +1222,9 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
               <div style={{
                 height: 120, borderRadius: 10, overflow: 'hidden',
                 border: `1px solid ${c.border}`, marginBottom: 14,
-                background: 'linear-gradient(135deg, #e8e2d6 0%, #d6cfc0 100%)',
+                background: c.mapGround,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 13, color: c.textDim, fontFamily: 'Inter, sans-serif',
+                fontSize: 13, color: c.text, fontFamily: 'Inter, sans-serif',
               }}>
                 📍 {form.address}
               </div>
@@ -1627,7 +1629,7 @@ function Step3({ c, photoUrls, setPhotoUrls, loading, onRetryLoading }: Step3Pro
             // EstateSales.org: sales with photos "get double and triple the views than sales without".
             // https://estatesales.org/university/take-good-estate-sale-photos
             { stat: '2 to 3×', text: 'the views for sales with photos over sales without, one estate sale site reports. Show 3+ rooms or sale areas so shoppers know what is there.' },
-            { stat: '15s', text: 'per item once you start adding items. Smart tagging suggests a title and price from one photo.' },
+            { stat: 'One photo', text: 'is enough to start an item. Smart tagging suggests a title and price from it.' },
           ].map((t, i) => (
             <div key={i} style={{ fontSize: 12.5, color: c.textDim, fontFamily: 'Inter, sans-serif' }}>
               <div style={{
@@ -2341,7 +2343,7 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
               fontSize: 17, fontWeight: 600, letterSpacing: '-0.01em', color: c.text,
             }}>Add your first item</div>
             <div style={{ fontSize: 13, color: c.textDim, marginTop: 3 }}>
-              Snap a photo and Smart tagging suggests a title and price. Review, save, repeat. About 15 seconds per item.
+              Snap one photo and Smart tagging suggests a title and price. Review, save, repeat.
             </div>
           </div>
           <button

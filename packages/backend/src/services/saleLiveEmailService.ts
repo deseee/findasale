@@ -64,7 +64,7 @@ export async function sendSaleLiveEmail(
     ${buildHero({
       eyebrow: 'Sale published',
       title:   `${escapeHtml(sale.title)} is live on FindA.Sale.`,
-      sub:     `Share it now: sales shared in the first hour average 2&times; more views than ones shared later.`,
+      sub:     `Share it now: the sooner people hear about it, the more time they have to plan a visit.`,
     })}
 
     <!-- Sale link display -->
@@ -89,12 +89,12 @@ export async function sendSaleLiveEmail(
       </table>
     </td></tr>
 
-    <!-- Social proof nudge -->
+    <!-- Why share early -->
     <tr><td style="padding:0 28px 16px;">
       <div style="padding:14px 16px; border-radius:8px; background:${T.accentSoft};">
         <div style="font-size:13.5px; color:${T.ink}; line-height:1.5;">
-          <strong style="color:${T.accent};">2&times; more views</strong> happen on sales shared within the first hour.
-          A single Facebook post or text to friends usually does it.
+          <strong style="color:${T.accent};">Share it early</strong> so friends and neighbors have time to plan a visit and pass it on.
+          A single Facebook post or text to friends is a good start.
         </div>
       </div>
     </td></tr>
@@ -104,7 +104,7 @@ export async function sendSaleLiveEmail(
   `;
 
   const html = baseWrapper({
-    preheader: `2× more views happen in the first hour when you share.`,
+    preheader: `Share your sale early, so shoppers have time to plan a visit.`,
     content,
     unsubLabel: 'Manage organizer notifications',
     unsubUrl,
