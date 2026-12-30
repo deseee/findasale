@@ -11,6 +11,7 @@ const mockFailedNotice = jest.fn();
 const mockLaterNotice = jest.fn();
 const mockUnpaidNotice = jest.fn();
 const mockFind = jest.fn();
+const mockUnansweredNotice = jest.fn();
 
 jest.mock('../../lib/prisma', () => ({
   prisma: {
@@ -41,13 +42,14 @@ jest.mock('../../services/vendorBoothLifecycleNotificationService', () => ({
   notifyBoothRentCharged: jest.fn(async () => undefined),
   notifyBoothRentChargedLater: (...a: any[]) => mockLaterNotice(...a),
   notifyBoothRentUnpaid: (...a: any[]) => mockUnpaidNotice(...a),
+  notifyBoothRentUnanswered: (...a: any[]) => mockUnansweredNotice(...a),
   retryShareRaiseNotices: jest.fn(async () => undefined),
   laterChargeUntil: (d: Date) => new Date(d.getTime() + 60 * 24 * 60 * 60 * 1000),
 }));
 
 import { SquareOnboardingIncompleteError, resolveOrganizerSquareAccessToken } from '../../services/squarePaymentService';
 import { runBoothFeeBilling } from '../vendorBoothFeeBillingCron';
-import { runBoothFeeRetrySweep } from '../vendorBoothFeeRetryCron';
+import { catchUpMonthlyRun, runBoothFeeRetrySweep } from '../vendorBoothFeeRetryCron';
 
 const booth = {
   id: 'b1', hubId: 'h1', boothFee: 50, status: 'CONFIRMED', deletedAt: null,
@@ -72,6 +74,7 @@ beforeEach(() => {
   mockChargeFindMany.mockResolvedValue([]);
   mockLaterNotice.mockResolvedValue({ sent: true });
   mockUnpaidNotice.mockResolvedValue({ sent: true });
+  mockUnansweredNotice.mockResolvedValue({ sent: true });
   mockFind.mockResolvedValue(null);
   mockHold.mockResolvedValue(false);
   mockFailedNotice.mockResolvedValue(undefined);
@@ -275,6 +278,35 @@ describe('part of a month', () => {
   });
 });
 
+describe('a monthly run that was missed or cut off', () => {
+  const january = (day: number) => new Date(Date.UTC(2027, 0, day, 7));
+
+  it('is made up for in the first week, for the same month and with the same amount', async () => {
+    mockCharge.mockResolvedValue({ ok: true, paymentId: 'p1', status: 'COMPLETED' });
+    await catchUpMonthlyRun(january(2));
+    expect(mockCreate.mock.calls[0][0].data).toMatchObject({ periodStart: new Date('2026-12-01T00:00:00Z'), periodEnd: new Date('2027-01-01T00:00:00Z'), amountCents: 5000 });
+    expect(mockCharge).toHaveBeenCalledTimes(1);
+  });
+
+  it('charges nothing for a booth that has its row, and does nothing later in the month', async () => {
+    mockBoothFindMany.mockResolvedValue([{ ...booth, feeCharges: [{ periodEnd: new Date('2027-01-01T00:00:00Z') }] }]);
+    await catchUpMonthlyRun(january(1));
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockCharge).not.toHaveBeenCalled();
+    mockBoothFindMany.mockClear();
+    await catchUpMonthlyRun(january(8));
+    expect(mockBoothFindMany).not.toHaveBeenCalled();
+  });
+
+  it('a second server finds the row taken, and a fault never stops the sweep that follows', async () => {
+    mockCreate.mockRejectedValue(Object.assign(new Error('exists'), { code: 'P2002' }));
+    await catchUpMonthlyRun(january(1));
+    expect(mockCharge).not.toHaveBeenCalled();
+    mockBoothFindMany.mockRejectedValue(new Error('database away'));
+    await expect(catchUpMonthlyRun(january(1))).resolves.toBeUndefined();
+  });
+});
+
 describe('retry sweep', () => {
   const due = {
     id: 'ch1', amountCents: 1234, attemptCount: 0, status: 'PROCESSING', createdAt: new Date('2026-12-01T06:00:00Z'), vendorBooth: booth,
@@ -345,6 +377,7 @@ describe('retry sweep', () => {
     }
     expect(mockCharge).not.toHaveBeenCalled();
     expect(statuses()).toEqual([]);
+    expect(mockUnansweredNotice.mock.calls).toEqual([['ch1'], ['ch1']]); // the notice itself goes out once per row
   });
 
   it('two servers at once: the one that does not get the row charges nothing', async () => {
@@ -386,6 +419,7 @@ describe('retry sweep', () => {
       mockCharge.mockResolvedValue({ ok: false, code: 'CARD_DECLINED', message: 'declined' });
       await sweep(waiting, '2027-01-20T07:00:00Z');
       expect(mockCharge.mock.calls[0][0]).toMatchObject({ amountCents: 1234, attemptNumber: 1, sharedCardId: 'k1' });
+      expect(written().noticeTriedAt).toBeNull(); // free again for a notice about this attempt
       expect(written()).toMatchObject({ status: 'FAILED_RETRYING', attemptCount: 1, nextRetryAt: new Date('2027-01-23T07:00:00Z') });
     });
 
@@ -421,7 +455,10 @@ describe('retry sweep', () => {
       await sweep({ status: 'FAILED_RETRYING', attemptCount: 1, vendorBooth: noSquare, laterChargeNoticeAt: waiting.laterChargeNoticeAt });
       expect(mockUpdateMany.mock.calls[0][0].data.noticeTriedAt).toEqual(waiting.laterChargeNoticeAt);
       mockUpdateMany.mockClear();
+      await sweep({ vendorBooth: noSquare }, '2026-12-02T05:00:00Z');
+      expect(mockUnansweredNotice).not.toHaveBeenCalled(); // less than a day old: Square may be back tomorrow
       await sweep({ vendorBooth: noSquare });
+      expect(mockUnansweredNotice).toHaveBeenCalledWith('ch1');
       (resolveOrganizerSquareAccessToken as jest.Mock).mockRejectedValueOnce(new (SquareOnboardingIncompleteError as any)('x'));
       await sweep({});
       expect(mockUpdateMany).not.toHaveBeenCalled();

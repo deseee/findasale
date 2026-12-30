@@ -38,20 +38,24 @@ export async function checkSaleOverLimit(
 }
 
 /**
- * Check if an item exceeds the organizer's photo limit for their tier
+ * Check if an item exceeds the organizer's photo limit for their tier. Counts the item's own list, which is what the item
+ * pages show. Call it in the transaction that adds the photo: the item's row stays locked until that ends, so of several
+ * photos that come in at once each is counted after the one before it was added.
  */
 export async function checkItemOverPhotoLimit(
   itemId: string,
-  tier: SubscriptionTier
+  tier: SubscriptionTier,
+  tx: any // the client of an extended prisma.$transaction, which is not a plain Prisma.TransactionClient
 ): Promise<{
   isOverLimit: boolean;
   photoCount: number;
   limit: number;
   message?: string;
 }> {
-  const photoCount = await prisma.photo.count({
-    where: { itemId }
-  });
+  const [row]: Array<{ count: number }> = await tx.$queryRaw`
+    SELECT COALESCE(cardinality("photoUrls"), 0)::int AS "count" FROM "Item" WHERE "id" = ${itemId} FOR UPDATE
+  `;
+  const photoCount = row?.count ?? 0;
 
   const limit = getTierLimit(tier, 'photosPerItem');
 

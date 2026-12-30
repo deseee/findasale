@@ -5,7 +5,9 @@
  * - Hold placed on an item
  * - Item sold
  *
- * Simple, non-blocking fire-and-forget emails via Resend.
+ * Simple, non-blocking fire-and-forget emails via Resend. They are sent as 'notice' mail, which has a small daily budget
+ * of its own (lib/transactionalEmailService): once it is used up the email is skipped, and the in-app notification that
+ * the caller creates is what remains.
  */
 
 import { buildEmail } from './emailTemplateService';
@@ -96,14 +98,14 @@ export const sendHoldPlacedAlert = async (data: HoldPlacedAlertData): Promise<vo
       accentColor: '#8FB897', // sage-green
     });
 
-    await subscriberEmailService.emails.send({
-      category: 'transactional',
+    const sent = await subscriberEmailService.emails.send({
+      category: 'notice',
       to: data.organizerEmail,
       subject: `New hold on ${data.itemTitle}`,
       html,
     });
 
-    console.log(`[saleAlert] Hold placed alert sent to ${data.organizerEmail}`);
+    if (sent) console.log(`[saleAlert] Hold placed alert sent to ${data.organizerEmail}`);
   } catch (err) {
     console.error('[saleAlert] Failed to send hold placed alert:', err);
     // Don't throw — this is a best-effort notification
@@ -143,14 +145,14 @@ export const sendHoldPlacedToShopper = async (data: HoldPlacedShopperData): Prom
       accentColor: '#8FB897', // sage-green
     });
 
-    await subscriberEmailService.emails.send({
-      category: 'transactional',
+    const sent = await subscriberEmailService.emails.send({
+      category: 'notice',
       to: data.shopperEmail,
       subject: `Your hold on "${data.itemTitle}" is confirmed`,
       html,
     });
 
-    console.log(`[saleAlert] Hold placed confirmation sent to ${data.shopperEmail}`);
+    if (sent) console.log(`[saleAlert] Hold placed confirmation sent to ${data.shopperEmail}`);
   } catch (err) {
     console.error('[saleAlert] Failed to send hold placed confirmation to shopper:', err);
     // Don't throw — this is a best-effort notification
@@ -182,14 +184,14 @@ export const sendItemSoldAlert = async (data: ItemSoldAlertData): Promise<void> 
       accentColor: '#10b981', // success green
     });
 
-    await subscriberEmailService.emails.send({
-      category: 'transactional',
+    const sent = await subscriberEmailService.emails.send({
+      category: 'notice',
       to: data.organizerEmail,
       subject: `${data.itemTitle} sold for $${data.price.toFixed(2)}`,
       html,
     });
 
-    console.log(`[saleAlert] Item sold alert sent to ${data.organizerEmail}`);
+    if (sent) console.log(`[saleAlert] Item sold alert sent to ${data.organizerEmail}`);
   } catch (err) {
     console.error('[saleAlert] Failed to send item sold alert:', err);
     // Don't throw — this is a best-effort notification
@@ -269,14 +271,14 @@ export const sendHoldStatusToShopper = async (data: HoldStatusShopperData): Prom
       accentColor,
     });
 
-    await subscriberEmailService.emails.send({
-      category: 'transactional',
+    const sent = await subscriberEmailService.emails.send({
+      category: 'notice',
       to: data.shopperEmail,
       subject,
       html,
     });
 
-    console.log(`[saleAlert] Hold ${data.action} email sent to ${data.shopperEmail}`);
+    if (sent) console.log(`[saleAlert] Hold ${data.action} email sent to ${data.shopperEmail}`);
   } catch (err) {
     console.error('[saleAlert] Failed to send hold status email to shopper:', err);
     // Don't throw — best-effort notification

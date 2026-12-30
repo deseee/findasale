@@ -15,13 +15,13 @@ jest.mock('../services/consignorEmailService', () => ({
 }));
 jest.mock('../services/consignorAgreementService', () => ({ renderConsignorAgreementForConsignor: jest.fn() }));
 jest.mock('../services/squareConnectService', () => ({ fetchAndCheckSquareBankFingerprints: jest.fn(async () => undefined) }));
-jest.mock('../services/consignorSquareDisconnectService', () => ({ revokeConsignorSquareConnection: jest.fn(async () => undefined) }));
+jest.mock('../services/consignorSquareDisconnectService', () => ({ revokeConsignorSquareConnection: jest.fn(async () => undefined), revokeForgottenPayoutAccount: jest.fn(async () => undefined) }));
 jest.mock('../utils/tokenCrypto', () => ({ decryptToken: (v: string) => v.replace('enc:', ''), encryptToken: (v: string) => `enc:${v}` }));
 
 import { createHash } from 'crypto';
 import { prisma } from '../lib/prisma';
 import { fetchAndCheckSquareBankFingerprints } from '../services/squareConnectService';
-import { revokeConsignorSquareConnection } from '../services/consignorSquareDisconnectService';
+import { revokeConsignorSquareConnection, revokeForgottenPayoutAccount } from '../services/consignorSquareDisconnectService';
 import {
   announcePendingPayoutAccount,
   confirmPayoutAccountWithCode,
@@ -42,6 +42,7 @@ beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset().mockResolvedValue({ sent: true });
   (fetchAndCheckSquareBankFingerprints as jest.Mock).mockClear();
   (revokeConsignorSquareConnection as jest.Mock).mockClear();
+  (revokeForgottenPayoutAccount as jest.Mock).mockClear();
   ws = fake.seedWorkspace();
 });
 
@@ -127,6 +128,43 @@ describe('which connections need confirming', () => {
     await expect(confirmPayoutAccountWithCode(first)).rejects.toMatchObject({ code: 'LINK_NOT_VALID' });
     await confirmPayoutAccountWithCode(mailedCode());
     expect(c.squareAccountId).toBe('SQ_C');
+  });
+});
+
+describe('an account that was waiting and is forgotten', () => {
+  /** The accounts handed to Square to revoke, in order. */
+  const forgotten = () => (revokeForgottenPayoutAccount as jest.Mock).mock.calls
+      .map(([r]) => r)
+      .filter(Boolean)
+      .map((r: any) => ({ consignorId: r.consignorId, squareAccountId: r.squareAccountId, squareAccessTokenEncrypted: r.squareAccessTokenEncrypted }));
+  const row = (c: any, id: string) => ({ consignorId: c.id, squareAccountId: id, squareAccessTokenEncrypted: `enc:at_${id}` });
+
+  it('replaced by another one: the replaced one is revoked, not the new one', async () => {
+    const c = connected();
+    await saveConsignorSquareAccount(c.id, account('SQ_B'), 'PORTAL');
+    expect(forgotten()).toEqual([]);
+    await saveConsignorSquareAccount(c.id, account('SQ_C'), 'PORTAL');
+    expect(forgotten()).toEqual([row(c, 'SQ_B')]);
+    expect(waiting()[0]).toMatchObject({ squareAccountId: 'SQ_C', squareAccessTokenEncrypted: 'enc:at_SQ_C' });
+  });
+
+  it('dropped because the confirmed account came back, or by the organizer', async () => {
+    const c = connected();
+    await saveConsignorSquareAccount(c.id, account('SQ_B'), 'PORTAL');
+    await saveConsignorSquareAccount(c.id, account('SQ_A'), 'PORTAL');
+    expect(forgotten()).toEqual([row(c, 'SQ_B')]);
+    await saveConsignorSquareAccount(c.id, account('SQ_C'), 'PORTAL');
+    expect((await call(discardConsignorPayoutAccount, c)).body).toEqual({ discarded: true });
+    expect(forgotten()).toEqual([row(c, 'SQ_B'), row(c, 'SQ_C')]);
+    expect((await call(discardConsignorPayoutAccount, c)).body).toEqual({ discarded: false });
+    expect(forgotten()).toHaveLength(2);
+  });
+
+  it('a confirmed change is not forgotten', async () => {
+    const c = connected();
+    await startChange(c);
+    await confirmPayoutAccountWithCode(mailedCode());
+    expect(forgotten()).toEqual([]);
   });
 });
 

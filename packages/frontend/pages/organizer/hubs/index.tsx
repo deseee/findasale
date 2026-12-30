@@ -444,7 +444,7 @@ export default function FleaMarketEventsPage() {
         <div className="text-center">
           <h1 className="text-2xl font-bold text-warm-900 dark:text-gray-100 mb-4">Access Denied</h1>
           <p className="text-warm-600 dark:text-gray-400 mb-6">You must be an organizer to manage events.</p>
-          <Link href="/" className="text-amber-600 hover:text-amber-700 font-medium">Back to Home</Link>
+          <Link href="/" className="text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 font-medium">Back to Home</Link>
         </div>
       </div>
     );

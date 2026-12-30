@@ -402,7 +402,7 @@ export const endAuctions = async () => {
             const paymentSectionHtml = hasWorkingPaymentLink
               ? `
                     <p>Please complete your payment within 48 hours to secure the item.</p>
-                    <a href="${payUrl}" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:16px">
+                    <a href="${escapeHtml(payUrl)}" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:16px">
                       Complete Payment
                     </a>`
               : `

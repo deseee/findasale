@@ -3,6 +3,7 @@ import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService } from '../services/suppressionService';
+import { escapeHtml } from '../utils/htmlEscape';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 // 2026-10-25: aligned Resend rail (finda.sale) instead of the Gmail outreach mailbox.
@@ -116,13 +117,13 @@ export const notifySaleWaitlist = async (req: AuthRequest, res: Response) => {
 <p style="margin:8px 0 0;font-size:15px;color:#fef3c7;">New items just added! 🎉</p>
 </td></tr>
 <tr><td style="padding:28px 32px;">
-<p style="font-size:15px;color:#374151;margin:0 0 16px;">Hi ${entry.user.name},</p>
+<p style="font-size:15px;color:#374151;margin:0 0 16px;">Hi ${escapeHtml(entry.user.name)},</p>
 <p style="font-size:15px;color:#374151;margin:0 0 24px;">
-You're on the waitlist for <strong>${sale.title}</strong>. New items have just been added.
+You're on the waitlist for <strong>${escapeHtml(sale.title)}</strong>. New items have just been added.
 Browse before they sell out!
 </p>
 <div style="text-align:center;margin-top:24px;">
-<a href="${FRONTEND_URL}/sales/${saleId}" style="display:inline-block;background:#d97706;color:#fff;font-size:15px;font-weight:600;padding:12px 28px;border-radius:8px;text-decoration:none;">Browse New Items</a>
+<a href="${FRONTEND_URL}/sales/${escapeHtml(saleId)}" style="display:inline-block;background:#d97706;color:#fff;font-size:15px;font-weight:600;padding:12px 28px;border-radius:8px;text-decoration:none;">Browse New Items</a>
 </div>
 </td></tr>
 </table>

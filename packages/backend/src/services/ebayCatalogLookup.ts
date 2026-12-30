@@ -7,7 +7,8 @@
  */
 
 import { getEbayAccessToken, refreshEbayAccessToken } from '../controllers/ebayController';
-import { findCertainCatalogMatch } from './ebayTaxonomyService';
+import { isEbayRateLimited, trackEbayCall } from '../lib/ebayRateLimiter';
+import { findCertainCatalogMatch, normalizeGtin } from './ebayTaxonomyService';
 
 export interface EbayCatalogResult {
   found: true;
@@ -98,45 +99,72 @@ const ebayProxyHeaders = (): Record<string, string> => {
   return secret ? { 'X-Proxy-Secret': secret } : {};
 };
 
-// ── Main lookup function ────────────────────────────────────────────────────
+// ── Product numbers ─────────────────────────────────────────────────────────
 
-/**
- * Look up a product by barcode using the eBay Browse API.
- *
- * Returns EbayCatalogResult if a match is found, or null if no match / API error.
- * For QR codes (raw text), falls back to a plain title search.
- */
-export async function lookupByBarcode(
-  code: string,
-  codeType: string,
-): Promise<EbayCatalogResult | null> {
-  const token = await getEbayAccessToken();
-  if (!token) {
-    console.warn('[ebayCatalog] No eBay app token available — lookup skipped');
-    return null;
+/** Barcode types that carry a product number (UPC, EAN, ISBN), as the scanners name them. */
+const PRODUCT_NUMBER_TYPES = new Set([
+  'UPC', 'UPC_A', 'UPC-A', 'UPC_E', 'UPC-E',
+  'EAN', 'EAN_13', 'EAN-13', 'EAN_8', 'EAN-8',
+  'ISBN',
+]);
+
+/** The 12-digit UPC-A behind an 8-digit short-form UPC-E. Null when it is not one. */
+function expandUpcE(code: string): string | null {
+  const m = code.match(/^([01])(\d)(\d)(\d)(\d)(\d)(\d)(\d)$/);
+  if (!m) return null;
+  const [, sys, a, b, c, d, e, last, check] = m;
+  if (last <= '2') return `${sys}${a}${b}${last}0000${c}${d}${e}${check}`;
+  if (last === '3') return `${sys}${a}${b}${c}00000${d}${e}${check}`;
+  if (last === '4') return `${sys}${a}${b}${c}${d}00000${e}${check}`;
+  return `${sys}${a}${b}${c}${d}${e}0000${last}${check}`;
+}
+
+/** A scanned product number: `gtin` to compare with, `printed` to ask eBay for. Null when the check digit is wrong. */
+function readProductNumber(raw: string, codeType: string): { gtin: string; printed: string } | null {
+  const digits = raw.replace(/[\s-]/g, '');
+  const full = /^UPC/i.test(codeType) && digits.length === 8 ? expandUpcE(digits) : digits; // an 8-digit UPC is always the short form
+  const gtin = normalizeGtin(full);
+  if (!gtin || !full) return null;
+  if (full.length === 8) return { gtin, printed: full };
+  return { gtin, printed: gtin.startsWith('00') ? gtin.slice(2) : gtin.startsWith('0') ? gtin.slice(1) : gtin };
+}
+
+// ── Which product the listings are ──────────────────────────────────────────
+
+const SEARCH_SIZE = 10;
+/** A plain-text search has no product number behind it, so this many listings have to name the same catalog product. */
+const TEXT_MIN_AGREEING = 3;
+
+const titleWords = (title: unknown): Set<string> =>
+  new Set(String(title ?? '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1));
+
+/** Two listings name the same product: the same eBay catalog number, or, where one has none, mostly the same title words. */
+function sameProduct(a: any, b: any): boolean {
+  if (a?.epid && b?.epid) return String(a.epid) === String(b.epid);
+  const x = titleWords(a?.title);
+  const y = titleWords(b?.title);
+  const shared = Array.from(x).filter((w) => y.has(w)).length;
+  return shared >= 2 && shared >= Math.min(x.size, y.size) / 2;
+}
+
+/** The listing most of the others agree with, and how many (itself included) do. Null unless that is more than half. */
+function agreedListing(listings: any[]): { listing: any; agreeing: number } | null {
+  let best: { listing: any; agreeing: number } | null = null;
+  for (const listing of listings) {
+    const agreeing = 1 + listings.filter((other) => other !== listing && sameProduct(listing, other)).length;
+    if (!best || agreeing > best.agreeing) best = { listing, agreeing };
   }
+  return best && best.agreeing > listings.length / 2 ? best : null;
+}
 
-  // Build query: UPC/EAN/ISBN use the UPC filter for exact match;
-  // QR codes fall back to a plain text search.
-  const isBarcode = ['UPC', 'EAN', 'ISBN', 'EAN_8', 'EAN_13', 'UPC_A', 'UPC_E', 'UPC-A', 'UPC-E'].includes(
-    codeType.toUpperCase(),
-  );
+// ── eBay calls ──────────────────────────────────────────────────────────────
 
-  let searchPath: string;
-  if (isBarcode) {
-    // UPC filter is exact — highest confidence path
-    const encodedCode = encodeURIComponent(code);
-    searchPath =
-      `/buy/browse/v1/item_summary/search?q=${encodedCode}&filter=upc%3A%7B${encodedCode}%7D&limit=1`;
-  } else {
-    // QR / unknown — plain text search, take first result
-    searchPath =
-      `/buy/browse/v1/item_summary/search?q=${encodeURIComponent(code)}&limit=1`;
-  }
-
-  let data: any;
+/** One Browse API read through the proxy, counted against the daily allowance. Null when no usable answer came back. */
+async function browseGet(token: string, path: string): Promise<any | null> {
+  if (isEbayRateLimited()) return null;
   try {
-    const res = await fetch(ebayProxyUrl(searchPath), {
+    trackEbayCall(); // every attempt uses the daily allowance, with or without a match
+    const res = await fetch(ebayProxyUrl(path), {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -144,32 +172,111 @@ export async function lookupByBarcode(
         'X-EBAY-C-MARKETPLACE-ID': 'EBAY_US',
         ...ebayProxyHeaders(),
       },
+      signal: AbortSignal.timeout(15000),
     });
-
     if (!res.ok) {
       const body = await res.text().catch(() => '(unreadable)');
-      console.error(`[ebayCatalog] Browse API ${res.status} for code ${code}: ${body.slice(0, 300)}`);
+      console.error(`[ebayCatalog] Browse API ${res.status}: ${body.slice(0, 300)}`);
       return null;
     }
-
-    data = await res.json();
+    return await res.json();
   } catch (err: any) {
     console.error('[ebayCatalog] Fetch error:', err?.message ?? err);
     return null;
   }
+}
 
-  const items: any[] = data?.itemSummaries ?? [];
-  if (!items.length) {
-    console.log(`[ebayCatalog] No match for code ${code} (type: ${codeType})`);
+// ── Remembered answers ──────────────────────────────────────────────────────
+// The same barcode is often in several photos of one item, and on several copies of it. Only answers eBay gave are kept;
+// a failed call is not an answer.
+
+const ANSWER_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_ANSWERS = 500;
+const answers = new Map<string, { at: number; value: EbayCatalogResult | null }>();
+
+function remember(key: string, value: EbayCatalogResult | null): EbayCatalogResult | null {
+  if (answers.size >= MAX_ANSWERS) {
+    const oldest = answers.keys().next().value;
+    if (oldest !== undefined) answers.delete(oldest);
+  }
+  answers.set(key, { at: Date.now(), value });
+  return value;
+}
+
+/** Test hook: forget the remembered answers. */
+export function _clearBarcodeAnswers(): void {
+  answers.clear();
+}
+
+// ── Main lookup function ────────────────────────────────────────────────────
+
+/**
+ * Look up a product by barcode using the eBay Browse API. Returns a product only when it is certain, otherwise null, so
+ * the seller fills the item in.
+ *
+ * How eBay does this (developer.ebay.com, Browse API): item_summary/search takes the product number in its own `gtin`
+ * parameter, which cannot be combined with q, and has no upc filter. Its results are sellers' listings, carrying a
+ * title, epid and categories but no brand, part number, product number or item specifics; those come from getItem.
+ *
+ *   UPC, EAN, ISBN: the listings found under that number have to be mostly the same product, and the one read in full
+ *     must not state a different number. When it states none, at least two listings have to agree.
+ *   Text (a QR code, say): only when several listings carry the same catalog number and it has every word of the text.
+ *     A web address or a bare number names no product, so nothing is asked.
+ *
+ * At most two calls. `includeItemMeasures` adds the item's own weight and size, for a form the seller reviews; without
+ * it only a packed weight counts, because these fields price the shipping.
+ */
+export async function lookupByBarcode(
+  code: string,
+  codeType: string,
+  opts: { includeItemMeasures?: boolean } = {},
+): Promise<EbayCatalogResult | null> {
+  const isProductNumber = PRODUCT_NUMBER_TYPES.has(codeType.toUpperCase());
+  const number = isProductNumber ? readProductNumber(code, codeType) : null;
+  const text = code.trim();
+  if (isProductNumber && !number) return null; // misread: the check digit does not fit
+  if (!isProductNumber && (/:\/\/|^www\./i.test(text) || titleWords(text).size < 2)) return null;
+
+  const cacheKey = `${number ? `gtin:${number.gtin}` : `text:${text.toLowerCase()}`}|${opts.includeItemMeasures ? 'measures' : ''}`;
+  const known = answers.get(cacheKey);
+  if (known && Date.now() - known.at < ANSWER_TTL_MS) return known.value;
+
+  const token = await getEbayAccessToken();
+  if (!token) {
+    console.warn('[ebayCatalog] No eBay app token available, lookup skipped');
     return null;
   }
 
-  const item = items[0];
-  const aspects: Array<{ name: string; value: string }> = item.localizedAspects ?? [];
+  const query = number ? `gtin=${number.printed}` : `q=${encodeURIComponent(text)}`;
+  const found = await browseGet(token, `/buy/browse/v1/item_summary/search?${query}&limit=${SEARCH_SIZE}`);
+  if (!found) return null;
+  const listings: any[] = (Array.isArray(found.itemSummaries) ? found.itemSummaries : []).filter((l: any) => l?.itemId && l?.title);
+
+  const agreed = agreedListing(listings);
+  if (!agreed) return remember(cacheKey, null);
+  if (!number) {
+    const sameEpid = agreed.listing.epid ? listings.filter((l) => l.epid && String(l.epid) === String(agreed.listing.epid)).length : 0;
+    const named = titleWords(agreed.listing.title);
+    if (sameEpid < TEXT_MIN_AGREEING || !Array.from(titleWords(text)).every((w) => named.has(w))) return remember(cacheKey, null);
+  }
+
+  const item = await browseGet(token, `/buy/browse/v1/item/${encodeURIComponent(String(agreed.listing.itemId))}`);
+  if (!item) return null;
+  if (number) {
+    const stated = typeof item.gtin === 'string' && item.gtin.trim() ? normalizeGtin(item.gtin) : null;
+    if (stated ? stated !== number.gtin : agreed.agreeing < 2) return remember(cacheKey, null);
+  }
+  return remember(cacheKey, toCatalogResult(item, agreed.listing, number?.printed ?? null, !!opts.includeItemMeasures));
+}
+
+/** The product fields of a listing read in full. */
+function toCatalogResult(item: any, listing: any, printed: string | null, includeItemMeasures: boolean): EbayCatalogResult {
+  const aspects: Array<{ name: string; value: string }> = (Array.isArray(item.localizedAspects) ? item.localizedAspects : [])
+    .filter((a: any) => typeof a?.name === 'string' && typeof a?.value === 'string');
 
   // ── Extract weight ──────────────────────────────────────────────────────
   // eBay uses various aspect names; try the most common ones in order.
-  const weightRaw = getAspect(aspects, 'Item Weight', 'Weight', 'Net Weight', 'Shipping Weight');
+  const weightRaw = getAspect(aspects, 'Shipping Weight', 'Package Weight', ...(includeItemMeasures ? ['Item Weight', 'Weight', 'Net Weight'] : []));
   const weightOz = weightRaw ? toOzFromAspect(weightRaw) ?? undefined : undefined;
 
   // ── Extract dimensions ──────────────────────────────────────────────────
@@ -178,7 +285,7 @@ export async function lookupByBarcode(
   let widthIn: number | undefined;
   let heightIn: number | undefined;
 
-  const dimBundled = getAspect(aspects, 'Item Dimensions LxWxH', 'Item Dimensions', 'Dimensions');
+  const dimBundled = includeItemMeasures ? getAspect(aspects, 'Item Dimensions LxWxH', 'Item Dimensions', 'Dimensions') : null;
   if (dimBundled) {
     // Common formats: "10 x 5 x 3 inches", "25.4 x 12.7 x 7.62 cm", "100 x 50 x 30 mm",
     // "2 x 1 x 0.5 ft". Detect unit from string context — defaults to inches only if
@@ -201,7 +308,7 @@ export async function lookupByBarcode(
       widthIn = convert(parts[1]);
       heightIn = convert(parts[2]);
     }
-  } else {
+  } else if (includeItemMeasures) {
     // Try split aspects
     const lRaw = getAspect(aspects, 'Length', 'Item Length');
     const wRaw = getAspect(aspects, 'Width', 'Item Width');
@@ -211,34 +318,27 @@ export async function lookupByBarcode(
     heightIn = hRaw ? toInchesFromAspect(hRaw) ?? undefined : undefined;
   }
 
-  // ── Extract product identifiers ─────────────────────────────────────────
-  // eBay returns productIdentifiers array on some items
-  const productIdentifiers: Array<{ identifierType: string; identifierValue: string }> =
-    item.additionalImages ?? []; // wrong field — use itemAffiliateWebUrl workaround
-  // Actually, identifiers come directly off the item summary:
-  const upc: string | undefined = item.upc ?? undefined;
-  const ean: string | undefined = item.ean ?? undefined;
-  const mpn: string | undefined = item.mpn ?? undefined;
+  // ── Category: the leaf, with its name from the search result or the end of the path ──
+  const categories: Array<{ categoryId: string; categoryName?: string }> = Array.isArray(listing.categories) ? listing.categories : [];
+  const ebayCategoryId: string | undefined = item.categoryId ? String(item.categoryId) : listing.leafCategoryIds?.[0] ? String(listing.leafCategoryIds[0]) : undefined;
+  const pathName = typeof item.categoryPath === 'string' && item.categoryPath.includes('|') ? item.categoryPath.split('|').pop()?.trim() : undefined;
+  const ebayCategoryName = categories.find((c) => ebayCategoryId && String(c.categoryId) === ebayCategoryId)?.categoryName ?? (pathName || undefined);
 
-  // ── Category ─────────────────────────────────────────────────────────────
-  // item.categories is an array; first element is most specific
-  const categories: Array<{ categoryId: string; categoryName: string }> = item.categories ?? [];
-  const topCategory = categories[0];
-
+  const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
   return {
     found: true,
-    title: item.title ?? code,
-    brand: item.brand ?? undefined,
-    mpn: mpn,
-    upc: isBarcode && codeType.toUpperCase().startsWith('UPC') ? code : upc,
-    ean: isBarcode && (codeType.toUpperCase().startsWith('EAN') || codeType.toUpperCase() === 'ISBN') ? code : ean,
+    title: text(item.title) ?? listing.title,
+    brand: text(item.brand),
+    mpn: text(item.mpn),
+    upc: printed?.length === 12 ? printed : undefined,
+    ean: printed && printed.length !== 12 ? printed : undefined,
     weightOz,
     lengthIn,
     widthIn,
     heightIn,
-    productImageUrl: item.image?.imageUrl ?? undefined,
-    ebayCategoryId: topCategory?.categoryId,
-    ebayCategoryName: topCategory?.categoryName,
+    productImageUrl: text(item.image?.imageUrl) ?? text(listing.image?.imageUrl),
+    ebayCategoryId,
+    ebayCategoryName,
   };
 }
 

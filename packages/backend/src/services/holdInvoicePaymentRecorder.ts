@@ -1438,7 +1438,7 @@ export async function markHoldInvoicePaid(
       subject: `Payment received: ${itemList}`,
       html: `
         <h2>Payment Received</h2>
-        <p>Hi ${holdInvoice.organizer.name},</p>
+        <p>Hi ${escapeHtml(holdInvoice.organizer.name)},</p>
         <p>Payment of $${organizerPayout.toFixed(2)} has been received for <strong>${escapeHtml(itemList)}</strong>.</p>
         <p>Payout will be transferred to your ${payoutAccountPhrase} within 1-2 business days.</p>
         <p style="color: #6b7280; font-size: 14px;">Platform fee: $${platformFee} | ${payoutProcessorLabel} fee: $${stripeFeeAmount.toFixed(2)}</p>
