@@ -246,7 +246,8 @@ export function getRankProgress(currentXp: number) {
  */
 export async function checkDailyXpCap(
   userId: string,
-  type: string
+  type: string,
+  tx?: SpendXpTx
 ): Promise<number> {
   const cap = DAILY_XP_CAPS[type as keyof typeof DAILY_XP_CAPS];
   if (!cap) return Number.MAX_SAFE_INTEGER; // No cap for this type
@@ -255,7 +256,8 @@ export async function checkDailyXpCap(
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
 
-    const todayXp = await prisma.pointsTransaction.aggregate({
+    const client: Prisma.TransactionClient = (tx ?? prisma) as Prisma.TransactionClient;
+    const todayXp = await client.pointsTransaction.aggregate({
       where: {
         userId,
         type,
@@ -276,6 +278,13 @@ export async function checkDailyXpCap(
     return 0; // Fail closed: return 0 on error to block awards
   }
 }
+
+/** The ledger type a monthly cap counts and pays, for the caps whose name is not the ledger type itself. */
+const CAP_LEDGER_TYPES: Partial<Record<keyof typeof MONTHLY_XP_CAPS, string>> = {
+  AUCTION: 'AUCTION_WIN',
+  ORGANIZER_CLAIMED_MONTHLY: 'SHOPPER_INTRODUCED_ORGANIZER_CLAIMED',
+};
+const capLedgerType = (cap: string): string => CAP_LEDGER_TYPES[cap as keyof typeof MONTHLY_XP_CAPS] ?? cap;
 
 /**
  * Check if user has reached monthly XP cap for a given type
@@ -299,7 +308,7 @@ export async function checkMonthlyXpCap(
     const monthXp = await client.pointsTransaction.aggregate({
       where: {
         userId,
-        type,
+        type: capLedgerType(type),
         createdAt: {
           gte: monthStart,
         },
@@ -346,20 +355,27 @@ export async function withUserXpLock<T>(userId: string, fn: (tx: Prisma.Transact
 /**
  * Award XP whose type has a monthly cap in MONTHLY_XP_CAPS. The Hunt Pass multiplier is applied first and the result
  * clamped to what is left this month, so the cap holds for pass holders too. Null when nothing was awarded. Never throws.
+ * once: at most one award ever for the sale or item in context. It takes its own lock, so never call it inside withUserXpLock.
  */
 export async function awardCappedXp(
   userId: string,
   type: keyof typeof MONTHLY_XP_CAPS & string,
   baseXp: number,
-  context?: Omit<NonNullable<Parameters<typeof awardXp>[3]>, 'preMultipliedHuntPassXp'>
+  context?: Omit<NonNullable<Parameters<typeof awardXp>[3]>, 'preMultipliedHuntPassXp'>,
+  once?: 'sale' | 'item'
 ): Promise<Awaited<ReturnType<typeof awardXp>>> {
+  const ledgerType = capLedgerType(type);
   try {
     return await withUserXpLock(userId, async (tx) => {
+      if (once) {
+        const subject = once === 'sale' ? { saleId: context?.saleId ?? null } : { itemId: context?.itemId ?? null };
+        if (await tx.pointsTransaction.findFirst({ where: { userId, type: ledgerType, ...subject }, select: { id: true } })) return null;
+      }
       const remaining = await checkMonthlyXpCap(userId, type, tx);
       if (remaining <= 0) return null;
       const user = await tx.user.findUnique({ where: { id: userId }, select: HUNT_PASS_SELECT });
       const xp = Math.min(withHuntPassBonus(user, baseXp), remaining);
-      return awardXp(userId, type, xp, { ...context, preMultipliedHuntPassXp: true }, tx);
+      return awardXp(userId, ledgerType, xp, { ...context, preMultipliedHuntPassXp: true }, tx);
     });
   } catch (error) {
     console.error(`[xpService] Capped ${type} award failed for user ${userId}:`, error);

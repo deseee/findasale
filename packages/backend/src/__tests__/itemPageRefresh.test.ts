@@ -1,15 +1,19 @@
 /**
  * Which saved public pages are made again when an item changes (services/itemPageRefreshService.ts): the item page and
- * the sale page when the item goes away from the public or comes back, nothing for a change shoppers cannot see.
+ * the sale page when the item goes away from the public or comes back, nothing for a change shoppers cannot see. The
+ * city, category, tag and inspiration pages that list it follow once, for all changes of a short while together.
  */
 const mockTrigger = jest.fn();
 const mockDebounced = jest.fn();
+const mockSales = jest.fn();
+jest.mock('../lib/prisma', () => ({ prisma: { sale: { findMany: (...a: unknown[]) => mockSales(...a) } } }));
 jest.mock('../services/revalidationService', () => ({
+  citySlugFromCityState: (city: string, state: string) => (city ? `${city}-${state}`.toLowerCase() : null),
   triggerRevalidation: (...a: unknown[]) => mockTrigger(...a),
   debouncedTriggerSaleAndCityRevalidation: (...a: unknown[]) => mockDebounced(...a),
 }));
 
-import { pagesToRefresh, refreshItemPages, salesWithNewHeldItem, type PageItem } from '../services/itemPageRefreshService';
+import { MAX_LIST_PATHS, pagesToRefresh, refreshItemPages, refreshListPages, salesWithNewHeldItem, type PageItem } from '../services/itemPageRefreshService';
 
 const HOUR = 3600000;
 const NOW = new Date('2026-12-29T12:00:00Z');
@@ -21,8 +25,12 @@ const item = (over: Partial<PageItem> = {}): PageItem => ({
 const HELD = { isLegendary: true, legendaryVisibleAt: at(12) };
 const BOTH = ['/items/i1', '/sales/s1'];
 
-beforeEach(() => {
+beforeEach(async () => {
   mockTrigger.mockReset().mockResolvedValue(undefined);
+  mockSales.mockReset().mockResolvedValue([]);
+  await refreshListPages(); // empty what the test before this one left waiting
+  mockTrigger.mockClear();
+  mockSales.mockClear();
   mockDebounced.mockReset();
 });
 
@@ -93,6 +101,51 @@ describe('refreshItemPages', () => {
     const quiet = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     mockTrigger.mockRejectedValue(new Error('page server down'));
     await expect(refreshItemPages([item()], [])).resolves.toBeUndefined();
+    quiet.mockRestore();
+  });
+});
+
+describe('the pages that list many items', () => {
+  const HIDDEN = { isActive: false };
+  const paths = () => mockTrigger.mock.calls.flatMap((c: any[]) => c[0] as string[]);
+
+  it('one refresh for a bulk change: every city, category and curated tag once', async () => {
+    const lots = [...Array(300).keys()].map((i) => item({ id: `i${i}`, saleId: `s${i % 3}`, category: i % 2 ? 'Furniture' : 'Home & Garden', tags: ['oak', 'my own tag'] }));
+    mockSales.mockResolvedValue([{ city: 'Paw-Paw', state: 'MI' }, { city: 'Paw-Paw', state: 'MI' }, { city: null, state: null }]);
+    await refreshItemPages(lots, lots.map((lot) => ({ ...lot, ...HIDDEN })));
+    await refreshItemPages([item({ id: 'later', category: 'Furniture' })], []);
+    mockTrigger.mockClear();
+    await refreshListPages();
+    expect(mockSales).toHaveBeenCalledTimes(1);
+    expect(mockSales.mock.calls[0][0].where).toEqual({ id: { in: ['s0', 's1', 's2'] } });
+    expect(paths().sort()).toEqual([
+      '/categories/Furniture', '/categories/Home%20%26%20Garden', '/categories/furniture', '/city/paw-paw-mi', '/inspiration', '/tags/oak',
+    ]);
+    mockTrigger.mockClear();
+    await refreshListPages(); // nothing left
+    expect(mockTrigger).not.toHaveBeenCalled();
+  });
+
+  it('waits for nothing when nobody can see the change', async () => {
+    await refreshItemPages([item({ category: 'Furniture' })], [item({ category: 'Tools' })]);
+    await refreshItemPages([], [item({ ...HELD, category: 'Furniture' })]); // a first publish is on no saved list
+    await refreshListPages();
+    expect(paths()).toEqual([]);
+  });
+
+  it('is bounded, sent in small groups, and does without the city when it cannot be looked up', async () => {
+    const quiet = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lots = [...Array(200).keys()].map((i) => item({ id: `i${i}`, category: `Category ${i}` }));
+    await refreshItemPages(lots, []);
+    mockTrigger.mockClear();
+    mockSales.mockRejectedValue(new Error('database down'));
+    await refreshListPages();
+    expect(paths()).toHaveLength(MAX_LIST_PATHS);
+    expect(paths()[0]).toBe('/inspiration');
+    expect(Math.max(...mockTrigger.mock.calls.map((c: any[]) => c[0].length))).toBeLessThanOrEqual(4);
+    await refreshItemPages([item({ category: 'Furniture' })], []);
+    mockTrigger.mockRejectedValue(new Error('page server down'));
+    await expect(refreshListPages()).resolves.toBeUndefined();
     quiet.mockRestore();
   });
 });

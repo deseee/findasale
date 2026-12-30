@@ -6,6 +6,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { effectiveRank, RANK_THRESHOLDS } from '../lib/explorerRank';
+import { goodStandingWhere } from '../lib/huntPass';
 import { getSeasonXpLeaders, seasonStartFor } from '../services/seasonStandingsService';
 import { opaqueUserId } from '../utils/opaqueUserId';
 import { publicMemberLabel } from '../utils/publicDisplayName';
@@ -81,6 +82,7 @@ export const getHallOfFame = async (req: Request, res: Response) => {
           { explorerRank: 'GRANDMASTER' },
           { guildXp: { gte: RANK_THRESHOLDS.GRANDMASTER } },
         ],
+        ...goodStandingWhere(), // as in the season list below it
       },
       select: {
         id: true,

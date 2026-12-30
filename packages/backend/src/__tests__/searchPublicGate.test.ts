@@ -46,6 +46,7 @@ jest.mock('../middleware/rateLimiter', () => ({
 import searchRouter from '../routes/search';
 import { searchItems, getItemCategories } from '../services/itemSearchService';
 import { searchItemsHandler } from '../controllers/searchController';
+import { optionalAuthenticate } from '../middleware/auth';
 import { matchesWhere } from './helpers/prismaWhereMatcher';
 
 void searchRouter;
@@ -215,6 +216,44 @@ describe('signed-in shoppers: their own early access, and nobody else gets their
     expect(mockPrisma.item.findMany.mock.calls[0][0].select.rarity).toBe(true); // the badge on the card
   });
 
+  it.each([
+    ['a Hunt Pass', PASS, ALL],
+    ['Sage rank', SAGE, ['legendaryNotYet', 'oldRare', 'visible']],
+    ['no early access', NEWCOMER, PUBLIC],
+    ['nobody signed in', undefined, PUBLIC],
+  ])('category browse and photo search with %s', async (_label, user, ids) => {
+    for (const [method, path, req] of [
+      ['get', '/categories/:category', { params: { category: 'Furniture' }, query: {} }],
+      ['post', '/visual', { file: { buffer: Buffer.from('x') } }],
+    ] as const) {
+      mockPrisma.item.findMany.mockClear();
+      const res = makeRes();
+      await handler(method, path)({ ...req, user }, res);
+      expect(res.statusCode).toBe(200);
+      expect(visibleIds(mockPrisma.item.findMany.mock.calls[0][0].where)).toEqual(ids);
+      expect(res.set.mock.calls).toEqual(user ? [PRIVATE] : []);
+    }
+    expect(visibleIds(mockPrisma.item.count.mock.calls[0][0].where)).toEqual(ids); // the total too
+  });
+
+  it('GET /api/search/random uses the rule of item search for whoever asks', async () => {
+    const run = async (user?: unknown) => {
+      mockPrisma.$queryRaw.mockClear();
+      const res = makeRes();
+      await handler('get', '/random')({ query: {}, user }, res);
+      expect(res.statusCode).toBe(200);
+      return { sql: mockPrisma.$queryRaw.mock.calls[0][0].sql as string, cache: res.set.mock.calls };
+    };
+    const pass = await run(PASS);
+    expect(pass.sql).not.toMatch(/earlyAccessUntil|INTERVAL/);
+    expect(pass.sql).toContain('i."deletedAt" IS NULL'); // the other gates stay
+    expect(pass.cache).toEqual([PRIVATE]);
+    expect((await run(SAGE)).sql).toContain(`"legendaryVisibleAt" > NOW() + INTERVAL '4 hours'`);
+    const visitor = await run();
+    expect(visitor.sql).toContain('"legendaryVisibleAt" > NOW())');
+    expect(visitor.cache).toEqual([]);
+  });
+
   it('GET /api/items/search passes the shopper to the list, the count and the facets', async () => {
     const seen = async (user?: unknown) => {
       jest.clearAllMocks();
@@ -248,9 +287,10 @@ describe('signed-in shoppers: their own early access, and nobody else gets their
     expect(visitor.facets).toEqual([PUBLIC, PUBLIC]);
   });
 
-  it('both searches read who is asking', () => {
-    const route = mockRoutes.find((r) => r.method === 'get' && r.path === '/');
-    expect(route!.handlers).toHaveLength(3); // limiter, optional sign-in, search
+  it('every search reads who is asking', () => {
+    for (const path of ['/', '/categories/:category', '/random', '/visual']) {
+      expect(mockRoutes.find((r) => r.path === path)!.handlers).toContain(optionalAuthenticate);
+    }
   });
 });
 

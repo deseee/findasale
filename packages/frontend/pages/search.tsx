@@ -21,6 +21,7 @@ import ItemSearch from '../components/ItemSearch';
 import FilterSidebar from '../components/FilterSidebar';
 import { normalizeConditionFilterValue } from '../lib/shopperCondition';
 import { parseRarityFilterValue } from '../lib/rarityFilter';
+import { dollarsToCents, filtersToSave } from '../lib/searchAddress';
 import ItemSearchResults from '../components/ItemSearchResults';
 import ItemCard from '../components/ItemCard'; // Feature 67: Use main ItemCard with social proof
 import { getItemImageUrl } from '../lib/imageUtils';
@@ -264,7 +265,7 @@ const SearchPage = () => {
     setVisualResults(data);
   };
 
-  // Save the current query + active filters as a Saved Search.
+  // Save the current query + active filters as a Saved Search. The Items tab has filters of its own.
   // POSTs { name, filters } to match the backend contract (savedSearchController.ts).
   const handleSaveSearch = async () => {
     if (!user) {
@@ -272,21 +273,27 @@ const SearchPage = () => {
       router.push('/login');
       return;
     }
-    if (!q || q.length < 2) {
+    const onItemsTab = tab === 'items';
+    const query = (onItemsTab && itemFilters.q.trim()) || q;
+    if (query.length < 2) {
       showToast('Enter a search first, then save it.', 'info');
       return;
     }
 
-    const savedFilters: Record<string, unknown> = { q };
-    if (filters.category) savedFilters.category = filters.category;
-    if (filters.condition) savedFilters.condition = filters.condition;
-    if (filters.saleStatus && filters.saleStatus !== 'all') savedFilters.saleStatus = filters.saleStatus;
-    if (filters.priceMin !== null) savedFilters.priceMin = filters.priceMin;
-    if (filters.priceMax !== null) savedFilters.priceMax = filters.priceMax;
+    const { category, condition, rarity } = onItemsTab ? itemFilters : filters;
+    const savedFilters = filtersToSave({
+      q: query,
+      category,
+      condition,
+      rarity,
+      saleStatus: onItemsTab ? '' : filters.saleStatus,
+      priceMin: onItemsTab ? dollarsToCents(itemFilters.priceMin) : filters.priceMin,
+      priceMax: onItemsTab ? dollarsToCents(itemFilters.priceMax) : filters.priceMax,
+    });
 
     setIsSavingSearch(true);
     try {
-      await api.post('/saved-searches', { name: q, filters: savedFilters });
+      await api.post('/saved-searches', { name: query, filters: savedFilters });
       showToast('Search saved! View it under Saved Searches.', 'success');
     } catch (error) {
       console.error('Error saving search:', error);

@@ -20,8 +20,9 @@ import {
 
 // 2026-10-13: search never lists or counts an item still inside an early-access window for this viewer (Hunt Pass
 // embargo, fresh RARE / LEGENDARY rarity delay, Legendary before legendaryVisibleAt). SQL mirror of
-// notEmbargoedForViewerWhere (lib/saleLocationPrivacy), used by every raw query below. No viewer: the public rule.
-function notEmbargoedSql(viewer: unknown): string {
+// notEmbargoedForViewerWhere (lib/saleLocationPrivacy), used by every raw query below and by GET /api/search/random.
+// No viewer: the public rule. The item table must be aliased i.
+export function notEmbargoedSql(viewer: unknown): string {
   const { everything, headStartHours } = viewerEarlyAccess(viewer);
   if (everything) return '';
   const hours = Math.trunc(headStartHours); // from utils/rankUtils, never from the request

@@ -52,8 +52,9 @@ export const toggleSaleRSVP = async (req: AuthRequest, res: Response) => {
         console.warn('[achievement] Failed to check SALE_ATTENDED:', err)
       );
 
-      // XP for the RSVP, up to MONTHLY_XP_CAPS.RSVP. Never throws, so it cannot fail the RSVP.
-      await awardCappedXp(req.user.id, 'RSVP', XP_AWARDS.RSVP, { saleId, description: `RSVP to sale: ${sale.title}` });
+      // XP for the RSVP: once per sale, however often it is taken back and given again, up to MONTHLY_XP_CAPS.RSVP.
+      // Never throws, so it cannot fail the RSVP.
+      await awardCappedXp(req.user.id, 'RSVP', XP_AWARDS.RSVP, { saleId, description: `RSVP to sale: ${sale.title}` }, 'sale');
 
       // Send DISCOVERY notification (Feature #154)
       try {

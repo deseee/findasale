@@ -46,7 +46,7 @@ Know someone running estate sales, yard sales, auctions, or flea markets who isn
 Use the built-in share button on any sale page to post it to social media or send it to a contact. XP awarded once per sale, within the limits listed in the Guild Primer.
 
 **10. RSVP to an upcoming sale.**
-Find a sale that hasn't started yet and tap RSVP. Lets the organizer know you're coming and earns you XP.
+Find a sale that hasn't started yet and tap RSVP. Lets the organizer know you're coming and earns you XP. Each sale pays once.
 
 **11. Complete a trade.**
 Trade an item with another shopper through the platform. XP awarded when the trade is marked complete by both parties.

@@ -9,6 +9,7 @@ import { useEffect, useRef } from 'react';
 import api from '../lib/api';
 import { normalizeConditionFilterValue } from '../lib/shopperCondition';
 import { parseRarityFilterValue, type RarityFilterValue } from '../lib/rarityFilter';
+import { centsToDollars, dollarsToCents } from '../lib/searchAddress';
 import { useAuth } from '../components/AuthContext';
 
 export interface ItemSearchFilters {
@@ -79,7 +80,7 @@ export function useItemSearch(filters: ItemSearchFilters) {
   });
 }
 
-/** Read initial filters from URL query params */
+/** Read initial filters from URL query params. Prices are cents there, as on the other tabs and in saved searches. */
 export function filtersFromQuery(query: Record<string, string | string[] | undefined>): ItemSearchFilters {
   return {
     q: (query.q as string) || '',
@@ -87,8 +88,8 @@ export function filtersFromQuery(query: Record<string, string | string[] | undef
     // Old bookmarked values (excellent, Very Good, poor ...) read as the condition they mean today.
     condition: normalizeConditionFilterValue(query.condition),
     rarity: parseRarityFilterValue(query.rarity),
-    priceMin: (query.priceMin as string) || '',
-    priceMax: (query.priceMax as string) || '',
+    priceMin: centsToDollars(query.priceMin),
+    priceMax: centsToDollars(query.priceMax),
     sort: ((query.sort as string) || 'relevance') as ItemSearchFilters['sort'],
     offset: query.offset ? parseInt(query.offset as string, 10) : 0,
   };
@@ -111,8 +112,10 @@ export function useFilterSync(filters: ItemSearchFilters, enabled: boolean) {
     if (filters.category) params.set('category', filters.category);
     if (filters.condition) params.set('condition', filters.condition);
     if (filters.rarity) params.set('rarity', filters.rarity);
-    if (filters.priceMin) params.set('priceMin', filters.priceMin);
-    if (filters.priceMax) params.set('priceMax', filters.priceMax);
+    const priceMin = dollarsToCents(filters.priceMin);
+    const priceMax = dollarsToCents(filters.priceMax);
+    if (priceMin !== null) params.set('priceMin', String(priceMin));
+    if (priceMax !== null) params.set('priceMax', String(priceMax));
     if (filters.sort !== 'relevance') params.set('sort', filters.sort);
     if (filters.offset > 0) params.set('offset', String(filters.offset));
 

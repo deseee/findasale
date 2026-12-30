@@ -54,9 +54,7 @@ jest.mock('../lib/tierEnforcement', () => ({ checkItemOverPhotoLimit: (...a: unk
 jest.mock('../services/xpService', () => ({
   getSpendableXp: (...a: unknown[]) => mockGetSpendableXp(...a),
   spendXp: (...a: unknown[]) => mockSpendXp(...a),
-  awardXp: jest.fn(),
-  applyHuntPassMultiplier: jest.fn(),
-  checkMonthlyXpCap: jest.fn(),
+  awardCappedXp: jest.fn(),
   XP_AWARDS: {},
 }));
 jest.mock('../services/descriptionMerger', () => ({

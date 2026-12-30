@@ -31,8 +31,7 @@ jest.mock('../services/itemSaleGuard', () => {
 });
 jest.mock('../lib/tierEnforcement', () => ({ checkItemOverPhotoLimit: jest.fn() }));
 jest.mock('../services/xpService', () => ({
-  getSpendableXp: jest.fn(), spendXp: jest.fn(), awardXp: jest.fn(), applyHuntPassMultiplier: jest.fn(),
-  checkMonthlyXpCap: jest.fn(), XP_AWARDS: {},
+  getSpendableXp: jest.fn(), spendXp: jest.fn(), awardCappedXp: jest.fn(), XP_AWARDS: {},
 }));
 jest.mock('../services/descriptionMerger', () => ({ composeDescription: jest.fn(), stripShippingPhrases: (t: string) => t }));
 jest.mock('../services/webhookService', () => ({ fireWebhooks: jest.fn().mockResolvedValue(undefined) }));

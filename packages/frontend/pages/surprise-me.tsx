@@ -9,6 +9,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
 import api from '../lib/api';
+import { useAuth } from '../components/AuthContext';
 import { getItemImageUrl, isCloudinaryUrl } from '../lib/imageUtils';
 
 const CATEGORIES = [
@@ -55,12 +56,14 @@ const formatPrice = (price: number | null) =>
     : 'Price TBD';
 
 const SurpriseMePage = () => {
+  const { user } = useAuth();
   const [maxPrice, setMaxPrice] = useState('');
   const [category, setCategory] = useState('');
   const [seed, setSeed] = useState(0); // bumping this triggers a re-fetch for new random results
 
   const { data, isLoading, isError, isFetching } = useQuery<SerendipityResponse>({
-    queryKey: ['serendipity', maxPrice, category, seed],
+    // Per person: a pass or a rank opens items early, so one member's finds are never shown to the next.
+    queryKey: ['serendipity', user?.id ?? null, maxPrice, category, seed],
     queryFn: async () => {
       const params: Record<string, string> = { limit: '12' };
       if (maxPrice) params.maxPrice = maxPrice;

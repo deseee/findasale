@@ -2,7 +2,7 @@ import cron from 'node-cron';
 import { gateCardCharge, defaultGateDeps } from '../services/restrictedItem/cardPaymentGate'; // 2026-11-06 restricted-item card gate
 import { cronGuard } from '../utils/cronGuard';
 import { prisma } from '../lib/prisma';
-import { awardXp, applyHuntPassMultiplier, XP_AWARDS, checkMonthlyXpCap } from '../services/xpService'; // Explorer's Guild XP awards
+import { awardCappedXp, XP_AWARDS } from '../services/xpService'; // Explorer's Guild XP awards
 import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService } from '../services/suppressionService';
 import { createNotification } from '../services/notificationService';
@@ -337,17 +337,9 @@ export const endAuctions = async () => {
 
       // Award XP to shopper for winning auction — flat 20 XP, no value multiplier (D-XP-009)
       if (result.highestBid) {
-        const baseXp = XP_AWARDS.AUCTION_WIN;
-        // Apply Hunt Pass 1.5x multiplier if active
-        const totalXp = await applyHuntPassMultiplier(result.highestBid.userId, baseXp);
-
-        // Check monthly cap for AUCTION awards
+        // Up to MONTHLY_XP_CAPS.AUCTION. The auction is settled and committed by now, so nothing here can undo it.
         try {
-          const monthlyRemaining = await checkMonthlyXpCap(result.highestBid.userId, 'AUCTION');
-          if (monthlyRemaining > 0) {
-            const xpToAward = Math.min(totalXp, monthlyRemaining);
-            await awardXp(result.highestBid.userId, 'AUCTION_WIN', xpToAward, { itemId: result.item.id, saleId: result.item.sale!.id, preMultipliedHuntPassXp: true });
-          }
+          await awardCappedXp(result.highestBid.userId, 'AUCTION', XP_AWARDS.AUCTION_WIN, { itemId: result.item.id, saleId: result.item.sale!.id });
         } catch (err) {
           console.error('[XP] Failed to award XP for auction win:', err);
         }

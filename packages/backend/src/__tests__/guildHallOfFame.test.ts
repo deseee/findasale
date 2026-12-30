@@ -149,6 +149,7 @@ describe('getHallOfFame', () => {
     await getHallOfFame({} as any, makeRes());
     const where = mockUserFindMany.mock.calls[0][0].where;
     expect(where.OR).toEqual([{ explorerRank: 'GRANDMASTER' }, { guildXp: { gte: 12000 } }]);
+    expect(where).toMatchObject({ fraudSuspect: false, suspendedAt: null, deletedAt: null }); // as on the season board
     expect(mockPassportFindMany).not.toHaveBeenCalled(); // nobody to look up
   });
 
@@ -200,14 +201,14 @@ describe('getHallOfFame seasonal board (season XP earned)', () => {
     expect(board[0].userId.startsWith('hof_')).toBe(true);
   });
 
-  it('queries positive ledger rows since Jan 1 UTC for Sage+ non-suspect members, grouped and limited', async () => {
+  it('queries positive ledger rows since Jan 1 UTC for Sage+ members in good standing, grouped and limited', async () => {
     await getHallOfFame({} as any, makeRes());
     const q = mockGroupBy.mock.calls[0][0];
     expect(q.by).toEqual(['userId']);
     expect(q.where.points).toEqual({ gt: 0 });
     expect(q.where.createdAt.gte.toISOString()).toBe(seasonStartFor(new Date()).toISOString());
     expect(q.where.type).toEqual({ not: 'BOOST_REFUND' }); // given back, not earned
-    expect(q.where.user).toEqual({ OR: [{ explorerRank: { in: ['SAGE', 'GRANDMASTER'] } }, { guildXp: { gte: 5000 } }], fraudSuspect: false });
+    expect(q.where.user).toEqual({ OR: [{ explorerRank: { in: ['SAGE', 'GRANDMASTER'] } }, { guildXp: { gte: 5000 } }], fraudSuspect: false, suspendedAt: null, deletedAt: null });
     expect(q.orderBy).toEqual({ _sum: { points: 'desc' } });
     expect(q.take).toBeGreaterThanOrEqual(100);
   });

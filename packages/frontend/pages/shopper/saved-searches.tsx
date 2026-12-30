@@ -19,26 +19,10 @@ import Skeleton from '../../components/Skeleton';
 import EmptyState from '../../components/EmptyState';
 import { Search, Trash2, ArrowRight, Bookmark } from 'lucide-react';
 import api from '../../lib/api';
-import { conditionFilterLabel } from '../../lib/shopperCondition';
+import { describeSavedSearch, savedSearchHref, type SavedSearchFilters } from '../../lib/searchAddress';
 
 // Local type — never import from @findasale/shared (breaks Vercel build).
 // Mirrors the SavedSearch model in packages/database/prisma/schema.prisma.
-interface SavedSearchFilters {
-  q?: string;
-  category?: string;
-  radius?: number;
-  lat?: number;
-  lng?: number;
-  priceMin?: number | string | null;
-  priceMax?: number | string | null;
-  condition?: string;
-  saleStatus?: string;
-  dateFrom?: string;
-  dateTo?: string;
-  // Tolerant of legacy shapes that may have stored other keys.
-  [key: string]: unknown;
-}
-
 interface SavedSearch {
   id: string;
   userId: string;
@@ -48,45 +32,6 @@ interface SavedSearch {
   createdAt: string;
   updatedAt: string;
 }
-
-/**
- * Build a /search URL from stored filters. Maps the saved filter keys onto the
- * query params that the search page reads (q, priceMin, priceMax, condition,
- * category, saleStatus). Unknown/empty keys are skipped so the link stays clean.
- */
-const buildSearchHref = (filters: SavedSearchFilters): string => {
-  const params = new URLSearchParams();
-  const q = typeof filters.q === 'string' ? filters.q.trim() : '';
-  if (q) params.set('q', q);
-  if (filters.category) params.set('category', String(filters.category));
-  if (filters.condition) params.set('condition', String(filters.condition));
-  if (filters.saleStatus && filters.saleStatus !== 'all') {
-    params.set('saleStatus', String(filters.saleStatus));
-  }
-  if (filters.priceMin !== undefined && filters.priceMin !== null && filters.priceMin !== '') {
-    params.set('priceMin', String(filters.priceMin));
-  }
-  if (filters.priceMax !== undefined && filters.priceMax !== null && filters.priceMax !== '') {
-    params.set('priceMax', String(filters.priceMax));
-  }
-  const qs = params.toString();
-  return qs ? `/search?${qs}` : '/search';
-};
-
-/** Human-readable summary of the active filters for display under the name. */
-const describeFilters = (filters: SavedSearchFilters): string => {
-  const parts: string[] = [];
-  if (filters.q) parts.push(`"${String(filters.q)}"`);
-  if (filters.category) parts.push(String(filters.category));
-  if (filters.condition) parts.push(conditionFilterLabel(filters.condition));
-  if (filters.saleStatus && filters.saleStatus !== 'all') parts.push(String(filters.saleStatus));
-  const hasMin = filters.priceMin !== undefined && filters.priceMin !== null && filters.priceMin !== '';
-  const hasMax = filters.priceMax !== undefined && filters.priceMax !== null && filters.priceMax !== '';
-  if (hasMin && hasMax) parts.push(`$${filters.priceMin}–$${filters.priceMax}`);
-  else if (hasMin) parts.push(`$${filters.priceMin}+`);
-  else if (hasMax) parts.push(`up to $${filters.priceMax}`);
-  return parts.length ? parts.join(' · ') : 'All sales';
-};
 
 const SavedSearchesPage = () => {
   const router = useRouter();
@@ -226,8 +171,8 @@ const SavedSearchesPage = () => {
           ) : (
             <ul className="space-y-4">
               {searches.map((search) => {
-                const href = buildSearchHref(search.filters || {});
-                const summary = describeFilters(search.filters || {});
+                const href = savedSearchHref(search.filters || {});
+                const summary = describeSavedSearch(search.filters || {});
                 const isDeleting = deletingId === search.id;
                 return (
                   <li

@@ -286,7 +286,7 @@ const GuildPrimerPage = () => {
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">RSVP to a sale</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">2</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">3</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Max 20 XP/month: 10 RSVPs, or 7 with Hunt Pass</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Once per sale. Max 20 XP/month: 10 RSVPs, or 7 with Hunt Pass</td>
                     </tr>
                   </tbody>
                 </table>
@@ -326,7 +326,7 @@ const GuildPrimerPage = () => {
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Auction win</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">20</td>
                       <td className="px-2 sm:px-4 py-3 text-right font-bold text-purple-600 dark:text-purple-300">30</td>
-                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Flat bonus for competitive wins</td>
+                      <td className="px-2 sm:px-4 py-3 text-warm-600 dark:text-warm-400 text-xs">Flat bonus for competitive wins. Max 100 XP/month</td>
                     </tr>
                     <tr className="hover:bg-warm-50 dark:hover:bg-gray-700/50">
                       <td className="px-2 sm:px-4 py-3 text-warm-900 dark:text-warm-100">Item review</td>

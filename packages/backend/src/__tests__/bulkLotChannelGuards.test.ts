@@ -20,7 +20,7 @@ jest.mock('../services/marketplaceStockSyncService', () => ({ syncMarketplaceSto
 jest.mock('../services/soldElsewhereUnitSale', () => ({ takeSoldElsewhereUnit: jest.fn(), fireItemStockSync: jest.fn() }));
 jest.mock('../services/squareCheckoutLinkService', () => ({ createSquareCheckoutLink: jest.fn() }));
 jest.mock('../services/squarePaymentService', () => ({ buildSquareIdempotencyKey: jest.fn() }));
-jest.mock('../services/xpService', () => ({ awardXp: jest.fn(), applyHuntPassMultiplier: jest.fn(), XP_AWARDS: {}, checkMonthlyXpCap: jest.fn() }));
+jest.mock('../services/xpService', () => ({ awardXp: jest.fn(), awardCappedXp: jest.fn(), applyHuntPassMultiplier: jest.fn(), XP_AWARDS: {} }));
 jest.mock('../services/itemSaleGuard', () => {
   class ItemAlreadyCommittedError extends Error {}
   return { commitItemSale: jest.fn(), ItemAlreadyCommittedError };
