@@ -45,6 +45,7 @@ import { ADDRESS_LACKS_CITY, addressChanged, isTooFarForEntrance, lacksCity, pin
 import { redis } from '../lib/redis'; // Perf: short-TTL cache for getCities GROUP BY
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // anti-spoof guard for check-in (2026-09-29)
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
+import { joinOpenLine, lineJoinBlock } from '../lib/lineQueue';
 import { publicShopperLabel } from '../utils/publicDisplayName';
 import { getSalePublishReadiness } from '../services/salePublishReadinessService';
 import { canPublish, emailNotVerifiedBody } from '../lib/publishGate'; // 2026-10-23: verification is required to publish, not to set up // 2026-10-23: publish a sale together with its ready items // Privacy: public activity names are opt-in, first name + last initial
@@ -2747,6 +2748,31 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
 };
 
 /**
+ * The shopper's number after a check-in: only on a sale whose organizer opened its line. Someone already in it sees
+ * their number even once it takes no new people. Null otherwise, or once they have gone in. Best effort: never fails
+ * the check-in.
+ */
+const joinLineOnCheckin = async (
+  saleId: string,
+  userId: string,
+  sale: Parameters<typeof lineJoinBlock>[0] &
+    Parameters<typeof joinOpenLine>[0] & { organizer?: Parameters<typeof lineJoinBlock>[1]; publishedAt?: Date | null },
+  explorerRank?: Parameters<typeof isSaleLocked>[1]
+): Promise<number | null> => {
+  try {
+    // Who may take a new place: the same rules as Join Line, including early access.
+    const mayJoin =
+      !lineJoinBlock(sale, sale.organizer) &&
+      !(sale.publishedAt && isSaleLocked(sale.publishedAt, explorerRank || 'INITIATE'));
+    const joined = await joinOpenLine(sale, sale.organizer?.timezone, userId, mayJoin);
+    return !joined || joined.entry.status === 'ENTERED' ? null : joined.entry.position;
+  } catch (err) {
+    console.error('Check-in line join failed:', err);
+    return null;
+  }
+};
+
+/**
  * POST /api/sales/:saleId/checkin
  * Award XP when a shopper checks in via QR code
  * Prevents duplicate check-ins on the same day (max 10 XP/day)
@@ -2765,7 +2791,9 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
       where: { id: saleId },
       select: {
         id: true, title: true, status: true, lat: true, lng: true, startDate: true, endDate: true,
-        organizer: { select: { timezone: true } },
+        state: true, sourceName: true,
+        organizerId: true, publishedAt: true, deletedAt: true, isOngoing: true, purchaseModel: true, alaCarteFeePaid: true,
+        organizer: { select: { id: true, timezone: true, subscriptionTier: true } },
       },
     });
 
@@ -2819,10 +2847,13 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
     });
 
     if (todayCheckin) {
+      // A repeat scan still puts a shopper who has no place into the line (2026-12-29).
+      const repeatPosition = await joinLineOnCheckin(saleId, userId, sale, (req as any).user?.explorerRank);
       return res.json({
         success: true,
         xpEarned: 0,
         alreadyCheckedIn: true,
+        queuePosition: repeatPosition,
         saleTitle: sale.title,
         message: 'Already checked in today',
       });
@@ -2850,35 +2881,7 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
       return res.status(500).json({ message: 'Failed to award XP' });
     }
 
-    // Attempt to join the virtual queue if one exists for this sale
-    let queuePosition: number | null = null;
-    try {
-      const existingEntry = await prisma.lineEntry.findUnique({
-        where: { saleId_userId: { saleId, userId } },
-      });
-      if (!existingEntry || existingEntry.status === 'CANCELLED') {
-        const lastEntry = await prisma.lineEntry.findFirst({
-          where: { saleId },
-          orderBy: { position: 'desc' },
-        });
-        const position = (lastEntry?.position ?? 0) + 1;
-        if (existingEntry) {
-          await prisma.lineEntry.update({
-            where: { id: existingEntry.id },
-            data: { position, status: 'WAITING' },
-          });
-        } else {
-          await prisma.lineEntry.create({
-            data: { saleId, userId, position, status: 'WAITING' },
-          });
-        }
-        queuePosition = position;
-      } else {
-        queuePosition = existingEntry.position;
-      }
-    } catch {
-      // Queue join is best-effort — don't fail the check-in if no line exists
-    }
+    const queuePosition = await joinLineOnCheckin(saleId, userId, sale, (req as any).user?.explorerRank);
 
     // Feature #399: Local Legend badge — check after recording check-in
     // SaleCheckin is the source of truth for unique visits per sale per user

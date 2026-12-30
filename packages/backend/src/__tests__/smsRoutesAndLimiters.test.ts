@@ -38,6 +38,7 @@ import linesRouter from '../routes/lines';
 import notificationsRouter from '../routes/notifications';
 import {
   lineSmsBurstLimiter,
+  lineSkipLimiter,
   lineSmsHourlyLimiter,
   smsSendBurstLimiter,
   smsSendHourlyLimiter,
@@ -54,11 +55,14 @@ describe('lines routes', () => {
   it('every organizer line route requires PRO', () => {
     for (const [m, p] of [
       ['post', '/:saleId/start'],
+      ['post', '/:saleId/close'],
       ['post', '/:saleId/next'],
       ['get', '/:saleId/status'],
       ['post', '/:saleId/notify'],
       ['post', '/:saleId/broadcast'],
       ['post', '/entry/:lineEntryId/entered'],
+      ['post', '/entry/:lineEntryId/skip'],
+      ['post', '/entry/:lineEntryId/remove'],
     ]) {
       expect(tierOf(find(m, p).handlers)).toBe('PRO');
     }
@@ -68,6 +72,12 @@ describe('lines routes', () => {
     for (const [m, p] of [['post', '/:saleId/join'], ['get', '/:saleId/my-position'], ['delete', '/:saleId/leave']]) {
       expect(tierOf(find(m, p).handlers)).toBeUndefined();
     }
+  });
+
+  it('skip, which texts someone, is rate limited after the tier gate', () => {
+    const h = find('post', '/entry/:lineEntryId/skip').handlers;
+    expect(h).toContain(lineSkipLimiter);
+    expect(h.findIndex((x: any) => x?.tier)).toBeLessThan(h.indexOf(lineSkipLimiter));
   });
 
   it('the bulk text routes carry the burst and hourly line limiters, after the tier gate', () => {
