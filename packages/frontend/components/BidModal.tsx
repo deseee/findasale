@@ -77,7 +77,7 @@ const BidModal = ({ item, onClose, onBidPlaced }: Props) => {
         <h2 id="bid-modal-title" className="text-xl font-bold text-warm-900 dark:text-gray-100 mb-1">Place a Bid</h2>
         <p className="text-sm text-warm-500 mb-4 line-clamp-2">{item.title}</p>
 
-        <div className="flex justify-between text-sm text-warm-600 mb-4">
+        <div className="flex justify-between text-sm text-warm-600 dark:text-warm-400 mb-4">
           <span>
             Current bid:{' '}
             <strong>
@@ -98,7 +98,7 @@ const BidModal = ({ item, onClose, onBidPlaced }: Props) => {
         ) : (
           <form onSubmit={handleSubmit}>
             <div className="mb-4">
-              <label className="block text-sm font-medium text-warm-700 mb-1">
+              <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-1">
                 Your bid ($)
               </label>
               <input
@@ -127,7 +127,7 @@ const BidModal = ({ item, onClose, onBidPlaced }: Props) => {
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 px-4 py-2 border border-warm-300 rounded-lg text-warm-700 hover:bg-warm-50 font-medium"
+                className="flex-1 px-4 py-2 border border-warm-300 rounded-lg text-warm-700 dark:text-warm-300 hover:bg-warm-50 dark:hover:bg-gray-700 font-medium"
               >
                 Cancel
               </button>

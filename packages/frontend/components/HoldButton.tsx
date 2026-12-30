@@ -257,7 +257,7 @@ const HoldButton: React.FC<HoldButtonProps> = ({
 
             {/* Note */}
             <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Note (optional)
               </label>
               <textarea
@@ -293,7 +293,7 @@ const HoldButton: React.FC<HoldButtonProps> = ({
             <div className="flex gap-2">
               <button
                 onClick={() => setIsOpen(false)}
-                className="flex-1 py-2 px-4 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50 transition-colors"
+                className="flex-1 py-2 px-4 border border-gray-300 rounded-lg text-gray-700 dark:text-gray-300 font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
               >
                 Cancel
               </button>

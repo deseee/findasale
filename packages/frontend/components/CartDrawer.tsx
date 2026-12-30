@@ -862,7 +862,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose }) => {
                     type="button"
                     onClick={() => setShowSquareCartCheckout(false)}
                     disabled={squareCartSubmitting}
-                    className="w-full mt-3 py-2 px-4 border border-warm-300 rounded text-warm-700 hover:bg-warm-50 disabled:opacity-50"
+                    className="w-full mt-3 py-2 px-4 border border-warm-300 rounded text-warm-700 dark:text-warm-300 hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50"
                   >
                     Cancel
                   </button>

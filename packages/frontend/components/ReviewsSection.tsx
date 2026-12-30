@@ -120,7 +120,7 @@ const ReviewsSection: React.FC<ReviewsSectionProps> = ({
           <div className="flex items-center gap-3 mb-3">
             <StarRating value={rating} interactive onChange={setRating} size="lg" />
             {rating > 0 && (
-              <span className="text-sm text-warm-600">
+              <span className="text-sm text-warm-600 dark:text-warm-400">
                 {['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'][rating]}
               </span>
             )}

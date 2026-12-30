@@ -99,11 +99,11 @@ const PhotoOpsPage: React.FC = () => {
       <div className="max-w-4xl mx-auto px-4 py-8">
         {!isPro ? (
           <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 rounded-lg p-6">
-            <h2 className="text-lg font-semibold text-amber-900 mb-2">Upgrade to PRO</h2>
-            <p className="text-sm text-amber-800 mb-2">
+            <h2 className="text-lg font-semibold text-amber-900 dark:text-amber-100 mb-2">Upgrade to PRO</h2>
+            <p className="text-sm text-amber-800 dark:text-amber-200 mb-2">
               Mark your best photo spots on the map and let shoppers know where to find the most Instagrammable finds at your sale.
             </p>
-            <p className="text-sm text-amber-800 mb-4">
+            <p className="text-sm text-amber-800 dark:text-amber-200 mb-4">
               Photo Op Stations is a PRO-tier feature.
             </p>
             <a

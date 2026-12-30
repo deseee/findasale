@@ -3278,7 +3278,7 @@ export default function POSPage() {
                         {item.vendorName || 'Unknown booth'}{item.boothNumber ? ` (Booth ${item.boothNumber})` : ''}
                       </span>
                     </span>
-                    <span className="text-sm font-semibold text-sage-700 ml-2 shrink-0">
+                    <span className="text-sm font-semibold text-sage-700 dark:text-sage-300 ml-2 shrink-0">
                       +${item.price?.toFixed(2) ?? '0.00'}
                     </span>
                   </button>
@@ -3334,7 +3334,7 @@ export default function POSPage() {
                     className="w-full text-left px-3 py-2 hover:bg-warm-50 dark:hover:bg-gray-700 flex items-center justify-between"
                   >
                     <span className="text-sm text-warm-900 dark:text-warm-100 truncate">{item.title}</span>
-                    <span className="text-sm font-semibold text-sage-700 ml-2 shrink-0">
+                    <span className="text-sm font-semibold text-sage-700 dark:text-sage-300 ml-2 shrink-0">
                       {bulkLotById.get(item.id)?.pricePerThousandLabel ?? `+$${item.price?.toFixed(2) ?? '0.00'}`}
                     </span>
                   </button>

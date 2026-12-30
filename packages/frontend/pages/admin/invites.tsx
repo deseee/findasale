@@ -139,7 +139,7 @@ const AdminInvitesPage = () => {
           </div>
 
           {error && (
-            <div className="mb-4 p-4 bg-red-100 border border-red-400 text-red-700 dark:text-red-300 rounded">
+            <div className="mb-4 p-4 bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 rounded">
               {error}
             </div>
           )}
@@ -270,14 +270,14 @@ const AdminInvitesPage = () => {
 
           {/* Info Box */}
           <div className="mt-8 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
-            <h3 className="font-bold text-blue-900 mb-2">How to share invite codes:</h3>
-            <p className="text-blue-800 text-sm mb-3">
+            <h3 className="font-bold text-blue-900 dark:text-blue-100 mb-2">How to share invite codes:</h3>
+            <p className="text-blue-800 dark:text-blue-200 text-sm mb-3">
               1. Copy the invite code above
             </p>
-            <p className="text-blue-800 text-sm mb-3">
+            <p className="text-blue-800 dark:text-blue-200 text-sm mb-3">
               2. Share the code directly, or use the invite URL: <code className="bg-white dark:bg-gray-800 px-2 py-1 rounded">finda.sale/register?invite=CODE</code>
             </p>
-            <p className="text-blue-800 text-sm">
+            <p className="text-blue-800 dark:text-blue-200 text-sm">
               3. When a user registers with a valid code, they automatically get ORGANIZER role
             </p>
           </div>

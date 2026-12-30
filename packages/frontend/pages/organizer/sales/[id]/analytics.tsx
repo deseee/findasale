@@ -217,7 +217,7 @@ const PerSaleAnalyticsPage = () => {
               <p className="text-warm-600 dark:text-warm-400 text-xs font-semibold uppercase tracking-wide mb-2">
                 Total Revenue
               </p>
-              <p className="text-3xl font-bold text-green-700">${analytics.totalRevenue.toFixed(2)}</p>
+              <p className="text-3xl font-bold text-green-700 dark:text-green-300">${analytics.totalRevenue.toFixed(2)}</p>
               <p className="text-xs text-warm-500 dark:text-warm-400 mt-2">{analytics.purchaseCount} purchases</p>
             </div>
 

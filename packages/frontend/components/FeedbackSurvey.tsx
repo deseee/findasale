@@ -214,7 +214,7 @@ export const FeedbackSurvey: React.FC = () => {
           className={`w-full py-2 px-4 rounded font-medium transition ${
             answer && !isSubmitting
               ? `${buttonColor}`
-              : 'bg-warm-300 text-warm-500 cursor-not-allowed'
+              : 'bg-warm-300 text-warm-700 cursor-not-allowed'
           }`}
           ref={lastButtonRef}
         >

@@ -60,8 +60,8 @@ const LeaveSaleWarning: React.FC<LeaveSaleWarningProps> = ({
             </svg>
           </div>
           <div>
-            <h2 className="text-lg font-bold text-gray-900">You have active holds!</h2>
-            <p className="text-sm text-gray-600 mt-1">
+            <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">You have active holds!</h2>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
               Feature #121: Leaving the sale area may affect your holds.
             </p>
           </div>
@@ -84,7 +84,7 @@ const LeaveSaleWarning: React.FC<LeaveSaleWarningProps> = ({
         <div className="space-y-2">
           <button
             onClick={onClose}
-            className="w-full py-2 px-4 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50 transition-colors"
+            className="w-full py-2 px-4 border border-gray-300 rounded-lg text-gray-700 dark:text-gray-300 font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
           >
             Stay at Sale
           </button>

@@ -61,14 +61,14 @@ export default function ReturnRequestModal({
       ariaLabelledBy="return-request-modal-title"
     >
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg max-w-md w-full p-6">
-        <h2 id="return-request-modal-title" className="text-lg font-semibold text-gray-900 mb-2">Request Return</h2>
-        <p className="text-sm text-gray-600 mb-6">
+        <h2 id="return-request-modal-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Request Return</h2>
+        <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
           {itemTitle}
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="reason" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="reason" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Reason for Return
             </label>
             <textarea
@@ -94,7 +94,7 @@ export default function ReturnRequestModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-700 font-medium transition-colors"
+              className="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-medium transition-colors"
               disabled={isLoading}
             >
               Cancel

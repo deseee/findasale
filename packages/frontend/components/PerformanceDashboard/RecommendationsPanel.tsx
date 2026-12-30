@@ -70,7 +70,7 @@ const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
                       <h4 className="font-semibold text-warm-900 dark:text-warm-100 capitalize mb-1">
                         {tip.category}
                       </h4>
-                      <p className="text-sm text-warm-700 mb-2">{tip.rationale}</p>
+                      <p className="text-sm text-warm-700 dark:text-warm-300 mb-2">{tip.rationale}</p>
                     </div>
                     <div className={`px-2 py-1 rounded text-xs font-semibold whitespace-nowrap flex-shrink-0 ${confidenceBadge.bg} ${confidenceBadge.text}`}>
                       {confidenceBadge.label} Confidence
@@ -79,19 +79,19 @@ const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
 
                   <div className="grid grid-cols-3 gap-4 text-sm">
                     <div>
-                      <p className="text-xs text-warm-600 uppercase font-semibold">Base Price</p>
+                      <p className="text-xs text-warm-600 dark:text-warm-400 uppercase font-semibold">Base Price</p>
                       <p className="text-lg font-bold text-warm-900 dark:text-warm-100">
                         ${tip.basePrice.toFixed(2)}
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs text-warm-600 uppercase font-semibold">Adjustment</p>
+                      <p className="text-xs text-warm-600 dark:text-warm-400 uppercase font-semibold">Adjustment</p>
                       <p className={`text-lg font-bold ${priceChange.startsWith('-') ? 'text-red-600' : 'text-green-600'}`}>
                         {priceChange.startsWith('-') ? '' : '+'}{priceChange}%
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs text-warm-600 uppercase font-semibold">Recommended</p>
+                      <p className="text-xs text-warm-600 dark:text-warm-400 uppercase font-semibold">Recommended</p>
                       <p className="text-lg font-bold text-amber-600">
                         ${tip.recommendedPrice.toFixed(2)}
                       </p>

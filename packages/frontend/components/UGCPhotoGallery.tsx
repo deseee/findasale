@@ -56,7 +56,7 @@ export default function UGCPhotoGallery({
           <div className="p-4">
             {/* Caption */}
             {photo.caption && (
-              <p className="text-sm text-gray-700 mb-2 line-clamp-2">
+              <p className="text-sm text-gray-700 dark:text-gray-300 mb-2 line-clamp-2">
                 {photo.caption}
               </p>
             )}
@@ -82,7 +82,7 @@ export default function UGCPhotoGallery({
                 onClick={() => {
                   if (onLike) onLike(photo.id);
                 }}
-                className="flex items-center gap-1 text-sm text-gray-600 hover:text-red-500 transition-colors"
+                className="flex items-center gap-1 text-sm text-gray-600 dark:text-gray-400 hover:text-red-500 transition-colors"
               >
                 <span>❤️</span>
                 <span>{photo.likesCount}</span>

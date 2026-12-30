@@ -98,9 +98,9 @@ const ABTestsPage = () => {
                   <p className="text-warm-600 dark:text-warm-400 text-sm mt-1">Homepage call-to-action button variants</p>
                 </div>
                 {winner && (
-                  <div className="px-4 py-2 bg-green-100 border border-green-300 rounded-lg">
+                  <div className="px-4 py-2 bg-green-100 dark:bg-green-900/30 border border-green-300 dark:border-green-700 rounded-lg">
                     <p className="text-xs font-bold text-green-800 dark:text-green-200 uppercase">Winner</p>
-                    <p className="text-sm font-bold text-green-700">Variant {winner.variant}</p>
+                    <p className="text-sm font-bold text-green-700 dark:text-green-300">Variant {winner.variant}</p>
                   </div>
                 )}
               </div>

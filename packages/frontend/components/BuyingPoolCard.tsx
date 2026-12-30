@@ -111,8 +111,8 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
         <div className="flex items-start gap-2 mb-3">
           <span className="text-2xl">🤝</span>
           <div className="flex-1">
-            <h3 className="font-semibold text-blue-900">Split this purchase</h3>
-            <p className="text-xs text-blue-700 mt-1">Buy with others to share the cost</p>
+            <h3 className="font-semibold text-blue-900 dark:text-blue-100">Split this purchase</h3>
+            <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">Buy with others to share the cost</p>
           </div>
         </div>
 
@@ -122,10 +122,10 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
             {/* Progress bar */}
             <div>
               <div className="flex justify-between items-center mb-1">
-                <span className="text-xs font-semibold text-blue-900">
+                <span className="text-xs font-semibold text-blue-900 dark:text-blue-100">
                   ${(activePool.totalPledged / 100).toFixed(2)} of ${(activePool.targetAmount / 100).toFixed(2)}
                 </span>
-                <span className="text-xs text-blue-700">{activePool.percentageToTarget}%</span>
+                <span className="text-xs text-blue-700 dark:text-blue-300">{activePool.percentageToTarget}%</span>
               </div>
               <div className="w-full bg-blue-200 rounded-full h-2 overflow-hidden">
                 <div
@@ -136,7 +136,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
             </div>
 
             {/* Participant count */}
-            <p className="text-sm text-blue-900">
+            <p className="text-sm text-blue-900 dark:text-blue-100">
               <strong>{activePool.participantCount}</strong> shopper{activePool.participantCount !== 1 ? 's' : ''} have joined
             </p>
 
@@ -160,7 +160,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
                       value={pledgeAmount}
                       onChange={(e) => setPledgeAmount(e.target.value)}
                       placeholder={`Max: $${((activePool.targetAmount - activePool.totalPledged) / 100).toFixed(2)}`}
-                      className="w-full px-3 py-2 border border-blue-300 rounded text-sm"
+                      className="w-full px-3 py-2 border border-blue-300 dark:border-blue-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded text-sm"
                       aria-label="Pledge amount for buying pool"
                     />
                     <div className="flex gap-2">
@@ -182,7 +182,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
                           setShowJoinForm(false);
                           setPledgeAmount('');
                         }}
-                        className="flex-1 border border-blue-300 text-blue-700 hover:bg-blue-50 font-semibold py-2 px-4 rounded transition-colors text-sm"
+                        className="flex-1 border border-blue-300 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-gray-700 font-semibold py-2 px-4 rounded transition-colors text-sm"
                       >
                         Cancel
                       </button>
@@ -191,11 +191,11 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
                 )}
               </>
             ) : userId && activePool.viewerHasJoined ? (
-              <p className="text-sm text-blue-700">
+              <p className="text-sm text-blue-700 dark:text-blue-300">
                 ✓ You've joined this pool
               </p>
             ) : (
-              <p className="text-sm text-blue-700 text-center py-2">
+              <p className="text-sm text-blue-700 dark:text-blue-300 text-center py-2">
                 <a href={loginPath(router?.asPath)} className="font-semibold hover:underline">
                   Log in to join
                 </a>
@@ -203,7 +203,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
             )}
 
             {activePool.status === 'FILLED' && (
-              <div className="bg-green-100 border border-green-300 rounded p-2 text-sm text-green-800 text-center font-semibold">
+              <div className="bg-green-100 dark:bg-green-900/30 border border-green-300 dark:border-green-700 rounded p-2 text-sm text-green-800 dark:text-green-200 text-center font-semibold">
                 ✓ Pool filled! Coordinating delivery…
               </div>
             )}
@@ -211,7 +211,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
         ) : (
           /* No Pool Yet */
           <div className="space-y-3">
-            <p className="text-sm text-blue-900">
+            <p className="text-sm text-blue-900 dark:text-blue-100">
               Be the first to start a pool for this item. Split with up to <strong>4 other shoppers</strong>.
             </p>
 
@@ -234,7 +234,7 @@ const BuyingPoolCard: React.FC<BuyingPoolCardProps> = ({
                 {createPoolMutation.isPending ? 'Creating…' : 'Start a Pool'}
               </button>
             ) : (
-              <p className="text-sm text-blue-700 text-center py-2">
+              <p className="text-sm text-blue-700 dark:text-blue-300 text-center py-2">
                 <a href={loginPath(router?.asPath)} className="font-semibold hover:underline">
                   Log in to start a pool
                 </a>

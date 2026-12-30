@@ -596,7 +596,7 @@ const RegisterPage = () => {
               <svg className="h-4 w-4 text-green-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
               </svg>
-              <span className="text-sm text-green-700">Invite code <strong>{formData.inviteCode}</strong> applied</span>
+              <span className="text-sm text-green-700 dark:text-green-300">Invite code <strong>{formData.inviteCode}</strong> applied</span>
             </div>
           )}
 

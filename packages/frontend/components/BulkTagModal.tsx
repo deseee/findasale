@@ -98,7 +98,7 @@ const BulkTagModal: React.FC<BulkTagModalProps> = ({
         <h3 id="bulk-tag-modal-title" className="text-lg font-bold text-warm-900 dark:text-gray-100 mb-4">Manage Tags</h3>
 
         {/* Info */}
-        <p className="text-warm-700 mb-4 text-sm">
+        <p className="text-warm-700 dark:text-warm-300 mb-4 text-sm">
           {operation === 'add' ? 'Add' : 'Remove'} tags for{' '}
           <span className="font-semibold">{selectedCount}</span> item
           {selectedCount !== 1 ? 's' : ''}.
@@ -119,7 +119,7 @@ const BulkTagModal: React.FC<BulkTagModalProps> = ({
               className="w-4 h-4 text-amber-600"
               disabled={isApplying || loading}
             />
-            <span className="text-warm-700 font-medium">Add Tags</span>
+            <span className="text-warm-700 dark:text-warm-300 font-medium">Add Tags</span>
           </label>
 
           <label className="flex items-center gap-3 cursor-pointer">
@@ -135,13 +135,13 @@ const BulkTagModal: React.FC<BulkTagModalProps> = ({
               className="w-4 h-4 text-amber-600"
               disabled={isApplying || loading}
             />
-            <span className="text-warm-700 font-medium">Remove Tags</span>
+            <span className="text-warm-700 dark:text-warm-300 font-medium">Remove Tags</span>
           </label>
         </div>
 
         {/* Tags Checkboxes */}
         <div className="mb-4">
-          <label className="block text-sm font-medium text-warm-700 mb-3" id="tags-label">
+          <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-3" id="tags-label">
             Select tags:
           </label>
           <div aria-labelledby="tags-label" aria-invalid={!!error} aria-describedby={error ? "tags-error" : undefined} className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto p-2 border border-warm-200 rounded bg-warm-50">
@@ -182,7 +182,7 @@ const BulkTagModal: React.FC<BulkTagModalProps> = ({
           <button
             onClick={onClose}
             disabled={isApplying || loading}
-            className="px-4 py-2 border border-warm-300 text-warm-700 rounded hover:bg-warm-50 disabled:opacity-50 transition-colors"
+            className="px-4 py-2 border border-warm-300 text-warm-700 dark:text-warm-300 rounded hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
           >
             Cancel
           </button>

@@ -2082,7 +2082,7 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                                 <img src={getItemImageUrl(item.photoUrls[0]) || item.photoUrls[0]} alt={item.title} className="w-full h-full object-cover hover:opacity-90 transition" loading="lazy" />
                               ) : (
                                 <div className="w-full h-full flex items-center justify-center" style={{ background: 'repeating-linear-gradient(135deg, #E8E2D6 0 14px, #EFEAE0 14px 28px)' }}>
-                                  <span className="text-xs text-[rgba(26,24,20,0.3)] dark:text-[rgba(242,240,234,0.3)]" style={{ fontFamily: 'ui-monospace, monospace' }}>no photo</span>
+                                  <span className="text-xs text-[#4A3F2F]" style={{ fontFamily: 'ui-monospace, monospace' }}>no photo</span>
                                 </div>
                               )}
                             </Link>

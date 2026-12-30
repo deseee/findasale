@@ -106,9 +106,9 @@ const AdminDisputesPage = () => {
       case 'resolved':
         return 'bg-green-100 text-green-800';
       case 'closed':
-        return 'bg-gray-100 dark:bg-gray-700 text-gray-800';
+        return 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200';
       default:
-        return 'bg-gray-100 dark:bg-gray-700 text-gray-800';
+        return 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200';
     }
   };
 

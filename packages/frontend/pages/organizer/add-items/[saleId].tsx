@@ -2579,7 +2579,7 @@ const AddItemsDetailPage = () => {
                           className={`px-3 py-1.5 rounded text-sm font-semibold transition-all ${
                             isListening
                               ? 'bg-red-600 text-white animate-pulse ring-2 ring-red-400'
-                              : 'bg-warm-200 text-warm-900 dark:text-warm-100 hover:bg-warm-300'
+                              : 'bg-warm-200 dark:bg-gray-700 text-warm-900 dark:text-warm-100 hover:bg-warm-300 dark:hover:bg-gray-600'
                           } disabled:opacity-50`}
                           aria-label={isListening ? 'Stop recording' : 'Start recording'}
                         >

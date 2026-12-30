@@ -156,7 +156,7 @@ export const FeedbackMenu: React.FC<FeedbackMenuProps> = ({ isOpen, onClose }) =
                 className={`flex-1 py-2 px-4 rounded font-medium text-white transition ${
                   rating !== null && !isSubmitting
                     ? 'bg-sage-600 hover:bg-sage-700'
-                    : 'bg-warm-300 text-warm-500 cursor-not-allowed'
+                    : 'bg-warm-300 text-warm-700 cursor-not-allowed'
                 }`}
               >
                 {isSubmitting ? 'Sending...' : 'Send Feedback'}

@@ -202,7 +202,7 @@ const WishlistsPage = () => {
                     setNewOccasion('');
                     setNewIsPublic(false);
                   }}
-                  className="bg-warm-200 hover:bg-warm-300 text-warm-900 dark:text-warm-100 font-semibold py-2 px-6 rounded-lg transition-colors"
+                  className="bg-warm-200 dark:bg-gray-700 hover:bg-warm-300 dark:hover:bg-gray-600 text-warm-900 dark:text-warm-100 font-semibold py-2 px-6 rounded-lg transition-colors"
                 >
                   Cancel
                 </button>

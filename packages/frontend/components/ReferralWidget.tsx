@@ -32,7 +32,7 @@ const ReferralWidget: React.FC = () => {
     return (
       <div className="bg-white dark:bg-warm-800 rounded-lg shadow-md p-6 mb-8">
         <div className="flex items-center justify-center py-8">
-          <p className="text-warm-600">Loading referral information...</p>
+          <p className="text-warm-600 dark:text-warm-400">Loading referral information...</p>
         </div>
       </div>
     );

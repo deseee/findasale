@@ -122,7 +122,7 @@ const ShopperHoldsPage = () => {
 
           {activeHolds.length > 0 && (
             <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 mb-6">
-              <p className="text-sm text-blue-900">
+              <p className="text-sm text-blue-900 dark:text-blue-100">
                 You have <span className="font-semibold">{activeHolds.length}</span> active{' '}
                 {activeHolds.length === 1 ? 'hold' : 'holds'}. Hold duration depends on your Explorer rank (30–90 minutes).
               </p>

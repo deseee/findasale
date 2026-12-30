@@ -69,7 +69,7 @@ export default function EmbedSaleIndex({ generatedAt, metros }: EmbedSaleIndexPr
             href="https://finda.sale/sale-index"
             target="_blank"
             rel="noopener"
-            className="text-xs font-semibold text-amber-700 hover:underline"
+            className="text-xs font-semibold text-amber-700 dark:text-amber-300 hover:underline"
           >
             Powered by FindA.Sale →
           </a>

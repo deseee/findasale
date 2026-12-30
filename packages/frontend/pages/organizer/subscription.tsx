@@ -668,7 +668,7 @@ export default function SubscriptionPage() {
                 {/* Cancellation Status */}
                 {subscription.cancelAtPeriodEnd && (
                   <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 rounded-lg p-4 mb-8">
-                    <p className="text-amber-900">
+                    <p className="text-amber-900 dark:text-amber-100">
                       ⚠️ Your subscription is scheduled to end on{' '}
                       <strong>
                         {subscription.currentPeriodEnd
