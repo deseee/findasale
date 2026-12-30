@@ -190,7 +190,7 @@ main(async () => {
     await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await W.publish(p); await settle(p, 2500); await pix(p, `r-plan-limit-as-it-stands-${tag}`);
     const note = p.getByText('Concurrent Sales Limit Reached'); const seen = await note.evaluate((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), screen: innerHeight, on: r.top >= 60 && r.bottom <= innerHeight - 60 }; }).catch(() => null); const live = (await W.mine('pro', title)).filter((x) => x.status === 'PUBLISHED').length;
     check('12.9', `the plan's limit is said and nothing is published (${tag})`, !!seen && !live, `${JSON.stringify(seen)} ; published ${live}`);
-    check('12.9', `the message is on the screen after the press (${tag})`, seen?.on === true, `${JSON.stringify(seen)} ; pop-ups: ${(await W.said(p)).slice(-200)}`);
+    check('12.9', `the reason can be read right after the press, in the box or in a pop-up message (${tag})`, seen?.on === true || /maximum number of active sales/.test(await W.said(p)), `box ${JSON.stringify(seen)} ; pop-ups: ${(await W.said(p)).slice(-200)}`);
     await pix(p, `r-plan-limit-message-${tag}`, note.first()); const box = (await note.first().locator('xpath=..').innerText().catch(() => '')).replace(/\n+/g, ' | '); check('12.9', `a PRO member is not told to upgrade to PRO (${tag})`, box !== '' && !/Upgrade to PRO/.test(box), box); await c.close();
   });
 

@@ -35,7 +35,8 @@ main(async () => {
       check('A1', `the review shows one day with its hours ${tag}`, new RegExp(`${W.long(D).slice(0, 3)}, .* · 10:00 AM to 2:30 PM`).test(review) && !/ to \w{3}, /.test(review.match(/Dates\s*\n(.*)/i)?.[1] || ''), review.match(/Dates\s*\n(.*)/i)?.[1]);
       await shoot(page, `A1-review-${tag}`, { full: false });
       await W.publish(page); await W.live(page);
-      check('A1c', `the "is live" message is on the screen after publishing ${tag}`, null, await page.evaluate(() => { const r = [...document.querySelectorAll('h1')].find((h) => /is live/.test(h.innerText))?.getBoundingClientRect(); return r ? `heading at ${Math.round(r.top)} of ${innerHeight}, page scrolled ${Math.round(scrollY)}` : 'no heading'; }));
+      const top = await page.evaluate(() => { const r = [...document.querySelectorAll('h1')].find((h) => /is live/.test(h.innerText))?.getBoundingClientRect(); return r ? [Math.round(r.top), innerHeight, Math.round(scrollY)] : null; });
+      check('A1c', `the "is live" message is on the screen after publishing ${tag}`, !!top && top[0] > 60 && top[0] < top[1] - 60, top ? `heading at ${top[0]} of ${top[1]}, page scrolled ${top[2]}` : 'no heading');
       await shoot(page, `A1-live-${tag}`, { full: false });
       const all = await W.mine(role, title); const s = await W.stored(all[0].id);
       check('A1', `stored once, one day, right hours, published ${tag}`, all.length === 1 && s.start === W.iso(D, '10:00') && s.end === W.iso(D, '14:30') && s.status === 'PUBLISHED' && all[0].city === 'Paw Paw' && all[0].state === 'MI', JSON.stringify({ count: all.length, ...s, city: all[0].city, state: all[0].state }));
