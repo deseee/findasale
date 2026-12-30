@@ -90,6 +90,22 @@ main(async () => {
     }
   });
 
+  await step('7.2c', 'item and sale page after the member signs out', async () => {
+    for (const [url, what] of [['/items/qa-draft-gold', 'item page'], ['/sales/cqamain000000000000000000', 'sale page']]) {
+      const ctx = await context('desk', 'light', 'payer'); const page = await open(ctx, url);
+      await page.waitForFunction((t) => document.body.innerText.includes(t), GOLD, { timeout: 9000 }).catch(() => {});
+      const member = (await text(page)).includes(GOLD);
+      const out = page.locator('button:visible').filter({ hasText: /^\s*Logout\s*$/ }).first();
+      for (let i = 0; i < 5 && !(await out.count()); i++) { await page.locator('button[aria-label^="User menu"]:visible').first().click(); await page.waitForTimeout(600); }
+      await out.click(); await page.waitForURL(/login/, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(400);
+      await page.evaluate((u) => window.next.router.push(u), url); await page.waitForTimeout(3000);
+      const shown = (await text(page)).includes(GOLD); if (shown) await pix(page, `search-leak-${what.replace(' ', '-')}-desk-light`);
+      await page.waitForTimeout(62000); const later = (await text(page)).includes(GOLD); await page.reload(); await settle(page, 1500);
+      check('7.2c', `${what}: after signing out the held item is not shown`, member && !shown && !later, `member saw it ${member} ; signed out, 3 s ${shown} ; a minute later ${later} ; after a reload ${(await text(page)).includes(GOLD)}`);
+      await ctx.close();
+    }
+  });
+
   await step('7.3', 'rarity filter, desktop', async () => {
     const ctx = await context('desk', 'light', 'new'); const page = await open(ctx, '/search?q=good');
     const everything = await titles(page);
