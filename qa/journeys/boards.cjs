@@ -90,6 +90,21 @@ main(async () => {
     }
   });
 
+  await step('8.7', 'rank card on the dashboard', async () => {
+    for (const role of ['gm', 'new']) for (const [view, theme] of CONFIGS) {
+      const ctx = await context(view, theme, role); const page = await open(ctx, '/shopper/dashboard');
+      const res = await page.evaluate(() => {
+        const nums = (c) => (c.match(/[\d.]+/g) || []).map(Number), lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const link = [...document.querySelectorAll('a')].find((a) => /See all perks/.test(a.innerText)); let card = link; while (card && !/gradient/.test(getComputedStyle(card).backgroundImage)) card = card.parentElement;
+        if (!card) return null; const under = getComputedStyle(document.body).backgroundColor;
+        const stops = [...getComputedStyle(card).backgroundImage.matchAll(/rgba?\([^)]*\)/g)].map((m) => nums(m[0])).filter((c) => c.length < 4 || c[3] > 0.95); if (!stops.length) return { note: 'see-through card' };
+        return [...card.querySelectorAll('p,span,a')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && !e.closest('[class*="bg-red"],[class*="bg-blue"]')).map((e) => { const f = nums(getComputedStyle(e).color); return { s: e.innerText.slice(0, 40), ratio: Math.min(...stops.map((b) => { const [x, y] = [lum(f), lum(b)].sort((p, q) => q - p); return Math.round((x + 0.05) / (y + 0.05) * 100) / 100; })) }; });
+      });
+      const faint = Array.isArray(res) ? res.filter((r) => r.ratio < 4.45) : [];
+      check('8.7', `rank card of ${role} is readable (${view} ${theme})`, !faint.length, JSON.stringify(faint.length ? faint : res).slice(0, 700)); await pix(page, `rank-card-${role}-${view}-${theme}`); await ctx.close();
+    }
+  });
+
   await step('8.6', 'hunt pass pages are readable', async () => {
     for (const role of ['new', 'payer', 'gm', 'gmtrial']) for (const [view, theme] of [['desk', 'light'], ['phone', 'dark']]) {
       const ctx = await context(view, theme, role); const page = await open(ctx, '/shopper/hunt-pass');

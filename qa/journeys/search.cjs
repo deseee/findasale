@@ -55,7 +55,7 @@ main(async () => {
     await page.getByRole('button', { name: /(Sign|Log) ?out/i }).or(page.getByRole('menuitem', { name: /(Sign|Log) ?out/i })).first().click(); await settle(page, 1500);
     const outNow = page.url();
     await page.evaluate(() => window.next.router.push('/search?q=Pocket+Watch')); await settle(page, 1200);
-    const anonAll = await inTab(page); await tab(page, 'items'); const anonItems = await inTab(page);
+    const anonAll = await inTab(page); if (anonAll) await shoot(page, 'search-leak-after-logout-desk-light', { full: false }); await tab(page, 'items'); const anonItems = await inTab(page);
     await page.evaluate(() => window.next.router.push('/login?redirect=/search?q=Pocket+Watch')); await settle(page, 900);
     await page.locator('input[type="email"]').first().fill('qa-new@example.com'); await page.locator('input[type="password"]').first().fill('Qa-Release-Check-1');
     await page.locator('form button[type="submit"]').first().click(); await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 20000 }); await settle(page, 1200);
@@ -76,8 +76,9 @@ main(async () => {
       await page.goto(L.BASE + url); await page.waitForTimeout(t ? 1500 : 6500); if (t) { await tab(page, t); await page.waitForTimeout(5000); }
       const member = await inTab(page);
       await page.unroute('**/api/auth/me');
-      await page.locator('button[aria-label^="User menu"]:visible').first().click(); await page.waitForTimeout(300);
-      await page.getByRole('button', { name: /(Sign|Log) ?out/i }).first().click(); await page.waitForURL(/login/, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(400);
+      const out = page.locator('button:visible').filter({ hasText: /^\s*Logout\s*$/ }).first();
+      for (let i = 0; i < 5 && !(await out.count()); i++) { await page.locator('button[aria-label^="User menu"]:visible').first().click(); await page.waitForTimeout(600); }
+      await out.click(); await page.waitForURL(/login/, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(400);
       await page.evaluate((u) => window.next.router.push(u), url); await page.waitForTimeout(250);
       if (t) await page.locator('main button').filter({ hasText: /^items/i }).first().click().catch(() => {});
       let first = 0; const from = Date.now();
@@ -163,6 +164,20 @@ main(async () => {
         check('7.5', `the filter drawer closes ${theme}`, !(await d.count()));
       }
       await ctx.close();
+    }
+  });
+
+  await step('7.7', 'rarity badge and heart on a result card', async () => {
+    for (const [view, theme] of [['desk', 'light'], ['phone', 'dark']]) {
+      const ctx = await context(view, theme, 'payer'); const page = await open(ctx, '/search?q=good&rarity=RARE_OR_LEGENDARY'); await inTab(page, 'qa-lamp');
+      const hits = await page.evaluate(() => [...document.querySelectorAll('main a[href^="/items/"]')].map((card) => {
+        const badge = [...card.querySelectorAll('*')].find((e) => !e.children.length && /^\W*(Rare|Legendary)$/.test(e.textContent.trim())) || [...card.querySelectorAll('span,div')].filter((e) => /^\W*(Rare|Legendary)$/.test(e.textContent.trim())).pop();
+        const heart = card.querySelector('button svg') || (card.parentElement && card.parentElement.querySelector('button svg'));
+        if (!badge || !heart) return null; const a = badge.getBoundingClientRect(), b = heart.getBoundingClientRect();
+        return { title: card.innerText.split('\n').pop().slice(0, 30), badge: [a.left, a.top, a.right, a.bottom].map(Math.round), heart: [b.left, b.top, b.right, b.bottom].map(Math.round), overlap: Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) };
+      }).filter(Boolean));
+      await pix(page, `search-card-badge-${view}-${theme}`, page.locator('main a[href="/items/qa-lamp"]').first());
+      check('7.7', `the heart does not cover the rarity badge (${view} ${theme})`, hits.length > 0 && hits.every((h) => h.overlap < 4), JSON.stringify(hits.slice(0, 3))); await ctx.close();
     }
   });
 

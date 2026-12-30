@@ -199,6 +199,12 @@ main(async () => {
     await flip(true);
     const off = await until(['/items/qa-lamp', SALE], LAMP, false, 40);
     check('4.12', 'switch on: the lamp leaves both pages within half a minute', off.ok, `${off.note} ; ${JSON.stringify(await row('qa-lamp'))}`);
+    // What a Hunt Pass member sees of an item that is Legendary only by the organizer's switch.
+    { const ctx = await context('desk', 'light', 'payer'); const q = await open(ctx, '/shopper/rare-finds'); const feed = await text(q);
+      check('4.13', 'an item switched to Legendary is in the Rare Finds feed during its early access', feed.includes(LAMP), `lamp in the feed ${feed.includes(LAMP)} ; feed: ${feed.split('\n').filter((l) => /Watch|Vase|Teapot|Clock|Can|Lamp|All Rarities/.test(l)).join(' | ')}`, await shoot(q, 'rare-finds-switched-item-desk-light', { full: false }));
+      await open(ctx, '/items/qa-lamp', { page: q }); const b = await text(q);
+      check('4.13', 'its item page calls it Legendary', /Legendary/.test(b), (b.match(/[^\n]*(Legendary|Uncommon|Common|Rare)[^\n]*/) || ['no rarity shown'])[0], await shoot(q, 'switched-item-badge-desk-light', { full: false }));
+      const s = await call(q, 'GET', '/search?q=Brass&rarity=LEGENDARY'); check('4.13', 'the Legendary filter in search finds it', JSON.stringify(s.data).includes('qa-lamp'), String(s.status)); await ctx.close(); }
     await settle(page, 1500); await flip(false);
     const on = await until(['/items/qa-lamp', SALE], LAMP, true, 40);
     check('4.12', 'switch off: it is back on both within half a minute', on.ok, `${on.note} ; ${og(await raw('/items/qa-lamp'))} ; ${JSON.stringify(await row('qa-lamp'))}`);
