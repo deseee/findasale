@@ -140,6 +140,8 @@ export const saleCreateSchema = z.object({
   // auto-defaulted (exactly one claimed booth) or left null (2+ booths, frontend picker
   // required) -- see resolveVendorBoothIdForSale below.
   vendorBoothId: z.string().optional(),
+  // One of the locations of the organizer's workspace (#311, TEAMS). null takes it off. Checked with isOwnLocation.
+  locationId: z.string().min(1).nullable().optional(),
   // ADR-023: granular flavor under the parent saleType tile (e.g. 'consignment', 'moving', 'downsizing')
   saleSubtype: z.string().optional(),
   // ADR-023: charity overlay, orthogonal to saleType/saleSubtype
@@ -863,6 +865,11 @@ const STOREFRONT_NEEDS_TEAMS = {
 const mayRunStorefront = (organizer: { subscriptionTier?: unknown } | null | undefined): boolean =>
   organizer?.subscriptionTier === 'TEAMS' || organizer?.subscriptionTier === 'ENTERPRISE';
 
+/** Sale.locationId points at a location of the workspace of the organizer the sale belongs to. */
+const LOCATION_NOT_THEIRS = { message: "That location was deleted or isn't yours. Please choose another one.", code: 'INVALID_LOCATION' };
+const isOwnLocation = async (locationId: string, organizerId: string | undefined): Promise<boolean> =>
+  !!organizerId && !!(await prisma.location.findFirst({ where: { id: locationId, workspace: { ownerId: organizerId } }, select: { id: true } }));
+
 export const createSale = async (req: AuthRequest, res: Response) => {
   try {
     const hasOrganizerRole = req.user?.roles?.includes('ORGANIZER') || req.user?.role === 'ORGANIZER';
@@ -922,6 +929,7 @@ export const createSale = async (req: AuthRequest, res: Response) => {
 
     // Feature: Retail Mode — TEAMS tier only
     if (saleData.saleType === 'RETAIL' && !mayRunStorefront(organizer)) return res.status(403).json(STOREFRONT_NEEDS_TEAMS);
+    if (saleData.locationId && !(await isOwnLocation(saleData.locationId, organizerId))) return res.status(400).json(LOCATION_NOT_THEIRS);
 
     // Feature: Retail Mode — permanent storefront.
     // Mark isOngoing so the sale is always treated as current/live everywhere.
@@ -1065,6 +1073,10 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       }
     }
     
+    if (saleData.locationId && saleData.locationId !== existingSale.locationId && !(await isOwnLocation(saleData.locationId, existingSale.organizerId))) {
+      return res.status(400).json(LOCATION_NOT_THEIRS);
+    }
+
     const newAddress = addressChanged(existingSale, saleData);
     if (newAddress && existingSale.status === 'PUBLISHED' && lacksCity({ ...existingSale, ...saleData })) {
       return res.status(400).json(ADDRESS_LACKS_CITY);
@@ -2190,6 +2202,7 @@ export const cloneSale = async (req: AuthRequest, res: Response) => {
         saleSubtype: sourceSale.saleSubtype,
         isCharitySale: sourceSale.isCharitySale,
         isOnlineOnly: sourceSale.isOnlineOnly,
+        locationId: sourceSale.locationId,
         isOngoing: sourceSale.saleType === 'RETAIL', // a storefront is always open, its copy too
         status: 'DRAFT',
         startDate: new Date(), // Organizer will fill in dates

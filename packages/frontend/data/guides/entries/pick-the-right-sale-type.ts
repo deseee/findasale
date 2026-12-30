@@ -71,14 +71,16 @@ The consignor portal lets you track which items belong to whom and calculate pay
 
 ---
 
-## Pop-Up / Retail
+## Storefront (retail)
 
-A pop-up or retail sale is a recurring storefront or boutique.
-It works like a regular sale but is designed for organizers who run a permanent or semi-permanent booth.
+A storefront is a shop or boutique that is always open.
+It works like a regular sale but has no start or end date. It's designed for organizers who run a permanent or semi-permanent booth.
 
-**Best for:** Shop Mode organizers, flea market regulars with a fixed booth, estate liquidators with ongoing inventory.
+**Needs the TEAMS plan.** You can't save or publish this type on SIMPLE or PRO.
 
-**Features unlocked:** Extended scheduling, Shop Mode eligibility (TEAMS tier).
+**Best for:** Shops with ongoing stock, flea market regulars with a fixed booth, estate liquidators with ongoing inventory.
+
+**Features unlocked:** An always-open listing with nothing to renew. See [Run a permanent storefront with Retail Mode](retail-mode.md).
 
 ---
 
@@ -94,14 +96,14 @@ No shopper data or item data is lost when you unpublish.
 
 ## How sale type affects features
 
-| Sale type | Bidding | Consignor portal | Vendor management | Shop Mode eligible |
+| Sale type | Bidding | Consignor portal | Vendor management | Always open |
 |---|---|---|---|---|
 | Estate Sale | No | No | No | No |
 | Yard Sale | No | No | No | No |
 | Auction | Yes | No | No | No |
 | Flea Market | No | No | Yes | No |
 | Consignment | No | Yes | No | No |
-| Pop-Up / Retail | No | No | No | Yes (TEAMS) |
+| Storefront (needs TEAMS) | No | No | No | Yes |
 
 ---
 

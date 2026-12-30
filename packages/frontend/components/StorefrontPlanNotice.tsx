@@ -1,6 +1,7 @@
 /**
- * Shown where the server refused a storefront because it needs the TEAMS plan, with the way to upgrade. Edit-sale and both
- * dashboards; create-sale has its own on the last step, with a button to publish as another kind of sale.
+ * Shown where the server refused a storefront because it needs the TEAMS plan, with the way to upgrade. Edit-sale, both
+ * dashboards and "Save draft" on create-sale; a refused publish there has its own on the last step, with a button to publish
+ * as another kind of sale.
  */
 import React, { useEffect, useRef } from 'react';
 import Link from 'next/link';

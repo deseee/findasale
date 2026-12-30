@@ -60,7 +60,7 @@ The markdown cycles feature is worth calling out separately. The standard 50% of
 - Consignor payouts: see what each consignor is owed and record what you paid them (paid through Square or settled by you)
 - Discount rules: color-tagged rules that apply a percentage off to the items you tag
 - Multi-location hubs: manage multiple sale locations under one dashboard
-- Shop Mode: run a permanent online storefront between live sales
+- Storefront: a permanent shop with no start or end date. You pick it as the sale type
 - Staff accounts: give helpers role-based access without sharing your login
 - Webhooks: send sale data to your own systems
 
@@ -121,7 +121,7 @@ Yes. The platform fee applies on all plans, at 8% in person and 9.5% online on S
 Yes, but they'd share one login. If you need separate logins with different permissions, that's what the staff account feature in Teams is for.
 
 **What if I run a mix of sale types: yard sales some months, auctions others?**
-All plans support all sale types. You can run a yard sale and an auction under the same account. The plan limits (one active sale at a time on Simple, unlimited on Pro and Teams) apply across all sale types combined.
+Every plan supports estate sales, yard sales, auctions, flea markets, dorm sales and vendor booth sales. A Storefront, the always-open kind, needs Teams. You can run a yard sale and an auction under the same account. The plan limits (one active sale at a time on Simple, unlimited on Pro and Teams) apply across all sale types combined.
 
 **Are community appraisals a Pro feature?**
 No. Community appraisals are open to every plan, Simple included. They are paid for with Guild XP instead of a subscription: a request costs a minimum of 250 XP, and you set the price. A higher offer tends to bring better responses.

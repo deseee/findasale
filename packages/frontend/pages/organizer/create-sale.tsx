@@ -24,9 +24,12 @@ import SaleDayHoursFields, { TIME_PAIR } from '../../components/SaleDayHoursFiel
 import SaleTypePicker, { type SaleTypeTile } from '../../components/SaleTypePicker';
 import SaleNameHint from '../../components/SaleNameHint';
 import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialog';
+import StorefrontPlanNotice from '../../components/StorefrontPlanNotice';
+import { storefrontRefusal, type StorefrontRefusal } from '../../lib/storefrontPlan';
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
 import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
+import { NO_PHOTOS, parseStoredPhotos, photosChanged, savePhotoChanges, seenPhotos, type SalePhotos } from '../../lib/salePhotos';
 import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, moveOutInstant, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, withSameHoursEachDay, type SaleHoursFields } from '../../lib/saleDateForm';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
@@ -73,7 +76,7 @@ const LIGHT = {
   accentSoft: 'rgba(194,65,12,0.10)',
   accentInk: '#FBF8F2',
   success: '#3F7A4B',
-  warn: '#A87420',
+  warn: '#9A3412', // amber-700: 6.4:1 on bg. Was #A87420, 3.5 to 4.0
   error: '#B42318', // 6.2:1 on surface
   chipBg: 'rgba(20,18,14,0.05)',
 };
@@ -124,7 +127,7 @@ interface WizardFormData extends SaleHoursFields {
   entranceNote: string;
   entranceLat: number | null;
   entranceLng: number | null;
-  // Step 3 — photos handled separately via photoUrls
+  // Step 3 — photos handled separately (SalePhotos, lib/salePhotos.ts)
   // Step 4
   tags: string[];
   customTagInput: string;
@@ -281,6 +284,8 @@ const DEFAULT_FORM: WizardFormData = {
 const DRAFT_KEY = 'findasale_create_sale_draft';
 // When the local draft was last written (ms epoch), so the sidebar can say when a restored draft was saved.
 const DRAFT_SAVED_AT_KEY = 'findasale_create_sale_draft_saved_at';
+// The photos of the local draft (lib/salePhotos.ts), so a reload doesn't leave the ones that aren't on the server yet behind.
+const DRAFT_PHOTOS_KEY = 'findasale_create_sale_draft_photos';
 // The DRAFT sale already created on the server for this wizard run (2026-10-13). If POST /sales
 // succeeded but the follow-up publish failed (tier limit, network, empty-sale 409), a retry must
 // update this sale instead of POSTing a duplicate. Cleared when the wizard completes or on "Start fresh".
@@ -313,6 +318,7 @@ function clearStoredWizardDraft() {
   try {
     localStorage.removeItem(DRAFT_KEY);
     localStorage.removeItem(DRAFT_SAVED_AT_KEY);
+    localStorage.removeItem(DRAFT_PHOTOS_KEY);
     localStorage.removeItem(DRAFT_SERVER_SALE_KEY);
     localStorage.removeItem(DRAFT_OWNER_KEY);
   } catch { /* ignore */ }
@@ -1275,7 +1281,7 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
         <LocationSelector
           value={form.locationId}
           onChange={(locationId: string | null) => setForm(f => ({ ...f, locationId }))}
-          label="Location (optional)"
+          label="Location"
           placeholder="Link to an existing location"
         />
       </div>
@@ -1291,7 +1297,11 @@ interface Step3Props {
   c: typeof LIGHT;
   photoUrls: string[];
   setPhotoUrls: React.Dispatch<React.SetStateAction<string[]>>;
+  /** Whether the photos of the draft on the server are here yet. */
+  loading: PhotosLoading;
+  onRetryLoading: () => void;
 }
+type PhotosLoading = 'done' | 'busy' | 'failed';
 // Bug fix (2026-07-03 follow-up): Vercel's serverless-function proxy that fronts
 // /api/* has a hard, non-configurable ~4.5MB request body cap. The prior fix routed this
 // step through POST /api/upload/sale-photos correctly, but bundled every selected file
@@ -1336,7 +1346,7 @@ function resizeImageFile(file: File): Promise<Blob> {
   });
 }
 
-function Step3({ c, photoUrls, setPhotoUrls }: Step3Props) {
+function Step3({ c, photoUrls, setPhotoUrls, loading, onRetryLoading }: Step3Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const { showToast } = useToast();
@@ -1432,6 +1442,26 @@ function Step3({ c, photoUrls, setPhotoUrls }: Step3Props) {
           }}>✓ Above target</span>
         )}
       </div>
+
+      {loading !== 'done' && (
+        <p role="status" style={{ fontSize: 13.5, color: c.textDim, margin: '0 0 14px', fontFamily: 'Inter, sans-serif' }}>
+          {loading === 'busy' ? 'Loading the photos this draft already has…' : (
+            <>
+              We couldn&apos;t load the photos this draft already has. They stay on your sale.{' '}
+              <button
+                type="button"
+                onClick={onRetryLoading}
+                style={{
+                  minHeight: 44, padding: '0 4px', background: 'none', border: 'none', cursor: 'pointer',
+                  color: c.text, fontWeight: 600, fontSize: 13.5, textDecoration: 'underline', fontFamily: 'Inter, sans-serif',
+                }}
+              >
+                Try again
+              </button>
+            </>
+          )}
+        </p>
+      )}
 
       {/* Photo grid */}
       <div style={{
@@ -1870,6 +1900,7 @@ interface Step5Props {
   c: typeof LIGHT;
   form: WizardFormData;
   photoCount: number;
+  photosLoading: PhotosLoading;
   onPublish: () => void;
   onSaveDraft: () => void;
   onSchedule: () => void;
@@ -1885,7 +1916,7 @@ interface Step5Props {
   onSwitchToFreeType: () => void;
 }
 function Step5({
-  c, form, photoCount, onPublish, onSaveDraft, onSchedule,
+  c, form, photoCount, photosLoading, onPublish, onSaveDraft, onSchedule,
   isSubmitting, canSchedule, tierLimitError, onDismissTierError,
   retailTierError, onDismissRetailTierError, onSwitchToFreeType,
 }: Step5Props) {
@@ -1922,7 +1953,9 @@ function Step5({
         ? 'Ships nationwide'
         : (form.address ? `${form.address}, ${form.city}, ${form.state}` : '(address not set)'),
     },
-    { icon: '📷', label: 'Photos', value: `${photoCount} photo${photoCount !== 1 ? 's' : ''}${photoCount > 0 ? ' · cover set' : ' · none added'}` },
+    { icon: '📷', label: 'Photos', value: photosLoading !== 'done'
+      ? (photosLoading === 'busy' ? 'Loading…' : "Couldn't load them. They stay on your sale.")
+      : `${photoCount} photo${photoCount !== 1 ? 's' : ''}${photoCount > 0 ? ' · cover set' : ' · none added'}` },
     { icon: '📦', label: 'Items', value: "None yet. You'll add them next." },
     { icon: '✨', label: 'Tags', value: form.tags.length > 0 ? form.tags.join(', ') : 'None' },
     {
@@ -2380,13 +2413,25 @@ const CreateSalePage: React.FC = () => {
   const [saveDraftBusy, setSaveDraftBusy] = useState(false);
   // "Start fresh" notice for a restored draft whose dates already passed: dismissed by either button.
   const [staleDraftDismissed, setStaleDraftDismissed] = useState(false);
-  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<SalePhotos>(() => {
+    if (typeof window === 'undefined') return NO_PHOTOS;
+    try { return parseStoredPhotos(localStorage.getItem(DRAFT_PHOTOS_KEY)); } catch { return NO_PHOTOS; }
+  });
+  const photoUrls = photos.urls;
+  const setPhotoUrls = useCallback((next: React.SetStateAction<string[]>) => {
+    setPhotos(p => ({ ...p, urls: typeof next === 'function' ? next(p.urls) : next }));
+  }, []);
+  const photosKnownFor = useRef<string | null>(null); // the server sale whose photos `photos.saved` are
+  const [photosLoading, setPhotosLoading] = useState<PhotosLoading>('done');
+  const [photosAttempt, setPhotosAttempt] = useState(0); // bumped by "Try again"
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [tierLimitError, setTierLimitError] = useState<null | {
     current: number; tier: string; limit: number; upgradeUrl: string; message: string;
   }>(null);
   const [retailTierError, setRetailTierError] = useState<null | { message: string; upgradeUrl: string }>(null);
+  // The same refusal when only the draft is saved. That can be on any step, so it shows above the step.
+  const [draftRefusal, setDraftRefusal] = useState<StorefrontRefusal | null>(null);
   const [showProModal, setShowProModal] = useState(false);
   const [publishedSaleId, setPublishedSaleId] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<Date | null>(() => {
@@ -2499,12 +2544,35 @@ const CreateSalePage: React.FC = () => {
     if (hasDraft && owner !== user.id) {
       clearStoredWizardDraft();
       setForm(DEFAULT_FORM);
+      setPhotos(NO_PHOTOS);
       setRestoredFromDraft(false);
       setServerSale(null);
       setLastSaved(null);
     }
     setDraftOwnerChecked(true);
   }, [authLoading, user?.id, draftOwnerChecked]);
+
+  // A draft that is on the server already: its photos.
+  const serverSaleId = serverSale?.id;
+  useEffect(() => {
+    if (!draftOwnerChecked || !serverSaleId || photosKnownFor.current === serverSaleId) return;
+    let current = true;
+    setPhotosLoading('busy');
+    api.get(`/sales/${serverSaleId}`)
+      .then(({ data }) => {
+        if (!current) return;
+        if (photosKnownFor.current !== serverSaleId) { // else it was saved meanwhile, and this answer is the older one
+          photosKnownFor.current = serverSaleId;
+          setPhotos(p => seenPhotos(p, data?.photoUrls));
+        }
+        setPhotosLoading('done');
+      })
+      .catch(() => { if (current) setPhotosLoading('failed'); });
+    return () => {
+      current = false;
+      setPhotosLoading('done');
+    };
+  }, [draftOwnerChecked, serverSaleId, photosAttempt]);
 
   // Auto-save to localStorage on every step transition
   const saveDraft = useCallback(() => {
@@ -2514,11 +2582,12 @@ const CreateSalePage: React.FC = () => {
     try {
       const now = new Date();
       localStorage.setItem(DRAFT_KEY, JSON.stringify(form));
+      localStorage.setItem(DRAFT_PHOTOS_KEY, JSON.stringify(photos));
       localStorage.setItem(DRAFT_SAVED_AT_KEY, String(now.getTime()));
       localStorage.setItem(DRAFT_OWNER_KEY, user.id);
       setLastSaved(now);
     } catch { /* ignore */ }
-  }, [form, user?.id, draftOwnerChecked]);
+  }, [form, photos, user?.id, draftOwnerChecked]);
 
   const rememberServerSale = (next: WizardServerSale | null) => {
     setServerSale(next);
@@ -2543,7 +2612,8 @@ const CreateSalePage: React.FC = () => {
     clearStoredWizardDraft();
     setRestoredFromDraft(false);
     setForm(DEFAULT_FORM);
-    setPhotoUrls([]);
+    setPhotos(NO_PHOTOS);
+    setDraftRefusal(null);
     setServerSale(null);
     setLastSaved(null);
     setValidationErrors({});
@@ -2693,7 +2763,7 @@ const CreateSalePage: React.FC = () => {
       photoUrls,
       tags: f.tags,
       notes: f.notes,
-      ...(f.locationId ? { locationId: f.locationId } : {}),
+      locationId: f.locationId, // null takes it off a draft saved before
       entranceNote: f.entranceNote,
       ...(entranceLat !== null ? { entranceLat } : {}),
       ...(entranceLng !== null ? { entranceLng } : {}),
@@ -2709,6 +2779,25 @@ const CreateSalePage: React.FC = () => {
     };
   };
 
+  const photosAreSaved = (saleId: string, now: string[] | undefined) => {
+    photosKnownFor.current = saleId;
+    setPhotosLoading('done');
+    setPhotos(p => seenPhotos(p, now ?? p.saved));
+    // In this browser too, or a photo removed from the sale later would count as added here when the draft is restored.
+    try { if (now) localStorage.setItem(DRAFT_PHOTOS_KEY, JSON.stringify({ urls: now, saved: now })); } catch { /* ignore */ }
+  };
+
+  // The location was deleted or belongs to someone else. It can only be picked again on step 2.
+  const showLocationRefused = (error: unknown): boolean => {
+    const data = (error as { response?: { data?: { code?: string; message?: string } } })?.response?.data;
+    if (data?.code !== 'INVALID_LOCATION') return false;
+    setForm(f => ({ ...f, locationId: null }));
+    setCurrentStep(2);
+    window.scrollTo(0, 0);
+    showToast(data.message || 'Please choose another location.', 'error');
+    return true;
+  };
+
   // Shared publish call — used by both the normal Step5 "Publish now" button and the
   // one-click Retail-Mode-tier-gate recovery path below, so both go through identical
   // success/error handling instead of duplicating it.
@@ -2720,10 +2809,11 @@ const CreateSalePage: React.FC = () => {
     const existing = serverSale ?? readStoredServerSale();
     if (existing?.id) {
       try {
-        // status is never accepted by the sale schema; leave it out of the update.
-        const { status: _ignored, ...updateBody } = payload;
-        void _ignored;
+        // status is never accepted by the sale schema; leave it out of the update. Photos go by themselves, if changed here.
+        const { status: _status, photoUrls: _photoUrls, ...updateBody } = payload;
         const { data, oldPinKept } = await saveSale(api, existing.id, updateBody);
+        const savedPhotos = photosChanged(photos) ? await savePhotoChanges(api, existing.id, photos, data?.photoUrls) : data?.photoUrls;
+        photosAreSaved(existing.id, savedPhotos);
         if (oldPinKept) showToast(OLD_PIN_KEPT, 'warning');
         return { id: existing.id, status: data?.status, record: existing };
       } catch (error: unknown) {
@@ -2744,6 +2834,7 @@ const CreateSalePage: React.FC = () => {
         (a: { key: string }) => a.key === 'FIRST_SALE_CREATED'
       ),
     };
+    photosAreSaved(record.id, payload.photoUrls);
     rememberServerSale(record);
     return { id: record.id, status: response.data.status, record };
   };
@@ -2756,6 +2847,7 @@ const CreateSalePage: React.FC = () => {
     setIsSubmitting(true);
     setTierLimitError(null);
     setRetailTierError(null);
+    setDraftRefusal(null);
     // The draft this attempt saved, if any (verify-to-publish below sends the organizer on to add items).
     let savedSaleId: string | null = null;
     try {
@@ -2799,6 +2891,7 @@ const CreateSalePage: React.FC = () => {
         setShowPublishDialog(true);
         return;
       }
+      if (showLocationRefused(error)) return;
       const err = error as { response?: { status: number; data: { code?: string; error?: string; message?: string; current?: number; tier?: string; limit?: number; upgradeUrl?: string } } };
       // ADR vendor-booth-sale-onboarding-gate (2026-09-25): belt-and-suspenders for a stale
       // tab that bypassed Step1's frontend gate (e.g. lost its claimed booth between load and
@@ -2991,6 +3084,8 @@ const CreateSalePage: React.FC = () => {
       return;
     }
     setIsSubmitting(true);
+    setRetailTierError(null);
+    setDraftRefusal(null);
     try {
       const { id } = await ensureServerSale(buildPayload(toSave));
       clearStoredWizardDraft();
@@ -2999,6 +3094,8 @@ const CreateSalePage: React.FC = () => {
       router.push(`/organizer/add-items/${id}`);
     } catch (error: unknown) {
       saveDraft();
+      if (showLocationRefused(error)) return;
+      setDraftRefusal(storefrontRefusal(error));
       const err = error as { response?: { data?: { message?: string } } };
       showToast(
         err.response?.data?.message
@@ -3010,6 +3107,8 @@ const CreateSalePage: React.FC = () => {
       setIsSubmitting(false);
     }
   };
+
+  const noPhotos = photoUrls.length === 0 && photosLoading === 'done';
 
   const handleSchedule = () => {
     showToast('Scheduling coming soon on Pro plan.', 'info');
@@ -3141,6 +3240,11 @@ const CreateSalePage: React.FC = () => {
                   </div>
                 </div>
               )}
+              {draftRefusal && form.saleType === 'RETAIL' && (
+                <StorefrontPlanNotice refusal={draftRefusal} onDismiss={() => setDraftRefusal(null)} className="mb-6">
+                  Upgrade to save this storefront to your account, or pick another sale type on step 1. Your draft is still saved on this device.
+                </StorefrontPlanNotice>
+              )}
               {currentStep === 1 && (
                 <Step1
                   c={c} form={form} setForm={setForm}
@@ -3159,7 +3263,10 @@ const CreateSalePage: React.FC = () => {
                 />
               )}
               {currentStep === 3 && (
-                <Step3 c={c} photoUrls={photoUrls} setPhotoUrls={setPhotoUrls} />
+                <Step3
+                  c={c} photoUrls={photoUrls} setPhotoUrls={setPhotoUrls}
+                  loading={photosLoading} onRetryLoading={() => setPhotosAttempt(n => n + 1)}
+                />
               )}
               {currentStep === 4 && (
                 <Step4 c={c} form={form} setForm={setForm} />
@@ -3169,6 +3276,7 @@ const CreateSalePage: React.FC = () => {
                   c={c}
                   form={form}
                   photoCount={photoUrls.length}
+                  photosLoading={photosLoading}
                   onPublish={handlePublish}
                   onSaveDraft={handleSaveAsDraft}
                   onSchedule={handleSchedule}
@@ -3192,14 +3300,14 @@ const CreateSalePage: React.FC = () => {
               nextLabel={
                 currentStep === 5
                   ? (isSubmitting ? 'Publishing…' : 'Publish now')
-                  : currentStep === 3 && photoUrls.length === 0
+                  : currentStep === 3 && noPhotos
                   ? 'Skip photos'
                   : currentStep === 1 && checkingVendorBooths
                   ? 'Checking...'
                   : 'Continue'
               }
               warn={
-                currentStep === 3 && photoUrls.length === 0
+                currentStep === 3 && noPhotos
                   ? 'Sales without photos get far fewer views'
                   : undefined
               }

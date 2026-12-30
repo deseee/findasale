@@ -29,7 +29,11 @@ test('only that refusal shows the plan message', () => {
 
 test('the notice links to the upgrade', () => {
   const html = renderToStaticMarkup(
-    React.createElement(StorefrontPlanNotice, { refusal: { upgradeUrl: '/pricing' }, onDismiss: () => {}, children: 'Upgrade to copy this storefront.' })
+    React.createElement(
+      StorefrontPlanNotice,
+      { refusal: { upgradeUrl: '/pricing' }, onDismiss: () => {} } as React.ComponentProps<typeof StorefrontPlanNotice>,
+      'Upgrade to copy this storefront.'
+    )
   );
   assert.match(html, /role="alert"/);
   assert.match(html, /Storefront requires TEAMS.*An always-on Storefront is a TEAMS-tier feature\. Upgrade to copy this storefront\./);
@@ -42,6 +46,10 @@ test('every page that copies a sale shows it, and both dashboards tell apart wha
     assert.match(read(name), /<StorefrontPlanNotice refusal=\{refusedStorefront\}/, name);
   }
   assert.match(read('pages/organizer/edit-sale/[id].tsx'), /<StorefrontPlanNotice refusal=\{storefrontPlanError\}/);
+  // "Save draft" on create-sale only had a toast. It can be pressed on any step, so the notice is above the steps.
+  const create = read('pages/organizer/create-sale.tsx');
+  assert.match(create, /setDraftRefusal\(storefrontRefusal\(error\)\)/);
+  assert.match(create, /<StorefrontPlanNotice refusal=\{draftRefusal\}[\s\S]*?\{currentStep === 1 && \(/);
   assert.match(read('pages/organizer/dashboard.tsx'), /showPublishError\(error, 'Failed to clone sale'\)/);
 });
 
@@ -67,4 +75,26 @@ test('all three places that close a sale ask with it', () => {
   }
   // The command center gets the kind of sale from its own endpoint.
   assert.match(read('../backend/src/services/commandCenterService.ts'), /saleType: sale\.saleType,/);
+});
+
+test('no guide, price or help text sells a storefront on another plan, or sends anyone to Settings for it', () => {
+  const guide = read('data/guides/entries/retail-mode.ts');
+  assert.match(guide, /Retail Mode requires the \*\*TEAMS\*\* plan/); // "requires the **PRO tier** or higher"
+  assert.match(guide, /choose \*\*Storefront\*\* as the sale type/); // "Go to **Settings** ... Toggle **Retail Mode** on"
+  assert.doesNotMatch(guide, /toggle|auto-renew|every 7 days|Go to (?:\*\*)?Settings/i); // nothing renews a storefront, and there is no interval
+
+  const files = (dir: string): string[] =>
+    fs.readdirSync(path.join(__dirname, '../..', dir), { withFileTypes: true }).flatMap((f) =>
+      f.isDirectory() ? files(`${dir}/${f.name}`) : /\.tsx?$/.test(f.name) ? [`${dir}/${f.name}`] : []);
+  const texts = ['data', 'components'].flatMap(files).concat(
+    ['pages/pricing.tsx', 'pages/faq.tsx', 'pages/support.tsx', 'pages/guide.tsx', '../backend/src/controllers/supportController.ts']);
+  assert.ok(texts.length > 100);
+  for (const name of texts) {
+    const text = read(name);
+    assert.doesNotMatch(text, /(?:Retail Mode|[Ss]torefronts?\b)[^.\n]*\bPRO(?:\*\*)? (?:and TEAMS|or TEAMS|tier|plan|or higher)/, name);
+    assert.doesNotMatch(text, /Shop Mode|All plans support all sale types/, name); // Shop Mode was its name until April 2026
+  }
+  // Where the plans are listed, it is under TEAMS.
+  const pricing = read('pages/pricing.tsx');
+  assert.ok(pricing.indexOf('Retail Mode:') > pricing.indexOf("id: 'TEAMS'"));
 });

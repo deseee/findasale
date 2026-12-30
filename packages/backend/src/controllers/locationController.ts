@@ -54,7 +54,7 @@ export const listLocations = async (req: AuthRequest, res: Response) => {
         _count: {
           select: {
             items: true,
-            sales: true,
+            sales: { where: { deletedAt: null } },
           },
         },
         createdAt: true,
@@ -147,7 +147,7 @@ export const createLocation = async (req: AuthRequest, res: Response) => {
         _count: {
           select: {
             items: true,
-            sales: true,
+            sales: { where: { deletedAt: null } },
           },
         },
         createdAt: true,
@@ -245,7 +245,7 @@ export const updateLocation = async (req: AuthRequest, res: Response) => {
         _count: {
           select: {
             items: true,
-            sales: true,
+            sales: { where: { deletedAt: null } },
           },
         },
         createdAt: true,
@@ -308,8 +308,9 @@ export const deleteLocation = async (req: AuthRequest, res: Response) => {
       where: { locationId: id },
     });
 
+    // A deleted sale can't be moved to another location any more, so it doesn't hold this one back.
     const saleCount = await prisma.sale.count({
-      where: { locationId: id },
+      where: { locationId: id, deletedAt: null },
     });
 
     if (itemCount > 0 || saleCount > 0) {

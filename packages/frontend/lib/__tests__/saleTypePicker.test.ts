@@ -146,6 +146,21 @@ test('error messages on create-sale have a contrast of 4.5 on every background, 
   assert.equal(create.match(/role="alert" style=\{\{ fontSize: 11, color: c\.error/g)!.length, 3);
 });
 
+test('warnings on create-sale have a contrast of 4.5 on every background, in both themes', () => {
+  const create = read('pages/organizer/create-sale.tsx');
+  for (const theme of ['DARK', 'LIGHT']) {
+    const block = new RegExp(`const ${theme} = \\{([\\s\\S]*?)\\n\\};`).exec(create)![1];
+    const color = (name: string) => new RegExp(`\\b${name}: '(#[0-9A-Fa-f]{6})'`).exec(block)![1];
+    for (const bg of ['bg', 'surface', 'surfaceElevated']) {
+      const found = contrast(color('warn'), color(bg));
+      assert.ok(found >= 4.5, `${theme} ${bg}: ${found.toFixed(2)}`);
+    }
+  }
+  // The orange of the brand, not one of its own.
+  assert.match(create, /warn: '#9A3412'/);
+  assert.match(read('tailwind.config.js'), /700: '#9A3412'/);
+});
+
 test('small helper text on create-sale and edit-sale has a contrast of 4.5 on every background, in both themes', () => {
   const create = read('pages/organizer/create-sale.tsx');
   const mix = (rgb: number[], a: number, bg: string) =>
@@ -173,6 +188,11 @@ test('small helper text on create-sale and edit-sale has a contrast of 4.5 on ev
   assert.doesNotMatch(edit, /(?<!placeholder-)text-warm-400|dark:text-gray-500/);
   assert.match(edit, /Neighborhood <span className="text-warm-600 dark:text-gray-400/);
   assert.ok(contrast('#9ca3af', '#111827') >= 4.5 && contrast('#6B5A42', '#FFFFFF') >= 4.5);
+  // The lines under its settings were warm-500, 4.49 on white. Those of the cover photo and the location were warm-400.
+  assert.ok(contrast('#8B7355', '#FFFFFF') < 4.5);
+  for (const name of ['pages/organizer/edit-sale/[id].tsx', 'components/SaleCoverPhotoManager.tsx', 'components/TreasureHuntQRManager.tsx', 'components/LocationSelector.tsx']) {
+    assert.doesNotMatch(read(name), /(?<!placeholder-)text-warm-[45]00|dark:text-gray-500/, name);
+  }
 });
 
 test('every switch on create-sale has a name', () => {
