@@ -51,10 +51,10 @@ export const createStation = async (req: AuthRequest, res: Response) => {
     // Verify user owns the sale
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { organizerId: true },
+      select: { organizerId: true, deletedAt: true },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -99,8 +99,9 @@ export const listStations = async (req: Request, res: Response) => {
     const viewer = authReq.user;
     const gateSale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { startDate: true, endDate: true, state: true, sourceName: true, address: true, organizer: { select: { userId: true, timezone: true } } },
+      select: { deletedAt: true, startDate: true, endDate: true, state: true, sourceName: true, address: true, organizer: { select: { userId: true, timezone: true } } },
     });
+    if (gateSale?.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     const privileged = Boolean(
       viewer && (viewer.role === 'ADMIN' || viewer.roles?.includes?.('ADMIN') || (gateSale?.organizer?.userId && gateSale.organizer.userId === viewer.id))
     );
@@ -165,12 +166,13 @@ export const updateStation = async (req: AuthRequest, res: Response) => {
 
     const sale = await prisma.sale.findUnique({
       where: { id: station.saleId },
-      select: { organizerId: true },
+      select: { organizerId: true, deletedAt: true },
     });
 
     if (!sale || sale.organizerId !== req.user.organizerProfile?.id) {
       return res.status(403).json({ message: 'You cannot modify this station' });
     }
+    if (sale.deletedAt) return res.status(404).json({ message: 'Station not found' });
 
     const updated = await prisma.photoOpStation.update({
       where: { id: stationId },
@@ -251,9 +253,10 @@ export const submitShare = async (req: Request | AuthRequest, res: Response) => 
     // Verify station exists
     const station = await prisma.photoOpStation.findUnique({
       where: { id: stationId },
+      include: { sale: { select: { deletedAt: true } } },
     });
 
-    if (!station) {
+    if (!station || station.sale.deletedAt) {
       return res.status(404).json({ message: 'Station not found' });
     }
 
@@ -286,9 +289,10 @@ export const listShares = async (req: Request, res: Response) => {
     // Verify station exists
     const station = await prisma.photoOpStation.findUnique({
       where: { id: stationId },
+      include: { sale: { select: { deletedAt: true } } },
     });
 
-    if (!station) {
+    if (!station || station.sale.deletedAt) {
       return res.status(404).json({ message: 'Station not found' });
     }
 
@@ -334,9 +338,11 @@ export const likeShare = async (req: Request, res: Response) => {
     // Verify share exists
     const share = await prisma.photoOpShare.findUnique({
       where: { id: shareId },
+      include: { station: { select: { sale: { select: { deletedAt: true } } } } },
     });
 
-    if (!share) {
+    // A like of before a sale was deleted can still be taken back.
+    if (!share || (isLike && share.station.sale.deletedAt)) {
       return res.status(404).json({ message: 'Share not found' });
     }
 
@@ -372,10 +378,10 @@ export const photoStationScan = async (req: AuthRequest, res: Response) => {
     // Verify sale exists and fetch location for geofencing
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true, lat: true, lng: true },
+      select: { id: true, deletedAt: true, lat: true, lng: true },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -456,10 +462,10 @@ export const awardShareXp = async (req: AuthRequest, res: Response) => {
     // Verify sale exists
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true },
+      select: { id: true, deletedAt: true },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 

@@ -69,8 +69,8 @@ const sections: Section[] = [
             sale starts gives shoppers time to browse and set holds before opening day.
           </li>
           <li>
-            <strong>Address</strong>. Your exact address is shown to shoppers once the sale is published
-            and used to display your sale on the map.
+            <strong>Address</strong>. Used to display your sale on the map. Shoppers see the city and ZIP code once the sale
+            is published, and signed-in shoppers see the street address from the day before it starts.
           </li>
           <li>
             <strong>Sale Type</strong>. Choose Estate Sale, Yard &amp; Moving, Auction (competitive bidding), Market &amp; Pop-Up,

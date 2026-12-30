@@ -465,7 +465,7 @@ export const getLocationInventory = async (req: AuthRequest, res: Response) => {
     const takeNum = Math.max(1, Math.min(100, parseInt(take as string) || 50));
 
     const items = await prisma.item.findMany({
-      where: { locationId: id },
+      where: { locationId: id, ...ITEMS_STILL_HERE },
       select: {
         id: true,
         title: true,
@@ -489,7 +489,7 @@ export const getLocationInventory = async (req: AuthRequest, res: Response) => {
     });
 
     const totalCount = await prisma.item.count({
-      where: { locationId: id },
+      where: { locationId: id, ...ITEMS_STILL_HERE },
     });
 
     res.json({

@@ -40,23 +40,23 @@ const FAQ_DATA = [
   {
     id: 'sales-1',
     category: 'Sales Management',
-    question: 'What\'s the difference between a Draft, a Hidden sale, and a Published sale?',
+    question: 'What\'s the difference between a Draft, a Published sale, and a closed sale?',
     answer:
-      'These are three distinct states that control who can see your sale. Draft. Your sale exists in your dashboard but is completely invisible to shoppers and search. Nothing is public. Use this while you\'re still building your inventory. Published. Your sale is live. It appears in search results, on the map, and can be found by shoppers. Items can be purchased. Hidden. Your sale is published (items can still be accessed and purchased by anyone with the direct link) but it does not appear in public search results or on the map. Use this when you want to soft-launch a preview for select shoppers before going fully public.',
+      'These are three distinct states that control who can see your sale. Draft. Your sale exists in your dashboard but is completely invisible to shoppers and search. Nothing is public. Use this while you\'re still building your inventory. Published. Your sale is live. It appears in search results, on the map, and can be found by shoppers. Items can be purchased. The street address shows to signed-in shoppers from the day before the sale starts. Before that, shoppers see the city and ZIP code. Closed. You closed the sale with Close Early in Edit Sale. It comes off the map and the home page. Its page still opens for anyone with the direct link and shows that the sale has ended. You can reopen it.',
   },
   {
     id: 'sales-2',
     category: 'Sales Management',
-    question: 'How do I publish or hide a sale?',
+    question: 'How do I publish or close a sale?',
     answer:
-      'From your Dashboard, click into your sale and look for the Publish / Unpublish toggle. Published sales show a green "LIVE" badge. To hide a published sale from search without taking it fully offline, use the Hide from Search option in your sale settings.',
+      'From your Dashboard, open your sale and click Edit Sale. The button at the top says Publish for a draft, Close Early for a published sale, and Reopen for a closed one. Published sales show a "LIVE" badge. A published sale can\'t go back to Draft and can\'t be hidden from search alone. Closing it takes it off the map and the home page.',
   },
   {
     id: 'sales-3',
     category: 'Sales Management',
     question: 'Can I schedule a sale to go live automatically?',
     answer:
-      'Yes. When creating your sale, set the sale start date and time. You can pre-schedule the listing to appear in search results a set number of days before the sale starts. Shoppers can see it, favorite it, and hold items before the doors open. The exact lead time is configurable per sale.',
+      'Not yet. Your sale goes live the moment you publish it, however far off the start date is. Save it as a draft and publish it on the day you want shoppers to find it. About a week before the start suits most sales. Shoppers can see it, favorite it, and hold items before the doors open.',
   },
   {
     id: 'sales-4',

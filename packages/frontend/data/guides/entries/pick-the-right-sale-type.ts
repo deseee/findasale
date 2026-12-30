@@ -127,7 +127,7 @@ Estate Sale items have a fixed asking price. Auction items go to the highest bid
 ## Related guides
 
 - [Create your first sale, step by step](create-your-first-sale.md)
-- [Schedule a sale and set your visibility window](schedule-and-visibility.md)
+- [Choose your sale dates and when shoppers can see it](schedule-and-visibility.md)
 - [Run a permanent storefront with Retail Mode](retail-mode.md)`,
 };
 

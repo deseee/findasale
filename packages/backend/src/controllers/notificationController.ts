@@ -116,6 +116,12 @@ export const subscribeToSale = async (req: AuthRequest, res: Response) => {
       where: { saleId_userId: { userId, saleId } },
     });
 
+    // A deleted sale takes no new subscriptions, but the ones it has can still turn texts and email off.
+    const turnsOff = [phone, email].every((v) => v === undefined || v === null || (typeof v === 'string' && v.trim() === ''));
+    if (sale.deletedAt && !(existing && turnsOff)) {
+      return res.status(404).json({ message: 'Sale not found' });
+    }
+
     const data: Record<string, unknown> = {};
     const now = new Date();
     let smsStatus: 'NONE' | 'OFF' | 'PENDING' | 'CONFIRMED' = 'NONE';
@@ -435,7 +441,7 @@ export const sendSMSUpdate = async (req: AuthRequest, res: Response) => {
       where: { id: saleId }
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
 
@@ -573,9 +579,9 @@ export const getSmsAudienceSummary = async (req: AuthRequest, res: Response) => 
     const { saleId } = req.params;
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true, title: true, organizerId: true, status: true },
+      select: { id: true, title: true, organizerId: true, status: true, deletedAt: true },
     });
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found' });
     }
     if (sale.organizerId !== organizerId) {
@@ -818,6 +824,7 @@ export const sendGuestWeeklyDigest = async (now: Date, editionKey: string, front
           nearby = await prisma.sale.findMany({
             where: {
               status: 'PUBLISHED',
+              deletedAt: null,
               startDate: { gte: now, lte: sevenDaysOut },
               lat: { gte: center.lat - latDelta, lte: center.lat + latDelta },
               lng: { gte: center.lng - lngDelta, lte: center.lng + lngDelta },
@@ -924,6 +931,7 @@ export const sendWeeklyDigest = async () => {
     const upcomingSales = await prisma.sale.findMany({
       where: {
         status: 'PUBLISHED',
+        deletedAt: null,
         startDate: {
           gte: now,
           lte: sevenDaysOut,

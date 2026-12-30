@@ -112,7 +112,7 @@ Yes. Use names that make sense to a shopper: "Front Yard," "Garage," "Back Stora
 ## Related guides
 
 - [Create your first sale, step by step](create-your-first-sale.md)
-- [Schedule a sale and set your visibility window](schedule-and-visibility.md)
+- [Choose your sale dates and when shoppers can see it](schedule-and-visibility.md)
 - [Add items to a sale](add-items-to-a-sale.md)`,
 };
 

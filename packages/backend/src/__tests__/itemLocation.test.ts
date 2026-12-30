@@ -9,7 +9,7 @@ jest.mock('../services/achievementService', () => ({ checkAndAward: jest.fn(asyn
 import { prisma } from '../lib/prisma';
 import { createItem, getItemById, getItemForEdit, updateItem } from '../controllers/itemController';
 import { getInventoryItems } from '../services/itemInventoryService';
-import { deleteLocation, listLocations } from '../controllers/locationController';
+import { deleteLocation, getLocationInventory, listLocations } from '../controllers/locationController';
 
 const RUN = `ilo${Date.now()}`;
 const person = (key: string) => ({
@@ -131,6 +131,8 @@ describe('the location of an item', () => {
       expect(await counted()).toBe(0); // the page only offers to delete a location that counts none
       const kept = await rackItem({ saleId: gone, locationId: attic });
       expect(await counted()).toBe(1);
+      const { items, pagination } = (await call(getLocationInventory, {}, attic)).body;
+      expect([items.map((i: any) => i.id), pagination.total]).toEqual([[kept.id], 1]); // the same items as it counts
       expect((await call(deleteLocation, {}, attic)).statusCode).toBe(409);
       await prisma.item.update({ where: { id: kept.id }, data: { locationId: null } });
       expect((await call(deleteLocation, {}, attic)).statusCode).toBe(200); // was 409, for an item nobody can see or move

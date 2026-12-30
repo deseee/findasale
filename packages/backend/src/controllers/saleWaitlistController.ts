@@ -16,7 +16,7 @@ export const joinSaleWaitlist = async (req: AuthRequest, res: Response) => {
     const { saleId } = req.params;
 
     const sale = await prisma.sale.findUnique({ where: { id: saleId } });
-    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
 
     const existing = await prisma.saleWaitlist.findUnique({
       where: { saleId_userId: { saleId, userId: req.user.id } },
@@ -76,7 +76,7 @@ export const notifySaleWaitlist = async (req: AuthRequest, res: Response) => {
       where: { id: saleId },
       include: { organizer: true },
     });
-    if (!sale) return res.status(404).json({ message: 'Sale not found' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale' });
     }

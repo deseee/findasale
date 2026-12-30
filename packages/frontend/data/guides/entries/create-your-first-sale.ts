@@ -63,7 +63,8 @@ If hours differ by day (e.g., 9 AM–5 PM Saturday, 10 AM–3 PM Sunday), you ca
 ## Step 6: Enter your address
 
 Type the full street address where the sale is happening.
-This address appears on your public listing and sets the pin on the search map.
+Shoppers see the city and ZIP code right away. The street address shows from the day before your sale starts, to shoppers who are signed in.
+The address also sets the pin on the map. Until the street address shows, the pin only gives the area.
 If you have multiple locations, you can add Hubs after you create the sale. See [Run a sale across multiple locations](multi-location-hubs.md).
 
 ---
@@ -79,40 +80,42 @@ Example:
 
 ---
 
-## Step 8: Set your Visibility Window
+## Step 8: Decide when shoppers should see it
 
-The **Visibility Window** controls how many days before your start date shoppers can see your sale in search results.
+There is no separate setting for this. Shoppers can see your sale from the moment you publish it, however far off the start date is.
+So the day you publish is how early they can find it. Until then, keep it as a draft.
 
-Default is **7 days**.
-If you're running a large auction or estate sale with a lot of inventory, set it to **14 days** so shoppers have time to browse and plan.
+About **7 days** ahead suits most sales.
+If you're running a large auction or estate sale with a lot of inventory, publish **14 days** ahead so shoppers have time to browse and plan.
 
-A shorter window (3–5 days) works fine for quick yard sales or last-minute events.
+A shorter time (3–5 days) works fine for quick yard sales or last-minute events.
 
 ---
 
-## Step 9: Save and preview
+## Step 9: Save a draft and check it
 
-Tap **Save**.
-Your sale is now in **Draft** status, not visible to shoppers yet.
+The last step shows everything you entered. Check the address, hours, and description for typos.
 
-Tap **Preview** to see your public listing exactly as a shopper would see it.
-Check the address, hours, and description for typos.
+Not ready to publish? Tap **Save as draft**, or **Save draft & exit** on an earlier step.
+Your sale is now in **Draft** status, not visible to shoppers yet, and you go on to add items.
+There, tap **Buyer Preview** to see your items the way a shopper would.
 
 ---
 
 ## Step 10: Publish
 
-When everything looks right, tap **Publish**.
+When everything looks right, tap **Publish now**. For a draft you saved before, tap **Publish** in **Edit Sale**.
 Your sale is now live and searchable.
 
-Shoppers can find it in search results, on the map, and via direct link.
+Shoppers can find it in search results, on the map, and via direct link. Your followers hear about it too.
+To show on the map, your sale needs at least one photo, of the sale itself or of an item in it.
 
 ---
 
 ## Common questions
 
 **My sale is published but I can't find it in search. What happened?**
-Check your Visibility Window setting. If your sale starts more than 14 days out and your window is set to 7 days, it won't appear yet. Edit your sale and adjust the Visibility Window.
+A published sale shows right away, however far off the start date is. Check three things in **Edit Sale**: it has at least one photo, or an item with one, the end date hasn't passed, and the address is right. The map shows the sales around the shopper, so a wrong city puts yours out of sight.
 
 **Can I edit the sale after publishing?**
 Yes. Tap the sale name from your dashboard, then tap **Edit Sale**. You can change the description, hours, address, and sale type at any time, and the sale stays live. Changing to or from a Storefront, or to a Vendor Booth, asks for something more: see [Pick the right sale type](pick-the-right-sale-type.md).
@@ -121,10 +124,10 @@ Yes. Tap the sale name from your dashboard, then tap **Edit Sale**. You can chan
 Draft is invisible to shoppers. Published means the sale is live and searchable. You control when it goes live. Nothing publishes automatically.
 
 **Can I unpublish a sale?**
-Yes. Open the sale from your dashboard and tap **Unpublish**. It returns to Draft. Shoppers who already saved the sale will see it as inactive.
+It can't go back to Draft, but you can close it. Open the sale from your dashboard, tap **Edit Sale**, then **Close Early**. It comes off the map and the home page. The page still opens for anyone who has the link, and shows that the sale has ended. Tap **Reopen** to make it live again. To take the page down as well, use **Delete Sale**. That can't be undone.
 
 **I accidentally published before I was ready. What do I do?**
-Unpublish immediately from your dashboard. Edit, then republish when you're ready. No shoppers are notified when a sale is unpublished.
+Tap **Close Early** in **Edit Sale** right away. Edit, then tap **Reopen** when you're ready. Your followers may have heard about the sale when it went live. They aren't notified when you close or reopen it.
 
 **Do I need to add items before I publish?**
 No. You can publish an empty sale. But shoppers who visit before you add items will see nothing. Most organizers add at least a few items before publishing.
@@ -134,7 +137,7 @@ No. You can publish an empty sale. But shoppers who visit before you add items w
 ## Related guides
 
 - [Pick the right sale type](pick-the-right-sale-type.md)
-- [Schedule a sale and set your visibility window](schedule-and-visibility.md)
+- [Choose your sale dates and when shoppers can see it](schedule-and-visibility.md)
 - [Add items to a sale](add-items-to-a-sale.md)
 
 ---
@@ -166,11 +169,11 @@ No. You can publish an empty sale. But shoppers who visit before you add items w
 [0:26: Cursor in Description field, typing]
 "Write a short description. What's for sale. What condition. Whether you take cards."
 
-[0:32: Cursor hovers over Visibility Window field]
-"Visibility Window controls how far in advance shoppers can see your sale. Seven days is the default. Bump it to fourteen for a big event."
+[0:32: Last step, cursor moves down the summary]
+"Shoppers can see your sale from the moment you publish. A week ahead suits most sales. Make it two for a big event."
 
-[0:41: Cursor clicks Save, then Preview]
-"Tap Save. Your sale is in Draft. Nothing is public yet. Tap Preview to see what shoppers will see."
+[0:41: Cursor clicks Save as draft, then Buyer Preview on the items page]
+"Not yet? Tap Save as draft. Nothing is public yet. Add your items, and tap Buyer Preview to see what shoppers will see."
 
 [0:48: Cursor clicks Publish button]
 "When it looks right, tap Publish. You're live. Shoppers can find you in search, on the map, and by direct link."

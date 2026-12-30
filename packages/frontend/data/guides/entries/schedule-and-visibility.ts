@@ -2,15 +2,15 @@ import { GuideEntry } from '../index';
 
 const entry: GuideEntry = {
   slug: 'schedule-and-visibility',
-  title: "Schedule a sale and set your visibility window",
+  title: "Choose your sale dates and when shoppers can see it",
   audience: 'organizer',
   format: 'written',
   priority: 2,
   relatedGuides: ['create-your-first-sale', 'pick-the-right-sale-type', 'multi-location-hubs'],
   videoUrl: undefined,
   body: `The date and time fields control when shoppers can attend your sale in person.
-The Visibility Window controls when they can first find it in search.
-Set both before you publish.
+When they can first find it is up to you: it shows from the moment you publish.
+Set the dates before you publish.
 
 ---
 
@@ -32,7 +32,7 @@ Each day in the range will show on your public listing.
 **End Time**: when the sale closes for in-person shoppers on each day.
 
 End time is about in-person access, not when online listings expire.
-Online items stay visible until you close or unpublish the sale.
+Online items stay visible on the sale's page after that.
 
 If your hours change from day to day (for example, Saturday 9 AM–5 PM and Sunday 10 AM–2 PM), you can set times per day in the form.
 
@@ -40,9 +40,9 @@ If your hours change from day to day (for example, Saturday 9 AM–5 PM and Sund
 
 ## Time zone
 
-FindA.Sale sets the time zone automatically based on the zip code in your sale address.
-You don't need to pick a time zone manually.
-If your sale crosses a time zone border, the address zip code is used.
+The times you enter are in the time zone of the phone or computer you're using.
+Shoppers see them in the time zone from your organizer settings. If you haven't picked one there, the state in your sale address decides.
+If your state has more than one time zone, pick yours in the settings.
 
 ---
 
@@ -64,49 +64,61 @@ But shoppers who follow saved-sale notifications need time to plan, especially f
 
 ---
 
-## Visibility Window
+## When shoppers can see your sale
 
-The Visibility Window is how many days before your start date shoppers can see your sale in search results.
+**Draft**: shoppers can't see it. Nothing is public.
 
-**Default: 7 days.**
+**Published**: shoppers can see it right away in search, on the map, and by direct link, however far off the start date is. There is no setting that holds it back until later, so the day you publish is how early they can find it.
 
-Example: Your estate sale starts Saturday the 15th. With a 7-day window, it appears in search on Saturday the 8th. Shoppers have a week to browse items, save the sale, and plan the trip.
+To show on the map, it needs at least one photo, of the sale itself or of an item in it. The home page puts sales with a photo first.
 
-**When to use 14 days:**
+**About 7 days ahead suits most sales.**
+
+Example: Your estate sale starts Saturday the 15th. Publish it on Saturday the 8th, and shoppers have a week to browse items, save the sale, and plan the trip.
+
+**When to publish 14 days ahead:**
 - Large estate sales with a lot of inventory
 - Auctions where bidders need time to review items before the close date
 - Any event where pre-sale browsing is part of the draw
 
-**When to use 3–5 days:**
+**When 3–5 days is enough:**
 - One-day yard sales or moving sales
 - Last-minute pop-ups or consignment drops
 - Events where the inventory isn't listed ahead of time
 
 ---
 
+## When the street address shows
+
+Shoppers see the city and ZIP code of a published sale right away, and a map pin that gives only the area.
+The street address and the exact pin show from the day before your sale starts, to shoppers who are signed in.
+You and your staff always see the full address.
+
+---
+
 ## What "Active Now" means in search
 
-Once your sale start date has passed and the sale is published, it shows as **Active Now** in search results.
+Once your sale start date has passed and the sale is published, it counts as **Active Now**, one of the filters in search.
 Shoppers see this as a currently-open event, not a preview.
 
-Sales past their end date are automatically marked closed and drop out of active search.
-They remain accessible by direct link for a short time after closing.
+Sales past their end date drop out of **Active Now** and off the map and the home page by themselves. A Storefront has no end date and stays.
+The page of a past sale still opens by direct link.
 
 ---
 
 ## Common questions
 
 **I set the dates wrong. Can I fix it after publishing?**
-Yes. Open the sale from your dashboard, tap **Edit Sale**, and update the dates. The sale stays published: no need to unpublish first.
+Yes. Open the sale from your dashboard, tap **Edit Sale**, and update the dates. The sale stays published: no need to close it first.
 
 **My sale is published but it's not showing in search yet. Is something wrong?**
-Check your Visibility Window. If your sale starts in 10 days and your window is set to 7 days, it won't appear in search for another 3 days. Extend the Visibility Window in edit-sale to make it appear sooner.
+The start date never holds a published sale back. Check three things in **Edit Sale**: it has at least one photo, or an item with one, the end date hasn't passed, and the address is right. The map shows the sales around the shopper, so a wrong city puts yours out of sight.
 
 **Does the end time affect online item listings?**
-No. End time is for in-person shoppers. Items listed online stay visible until you mark them sold, unpublish the sale, or close it manually.
+No. End time is for in-person shoppers. Items listed online stay visible on the sale's page, also after the sale closes, until you delete the sale.
 
 **Can I schedule a sale to publish automatically at a future time?**
-Not currently. You publish manually by tapping Publish from your dashboard. Set a reminder to publish on the date you want.
+Not currently. The last step of the create-sale form has a **Schedule** box, but it doesn't work yet. Save your sale as a draft, set a reminder, and tap **Publish** in **Edit Sale** on the date you want.
 
 ---
 

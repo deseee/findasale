@@ -61,7 +61,7 @@ export const getPrintKit = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    if (!sale) {
+    if (!sale || sale.deletedAt) {
       return res.status(404).json({ message: 'Sale not found.' });
     }
 
@@ -242,7 +242,7 @@ export const getYardSignKit = async (req: AuthRequest, res: Response) => {
       include: { organizer: { select: { userId: true, timezone: true, subscriptionTier: true, removeWatermarkEnabled: true } } },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -359,7 +359,7 @@ export const getDirectionalSignKit = async (req: AuthRequest, res: Response) => 
       include: { organizer: { select: { userId: true } } },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -493,7 +493,7 @@ export const getTableTentKit = async (req: AuthRequest, res: Response) => {
       include: { organizer: { select: { userId: true, timezone: true } } },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -676,7 +676,7 @@ export const getTearOffFlyer = async (req: AuthRequest, res: Response) => {
       include: { organizer: { select: { userId: true, timezone: true } } },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -877,7 +877,7 @@ export const getHangTagKit = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -1233,7 +1233,7 @@ export const getFullSignKitPDF = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
@@ -1781,7 +1781,7 @@ export const getPriceSheet = async (req: AuthRequest, res: Response) => {
       include: { organizer: { select: { userId: true } } },
     });
 
-    if (!sale) return res.status(404).json({ message: 'Sale not found.' });
+    if (!sale || sale.deletedAt) return res.status(404).json({ message: 'Sale not found.' });
     if (sale.organizer.userId !== req.user.id) {
       return res.status(403).json({ message: 'Not your sale.' });
     }
