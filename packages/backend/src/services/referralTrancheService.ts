@@ -1,7 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { goodStandingWhere, HUNT_PASS_SELECT, withHuntPassBonus } from '../lib/huntPass';
-import { awardXp, checkMonthlyXpCap, withUserXpLock, XP_AWARDS } from './xpService';
-import { provenPurchases } from './referralPurchaseProof';
+import { awardXp, awardsAfterRefunds, checkMonthlyXpCap, withUserXpLock, XP_AWARDS } from './xpService';
+import { hasSettledPurchaseWhere, provenPurchases, settledPurchases } from './referralPurchaseProof';
 import type { Prisma, ReferralTranche } from '@prisma/client';
 
 /**
@@ -16,10 +16,14 @@ import type { Prisma, ReferralTranche } from '@prisma/client';
  *   (b) successfully refers someone themselves (their referred user purchases), OR
  *   (c) makes a second purchase
  *
+ * Tranches C and D by purchases are paid by the daily job, once the purchase has stood for 14 days (SETTLE_DAYS in
+ * services/referralPurchaseProof.ts). What waits is read from the purchases themselves, so a restart loses nothing.
+ *
  * What no purchase of the referred user proves (A, B, D by (a) or (b)) shares one monthly cap,
  * MONTHLY_XP_CAPS.REFERRAL_ACTIVITY. It delays XP, it never takes any away: see releaseTrancheXp.
  *
- * Reputation Score: Silently multiplies all tranche XP (0.1–1.0 range)
+ * Reputation Score: Silently multiplies the XP of tranches that no purchase backs (0.1–1.0 range), as it stands on the day
+ * they are paid. A purchase that stood for 14 days is proof of its own, so those are paid in full.
  * Computed daily at 2am UTC from rolling 90-day referral history
  */
 const LOGIN_DAYS = 3;
@@ -128,30 +132,48 @@ export const referralTrancheService = {
   },
 
   /**
-   * Record a paid purchase of the referred user, the first one or a later one. The caller has checked that it is a real
-   * card payment (services/squarePurchaseEngagementService.ts). Tranche C (150 XP) is released by the first payment and
-   * tranche D (100 XP) by the second. Payments at a sale the referrer runs release neither.
+   * Note a paid purchase of the referred user. It pays nothing: releaseWaitingTranches does, once the purchase has stood
+   * for 14 days. A second one is marked here, so that the referrer's reputation does not suffer from the wait.
    */
   async recordPurchase(referredUserId: string, purchaseId: string): Promise<void> {
     try {
-      const tranches = await prisma.referralTranche.findMany({
-        where: { referredUserId, OR: [{ trancheCReleasedAt: null }, { trancheDReleasedAt: null }] },
-      });
+      const tranches = await prisma.referralTranche.findMany({ where: { referredUserId, trancheDReleasedAt: null } });
       for (const tranche of tranches) {
         const payments = await provenPurchases(referredUserId, tranche.referrerId);
-        if (!payments.some((payment) => payment.purchaseIds.includes(purchaseId))) continue;
-        if (!tranche.trancheCReleasedAt) {
-          await this.releaseTrancheXp(tranche.referrerId, referredUserId, 'C', XP_AWARDS.REFERRAL_TRANCHE_C, purchaseId);
-        }
-        if (payments.length >= 2 && !tranche.trancheDReleasedAt) {
-          await prisma.referralTranche.update({ where: { id: tranche.id }, data: { secondPurchaseId: purchaseId } });
-          await this.releaseTrancheXp(tranche.referrerId, referredUserId, 'D', XP_AWARDS.REFERRAL_TRANCHE_D, purchaseId);
-        }
+        if (payments.length < 2 || !payments.some((payment) => payment.purchaseIds.includes(purchaseId))) continue;
+        await prisma.referralTranche.update({ where: { id: tranche.id }, data: { secondPurchaseId: purchaseId, lastActivityAt: new Date() } });
       }
     } catch (err) {
       console.error(`[referralTrancheService] recordPurchase failed for user ${referredUserId}:`, err);
       // Never fail the underlying purchase
     }
+  },
+
+  /**
+   * Internal: tranche C (150 XP) by the first settled purchase and tranche D (100 XP) by the second. Each one is paid for a
+   * purchase of its own: when a refund took one back, only a purchase that did not pay for the other earns it again.
+   */
+  async releasePurchaseTranches(tranche: ReferralTranche): Promise<number> {
+    const { referrerId, referredUserId } = tranche;
+    const settled = await settledPurchases(referredUserId, referrerId);
+    if (settled.length === 0) return 0;
+    const { standing } = await awardsAfterRefunds(referrerId, {
+      type: { in: ['REFERRAL_TRANCHE_C', 'REFERRAL_TRANCHE_D'] },
+      purchaseId: { in: settled.flatMap((payment) => payment.purchaseIds) },
+    });
+    const used = new Set(standing.map((award) => award.purchaseId));
+    const free = settled.filter((payment) => !payment.purchaseIds.some((id) => used.has(id)));
+
+    let released = 0;
+    let first = !!tranche.trancheCReleasedAt;
+    if (!first && free.length > 0) {
+      first = await this.releaseTrancheXp(referrerId, referredUserId, 'C', XP_AWARDS.REFERRAL_TRANCHE_C, free.shift()!.purchaseIds[0]);
+      if (first) released++;
+    }
+    if (first && !tranche.trancheDReleasedAt && settled.length >= 2 && free.length > 0) {
+      if (await this.releaseTrancheXp(referrerId, referredUserId, 'D', XP_AWARDS.REFERRAL_TRANCHE_D, free[0].purchaseIds[0])) released++;
+    }
+    return released;
   },
 
   /**
@@ -188,7 +210,8 @@ export const referralTrancheService = {
    * Internal: pays a tranche and marks it released, in one transaction that holds the referrer's XP lock, so two callers
    * at the same moment pay it once and a failure leaves both undone. True when it is released by this call.
    * Without a purchase it counts toward MONTHLY_XP_CAPS.REFERRAL_ACTIVITY, and a tranche that no longer fits stays open:
-   * the referred user's next activity or releaseWaitingTranches pays it in a later month, in full.
+   * the referred user's next activity or releaseWaitingTranches pays it in a later month, never in parts, at the
+   * referrer's reputation and Hunt Pass of that day.
    */
   async releaseTrancheXp(
     referrerId: string,
@@ -201,16 +224,16 @@ export const referralTrancheService = {
       const releasedAt = `tranche${tranche}ReleasedAt` as const;
       const type = `REFERRAL_TRANCHE_${tranche}`;
       const description = `referral_tranche_${tranche}_${referrerId}_${referredUserId}`;
-      const multiplier = await this.getReputationMultiplier(referrerId);
+      const multiplier = purchaseId ? 1 : await this.getReputationMultiplier(referrerId);
 
       return await withUserXpLock(referrerId, async (tx) => {
         const pair = { referrerId_referredUserId: { referrerId, referredUserId } };
         const record = await tx.referralTranche.findUnique({ where: pair });
         if (!record || record[releasedAt]) return false;
 
-        // Paid before the payment and the mark were one step, and the mark was lost
-        const paid = await tx.pointsTransaction.findFirst({ where: { userId: referrerId, type, description }, select: { id: true } });
-        if (!paid) {
+        // Paid before the payment and the mark were one step, and the mark was lost. One that a refund took back is due again.
+        const { standing } = await awardsAfterRefunds(referrerId, { type, description }, tx);
+        if (standing.length === 0) {
           const referrer = await tx.user.findUnique({ where: { id: referrerId }, select: HUNT_PASS_SELECT });
           const xp = withHuntPassBonus(referrer, Math.floor(xpAmount * multiplier));
           if (!purchaseId && (await checkMonthlyXpCap(referrerId, 'REFERRAL_ACTIVITY', tx)) < xp) return false;
@@ -228,7 +251,10 @@ export const referralTrancheService = {
     }
   },
 
-  /** Pays the tranches that are earned but did not fit in an earlier month, oldest first. Called daily. */
+  /**
+   * Pays the tranches that are earned and wait, oldest first: what did not fit in an earlier month, and what a purchase
+   * earned that has now stood for 14 days. Called daily.
+   */
   async releaseWaitingTranches(): Promise<number> {
     let released = 0;
     try {
@@ -239,6 +265,7 @@ export const referralTrancheService = {
             { trancheAReleasedAt: null, loginsOnDistinctDays: { gte: LOGIN_DAYS } },
             { trancheBReleasedAt: null, distinctSalesVisited: { isEmpty: false } },
             { trancheDReleasedAt: null, OR: [{ trailCompletedAt: { not: null } }, { ownReferralSucceeded: true }] },
+            { OR: [{ trancheCReleasedAt: null }, { trancheDReleasedAt: null }], referredUser: hasSettledPurchaseWhere() },
           ],
         },
         orderBy: { createdAt: 'asc' },
@@ -251,6 +278,8 @@ export const referralTrancheService = {
         if (!t.trancheBReleasedAt && t.distinctSalesVisited.length >= SALES_VISITED && (await provenSaleVisits(referredUserId)).length >= SALES_VISITED) {
           if (await this.releaseTrancheXp(referrerId, referredUserId, 'B', XP_AWARDS.REFERRAL_TRANCHE_B)) released++;
         }
+        // Before the trail path of tranche D: a purchase pays it on top of the monthly limit
+        released += await this.releasePurchaseTranches(t);
         if (!t.trancheDReleasedAt && (t.trailCompletedAt || t.ownReferralSucceeded)) {
           if (await this.releaseTrancheXp(referrerId, referredUserId, 'D', XP_AWARDS.REFERRAL_TRANCHE_D)) released++;
         }
@@ -325,7 +354,7 @@ export const referralTrancheService = {
 
         const totalCount = tranches.length;
         const fullyEarnedCount = tranches.filter(
-          (t) => t.trancheDReleasedAt !== null
+          (t) => t.trancheDReleasedAt !== null || t.secondPurchaseId !== null // earned, and paid once the purchase has settled
         ).length;
 
         const score =

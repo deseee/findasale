@@ -1,5 +1,5 @@
 /**
- * claimReview.ts: tells the admins about a listing claim that needs a look.
+ * claimReview.ts: tells the admins about something that waits for their look, such as a listing claim.
  */
 import { prisma } from './prisma';
 import { createNotification } from './notificationService';
@@ -10,8 +10,8 @@ import { createNotification } from './notificationService';
 // claimant every one of those sales and break scraper ingestion, so it is never claimable.
 export const SYSTEM_SCRAPER_EMAIL = 'system-scraper@finda.sale';
 
-/** In-app notice to every admin. Never throws: the claim is already saved. */
-async function tellAdmins(notice: { title: string; body: string; link: string }): Promise<void> {
+/** In-app notice to every admin. Never throws: what it is about is already saved. */
+export async function tellAdmins(notice: { title: string; body: string; link: string; type?: string }): Promise<void> {
   try {
     const admins = await prisma.user.findMany({
       where: { OR: [{ roles: { has: 'ADMIN' } }, { role: 'ADMIN' }], deletedAt: null },

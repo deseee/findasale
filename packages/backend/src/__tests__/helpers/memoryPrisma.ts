@@ -28,7 +28,8 @@ export function memoryPrisma({ unique = {}, relations = {}, defaults = {} }: Mem
 
   const fieldFits = (value: any, cond: any): boolean => {
     if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
-      const { contains, startsWith, isEmpty, mode: _mode, ...rest } = cond;
+      const { contains, startsWith, isEmpty, has, mode: _mode, ...rest } = cond;
+      if (has !== undefined && !(Array.isArray(value) && value.includes(has))) return false;
       if (contains !== undefined && !(typeof value === 'string' && value.includes(contains))) return false;
       if (startsWith !== undefined && !(typeof value === 'string' && value.startsWith(startsWith))) return false;
       if (isEmpty !== undefined && ((value ?? []).length === 0) !== isEmpty) return false;
@@ -53,6 +54,7 @@ export function memoryPrisma({ unique = {}, relations = {}, defaults = {} }: Mem
       if (key.includes('_') && !(key in row) && cond && typeof cond === 'object') return fits(name, row, cond);
       // A related row written into this one, such as workspace: { ownerId }
       const inside = row[key];
+      if (Array.isArray(inside) && cond && typeof cond === 'object' && 'some' in cond) return inside.some((r) => fits('', r, (cond as Row).some));
       if (inside && typeof inside === 'object' && !Array.isArray(inside) && !(inside instanceof Date)) return fits('', inside, cond as Row);
       return fieldFits(inside, cond);
     });
