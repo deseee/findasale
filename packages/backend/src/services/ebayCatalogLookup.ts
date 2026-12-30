@@ -157,13 +157,39 @@ function agreedListing(listings: any[]): { listing: any; agreeing: number } | nu
   return best && best.agreeing > listings.length / 2 ? best : null;
 }
 
+/** The listings of that same product. */
+function listingsOf(listings: any[], listing: any): any[] {
+  const epid = listing.epid ? String(listing.epid) : null;
+  return listings.filter((l) => l === listing || (sameProduct(listing, l) && (!epid || String(l.epid) === epid)));
+}
+
+/**
+ * A title without what its seller put before or after the product's name ("PSA graded 9.8 ...", "... brand new sealed"):
+ * words at either end that most listings of the product don't use. With fewer than three listings to go by, or fewer
+ * than two words left, the title stays as it is.
+ */
+function withoutSellerWords(title: string, listings: any[]): string {
+  const wordsOf = (t: unknown): string[] => String(t ?? '').toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const all = listings.map((l) => new Set(wordsOf(l.title)));
+  if (all.length < 3) return title;
+  const shared = Array.from(title.matchAll(/[a-z0-9]+/gi)).filter((m) => all.filter((words) => words.has(m[0].toLowerCase())).length > all.length / 2);
+  if (shared.length < 2) return title;
+  const last = shared[shared.length - 1];
+  const from = shared[0].index ?? 0;
+  const upTo = (last.index ?? 0) + last[0].length;
+  let kept = title.slice(/[([]/.test(title[from - 1] ?? '') ? from - 1 : from, upTo) + (title.slice(upTo).match(/^[)\]"'!?]+/)?.[0] ?? '');
+  // A bracket that lost its other half goes, with what is in it
+  for (const [open, close] of ['()', '[]']) if (kept.lastIndexOf(open) > kept.lastIndexOf(close)) kept = kept.slice(0, kept.lastIndexOf(open));
+  kept = kept.replace(/\s+/g, ' ').trim();
+  return titleWords(kept).size >= 2 ? kept : title;
+}
+
 /**
  * Of the listings of that same product, the one whose title has the words most of them use and few others: a bundle names
  * an extra game, say. It has to have its own majority too.
  */
 function plainestListing(listings: any[], agreed: { listing: any; agreeing: number }): { listing: any; agreeing: number } {
-  const epid = agreed.listing.epid ? String(agreed.listing.epid) : null;
-  const same = listings.filter((l) => l === agreed.listing || (sameProduct(agreed.listing, l) && (!epid || String(l.epid) === epid)));
+  const same = listingsOf(listings, agreed.listing);
   const words = same.map((l) => titleWords(l.title));
   const score = (l: any): number =>
     Array.from(titleWords(l.title)).reduce((n, w) => n + (words.filter((other) => other.has(w)).length > same.length / 2 ? 1 : -1), 0);
@@ -283,7 +309,9 @@ export async function lookupByBarcode(
     const stated = typeof item.gtin === 'string' && item.gtin.trim() ? normalizeGtin(item.gtin) : null;
     if (stated ? stated !== number.gtin : agreed.agreeing < 2) return remember(cacheKey, null);
   }
-  return remember(cacheKey, toCatalogResult(item, agreed.listing, number?.printed ?? null, !!opts.includeItemMeasures));
+  const result = toCatalogResult(item, agreed.listing, number?.printed ?? null, !!opts.includeItemMeasures);
+  if (number) result.title = withoutSellerWords(result.title, listingsOf(listings, agreed.listing));
+  return remember(cacheKey, result);
 }
 
 /** The product fields of a listing read in full. */

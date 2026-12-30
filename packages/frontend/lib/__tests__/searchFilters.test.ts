@@ -9,8 +9,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FilterSidebar from '../../components/FilterSidebar';
 import type { SearchFilters } from '../../components/SearchFilterPanel';
-import { filtersFromQuery, queryWithItemFilters } from '../../hooks/useItemSearch';
-import { buildSearchHref, centsToDollars, describeFilters, dollarsToCents, savedFiltersFor } from '../searchFilters';
+import { filtersFromQuery, itemSearchParams, queryWithItemFilters } from '../../hooks/useItemSearch';
+import { buildSearchHref, centsToDollars, describeFilters, dollarsToCents, panelFiltersFromQuery, savedFiltersFor } from '../searchFilters';
 
 const NO_FILTERS: SearchFilters = {
   priceMin: null, priceMax: null, condition: '', category: '', saleStatus: 'all', sortBy: 'recent', saleType: '', saleSubtype: '',
@@ -49,11 +49,35 @@ test('clearing the Items tab filters takes only those keys out of the address', 
   assert.equal(queryWithItemFilters(address, filtersFromQuery({ q: 'chair' })).toString(), 'q=chair&saleType=YARD');
 });
 
-test('a category from the other tabs is ticked on the Items tab', () => {
-  const html = renderToStaticMarkup(
-    React.createElement(FilterSidebar, { filters: filtersFromQuery({ category: 'Furniture' }), facets: null, onChange: () => undefined, onClear: () => undefined }),
-  );
-  assert.equal((html.match(/checked=""/g) || []).length, 1);
+test('the Items tab asks for the sale type and subtype of the address, and for neither when there is none', () => {
+  const filters = filtersFromQuery({ q: ' chair ', priceMin: '2000' });
+  assert.deepEqual(itemSearchParams(filters, { saleType: 'YARD', saleSubtype: 'moving' }), {
+    limit: 20, offset: 0, q: 'chair', saleType: 'YARD', saleSubtype: 'moving', priceMin: '20',
+  });
+  assert.deepEqual(itemSearchParams(filters, { saleType: '', saleSubtype: '' }), { limit: 20, offset: 0, q: 'chair', priceMin: '20' });
+});
+
+test('the first value counts for a key that is in the address twice, on every tab', () => {
+  const twice = (first: string) => [first, 'x'];
+  const address = {
+    q: twice('chair'), category: twice('art'), condition: twice('USED'), priceMin: twice('2000'), priceMax: twice('5000'), sort: twice('newest'), offset: twice('20'),
+    saleStatus: twice('active'), sortBy: twice('ending_soon'), saleType: twice('YARD'), saleSubtype: twice('moving'),
+  };
+  assert.deepEqual(filtersFromQuery(address), {
+    q: 'chair', category: 'art', condition: 'USED', priceMin: '20', priceMax: '50', sort: 'newest', offset: 20,
+  });
+  assert.deepEqual(panelFiltersFromQuery(address), {
+    priceMin: 2000, priceMax: 5000, condition: 'USED', category: 'art', saleStatus: 'active', sortBy: 'ending_soon', saleType: 'YARD', saleSubtype: 'moving',
+  });
+});
+
+test('a category from the other tabs is ticked on the Items tab, also one it does not list', () => {
+  for (const category of ['Furniture', 'Kitchen']) {
+    const html = renderToStaticMarkup(
+      React.createElement(FilterSidebar, { filters: filtersFromQuery({ category }), facets: null, onChange: () => undefined, onClear: () => undefined }),
+    );
+    assert.equal((html.match(/checked=""/g) || []).length, 1, category);
+  }
 });
 
 test('Save Search stores every filter that narrows the search, prices in cents, and the re-run link gives them back', () => {
@@ -62,7 +86,7 @@ test('Save Search stores every filter that narrows the search, prices in cents, 
   };
   const saved = savedFiltersFor('oak chair', filters);
   assert.deepEqual(saved, {
-    q: 'oak chair', category: 'Furniture', condition: 'USED', saleStatus: 'active', saleType: 'YARD', saleSubtype: 'moving', priceMin: 2000, priceMax: 9950,
+    q: 'oak chair', category: 'Furniture', condition: 'USED', saleStatus: 'active', saleType: 'YARD', saleSubtype: 'moving', priceMin: 2000, priceMax: 9950, pricesIn: 'cents',
   });
   assert.deepEqual(queryOf(buildSearchHref(saved)), {
     q: 'oak chair', category: 'Furniture', condition: 'USED', saleStatus: 'active', saleType: 'YARD', saleSubtype: 'moving', priceMin: '2000', priceMax: '9950',

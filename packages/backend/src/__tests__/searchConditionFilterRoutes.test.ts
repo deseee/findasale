@@ -23,7 +23,7 @@ jest.mock('express', () => {
 const mockPrisma: any = {
   item: { findMany: jest.fn() },
   sale: { findMany: jest.fn() },
-  savedSearch: { findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+  savedSearch: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
 };
 jest.mock('../lib/prisma', () => ({ __esModule: true, prisma: mockPrisma }));
 jest.mock('../index', () => ({ __esModule: true, prisma: mockPrisma }));
@@ -38,7 +38,7 @@ jest.mock('../middleware/rateLimiter', () => ({
 }));
 
 import searchRouter from '../routes/search';
-import { checkNewMatches } from '../controllers/savedSearchController';
+import { checkNewMatches, getUserSavedSearches, updateSavedSearch } from '../controllers/savedSearchController';
 import { searchItemSaleIds } from '../services/itemSearchService';
 import { captureUnmetDemand } from '../services/unmetDemandService';
 import { matchesWhere } from './helpers/prismaWhereMatcher';
@@ -411,7 +411,7 @@ describe('saved-search new-match check asks for what the search page would show'
   /** The item filter of the alert for these saved filters. */
   const alertWhere = async (filters: Record<string, unknown>) => {
     mockPrisma.savedSearch.findMany.mockResolvedValue([
-      { id: 'ss1', name: 'Chairs', userId: 'u1', createdAt: new Date('2026-01-01'), lastNotifiedAt: null, filters: { q: 'chair', ...filters } },
+      { id: 'ss1', name: 'Chairs', userId: 'u1', createdAt: new Date('2026-01-01'), lastNotifiedAt: null, filters: { q: 'chair', pricesIn: 'cents', ...filters } },
     ]);
     mockPrisma.savedSearch.update.mockResolvedValue({});
     mockPrisma.item.findMany.mockClear();
@@ -439,6 +439,39 @@ describe('saved-search new-match check asks for what the search page would show'
   it('the same saved prices give the same price filter as the search', async () => {
     for (const filters of [{ priceMin: 2000 }, { priceMax: 9950 }, { priceMin: 2050, priceMax: 5000 }]) {
       expect((await alertWhere(filters)).price).toEqual((await searchWhere(filters)).price);
+    }
+  });
+
+  it('a search saved without its unit holds dollars where the price is not whole hundreds, the same in the alert, the list and the answer to a change', async () => {
+    const old = { pricesIn: undefined };
+    const marked = { pricesIn: 'cents' };
+    const cases: Array<[Record<string, unknown>, unknown, unknown, number]> = [
+      // saved unit, stored, cents in the list, dollars in the alert
+      [old, 20, 2000, 20],
+      [old, '20', 2000, 20],
+      [old, 19.99, 1999, 19.99],
+      [old, 2000, 2000, 20],
+      [old, '5000', '5000', 50],
+      [old, 0, 0, 0],
+      [marked, 20, 20, 0.2],
+      [marked, 2050, 2050, 20.5],
+    ];
+    for (const [unit, priceMin, cents, dollars] of cases) {
+      expect((await alertWhere({ priceMin, priceMax: null, ...unit })).price).toEqual({ gte: dollars });
+
+      const stored = { id: 'ss1', name: 'Chairs', userId: 'u1', filters: { q: 'chair', priceMin, priceMax: '', ...unit } };
+      const read = { ...stored, filters: { q: 'chair', priceMin: cents, priceMax: '', ...unit } };
+      mockPrisma.savedSearch.findMany.mockResolvedValue([stored]);
+      const list = makeRes();
+      await getUserSavedSearches({ user: { id: 'u1' } } as any, list);
+      expect(list.body.savedSearches).toEqual([read]);
+
+      mockPrisma.savedSearch.findUnique.mockResolvedValue(stored);
+      mockPrisma.savedSearch.update.mockResolvedValue(stored);
+      const patched = makeRes();
+      await updateSavedSearch({ user: { id: 'u1' }, params: { id: 'ss1' }, body: { notifyOnNew: true } } as any, patched);
+      expect(patched.body.savedSearch).toEqual(read);
+      expect(mockPrisma.savedSearch.update.mock.calls.at(-1)![0].data).toEqual({ notifyOnNew: true }); // the row keeps its price
     }
   });
 

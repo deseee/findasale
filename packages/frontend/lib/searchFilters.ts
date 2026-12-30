@@ -2,9 +2,9 @@
  * The filters of a /search address and of a saved search. Prices in both are whole cents, on every tab; people type
  * and read dollars. Pure module: no React state, no side effects.
  */
-import { SALE_TYPE_OPTIONS, type SearchFilters } from '../components/SearchFilterPanel';
-import { conditionFilterLabel } from './shopperCondition';
-import { getSubtypesFor } from './sale-subtypes';
+import type { SearchFilters } from '../components/SearchFilterPanel';
+import { conditionFilterLabel, normalizeConditionFilterValue } from './shopperCondition';
+import { getSubtypesFor, SALE_TYPE_OPTIONS } from './sale-subtypes';
 
 // Mirrors the JSON in the SavedSearch model (packages/database/prisma/schema.prisma).
 export interface SavedSearchFilters {
@@ -15,6 +15,7 @@ export interface SavedSearchFilters {
   lng?: number;
   priceMin?: number | string | null; // cents
   priceMax?: number | string | null; // cents
+  pricesIn?: 'cents';
   condition?: string;
   saleStatus?: string;
   saleType?: string;
@@ -23,6 +24,30 @@ export interface SavedSearchFilters {
   dateTo?: string;
   // Tolerant of legacy shapes that may have stored other keys.
   [key: string]: unknown;
+}
+
+export type AddressQuery = Record<string, string | string[] | undefined>;
+
+/** An address can hold a key more than once; the first value counts. '' when there is none. */
+export const firstValue = (value: string | string[] | undefined): string => (Array.isArray(value) ? value[0] : value) || '';
+
+/** The filters of the All and Sales tabs in a /search address. */
+export function panelFiltersFromQuery(query: AddressQuery): SearchFilters {
+  const cents = (key: string) => {
+    const price = parseInt(firstValue(query[key]), 10);
+    return Number.isNaN(price) ? null : price;
+  };
+  return {
+    priceMin: cents('priceMin'),
+    priceMax: cents('priceMax'),
+    // Old bookmarked values (excellent, Very Good, poor ...) read as the condition they mean today.
+    condition: normalizeConditionFilterValue(firstValue(query.condition)),
+    category: firstValue(query.category),
+    saleStatus: (firstValue(query.saleStatus) || 'all') as SearchFilters['saleStatus'],
+    sortBy: (firstValue(query.sortBy) || 'recent') as SearchFilters['sortBy'],
+    saleType: firstValue(query.saleType),
+    saleSubtype: firstValue(query.saleSubtype),
+  };
 }
 
 /** Cents as plain dollars: 2000 is "20", 2050 is "20.50". '' when there is no price. */
@@ -49,6 +74,8 @@ export function savedFiltersFor(q: string, filters: SearchFilters): SavedSearchF
   if (filters.saleSubtype) saved.saleSubtype = filters.saleSubtype;
   if (filters.priceMin !== null) saved.priceMin = filters.priceMin;
   if (filters.priceMax !== null) saved.priceMax = filters.priceMax;
+  // Tells these prices from old saved ones, which could be dollars (withPricesInCents in savedSearchController.ts)
+  if (filters.priceMin !== null || filters.priceMax !== null) saved.pricesIn = 'cents';
   return saved;
 }
 

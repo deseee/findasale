@@ -112,6 +112,22 @@ describe('a product number', () => {
     expect(askedPath(1)).toBe('/buy/browse/v1/item/v1%7C22%7C0');
   });
 
+  it('leaves out what the seller put before or after the name the other listings use', async () => {
+    const titleFor = async (chosen: string, others: string[]) => {
+      _clearBarcodeAnswers();
+      // Every other listing is worse, so the chosen one is read
+      ebaySays([listing({ itemId: 'v1|40|0', title: chosen }), ...others.map((title, i) => listing({ itemId: `v1|4${i + 1}|0`, title }))], full({ title: chosen }));
+      return (await lookupByBarcode(UPC, 'UPC'))?.title;
+    };
+    const worse = ['Acme AP-40 Water Pump (Red) aa bb cc dd ee', 'Acme AP-40 Water Pump (Red) ff gg hh ii jj', 'Acme AP-40 Water Pump (Red) kk ll mm nn oo'];
+    expect(await titleFor('PSA Graded 9.8 A+ Acme AP-40 Water Pump', worse)).toBe('Acme AP-40 Water Pump');
+    expect(await titleFor('Acme  AP-40 Water Pump-NIB-C250', worse)).toBe('Acme AP-40 Water Pump');
+    expect(await titleFor('Acme AP-40 Water Pump (Red)', worse)).toBe('Acme AP-40 Water Pump (Red)');
+    expect(await titleFor('Acme AP-40 Water Pump (Red New Sealed)', worse)).toBe('Acme AP-40 Water Pump');
+    expect(await titleFor('Fast! Acme AP-40 Blue Water Pump', worse)).toBe('Acme AP-40 Blue Water Pump');
+    expect(await titleFor('NEW Acme AP-40 Water Pump', worse.slice(0, 1))).toBe('NEW Acme AP-40 Water Pump'); // two listings say too little
+  });
+
   it('a plainer title needs a majority of its own: two listings that state no number are not enough', async () => {
     const five = [
       listing({ itemId: 'v1|30|0', epid: undefined, title: 'Acme AP-40 Water Pump NEW' }),

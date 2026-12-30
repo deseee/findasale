@@ -19,8 +19,7 @@ import { SkeletonGrid } from '../components/SkeletonCards';
 // Sprint 4b: FTS item search
 import ItemSearch from '../components/ItemSearch';
 import FilterSidebar from '../components/FilterSidebar';
-import { normalizeConditionFilterValue } from '../lib/shopperCondition';
-import { savedFiltersFor } from '../lib/searchFilters';
+import { firstValue, panelFiltersFromQuery, savedFiltersFor } from '../lib/searchFilters';
 import ItemSearchResults from '../components/ItemSearchResults';
 import ItemCard from '../components/ItemCard'; // Feature 67: Use main ItemCard with social proof
 import { getItemImageUrl } from '../lib/imageUtils';
@@ -86,7 +85,7 @@ const SearchPage = () => {
     saleSubtype: '',
   });
 
-  const q = ((router.query.q as string) || '').trim();
+  const q = firstValue(router.query.q).trim();
 
   // #455: Notify Me handler
   // Logged-in shoppers save to their account waitlist (POST /shopper/waitlist, manageable at
@@ -146,17 +145,7 @@ const SearchPage = () => {
   useEffect(() => {
     if (!router.isReady) return;
 
-    const priceMin = router.query.priceMin ? parseInt(router.query.priceMin as string) : null;
-    const priceMax = router.query.priceMax ? parseInt(router.query.priceMax as string) : null;
-    // Old bookmarked values (excellent, Very Good, poor ...) read as the condition they mean today.
-    const condition = normalizeConditionFilterValue(router.query.condition);
-    const category = (router.query.category as string) || '';
-    const saleStatus = (router.query.saleStatus as string || 'all') as any;
-    const sortBy = (router.query.sortBy as string || 'recent') as any;
-    const saleType = (router.query.saleType as string) || '';
-    const saleSubtype = (router.query.saleSubtype as string) || '';
-
-    setFilters({ priceMin, priceMax, condition, category, saleStatus, sortBy, saleType, saleSubtype });
+    setFilters(panelFiltersFromQuery(router.query));
 
     // Detect mobile
     setIsMobile(window.innerWidth < 768);
@@ -231,6 +220,9 @@ const SearchPage = () => {
     if (newFilters.sortBy !== 'recent') queryParams.set('sortBy', newFilters.sortBy);
     if (newFilters.saleType) queryParams.set('saleType', newFilters.saleType);
     if (newFilters.saleSubtype) queryParams.set('saleSubtype', newFilters.saleSubtype);
+    // The Items tab's order stays in the address for when the shopper goes back to it
+    const itemSort = firstValue(router.query.sort);
+    if (itemSort) queryParams.set('sort', itemSort);
 
     router.push(`/search?${queryParams.toString()}`, undefined, { shallow: true });
   };
@@ -250,6 +242,8 @@ const SearchPage = () => {
     if (filters.sortBy !== 'recent') queryParams.set('sortBy', filters.sortBy);
     if (filters.saleType) queryParams.set('saleType', filters.saleType);
     if (filters.saleSubtype) queryParams.set('saleSubtype', filters.saleSubtype);
+    const itemSort = firstValue(router.query.sort);
+    if (itemSort) queryParams.set('sort', itemSort);
 
     router.push(`/search?${queryParams.toString()}`);
   };
@@ -296,11 +290,12 @@ const SearchPage = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router.isReady]);
 
-  // The other tabs change the address, so the Items tab starts from it. They don't carry the Items sort, so keep that.
+  // The other tabs change the address, so the Items tab starts from it. A price still being typed goes into the address
+  // now, and useFilterSync hands it over from there.
+  const applyTypedPriceRef = useRef<() => void>(null);
   const openTab = (next: SearchTab) => {
-    if (next === 'items' && tab !== 'items') {
-      setItemFilters((prev) => ({ ...filtersFromQuery(router.query), sort: prev.sort }));
-    }
+    applyTypedPriceRef.current?.();
+    if (next === 'items' && tab !== 'items') setItemFilters(filtersFromQuery(router.query));
     setTab(next);
   };
 
@@ -314,10 +309,14 @@ const SearchPage = () => {
     data: itemData,
     isLoading: itemLoading,
     isError: itemError,
+    isPlaceholderData: itemsAreForOldSearch,
     refetch: itemRefetch,
-  } = useItemSearch(itemFilters);
+  } = useItemSearch(itemFilters, {
+    saleType: firstValue(router.query.saleType),
+    saleSubtype: firstValue(router.query.saleSubtype),
+  });
 
-  useFilterSync(itemFilters, tab === 'items');
+  useFilterSync(itemFilters, tab === 'items', setItemFilters);
 
   const itemHasActiveFilters = !!(itemFilters.category || itemFilters.condition || itemFilters.priceMin || itemFilters.priceMax);
 
@@ -328,7 +327,12 @@ const SearchPage = () => {
   const items = data?.pages[0]?.items;
   const salesCount = sales.length;
   const salesCountLabel = `${salesCount}${hasNextPage ? '+' : ''}`;
-  const itemsCount = items?.length ?? 0;
+  // The Items tab has its own search, so there its own total counts
+  const itemsCount = (tab === 'items' ? itemData?.total : items?.length) ?? 0;
+  const nothingFound =
+    tab === 'items'
+      ? itemData?.total === 0 && !itemError && !itemsAreForOldSearch
+      : salesCount === 0 && itemsCount === 0;
   // The "Show more sales" button reports its own failure, beside the sales that are still on the page.
   const searchFailed = isError && !isFetchNextPageError && !isRefetching;
 
@@ -406,6 +410,7 @@ const SearchPage = () => {
             categories={CATEGORIES}
             resultCount={items?.length}
             isMobile={true}
+            applyTypedPriceRef={applyTypedPriceRef}
           />
         )}
 
@@ -468,6 +473,7 @@ const SearchPage = () => {
               categories={CATEGORIES}
               resultCount={items?.length}
               isMobile={false}
+              applyTypedPriceRef={applyTypedPriceRef}
             />
           ) : null}
 
@@ -511,12 +517,12 @@ const SearchPage = () => {
                     >
                       {t}
                       {!isLoading && t === 'sales' && ` (${salesCountLabel})`}
-                      {!isLoading && t === 'items' && ` (${itemsCount})`}
+                      {!(tab === 'items' ? itemLoading : isLoading) && t === 'items' && ` (${itemsCount})`}
                     </button>
                   ))}
                 </div>
 
-                {isLoading ? (
+                {isLoading && tab !== 'items' ? (
                   <SkeletonGrid count={6} variant="sale" columns="grid-cols-2 md:grid-cols-3" />
                 ) : (
                   <>
@@ -652,7 +658,7 @@ const SearchPage = () => {
                     )}
 
                     {/* All empty */}
-                    {salesCount === 0 && itemsCount === 0 && (
+                    {nothingFound && (
                       <div>
                         <EmptyState
                           icon="🔍"

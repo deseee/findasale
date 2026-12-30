@@ -2,8 +2,9 @@
  * SearchFilterPanel component for advanced search filtering.
  * Displays desktop sidebar and mobile slide-down UI with collapsible filters.
  */
-import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { getSubtypesFor } from '../lib/sale-subtypes';
+import React, { useState, useRef, useEffect, useImperativeHandle } from 'react';
+import { getSubtypesFor, SALE_TYPE_OPTIONS } from '../lib/sale-subtypes';
+import { centsToDollars, dollarsToCents } from '../lib/searchFilters';
 import { SHOPPER_CONDITION_FILTER_OPTIONS, normalizeConditionFilterValue } from '../lib/shopperCondition';
 
 export interface SearchFilters {
@@ -23,6 +24,8 @@ interface SearchFilterPanelProps {
   resultCount?: number;
   categories?: string[];
   isMobile?: boolean;
+  /** Set to a function that applies a price still being typed at once, for before the panel goes away. */
+  applyTypedPriceRef?: React.Ref<() => void>;
 }
 
 const CONDITION_OPTIONS = [{ value: '', label: 'Any' }, ...SHOPPER_CONDITION_FILTER_OPTIONS];
@@ -40,16 +43,6 @@ const DEFAULT_CATEGORIES = [
   'Other',
 ];
 
-export const SALE_TYPE_OPTIONS = [
-  { value: '', label: 'All Types' },
-  { value: 'ESTATE', label: 'Estate Sale' },
-  { value: 'YARD', label: 'Yard Sale' },
-  { value: 'AUCTION', label: 'Auction' },
-  { value: 'FLEA_MARKET', label: 'Flea Market' },
-  { value: 'RETAIL', label: 'Resale' },
-  { value: 'DORM_DASH', label: 'Dorm Dash' },
-];
-
 const SORT_OPTIONS = [
   { value: 'recent', label: 'Most Recent' },
   { value: 'price_asc', label: 'Price: Low to High' },
@@ -57,21 +50,56 @@ const SORT_OPTIONS = [
   { value: 'ending_soon', label: 'Ending Soon' },
 ];
 
+/** What a price box shows for a price in cents. What was typed stays when it already means that price ("20.5"). */
+const priceBox = (box: string, cents: number | null) =>
+  dollarsToCents(box) === String(cents ?? '') ? box : centsToDollars(cents);
+
 const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
   filters,
   onFiltersChange,
   resultCount,
   categories = DEFAULT_CATEGORIES,
   isMobile = false,
+  applyTypedPriceRef,
 }) => {
   const [isOpen, setIsOpen] = useState(!isMobile);
-  const [priceMinInput, setPriceMinInput] = useState(
-    filters.priceMin !== null ? (filters.priceMin / 100).toString() : ''
-  );
-  const [priceMaxInput, setPriceMaxInput] = useState(
-    filters.priceMax !== null ? (filters.priceMax / 100).toString() : ''
-  );
+  const [priceMinInput, setPriceMinInput] = useState(centsToDollars(filters.priceMin));
+  const [priceMaxInput, setPriceMaxInput] = useState(centsToDollars(filters.priceMax));
   const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+  const typedPrice = useRef<Partial<Pick<SearchFilters, 'priceMin' | 'priceMax'>>>({}); // typed, not in the filters yet
+  const latest = useRef({ filters, onFiltersChange });
+  latest.current = { filters, onFiltersChange };
+
+  /** Every change goes on top of the filters as they are now, together with a price still being typed. */
+  const change = (next: Partial<SearchFilters>) => {
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    const typed = typedPrice.current;
+    typedPrice.current = {};
+    latest.current.onFiltersChange({ ...latest.current.filters, ...typed, ...next });
+  };
+
+  const applyTypedPrice = () => {
+    if (Object.keys(typedPrice.current).length > 0) change({});
+  };
+  useImperativeHandle(applyTypedPriceRef, () => applyTypedPrice);
+
+  const typePrice = (key: 'priceMin' | 'priceMax', dollars: string) => {
+    const cents = dollarsToCents(dollars);
+    typedPrice.current[key] = cents ? Math.max(0, Number(cents)) : null;
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    debounceTimer.current = setTimeout(applyTypedPrice, 500);
+  };
+
+  // The boxes follow the filters (a link, Back, another tab), but not over a price that is being typed
+  useEffect(() => {
+    if (typedPrice.current.priceMin === undefined) setPriceMinInput((box) => priceBox(box, filters.priceMin));
+    if (typedPrice.current.priceMax === undefined) setPriceMaxInput((box) => priceBox(box, filters.priceMax));
+  }, [filters.priceMin, filters.priceMax]);
+
+  // A shopper who has left the page isn't brought back by a price they were typing
+  useEffect(() => () => {
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+  }, []);
 
   // Count active filters
   const activeFilterCount = [
@@ -84,55 +112,43 @@ const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
   ].reduce((a, b) => a + b, 0);
 
   const handlePriceMinChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    setPriceMinInput(val);
-
-    if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    debounceTimer.current = setTimeout(() => {
-      const priceMin = val ? Math.max(0, parseInt(val) * 100) : null;
-      onFiltersChange({ ...filters, priceMin });
-    }, 500);
+    setPriceMinInput(e.target.value);
+    typePrice('priceMin', e.target.value);
   };
 
   const handlePriceMaxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    setPriceMaxInput(val);
-
-    if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    debounceTimer.current = setTimeout(() => {
-      const priceMax = val ? Math.max(0, parseInt(val) * 100) : null;
-      onFiltersChange({ ...filters, priceMax });
-    }, 500);
+    setPriceMaxInput(e.target.value);
+    typePrice('priceMax', e.target.value);
   };
 
   const handleConditionChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    onFiltersChange({ ...filters, condition: e.target.value });
+    change({ condition: e.target.value });
   };
 
   const handleCategoryChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    onFiltersChange({ ...filters, category: e.target.value });
+    change({ category: e.target.value });
   };
 
   const handleSaleStatusChange = (status: 'all' | 'active' | 'upcoming') => {
-    onFiltersChange({ ...filters, saleStatus: status });
+    change({ saleStatus: status });
   };
 
   const handleSortChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    onFiltersChange({ ...filters, sortBy: e.target.value as any });
+    change({ sortBy: e.target.value as any });
   };
 
   const handleSaleTypeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    onFiltersChange({ ...filters, saleType: e.target.value, saleSubtype: '' });
+    change({ saleType: e.target.value, saleSubtype: '' });
   };
 
   const handleSaleSubtypeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    onFiltersChange({ ...filters, saleSubtype: e.target.value });
+    change({ saleSubtype: e.target.value });
   };
 
   const handleClearFilters = () => {
     setPriceMinInput('');
     setPriceMaxInput('');
-    onFiltersChange({
+    change({
       priceMin: null,
       priceMax: null,
       condition: '',
@@ -143,6 +159,9 @@ const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
       saleSubtype: '',
     });
   };
+
+  // The Items tab writes the category as "furniture", and has some that aren't in this list
+  const category = categories.find((cat) => cat.toLowerCase() === filters.category.toLowerCase()) ?? filters.category;
 
   const filterContent = (
     <div className="space-y-6">
@@ -201,11 +220,14 @@ const SearchFilterPanel: React.FC<SearchFilterPanelProps> = ({
         <label htmlFor="category-select" className="font-semibold text-warm-900 dark:text-gray-200 mb-3 block">Category</label>
         <select
           id="category-select"
-          value={filters.category}
+          value={category}
           onChange={handleCategoryChange}
           className="w-full px-3 py-2 border border-warm-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 text-sm bg-white dark:bg-gray-700 text-warm-900 dark:text-warm-100"
         >
           <option value="">All Categories</option>
+          {category && !categories.includes(category) && (
+            <option value={category}>{category.charAt(0).toUpperCase() + category.slice(1)}</option>
+          )}
           {categories.map((cat) => (
             <option key={cat} value={cat}>
               {cat}

@@ -27,6 +27,18 @@ export interface SearchFilters {
 // real shopper, bounded for abuse.
 const MAX_SAVED_SEARCHES_PER_USER = 25;
 
+// Saved prices are cents, like the /search address. The Items tab used to save the dollars that were typed, while the
+// other tabs saved cents in whole hundreds, so in a search from before `pricesIn` was saved, a price that isn't a
+// multiple of 100 is dollars. The alert check, the saved list and the link in it all read their prices through here.
+const withPricesInCents = <T extends { filters: any }>(search: T): T => {
+  const filters = { ...(search.filters || {}) };
+  for (const key of ['priceMin', 'priceMax']) {
+    const price = Number(filters[key]);
+    if (filters.pricesIn !== 'cents' && price % 100) filters[key] = Math.round(price * 100);
+  }
+  return { ...search, filters };
+};
+
 // POST /api/saved-searches — create a new saved search
 export const createSavedSearch = async (req: AuthRequest, res: Response) => {
   try {
@@ -83,7 +95,7 @@ export const getUserSavedSearches = async (req: AuthRequest, res: Response) => {
     });
 
     res.json({
-      savedSearches,
+      savedSearches: savedSearches.map(withPricesInCents),
       total: savedSearches.length,
     });
   } catch (error) {
@@ -156,7 +168,7 @@ export const updateSavedSearch = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    res.json({ message: 'Saved search updated successfully', savedSearch: updated });
+    res.json({ message: 'Saved search updated successfully', savedSearch: withPricesInCents(updated) });
   } catch (error) {
     console.error('Update saved search error:', error);
     res.status(500).json({ message: 'Server error while updating saved search' });
@@ -192,7 +204,7 @@ export const checkNewMatches = async (req: AuthRequest, res: Response) => {
     }> = [];
 
     for (const search of searches) {
-      const filters: any = (search.filters as any) || {};
+      const filters: any = withPricesInCents(search).filters;
       const since = search.lastNotifiedAt || search.createdAt;
 
       // Mirror /api/search's saleStatus mapping (active|upcoming|all) so an alert only fires for

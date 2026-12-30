@@ -10,6 +10,7 @@ const mockPrisma: any = {
 jest.mock('../lib/prisma', () => ({ __esModule: true, prisma: mockPrisma }));
 
 import { searchItems, searchItemSaleIds } from '../services/itemSearchService';
+import { searchItemsHandler } from '../controllers/searchController';
 
 const sqlOf = (call: any[]) => String(call[0]);
 const paramsOf = (call: any[]) => call.slice(1);
@@ -102,6 +103,59 @@ describe('searchItems condition filter', () => {
       { name: 'USED', count: 15 },
       { name: 'PARTS_OR_REPAIR', count: 1 },
     ]);
+  });
+});
+
+describe('sale type and subtype', () => {
+  const calls = () => mockPrisma.$queryRawUnsafe.mock.calls as any[][];
+  const get = async (query: Record<string, string>) => {
+    const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) };
+    await searchItemsHandler({ query } as any, res);
+    expect(res.status).not.toHaveBeenCalled(); // 200
+  };
+  /** Every bound value is used, and nothing asks for one that isn't there: Postgres refuses both. */
+  const expectAllBound = (call: any[]) => {
+    const used = new Set((sqlOf(call).match(/\$\d+/g) ?? []).map((name) => Number(name.slice(1))));
+    expect([...used].sort((a, b) => a - b)).toEqual(paramsOf(call).map((_, i) => i + 1));
+  };
+  const hostile = "YARD' OR '1'='1";
+
+  it.each([
+    ['full text search', { q: 'chair' }, false],
+    ['plain text matching', { q: 'chair' }, true],
+    ['no search text', {}, false],
+  ])('%s: the list and the count both narrow by them, as bound values', async (_label, query, ftsFails) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    if (ftsFails) mockPrisma.$queryRawUnsafe.mockRejectedValueOnce(new Error('no such column'));
+    await get({ ...query, saleType: hostile, saleSubtype: 'moving', priceMin: '5' });
+    expect(calls()).toHaveLength(ftsFails ? 3 : 2);
+    if (ftsFails) for (const call of calls().slice(1)) expect(sqlOf(call)).not.toContain('plainto_tsquery');
+    for (const call of calls()) {
+      const [, type, subtype] = sqlOf(call).match(/AND s\."saleType" = \$(\d+)\s+AND s\."saleSubtype" = \$(\d+)/)!;
+      expect(paramsOf(call)[Number(type) - 1]).toBe(hostile);
+      expect(paramsOf(call)[Number(subtype) - 1]).toBe('moving');
+      expect(sqlOf(call)).not.toContain(hostile);
+      expect(sqlOf(call)).not.toContain('moving');
+      expectAllBound(call);
+    }
+    warn.mockRestore();
+  });
+
+  it('the filter counts are for the same sales', async () => {
+    await get({ q: 'chair', saleType: 'YARD', saleSubtype: 'moving' });
+    const facetCalls = [...mockPrisma.item.groupBy.mock.calls, ...mockPrisma.item.aggregate.mock.calls];
+    expect(facetCalls).toHaveLength(3);
+    for (const [args] of facetCalls) expect(args.where.sale).toEqual({ status: 'PUBLISHED', saleType: 'YARD', saleSubtype: 'moving' });
+  });
+
+  it('a request without them asks what it always did', async () => {
+    await get({ q: 'chair', saleType: ' ' });
+    for (const call of calls()) {
+      expect(sqlOf(call)).not.toMatch(/saleType|saleSubtype/);
+      expectAllBound(call);
+    }
+    expect(paramsOf(calls()[0])).toEqual(['chair', 'chair', 20, 0]);
+    for (const [args] of mockPrisma.item.groupBy.mock.calls) expect(args.where.sale).toEqual({ status: 'PUBLISHED' });
   });
 });
 
