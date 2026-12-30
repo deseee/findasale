@@ -25,6 +25,7 @@ import {
 import { createRipple, getRippleSummaryHandler, getRippleTrendHandler } from '../controllers/rippleController';
 import { getMyRSVPStatus, getRSVPAttendees, getRSVPCount, removeRSVP, toggleSaleRSVP } from '../controllers/rsvpController';
 import { getSaleWaitlistStatus, joinSaleWaitlist, leaveSaleWaitlist, notifySaleWaitlist } from '../controllers/saleWaitlistController';
+import { cancelSale, deleteSale } from '../controllers/saleController';
 import { generateShareLink, getShareLink, recordShareClick } from '../controllers/shareLinksController';
 import { createTestimonial } from '../controllers/testimonialController';
 import { createClue, deleteClue, getClue, getProgress, listClues, markClueFound } from '../controllers/treasureHuntQRController';
@@ -191,8 +192,10 @@ describe('a deleted sale starts nothing new', () => {
 describe('a deleted sale lets what was there end well', () => {
   it('lets a shopper look up and leave the line, the waitlist, the RSVP and the texts', async () => {
     const user = regular;
-    expect((await call(getMyPosition, { user })).body).toMatchObject({ position: 1, status: 'WAITING', open: false, canJoin: false });
+    expect((await call(getMyPosition, { user })).body).toMatchObject({ position: 1, status: 'WAITING', open: false, canJoin: false, saleDeleted: true, saleTitle: 'Yard sale' });
     expect((await call(leaveLine, { user })).statusCode).toBe(200);
+    const gone = await call(getMyPosition, { user: stranger }); // was never in it: told that the sale is gone, not what it was
+    expect([gone.statusCode, gone.body]).toEqual([404, { message: 'You are not in this line', canJoin: false, closed: false, saleDeleted: true }]);
     expect((await call(getSaleWaitlistStatus, { user })).body.onWaitlist).toBe(true);
     expect((await call(leaveSaleWaitlist, { user })).statusCode).toBe(200);
     expect((await call(getMyRSVPStatus, { user })).body.isGoing).toBe(true);
@@ -228,7 +231,7 @@ describe('a deleted sale lets what was there end well', () => {
   it('still reports to the organizer, and lets them clear up', async () => {
     const user = organizer;
     expect((await call(getLineStatus, { user })).body).toHaveLength(1);
-    expect((await call(getLineStatus, { user, query: { detail: '1' } })).body).toMatchObject({ acceptingJoins: false, entries: [{ id: id('entry') }] });
+    expect((await call(getLineStatus, { user, query: { detail: '1' } })).body).toMatchObject({ saleDeleted: true, acceptingJoins: false, entries: [{ id: id('entry') }] });
     expect((await call(getRSVPAttendees, { user })).body).toMatchObject({ audience: 'organizer', count: 1 });
     expect((await call(getRippleSummaryHandler)).body.views).toBe(1);
     expect((await call(getRippleTrendHandler)).body.totalRipples).toBe(1);
@@ -238,5 +241,39 @@ describe('a deleted sale lets what was there end well', () => {
     expect((await call(likeShare, { params: { shareId: id('share') }, body: { isLike: false } })).body.likesCount).toBe(2);
     expect((await call(deleteStation, { user, params: { stationId: id('station') } })).statusCode).toBe(200);
     expect((await call(deleteClue, { user, params: { clueId: id('clue') } })).statusCode).toBe(200);
+  });
+});
+
+describe('people in line when the organizer calls the sale off', () => {
+  const told = async () => (await prisma.notification.findMany({ where: { userId: { startsWith: RUN }, type: 'sale_called_off_line' } })).map((n) => [n.userId, n.body, n.link]);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  beforeEach(async () => {
+    await deleted(false);
+    await prisma.lineEntry.create({ data: { saleId: SALE, userId: buyer.id, position: 2, status: 'ENTERED' } }); // already inside
+  });
+  afterEach(async () => {
+    await prisma.notification.deleteMany({ where: { userId: { startsWith: RUN } } });
+    await prisma.sale.update({ where: { id: SALE }, data: { status: 'PUBLISHED' } });
+  });
+
+  it('before that nothing says it was', async () => {
+    expect((await call(getMyPosition, { user: regular })).body).toMatchObject({ open: true, saleDeleted: false, saleTitle: 'Yard sale' });
+    expect((await call(getMyPosition, { user: stranger })).body).toMatchObject({ saleDeleted: false });
+    expect((await call(getLineStatus, { user: organizer, query: { detail: '1' } })).body.saleDeleted).toBe(false);
+  });
+
+  it.each([['deleted', deleteSale], ['cancelled', cancelSale]])('%s: everyone still waiting is told, once, and nobody else', async (what, handler) => {
+    const res = await call(handler, { user: organizer });
+    expect(res.statusCode).toBe(200);
+    if (what === 'deleted') expect(res.body.counts.waitingInLine).toBe(1);
+    await settle();
+    expect(await told()).toEqual([[regular.id, `The organizer ${what} "Yard sale", so nobody will be called from its line.`, `/sales/${SALE}`]]);
+  });
+
+  it('a line of an earlier day is not told', async () => {
+    await prisma.lineEntry.updateMany({ where: { id: id('entry') }, data: { updatedAt: new Date(Date.now() - 86_400_000) } });
+    expect((await call(deleteSale, { user: organizer })).body.counts.waitingInLine).toBe(0);
+    await settle();
+    expect(await told()).toEqual([]);
   });
 });

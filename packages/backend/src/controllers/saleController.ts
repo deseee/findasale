@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import type { Organizer } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth';
 import { createNotification } from '../lib/notificationService';
+import { peopleInLine, tellPeopleInLine } from '../services/lineSaleOffService';
 import { notifyFollowersOfNewSale } from '../services/followerNotificationService';
 import { syncOrganizerTier } from '../services/tierService';
 import { notifyMatchedBuyers } from '../services/buyerMatchService';
@@ -1365,6 +1366,10 @@ export const deleteSale = async (req: AuthRequest, res: Response) => {
         `"${existingSale.title}" was removed by the organizer. Your hold on "${itemTitle}" has been released.`,
     });
 
+    // Read after the delete, which nobody joins the line after. In the background: a long line must not hold up the answer.
+    const waitingInLine = await peopleInLine(existingSale);
+    void tellPeopleInLine(waitingInLine, existingSale, 'deleted');
+
     // ADR 2026-07-11: on-demand ISR revalidation. 2026-10-23 (first-sale QA): the sale's
     // own /sales/[id] page and its item pages are ISR-cached for up to 7 days, so a deleted
     // sale kept rendering publicly until they were purged too. Only public statuses
@@ -1379,7 +1384,7 @@ export const deleteSale = async (req: AuthRequest, res: Response) => {
     res.json({
       message: 'Sale deleted successfully',
       hadActivity,
-      counts: { soldItems: soldItemCount, purchases: purchaseCount, reviews: reviewCount, affiliateLinks: affiliateLinkCount, holdsReleased: holdsReleasedCount },
+      counts: { soldItems: soldItemCount, purchases: purchaseCount, reviews: reviewCount, affiliateLinks: affiliateLinkCount, holdsReleased: holdsReleasedCount, waitingInLine: waitingInLine.length },
     });
   } catch (error) {
     console.error(error);
@@ -2620,6 +2625,7 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
 
     // #120: Store cancellation reason and mark as cancelled
     const reason = cancellationReason || 'NOT_PROVIDED';
+    const waitingInLine = await peopleInLine(existingSale); // read first: a cancelled sale has no line any more
     const cancelled = await prisma.sale.update({
       where: { id },
       data: {
@@ -2644,6 +2650,7 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
       notificationBody: (itemTitle) =>
         `"${existingSale.title}" was cancelled by the organizer. Your hold on "${itemTitle}" has been released.`,
     });
+    void tellPeopleInLine(waitingInLine, existingSale, 'cancelled');
 
     // ADR 2026-07-11: on-demand ISR revalidation — a cancelled sale that was
     // PUBLISHED needs to drop off its city listing page; its own /sales/[id]
