@@ -336,7 +336,14 @@ async function editSale(ctx, n, tag) {
       await page.locator('#edit-title').fill(title);
       if (lose) await loseToken(page, 'click');
       const from = page.posts.length, ok = await W.save(page), sent = answers(page, new RegExp(`/sales/${id}$`), from), after = await W.stored(id);
+      if (MAIN && lose) {
+        check('E7', `main: saving an edit on a page left open over an hour is refused ${tag}`, !ok && statuses(sent) === '403' && after.title === before.title, `${say(sent)} ; stored "${after.title}" ; pop-up: ${(await W.said(page)).match(/CSRF[^|]*/)?.[0]}`);
+        await page.close(); continue;
+      }
       check('D1', `save an edit, ${k} ${tag}`, ok && after.title === title && W.same({ ...after, title: '' }, { ...before, title: '' }) && statuses(sent) === want && page.logins === 0, `${say(sent)} ; stored "${after.title}" ; everything else unchanged ${W.same({ ...after, title: '' }, { ...before, title: '' })}`);
+      await page.waitForTimeout(5000); await settle(page);
+      const shown = [...new Set((await text(page)).match(new RegExp(`Evening Lantern Sale ${n}[^\\n]*`, 'g')) || [])].map((x) => x.replace(' has no items yet', ''));
+      check('D2', `${MAIN ? 'main: ' : ''}the dashboard shows the new name after the save, ${k} ${tag}`, MAIN ? null : shown.length > 0 && shown.every((x) => x === title), `saved "${title}" ; on the dashboard 5 s later: ${[...new Set(shown)].join(' | ')}`);
       if (lose) await shoot(page, `D1-after-save-${tag}`, { full: false });
       await page.close();
     }
@@ -351,8 +358,8 @@ main(async () => {
     await chat(org, tag, i);
     await returns(shopper, n, tag, theme);
     await portal(view, theme, n, tag);
+    if (i === 0 || i === 3) await editSale(org, n, tag);
     if (!MAIN) {
-      if (i === 0 || i === 3) await editSale(org, n, tag);
       const anon = await context(view, theme); await noChat(anon, 'signed out', tag); await anon.close();
       if (i === 0) await (await signIn('simple', view, theme)).ctx.close();
       const simple = await context(view, theme, 'simple'); await noChat(simple, 'SIMPLE', tag); await simple.close();
