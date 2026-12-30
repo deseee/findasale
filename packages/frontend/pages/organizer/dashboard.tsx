@@ -59,7 +59,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useGuardedPublish } from '../../hooks/useGuardedPublish';
 import VerifyEmailToPublishBanner from '../../components/VerifyEmailToPublishBanner';
 import { isTierLimitPublishError } from '../../lib/publishSale';
-import { closeSaleMessage, storefrontRefusal, type StorefrontRefusal } from '../../lib/storefrontPlan';
+import { storefrontRefusal, type StorefrontRefusal } from '../../lib/storefrontPlan';
 import StorefrontPlanNotice from '../../components/StorefrontPlanNotice';
 import SocialPostGenerator from '../../components/SocialPostGenerator';
 import SmartSearchViewsCard from '../../components/SmartSearchViewsCard';
@@ -112,7 +112,7 @@ const OrganizerDashboard = () => {
   const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   // 2026-10-23: the verification banner and its resend button live in components/VerifyEmailToPublishBanner.tsx.
-  const { tier: orgTier, isSimple, isTeams, canAccess, tierKnown, isLapsed, inDunning, entitlementEndsAt } = useOrganizerTier();
+  const { tier: orgTier, isSimple, isTeams, canAccess, isLapsed, inDunning, entitlementEndsAt } = useOrganizerTier();
   const { data: existingWorkspace, isLoading: workspaceLoading } = useMyWorkspace();
   // Which sale (if any) the FirstSaleNudge card is featuring, so the Next Action Zone does not repeat it.
   const { nudges: firstSaleNudges, sales: mySalesForOffer } = useSaleItemStatus();
@@ -185,14 +185,11 @@ const OrganizerDashboard = () => {
     queryClient.invalidateQueries({ queryKey: ['organizer-stats', user?.id] });
   };
 
-  // The server says a storefront needs another plan: on copy, publish or reopen.
+  // The server says a storefront needs another plan: on copy.
   const [refusedStorefront, setRefusedStorefront] = useState<StorefrontRefusal | null>(null);
 
   const showPublishError = (error: any, fallback: string) => {
-    const refusal = storefrontRefusal(error);
-    if (refusal) {
-      setRefusedStorefront(refusal);
-    } else if (isTierLimitPublishError(error)) {
+    if (isTierLimitPublishError(error)) {
       const tierErr = error.response.data;
       showToast(
         `You're running ${tierErr.current} active sale${tierErr.current !== 1 ? 's' : ''}. ${tierErr.tier} tier allows ${tierErr.limit}. Upgrade to run more.`,
@@ -563,12 +560,15 @@ const OrganizerDashboard = () => {
   // Handle sale cloning
   const handleCloneSale = async (saleId: string) => {
     setCloningId(saleId);
+    setRefusedStorefront(null);
     try {
       const response = await api.post(`/sales/${saleId}/clone`);
       const newSaleId = response.data.id;
       router.push(`/organizer/edit-sale/${newSaleId}`);
     } catch (error: any) {
-      showPublishError(error, 'Failed to clone sale');
+      const refusal = storefrontRefusal(error);
+      setRefusedStorefront(refusal);
+      if (!refusal) showToast(error.response?.data?.message || 'Failed to clone sale', 'error');
     } finally {
       setCloningId(null);
     }
@@ -852,7 +852,7 @@ const OrganizerDashboard = () => {
           )}
           {refusedStorefront && (
             <StorefrontPlanNotice refusal={refusedStorefront} onDismiss={() => setRefusedStorefront(null)} className="mb-3">
-              Upgrade to copy, publish or reopen a storefront.
+              Upgrade to copy this storefront.
             </StorefrontPlanNotice>
           )}
           {/* Header */}
@@ -1440,7 +1440,7 @@ const OrganizerDashboard = () => {
                           setConfirmState({
                             open: true,
                             title: 'Close Sale',
-                            message: closeSaleMessage(activeSale.saleType, { hasTeams: canAccess('TEAMS'), tierKnown }),
+                            message: 'Close this sale early? You can reopen it later from your dashboard.',
                             onConfirm: async () => {
                               try {
                                 await api.patch(`/sales/${activeSale!.id}/status`, { status: 'ENDED' });

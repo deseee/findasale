@@ -1,6 +1,7 @@
 /**
- * Another kind of sale through the real handlers and the test Postgres: a storefront needs the TEAMS plan by every way in, a
- * subtype doesn't stay behind, and older kinds that the server no longer takes keep what they have when only the title changes.
+ * Another kind of sale through the real handlers and the test Postgres: a new storefront needs the TEAMS plan by every way in,
+ * one that exists closes and reopens on any plan, a subtype doesn't stay behind, and older kinds that the server no longer
+ * takes keep what they have when only the title changes.
  */
 jest.mock('../lib/socket', () => ({ getIO: () => ({ to: () => ({ emit: jest.fn() }) }) }));
 jest.mock('../services/geocodingService', () => ({ ...jest.requireActual('../services/geocodingService'), geocodeAddress: jest.fn(async () => null) }));
@@ -56,7 +57,7 @@ afterAll(async () => {
 });
 
 describe('a storefront needs the TEAMS plan', () => {
-  it.each(['SIMPLE', 'PRO'])('on %s an edit, a copy and a publish are refused with the answer of create', async (tier) => {
+  it.each(['SIMPLE', 'PRO'])('on %s an edit and a copy are refused with the answer of create', async (tier) => {
     await plan(tier);
     const created = await call(createSale, { ...base, saleType: 'RETAIL' });
     expect([created.statusCode, created.body]).toEqual(REFUSED);
@@ -69,13 +70,25 @@ describe('a storefront needs the TEAMS plan', () => {
     const shop = await stored({ saleType: 'RETAIL', isOngoing: true });
     const copied = await call(cloneSale, {}, shop);
     expect([copied.statusCode, copied.body]).toEqual(REFUSED);
-    for (const status of ['DRAFT', 'ENDED']) {
-      await prisma.sale.update({ where: { id: shop }, data: { status } });
-      const published = await call(updateSaleStatus, { status: 'PUBLISHED', allowEmpty: true }, shop);
-      expect([published.statusCode, published.body]).toEqual(REFUSED);
-      expect((await row(shop)).status).toBe(status);
-    }
     expect(await prisma.sale.count({ where: { organizerId: `${RUN}-o` } })).toBe(2);
+  });
+
+  it.each(['SIMPLE', 'PRO'])('on %s the storefront they have closes and reopens, and a draft of one is published', async (tier) => {
+    await plan(tier);
+    // The dates of a storefront are placeholders. This one's have passed, which doesn't matter for reopening.
+    const dates = { startDate: new Date('2026-01-05T14:00:00Z'), endDate: new Date('2026-02-20T14:00:00Z') };
+    const id = await stored({ ...dates, saleType: 'RETAIL', saleSubtype: 'storefront', isOngoing: true, status: 'PUBLISHED' });
+    const kept = { ...dates, saleType: 'RETAIL', saleSubtype: 'storefront', isOngoing: true };
+
+    expect((await call(updateSaleStatus, { status: 'ENDED' }, id)).statusCode).toBe(200);
+    expect(await row(id)).toMatchObject({ ...kept, status: 'ENDED' });
+    const reopened = await call(updateSaleStatus, { status: 'PUBLISHED', allowEmpty: true }, id); // was 403, needs TEAMS
+    expect([reopened.statusCode, reopened.body.code]).toEqual([200, undefined]);
+    expect(await row(id)).toMatchObject({ ...kept, status: 'PUBLISHED' });
+
+    await prisma.sale.update({ where: { id }, data: { status: 'DRAFT' } });
+    expect((await call(updateSaleStatus, { status: 'PUBLISHED', allowEmpty: true }, id)).statusCode).toBe(200);
+    expect(await row(id)).toMatchObject({ ...kept, status: 'PUBLISHED' });
   });
 
   it('and with it all of them work', async () => {
@@ -102,14 +115,6 @@ describe('a storefront needs the TEAMS plan', () => {
     expect((await call(updateSale, { saleType: 'RETAIL' }, id, admin)).statusCode).toBe(200);
     expect((await call(cloneSale, {}, id, admin)).statusCode).toBe(201);
     expect((await call(updateSaleStatus, { status: 'PUBLISHED', allowEmpty: true }, id, admin)).statusCode).toBe(200);
-  });
-
-  it('the command center says which sale is one, so it can warn before closing it', async () => {
-    const shop = await stored({ title: 'Corner shop', saleType: 'RETAIL', isOngoing: true, status: 'PUBLISHED' });
-    const yard = await stored({ status: 'PUBLISHED' });
-    const { getCommandCenterSummary } = jest.requireActual('../services/commandCenterService');
-    const { sales } = await getCommandCenterSummary(`${RUN}-o`, { status: 'all' });
-    expect(Object.fromEntries(sales.map((s: any) => [s.id, s.saleType]))).toEqual({ [shop]: 'RETAIL', [yard]: 'YARD' });
   });
 
   it('someone else learns nothing about the plan', async () => {
