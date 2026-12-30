@@ -402,7 +402,7 @@ const ShopperDashboard = () => {
           ) : (
             // State B: Returning shopper
             <div className="mb-8">
-              <h1 className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-4">
+              <h1 className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-4 [overflow-wrap:anywhere]">
                 Welcome back, {user?.firstName || user?.name || 'Explorer'}!
               </h1>
 

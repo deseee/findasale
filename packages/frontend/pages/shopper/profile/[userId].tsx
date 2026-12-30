@@ -110,8 +110,8 @@ export default function ShopperProfilePage() {
             </div>
 
             {/* Profile Info */}
-            <div className="flex-1">
-              <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 mb-2">
+            <div className="flex-1 min-w-0 w-full">
+              <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-gray-100 mb-2 [overflow-wrap:anywhere]">
                 {profile.user.name}
               </h1>
               <p className="text-gray-600 dark:text-gray-400 mb-4">

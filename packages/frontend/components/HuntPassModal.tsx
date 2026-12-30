@@ -175,7 +175,7 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
                   type="button"
                   onClick={onClose}
                   disabled={isSubmitting}
-                  className="sm:flex-1 py-2 px-4 border border-warm-300 dark:border-gray-600 rounded text-warm-700 dark:text-warm-200 hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50"
+                  className="py-2 px-4 sm:px-6 border border-warm-300 dark:border-gray-600 rounded text-warm-700 dark:text-warm-200 hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -183,7 +183,7 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
                   type="button"
                   onClick={() => setShowCardForm(true)}
                   disabled={isSubmitting}
-                  className="sm:flex-1 py-2 px-4 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="sm:flex-1 whitespace-nowrap py-2 px-4 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Continue to payment
                 </button>
