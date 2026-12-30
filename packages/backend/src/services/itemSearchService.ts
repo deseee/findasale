@@ -9,7 +9,7 @@ import { prisma } from '../lib/prisma';
 import { categoryPatterns, escapeLike } from '../utils/categoryFilter';
 import { conditionFilterValues, canonicalConditionCounts } from '../utils/conditionFilter';
 import { shownRarity, type RarityFilter } from '../utils/rarityFilter';
-import { LEGENDARY_EARLY_ACCESS_HOURS, RARE_EARLY_ACCESS_HOURS, viewerEarlyAccess } from '../lib/saleLocationPrivacy';
+import { LEGENDARY_EARLY_ACCESS_HOURS, RARE_EARLY_ACCESS_HOURS, viewerEarlyAccess, type EarlyAccess } from '../lib/saleLocationPrivacy';
 
 /**
  * Early access: search never lists or counts an item this viewer still has to wait for (Hunt Pass embargo, fresh RARE /
@@ -18,7 +18,10 @@ import { LEGENDARY_EARLY_ACCESS_HOURS, RARE_EARLY_ACCESS_HOURS, viewerEarlyAcces
  * `at` is the SQL of the time the holds are read at: the real time, or a bound value cast to timestamp.
  */
 export function notEmbargoedSql(viewer?: unknown, at = 'NOW()'): string {
-  const { everything, headStartHours } = viewerEarlyAccess(viewer);
+  return notEmbargoedAccessSql(viewerEarlyAccess(viewer), at);
+}
+
+function notEmbargoedAccessSql({ everything, headStartHours }: EarlyAccess, at: string): string {
   if (everything) return '';
   const hours = Math.trunc(headStartHours); // from utils/rankUtils, never from the request
   const legendary = `(i."isLegendary" = true OR i.rarity = 'LEGENDARY')`;
@@ -365,15 +368,21 @@ export function newlyPublicFrom(since: Date, stampedSince?: Date | null): { plai
 /**
  * The items a search text finds that are new to this member since a time, newest first, for saved search alerts: listed
  * after it, first public after it, or still held for them at that time and open to them now (see newForMemberWhere in
- * savedSearchController).
+ * savedSearchController). accessThen is what they could see early at that time.
  * All of them: the alert is only sent once, so one left out here would never be announced.
  */
-export async function newItemIdsFor(q: string, since: Date, viewer?: unknown, stampedSince?: Date | null): Promise<string[]> {
+export async function newItemIdsFor(
+  q: string,
+  since: Date,
+  viewer?: unknown,
+  stampedSince?: Date | null,
+  accessThen: EarlyAccess = viewerEarlyAccess(viewer, since),
+): Promise<string[]> {
   return withTextMatch(q, viewer, async (text) => {
     const { sql, params, bind } = matching({ viewer }, text);
     const at = `${bind(since)}::timestamp`;
-    const { everything } = viewerEarlyAccess(viewer, since);
-    const heldThen = everything ? '' : ` OR NOT (true${notEmbargoedSql(viewer, at)})`;
+    const { everything } = accessThen;
+    const heldThen = everything ? '' : ` OR NOT (true${notEmbargoedAccessSql(accessThen, at)})`;
     const from = newlyPublicFrom(since, stampedSince);
     const legendary = `(i."isLegendary" = true OR i.rarity = 'LEGENDARY')`;
     const published = from ? ` OR (NOT ${legendary} AND i."legendaryVisibleAt" > ${bind(from.plain)}::timestamp AND i."legendaryVisibleAt" <= NOW())` : '';

@@ -465,7 +465,7 @@ describe('saved-search new-match check asks for what the search page would show'
 
   it('the text is looked for by the item search, among the items listed since the last check', async () => {
     const where = await alertWhere({ q: ' lamp ' });
-    expect((newItemIdsFor as jest.Mock).mock.calls.at(-1)).toEqual(['lamp', new Date('2026-01-01'), { id: 'u1' }, null]);
+    expect((newItemIdsFor as jest.Mock).mock.calls.at(-1)).toEqual(['lamp', new Date('2026-01-01'), { id: 'u1' }, null, { everything: false, headStartHours: 0 }]);
     expect(where.AND).toContainEqual({ id: { in: ['new1'] } });
     expect(where.OR).toBeUndefined(); // no second way of matching the text beside it
     (newItemIdsFor as jest.Mock).mockClear();
