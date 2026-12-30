@@ -37,6 +37,8 @@ interface SaleOGMetaProps {
    * Defaults to `https://finda.sale/sales/{id}`
    */
   canonicalUrl?: string;
+  /** The browser and search title, when it should say more than the link preview's (lib/seo/salePage saleHeadTitle). */
+  headTitle?: string;
   /**
    * Optional override for description.
    * Defaults to sale.description or auto-generated summary.
@@ -55,6 +57,7 @@ interface SaleOGMetaProps {
 export default function SaleOGMeta({
   sale,
   canonicalUrl,
+  headTitle,
   description,
   organizer,
 }: SaleOGMetaProps) {
@@ -148,7 +151,7 @@ export default function SaleOGMeta({
   return (
     <Head>
       {/* Standard meta tags */}
-      <title>{`${sale.title}. FindA.Sale`}</title>
+      <title>{headTitle ?? `${sale.title}. FindA.Sale`}</title>
       <meta name="description" content={metaDescription} />
 
       {/* Open Graph (Facebook, LinkedIn, etc.) */}
