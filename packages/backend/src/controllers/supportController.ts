@@ -6,6 +6,8 @@ import { isAICostCeilingExceeded, trackAITokens, recordApiUsage, ANTHROPIC_COST_
 import { isAnthropicCreditError, alertAnthropicCreditExhausted } from '../lib/anthropicError';
 import { getTierLimit, type SubscriptionTier } from '../constants/tierLimits';
 
+const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
+
 // In-memory rate limiting map: userId -> { count, resetTime }
 const chatRateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const DAILY_LIMIT = 20;
@@ -154,7 +156,7 @@ Focus on helping with:
 
     // Call Anthropic API
     const message_obj = await client.messages.create({
-      model: 'claude-3-5-sonnet-20241022',
+      model: ANTHROPIC_MODEL,
       max_tokens: 1024,
       system: systemPrompt,
       messages: [
@@ -169,10 +171,9 @@ Focus on helping with:
     const responseText =
       message_obj.content[0].type === 'text' ? message_obj.content[0].text : 'Unable to generate response';
 
-    // Fix A: per-model pricing — this endpoint uses claude-3-5-sonnet-20241022 ($3/$15 per 1M),
-    // which the old flat-Haiku rate undercounted. Real input/output usage comes from the SDK response.
+    // Fix A: per-model pricing — the rate follows ANTHROPIC_MODEL. Real input/output usage comes from the SDK response.
     const realTokens = (message_obj.usage?.input_tokens ?? 0) + (message_obj.usage?.output_tokens ?? 0);
-    await recordAnthropicUsageOrEstimate('anthropic:support_planner_social', 'claude-3-5-sonnet-20241022', message_obj.usage, realTokens);
+    await recordAnthropicUsageOrEstimate('anthropic:support_planner_social', ANTHROPIC_MODEL, message_obj.usage, realTokens);
     await trackAICall();
 
     const response: ChatResponse = {
