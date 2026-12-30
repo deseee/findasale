@@ -39,7 +39,7 @@ export async function provenPurchases(buyerId: string, referrerId: string): Prom
     if (!ref || SYNTHETIC_PAYMENT_REF.test(ref)) continue;
     const organizerId = row.sale?.organizerId;
     if (organizerId && (buyerRuns.has(organizerId) || referrerRuns.has(organizerId))) continue;
-    const payment = payments.get(ref) ?? { purchaseIds: [], paidAt: row.createdAt, dollars: 0 };
+    const payment: ProvenPurchase & { dollars: number } = payments.get(ref) ?? { purchaseIds: [], paidAt: row.createdAt, dollars: 0 };
     payment.purchaseIds.push(row.id);
     payment.dollars += Number(row.amount);
     payments.set(ref, payment);
