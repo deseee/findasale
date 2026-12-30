@@ -143,8 +143,9 @@ describe('the window, on the receipt and for the request', () => {
     ['47 hours after the sale ended', { endDate: ago(47) }, { createdAt: ago(60) }, true, 1],
     ['49 hours after the sale ended', { endDate: ago(49) }, { createdAt: ago(60) }, false, -1],
     ['a sale with a window of its own', { endDate: ago(49), returnWindowHours: 72 }, { createdAt: ago(60) }, true, 23],
-    ['an always-open storefront, two days after the purchase', { endDate: years, isOngoing: true }, { createdAt: ago(49) }, false, -1],
-    ['an always-open storefront, the day after', { endDate: years, isOngoing: true }, { createdAt: ago(24) }, true, 24],
+    ['an always-open storefront, 29 days after the purchase', { endDate: years, isOngoing: true }, { createdAt: ago(29 * 24) }, true, 24],
+    ['an always-open storefront, 31 days after', { endDate: years, isOngoing: true }, { createdAt: ago(31 * 24) }, false, -24],
+    ['an always-open storefront with a window of its own', { endDate: years, isOngoing: true, returnWindowHours: 24 }, { createdAt: ago(25) }, false, -1],
     ['an auction won when the sale had ended', { endDate: ago(100) }, { createdAt: ago(10) }, true, 38],
   ])('%s', async (_name, saleOver, over, open, hoursLeft) => {
     const id = await purchase(saleOver, over);
@@ -155,6 +156,26 @@ describe('the window, on the receipt and for the request', () => {
     const res = await ask(id);
     expect(res.statusCode).toBe(open ? 201 : 400);
     if (!open) expect(item.returnRefusal).toEqual(res.body);
+  });
+
+  it('an auction win counts from the payment, not from the close of the auction', async () => {
+    const hoursLeft = async (id: string) => {
+      const { receipts } = (await call(getMyReceipts, SHOPPER)).body;
+      return Math.round((Date.parse(receipts.find((r: any) => r.purchase.id === id).items[0].returnDeadline) - Date.now()) / HOUR);
+    };
+    const win = { createdAt: ago(60), processor: 'SQUARE' };
+    // paid 13 hours after the close, two days ago less an hour
+    const paid = await purchase({ endDate: ago(60) }, { ...win, squareOrderId: `${RUN}-o1`, squarePaymentLinkId: `${RUN}-l1` });
+    await prisma.digitalReceipt.create({ data: { purchaseId: paid, items: [], total: 20, createdAt: ago(47) } });
+    expect(await hoursLeft(paid)).toBe(1);
+    expect((await ask(paid)).statusCode).toBe(201);
+    // paid before the receipt was written at the payment: never short
+    const older = await purchase({ endDate: ago(60) }, { ...win, squareOrderId: `${RUN}-o2`, updatedAt: ago(5) });
+    expect(await hoursLeft(older)).toBe(43);
+    // everything else is written once it is paid: a later change or receipt opens nothing again
+    const card = await purchase({ endDate: ago(60) }, { createdAt: ago(60), updatedAt: ago(1) });
+    await prisma.digitalReceipt.create({ data: { purchaseId: card, items: [], total: 20 } });
+    expect(await hoursLeft(card)).toBe(-12);
   });
 
   it('the receipt shows the request instead, and nothing about how the seller is set up', async () => {
@@ -208,6 +229,45 @@ describe('answering', () => {
     await until(async () => (await notices(SHOPPER)).length > 1);
     expect((await notices(SHOPPER)).map((x) => [x.title, x.link])).toContainEqual(['Return declined: Brass lamp', '/shopper/history?view=receipts&tab=returns']);
     expect((await ask(no.purchaseId)).statusCode).toBe(201);
+  });
+
+  it('three times is the limit, and the receipt says where to go then', async () => {
+    const { id, purchaseId } = await requested();
+    await answer(id, 'DENIED');
+    for (let i = 0; i < 2; i++) await answer((await ask(purchaseId)).body.returnRequest.id, 'DENIED');
+    const fourth = await ask(purchaseId);
+    expect(fourth).toMatchObject({ statusCode: 400, body: { code: 'RETURN_LIMIT_REACHED', message: expect.stringContaining('use Report Issue on your receipt') } });
+    const { receipts } = (await call(getMyReceipts, SHOPPER)).body;
+    expect(receipts.find((r: any) => r.purchase.id === purchaseId).items[0]).toMatchObject({ canRequestReturn: false, returnRefusal: fourth.body });
+    expect(await prisma.returnRequest.count({ where: { purchaseId } })).toBe(3);
+  });
+
+  it.each([
+    ['REFUNDED', true, 'already been refunded'],
+    ['REFUNDING', false, 'being made right now'],
+    ['DISPUTED', false, 'disputed this payment with their bank'],
+    ['DISPUTE_LOST', false, 'got the money back'],
+  ])('a request on a %s purchase waits for nobody, and cannot be answered', async (status, refunded, why) => {
+    const waiting = await requested();
+    const { id, purchaseId } = await requested();
+    await prisma.purchase.update({ where: { id: purchaseId }, data: { status } });
+    const { body } = await call(getOrganizerReturns, OWNER);
+    expect(body.pendingCount).toBe(1);
+    expect(body.returnRequests.map((r: any) => [r.id, r.refunded, r.settled])).toEqual([[waiting.id, false, null], [id, refunded, expect.stringContaining(why)]]);
+    for (const status of ['APPROVED', 'DENIED']) {
+      expect(await answer(id, status)).toMatchObject({ statusCode: 409, body: { message: expect.stringContaining(why) } });
+    }
+    expect(await prisma.returnRequest.findUnique({ where: { id } })).toMatchObject({ status: 'PENDING', resolvedAt: null });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await notices(SHOPPER)).toHaveLength(0);
+  });
+
+  it('a refunded purchase keeps its receipt, which says so', async () => {
+    const { purchaseId } = await requested();
+    await prisma.purchase.update({ where: { id: purchaseId }, data: { status: 'REFUNDED' } });
+    const { receipts } = (await call(getMyReceipts, SHOPPER)).body;
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0].items[0]).toMatchObject({ refunded: true, canRequestReturn: false });
   });
 
   it('the list has the open ones first, and only from sales of their own', async () => {

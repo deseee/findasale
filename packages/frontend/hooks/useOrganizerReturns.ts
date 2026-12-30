@@ -12,6 +12,8 @@ export interface OrganizerReturn {
   buyerName: string;
   price: number;
   refunded: boolean;
+  /** Why there is nothing to answer or refund any more, or null. */
+  settled: string | null;
   /** The purchase is on the Payouts page, where its Refund button is. */
   onPayouts: boolean;
 }

@@ -40,6 +40,7 @@ const { createRoot } = fromHere('react-dom/client');
 const { act } = fromHere('react-dom/test-utils');
 const { QueryClient, QueryClientProvider } = fromHere('@tanstack/react-query');
 const ReceiptCard = fromHere('../../components/ReceiptCard.tsx').default;
+const { shopperReturnStatus } = fromHere('../../lib/returnStatus.ts');
 const OrganizerReturnRequests = fromHere('../../components/OrganizerReturnRequests.tsx').default;
 loader._load = load;
 
@@ -112,6 +113,32 @@ test('no button when the server would refuse, but its reason', async () => {
   assert.match(page.box.textContent, /closed on December 3, 2026/);
 });
 
+test('a refunded purchase says Refunded and nothing else about a return', async () => {
+  const pending = { id: 1, status: 'PENDING', requestedAt: '2026-12-30T12:00:00Z' };
+  const refunded = { canRequestReturn: false, refunded: true, returnRefusal: { code: 'ALREADY_REFUNDED', message: 'This purchase has already been refunded.' } };
+  const page = await show(card(item({ ...refunded, returnRequest: pending })));
+  assert.match(page.box.textContent, /\$20\.00Refunded/);
+  assert.doesNotMatch(page.box.textContent, /Return requested|already been refunded|12\/30\/2026Refunded/);
+  await page.render(card(item(refunded)));
+  assert.match(page.box.textContent, /\$20\.00Refunded/, 'also when no return was asked for');
+
+  assert.deepEqual(['PENDING', 'APPROVED', 'DENIED'].map((s: any) => shopperReturnStatus(s, 'REFUNDED').label), ['Refunded', 'Refunded', 'Refunded']);
+  assert.deepEqual(['PENDING', 'APPROVED', 'DENIED'].map((s: any) => shopperReturnStatus(s, 'PAID').label), ['Return requested', 'Return approved', 'Return declined']);
+  assert.deepEqual(['REFUNDING', 'DISPUTED', 'DISPUTE_LOST', 'PAID'].map((s) => shopperReturnStatus('PENDING', s).settled), [true, true, true, false]);
+  const tab = read('pages/shopper/history.tsx');
+  assert.match(tab, /shopperReturnStatus\(returnReq\.status, returnReq\.purchase\.status\)/);
+  assert.doesNotMatch(tab, /Waiting for the seller/);
+});
+
+test('after the last allowed request the receipt says why there is no button', async () => {
+  const page = await show(card(item({
+    canRequestReturn: false, returnRequest: { id: 3, status: 'DENIED', requestedAt: '2026-12-30T12:00:00Z' },
+    returnRefusal: { code: 'RETURN_LIMIT_REACHED', message: 'The seller has declined the return of this purchase 3 times, so you cannot ask again.' },
+  })));
+  assert.match(page.box.textContent, /Return declined.*so you cannot ask again/);
+  assert.equal(page.button('Request Return'), undefined);
+});
+
 test('a refusal is told in the words of the server, and the receipt is loaded again', async () => {
   respond = () => refuse(409, { code: 'RETURN_ALREADY_REQUESTED', message: 'You have already asked to return this purchase. The seller has your request.' });
   const page = await show(card(item()));
@@ -137,7 +164,7 @@ test('on a receipt with several items the shopper picks which one goes back', as
   assert.ok(page.button('Request Return'), 'the lamp can still go back');
 });
 
-const open = { id: 7, reason: 'It <b>wobbles</b>', status: 'PENDING', requestedAt: '2026-12-30T12:00:00Z', resolvedAt: null, itemTitle: 'Brass lamp', saleTitle: 'Oak Street sale', buyerName: 'Dana Shopper', price: 20, refunded: false, onPayouts: true };
+const open = { id: 7, reason: 'It <b>wobbles</b>', status: 'PENDING', requestedAt: '2026-12-30T12:00:00Z', resolvedAt: null, itemTitle: 'Brass lamp', saleTitle: 'Oak Street sale', buyerName: 'Dana Shopper', price: 20, refunded: false, settled: null, onPayouts: true };
 const list = (rows: object[]) => ({ pendingCount: rows.filter((r: any) => r.status === 'PENDING').length, returnRequests: rows });
 
 test('the organizer sees who wants to return what and why, and approves it without moving money', async () => {
@@ -154,6 +181,29 @@ test('the organizer sees who wants to return what and why, and approves it witho
   assert.match(page.box.textContent, /The money has not been sent back by this/);
   assert.equal(page.button('Approve'), undefined);
   assert.ok(Array.from<any>(page.box.querySelectorAll('a')).every((a) => a.getAttribute('href') === '/organizer/payouts'));
+});
+
+test('nothing can be answered once the money is back or settled elsewhere', async () => {
+  respond = () => ({ pendingCount: 0, returnRequests: [
+    { ...open, refunded: true, settled: 'This purchase has already been refunded.' },
+    { ...open, id: 8, settled: 'The buyer disputed this payment with their bank, so it is settled there.' },
+    { ...open, id: 9, status: 'APPROVED', settled: 'A refund of this purchase is being made right now.' },
+  ] });
+  const page = await show(React.createElement(OrganizerReturnRequests, { enabled: true }));
+  assert.equal(page.button('Approve'), undefined);
+  assert.equal(page.button('Decline'), undefined);
+  const [refunded, disputed, refunding] = Array.from<any>(page.box.querySelectorAll('li')).map((li) => li.textContent);
+  assert.match(refunded, /Refunded.*already been refunded/);
+  assert.match(disputed, /No answer needed.*settled there/);
+  assert.match(refunding, /Approved.*being made right now/);
+  assert.doesNotMatch(page.box.textContent, /Waiting for your answer|waiting\)|Refund button|has not been sent back/);
+});
+
+test('a refund settles the request on the page it is made from', () => {
+  for (const file of ['pages/organizer/orders.tsx', 'pages/organizer/payouts.tsx']) {
+    const refund = /const refundMutation = useMutation\(.*?onError:/.exec(read(file))![0];
+    assert.match(refund, /invalidateQueries\(\{ queryKey: ORGANIZER_RETURNS_KEY \}\)/, file);
+  }
 });
 
 test('declining, an answer that was already given, and a list that does not load', async () => {
@@ -181,10 +231,15 @@ test('the list is on the Orders page, the dashboard counts what waits, and the n
 });
 
 test('every text about returns has the window the server uses', () => {
-  const hours = /DEFAULT_RETURN_WINDOW_HOURS = (\d+);/.exec(read('../backend/src/services/returnService.ts'))![1];
+  const server = read('../backend/src/services/returnService.ts');
+  const [hours, days, times] = ['DEFAULT_RETURN_WINDOW_HOURS', 'ALWAYS_OPEN_RETURN_WINDOW_DAYS', 'MAX_RETURN_REQUESTS'].map((name) => new RegExp(`${name} = (\\d+);`).exec(server)![1]);
   for (const file of ['pages/return-policy.tsx', 'pages/faq.tsx', 'pages/support.tsx', 'pages/organizer/settings.tsx', 'components/OrganizerReturnRequests.tsx']) {
     assert.match(read(file), new RegExp(`until ${hours} hours after (the|your) sale ends`), file);
+    assert.match(read(file), new RegExp(`${days} days (after they buy|from (the|your) payment)`), file);
   }
+  for (const file of ['pages/return-policy.tsx', 'pages/support.tsx']) assert.match(read(file), new RegExp(`can ask up to ${times} times for the same purchase`), file);
+  assert.match(read('pages/sales/[id].tsx'), new RegExp(`sale\\.isOngoing \\? '${days} days'`));
+  assert.doesNotMatch(read('pages/faq.tsx'), /All sales are final/);
   assert.doesNotMatch(read('pages/organizer/settings.tsx'), /Return Window&quot; field/, 'there is no such field');
   assert.doesNotMatch(read('pages/sales/[id].tsx'), /Returns accepted within/);
 });

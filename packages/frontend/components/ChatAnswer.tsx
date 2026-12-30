@@ -7,14 +7,50 @@ import { inline, parseGuide } from './GuideBody';
 
 /** The spellings of a list that the guides don't use: "* a", "• a" and "1) a", also one step in. */
 const asGuide = (text: string) =>
-  text
-    .replace(/\r\n?/g, '\n')
+  listsTogether(text
     .replace(/^(\s*)[*•]\s+/gm, '$1- ')
     .replace(/^(\s*\d+)\)\s+/gm, '$1. ')
     .replace(/^ {1,3}(?=\d+\. )/gm, '')
-    .replace(/^####+ /gm, '### ');
+    .replace(/^####+ /gm, '### '));
 
+/** "  - a" goes with the list above it, also after an empty line. With no list above it, it starts one. */
+function listsTogether(text: string) {
+  const lines: string[] = [];
+  let inList = false;
+  let margin = 0; // of the list, when all of it is indented
+  for (const line of text.split('\n')) {
+    const indent = /^\s*(?=- )/.exec(line)?.[0].length ?? 0;
+    if (indent > 0) {
+      if (inList) while (lines[lines.length - 1].trim() === '') lines.pop();
+      else margin = indent;
+      lines.push(line.slice(Math.min(margin, indent)));
+      inList = true;
+    } else {
+      lines.push(line);
+      if (line.trim() !== '') {
+        inList = /^(- |\d+\. )/.test(line);
+        margin = 0;
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
+/** ``` on a line of its own opens and closes a block of code: every second part. */
 export default function ChatAnswer({ text }: { text: string }) {
+  const parts = text.replace(/\r\n?/g, '\n').replace(/```([^`\n]+)```/g, '`$1`').split(/^[ \t]*```[^`\n]*$/m);
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (i % 2 === 0) return <Prose key={i} text={part} />;
+        const code = part.replace(/^\n|\n[ \t]*$/g, '');
+        return code && <pre key={i}><code>{code}</code></pre>;
+      })}
+    </>
+  );
+}
+
+function Prose({ text }: { text: string }) {
   return (
     <>
       {parseGuide(asGuide(text), '\n').map((block, key) => {

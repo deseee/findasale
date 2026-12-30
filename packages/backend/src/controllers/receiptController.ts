@@ -17,7 +17,7 @@ export const getMyReceipts = async (req: AuthRequest, res: Response) => {
     const purchases = await prisma.purchase.findMany({
       where: {
         userId: req.user.id,
-        status: 'PAID',
+        status: { in: ['PAID', 'REFUNDED'] }, // a refunded purchase keeps its receipt, which says so
         isTestTransaction: false,
       },
       select: {

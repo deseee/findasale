@@ -21,10 +21,12 @@ jest.mock('../lib/prisma', () => ({
 }));
 jest.mock('../lib/notificationService', () => ({ createNotification: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../services/squarePurchaseEngagementService', () => ({ fireSquarePurchaseEngagement: jest.fn() }));
+jest.mock('../services/receiptService', () => ({ generateReceipt: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../services/squareCheckoutLinkService', () => ({ getSquareOrderPaymentStatus: jest.fn() }));
 
 import { prisma } from '../lib/prisma';
 import { fireSquarePurchaseEngagement } from '../services/squarePurchaseEngagementService';
+import { generateReceipt } from '../services/receiptService';
 import { getSquareOrderPaymentStatus } from '../services/squareCheckoutLinkService';
 import { fireReclaimEngagement, reclaimStalePurchases } from '../jobs/purchaseExpiryJob';
 
@@ -100,6 +102,7 @@ describe('reclaimStalePurchases, Square stranded-PAID', () => {
     });
     expect(fire).toHaveBeenCalledTimes(1);
     expect(fire).toHaveBeenCalledWith('p5');
+    expect((generateReceipt as jest.Mock).mock.calls).toEqual([['p5']]); // when it was paid, for the return window
   });
 
   it('awards nothing when the webhook won the race, the order was canceled, or it is still open', async () => {
@@ -113,5 +116,6 @@ describe('reclaimStalePurchases, Square stranded-PAID', () => {
     (getSquareOrderPaymentStatus as jest.Mock).mockResolvedValue({ ok: true, paid: false, state: 'OPEN' });
     await reclaimStalePurchases();
     expect(fire).not.toHaveBeenCalled();
+    expect(generateReceipt).not.toHaveBeenCalled();
   });
 });

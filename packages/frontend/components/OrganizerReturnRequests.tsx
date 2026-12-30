@@ -16,6 +16,9 @@ const STATUS = {
   APPROVED: { label: 'Approved', className: 'bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-100' },
   DENIED: { label: 'Declined', className: 'bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-100' },
 };
+const REFUNDED = { label: 'Refunded', className: STATUS.APPROVED.className };
+const SETTLED = { label: 'No answer needed', className: STATUS.DENIED.className };
+const badge = (r: OrganizerReturn) => (r.refunded ? REFUNDED : r.settled && r.status === 'PENDING' ? SETTLED : STATUS[r.status]);
 const day = (date: string) => new Date(date).toLocaleDateString();
 const BUTTON = 'px-3 py-1.5 text-sm font-medium rounded transition-colors disabled:opacity-50';
 const PLAIN = `${BUTTON} border border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-700`;
@@ -46,11 +49,11 @@ export default function OrganizerReturnRequests({ enabled }: { enabled: boolean 
             {r.saleTitle && ` · ${r.saleTitle}`}
           </p>
         </div>
-        <span className={`flex-shrink-0 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS[r.status].className}`}>{STATUS[r.status].label}</span>
+        <span className={`flex-shrink-0 px-2 py-0.5 rounded-full text-xs font-medium ${badge(r).className}`}>{badge(r).label}</span>
       </div>
       <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-line break-words">Reason: {r.reason}</p>
-      {r.refunded ? (
-        <p className="text-xs text-gray-600 dark:text-gray-400">This purchase has been refunded.</p>
+      {r.settled ? (
+        <p className="text-xs text-gray-600 dark:text-gray-400">{r.settled}</p>
       ) : r.status === 'APPROVED' && (
         <p className="text-xs text-gray-600 dark:text-gray-400">
           Approved {r.resolvedAt && day(r.resolvedAt)}. The money has not been sent back by this.{' '}
@@ -59,7 +62,7 @@ export default function OrganizerReturnRequests({ enabled }: { enabled: boolean 
             : 'Refund it in your Square Dashboard, or hand back the cash.'}
         </p>
       )}
-      {r.status === 'PENDING' && (asking?.id === r.id ? (
+      {r.status === 'PENDING' && !r.settled && (asking?.id === r.id ? (
         <div className="rounded-lg bg-gray-50 dark:bg-gray-700 p-3 space-y-3" role="group" aria-label={`Answer the return of ${r.itemTitle}`}>
           <p className="text-sm text-gray-800 dark:text-gray-100">
             {asking.answer === 'APPROVED'
@@ -101,8 +104,8 @@ export default function OrganizerReturnRequests({ enabled }: { enabled: boolean 
         Return requests{data && data.pendingCount > 0 ? ` (${data.pendingCount} waiting)` : ''}
       </h2>
       <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">
-        Shoppers can ask until 48 hours after your sale ends, or 48 hours after they buy from an always-open storefront. You decide each
-        one. Approving does not send money back: you make the refund yourself on{' '}
+        Shoppers can ask until 48 hours after your sale ends (or after they pay, if that is later), or 30 days after they buy from an
+        always-open storefront. You decide each one. Approving does not send money back: you make the refund yourself on{' '}
         <Link href="/organizer/payouts" className="underline text-amber-700 dark:text-amber-400">Payouts</Link>.
       </p>
       {isLoading ? (

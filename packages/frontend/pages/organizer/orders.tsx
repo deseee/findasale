@@ -22,6 +22,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useRedirectWhen } from '../../hooks/useRedirect';
+import { ORGANIZER_RETURNS_KEY } from '../../hooks/useOrganizerReturns';
 import { useToast } from '../../components/ToastContext';
 import OrganizerReturnRequests from '../../components/OrganizerReturnRequests';
 import Head from 'next/head';
@@ -99,6 +100,7 @@ const OrganizerOrdersPage = () => {
       queryClient.invalidateQueries({ queryKey: ['earnings-breakdown'] });
       queryClient.invalidateQueries({ queryKey: ['payout-balance'] });
       queryClient.invalidateQueries({ queryKey: ['refund-history'] });
+      queryClient.invalidateQueries({ queryKey: ORGANIZER_RETURNS_KEY }); // a return request for it is settled now
       // Cash + card split sale: the card part was refunded automatically, the cash part is handed
       // back by the organizer. The server sends the exact amounts in cashRefundMessage.
       const cashRefundMessage: string | undefined = res?.data?.cashRefundMessage;

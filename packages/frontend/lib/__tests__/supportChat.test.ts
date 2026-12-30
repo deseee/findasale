@@ -121,6 +121,44 @@ test('the start of the newest question or answer is scrolled into view, inside t
   assert.deepEqual(scrolls.map((s) => s.behavior), ['auto', 'auto']);
 });
 
+test('a message under the list makes it shorter, so the last question is scrolled into view again', async () => {
+  answer = () => refuse(429, { message: 'Chat limit reached (20 per day).', remaining: 0 });
+  await ask('Hello?');
+  assert.equal(box.querySelector('.chatMessages').children.length, 1);
+  assert.equal(scrolls.length, 2, 'for the question, and for the message under it');
+});
+
+test('a list with an empty line in it, an indented list and a block of code leave no marks behind', async () => {
+  answer = () => ({
+    response: '1. Open it\n\n   - with `this`\n   - or that\n\n2. Save\n\nThen:\n  - one\n    - deeper\n  - two\n\nRun:\n```csv\ntitle,price\n- **lamp**,5\n```\nor ```x y```. Done',
+    remainingRequests: 9,
+  });
+  await ask('How?');
+  const reply = box.querySelector('.assistant');
+  const texts = (selector: string) => Array.from<any>(reply.querySelectorAll(selector)).map((e) => e.textContent);
+  assert.deepEqual(texts('ol > li > ul > li'), ['with this', 'or that']);
+  assert.deepEqual(Array.from<any>(reply.querySelectorAll('ol')).map((e) => e.start), [1, 2]);
+  assert.deepEqual(Array.from<any>(reply.querySelectorAll(':scope > ul > li')).map((e) => e.firstChild.textContent), ['one', 'two']);
+  assert.deepEqual(texts(':scope > ul > li > ul > li'), ['deeper']);
+  assert.deepEqual(texts('pre code'), ['title,price\n- **lamp**,5']);
+  assert.deepEqual(texts('p'), ['Then:', 'Run:', 'or x y. Done']);
+  assert.doesNotMatch(reply.textContent, /`/);
+});
+
+test('paragraphs have space between them, and a long word widens nothing', () => {
+  const css = readFileSync(path.join(__dirname, '../../styles/support.module.css'), 'utf8').replace(/\/\*[^]*?\*\//g, '');
+  const rules = Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(([, selector, body]) => [selector.trim(), body] as const);
+  const { document } = new JSDOM('<div class="chatMessage"><p>a</p><p>b</p></div>').window;
+  const style = document.head.appendChild(document.createElement('style'));
+  style.textContent = css.replace(/:global\(([^)]*)\)/g, '$1');
+  const second = document.querySelectorAll('p')[1];
+  assert.equal(document.defaultView.getComputedStyle(second).marginTop, '0.6rem');
+  const of = (name: string) => rules.filter(([selector]) => selector === name).map(([, body]) => body).join();
+  assert.match(of('.chatSection'), /min-width: 0;/);
+  assert.match(of('.chatInput'), /min-width: 0;/);
+  assert.match(of('.chatMessage'), /overflow-wrap: anywhere;/);
+});
+
 test('an answer is drawn as text with bold, lists and links, never as HTML', async () => {
   answer = () => ({
     response: 'Open your **Dashboard**:\n1. Click **Edit Sale**\n2. Press Publish\n   * or Close Early\n\nLine one\nLine two\n\n* a\n* b\n\n<img src=x onerror=alert(1)> ' +

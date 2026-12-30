@@ -7,6 +7,7 @@ import ReturnRequestModal, { ReturnRequest } from './ReturnRequestModal';
 import DisputeForm from './DisputeForm';
 import { useAuth } from './AuthContext';
 import { getItemImageUrl } from '../lib/imageUtils';
+import { shopperReturnStatus } from '../lib/returnStatus';
 
 interface ReceiptItem {
   itemTitle: string;
@@ -23,13 +24,9 @@ interface ReceiptItem {
   returnDeadline?: string;
   returnRefusal?: { code: string; message: string } | null;
   returnRequest?: ReturnRequest | null;
+  refunded?: boolean;
 }
 
-const RETURN_STATUS: Record<ReturnRequest['status'], { label: string; className: string }> = {
-  PENDING: { label: 'Return requested', className: 'bg-yellow-50 dark:bg-yellow-900/20 text-yellow-800 dark:text-yellow-200' },
-  APPROVED: { label: 'Return approved', className: 'bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-200' },
-  DENIED: { label: 'Return declined', className: 'bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-200' },
-};
 const when = (date: string) => new Date(date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 interface ReceiptCardProps {
@@ -74,12 +71,18 @@ export default function ReceiptCard({ receipt }: ReceiptCardProps) {
   const items = receipt.items.map((item) => {
     const own = item.purchaseId ? sent[item.purchaseId] : undefined;
     // Once the receipts have it too, theirs counts: it can have an answer by now.
-    return own && item.returnRequest?.id !== own.id ? { ...item, canRequestReturn: false, returnRefusal: null, returnRequest: own } : item;
+    return own && !item.refunded && item.returnRequest?.id !== own.id ? { ...item, canRequestReturn: false, returnRefusal: null, returnRequest: own } : item;
   });
   const returnable = items.filter((item) => item.purchaseId && item.canRequestReturn) as Array<ReceiptItem & { purchaseId: string }>;
-  const requested = items.filter((item) => item.returnRequest);
-  // Why nothing here can be returned, said once. What was asked for already says so itself.
-  const refusal = returnable.length === 0 ? items.find((item) => item.returnRefusal && !item.returnRequest)?.returnRefusal : undefined;
+  const statuses = items.filter((item) => item.returnRequest || item.refunded).map((item) => ({
+    item,
+    // Refunded is all there is to say then, without the date of a request
+    asked: item.refunded ? null : item.returnRequest!.requestedAt,
+    ...shopperReturnStatus(item.returnRequest?.status ?? 'PENDING', item.refunded ? 'REFUNDED' : 'PAID'),
+  }));
+  // Why nothing here can be returned, said once. What was asked for or refunded already says so itself.
+  const refusal = returnable.length > 0 ? undefined : items.find((item) => item.returnRefusal && !item.refunded
+    && (!item.returnRequest || item.returnRefusal.code === 'RETURN_LIMIT_REACHED'))?.returnRefusal;
   const refreshReturns = () => {
     queryClient.invalidateQueries({ queryKey: ['my-receipts'] });
     queryClient.invalidateQueries({ queryKey: ['my-returns'] });
@@ -154,10 +157,10 @@ export default function ReceiptCard({ receipt }: ReceiptCardProps) {
 
         {/* Action Buttons */}
         <div className="space-y-2">
-          {requested.map(({ purchaseId, itemTitle, returnRequest }) => (
-            <p key={purchaseId} className={`w-full px-4 py-2 rounded-lg text-sm text-center ${RETURN_STATUS[returnRequest!.status].className}`}>
-              <span className="font-medium">{RETURN_STATUS[returnRequest!.status].label}</span>
-              {items.length > 1 && <>: {itemTitle}</>} ({new Date(returnRequest!.requestedAt).toLocaleDateString()})
+          {statuses.map(({ item: { purchaseId, itemTitle }, label, className, asked }) => (
+            <p key={purchaseId} className={`w-full px-4 py-2 rounded-lg text-sm text-center ${className}`}>
+              <span className="font-medium">{label}</span>
+              {items.length > 1 && <>: {itemTitle}</>}{asked && ` (${new Date(asked).toLocaleDateString()})`}
             </p>
           ))}
 

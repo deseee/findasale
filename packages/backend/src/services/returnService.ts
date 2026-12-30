@@ -9,6 +9,10 @@ import { saleTimeZone } from '../utils/saleTimeZone';
  */
 
 export const DEFAULT_RETURN_WINDOW_HOURS = 48;
+/** Where there is no end to count from: a storefront that is always open, or a register shared by booths. */
+export const ALWAYS_OPEN_RETURN_WINDOW_DAYS = 30;
+/** The first request and two more after a no. */
+export const MAX_RETURN_REQUESTS = 3;
 export const MAX_RETURN_REASON = 1000;
 
 /** What the rules below need of a purchase. The receipts and the request itself read the same columns. */
@@ -16,6 +20,10 @@ export const RETURN_RULE_SELECT = {
   id: true,
   status: true,
   createdAt: true,
+  updatedAt: true,
+  squareOrderId: true,
+  squarePaymentLinkId: true,
+  digitalReceipt: { select: { createdAt: true } },
   boothCartTransactionId: true,
   boothCartTransaction: { select: { hub: { select: { organizer: { select: { id: true, userId: true, businessName: true, isClaimed: true, isUnmanagedListing: true, timezone: true } } } } } },
   sale: {
@@ -40,19 +48,47 @@ const soldBy = (organizerId: string): Prisma.PurchaseWhereInput => ({
   ],
 });
 
+type DeadlineFacts = Pick<ReturnPurchase, 'createdAt' | 'updatedAt' | 'squareOrderId' | 'squarePaymentLinkId' | 'digitalReceipt'> & {
+  sale: Pick<NonNullable<ReturnPurchase['sale']>, 'endDate' | 'isOngoing' | 'returnWindowHours'> | null;
+};
+
 /**
- * Until when a return can be asked for: the sale's return window (48 hours unless the sale has its own) after the sale ends.
- * A storefront that is always open has no real end, its endDate is a placeholder that can be years away, so there the window
- * starts at the purchase. So it does for something bought after the end, like an auction win.
+ * When the buyer paid. A purchase is written once it is paid, except an auction win: that one is written when the auction closes,
+ * with a Square link the winner pays through later. Its digital receipt is written at the payment. One paid before that was so has
+ * only the last change of the row. Both can be later than the payment but never earlier, so no window is cut short.
  */
-export function returnDeadline(p: { createdAt: Date; sale: { endDate: Date; isOngoing: boolean; returnWindowHours: number | null } | null }): Date {
-  const from = p.sale && !p.sale.isOngoing ? Math.max(p.sale.endDate.getTime(), p.createdAt.getTime()) : p.createdAt.getTime();
-  return new Date(from + (p.sale?.returnWindowHours || DEFAULT_RETURN_WINDOW_HOURS) * 60 * 60 * 1000);
+function paidAt(p: DeadlineFacts): number {
+  if (!p.squareOrderId && !p.squarePaymentLinkId) return p.createdAt.getTime();
+  return Math.min(p.updatedAt.getTime(), p.digitalReceipt?.createdAt.getTime() ?? Infinity);
+}
+
+/**
+ * Until when a return can be asked for: 48 hours after the sale ends, or after the payment if that came later, as for an auction
+ * win. An always-open storefront has no real end (its endDate is a placeholder that can be years away) and a register shared by
+ * booths has no sale at all: 30 days from the payment. A sale with a window of its own has that one instead.
+ */
+export function returnDeadline(p: DeadlineFacts): Date {
+  const paid = paidAt(p);
+  const ends = p.sale && !p.sale.isOngoing ? p.sale.endDate.getTime() : null;
+  const hours = p.sale?.returnWindowHours || (ends === null ? ALWAYS_OPEN_RETURN_WINDOW_DAYS * 24 : DEFAULT_RETURN_WINDOW_HOURS);
+  return new Date(Math.max(paid, ends ?? paid) + hours * 60 * 60 * 1000);
+}
+
+/** Why a request has nothing left to answer, or null while the seller still has the money. */
+function settledBecause(status: string): string | null {
+  switch (status) {
+    case 'PAID': return null;
+    case 'REFUNDED': return 'This purchase has already been refunded.';
+    case 'REFUNDING': return 'A refund of this purchase is being made right now.';
+    case 'DISPUTED': return 'The buyer disputed this payment with their bank, so it is settled there.';
+    case 'DISPUTE_LOST': return 'The buyer disputed this payment with their bank and got the money back.';
+    default: return 'This purchase cannot be returned right now.';
+  }
 }
 
 export type ReturnRefusalCode =
   | 'PURCHASE_NOT_FOUND' | 'ALREADY_REFUNDED' | 'PURCHASE_NOT_PAID' | 'SELLER_NOT_REACHABLE'
-  | 'RETURN_ALREADY_REQUESTED' | 'RETURN_ALREADY_APPROVED' | 'RETURN_WINDOW_CLOSED';
+  | 'RETURN_ALREADY_REQUESTED' | 'RETURN_ALREADY_APPROVED' | 'RETURN_LIMIT_REACHED' | 'RETURN_WINDOW_CLOSED';
 export interface ReturnRefusal { code: ReturnRefusalCode; message: string }
 
 /** The same words for a purchase of someone else and one that does not exist. */
@@ -74,6 +110,9 @@ export function returnRefusal(p: ReturnPurchase, now: Date = new Date()): Return
   if (p.returnRequests.some((r) => r.status === 'PENDING')) {
     return { code: 'RETURN_ALREADY_REQUESTED', message: 'You have already asked to return this purchase. The seller has your request.' };
   }
+  if (p.returnRequests.length >= MAX_RETURN_REQUESTS) {
+    return { code: 'RETURN_LIMIT_REACHED', message: `The seller has declined the return of this purchase ${MAX_RETURN_REQUESTS} times, so you cannot ask again. If something is wrong with the item, use Report Issue on your receipt.` };
+  }
   const deadline = returnDeadline(p);
   if (now > deadline) {
     const day = deadline.toLocaleDateString('en-US', { dateStyle: 'long', timeZone: saleTimeZone(p.sale?.state, seller.timezone) });
@@ -86,6 +125,7 @@ export function returnRefusal(p: ReturnPurchase, now: Date = new Date()): Return
 export function returnState(p: ReturnPurchase, now: Date = new Date()) {
   const refusal = returnRefusal(p, now);
   return {
+    refunded: p.status === 'REFUNDED',
     canRequestReturn: refusal === null,
     returnDeadline: returnDeadline(p),
     returnRefusal: refusal,
@@ -140,11 +180,11 @@ export const requestReturn = async (purchaseId: string, reason: string, userId: 
 
 export type ResolveReturnResult = { ok: true } | { ok: false; status: 404 | 409; message: string };
 
-/** The seller's answer. Only the organizer who sold it, and only once: the update itself checks both. */
+/** The seller's answer. Only the organizer who sold it, only once, and not when the money has gone back: the update checks all three. */
 export const resolveReturn = async (id: number, status: 'APPROVED' | 'DENIED', organizerId: string): Promise<ResolveReturnResult> => {
   const mine: Prisma.ReturnRequestWhereInput = { id, purchase: soldBy(organizerId) };
   const { count } = await prisma.returnRequest.updateMany({
-    where: { ...mine, status: 'PENDING' },
+    where: { id, status: 'PENDING', purchase: { ...soldBy(organizerId), status: 'PAID' } },
     data: { status, resolvedAt: new Date() },
   });
   const request = await prisma.returnRequest.findFirst({
@@ -153,6 +193,10 @@ export const resolveReturn = async (id: number, status: 'APPROVED' | 'DENIED', o
   });
   if (!request) return { ok: false, status: 404, message: 'Return request not found' };
   if (count === 0) {
+    if (request.status === 'PENDING') {
+      const reason = settledBecause(request.purchase.status) ?? 'Your answer could not be saved. Please try again.';
+      return { ok: false, status: 409, message: `${reason} The shopper was not sent an answer.` };
+    }
     return { ok: false, status: 409, message: `This return request was already ${request.status === 'APPROVED' ? 'approved' : 'declined'}.` };
   }
 
@@ -174,7 +218,9 @@ export const resolveReturn = async (id: number, status: 'APPROVED' | 'DENIED', o
   return { ok: true };
 };
 
-/** Every return request on this organizer's sales: open ones first, then the latest answers. */
+const waits = (r: { status: string; settled: string | null }) => Number(r.status === 'PENDING' && !r.settled);
+
+/** Every return request on this organizer's sales: the ones that wait for an answer first, then the latest. */
 export const listOrganizerReturns = async (organizerId: string) => {
   const where: Prisma.ReturnRequestWhereInput = { purchase: soldBy(organizerId) };
   const [rows, pendingCount] = await Promise.all([
@@ -192,7 +238,7 @@ export const listOrganizerReturns = async (organizerId: string) => {
         },
       },
     }),
-    prisma.returnRequest.count({ where: { ...where, status: 'PENDING' } }),
+    prisma.returnRequest.count({ where: { status: 'PENDING', purchase: { ...soldBy(organizerId), status: 'PAID' } } }),
   ]);
   return {
     pendingCount,
@@ -205,7 +251,8 @@ export const listOrganizerReturns = async (organizerId: string) => {
       price: p.amount,
       purchasedAt: p.createdAt,
       refunded: p.status === 'REFUNDED',
+      settled: settledBecause(p.status), // nothing to answer or refund any more, and why
       onPayouts: p.saleId !== null, // Payouts lists the purchases of a sale, each with its Refund button
-    })),
+    })).sort((a, b) => waits(b) - waits(a)),
   };
 };
