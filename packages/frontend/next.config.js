@@ -39,7 +39,7 @@ const withPWA = require('next-pwa')({
   // rather than public/) stops Workbox from precaching a file that will
   // never exist, the same way publicExcludes above does for offline.html.
   buildExcludes: [
-    /dynamic-css-manifest\.json$/,
+    ...require('./pwaBuildExcludes'),
     // The person check (lib/personCheck) is about 1 MB that only organizers adding photos need, so it stays out of
     // the offline download every visitor gets. It is kept after first use by the "next-static" rule below.
     /static\/media\/(blazeface-back|tfjs-backend-wasm)/,
