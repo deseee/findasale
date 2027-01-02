@@ -17,6 +17,7 @@ import type { HoldInvoice, POSPaymentLink, Prisma } from '@prisma/client';
 import crypto from 'crypto';
 import * as Sentry from '@sentry/node';
 import { resolveAndBackfillSquareLocationId } from '../services/squarePosPaymentAdapter';
+import { SQUARE_SIGN_IN_SELECT, organizerSquareState } from '../services/squareReadinessService';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { isBulkLotsEnabled } from '../services/bulkLot/bulkLotConfig'; // ADR-136 Addendum A (#659): bulk lots are sold through the QR payment link too
@@ -354,6 +355,7 @@ export const getPosContext = async (req: AuthRequest, res: Response) => {
           squareOnboarded: true,
           squareMerchantId: true,
           squareLocationId: true,
+          ...SQUARE_SIGN_IN_SELECT, // read here, never sent: the response below names its fields one by one
         },
       }),
     ]);
@@ -413,8 +415,10 @@ export const getPosContext = async (req: AuthRequest, res: Response) => {
       })),
       venmoHandle: organizerRow?.venmoHandle ?? null,
       zelleHandle: organizerRow?.zelleHandle ?? null,
-      squareOnboarded: organizerRow?.squareOnboarded ?? false,
-      squareLocationId: resolvedSquareLocationId,
+      // True only when a card payment can go through. "Connected once" alone let the register offer card entry after the
+      // Square sign-in had ended, and the charge failed once the card was typed in.
+      squareOnboarded: organizerSquareState(organizerRow) === 'CONNECTED',
+      squareLocationId: organizerSquareState(organizerRow) === 'CONNECTED' ? resolvedSquareLocationId : null,
       canApplyDiscount,
       discountCap,
       // Register fee + split-tender limits (2026-09-29): served from the SAME helpers the charge
