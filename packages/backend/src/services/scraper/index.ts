@@ -2096,6 +2096,7 @@ export async function ingestScrapedListing(
       address: listing.address,
       city: listing.city,
       state: listing.state,
+      zip: listing.zip,
       lat: (listing as any).lat ?? (listing.scrapedMetadata?.lat as number | undefined),
       lng: (listing as any).lng ?? (listing.scrapedMetadata?.lng as number | undefined),
       placeText: listing.scrapedMetadata?.rawPlaceText ?? listing.scrapedMetadata?.rawPlaceAddress ?? listing.scrapedMetadata?.rejectedPageLocation,

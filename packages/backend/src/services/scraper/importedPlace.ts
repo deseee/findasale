@@ -88,6 +88,11 @@ export function milesBetween(a: { lat: number; lng: number }, b: { lat: number; 
   return 2 * 3959 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** The state of the listing's ZIP code, from its own field or else from the end of its address. */
+export function zipStateOfListing(listing: Pick<ListingPlace, 'zip' | 'address'>): string | null {
+  return stateOfZip(listing.zip) ?? stateOfZip(/\b\d{5}(?:-\d{4})?(?=\D*$)/.exec(listing.address ?? '')?.[0]);
+}
+
 const isRegion = (state: string) => US_STATE_CODES.has(state) || CA_PROVINCE_CODES.has(state);
 
 export async function placeOfListing(listing: ListingPlace, towns: Towns): Promise<PlaceDecision> {
@@ -105,7 +110,9 @@ export async function placeOfListing(listing: ListingPlace, towns: Towns): Promi
   const here = { city, state, known: !!town, dropPin: false };
   const isFar = !!pin && !!town && milesBetween(pin, town) > FAR_MILES;
   const inAddress = deriveCityStateFromDisplay(listing.address ?? '')?.state;
-  const zipState = stateOfZip(listing.zip) ?? stateOfZip(/\b\d{5}(?:-\d{4})?(?=\D*$)/.exec(listing.address ?? '')?.[0]);
+  const zipState = zipStateOfListing(listing);
+  // The listing's own ZIP code is in this state: neither a pin nor a name takes it out of it.
+  if (zipState === state) return here;
   const agreeing = zipState && inAddress === zipState ? zipState : null;
   // A known town that nothing speaks against stays where it is.
   if (town && !isFar && (!agreeing || agreeing === state)) return here;

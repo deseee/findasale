@@ -9,6 +9,8 @@
  *  - Every change is written to SaleAuditLog in the same transaction, with the old values in `source`, see RepairNote.
  *  - A sale abroad is taken off the way scripts/cleanup-non-us-ca-sales.py does it, and that script's --revert undoes it.
  *  - A town that nothing could settle is left as it is, noted, and asked about again after a month.
+ *  - A ZIP code in the sale's own state keeps it there, and keeps it from being taken off on its name alone.
+ *  - A sale somebody has put back (the --revert above, or by hand) is left alone from then on.
  *  - Sales of ALTERED_DATE_SOURCES (GarageSaleFinder) are only counted, never changed or taken off: what such a listing says of
  *    its place can be as wrong as its dates, and what becomes of them is the owner's decision (2026-12-30).
  */
@@ -23,7 +25,7 @@ import { ALTERED_DATE_SOURCES } from '../utils/saleTimeZone';
 import { hasOwnListing } from '../services/cityCentreService';
 import { geocodeCityStateWithStatus, townAbroad, townsNamed, CHECKED_PLACE_SOURCE, checkedPlaceWhere, isCheckedPlace } from '../services/geocodingService';
 import { triggerRevalidation } from '../services/revalidationService';
-import { milesBetween, onlyStateWith, placeOfListing, savedTowns, stateOfZip, type Towns } from '../services/scraper/importedPlace';
+import { milesBetween, onlyStateWith, placeOfListing, savedTowns, stateOfZip, zipStateOfListing, type Towns } from '../services/scraper/importedPlace';
 import { nonUsCaReason } from '../services/scraper/countryGuard';
 
 /** One lookup for a real town and up to five for the others, 15 s apart, behind visitors and in turn with the other jobs: 1 to 3 hours. */
@@ -66,6 +68,27 @@ const importedFrom = (sourceName: Prisma.StringNullableFilter) =>
   }) satisfies Prisma.SaleWhereInput;
 /** The sales this job may change. Every read and every write below goes through it. A source that is null is in neither list. */
 const importedWhere = importedFrom({ notIn: [...ALTERED_DATE_SOURCES] });
+
+/** Sales this job changed whose town and state are again what they were before: somebody undid it, and that stands. */
+async function putBackSales(): Promise<string[]> {
+  const rows = await prisma.saleAuditLog.findMany({
+    where: { action: { in: [PLACE_CORRECTED, PLACE_HIDDEN] }, source: { startsWith: NOTE } },
+    select: { saleId: true, source: true },
+  });
+  if (rows.length === 0) return [];
+  const now = await prisma.sale.findMany({
+    where: { ...importedWhere, id: { in: rows.map((r) => r.saleId) } },
+    select: { id: true, city: true, state: true },
+  });
+  const current = new Map(now.map((s) => [s.id, s]));
+  const back = rows.filter((row) => {
+    const sale = current.get(row.saleId);
+    if (!sale) return false;
+    const before = JSON.parse(row.source!.slice(NOTE.length)) as RepairNote;
+    return sale.city === before.city && sale.state === before.state;
+  });
+  return [...new Set(back.map((r) => r.saleId))];
+}
 
 /** The map service couldn't be asked: stop, and go on tomorrow. */
 class NoAnswer extends Error {}
@@ -184,13 +207,15 @@ export interface PlaceRepairResult {
 }
 
 export async function runImportedPlaceRepair(maxPlaces: number = MAX_PLACES_PER_RUN, towns: Towns = askedTowns()): Promise<PlaceRepairResult> {
-  const suspects = await suspectPlaces();
+  const putBack = await putBackSales();
+  const where = { ...importedWhere, id: { notIn: putBack } } satisfies Prisma.SaleWhereInput;
+  const suspects = await suspectPlaces(where);
   const result: PlaceRepairResult = { suspects: suspects.length, corrected: 0, hidden: 0, unresolved: 0, skipped: 0 };
   result.skipped = (await suspectPlaces(importedFrom({ in: [...ALTERED_DATE_SOURCES] }))).reduce((sum, p) => sum + p.sales, 0);
   const pages = new Set<string>();
 
   try {
-    for (const place of suspects.slice(0, maxPlaces)) await repairPlace(place, towns, result, pages);
+    for (const place of suspects.slice(0, maxPlaces)) await repairPlace(place, towns, result, pages, where);
   } catch (err) {
     if (!(err instanceof NoAnswer)) throw err;
     console.warn('[importedPlaceRepair] the map service is not answering; the rest waits for the next run');
@@ -203,9 +228,9 @@ export async function runImportedPlaceRepair(maxPlaces: number = MAX_PLACES_PER_
   return result;
 }
 
-async function repairPlace(place: Place, towns: Towns, result: PlaceRepairResult, pages: Set<string>): Promise<void> {
+async function repairPlace(place: Place, towns: Towns, result: PlaceRepairResult, pages: Set<string>, where: Prisma.SaleWhereInput): Promise<void> {
   const sales = await prisma.sale.findMany({
-    where: { ...importedWhere, city: place.city, state: place.state, ...(place.zips ? { zip: { in: place.zips } } : {}) },
+    where: { ...where, city: place.city, state: place.state, ...(place.zips ? { zip: { in: place.zips } } : {}) },
     select: SALE,
     orderBy: [{ endDate: 'desc' }, { id: 'asc' }],
     take: MAX_SALES_PER_PLACE,
@@ -222,7 +247,7 @@ async function repairPlace(place: Place, towns: Towns, result: PlaceRepairResult
     let to = outside ? null : await placeOfListing(listing, towns);
     let why = outside;
 
-    if (to && !to.known) {
+    if (to && !to.known && zipStateOfListing(listing) !== to.state) {
       // Nothing in the listing says where it is. The name alone may: a town abroad, or a name only one state has.
       if (abroad === false) abroad = await townAbroad(to.city, to.state);
       if (abroad === null) throw new NoAnswer();

@@ -116,6 +116,19 @@ it('takes a sale abroad off the way the earlier cleanup does, so that its --reve
   expect(await runImportedPlaceRepair()).toMatchObject({ suspects: 0 });
 });
 
+it('leaves a sale somebody has put back as they put it', async () => {
+  const moved = await sale(await org(), 'Fredericksburg', 'DC');
+  const perth = await sale(await org(), 'Perth', 'WA');
+  expect(await runImportedPlaceRepair()).toMatchObject({ corrected: 1, hidden: 1 });
+  // Undone: the town by hand, the removal as the cleanup's --revert does it.
+  await prisma.sale.update({ where: { id: moved }, data: { city: 'Fredericksburg', state: 'DC' } });
+  await prisma.sale.update({ where: { id: perth }, data: { status: 'PUBLISHED', deletedAt: null, cancellationReason: null } });
+
+  expect(await runImportedPlaceRepair()).toMatchObject({ suspects: 0, corrected: 0, hidden: 0 });
+  expect(await where(moved)).toBe('Fredericksburg, DC');
+  expect(await read(perth)).toMatchObject({ status: 'PUBLISHED', deletedAt: null });
+});
+
 it('never touches a claimed seller, a sale that was not imported, or a deleted one', async () => {
   const ids = [
     await sale(await org({ isClaimed: true }), 'Suite 101 Carlsbad', 'CA'),
