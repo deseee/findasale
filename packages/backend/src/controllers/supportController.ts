@@ -5,6 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { isAICostCeilingExceeded, trackAITokens, recordApiUsage, ANTHROPIC_COST_PER_M_TOKENS, recordAnthropicUsageOrEstimate, isAIDailyCallCapAvailable, trackAICall } from '../lib/aiCostTracker';
 import { isAnthropicCreditError, alertAnthropicCreditExhausted } from '../lib/anthropicError';
 import { SUPPORT_FACTS, SUPPORT_HONESTY } from '../services/supportFacts';
+import { guideSection } from '../services/supportGuides';
 
 const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
 
@@ -141,6 +142,8 @@ Respond concisely and helpfully.
 ${SUPPORT_FACTS}
 
 ${SUPPORT_HONESTY}
+
+${guideSection(message)}
 
 Context about the user:
 - Name: ${user.name}

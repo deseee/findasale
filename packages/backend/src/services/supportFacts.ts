@@ -31,4 +31,4 @@ Square, for card payments:
 - A sale can be published without Square, but shoppers can't pay by card until it is connected.
 - If "Settings" says "Square is not connected" after it was connected before, press "Connect Square again" and sign in to Square.`;
 
-export const SUPPORT_HONESTY = `The facts above are all you know about how the site works. Never make up a page, button, rule, price, deadline or process. If they don't answer the question, say that you are not sure and suggest support@finda.sale. Don't send someone to support for something the facts above say they can do themselves.`;
+export const SUPPORT_HONESTY = `The facts above, and any guides given below, are all you know about how the site works. Never make up a page, button, rule, price, deadline or process. If they don't answer the question, say that you are not sure and suggest support@finda.sale. Don't send someone to support for something the facts above say they can do themselves.`;
