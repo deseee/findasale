@@ -683,6 +683,25 @@ async function markRowsWithoutMessageReviewed(): Promise<number> {
   return reviewed;
 }
 
+/**
+ * Whether the address is someone we know as a customer or consignor. A report in Spam never stops their mail: anyone can write
+ * one that names them and quotes our address, and that is where such mail lands. Their real bounces reach us through Resend's
+ * own list (resendSuppressionSync.ts). Addresses we only wrote to first are still blocked by a report in Spam.
+ */
+async function isCustomer(address: string): Promise<boolean> {
+  const same = { equals: address, mode: 'insensitive' as const };
+  const select = { id: true } as const;
+  const found = await Promise.all([
+    prisma.user.findFirst({ where: { email: same }, select }),
+    prisma.purchase.findFirst({ where: { buyerEmail: same }, select }),
+    prisma.holdInvoice.findFirst({ where: { guestEmail: same }, select }),
+    prisma.bulkLotHold.findFirst({ where: { customerEmail: same }, select }),
+    prisma.saleSubscriber.findFirst({ where: { email: same }, select }),
+    prisma.consignor.findFirst({ where: { email: same }, select }),
+  ]);
+  return found.some(Boolean);
+}
+
 export const bounceSuppressService = {
   /**
    * Everything that says a mail of ours was not delivered: the reports in the mailbox, then Resend's own list, which also covers
@@ -788,8 +807,14 @@ export const bounceSuppressService = {
         if (recipients.length === 0) {
           console.warn(`[bounceSuppressService] Could not extract address from message ${msgId} — skipping suppression but will trash.`);
         }
+        let keep = false; // a report in Spam about a customer stays there, for someone to look at
         for (const recipient of recipients) {
           const bouncedAddress = recipient.address;
+          if (message.inSpam && (await isCustomer(bouncedAddress))) {
+            console.warn(`[bounceSuppressService] A report in Spam (message ${msgId}) names a customer, ${bouncedAddress}: not blocked.`);
+            keep = true;
+            continue;
+          }
           // Classify the bounce so suppression is proportional to the real cause.
           const { category, statusCode, diagnostic } = classifyRecipient(message, recipient);
           const diagnosticCode = diagnostic ? diagnostic.slice(0, 500) : null;
@@ -838,6 +863,8 @@ export const bounceSuppressService = {
             console.log(`[bounceSuppressService] Suppressed: ${bouncedAddress} category=${category} code=${statusCode ?? 'none'}`);
           }
         }
+
+        if (keep) continue;
 
         // Move message to Trash regardless — keeps inbox clean.
         // Isolated try/catch: trash requires gmail.modify scope. If the token is
@@ -915,9 +942,10 @@ export const bounceSuppressService = {
         result.processed++;
 
         const message = await session.getMessage(msgId);
-        if (!isDeliveryReport(message)) continue;
+        if (!isDeliveryReport(message) || (message.inSpam && !quotesOurMail(message))) continue;
         for (const recipient of failedRecipientsOf(message)) {
           const bouncedAddress = recipient.address;
+          if (message.inSpam && (await isCustomer(bouncedAddress))) continue;
           const { category, statusCode, diagnostic } = classifyRecipient(message, recipient);
           const diagnosticCode = diagnostic ? diagnostic.slice(0, 500) : null;
           const now = new Date();

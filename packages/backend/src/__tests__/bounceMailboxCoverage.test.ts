@@ -21,7 +21,15 @@ jest.mock('imapflow', () => ({
     close: () => undefined,
   })),
 }));
-jest.mock('../lib/prisma', () => ({ prisma: { emailSuppression: { upsert: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 1 })), findMany: jest.fn(async () => []) } } }));
+jest.mock('../lib/prisma', () => {
+  const none = () => ({ findFirst: jest.fn(async () => null) });
+  return {
+    prisma: {
+      emailSuppression: { upsert: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 1 })), findMany: jest.fn(async () => []) },
+      user: none(), purchase: none(), holdInvoice: none(), bulkLotHold: none(), saleSubscriber: none(), consignor: none(),
+    },
+  };
+});
 jest.mock('../services/recruit/recruitLeadService', () => ({ applyProviderEvent: jest.fn(async () => undefined) }));
 
 import { prisma } from '../lib/prisma';
@@ -115,6 +123,30 @@ describe('the mailbox', () => {
     folders[SPAM][1] = report([failed('customer@shop.co')], { original: 'someone@else.example' });
     await bounceSuppressService.processMailboxBounces();
     expect(blocked()).toEqual([]);
+  });
+
+  it.each(['user', 'purchase', 'holdInvoice', 'bulkLotHold', 'saleSubscriber', 'consignor'])(
+    'a report in Spam never blocks a customer, however much it looks like ours (known as %s)',
+    async (table) => {
+      // Made up to look right: addressed to us, from a mail server, returning "our" mail.
+      folders[SPAM][1] = report([failed('customer@shop.co'), failed('lead@shop.co')]);
+      db[table].findFirst.mockImplementation(async ({ where }: any) => (JSON.stringify(where).includes('customer@shop.co') ? { id: 'x' } : null));
+      await bounceSuppressService.processMailboxBounces();
+      await bounceSuppressService.reclassifyBounces();
+      expect(blocked()).toEqual([['lead@shop.co', 'DEAD_MAILBOX', true]]);
+      expect(db.emailSuppression.updateMany.mock.calls.map(([a]: any) => a.where.emailAddress)).not.toContain('customer@shop.co');
+      expect(moved).toEqual([]);
+      db[table].findFirst.mockImplementation(async () => null);
+    }
+  );
+
+  it('a customer is still blocked by a report outside Spam', async () => {
+    folders[ALL][1] = report([failed('customer@shop.co')]);
+    db.user.findFirst.mockResolvedValueOnce({ id: 'x' });
+    await bounceSuppressService.processMailboxBounces();
+    expect(blocked()).toEqual([['customer@shop.co', 'DEAD_MAILBOX', true]]);
+    db.user.findFirst.mockReset();
+    db.user.findFirst.mockImplementation(async () => null);
   });
 
   it('works without a Spam folder over IMAP, and says so', async () => {
