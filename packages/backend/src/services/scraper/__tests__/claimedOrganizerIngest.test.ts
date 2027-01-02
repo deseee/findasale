@@ -159,4 +159,19 @@ describe('sales', () => {
       expect(mockDb.sale.update).toHaveBeenCalledTimes(updates as number);
     }
   );
+
+  it('an end before its start is never stored', async () => {
+    findBy('dedupeKey', orgRow({ isClaimed: false }));
+    const r = await ingestScrapedListing(listing({ startDate: new Date('2027-01-06T00:00:00Z'), endDate: new Date('2026-12-30T23:59:59Z') }));
+    expect(r.status).toBe('failed');
+    expect(mockDb.sale.create).not.toHaveBeenCalled();
+  });
+
+  it('a rescrape never rewrites dates that were checked', async () => {
+    mockCheckDuplicate.mockResolvedValue({ isDuplicate: true, action: 'rollForward', existingSaleId: 's1', reason: 'same series' });
+    mockDb.sale.findUnique.mockResolvedValue({ organizer: { isClaimed: false }, scrapedMetadata: { dateCheck: { source: 'EstateSalesNet' } } });
+    const r = await ingestScrapedListing(listing());
+    expect(r.status).toBe('skipped');
+    expect(mockDb.sale.update).not.toHaveBeenCalled();
+  });
 });
