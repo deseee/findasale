@@ -14,15 +14,14 @@ const routes = files(path.join(root, 'pages')).map((f) => {
   return new RegExp(`^/${route.replace(/\[[^\]]*\]/g, 'x__')
     .replace(/x__/g, '[^/]+')}$`);
 });
-const rewrites = [...fs.readFileSync(path.join(root, 'next.config.js'), 'utf8').matchAll(/source:\s*'([^']+)'/g)].map((m) => m[1]);
+const rewrites = Array.from(fs.readFileSync(path.join(root, 'next.config.js'), 'utf8').match(/source:\s*'[^']+'/g) || [], (m) => m.split("'")[1]);
 
 test('every organizer and shopper address in a guide opens a page', () => {
   const missing: string[] = [];
   for (const file of files(path.join(root, 'data/guides'))) {
-    for (const m of fs.readFileSync(file, 'utf8').matchAll(/\/(?:organizer|shopper)\/[A-Za-z0-9_\/-]*[A-Za-z0-9]/g)) {
-      const url = m[0];
+    for (const url of fs.readFileSync(file, 'utf8').match(/\/(?:organizer|shopper)\/[A-Za-z0-9_\/-]*[A-Za-z0-9]/g) || []) {
       if (!routes.some((r) => r.test(url)) && !rewrites.includes(url)) missing.push(`${url} (${path.basename(file)})`);
     }
   }
-  assert.deepEqual([...new Set(missing)], []);
+  assert.deepEqual(missing, []);
 });
