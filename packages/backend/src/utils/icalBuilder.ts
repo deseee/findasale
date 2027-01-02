@@ -36,6 +36,8 @@ export interface SaleIcsInput {
   days?: { startsAt: Date | string; endsAt: Date | string }[] | null;
   /** The dates are days with no time (utils/saleTimeZone.datesAreDayOnly). Per-day windows, which have hours, win. */
   dayOnly?: boolean;
+  /** Nobody could confirm the dates (scrapedMetadata.dateUnconfirmed): say so inside the calendar entry. */
+  dateUnconfirmed?: boolean;
 }
 
 export interface BuildSaleIcsOptions {
@@ -142,6 +144,7 @@ export function buildSaleIcs(sale: SaleIcsInput, opts: BuildSaleIcsOptions): str
   const location = [sale.address, cityStateZip].filter(Boolean).join(', ');
 
   const descriptionParts: string[] = [];
+  if (sale.dateUnconfirmed) descriptionParts.push('Please check the date with the organizer before you go. We could not confirm it, and it may be wrong.');
   if (sale.description && sale.description.trim()) descriptionParts.push(sale.description.trim());
   descriptionParts.push(`View items online: ${saleUrl}`);
   if (opts.includeWatermark) descriptionParts.push('Shared via FindA.Sale: finda.sale');

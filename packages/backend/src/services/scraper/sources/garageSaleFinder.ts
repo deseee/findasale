@@ -448,6 +448,8 @@ export async function parseGarageSalesFinderSale(
       scrapedMetadata: {
         emails,
         originalUrl: saleUrl,
+        // 2026-12-30: this source's dates can be wrong, so shoppers are told to check with the organizer.
+        dateUnconfirmed: true,
       },
     };
   } catch (error) {

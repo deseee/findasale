@@ -56,7 +56,7 @@ export function toPublicSaleLocation<T>(sale: T): T {
   if (copy.scrapedMetadata && typeof copy.scrapedMetadata === 'object') {
     const meta = copy.scrapedMetadata as Record<string, unknown>;
     const kept: Record<string, unknown> = {};
-    for (const k of ['aiEnriched', 'hours_display', 'dateApproximate']) if (meta[k] !== undefined) kept[k] = meta[k];
+    for (const k of ['aiEnriched', 'hours_display', 'dateApproximate', 'dateUnconfirmed', 'dateChecked']) if (meta[k] !== undefined) kept[k] = meta[k];
     copy.scrapedMetadata = Object.keys(kept).length ? kept : null;
   }
   return copy as T;
