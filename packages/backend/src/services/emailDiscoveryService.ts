@@ -408,11 +408,11 @@ export async function discoverEmail(
     const scrapedEmails = usableEmails(site.emails);
 
     // Record the fetch outcome. A site that can't be read escalates the breaker; once TERMINAL, mark every organizer on
-    // this exact website exhausted. A refusal is not asked about again for a month. Obeying robots.txt is no failure.
+    // this exact website exhausted. Obeying robots.txt is no failure. The breaker is shared with the jobs that read sale
+    // pages, so a refusal rests the site there only as long as any failure does; the month's rest for a site that wanted
+    // nothing to do with this search is the email lookup below, which only this search reads.
     if (site.outcome !== 'robots') {
-      const outcome = await recordOutcome(domain, site.outcome === 'read', {
-        ...(site.outcome === 'refused' ? { cooldownMs: LOOK_AGAIN_AFTER_MS } : {}),
-      });
+      const outcome = await recordOutcome(domain, site.outcome === 'read');
       if (outcome.status === 'TERMINAL') await markOrganizerWebsiteExhausted(organizerId, website);
     }
     if (scrapedEmails.length === 0 && site.outcome !== 'unreachable') await recordEmailLookup(domain);

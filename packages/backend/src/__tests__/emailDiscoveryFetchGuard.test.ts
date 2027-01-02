@@ -54,14 +54,15 @@ it('a site that hangs up is asked once, and not again for a month', async () => 
   mockFetch.mockRejectedValue(new Error('read ECONNRESET'));
   expect(await discoverEmail('o1')).toBeNull();
   expect(mockFetch.mock.calls.filter(([url]) => url.includes('maplefinds.net/'))).toHaveLength(1);
-  expect(recordOutcome).toHaveBeenCalledWith('maplefinds.net', false, { cooldownMs: 30 * DAY });
+  // The breaker the sale-page jobs share takes it as one ordinary failure; only the email search waits a month.
+  expect(recordOutcome).toHaveBeenCalledWith('maplefinds.net', false);
   expect(recordEmailLookup).toHaveBeenCalledWith('maplefinds.net');
 });
 
 it('a site that shows no address is remembered, and one that was read this month is not read again', async () => {
   mockFetch.mockResolvedValue(reply(200, ''));
   expect(await discoverEmail('o1')).toBeNull();
-  expect(recordOutcome).toHaveBeenCalledWith('maplefinds.net', true, {});
+  expect(recordOutcome).toHaveBeenCalledWith('maplefinds.net', true);
   expect(recordEmailLookup).toHaveBeenCalledWith('maplefinds.net');
 
   mockFetch.mockClear();

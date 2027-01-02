@@ -204,14 +204,12 @@ export async function getBreakerDecision(
  * ok=true  -> reset to OK, consecutiveFailures=0.
  * ok=false -> increment failures; COOLDOWN with exponential backoff, escalating to TERMINAL
  *             once TERMINAL_THRESHOLD consecutive failures is reached. TERMINAL is sticky.
- *             opts.cooldownMs replaces the backoff, for a site that said no rather than broke.
  * Returns the resulting status so callers can permanently mark the owning row on TERMINAL.
  * FAILS SAFE (logs + returns UNKNOWN) on any DB write error.
  */
 export async function recordOutcome(
   input: string | null | undefined,
-  ok: boolean,
-  opts: { cooldownMs?: number } = {}
+  ok: boolean
 ): Promise<OutcomeResult> {
   const key = domainKey(input);
   if (!key) return { status: 'UNKNOWN', consecutiveFailures: 0 };
@@ -262,7 +260,7 @@ export async function recordOutcome(
       nextEligibleAt = null;
     } else {
       status = 'COOLDOWN';
-      const backoff = opts.cooldownMs ?? Math.min(
+      const backoff = Math.min(
         COOLDOWN_BASE_MS * Math.pow(2, failures - 1),
         COOLDOWN_MAX_MS
       );
