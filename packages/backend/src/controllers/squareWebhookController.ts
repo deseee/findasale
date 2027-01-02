@@ -663,6 +663,9 @@ export async function claimSquareWebhookEvent(
  * Drops the stored sign-ins of a Square merchant that ended our access, so its pages say "connect Square again" and checkout
  * refuses cards up front (services/squareReadinessService.ts). The merchant id and everything else stays. Each token is first
  * checked with Square: a delayed notice must not end a connection that was made again since.
+ *
+ * A booth that signed in itself keeps a mark of it (an expiry of 0, which no linked booth has): without one it looks like a
+ * booth linked to its owner's organizer account, and would be pointed at that account, and paid there, without being asked.
  */
 export async function forgetRevokedSquareSignIns(merchantId: string): Promise<number> {
   const select = { id: true, squareAccessTokenEncrypted: true } as const;
@@ -671,12 +674,13 @@ export async function forgetRevokedSquareSignIns(merchantId: string): Promise<nu
     prisma.organizer.findMany({ where: { squareMerchantId: merchantId, squareAccessTokenEncrypted: { not: null } }, select }),
     prisma.vendorBooth.findMany({ where: { squareAccountId: merchantId, squareAccessTokenEncrypted: { not: null } }, select }),
   ]);
+  const clearBooth = { ...clear, squareTokenExpiresAt: new Date(0) };
   let dropped = 0;
-  for (const [rows, table] of [[organizers, prisma.organizer], [booths, prisma.vendorBooth]] as Array<[typeof organizers, any]>) {
+  for (const [rows, table, data] of [[organizers, prisma.organizer, clear], [booths, prisma.vendorBooth, clearBooth]] as Array<[typeof organizers, any, object]>) {
     for (const row of rows) {
       if (!(await isSquareTokenDead(decryptToken(row.squareAccessTokenEncrypted as string)))) continue;
       // Only while it is still the token that was checked.
-      const done = await table.updateMany({ where: { id: row.id, squareAccessTokenEncrypted: row.squareAccessTokenEncrypted }, data: clear });
+      const done = await table.updateMany({ where: { id: row.id, squareAccessTokenEncrypted: row.squareAccessTokenEncrypted }, data });
       dropped += done.count;
     }
   }

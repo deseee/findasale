@@ -347,7 +347,8 @@ export const handleSquareConnectCallback = async (req: AuthRequest, res: Respons
       // Booths without a sign-in of their own charge with this one, but only while both name the same Square account. They
       // move along when the organizer connects another account; left behind, they read "connected" and refused every card.
       await prisma.vendorBooth.updateMany({
-        where: { userId, deletedAt: null, squareAccessTokenEncrypted: null, squareAccountId: { not: null } },
+        // A booth that had its own sign-in (it has an expiry) keeps its own account, also after Square ended that sign-in.
+        where: { userId, deletedAt: null, squareAccessTokenEncrypted: null, squareTokenExpiresAt: null, squareAccountId: { not: null } },
         data: { squareAccountId: status.merchantId, squareOnboarded: status.active },
       });
     } else if (ownerType === 'CONSIGNOR') {

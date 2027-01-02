@@ -126,7 +126,7 @@ describe('the organizer pages', () => {
     given(booth(), organizer());
     await call(handleSquareConnectCallback, { body: { code: 'c', state: 's' } });
     expect(mockPrisma.vendorBooth.updateMany).toHaveBeenCalledWith({
-      where: { userId: 'u1', deletedAt: null, squareAccessTokenEncrypted: null, squareAccountId: { not: null } },
+      where: { userId: 'u1', deletedAt: null, squareAccessTokenEncrypted: null, squareTokenExpiresAt: null, squareAccountId: { not: null } },
       data: { squareAccountId: 'M2', squareOnboarded: true },
     });
   });
@@ -140,5 +140,37 @@ describe('access ended in Square', () => {
     expect(await forgetRevokedSquareSignIns('M1')).toBe(dropped);
     expect(isSquareTokenDead).toHaveBeenCalledWith('a');
     expect(mockPrisma.organizer.updateMany).toHaveBeenCalledTimes(dropped);
+  });
+});
+
+describe('a booth that signed in itself and then ended our access', () => {
+  /** The booth row as the database has it after the revoke notice. */
+  const revoked = async () => {
+    const row: any = booth({ squareAccountId: 'M9', squareAccessTokenEncrypted: 'enc:own', squareRefreshTokenEncrypted: 'enc:r' });
+    mockPrisma.organizer.findMany.mockResolvedValue([]);
+    mockPrisma.vendorBooth.findMany.mockResolvedValue([row]);
+    isSquareTokenDead.mockResolvedValue(true);
+    await forgetRevokedSquareSignIns('M9');
+    return { ...row, ...mockPrisma.vendorBooth.updateMany.mock.calls[0][0].data };
+  };
+
+  it('is sent to Square to sign in again, never linked to its owner’s account', async () => {
+    const row = await revoked();
+    mockPrisma.vendorBooth.update.mockClear();
+    given(row, organizer());
+    expect((await call(getVendorBoothSquareStatus)).body).toMatchObject({ squareAccountId: 'M9', squareState: 'RECONNECT' });
+    expect((await call(startVendorBoothSquareOnboarding)).body).toMatchObject({ onboardingUrl: expect.any(String) });
+    expect(mockPrisma.vendorBooth.update).not.toHaveBeenCalled();
+  });
+
+  it('is not moved when its owner connects another account', async () => {
+    const row = await revoked();
+    mockPrisma.vendorBooth.updateMany.mockClear();
+    given(row, organizer());
+    await call(handleSquareConnectCallback, { body: { code: 'c', state: 's' } });
+    const { where } = mockPrisma.vendorBooth.updateMany.mock.calls[0][0];
+    // The move takes only rows whose every column named here matches.
+    expect(where.squareTokenExpiresAt).toBeNull();
+    expect(row.squareTokenExpiresAt).not.toBeNull();
   });
 });

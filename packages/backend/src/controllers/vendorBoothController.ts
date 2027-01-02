@@ -1579,8 +1579,9 @@ export const startVendorBoothSquareOnboarding = async (req: AuthRequest, res: Re
     // Organizer? If so, copy it over directly -- no second OAuth grant needed. Cached-only,
     // see the function-level comment above for why.
     // Also for a booth that was linked this way before and has lost its match (the organizer has since connected another
-    // Square account): without a sign-in of its own, the organizer's is the only one it ever used.
-    if (!booth.squareAccessTokenEncrypted) {
+    // Square account): without a sign-in of its own, the organizer's is the only one it ever used. A booth whose own sign-in
+    // Square ended (it keeps an expiry, see forgetRevokedSquareSignIns) signs in again itself.
+    if (!booth.squareAccessTokenEncrypted && !booth.squareTokenExpiresAt) {
       const existing = await resolveExistingSquareIdentityForUser(booth.userId!);
       if (existing?.squareOnboarded && (await loadOrganizerSquareState(existing.organizerId)) === 'CONNECTED') {
         await prisma.vendorBooth.update({
