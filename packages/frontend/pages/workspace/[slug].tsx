@@ -753,14 +753,14 @@ export default function WorkspacePage() {
                                 </h3>
                                 <button
                                   onClick={() => handleOpenEditPanel(task)}
-                                  className="flex-shrink-0 text-warm-500 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-300 opacity-0 group-hover:opacity-100 transition text-xs"
+                                  className="flex-shrink-0 text-warm-500 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-300 can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-visible:opacity-100 no-hover:min-w-[44px] no-hover:min-h-[44px] transition text-xs"
                                   title="Edit task"
                                 >
                                   ✎
                                 </button>
                                 <button
                                   onClick={() => setDeleteConfirmTaskId(task.id)}
-                                  className="flex-shrink-0 text-rose-400 dark:text-rose-500 hover:text-rose-600 dark:hover:text-rose-400 opacity-0 group-hover:opacity-100 transition text-xs"
+                                  className="flex-shrink-0 text-rose-400 dark:text-rose-500 hover:text-rose-600 dark:hover:text-rose-400 can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-visible:opacity-100 no-hover:min-w-[44px] no-hover:min-h-[44px] transition text-xs"
                                   title="Delete task"
                                 >
                                   🗑

@@ -191,6 +191,8 @@ describe('alert job', () => {
     // the organizer query only asks for organizers with an auto queue switch on
     const where = mockOrganizerFindMany.mock.calls[0][0].where;
     expect(where.OR).toEqual(expect.arrayContaining([{ mercariAutoListEnabled: true }, { poshmarkAutoListEnabled: true }]));
+    // and only for those that ever checked in, instead of reading the whole organizer table
+    expect(where.id).toEqual({ in: ['org1', 'org2'] });
   });
 
   it('respects the recipient fuse', async () => {

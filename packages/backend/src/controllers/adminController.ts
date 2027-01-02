@@ -490,7 +490,7 @@ export const getUsers = async (req: AuthRequest, res: Response) => {
           },
           skip,
           take: limit,
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
         tx.user.count({ where }),
       ]);
@@ -934,7 +934,7 @@ export const getSales = async (req: AuthRequest, res: Response) => {
         },
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
       prisma.sale.count({ where }),
     ]);
@@ -1400,7 +1400,7 @@ export const getAdminItems = async (req: AuthRequest, res: Response) => {
         },
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
       prisma.item.count({ where }),
     ]);
@@ -2122,7 +2122,7 @@ export const listAllFraudSignals = async (req: AuthRequest, res: Response) => {
           item: { select: { id: true, title: true } },
           sale: { select: { id: true, title: true, paymentsHeldAt: true, paymentsHeldReason: true } },
         },
-        orderBy: [{ confidenceScore: 'desc' }, { detectedAt: 'desc' }],
+        orderBy: [{ confidenceScore: 'desc' }, { detectedAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limitNum,
       }),
@@ -2278,7 +2278,7 @@ export const listConnectBankFingerprintFlags = async (req: AuthRequest, res: Res
     const [rows, total] = await Promise.all([
       prisma.connectBankFingerprint.findMany({
         where,
-        orderBy: [{ flagged: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ flagged: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limitNum,
       }),
@@ -2583,7 +2583,7 @@ export const getAdminPurchases = async (req: AuthRequest, res: Response) => {
           item: { select: { id: true, title: true } },
           sale: { select: { id: true, title: true, organizerId: true, organizer: { select: { businessName: true } } } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
       }),

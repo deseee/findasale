@@ -26,6 +26,7 @@ import { pushEvent } from '../services/liveFeedService'; // Feature #70: Live Sa
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { isItemEmbargoedForViewer, publicHoldEndsAt, LEGENDARY_EARLY_ACCESS_HOURS, saleAddressGateForViewer, redactSaleLocation, notEmbargoedForPublicWhere, SaleAddressGate } from '../lib/saleLocationPrivacy'; // 2026-10-13 public sale privacy gates
 import { isOrganizerStaff, isAdminViewer } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff (address gate, early-access items)
+import { loadOrganizerSquareState } from '../services/squareReadinessService';
 import { listPublicItemIds, parseSitemapPaging } from '../services/publicItemIndexService'; // GET /items/sitemap
 import { computeHealthScore, HealthResult } from '../utils/listingHealthScore'; // Sprint 1: Listing Health Score
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
@@ -1158,6 +1159,10 @@ export const getItemById = async (req: Request, res: Response) => {
     if (item.sale) {
       const { timezone: _tz, ...saleOrganizer } = (item.sale.organizer ?? {}) as any;
       const { deletedAt: _deletedAt, sourceName: _sourceName, ...saleForResponse } = item.sale as any; // gate and date inputs only
+      // True only when a card payment can go through, so checkout says it up front instead of after the card is typed in.
+      if (saleOrganizer.squareOnboarded) {
+        saleOrganizer.squareOnboarded = (await loadOrganizerSquareState((item.sale as any).organizerId)) === 'CONNECTED';
+      }
       publicSale = {
         ...redactSaleLocation(saleForResponse, saleGate),
         ...(item.sale.organizer ? { organizer: saleOrganizer } : {}),
@@ -5390,7 +5395,7 @@ export const getDraftItemsBySaleId = async (req: AuthRequest, res: Response) => 
         // (enrichment and card suggestions) is not sent to the page.
         catalogSuggestions: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: (pageNum - 1) * limitNum,
       take: limitNum,
     });
@@ -6004,9 +6009,9 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
         ...PUBLIC_ITEM_FILTER,
         ...rareFindsGate,
       },
-      orderBy: {
+      orderBy: [{
         createdAt: 'desc'
-      },
+      }, { id: 'desc' }],
       take: limit,
       skip: offset,
       select: {
@@ -6868,7 +6873,7 @@ export const getMarkdownRetagQueue = async (req: AuthRequest, res: Response) => 
           markdownStepIndexApplied: true,
           markdownTierApplied: true,
         },
-        orderBy: { updatedAt: 'desc' },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         skip: (pageNum - 1) * limitNum,
         take: limitNum,
       }),

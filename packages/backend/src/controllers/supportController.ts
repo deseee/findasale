@@ -4,7 +4,8 @@ import { prisma } from '../lib/prisma';
 import Anthropic from '@anthropic-ai/sdk';
 import { isAICostCeilingExceeded, trackAITokens, recordApiUsage, ANTHROPIC_COST_PER_M_TOKENS, recordAnthropicUsageOrEstimate, isAIDailyCallCapAvailable, trackAICall } from '../lib/aiCostTracker';
 import { isAnthropicCreditError, alertAnthropicCreditExhausted } from '../lib/anthropicError';
-import { getTierLimit, type SubscriptionTier } from '../constants/tierLimits';
+import { SUPPORT_FACTS, SUPPORT_HONESTY } from '../services/supportFacts';
+import { guideSection } from '../services/supportGuides';
 
 const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
 
@@ -12,11 +13,6 @@ const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-2025100
 const chatRateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const DAILY_LIMIT = 20;
 const RESET_INTERVAL = 24 * 60 * 60 * 1000; // 24 hours
-
-const salesAtOnce = (tier: SubscriptionTier): string => {
-  const limit = getTierLimit(tier, 'maxConcurrentSales');
-  return limit === Number.MAX_SAFE_INTEGER ? 'no limit' : String(limit);
-};
 
 interface ChatRequest {
   message: string;
@@ -133,19 +129,26 @@ export const postSupportChat = async (req: AuthRequest, res: Response) => {
     // Initialize Anthropic client
     const client = new Anthropic({ apiKey });
 
+    // The plan the server goes by for this organizer. A shopper has one only through a role of their own.
+    const plan = user.organizer?.subscriptionTier ?? user.roleSubscriptions.find((sub) => sub.subscriptionTier !== 'SIMPLE')?.subscriptionTier ?? 'SIMPLE';
+
     // Build system prompt for support assistant
     const systemPrompt = `You are a helpful customer support assistant for FindA.Sale, a platform for secondary sale organizers (estate sales, yard sales, auctions, flea markets, consignment).
 
 You help both Organizers (who list sales) and Shoppers (who attend sales).
 
-Respond concisely and helpfully. If you don't know the answer, suggest contacting support@finda.sale.
+Respond concisely and helpfully.
 
-How many published sales can run at the same time: ${salesAtOnce('SIMPLE')} on SIMPLE, ${salesAtOnce('PRO')} on PRO, ${salesAtOnce('TEAMS')} on TEAMS.
+${SUPPORT_FACTS}
+
+${SUPPORT_HONESTY}
+
+${guideSection(message)}
 
 Context about the user:
 - Name: ${user.name}
 - Email: ${user.email}
-- Tier: ${hasProOrTeams ? 'PRO/TEAMS' : 'SIMPLE'}
+- Plan: ${plan}
 ${context ? `- User context: ${context}` : ''}
 
 Focus on helping with:

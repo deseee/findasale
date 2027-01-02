@@ -796,8 +796,8 @@ export const getOrganizerHolds = async (req: AuthRequest, res: Response) => {
     }
 
     const orderBy = sort === 'created'
-      ? { createdAt: 'desc' as const }
-      : { expiresAt: 'asc' as const }; // default: soonest-expiring first
+      ? [{ createdAt: 'desc' as const }, { id: 'desc' as const }]
+      : [{ expiresAt: 'asc' as const }, { id: 'asc' as const }]; // default: soonest-expiring first
 
     // P2 #11: Fetch total count and paginated results
     const [reservations, total] = await Promise.all([

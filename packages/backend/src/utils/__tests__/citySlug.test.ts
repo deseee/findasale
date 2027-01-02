@@ -32,6 +32,16 @@ it('turns the other spelling of a slug around, and only that', () => {
   expect(normalizeCitySlug('--mi')).toBeNull();
 });
 
+it('writes Mc and the name behind it as one word', () => {
+  for (const [city, slug] of [['Mc Donald', 'mcdonald-tn'], ['McDonald', 'mcdonald-tn'], ['Mc Kees Rocks', 'mckees-rocks-tn'], ['Port Mc Nicoll', 'port-mcnicoll-tn'], ['Mc', 'mc-tn'], ['Macon', 'macon-tn']]) {
+    expect(canonicalCitySlug(city, 'TN')).toBe(slug);
+  }
+  expect(normalizeCitySlug('mc-leansville-nc')).toBe('mcleansville-nc');
+  expect(otherSlugSpellings('mcdonald-tn')).toEqual(['mc-donald-tn']);
+  expect(citySpellings('Mc Kees Rocks')).toEqual(['Mckees Rocks', 'Mc Kees Rocks']);
+  expect(citySpellings('McDonald')).toEqual(['Mcdonald', 'Mc Donald']);
+});
+
 it('knows the other ways to write a city', () => {
   expect(otherSlugSpellings('st-louis-mo')).toEqual(['saint-louis-mo']);
   expect(otherSlugSpellings('mount-vernon-ny')).toEqual(['mt-vernon-ny']);

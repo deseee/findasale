@@ -40,7 +40,9 @@ export interface MyVendorBooth {
    * API response (e.g. a not-yet-refreshed service worker) may omit it; treated as falsy
    * when absent, same as stripeOnboarded's own implicit-falsy handling below.
    */
+  /** True only when a card payment can go through (backend services/squareReadinessService.ts). */
   squareOnboarded?: boolean;
+  squareState?: 'CONNECTED' | 'RECONNECT' | 'NOT_CONNECTED';
   /** Bearer secret. Href only. Added to listMyVendorBooths alongside `hub`. */
   boothToken?: string | null;
   hub?: { id: string; name: string } | null;
@@ -178,14 +180,16 @@ const MyVendorBoothsCard: React.FC<MyVendorBoothsCardProps> = ({ variant = 'card
 
             <p
               className={`mt-1 text-sm ${
-                booth.stripeOnboarded || booth.squareOnboarded
+                booth.squareOnboarded
                   ? 'text-green-700 dark:text-green-400'
                   : 'text-warm-700 dark:text-warm-300'
               }`}
             >
-              {booth.stripeOnboarded || booth.squareOnboarded
+              {booth.squareOnboarded
                 ? 'Payouts connected'
-                : 'Payouts not set up yet. Open your booth to finish it.'}
+                : booth.squareState === 'RECONNECT'
+                  ? 'Square is not connected any more, so your booth can only take cash. Open your booth to connect it again.'
+                  : 'Payouts not set up yet. Open your booth to finish it.'}
             </p>
 
             {/* boothToken lives in these hrefs and nowhere else on the page. */}

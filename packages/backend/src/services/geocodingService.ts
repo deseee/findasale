@@ -13,9 +13,19 @@
 
 import axios from 'axios';
 import { NominatimUnavailableError, pagePatienceMs, searchNominatim, type NominatimPriority } from './nominatimClient';
+import { townshipName } from '../utils/geocodedTown';
 
 /** CityCoordinate.source of a centre whose match was checked to be a town of the name asked for (pickCityHit). */
 export const CHECKED_PLACE_SOURCE = 'nominatim-place';
+/**
+ * Before this moment nothing was looked up as a checked place. A row that says so but is older was only marked: it has a listing
+ * with that name, which can be "Suite 101 Carlsbad". Since 2026-12-30 those are marked KEPT_FOR_LISTING_SOURCE.
+ */
+const CHECKED_SINCE = new Date('2026-12-28T01:00:00Z');
+export const KEPT_FOR_LISTING_SOURCE = 'own-listing';
+/** CityCoordinate rows that are certainly a town of that name in that state. */
+export const checkedPlaceWhere = { source: CHECKED_PLACE_SOURCE, geocodedAt: { gte: CHECKED_SINCE } };
+export const isCheckedPlace = (row: { source: string; geocodedAt: Date }): boolean => row.source === CHECKED_PLACE_SOURCE && !(row.geocodedAt < CHECKED_SINCE);
 
 export interface GeocodedResult {
   lat: number;
@@ -324,10 +334,30 @@ const noSuchCity = new Map<string, number>();
 const NO_SUCH_CITY_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 const NO_SUCH_CITY_MAX = 5000;
 
-/** A city slug has no apostrophes, and the geocoder can't find O'Fallon as "Ofallon" or Coeur d'Alene as "Coeur Dalene". */
-export function withApostrophe(city: string): string[] {
-  const respelled = city.replace(/\b([ODL])([a-z]{4,})/, (_m, first: string, rest: string) => `${first}'${rest[0].toUpperCase()}${rest.slice(1)}`);
-  return respelled === city ? [] : [respelled];
+// First words that are often written together with the next one, "Desplaines" for Des Plaines. Longest first.
+const RUN_ON = /^(santa|north|south|mount|east|west|fort|lake|port|glen|san|des|los|las|new|la|le|el|du)([a-z]{4,})$/i;
+
+/**
+ * Other ways to write a city that the geocoder didn't know. The answer still has to carry the name asked for (isNamed), so a
+ * spelling that hits another town is turned down:
+ *  - a slug has no apostrophes, and O'Fallon isn't found as "Ofallon" nor Coeur d'Alene as "Coeur Dalene";
+ *  - "Mc Donald" is McDonald; "Beaver Creek, OH" is Beavercreek and "Desplaines, IL" is Des Plaines;
+ *  - "South Brunswick Township" is on the map as South Brunswick.
+ */
+export function otherWaysToWrite(city: string): string[] {
+  const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  const township = townshipName(city);
+  const twoWords = /^([a-z]{3,})\s+([a-z]{3,})$/i.exec(city);
+  const runOn = RUN_ON.exec(city);
+  const spellings = [
+    /\bMc\s/i.test(city)
+      ? city.replace(/\bMc\s+([a-z])/gi, (_m, first: string) => `Mc${first.toUpperCase()}`)
+      : city.replace(/\b([ODL])([a-z]{4,})/, (_m, first: string, rest: string) => `${first}'${capital(rest)}`),
+    ...(township ? [township] : []),
+    ...(twoWords && !township ? [capital(twoWords[1] + twoWords[2])] : []),
+    ...(runOn ? [`${capital(runOn[1])} ${capital(runOn[2])}`] : []),
+  ];
+  return Array.from(new Set(spellings)).filter((spelling) => spelling !== city).slice(0, 2); // a lookup each, on a page someone waits for
 }
 
 /** Lookups going on now. Visitors to the same new city page share one; a page never waits for a background job's. */
@@ -403,7 +433,7 @@ async function lookUpCity(city: string, state: string, priority: NominatimPriori
   // Free-text fallback (covers small towns Nominatim's structured city/state
   // params sometimes miss, e.g. unincorporated places). This is the strategy that
   // matched wrong-state STREETS, so the same validation applies.
-  for (const spelling of [city, ...withApostrophe(city)]) {
+  for (const spelling of [city, ...otherWaysToWrite(city)]) {
     try {
       const hits = await searchNominatim(
         { q: `${spelling}, ${state}`, addressdetails: 1, namedetails: 1, limit: 5, countrycodes: countryCode },
@@ -442,3 +472,49 @@ async function lookUpCity(city: string, state: string, priority: NominatimPriori
   noSuchCity.set(memoryKey, Date.now() + NO_SUCH_CITY_TTL_MS);
   return { result: null, status: 'not_found' };
 }
+
+const stateCodeOf = new Map(Object.entries({ ...US_STATE_NAMES, ...CA_PROVINCE_NAMES }).map(([code, name]) => [normalizeRegionName(name), code]));
+
+/** Every town of this name in the US and Canada. Null when the geocoder couldn't be asked. For background jobs. */
+export async function townsNamed(city: string): Promise<{ state: string; lat: number; lng: number; isCity: boolean }[] | null> {
+  try {
+    const hits = await searchNominatim({ city, countrycodes: 'us,ca', addressdetails: 1, namedetails: 1, limit: 40 }, 'job');
+    return towns(hits, city).flatMap((hit) => {
+      const state = stateCodeOf.get(normalizeRegionName(String(hit.address?.state ?? hit.address?.province ?? hit.address?.territory ?? '')));
+      // A hamlet or a part of a city has its own name under another key.
+      const isCity = [hit.address?.city, hit.address?.town].some((n) => typeof n === 'string' && isNamed(city, n, true) && isNamed(n, city, true));
+      return state ? [{ state, lat: parseFloat(hit.lat), lng: parseFloat(hit.lon), isCity }] : [];
+    });
+  } catch (err) {
+    if (!(err instanceof NominatimUnavailableError)) logLookupError('townsNamed', err);
+    return null;
+  }
+}
+
+/** Regions abroad that importers shorten to one of our codes, for an answer without the ISO code. */
+const REGIONS_ABROAD: Record<string, string> = { 'western australia': 'WA', aragon: 'AR', 'baja california': 'BC' };
+
+/**
+ * The town abroad that shares this name and this state's code: "Perth, WA" is in Western Australia and "Zaragoza, AR" in
+ * Aragon. Undefined when there is none, null when the geocoder couldn't be asked. For background jobs.
+ */
+export async function townAbroad(city: string, state: string): Promise<{ country: string; displayName: string } | null | undefined> {
+  try {
+    const hits = await searchNominatim({ q: city, addressdetails: 1, namedetails: 1, limit: 40 }, 'job');
+    const hit = towns(hits, city).find((h) => {
+      if (['us', 'ca'].includes(String(h.address?.country_code ?? '').toLowerCase())) return false;
+      const code = String(h.address?.['ISO3166-2-lvl4'] ?? '').toUpperCase().split('-')[1];
+      return (code ?? REGIONS_ABROAD[normalizeRegionName(String(h.address?.state ?? ''))]) === state.toUpperCase();
+    });
+    return hit && { country: String(hit.address.country_code).toUpperCase(), displayName: String(hit.display_name) };
+  } catch (err) {
+    if (!(err instanceof NominatimUnavailableError)) logLookupError('townAbroad', err);
+    return null;
+  }
+}
+
+/** The hits that are a town with exactly this name. */
+const towns = (hits: unknown, city: string): any[] =>
+  (Array.isArray(hits) ? hits : []).filter(
+    (hit) => PLACE_CLASSES.has(String(hit?.class ?? hit?.category ?? '')) && [hit.name, ...Object.values(hit.namedetails ?? {})].some((n) => typeof n === 'string' && isNamed(city, n, true) && isNamed(n, city, true))
+  );

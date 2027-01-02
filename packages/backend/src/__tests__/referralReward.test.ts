@@ -359,6 +359,21 @@ describe('the review and the account age', () => {
 });
 
 describe('a payment that does not stand', () => {
+  it('refunded while the bonus is being paid, leaves the referrer with nothing', async () => {
+    reward().fraudReviewStatus = 'APPROVED';
+    buy('p1');
+    const ledger = table('pointsTransaction');
+    // the refund lands after the purchase was read, as the XP is written
+    ledger.push = (...rows: Row[]) => {
+      delete (ledger as any).push;
+      table('purchase')[0].status = 'REFUNDED';
+      return ledger.push(...rows);
+    };
+    await payReferralPurchaseReward('r1');
+    expect(xp()).toBe(0);
+    expect(reward().redeemedAt).toBeNull();
+  });
+
   const pay = async () => { buy('p1'); await payReferralPurchaseReward('r1'); };
 
   it('a full refund takes the bonus back, and the friend\'s next real purchase earns it again, once', async () => {

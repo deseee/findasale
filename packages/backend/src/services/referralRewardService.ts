@@ -10,7 +10,7 @@ import { prisma } from '../lib/prisma';
 import { goodStandingWhere } from '../lib/huntPass';
 import { hasSettledPurchaseWhere, provenPurchases, SETTLE_DAYS, settledPurchases, settlesAt } from './referralPurchaseProof';
 import { evaluateReferralFraud, getAccountAgeDays, MIN_ACCOUNT_AGE_DAYS } from './referralFraudService';
-import { REFUND_XP_CLAWBACK, awardXp, withUserXpLock, XP_AWARDS } from './xpService';
+import { REFUND_XP_CLAWBACK, awardXp, takeBackRefundedPurchaseXp, withUserXpLock, XP_AWARDS } from './xpService';
 
 const TYPE = 'REFERRAL_FIRST_PURCHASE';
 const DESCRIPTION = 'First purchase referral bonus';
@@ -115,7 +115,7 @@ export async function payReferralPurchaseReward(rewardId: string): Promise<Refer
     }
 
     const due = reward;
-    return await withUserXpLock(due.referrerId, async (tx): Promise<ReferralRewardResult> => {
+    const result = await withUserXpLock(due.referrerId, async (tx): Promise<ReferralRewardResult> => {
       if (await alreadyPaid(tx, due)) return not('ALREADY_PAID');
       const award = await awardXp(due.referrerId, TYPE, XP_AWARDS.REFERRAL_FIRST_PURCHASE, {
         purchaseId: purchase.purchaseIds[0],
@@ -125,6 +125,9 @@ export async function payReferralPurchaseReward(rewardId: string): Promise<Refer
       await tx.referralReward.update({ where: { id: due.id }, data: { redeemedAt: new Date(), deferredUntil: null, deferredReason: null } });
       return { state: 'PAID', xpAwarded: award.xpAwarded };
     });
+    // A refund that landed while this was being paid found nothing to take back yet. Does nothing when the payment stands.
+    if (result.state === 'PAID') await takeBackRefundedPurchaseXp(purchase.purchaseIds[0]);
+    return result;
   } catch (error) {
     console.error(`[referralReward] could not settle reward ${rewardId}, nothing paid:`, error);
     return not('UNAVAILABLE');
@@ -157,7 +160,10 @@ export async function payOrganizerReferralPurchases(): Promise<number> {
           await tx.organizerReferral.update({ where: { id }, data: { status: 'CREDITED' } });
           return true;
         });
-        if (done) paid++;
+        if (done) {
+          paid++;
+          await takeBackRefundedPurchaseXp(purchase.purchaseIds[0]); // refunded while it was being paid
+        }
       } catch (error) {
         console.error(`[referralReward] could not pay organizer referral ${id}, nothing paid:`, error);
       }

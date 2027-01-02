@@ -16,6 +16,8 @@ export const REFUND_WINDOW_DAYS = 30;
 /** Square takes no refund of a payment older than a year (developer.squareup.com/docs/payments-api/refund-payments). */
 const SQUARE_REFUND_DAYS = 365;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long a return at a register shared by booths can be approved: the money is a booth's, and the hub answers for it. */
+const SHARED_REGISTER_APPROVAL_DAYS = 30;
 /** The first request and two more after a no. */
 export const MAX_RETURN_REQUESTS = 3;
 export const MAX_RETURN_REASON = 1000;
@@ -24,6 +26,8 @@ export const MAX_RETURN_REASON = 1000;
 export const PAID_AT_SELECT = {
   createdAt: true,
   updatedAt: true,
+  returnsUntil: true,
+  cashLegAmount: true,
   squareOrderId: true,
   squarePaymentLinkId: true,
   digitalReceipt: { select: { createdAt: true } },
@@ -60,7 +64,7 @@ const soldBy = (organizerId: string): Prisma.PurchaseWhereInput => ({
 });
 
 type PaidAtFacts = Prisma.PurchaseGetPayload<{ select: typeof PAID_AT_SELECT }>;
-type DeadlineFacts = PaidAtFacts & {
+type DeadlineFacts = PaidAtFacts & Pick<ReturnPurchase, 'returnsUntil'> & {
   sale: Pick<NonNullable<ReturnPurchase['sale']>, 'endDate' | 'isOngoing' | 'returnWindowHours'> | null;
 };
 
@@ -77,26 +81,70 @@ export function paidAt(p: PaidAtFacts): number {
 /**
  * Until when a return can be asked for: 48 hours after the sale ends, or after the payment if that came later, as for an auction
  * win. An always-open storefront has no real end (its endDate is a placeholder that can be years away) and a register shared by
- * booths has no sale at all: 30 days from the payment. A sale with a window of its own has that one instead.
+ * booths has no sale at all: 30 days from the payment. A sale with a window of its own has that one instead. New dates for the
+ * sale change nothing for what was sold before them (keepReturnDeadlines).
  */
 export function returnDeadline(p: DeadlineFacts): Date {
+  if (p.returnsUntil) return p.returnsUntil;
   const paid = paidAt(p);
   const ends = p.sale && !p.sale.isOngoing ? p.sale.endDate.getTime() : null;
   const hours = p.sale?.returnWindowHours || (ends === null ? ALWAYS_OPEN_RETURN_WINDOW_DAYS * 24 : DEFAULT_RETURN_WINDOW_HOURS);
   return new Date(Math.max(paid, ends ?? paid) + hours * 60 * 60 * 1000);
 }
 
+type SaleDates = { startDate: Date; endDate: Date; isOngoing: boolean };
+
+/**
+ * Before a sale gets new dates: what was sold until now keeps the return deadline it has. Otherwise a sale that ended weeks ago
+ * and is moved to next month would take returns of its first round again. A sale that hasn't started, or that goes on and only
+ * ends on another day, is still the same sale, and its end counts for everyone. Raw SQL, because `updatedAt` must stay: paidAt
+ * reads it.
+ */
+export async function keepReturnDeadlines(sale: SaleDates & { id: string; returnWindowHours: number | null }, next: SaleDates, now: Date = new Date()): Promise<void> {
+  const same = sale.isOngoing === next.isOngoing;
+  if (same && (sale.isOngoing || sale.endDate.getTime() === next.endDate.getTime())) return;
+  if (!sale.isOngoing && sale.startDate > now) return;
+  if (same && sale.endDate > now && next.startDate <= now) return;
+  const sold = await prisma.purchase.findMany({
+    where: { saleId: sale.id, returnsUntil: null, status: { notIn: ['PENDING', 'FAILED'] } },
+    select: { id: true, createdAt: true, updatedAt: true, returnsUntil: true, squareOrderId: true, squarePaymentLinkId: true, digitalReceipt: { select: { createdAt: true } } },
+  });
+  if (sold.length === 0) return;
+  const until = sold.map((p) => returnDeadline({ ...p, sale }).toISOString().replace('Z', ''));
+  await prisma.$executeRaw`UPDATE "Purchase" p SET "returnsUntil" = v.until::timestamp FROM unnest(${sold.map((p) => p.id)}::text[], ${until}::text[]) AS v(id, until) WHERE p."id" = v.id AND p."returnsUntil" IS NULL`;
+}
+
 /**
  * Until when the seller can refund this purchase here. A return can be asked for on the last day of its window, and answered
  * after that, so an approval of one that was in time gives 30 days of its own. One asked for too late gives none: until
- * 2026-12-30 an always-open storefront took requests without end.
+ * 2026-12-30 an always-open storefront took requests without end. With `approving` it is the deadline there would be if a request
+ * that still waits were approved then.
  */
-export function refundDeadline(p: ReturnPurchase): Date {
+export function refundDeadline(p: ReturnPurchase, approving?: Date): Date {
   const windowEnd = returnDeadline(p);
-  const approvals = p.returnRequests.flatMap((r) => (r.status === 'APPROVED' && r.resolvedAt && r.requestedAt <= windowEnd ? [r.resolvedAt.getTime()] : []));
+  const approvals = p.returnRequests.flatMap((r) => {
+    const approved = r.status === 'APPROVED' ? r.resolvedAt : r.status === 'PENDING' ? approving : null;
+    return approved && r.requestedAt <= windowEnd && canStillApprove(p, r.requestedAt, approved) ? [approved.getTime()] : [];
+  });
   const bought = p.createdAt.getTime();
   const until = Math.max(bought, ...approvals) + REFUND_WINDOW_DAYS * DAY_MS;
   return new Date(p.processor === 'SQUARE' ? Math.min(until, bought + SQUARE_REFUND_DAYS * DAY_MS) : until);
+}
+
+/** A register shared by booths has 30 days from the request to approve it. Everyone else can approve while the seller has the money. */
+const canStillApprove = (p: { boothCartTransactionId: string | null }, requestedAt: Date, when: Date) =>
+  !p.boothCartTransactionId || when.getTime() <= requestedAt.getTime() + SHARED_REGISTER_APPROVAL_DAYS * DAY_MS;
+
+/** How the money goes back when it can't be refunded here. `instead` is put where it reads well, or left out. */
+function refundElsewhere(
+  p: { createdAt: Date; processor: string; cashLegAmount: number | null; boothCartTransactionId: string | null },
+  by: string,
+  now: Date,
+  instead: ' instead' | '' = ''
+): string {
+  if (p.processor !== 'SQUARE' || now.getTime() - p.createdAt.getTime() > SQUARE_REFUND_DAYS * DAY_MS) return `Give the buyer the money back directly${instead}.`;
+  const dashboard = `${p.boothCartTransactionId ? "the booth's" : by === 'organizer' ? 'your' : "the seller's"} Square Dashboard`;
+  return p.cashLegAmount ? `Refund the card part in ${dashboard}${instead}, and hand back the cash part.` : `Refund it in ${dashboard}${instead}.`;
 }
 
 /**
@@ -111,20 +159,28 @@ export async function refundTooLate(
 ): Promise<{ message: string; purchaseAgeDays: number } | null> {
   const age = (now.getTime() - p.createdAt.getTime()) / DAY_MS;
   if (age <= REFUND_WINDOW_DAYS) return null;
-  if (initiatedBy === 'organizer') {
-    const facts = await prisma.purchase.findUnique({ where: { id: p.id }, select: RETURN_RULE_SELECT });
-    if (facts && now <= refundDeadline(facts)) return null;
+  const facts = await prisma.purchase.findUnique({ where: { id: p.id }, select: RETURN_RULE_SELECT });
+  const approvedUntil = facts && now <= refundDeadline(facts);
+  const seller = initiatedBy === 'organizer';
+  if (seller && approvedUntil) return null;
+  const instead = refundElsewhere(p, initiatedBy, now, ' instead');
+  const waits = facts?.status === 'PAID' && now < refundDeadline(facts, now);
+  const day = facts && refundDeadline(facts).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: saleTimeZone(facts.sale?.state, sellerOf(facts)?.timezone) });
+  const purchaseAgeDays = Math.floor(age);
+  if (seller) {
+    return {
+      message: waits
+        ? `This purchase is more than ${REFUND_WINDOW_DAYS} days old, but the buyer asked to return it in time. Approve that request on your Orders page first, then you can refund it here.`
+        : `Refunds can only be issued here within ${REFUND_WINDOW_DAYS} days of purchase, or within ${REFUND_WINDOW_DAYS} days after the seller approves a return that was asked for in time. ${instead}`,
+      purchaseAgeDays,
+    };
   }
-  const dashboard = `${initiatedBy === 'organizer' && !p.boothCartTransactionId ? 'your' : "the seller's"} Square Dashboard`;
-  const instead = p.processor !== 'SQUARE' || age > SQUARE_REFUND_DAYS
-    ? 'Give the buyer the money back directly instead.'
-    : p.cashLegAmount
-      ? `Refund the card part in ${dashboard} instead, and hand back the cash part.`
-      : `Refund it in ${dashboard} instead.`;
-  return {
-    message: `Refunds can only be issued here within ${REFUND_WINDOW_DAYS} days of purchase, or within ${REFUND_WINDOW_DAYS} days after the seller approves a return that was asked for in time. ${instead}`,
-    purchaseAgeDays: Math.floor(age),
-  };
+  const can = approvedUntil
+    ? `The seller approved a return of it and can still refund it ${p.boothCartTransactionId ? 'here' : 'on their Payouts page'} until ${day}.`
+    : waits
+      ? 'The buyer asked to return it in time, so the seller can refund it after approving that request on their Orders page.'
+      : instead;
+  return { message: `An admin can only refund a purchase within ${REFUND_WINDOW_DAYS} days of it. ${can}`, purchaseAgeDays };
 }
 
 /** Why a request has nothing left to answer, or null while the seller still has the money. */
@@ -231,23 +287,31 @@ export const requestReturn = async (purchaseId: string, reason: string, userId: 
   return { ok: true, returnRequest };
 };
 
+const TOO_LATE_TO_APPROVE = `A return at a register shared by booths can only be approved within ${SHARED_REGISTER_APPROVAL_DAYS} days of the request. You can still decline it.`;
+
 export type ResolveReturnResult = { ok: true } | { ok: false; status: 404 | 409; message: string };
 
 /** The seller's answer. Only the organizer who sold it, only once, and not when the money has gone back: the update checks all three. */
 export const resolveReturn = async (id: number, status: 'APPROVED' | 'DENIED', organizerId: string): Promise<ResolveReturnResult> => {
   const mine: Prisma.ReturnRequestWhereInput = { id, purchase: soldBy(organizerId) };
+  const now = new Date();
+  const oldest = new Date(now.getTime() - SHARED_REGISTER_APPROVAL_DAYS * DAY_MS); // the same rule as canStillApprove
   const { count } = await prisma.returnRequest.updateMany({
-    where: { id, status: 'PENDING', purchase: { ...soldBy(organizerId), status: 'PAID' } },
-    data: { status, resolvedAt: new Date() },
+    where: {
+      id, status: 'PENDING', purchase: { ...soldBy(organizerId), status: 'PAID' },
+      ...(status === 'APPROVED' ? { OR: [{ purchase: { boothCartTransactionId: null } }, { requestedAt: { gte: oldest } }] } : {}),
+    },
+    data: { status, resolvedAt: now },
   });
   const request = await prisma.returnRequest.findFirst({
     where: mine,
-    select: { status: true, purchase: { select: { ...RETURN_RULE_SELECT, userId: true, item: { select: { title: true } } } } },
+    select: { status: true, requestedAt: true, purchase: { select: { ...RETURN_RULE_SELECT, userId: true, item: { select: { title: true } } } } },
   });
   if (!request) return { ok: false, status: 404, message: 'Return request not found' };
   if (count === 0) {
     if (request.status === 'PENDING') {
-      const reason = settledBecause(request.purchase.status) ?? 'Your answer could not be saved. Please try again.';
+      const reason = settledBecause(request.purchase.status)
+        ?? (status === 'APPROVED' && !canStillApprove(request.purchase, request.requestedAt, now) ? TOO_LATE_TO_APPROVE : 'Your answer could not be saved. Please try again.');
       return { ok: false, status: 409, message: `${reason} The shopper was not sent an answer.` };
     }
     return { ok: false, status: 409, message: `This return request was already ${request.status === 'APPROVED' ? 'approved' : 'declined'}.` };
@@ -273,7 +337,11 @@ export const resolveReturn = async (id: number, status: 'APPROVED' | 'DENIED', o
 
 const LISTED_RETURNS = 100;
 
-/** The return requests on this organizer's sales: every one that waits for an answer, then the latest up to 100 in all. */
+/**
+ * The return requests on this organizer's sales: every one that waits for an answer, then every one approved in the last 30 days
+ * that still has to be refunded, then the latest, up to 100 in all. A request nobody answered before its purchase was refunded
+ * has no date of an answer, so the latest go by the date of the request: those would stand before every answered one.
+ */
 export const listOrganizerReturns = async (organizerId: string) => {
   const list = {
     select: {
@@ -282,28 +350,40 @@ export const listOrganizerReturns = async (organizerId: string) => {
         select: { ...RETURN_RULE_SELECT, amount: true, saleId: true, guestName: true, item: { select: { title: true } }, user: { select: { name: true } } },
       },
     },
-    orderBy: [{ resolvedAt: { sort: 'desc', nulls: 'first' } }, { requestedAt: 'desc' }],
+    orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
   } satisfies Prisma.ReturnRequestFindManyArgs;
-  const open = await prisma.returnRequest.findMany({ ...list, where: { status: 'PENDING', purchase: { ...soldBy(organizerId), status: 'PAID' } } });
+  const now = new Date();
+  const paid = { ...soldBy(organizerId), status: 'PAID' };
+  const [open, toRefund] = await Promise.all([
+    prisma.returnRequest.findMany({ ...list, where: { status: 'PENDING', purchase: paid } }),
+    prisma.returnRequest.findMany({ ...list, where: { status: 'APPROVED', resolvedAt: { gte: new Date(now.getTime() - REFUND_WINDOW_DAYS * DAY_MS) }, purchase: paid } }),
+  ]);
+  const first = [...open, ...toRefund];
   const rest = await prisma.returnRequest.findMany({
     ...list,
-    where: { id: { notIn: open.map((r) => r.id) }, purchase: soldBy(organizerId) },
-    take: Math.max(0, LISTED_RETURNS - open.length),
+    where: { id: { notIn: first.map((r) => r.id) }, purchase: soldBy(organizerId) },
+    take: Math.max(0, LISTED_RETURNS - first.length),
   });
   return {
     pendingCount: open.length,
-    returnRequests: [...open, ...rest].map(({ purchase: p, ...r }) => ({
-      ...r,
-      purchaseId: p.id,
-      itemTitle: itemName(p),
-      saleTitle: p.sale?.title ?? null,
-      buyerName: p.user?.name || p.guestName || 'A shopper',
-      price: p.amount,
-      purchasedAt: p.createdAt,
-      refunded: p.status === 'REFUNDED',
-      settled: settledBecause(p.status), // nothing to answer or refund any more, and why
-      onPayouts: p.saleId !== null, // Payouts lists the purchases of a sale, each with its Refund button
-      refundUntil: r.status === 'APPROVED' ? refundDeadline(p) : null,
-    })),
+    returnRequests: [...first, ...rest].map(({ purchase: p, ...r }) => {
+      const settled = settledBecause(p.status); // nothing to answer or refund any more, and why
+      return {
+        ...r,
+        purchaseId: p.id,
+        itemTitle: itemName(p),
+        saleTitle: p.sale?.title ?? null,
+        buyerName: p.user?.name || p.guestName || 'A shopper',
+        price: p.amount,
+        purchasedAt: p.createdAt,
+        refunded: p.status === 'REFUNDED',
+        settled,
+        onPayouts: p.saleId !== null, // Payouts lists the purchases of a sale, each with its Refund button
+        // Until when that button refunds it. Of one that waits: if it is approved now.
+        refundUntil: r.status === 'APPROVED' ? refundDeadline(p) : r.status === 'PENDING' && !settled ? refundDeadline(p, now) : null,
+        refundElsewhere: refundElsewhere(p, 'organizer', now), // and what to do without it
+        approvalRefusal: r.status === 'PENDING' && !settled && !canStillApprove(p, r.requestedAt, now) ? TOO_LATE_TO_APPROVE : null,
+      };
+    }),
   };
 };

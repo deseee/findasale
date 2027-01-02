@@ -44,7 +44,7 @@ import type { FaqItem } from '@/lib/seo/cityData';
 import { mergeFaqs } from '@/lib/seo/cityFaqs';
 import { CityNearbyLinks } from '@/components/CityNearbyLinks';
 import type { CityNearbyLink } from '@/components/CityNearbyLinks';
-import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { cityFromSlug, cityLookup, missingCity } from '@/lib/seo/cityPage';
 import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import CityLiveStats from '@/components/CityLiveStats';
 
@@ -549,7 +549,7 @@ export const getServerSideProps: GetServerSideProps<CityCategoryPageProps> = asy
 
   const lookup = cityLookup(data);
   if (lookup === 'not-found') {
-    return { notFound: true };
+    return missingCity(data, (slug) => `/city/${slug}/${categorySlug}`);
   }
   if (lookup === 'unavailable') {
     return unavailable(`[internal-ssr/city-category] no usable answer for ${citySlug}/${categorySlug}`);

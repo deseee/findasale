@@ -36,7 +36,7 @@ describe('saleDays', () => {
 
   // Midnight UTC on March 13 is 7 PM in Detroit, and 23:59:59 UTC on the 15th is 7:59 PM once the clocks have changed on the 14th.
   it.each(['America/Detroit', 'America/Los_Angeles', 'UTC'])('days with no time are one all-day event, clock change or not (%s)', async (zone) => {
-    const sale = { id: 's1', startDate: new Date('2027-03-13T00:00:00Z'), endDate: new Date('2027-03-15T23:59:59Z'), state: 'MI' };
+    const sale = { id: 's1', startDate: new Date('2027-03-13T00:00:00Z'), endDate: new Date('2027-03-15T23:59:59Z'), state: 'MI', sourceName: null };
     const r = await resolveSaleDays(sale, zone);
     expect(r.source).toBe('single');
     expect(r.days).toEqual([{ startsAt: sale.startDate, endsAt: sale.endDate }]);
@@ -63,11 +63,15 @@ describe('saleDays', () => {
   });
 
   it('resolves to derived days when none are stored, and single for an ongoing sale', async () => {
-    const sale = { id: 's1', startDate: new Date('2026-12-18T14:00:00Z'), endDate: new Date('2026-12-20T19:00:00Z'), state: 'NJ' };
+    const sale = { id: 's1', startDate: new Date('2026-12-18T14:00:00Z'), endDate: new Date('2026-12-20T19:00:00Z'), state: 'NJ', sourceName: null };
     const r = await resolveSaleDays(sale, null);
     expect(r.source).toBe('derived');
     expect(r.days).toHaveLength(3);
     expect(r.timeZone).toBe('America/New_York');
     expect((await resolveSaleDays({ ...sale, isOngoing: true }, null)).source).toBe('single');
+    // An import never said that every day has these hours. The hours of each day, when it did give them, are kept.
+    const imported = { ...sale, sourceName: 'FacebookEvents' };
+    expect(await resolveSaleDays(imported, null)).toMatchObject({ source: 'single', days: [{ startsAt: sale.startDate, endsAt: sale.endDate }] });
+    expect(await resolveSaleDays(imported, null, r.days)).toMatchObject({ source: 'explicit', days: r.days });
   });
 });

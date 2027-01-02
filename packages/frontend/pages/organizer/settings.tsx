@@ -105,7 +105,7 @@ const OrganizerSettingsPage = () => {
   const [isConnectingSquare, setIsConnectingSquare] = useState(false);
   const [squareStatus, setSquareStatus] = useState<{
     squareMerchantId: string | null;
-    squareOnboarded: boolean;
+    squareOnboarded: boolean; // true only when a card payment can go through
     payoutsFlaggedForReview: boolean;
   } | null>(null);
   const [foundingOrgBadge, setFoundingOrgBadge] = useState(false);
@@ -894,7 +894,25 @@ const OrganizerSettingsPage = () => {
                 <p className="text-warm-600 dark:text-gray-400 mb-6">
                   Connect your Square account to receive payouts from your sales.
                 </p>
-                {squareStatus?.squareMerchantId ? (
+                {squareStatus?.squareMerchantId && !squareStatus.squareOnboarded ? (
+                  <div className="space-y-3">
+                    <div className="rounded-lg border border-amber-200 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-3">
+                      <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">Square is not connected</p>
+                      <p className="text-sm text-amber-800 dark:text-amber-200 mt-1">
+                        It was connected before, but we have no working sign-in for it, so card payments are off. Sign in to
+                        Square again to take cards. If this message stays, open Square and finish the steps it lists for your
+                        account.
+                      </p>
+                    </div>
+                    <button
+                      onClick={handleSquareConnect}
+                      disabled={isConnectingSquare}
+                      className="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg disabled:opacity-50"
+                    >
+                      {isConnectingSquare ? 'Connecting…' : 'Connect Square again'}
+                    </button>
+                  </div>
+                ) : squareStatus?.squareMerchantId ? (
                   <div className="space-y-3">
                     <div className="flex items-center gap-4 flex-wrap">
                       <div className="flex items-center gap-2 text-green-600 dark:text-green-400 font-semibold">
@@ -912,14 +930,6 @@ const OrganizerSettingsPage = () => {
                         Manage in Square
                       </a>
                     </div>
-                    {!squareStatus.squareOnboarded && (
-                      <div className="rounded-lg border border-amber-200 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-3">
-                        <p className="text-xs text-amber-800 dark:text-amber-200">
-                          Your Square account setup isn't fully finished on Square's side yet. You may
-                          need to complete a few more steps in Square before payouts can go through.
-                        </p>
-                      </div>
-                    )}
                     {squareStatus.payoutsFlaggedForReview && (
                       <div className="rounded-lg border border-blue-200 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/20 p-3">
                         <p className="text-xs text-blue-800 dark:text-blue-200">

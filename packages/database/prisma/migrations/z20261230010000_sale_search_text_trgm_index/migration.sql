@@ -1,0 +1,14 @@
+-- Slow sale search (Sentry FINDASALE-NODEJS-68, and FINDASALE-NODEJS-BY from the saved-search mailer).
+--
+-- GET /api/search looks for the text anywhere in a sale's title, description or city (ILIKE '%value%'). No btree index
+-- serves that, so every search read each live sale and its stored description. A GIN trigram index does, as in
+-- 20260808180000_organizer_website_phone_trgm_indexes and z20261229000000_organizer_business_name_trgm_index. Only
+-- published sales are searched, so only they are in it. Text under three characters has no trigram and still scans.
+-- pg_trgm is already enabled by 20260310000001_add_item_fulltext_search_indexes.
+--
+-- LOCKING: CONCURRENTLY, so scrapers and organizers keep writing while it builds (about 6 s for 22,000 live sales). Prisma
+-- runs a file with a single statement outside a transaction, which CONCURRENTLY needs (20260630120000 does the same), so
+-- this file must stay at one statement. If a build is cut off it leaves an INVALID index that IF NOT EXISTS would keep:
+-- drop it, then run this again. ROLLBACK: DROP INDEX IF EXISTS "idx_sale_search_text_trgm";
+-- No schema.prisma change, as with the other trigram indexes.
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_sale_search_text_trgm" ON "Sale" USING gin ("title" gin_trgm_ops, "description" gin_trgm_ops, "city" gin_trgm_ops) WHERE "status" = 'PUBLISHED' AND "deletedAt" IS NULL;

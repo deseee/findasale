@@ -9,7 +9,7 @@ import { handleFavoriteBadge } from './userController';
 import { prisma } from '../lib/prisma';
 import { saleHasProFeatures } from '../lib/saleProFeatures'; // 2026-10-23: per-sale PRO features ($9.99 a-la-carte upgrade)
 import { Prisma } from '@prisma/client';
-import type { Organizer } from '@prisma/client';
+import type { Organizer, Sale } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth';
 import { createNotification } from '../lib/notificationService';
 import { peopleInLine, tellPeopleInLine } from '../services/lineSaleOffService';
@@ -23,9 +23,11 @@ import { generateSaleDescription, isAnthropicAvailable } from '../services/cloud
 import { PUBLIC_ITEM_FILTER, isPublicItem } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { canRemoveWatermark } from '../utils/watermarkPolicy'; // #27b: iCal watermark footer
 import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET /sales/:id/calendar.ics
+import { keepReturnDeadlines } from '../services/returnService';
 import { SALE_DATES_REQUIRED, SALE_DAYS_INVALID, SALE_ENDS_BEFORE_START, endsAfterStart } from '../utils/saleDateOrder';
 import { datesAreDayOnly, saleDateFields, saleTimeZone, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
 import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, moveSaleDays, moveSaleDaysToStart, MAX_EXPLICIT_DAYS, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
+import { createKeyOf, draftOfCreateKey } from '../utils/saleCreateKey';
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
 import { citySpellings } from '../utils/citySlug';
@@ -54,6 +56,7 @@ import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '
 import { joinOpenLine, lineJoinBlock } from '../lib/lineQueue';
 import { publicShopperLabel } from '../utils/publicDisplayName';
 import { shownRarity } from '../utils/rarityFilter';
+import { SQUARE_SIGN_IN_SELECT, organizerSquareState } from '../services/squareReadinessService';
 import { getSalePublishReadiness } from '../services/salePublishReadinessService';
 import { canPublish, emailNotVerifiedBody } from '../lib/publishGate'; // 2026-10-23: verification is required to publish, not to set up // 2026-10-23: publish a sale together with its ready items // Privacy: public activity names are opt-in, first name + last initial
 
@@ -360,7 +363,7 @@ export const listSales = async (req: Request, res: Response) => {
         where,
         skip,
         take: limit,
-        orderBy: [{ isPinned: 'desc' }, { startDate: 'asc' }],
+        orderBy: [{ isPinned: 'desc' }, { startDate: 'asc' }, { id: 'asc' }],
         include: {
           organizer: {
             // userId + timezone: address gate inputs only (removed from the response by gateSalesForViewer)
@@ -622,6 +625,7 @@ export const getSale = async (req: Request, res: Response) => {
             // for the public-safe exposure precedent (mirrors CheckoutModal.tsx's existing
             // organizerSquareOnboarded/squareMerchantId/squareLocationId props).
             squareOnboarded: true, squareMerchantId: true, squareLocationId: true, stripeOnboarded: true,
+            ...SQUARE_SIGN_IN_SELECT, // read here, never sent: responseSale.organizer names its fields one by one
             user: { select: { userBadges: { include: { badge: true } } } }
           }
         },
@@ -680,6 +684,9 @@ export const getSale = async (req: Request, res: Response) => {
       }
       return res.status(404).json({ message: 'Sale not found' });
     }
+
+    // Only its owner or an admin gets here with a sale that isn't public: no cache may keep it.
+    if (sale.status !== 'PUBLISHED' && sale.status !== 'ENDED') res.setHeader('Cache-Control', 'private, no-store');
 
     // Street address gate (signed-in shoppers only, from the day before the sale starts, sale local time).
     let addressGate: SaleAddressGate = (isOrganizer || isAdmin || hasNoLocationToProtect(sale)) // online-only: no street and no pin to protect
@@ -801,7 +808,7 @@ export const getSale = async (req: Request, res: Response) => {
         // processor-identity fields (same exposure precedent as CheckoutModal.tsx's own
         // organizerSquareOnboarded/squareMerchantId/squareLocationId props for bounty checkout)
         // so CartDrawer.tsx can decide Stripe vs. Square BEFORE calling a checkout endpoint.
-        squareOnboarded: organizer.squareOnboarded,
+        squareOnboarded: organizerSquareState(organizer) === 'CONNECTED', // so checkout says up front when cards can't be taken
         squareMerchantId: organizer.squareMerchantId,
         squareLocationId: organizer.squareLocationId,
         stripeOnboarded: organizer.stripeOnboarded,
@@ -962,6 +969,21 @@ export const createSale = async (req: AuthRequest, res: Response) => {
       : { startDate: openDates, endDate: saleData.endDate ?? defaultEndDate(openDates) };
     if (!endsAfterStart(startDate, endDate)) return res.status(400).json(SALE_ENDS_BEFORE_START);
 
+    // The same form sent again because the answer to the first try got lost: the draft it made, instead of a second one. The page
+    // saves what is in the form now on top of it.
+    const sendDraftAgain = (draft: Sale) => {
+      const freeProUsedAt = organizer?.firstSaleFreeProUsedAt ? new Date(organizer.firstSaleFreeProUsedAt).getTime() : 0;
+      return res.status(200).json({
+        ...convertDecimalsToNumbers(draft),
+        achievements: [],
+        isFirstSaleFreePro: Math.abs(draft.createdAt.getTime() - freeProUsedAt) < 60_000, // given for this sale, just before it was made
+        replay: true,
+      });
+    };
+    const createKey = createKeyOf(req.body);
+    const earlier = await draftOfCreateKey(organizerId, createKey);
+    if (earlier.draft) return sendDraftAgain(earlier.draft);
+
     // Feature #249: Check concurrent sales gate before creating draft
     let isFirstSaleFreePro = false;
     if (organizer) {
@@ -1012,20 +1034,29 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     }
 
     // DORM_DASH and isOnlineOnly sales may omit address fields — provide DB-required defaults
-    const sale = await prisma.sale.create({
-      data: {
-        ...saleData,
-        photoUrls: saleData.photoUrls ?? [],
-        startDate,
-        endDate,
-        address: saleData.address ?? '',
-        city: saleData.city ?? '',
-        state: saleData.state ?? '',
-        zip: saleData.zip ?? '',
-        organizerId,
-        status: 'DRAFT',
-      }
-    });
+    let sale: Sale;
+    try {
+      sale = await prisma.sale.create({
+        data: {
+          ...saleData,
+          id: earlier.id, // undefined without a key: the usual cuid
+          photoUrls: saleData.photoUrls ?? [],
+          startDate,
+          endDate,
+          address: saleData.address ?? '',
+          city: saleData.city ?? '',
+          state: saleData.state ?? '',
+          zip: saleData.zip ?? '',
+          organizerId,
+          status: 'DRAFT',
+        }
+      });
+    } catch (error) {
+      // Both tries came in at the same time, and the other one was first.
+      const { draft } = (error as { code?: string }).code === 'P2002' ? await draftOfCreateKey(organizerId, createKey) : { draft: undefined };
+      if (!draft) throw error;
+      return sendDraftAgain(draft);
+    }
 
     // 2026-12-17: per-day hours, when the organizer set different hours for different days.
     if (requestedSaleDays?.length) await replaceSaleDays(sale.id, requestedSaleDays);
@@ -1191,6 +1222,11 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       saleUpdate.isOngoing = false;
     }
 
+    await keepReturnDeadlines(existingSale, {
+      startDate: new Date((saleUpdate.startDate ?? existingSale.startDate) as Date | string),
+      endDate: new Date((saleUpdate.endDate ?? existingSale.endDate) as Date | string),
+      isOngoing: saleUpdate.isOngoing === undefined ? existingSale.isOngoing : saleUpdate.isOngoing === true,
+    });
     const sale = await prisma.sale.update({ where: { id }, data: saleUpdate });
 
     // 2026-12-17: per-day hours. Sent => store exactly these (empty clears). Only a new start sent => the days that moved
@@ -1550,10 +1586,9 @@ export const redateSale = async (req: AuthRequest, res: Response) => {
     // Days with their own hours move along. They would still show the old dates on the sale page otherwise.
     const days = await loadSaleDays(id);
     const movedDays = moveSaleDays(days, dates.startDate, dates.endDate, saleTimeZone(existing.state, existing.organizer?.timezone));
-    const sale = await prisma.sale.update({
-      where: { id },
-      data: movedDays.length ? windowOfDays(movedDays) : dates,
-    });
+    const newDates = movedDays.length ? windowOfDays(movedDays) : dates;
+    await keepReturnDeadlines(existing, { ...newDates, isOngoing: existing.isOngoing });
+    const sale = await prisma.sale.update({ where: { id }, data: newDates });
     if (days.length) await replaceSaleDays(id, movedDays);
     if (sale.status === 'PUBLISHED') {
       const citySlug = citySlugFromCityState(sale.city, sale.state);
@@ -1616,6 +1651,8 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
     }
 
     if (status === 'PUBLISHED' && lacksCity(existingSale)) return res.status(400).json(ADDRESS_LACKS_CITY);
+    // Creating and editing refuse this too. An older sale, or an import they claimed, can still hold it.
+    if (status === 'PUBLISHED' && !existingSale.isOngoing && existingSale.endDate < existingSale.startDate) return res.status(400).json(SALE_ENDS_BEFORE_START);
 
     // Feature #249: Check concurrent sales gate when transitioning DRAFT → PUBLISHED or ENDED → PUBLISHED
     if ((status === 'PUBLISHED' && existingSale.status === 'DRAFT') || (status === 'PUBLISHED' && existingSale.status === 'ENDED')) {
@@ -2131,7 +2168,7 @@ export const getSalesByCity = async (req: Request, res: Response) => {
         // Anonymous-level public count (see publicItemCountWhere): never counts hidden or embargoed items.
         _count: { select: { items: { where: publicItemCountWhere(now) } } },
       },
-      orderBy: { startDate: 'asc' },
+      orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
     });
 
     const total = await prisma.sale.count({

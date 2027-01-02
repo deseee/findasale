@@ -18,6 +18,7 @@ import { useAuth } from '../../../components/AuthContext';
 import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
+import useXpProfile from '../../../hooks/useXpProfile';
 import api from '../../../lib/api';
 import Link from 'next/link';
 import { SHORT_DAY_AND_YEAR, formatSaleDateRange, isOneDaySale } from '../../../lib/saleDates';
@@ -109,6 +110,10 @@ export default function PromotePage(): JSX.Element {
   // disabled and an upgrade note shows, instead of buttons that can only answer 403.
   const { canAccess: canAccessTier, tierKnown } = useOrganizerTier();
   const exportsLocked = !canAccessTier('PRO');
+  // Share card themes open with the XP earned, not with what is left of it: spending XP never closes one again. Until the
+  // profile is here, the balance from the sign-in: never more than what was earned.
+  const { data: xpProfile } = useXpProfile(!!user);
+  const earnedXp = xpProfile?.rankProgress.currentXp ?? user?.guildXp ?? 0;
   const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
   const [itemCount, setItemCount] = useState(0);
@@ -776,10 +781,11 @@ export default function PromotePage(): JSX.Element {
               <div className="bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-700 rounded-lg p-6">
                 {/* Theme selector */}
                 <div className="mb-6">
-                  <p className="text-sm font-semibold text-warm-700 dark:text-warm-400 mb-3">Choose Theme</p>
+                  <p className="text-sm font-semibold text-warm-700 dark:text-warm-400 mb-1">Choose Theme</p>
+                  <p className="text-xs text-warm-600 dark:text-warm-400 mb-3">Themes unlock with the XP you&apos;ve earned. Spending XP doesn&apos;t lock them again.</p>
                   <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
                     {SHARE_CARD_THEMES.map((theme) => {
-                      const isLocked = theme.xpRequired > (user?.guildXp || 0);
+                      const isLocked = theme.xpRequired > earnedXp;
                       const isSelected = selectedTheme === theme.id;
                       return (
                         <button
@@ -800,7 +806,7 @@ export default function PromotePage(): JSX.Element {
                           </p>
                           {isLocked && (
                             <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
-                              {theme.xpRequired} XP
+                              Earn {theme.xpRequired.toLocaleString()} XP
                             </p>
                           )}
                         </button>

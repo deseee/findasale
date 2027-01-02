@@ -44,7 +44,7 @@ jest.mock('../services/squareVendorBoothCartService', () => ({
 import { prisma } from '../lib/prisma';
 import { sellItemUnits } from '../services/itemStockService';
 import * as square from '../services/squareVendorBoothCartService';
-import { addBoothCartItems, cancelBoothCart, captureBoothCart, captureBoothCartCash } from '../controllers/vendorBoothCartController';
+import { addBoothCartItems, authorizeBoothCartSquareLegs, beginBoothCartSquareCheckout, cancelBoothCart, captureBoothCart, captureBoothCartCash } from '../controllers/vendorBoothCartController';
 import { sweepAbandonedBoothCarts } from '../jobs/boothCartAbandonmentSweepJob';
 
 const db = prisma as any;
@@ -406,5 +406,36 @@ describe('adding items', () => {
     expect(mixed.body.accepted.map((a: any) => a.itemId)).toEqual(['b2']);
     expect(mixed.body.rejected.map((r: any) => r.reason)).toEqual(['AUCTION_ITEM', 'ITEM_HAS_NO_PRICE']);
     expect(item('b1').status).toBe('AVAILABLE');
+  });
+});
+
+describe('a booth without a working Square sign-in (2026-12-30)', () => {
+  // BOOTHS have the "onboarded" flag and an account id and no stored sign-in, like the booth that read "connected" on every page.
+  it('is refused before the QR code is shown, and the cart stays open for cash', async () => {
+    legs = [];
+    cart.status = 'PENDING';
+    const res = await call(beginBoothCartSquareCheckout);
+    expect(res.statusCode).toBe(409);
+    expect(res.body).toMatchObject({ code: 'BOOTH_SQUARE_NOT_CONNECTED', vendorBoothId: 'boothA' });
+    expect(res.body.error).toMatch(/"Alma" can't take cards right now.*Take cash/);
+    expect(cart.status).toBe('PENDING');
+  });
+
+  it('is refused before the card is saved or used up', async () => {
+    legs = [];
+    cart.squarePendingSourceId = 'cnon:1';
+    asMock(jest.requireMock('../services/restrictedItem/cardPaymentGate').gateCardCharge).mockResolvedValue({ ok: true });
+    const res = await call(authorizeBoothCartSquareLegs);
+    expect(res.body.code).toBe('BOOTH_SQUARE_NOT_CONNECTED');
+    expect(cart.squarePendingSourceId).toBe('cnon:1');
+    expect(square.createSquareSharedCardForCart).not.toHaveBeenCalled();
+  });
+
+  it('does not matter when nothing of that booth is left to pay', async () => {
+    legs = [];
+    cart.status = 'PENDING';
+    items = [];
+    expect((await call(beginBoothCartSquareCheckout)).statusCode).toBe(200);
+    expect(cart.status).toBe('IN_PROGRESS');
   });
 });

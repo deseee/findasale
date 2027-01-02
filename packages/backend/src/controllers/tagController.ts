@@ -115,7 +115,7 @@ export const getItemsByTag = async (req: Request, res: Response) => {
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),

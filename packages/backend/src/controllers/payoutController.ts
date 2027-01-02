@@ -44,8 +44,14 @@ const SQUARE_ON_DEMAND_PAYOUT_MESSAGE =
 const NO_PROCESSOR_MESSAGE =
   'No payment processor is connected for this account yet. Complete onboarding first.';
 
-/** How many of the latest purchases the earnings breakdown lists. */
+/** How many purchases the earnings breakdown lists at a time. */
 const LISTED_PURCHASES = 100;
+/** Where the next, older ones start: the date and id of the last one listed. An id alone would stop working once it is refunded. */
+const olderThan = (before: string): Prisma.PurchaseWhereInput | null => {
+  const [, iso, id] = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)_([\w-]{1,64})$/.exec(before) ?? [];
+  const at = new Date(iso);
+  return id && !isNaN(at.getTime()) ? { OR: [{ createdAt: { lt: at } }, { createdAt: at, id: { lt: id } }] } : null;
+};
 
 type PayoutProcessor = 'SQUARE' | 'NONE';
 
@@ -268,7 +274,7 @@ export interface EarningsBreakdownItem {
 }
 
 /**
- * GET /api/stripe/earnings?saleId=<optional>
+ * GET /api/stripe/earnings?saleId=<optional>&before=<optional, nextBefore of the answer before>
  *
  * Returns an item-level payout breakdown for the organizer's PAID purchases, showing gross sale
  * price, platform fee, estimated processor (Stripe/Square) fee, and net payout. Also includes
@@ -318,6 +324,9 @@ export const getEarningsBreakdown = async (req: AuthRequest, res: Response) => {
     if (saleId && typeof saleId === 'string') {
       whereClause.saleId = saleId;
     }
+    const { before } = req.query;
+    const older = before === undefined ? null : olderThan(String(before));
+    if (before !== undefined && !older) return res.status(400).json({ message: 'before must be the nextBefore of an earlier answer' });
 
     const latestFirst = {
       include: {
@@ -327,11 +336,16 @@ export const getEarningsBreakdown = async (req: AuthRequest, res: Response) => {
         item: { select: { id: true, title: true, category: true, listingType: true, auctionStartPrice: true } },
         sale: { select: { id: true, title: true, startDate: true, coversFee: true } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     } satisfies Prisma.PurchaseFindManyArgs;
-    const purchases = await prisma.purchase.findMany({ ...latestFirst, where: whereClause, take: LISTED_PURCHASES });
-    // A return can be approved long after the purchase, and its Refund button is here: listed however many came after it
-    if (purchases.length === LISTED_PURCHASES) {
+    const purchases = await prisma.purchase.findMany({ ...latestFirst, where: { ...whereClause, ...older }, take: LISTED_PURCHASES + 1 });
+    const more = purchases.length > LISTED_PURCHASES;
+    if (more) purchases.pop();
+    const last = purchases[purchases.length - 1];
+    const nextBefore = more ? `${last.createdAt.toISOString()}_${last.id}` : null;
+    // A return can be approved long after the purchase, and its Refund button is here: listed at once however many came after it.
+    // The page shows it once, also when Show older brings it again.
+    if (more && !older) {
       const approvedSince = new Date(Date.now() - REFUND_WINDOW_DAYS * 24 * 60 * 60 * 1000);
       purchases.push(...(await prisma.purchase.findMany({
         ...latestFirst,
@@ -448,6 +462,7 @@ export const getEarningsBreakdown = async (req: AuthRequest, res: Response) => {
         totalNetPayout: parseFloat(totals.totalNetPayout.toFixed(2)),
       },
       count: items.length,
+      nextBefore, // null when there are no older ones
       note: "Platform fee is 8% in person and 9.5% online for SIMPLE, and 6% in person and 7.5% online for PRO/TEAMS, with a $0.75 minimum per sale. Card processing is included in that fee, so there is no separate processor fee on top, and it applies to every sale including auctions. Sales made before September 24, 2026 were charged under the earlier model, where the card processor's fee (estimated at its published rate of 2.9% + $0.30) was a separate line from the platform fee. On an auction the winning bidder also pays a separate 5% buyer premium on top of their bid, set by FindA.Sale. It comes out of their pocket, not yours, so it is not included in the sale price or fees shown here.",
       // Cash POS: accumulated fees awaiting payout deduction
       cashFeeBalance: organizer.cashFeeBalance,

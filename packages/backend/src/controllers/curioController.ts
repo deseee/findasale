@@ -394,7 +394,7 @@ export const listFinds = async (req: AuthRequest, res: Response): Promise<Respon
 
     const scans = await prisma.curioScan.findMany({
       where: { userId, deletedAt: null },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });

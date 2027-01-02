@@ -7,12 +7,13 @@
  */
 
 import React, { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useRedirectWhen } from '../../hooks/useRedirect';
-import { ORGANIZER_RETURNS_KEY } from '../../hooks/useOrganizerReturns';
-import { useToast } from '../../components/ToastContext';
+import { useEarnings, SoldPurchase } from '../../hooks/useEarnings';
+import RefundDialog from '../../components/RefundDialog';
+import ShowOlder from '../../components/ShowOlder';
 import Head from 'next/head';
 import Link from 'next/link';
 import styles from '../../styles/payouts.module.css';
@@ -22,11 +23,7 @@ type Interval = 'daily' | 'weekly' | 'monthly' | 'manual';
 
 const OrganizerPayoutsPage = () => {
   const { user, isLoading: authLoading } = useAuth();
-  const { showToast } = useToast();
-  const queryClient = useQueryClient();
-
-  const [refundModalItem, setRefundModalItem] = useState<EarningsItem | null>(null);
-  const [refundError, setRefundError] = useState('');
+  const [refunding, setRefunding] = useState<SoldPurchase | null>(null);
 
   // ─── Data fetching ───────────────────────────────────────────────────────────
 
@@ -62,12 +59,7 @@ const OrganizerPayoutsPage = () => {
   });
 
   // Feature #9: Item-level earnings breakdown
-  interface EarningsItem {
-    purchaseId: string;
-    itemTitle: string;
-    saleTitle: string;
-    purchaseDate: string;
-    salePrice: number;
+  interface EarningsItem extends SoldPurchase {
     platformFee: number;
     // Processor-fee mislabeling fix (2026-09-09): fee is now per-row processor-aware -- see
     // payoutController.ts's EarningsBreakdownItem for the full rationale.
@@ -76,10 +68,6 @@ const OrganizerPayoutsPage = () => {
     processorFee?: number;
     processorFeeLabel?: string;
     netPayout: number;
-    // Card-not-present surcharge (2026-09-30): only on a manually keyed card sale. Charged on top of
-    // salePrice, not revenue; returned in proportion to the amount refunded.
-    cnpSurchargeAmount?: number;
-    cnpSurchargeRefundedAmount?: number;
     // ADR-110 Decision Flag 3: buyer's ship-to address for a native-checkout physical
     // shipment. Undefined/absent when this purchase didn't request shipping.
     shippingAddressLine1?: string | null;
@@ -93,29 +81,10 @@ const OrganizerPayoutsPage = () => {
     shippingCarrier?: string | null;
     shippingLabelPurchasedAt?: string | null;
   }
-  interface EarningsTotals {
-    grossRevenue: number;
-    totalPlatformFees: number;
-    totalProcessorFees?: number;
-    totalNetPayout: number;
-  }
-
-  const { data: earnings, isLoading: earningsLoading, isError: earningsError } = useQuery({
-    queryKey: ['earnings-breakdown'],
-    queryFn: async () => {
-      const res = await api.get('/stripe/earnings');
-      return res.data as {
-        items: EarningsItem[];
-        totals: EarningsTotals;
-        count: number;
-        note: string;
-        cashFeeBalance?: number;
-        cashFeeBalanceUpdatedAt?: string;
-      };
-    },
-    enabled: !!user?.id,
-    staleTime: 2 * 60_000,
-  });
+  const earnings = useEarnings<EarningsItem>(!!user?.id);
+  // Of the sales in the list, so they stay right when older ones are added to it
+  const sum = (amount: (item: EarningsItem) => number) => earnings.items.reduce((cents, item) => cents + Math.round(amount(item) * 100), 0) / 100;
+  const { cashFeeBalance = 0, cashFeeBalanceUpdatedAt } = earnings.first ?? {};
 
   // Refund History (2026-07-29): organizer-facing trace of refunds against their own sales.
   // getEarningsBreakdown above hardcodes status: 'PAID', so a REFUNDED purchase silently
@@ -152,42 +121,6 @@ const OrganizerPayoutsPage = () => {
     staleTime: 5 * 60_000,
   });
 
-  // ─── Mutations ───────────────────────────────────────────────────────────────
-
-  const refundMutation = useMutation({
-    mutationFn: (purchaseId: string) => api.post(`/stripe/refund/${purchaseId}`),
-    onSuccess: (res: any) => {
-      queryClient.invalidateQueries({ queryKey: ['earnings-breakdown'] });
-      queryClient.invalidateQueries({ queryKey: ['payout-balance'] });
-      // Without this, the refunded purchase vanishes from Earnings Breakdown (correct,
-      // that list is status:'PAID' only) but does NOT appear in Refund History until its
-      // 2-minute staleTime lapses or the page is manually refreshed: the UI would silently
-      // fail to reflect the refund it just issued.
-      queryClient.invalidateQueries({ queryKey: ['refund-history'] });
-      queryClient.invalidateQueries({ queryKey: ORGANIZER_RETURNS_KEY }); // a return request for it is settled now
-      // Cash + card split sale: the card part was refunded automatically, the cash part is handed
-      // back by the organizer. The server sends the exact amounts in cashRefundMessage.
-      const cashRefundMessage: string | undefined = res?.data?.cashRefundMessage;
-      const surchargeRefunded: number = Number(res?.data?.surchargeRefundedAmount) || 0;
-      const surchargeNote = surchargeRefunded > 0 ? `Card-not-present fee returned: $${surchargeRefunded.toFixed(2)}.` : '';
-      showToast(
-        cashRefundMessage
-          ? `Refund issued. ${surchargeNote ? `${surchargeNote} ` : ''}${cashRefundMessage}`
-          : surchargeNote
-            ? `Refund issued. ${surchargeNote}`
-            : 'Refund issued',
-        'success'
-      );
-      setRefundModalItem(null);
-      setRefundError('');
-    },
-    onError: (err: any) => {
-      const msg = err.response?.data?.message || 'Failed to issue refund';
-      setRefundError(msg);
-      showToast(msg, 'error');
-    },
-  });
-
   const needsLogin = !authLoading && (!user || !user.roles?.includes('ORGANIZER'));
   useRedirectWhen(needsLogin, '/login');
   if (needsLogin) return null;
@@ -197,8 +130,8 @@ const OrganizerPayoutsPage = () => {
   // ─── Helper: Check if cash fee is stale (> 30 days) ────────────────────────
 
   const isCashFeeStale = (): boolean => {
-    if (!earnings?.cashFeeBalanceUpdatedAt) return false;
-    const updated = new Date(earnings.cashFeeBalanceUpdatedAt);
+    if (!cashFeeBalanceUpdatedAt) return false;
+    const updated = new Date(cashFeeBalanceUpdatedAt);
     const now = new Date();
     const daysDiff = (now.getTime() - updated.getTime()) / (1000 * 60 * 60 * 24);
     return daysDiff > 30;
@@ -208,7 +141,6 @@ const OrganizerPayoutsPage = () => {
 
   if (authLoading) return <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">Loading…</div>;
 
-  const cashFeeBalance = earnings?.cashFeeBalance ?? 0;
   // Balance/schedule responses both carry `processor` once loaded. Square has no on-demand
   // balance/schedule/payout equivalent (see payoutController.ts's file-header note), so the page
   // explains that instead. Anything else means no processor is connected yet.
@@ -225,10 +157,10 @@ const OrganizerPayoutsPage = () => {
         {/* Header */}
         <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-4">
           <div className="max-w-5xl mx-auto flex items-center gap-3">
-            <Link href="/organizer/dashboard" className="text-gray-500 hover:text-gray-600 dark:text-gray-400 text-sm">
+            <Link href="/organizer/dashboard" className="text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100 text-sm">
               ← Dashboard
             </Link>
-            <span className="text-gray-300">/</span>
+            <span aria-hidden="true" className="text-gray-600 dark:text-gray-300">/</span>
             <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Payouts</h1>
           </div>
         </div>
@@ -236,8 +168,8 @@ const OrganizerPayoutsPage = () => {
         <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
 
           {/* Error banner */}
-          {earningsError && (
-            <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/20 dark:border-red-800 p-4 text-sm text-red-700 dark:text-red-400">
+          {earnings.isError && (
+            <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/20 dark:border-red-800 p-4 text-sm text-red-700 dark:text-red-300">
               Something went wrong loading your payout data. Please refresh to try again.
             </div>
           )}
@@ -259,11 +191,11 @@ const OrganizerPayoutsPage = () => {
 
           {/* Payouts card */}
           <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
-            <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-4">
+            <h2 className="text-sm font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide mb-4">
               {isSquareOnly ? 'Square Payouts' : 'Payouts'}
             </h2>
             {balanceLoading || scheduleLoading ? (
-              <p className="text-gray-500 dark:text-gray-400 text-sm">Loading payout details…</p>
+              <p className="text-gray-600 dark:text-gray-300 text-sm">Loading payout details…</p>
             ) : isSquareOnly ? (
               <div className="max-w-3xl space-y-3 text-sm text-gray-600 dark:text-gray-300">
                 <p>{balance?.message}</p>
@@ -288,7 +220,7 @@ const OrganizerPayoutsPage = () => {
           {/* Cash Fee Balance card: shown only when balance > 0 */}
           {cashFeeBalance > 0 && (
             <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
-              <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-4">
+              <h2 className="text-sm font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide mb-4">
                 Cash Fee Balance
               </h2>
               <div className="space-y-4">
@@ -308,9 +240,9 @@ const OrganizerPayoutsPage = () => {
                     no minimum) adds ${calculateInclusiveCommission(100, 'SIMPLE', 'IN_PERSON').toFixed(2)} on SIMPLE
                     or ${calculateInclusiveCommission(100, 'PRO', 'IN_PERSON').toFixed(2)} on PRO and TEAMS here.
                   </p>
-                  {earnings?.cashFeeBalanceUpdatedAt && (
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      Last updated: {new Date(earnings.cashFeeBalanceUpdatedAt).toLocaleDateString()}
+                  {cashFeeBalanceUpdatedAt && (
+                    <p className="text-xs text-gray-600 dark:text-gray-300 mt-1">
+                      Last updated: {new Date(cashFeeBalanceUpdatedAt).toLocaleDateString()}
                     </p>
                   )}
                 </div>
@@ -330,7 +262,7 @@ const OrganizerPayoutsPage = () => {
           {/* Earnings Breakdown: Feature #9 */}
           <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
             <div className="flex items-center justify-between mb-1">
-              <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+              <h2 className="text-sm font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide">
                 Earnings Breakdown
               </h2>
               <a
@@ -342,32 +274,32 @@ const OrganizerPayoutsPage = () => {
                 Download {new Date().getFullYear()} PDF
               </a>
             </div>
-            <p className="max-w-3xl text-xs text-gray-500 dark:text-gray-400 mb-4">
+            <p className="max-w-3xl text-xs text-gray-600 dark:text-gray-300 mb-4">
               Item-level breakdown of your sold items. The platform fee includes card processing, so there is
               no separate processing charge. SIMPLE pays {describeInclusiveRates('SIMPLE')}; PRO and TEAMS pay{' '}
               {describeInclusiveRates('PRO')}. Every card sale has a {MINIMUM_TRANSACTION_FEE_LABEL} minimum fee.
             </p>
 
-            {earningsLoading ? (
-              <p className="text-gray-500 dark:text-gray-400 text-sm">Loading earnings…</p>
-            ) : !earnings || earnings.count === 0 ? (
-              <p className="text-gray-500 dark:text-gray-400 text-sm">No completed sales yet.</p>
+            {earnings.isLoading ? (
+              <p className="text-gray-600 dark:text-gray-300 text-sm">Loading earnings…</p>
+            ) : earnings.items.length === 0 ? (
+              !earnings.isError && <p className="text-gray-600 dark:text-gray-300 text-sm">No completed sales yet.</p>
             ) : (
               <>
                 {/* Summary totals */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 mb-5">
                   {[
-                    { label: 'Gross Revenue', value: earnings.totals.grossRevenue, color: 'text-gray-900 dark:text-gray-100' },
-                    { label: 'Platform Fees (card processing included)', value: -earnings.totals.totalPlatformFees, color: 'text-red-600 dark:text-red-400' },
+                    { label: 'Gross Revenue', value: sum((i) => i.salePrice), color: 'text-gray-900 dark:text-gray-100' },
+                    { label: 'Platform Fees (card processing included)', value: -sum((i) => i.platformFee), color: 'text-red-600 dark:text-red-300' },
                     // Card processing is inside the platform fee. Any legacy separate processor fee the server still
                     // reports is added back here so the net shown is gross minus the inclusive fee only.
-                    { label: 'Est. Net Payout', value: earnings.totals.totalNetPayout + (earnings.totals.totalProcessorFees || 0), color: 'text-green-600 dark:text-green-400' },
+                    { label: 'Est. Net Payout', value: sum((i) => i.netPayout + (i.processorFee || 0)), color: 'text-green-700 dark:text-green-400' },
                   ].map(({ label, value, color }) => (
                     <div key={label} className="rounded-lg border border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 p-3 text-center">
                       <p className={`text-lg font-bold ${color}`}>
                         {value < 0 ? '-' : ''}${Math.abs(value).toFixed(2)}
                       </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{label}</p>
+                      <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">{label}</p>
                     </div>
                   ))}
                 </div>
@@ -379,7 +311,7 @@ const OrganizerPayoutsPage = () => {
                     <thead className={styles.head} role="rowgroup">
                       <tr className="border-b border-gray-100 dark:border-gray-700" role="row">
                         {['Item', 'Sale', 'Date', 'Price', 'Platform fee', 'Net', 'Action'].map((name, i) => (
-                          <th key={name} role="columnheader" className={`text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-4 last:pr-0 ${i < 3 ? 'text-left' : 'text-right'}`}>{name}</th>
+                          <th key={name} role="columnheader" className={`text-xs font-medium text-gray-600 dark:text-gray-300 pb-2 pr-4 last:pr-0 ${i < 3 ? 'text-left' : 'text-right'}`}>{name}</th>
                         ))}
                       </tr>
                     </thead>
@@ -395,7 +327,7 @@ const OrganizerPayoutsPage = () => {
                             <td className={`${styles.figure} ${styles.price} text-gray-800 dark:text-gray-200 font-medium`} role="cell" data-label="Price">
                               ${item.salePrice.toFixed(2)}
                             </td>
-                            <td className={`${styles.figure} ${styles.fee} text-red-600 dark:text-red-400`} role="cell" data-label="Platform fee">
+                            <td className={`${styles.figure} ${styles.fee} text-red-600 dark:text-red-300`} role="cell" data-label="Platform fee">
                               −${item.platformFee.toFixed(2)}
                             </td>
                             <td className={`${styles.figure} ${styles.net} text-green-700 dark:text-green-400 font-semibold`} role="cell" data-label="Net">
@@ -404,7 +336,7 @@ const OrganizerPayoutsPage = () => {
                             <td className={styles.action} role="cell">
                               <button
                                 type="button"
-                                onClick={() => { setRefundModalItem(item); setRefundError(''); }}
+                                onClick={() => setRefunding(item)}
                                 aria-label={`Refund ${item.itemTitle}`}
                                 className="min-h-[44px] min-w-[44px] px-3 text-sm font-medium bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
                               >
@@ -417,7 +349,7 @@ const OrganizerPayoutsPage = () => {
                           {item.shippingZip && (
                             <tr className={`${styles.note} border-b border-gray-100 dark:border-gray-700`} role="row">
                               <td colSpan={7} className="pb-2" role="cell">
-                                <p className="text-xs text-gray-600 dark:text-gray-400 break-words">
+                                <p className="text-xs text-gray-600 dark:text-gray-300 break-words">
                                   📦 Ship to: {[item.shippingAddressLine1, item.shippingAddressLine2, item.shippingCity, item.shippingState].filter(Boolean).join(', ')} {item.shippingZip}
                                 </p>
                                 {/* ADR-115 Phase 3 (2026-09-05): Buy Shipping Label moved to the
@@ -426,7 +358,7 @@ const OrganizerPayoutsPage = () => {
                                     confirmed). Still shown read-only here once purchased, since
                                     that's genuinely earnings-relevant context. */}
                                 {item.shippingLabelPurchasedAt ? (
-                                  <p className="text-xs text-green-600 dark:text-green-400 mt-1">
+                                  <p className="text-xs text-green-700 dark:text-green-400 mt-1">
                                     ✔ Label purchased ({item.shippingCarrier}), tracking{' '}
                                     <span className="font-mono">{item.shippingTrackingNumber}</span>
                                     {item.shippingLabelUrl && (
@@ -460,11 +392,12 @@ const OrganizerPayoutsPage = () => {
                   </table>
                 </div>
 
-                {earnings.count >= 100 && (
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 text-center">
-                    Showing your latest 100 items and any older one with a return approved in the last 30 days. Download the PDF for full history.
+                {earnings.hasOlder && (
+                  <p className="text-xs text-gray-600 dark:text-gray-300 mt-3 text-center">
+                    Your latest {earnings.items.length} sales, with any older one whose return was approved in the last 30 days. The totals above are of these.
                   </p>
                 )}
+                <ShowOlder list={earnings} />
               </>
             )}
           </div>
@@ -474,52 +407,49 @@ const OrganizerPayoutsPage = () => {
               REFUNDED and would otherwise vanish from Earnings Breakdown above with zero
               record anywhere in the product. */}
           <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
-            <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">
+            <h2 className="text-sm font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide mb-1">
               Refund History
             </h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+            <p className="text-xs text-gray-600 dark:text-gray-300 mb-4">
               Purchases refunded from your sales, including who initiated the refund.
             </p>
 
             {refundHistoryLoading ? (
-              <p className="text-gray-500 dark:text-gray-400 text-sm">Loading refund history…</p>
+              <p className="text-gray-600 dark:text-gray-300 text-sm">Loading refund history…</p>
             ) : refundHistoryError ? (
-              <p className="text-red-500 text-sm">Something went wrong loading refund history. Please refresh to try again.</p>
+              <p className="text-red-700 dark:text-red-300 text-sm">Something went wrong loading refund history. Please refresh to try again.</p>
             ) : !refundHistory || refundHistory.count === 0 ? (
-              <p className="text-gray-500 dark:text-gray-400 text-sm">No refunds yet.</p>
+              <p className="text-gray-600 dark:text-gray-300 text-sm">No refunds yet.</p>
             ) : (
-              <div className="overflow-x-auto -mx-6 px-6">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-gray-100 dark:border-gray-700">
-                      <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Item</th>
-                      <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3 hidden sm:table-cell">Sale</th>
-                      <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Original Amount</th>
-                      <th className="text-right text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3">Refunded Amount</th>
-                      <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pr-3 hidden md:table-cell">Date</th>
-                      <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 pb-2 pl-3 hidden sm:table-cell">Initiated By</th>
+              <div className={`${styles.box} overflow-x-auto`}>
+                <table className={`${styles.table} w-full text-sm`} role="table" aria-label="Refunds">
+                  <thead className={styles.head} role="rowgroup">
+                    <tr className="border-b border-gray-100 dark:border-gray-700" role="row">
+                      {['Item', 'Sale', 'Original amount', 'Refunded amount', 'Date', 'Initiated by'].map((name, i) => (
+                        <th key={name} role="columnheader" className={`text-xs font-medium text-gray-600 dark:text-gray-300 pb-2 pr-4 last:pr-0 ${i < 2 ? 'text-left' : 'text-right'}`}>{name}</th>
+                      ))}
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className={styles.body} role="rowgroup">
                     {refundHistory.items.map((r) => (
-                      <tr key={r.purchaseId} className="border-b border-gray-50 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-                        <td className="py-2 pr-3 text-gray-800 dark:text-gray-200 min-w-[7rem] [overflow-wrap:anywhere]">{r.itemTitle}</td>
-                        <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 hidden sm:table-cell min-w-[7rem] [overflow-wrap:anywhere]">{r.saleTitle}</td>
-                        <td className="py-2 pr-3 text-right text-gray-800 dark:text-gray-200 whitespace-nowrap">
+                      <tr key={r.purchaseId} className={`${styles.item} ${styles.refund} border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors`} role="row">
+                        <td className={`${styles.name} text-gray-800 dark:text-gray-200`} role="cell">{r.itemTitle}</td>
+                        <td className={`${styles.sale} text-gray-600 dark:text-gray-300`} role="cell">{r.saleTitle}</td>
+                        <td className={`${styles.figure} ${styles.price} text-gray-800 dark:text-gray-200`} role="cell" data-label="Original amount">
                           ${r.originalAmount.toFixed(2)}
                         </td>
-                        <td className="py-2 pr-3 text-right text-red-500 dark:text-red-400 font-medium whitespace-nowrap">
+                        <td className={`${styles.figure} ${styles.net} text-red-700 dark:text-red-300 font-medium`} role="cell" data-label="Refunded amount">
                           ${(r.refundedAmount ?? r.originalAmount).toFixed(2)}
                           {(r.cnpSurchargeRefundedAmount ?? 0) > 0 && (
-                            <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">
+                            <span className="block whitespace-normal text-xs font-normal text-gray-600 dark:text-gray-300">
                               + ${(r.cnpSurchargeRefundedAmount ?? 0).toFixed(2)} Card-not-present fee
                             </span>
                           )}
                         </td>
-                        <td className="py-2 pr-3 text-gray-500 dark:text-gray-400 text-xs hidden md:table-cell whitespace-nowrap">
+                        <td className={`${styles.figure} ${styles.date} text-gray-600 dark:text-gray-300 text-xs`} role="cell" data-label="Date">
                           {r.refundedAt ? new Date(r.refundedAt).toLocaleDateString() : 'N/A'}
                         </td>
-                        <td className="py-2 pl-3 text-gray-500 dark:text-gray-400 text-xs hidden sm:table-cell capitalize whitespace-nowrap">
+                        <td className={`${styles.figure} ${styles.by} text-gray-600 dark:text-gray-300 text-xs capitalize`} role="cell" data-label="Initiated by">
                           {r.refundInitiatedBy === 'stock_unavailable' ? 'Item sold out' : r.refundInitiatedBy ?? 'N/A'}
                         </td>
                       </tr>
@@ -533,55 +463,7 @@ const OrganizerPayoutsPage = () => {
         </div>
       </div>
 
-      {/* Refund Confirmation Modal */}
-      {refundModalItem && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-xl w-full max-w-md">
-            <div className="flex items-center justify-between p-5 border-b border-gray-200 dark:border-gray-700">
-              <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
-                Confirm Refund
-              </h2>
-              <button
-                onClick={() => { if (!refundMutation.isPending) { setRefundModalItem(null); setRefundError(''); } }}
-                className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-xl leading-none"
-              >
-                ×
-              </button>
-            </div>
-            <div className="p-5 space-y-3">
-              <p className="text-sm text-gray-600 dark:text-gray-300">
-                Refund <span className="font-semibold">${refundModalItem.salePrice.toFixed(2)}</span> for{' '}
-                <span className="font-semibold">{refundModalItem.itemTitle}</span> ({refundModalItem.saleTitle})?
-                This reverses the buyer's charge and cannot be undone.
-              </p>
-              {(refundModalItem.cnpSurchargeAmount ?? 0) > 0 && (
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  This sale also carried a Card-not-present fee of ${(refundModalItem.cnpSurchargeAmount ?? 0).toFixed(2)}. It is returned to the buyer in proportion to the amount refunded, so a full refund returns all of it.
-                </p>
-              )}
-              {refundError && (
-                <p className="text-sm text-red-600 dark:text-red-400">{refundError}</p>
-              )}
-            </div>
-            <div className="flex justify-end gap-3 px-5 pb-5">
-              <button
-                onClick={() => { if (!refundMutation.isPending) { setRefundModalItem(null); setRefundError(''); } }}
-                disabled={refundMutation.isPending}
-                className="px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 disabled:opacity-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={refundMutation.isPending}
-                onClick={() => { if (refundModalItem) refundMutation.mutate(refundModalItem.purchaseId); }}
-                className="px-4 py-2 text-sm font-medium bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg transition-colors"
-              >
-                {refundMutation.isPending ? 'Refunding…' : 'Refund'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {refunding && <RefundDialog key={refunding.purchaseId} purchase={refunding} onClose={() => setRefunding(null)} />}
     </>
   );
 };

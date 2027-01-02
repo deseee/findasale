@@ -12,6 +12,8 @@
   .dark .hover\:text-amber-600:hover { color: #FB923C; }
   /* The same for the muted warm text, made for light backgrounds: 3.3:1 on a dark card */
   .dark .text-warm-500 { color: #C4B69E; }
+  /* The links that go from amber-600 to amber-700 went from orange to dark red on dark. */
+  .dark :where(.text-amber-600).hover\:text-amber-700:hover { color: #FDBA74; }
 
   html {
     font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;

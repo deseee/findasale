@@ -327,11 +327,12 @@ const WishlistsPage = () => {
                           <button
                             onClick={() => removeItemMutation.mutate(wishlistItem.id)}
                             disabled={removeItemMutation.isPending}
-                            className="absolute top-2 right-2 bg-red-500 hover:bg-red-600 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50"
+                            className="absolute top-0 right-0 w-11 h-11 flex items-center justify-center text-white can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity disabled:opacity-50"
                             title="Remove from wishlist"
+                            aria-label="Remove from wishlist"
                           >
                             <svg
-                              className="w-4 h-4"
+                              className="w-6 h-6 p-1 rounded-full bg-red-600"
                               fill="none"
                               stroke="currentColor"
                               viewBox="0 0 24 24"

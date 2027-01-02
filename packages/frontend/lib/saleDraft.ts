@@ -20,7 +20,11 @@ export interface DraftSale {
   savedAs?: string;
 }
 interface StoredSale extends DraftSale {
+  /** '' while there is no answer yet from making it. */
+  id: string;
   owner: string;
+  /** Photos that were sent along with making the sale, as long as it isn't known whether they are on it (rememberPhotosSent). */
+  photosSent?: string[];
   /** The sales this form is done with. */
   done?: string[];
 }
@@ -108,7 +112,8 @@ const isDone = (sale: StoredSale) => !!sale.done?.includes(sale.id);
 
 /** What is known of the sale of this form, also when the form is done. */
 function knownSale(key: string): StoredSale | null {
-  const sale = readSales()[key] ?? (key.startsWith(OLD_KEY) ? tryStorage(() => parse(window.localStorage.getItem(OLD_SALE)), null) : null);
+  const own = readSales()[key];
+  const sale = own?.id ? own : (key.startsWith(OLD_KEY) ? tryStorage(() => parse(window.localStorage.getItem(OLD_SALE)), null) : null);
   return typeof sale?.id === 'string' && sale.id ? sale : null;
 }
 
@@ -125,13 +130,35 @@ export function isFinishedAs(key: string, content: () => string): boolean {
 }
 
 export const rememberDraftSale = (key: string, { id, isFirstSaleFreePro, firstSaleUnlocked, savedAs }: DraftSale, owner: string): void =>
-  putSale(key, { id, isFirstSaleFreePro, firstSaleUnlocked, savedAs, owner, done: readSales()[key]?.done });
+  putSale(key, { id, isFirstSaleFreePro, firstSaleUnlocked, savedAs, owner, done: readSales()[key]?.done, photosSent: readSales()[key]?.photosSent });
+
+/**
+ * The photos that go along with making a sale, written down before they are sent. When the answer gets lost, the sale can have a
+ * photo that this page never saw there. After a reload nothing else tells that apart from one that was added elsewhere, and a
+ * photo removed here would come back (photosSentBefore in lib/salePhotos.ts).
+ */
+export function rememberPhotosSent(key: string, urls: string[], owner: string): void {
+  if (urls.length > 0) putSale(key, { ...(readSales()[key] ?? { id: '', owner }), photosSent: Array.from(new Set([...photosSentFor(key), ...urls])) });
+}
+export const photosSentFor = (key: string): string[] => readSales()[key]?.photosSent ?? [];
+/** The photos of the sale are saved as they are here. */
+export function forgetPhotosSent(key: string): void {
+  const { photosSent, ...sale } = readSales()[key] ?? {};
+  if (photosSent) putSale(key, sale.id || sale.done ? sale as StoredSale : null);
+}
 
 /** The sale is gone from the server. Another tab may have made a new one for this form already: that stays. */
 export function forgetDraftSale(key: string, id: string): void {
   if (readSales()[key]?.id === id) putSale(key, null);
   tryStorage(() => { if (parse(window.localStorage.getItem(OLD_SALE))?.id === id) window.localStorage.removeItem(OLD_SALE); }, undefined);
 }
+
+/**
+ * Sent along when a sale is made of this form, so that trying again after the answer got lost gives the same draft instead of a
+ * second one (packages/backend/src/utils/saleCreateKey.ts). Another key once the form was done with a sale: what is typed after
+ * that becomes the next one.
+ */
+export const createKey = (key: string): string => `${key}:${readSales()[key]?.done?.length ?? 0}`;
 
 interface Get { get: (url: string) => Promise<{ data: any }> }
 /**
@@ -159,7 +186,8 @@ export function finishDraft(key: string, { id, savedAs }: DraftSale, owner: stri
  * Saves the form to its own draft, or makes a sale of it. `mine` is what this page itself saved it as before, `content` is what
  * is in the form. `statusOf` and `update` throw when that sale is gone or no longer a draft (`isGone`), and then a new one is
  * made. `again`: the sale was made of exactly this form already, so there is nothing to write. That is another tab with the
- * same form, or a second try after the answer to the first one got lost.
+ * same form, or a second try after the answer to publishing got lost. `create` gets the key to send along, and `update` for
+ * when the server says that an earlier try made the sale already.
  * Two tabs with the same form go one after the other, or both would make one.
  */
 export async function saveDraftSale<T>({ key, content, mine, statusOf, update, again, isGone, create }: {
@@ -170,7 +198,7 @@ export async function saveDraftSale<T>({ key, content, mine, statusOf, update, a
   update: (sale: DraftSale) => Promise<T>;
   again: (sale: DraftSale, status: string) => T;
   isGone: (error: unknown) => boolean;
-  create: () => Promise<T>;
+  create: (idempotencyKey: string, update: (sale: DraftSale) => Promise<T>) => Promise<T>;
 }): Promise<T> {
   const save = async () => {
     const known = knownSale(key);
@@ -188,7 +216,7 @@ export async function saveDraftSale<T>({ key, content, mine, statusOf, update, a
         forgetDraftSale(key, sale.id);
       }
     }
-    return create();
+    return create(createKey(key), update);
   };
   return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(`${FORM}-${key}`, save) as Promise<T> : save();
 }

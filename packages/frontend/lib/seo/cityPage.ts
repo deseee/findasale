@@ -41,3 +41,15 @@ export function cityLookup(body: unknown): CityLookup {
 
 /** True for a slug whose page can exist: what a sitemap may list. */
 export const isCityPageSlug = (slug: unknown): boolean => cityFromSlug(slug) !== null;
+
+/**
+ * What a 'not-found' page answers with: a permanent forward when the address was an import's wrong name for a town
+ * ("suite-101-carlsbad-ca" is Carlsbad), else a 404. `path` makes the page's address from a city slug.
+ */
+export function missingCity(body: unknown, path: (slug: string) => string): { redirect: { destination: string; permanent: true } } | { notFound: true } {
+  const movedTo = (body as { movedTo?: unknown } | null)?.movedTo;
+  // The build can't store a forward (Next.js refuses it). The page is made again on its first visit after a day.
+  const building = process.env.NEXT_PHASE === 'phase-production-build';
+  if (building || !isCityPageSlug(movedTo)) return { notFound: true };
+  return { redirect: { destination: path(movedTo as string), permanent: true } };
+}

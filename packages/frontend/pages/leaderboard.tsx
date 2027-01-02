@@ -182,7 +182,7 @@ const Leaderboard = ({
                             <div
                               key={badge.id}
                               title={badge.name}
-                              className="flex items-center justify-center w-10 h-10 rounded-full bg-warm-200 border border-warm-300 dark:border-gray-700 dark:bg-gray-800 dark:text-warm-100 text-lg"
+                              className="flex flex-shrink-0 items-center justify-center w-10 h-10 rounded-full bg-warm-200 border border-warm-300 dark:border-gray-700 dark:bg-gray-800 dark:text-warm-100 text-lg"
                             >
                               {badge.iconUrl ? (
                                 <img
@@ -240,7 +240,7 @@ const Leaderboard = ({
 
                       {/* Items Sold */}
                       {org.totalItemsSold > 0 && (
-                        <div className="text-center">
+                        <div className="text-center flex-shrink-0">
                           <p className="text-2xl font-bold text-amber-600">{org.totalItemsSold}</p>
                           <p className="text-xs text-warm-600 dark:text-warm-400">items sold</p>
                         </div>
@@ -286,7 +286,7 @@ const Leaderboard = ({
                         </div>
 
                         {/* Organizers Introduced */}
-                        <div className="text-center">
+                        <div className="text-center flex-shrink-0">
                           <p className="text-2xl font-bold text-amber-600">{scout.count}</p>
                           <p className="text-xs text-warm-600 dark:text-warm-400">
                             organizer{scout.count !== 1 ? 's' : ''} introduced

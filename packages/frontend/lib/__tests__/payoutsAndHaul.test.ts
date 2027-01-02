@@ -18,8 +18,9 @@ let calls: unknown[] = [];
 let answers: Record<string, unknown> = {};
 const send = (method: string) => async (url: string, body?: unknown) => {
   calls.push([method, url, ...(body === undefined ? [] : [body])]);
-  if (answers[url] instanceof Error) throw answers[url];
-  return { data: answers[url] ?? {} };
+  const key = (body as any)?.params ? `${url} ${JSON.stringify((body as any).params)}` : url;
+  if (answers[key] instanceof Error) throw answers[key];
+  return { data: answers[key] ?? {} };
 };
 const nothing = () => null;
 const user = { id: 'u', roles: ['USER', 'ORGANIZER'] };
@@ -47,6 +48,7 @@ const { createRoot } = fromHere('react-dom/client');
 const { act } = fromHere('react-dom/test-utils');
 const { QueryClient, QueryClientProvider } = fromHere('@tanstack/react-query');
 const Payouts = fromHere('../../pages/organizer/payouts.tsx').default;
+const Orders = fromHere('../../pages/organizer/orders.tsx').default;
 const ShareHaul = fromHere('../../pages/shopper/haul-posts/create.tsx').default;
 loader._load = load;
 
@@ -89,6 +91,65 @@ test('Earnings Breakdown: whole names and figures in named columns, nothing that
   assert.match(box.textContent, /Refund \$1\.00 for Mug \(Oak Street sale\)\?/);
   await press(Array.from<any>(box.querySelectorAll('button')).filter((b) => b.textContent === 'Refund').pop());
   assert.ok(calls.some((c) => JSON.stringify(c) === JSON.stringify(['post', '/stripe/refund/p2'])));
+});
+
+const sold = (count: number, from = 0, over: object = {}) => Array.from({ length: count }, (_, i) =>
+  earned({ purchaseId: `p${from + i}`, itemTitle: `Item ${from + i}`, purchaseDate: new Date(Date.UTC(2026, 11, 1) - (from + i) * 3600000).toISOString(), ...over }));
+const buttonOf = (box: any, name: string) => Array.from<any>(box.querySelectorAll('button')).find((b) => b.textContent === name);
+const OLDER = '/stripe/earnings {"before":"c1"}';
+
+test('Payouts: older sales come with a button, each once, with their Refund button and in the totals', async () => {
+  const approved = { ...sold(1, 150)[0], salePrice: 5, platformFee: 1, netPayout: 4 };
+  answers['/stripe/earnings'] = { items: [...sold(100), approved], count: 101, nextBefore: 'c1' };
+  answers['/stripe/refunds'] = { items: [], count: 0 };
+  const box = await show(Payouts);
+  const names = () => Array.from<any>(box.querySelectorAll('table[aria-label="Earnings by item"] tbody [role="row"] > :first-child')).map((c) => c.textContent);
+  assert.match(box.textContent, /\$105\.00Gross Revenue.*Your latest 101 sales.*The totals above are of these/);
+
+  answers[OLDER] = new Error('500');
+  await press(buttonOf(box, 'Show older sales'));
+  assert.match(box.querySelector('[role="alert"]').textContent, /older sales could not be loaded/);
+  assert.equal(names().length, 101, 'the ones that were there stay');
+  assert.doesNotMatch(box.textContent, /went wrong loading your payout data/);
+
+  answers[OLDER] = { items: [...sold(50, 100), approved, ...sold(20, 151)], nextBefore: null };
+  await press(buttonOf(box, 'Show older sales'));
+  assert.deepEqual(names(), Array.from({ length: 171 }, (_, i) => `Item ${i}`));
+  assert.match(box.textContent, /\$175\.00Gross Revenue-\$128\.50Platform Fees.*\$46\.50Est\. Net Payout/);
+  assert.equal(buttonOf(box, 'Show older sales'), undefined);
+  await press(box.querySelector('[aria-label="Refund Item 170"]'));
+  assert.match(box.textContent, /Refund \$1\.00 for Item 170 \(Oak Street sale\)\?/);
+});
+
+test('Orders: an old order that still has to go out is found, with its buttons', async () => {
+  answers['/stripe/earnings'] = { items: sold(100), count: 100, nextBefore: 'c1' };
+  answers['/returns/organizer'] = { pendingCount: 0, returnRequests: [] };
+  answers[OLDER] = { items: sold(1, 100, { deliveryMethod: 'SHIP', shippingZip: '49079' }), nextBefore: null };
+  const box = await show(Orders);
+  assert.match(box.textContent, /None of your latest 100 sales needs action/);
+  await press(buttonOf(box, 'Show older sales'));
+  assert.match(box.textContent, /Item 100/);
+  assert.ok(buttonOf(box, 'Buy Shipping Label'));
+  await press(box.querySelector('[aria-label="Refund Item 100"]'));
+  assert.match(box.querySelector('[role="dialog"]').textContent, /for Item 100/);
+});
+
+test('Refund History: every column on every screen, and nothing that keeps a row wide', async () => {
+  answers['/stripe/earnings'] = { items: [], count: 0 };
+  answers['/stripe/refunds'] = { count: 1, items: [{ purchaseId: 'r1', itemTitle: LONG, saleTitle: 'Oak Street sale', originalAmount: 1476.12, refundedAmount: 1476.12, refundedAt: '2026-12-20T12:00:00Z', refundInitiatedBy: 'organizer', cnpSurchargeRefundedAmount: 51.82 }] };
+  const box = await show(Payouts);
+  const table = box.querySelector('table[aria-label="Refunds"]');
+  assert.deepEqual(Array.from<any>(table.querySelectorAll('[role="columnheader"]')).map((h) => h.textContent), ['Item', 'Sale', 'Original amount', 'Refunded amount', 'Date', 'Initiated by']);
+  const cells = Array.from<any>(table.querySelectorAll('[role="cell"]'));
+  assert.deepEqual(cells.map((c) => [c.textContent, c.getAttribute('data-label')]), [
+    [LONG, null], ['Oak Street sale', null], ['$1476.12', 'Original amount'], ['$1476.12+ $51.82 Card-not-present fee', 'Refunded amount'],
+    [new Date('2026-12-20T12:00:00Z').toLocaleDateString(), 'Date'], ['organizer', 'Initiated by'],
+  ]);
+  for (const el of [table, ...table.querySelectorAll('*')]) assert.doesNotMatch(el.className, /\bhidden\b|\btruncate\b|whitespace-nowrap|min-w-/, el.outerHTML.slice(0, 120));
+  assert.match(cells[3].querySelector('span').className, /whitespace-normal/);
+  const css = readFileSync(path.join(__dirname, '../../styles/payouts.module.css'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(css, /\.refund \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); grid-template-areas: 'name name' 'sale sale' 'price net' 'date by'; \}/);
+  assert.ok(css.indexOf('.refund {') > css.indexOf('.item {'), 'after the areas it replaces');
 });
 
 test('the columns come only where there is room for them, whatever the screen, and names wrap', () => {

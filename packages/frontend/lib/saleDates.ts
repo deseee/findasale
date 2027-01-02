@@ -12,6 +12,8 @@
 type DateInput = string | Date | null | undefined;
 
 export interface SaleDates {
+  /** A storefront that is always open. Its stored start and end are placeholders and are never shown. */
+  isOngoing?: boolean | null;
   startDate?: DateInput;
   endDate?: DateInput;
   /** IANA zone from the API: the organizer's setting, else the one for the sale's state. */
@@ -100,8 +102,11 @@ export const SHORT_DAY_AND_YEAR: Intl.DateTimeFormatOptions = { ...SHORT_DAY, ye
 /** "12/18/2026" */
 export const NUMERIC_DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'numeric', day: 'numeric' };
 
-/** "Dec 18", or whatever `options` asks for. '' when there is no usable date. */
+const ALWAYS_OPEN = 'Always open';
+
+/** "Dec 18", or whatever `options` asks for. '' when there is no usable date. "Always open" for a storefront. */
 export function formatSaleDate(sale: SaleDates, field: SaleDateField, options: Intl.DateTimeFormatOptions = SHORT_DAY): string {
+  if (sale.isOngoing) return ALWAYS_OPEN;
   const d = toDate(sale[field]);
   return d ? d.toLocaleDateString('en-US', { ...options, timeZone: zoneFor(sale, field) }) : '';
 }
@@ -110,6 +115,28 @@ export function formatSaleDate(sale: SaleDates, field: SaleDateField, options: I
 export function isOneDaySale(sale: SaleDates): boolean {
   const start = saleDayKey(sale, 'startDate');
   return start !== '' && start === saleDayKey(sale, 'endDate');
+}
+
+/** A sale as GET /sales/:id sends it. */
+export interface SaleWithDays extends SaleDates {
+  saleDays?: { startsAt: string; endsAt: string }[] | null;
+  /** 'explicit': the days have hours of their own. 'derived': the server read the start and end as the same hours each day. */
+  saleDaysSource?: string | null;
+  /** Set on an imported listing. */
+  sourceName?: string | null;
+}
+
+/**
+ * The opening and closing time of every day, or null when only the start and end of the sale are known. An organizer who picks
+ * "Same hours each day" stores exactly those two, so there every day has these hours ('derived'; the server leaves out nights,
+ * days without a time, imports and anything over two weeks: resolveSaleDays in packages/backend/src/utils/saleDays.ts). The end
+ * of an import is only its last closing, so nothing is known of the days between. An answer cached before the server left
+ * imports out still calls them 'derived', so they are looked at here too.
+ */
+export function saleDayWindows(sale: SaleWithDays): { startsAt: string; endsAt: string }[] | null {
+  const days = sale.saleDays ?? [];
+  if (sale.saleDaysSource === 'explicit') return days.length > 1 || (days.length === 1 && !isOneDaySale(sale)) ? days : null;
+  return sale.saleDaysSource === 'derived' && !sale.sourceName && days.length > 1 ? days : null;
 }
 
 /**
@@ -143,6 +170,7 @@ export function formatSaleDateRange(
     missing = '',
   }: { start?: Intl.DateTimeFormatOptions; end?: Intl.DateTimeFormatOptions; separator?: string; missing?: string } = {}
 ): string {
+  if (sale.isOngoing) return ALWAYS_OPEN;
   const last = formatSaleDate(sale, 'endDate', end) || missing;
   return isOneDaySale(sale) ? last : `${formatSaleDate(sale, 'startDate', start) || missing}${separator}${last}`;
 }

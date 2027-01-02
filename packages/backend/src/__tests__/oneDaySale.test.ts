@@ -60,7 +60,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   created = undefined;
   row = {
-    id: 's1', organizerId: 'org1', status: 'DRAFT', ...base, isOnlineOnly: false, publishedAt: null, entranceLat: null, entranceLng: null,
+    id: 's1', organizerId: 'org1', status: 'DRAFT', sourceName: null, ...base, isOnlineOnly: false, publishedAt: null, entranceLat: null, entranceLng: null,
     startDate: new Date('2099-02-13T14:00:00Z'), endDate: new Date('2099-02-14T20:00:00Z'),
   };
   for (const m of ['log', 'warn', 'error'] as const) jest.spyOn(console, m).mockImplementation(() => undefined);

@@ -150,7 +150,7 @@ export const listFraudSignals = async (req: AuthRequest, res: Response) => {
           }
         }
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: offset,
       take: limitNum
     });

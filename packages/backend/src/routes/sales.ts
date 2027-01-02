@@ -49,6 +49,7 @@ import { trackScanLimiter } from '../middleware/trackScanLimiter'; // per-IP/per
 import { aiAnalyzeLimiter } from '../middleware/rateLimiter';
 import { prisma } from '../lib/prisma';
 import { resolveCityCentre } from '../services/cityCentreService';
+import { movedCitySlug } from '../services/movedCity';
 import { getSaleOgBuyerCount } from '../services/badgeService'; // Feature #404: OG Buyer count
 import { redactSalesForViewer, notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // public address gate + early-access embargo
 import { addressChanged } from '../lib/addressPin';
@@ -143,6 +144,7 @@ router.get('/by-city/:citySlug', async (req, res) => {
     const saleTypeFilter = category ? categoryMap[category] : undefined;
 
     const { centroid, geocoderStatus } = await resolveCityCentre(citySlug, cityName, stateCode);
+    const movedTo = geocoderStatus === 'not_found' ? await movedCitySlug(citySlug, cityName, stateCode) : null;
 
     // Base "active" condition, shared with /sales/city-slugs.
     const activeWhere = activeSaleWhere();
@@ -307,6 +309,8 @@ router.get('/by-city/:citySlug', async (req, res) => {
       // Frontend 404s ONLY on 'not_found', never on 'error' (see companies-deindex
       // fix pattern) or 'ok' (even with 0 sales -- the place is real, just quiet).
       geocoderStatus,
+      // Only with 'not_found': the page this address forwards to, when it was an import's wrong name for that town.
+      ...(movedTo ? { movedTo } : {}),
     });
   } catch (err) {
     console.error('[sales/by-city] error:', err);

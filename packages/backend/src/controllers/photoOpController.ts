@@ -307,7 +307,7 @@ export const listShares = async (req: Request, res: Response) => {
           likesCount: true,
           createdAt: true,
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: limit,
         skip: offset,
       }),

@@ -3,13 +3,14 @@
  * live. The page saves its form every 30 seconds, also on the "is live" screen. That brought the finished form back as the
  * draft of the next sale, and publishing the next one replaced the name, address and dates of the live sale. A second tab with
  * the same draft did the same.
- * And what is typed or uploaded is still there when the page is loaded again before the 30 seconds are over.
+ * And what is typed or uploaded is still there when the page is loaded again, or left by a link, before the 30 seconds are over.
  * Run: npm test   (node:test through tsx)
  */
 import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import Module, { createRequire } from 'node:module';
 import path from 'node:path';
+import { contrast, over, rgb } from './fixtures/contrast';
 
 const { JSDOM } = require('jsdom');
 const g = globalThis as any;
@@ -31,8 +32,10 @@ Object.defineProperty(g, 'navigator', { value: window.navigator, configurable: t
 for (const name of ['HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLIFrameElement', 'Node', 'Element', 'Event', 'MouseEvent', 'MutationObserver', 'getComputedStyle']) g[name] = window[name];
 Object.defineProperty(window, 'localStorage', { configurable: true, get: () => localStorage });
 Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => sessionStorage });
-window.scrollTo = () => undefined;
-window.HTMLElement.prototype.scrollIntoView = () => undefined;
+let scrolledTo: number[] | null = null;
+window.scrollTo = (...to: number[]) => { scrolledTo = to; };
+let broughtIntoView: any[] = [];
+window.HTMLElement.prototype.scrollIntoView = function () { broughtIntoView.push(this); };
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
 // A picture is uploaded as it is when it can't be read.
 window.Image = class { onerror?: () => void; set src(_: string) { queueMicrotask(() => this.onerror?.()); } };
@@ -42,14 +45,19 @@ g.IntersectionObserver = g.ResizeObserver = class { observe() {} unobserve() {} 
 
 interface Sale { id: string; status: string; [field: string]: unknown }
 let sales: Sale[] = [];
+/** The key each one was made with. */
+const keys = new Map<string, string>();
 let calls: string[] = [];
 let firstSaleIsFree = false;
 /** Makes one call fail, before or after the server did its work. */
-let failure: { on: RegExp; when: 'before' | 'after'; status?: number } | null = null;
+let failure: { on: RegExp; when: 'before' | 'after'; status?: number; data?: object } | null = null;
 /** Happens on the server right after a GET was answered. */
 let afterLook: (() => void) | null = null;
 /** The sign-in cookie, which is gone after a while. A call that needs it gets a new one first (lib/api.ts), as long as the session lives. */
 let signedIn: 'yes' | 'cookie ran out' | 'session ended' = 'yes';
+
+/** What the address search answers. */
+let suggested: object[] = [];
 
 /** Uploads wait for this. */
 let uploading: Promise<void> | null = null;
@@ -62,10 +70,16 @@ async function serve(method: string, url: string, body: any) {
     await uploading;
     return { urls: [`photo-${++uploaded}`] };
   }
+  if (url === '/geocode/autocomplete') return suggested;
   if (!url.startsWith('/sales')) return [];
   if (method === 'POST' && !id) {
-    const sale = { ...body, id: `s${sales.length + 1}`, status: 'DRAFT' };
+    // The same key gives the same draft (packages/backend/src/utils/saleCreateKey.ts and its test).
+    const { idempotencyKey, ...fields } = body;
+    const made = idempotencyKey && sales.find((s) => keys.get(s.id) === idempotencyKey && s.status === 'DRAFT');
+    if (made) return { ...made, isFirstSaleFreePro: firstSaleIsFree, replay: true };
+    const sale = { ...fields, id: `s${sales.length + 1}`, status: 'DRAFT' };
     sales.push(sale);
+    keys.set(sale.id, idempotencyKey);
     return { ...sale, isFirstSaleFreePro: firstSaleIsFree };
   }
   const sale = sales.find((s) => s.id === id);
@@ -81,7 +95,7 @@ async function serve(method: string, url: string, body: any) {
 const call = (method: string) => async (url: string, body?: any) => {
   calls.push(`${method} ${url}`);
   const fails = failure?.on.test(`${method} ${url}`) ? failure : null;
-  if (fails?.when === 'before') throw fails.status ? refuse(fails.status) : new Error('Network Error');
+  if (fails?.when === 'before') throw fails.status ? refuse(fails.status, fails.data) : new Error('Network Error');
   // Anybody may look at a sale. That goes through without the cookie, so nothing renews it.
   if (signedIn !== 'yes' && !(method === 'GET' && /^\/sales\/[^/]+$/.test(url))) {
     if (signedIn === 'session ended') throw refuse(401);
@@ -96,10 +110,12 @@ const api = { get: (url: string) => call('GET')(url), put: call('PUT'), post: ca
 
 // ── the page, with everything around it that isn't about the sale replaced ──
 
-const user = { id: 'me', email: 'me@example.com', roles: ['USER', 'ORGANIZER'], emailVerified: true };
+const ME = { id: 'me', email: 'me@example.com', roles: ['USER', 'ORGANIZER'], emailVerified: true };
+let user = ME;
 let pushes: string[] = [];
 const router = { isReady: true, query: {}, pathname: '/', asPath: '/', push: async (to: string) => { pushes.push(to); return true; }, replace: async () => true, prefetch: async () => undefined, events: { on() {}, off() {} } };
-const toasts = { showToast: () => undefined };
+let said: string[] = [];
+const toasts = { showToast: (text: string) => { said.push(text); } };
 const canAccess = () => true;
 const replaced: [RegExp, object][] = [
   [/\/lib\/api\.ts$/, { default: api }],
@@ -145,10 +161,19 @@ class Tab {
     await this.do(() => this.root.render(React.createElement(CreateSalePage)));
     return this;
   }
-  async close() {
+  /** To another page of the site, by a link: this one is taken off the screen, and pagehide never comes. */
+  async byLink() {
     await this.do(() => this.root.unmount());
     this.box.remove();
     open.delete(this);
+    return this;
+  }
+  /** The tab is gone, or loaded again. The browser doesn't take the page apart then, so what that would store doesn't count. */
+  async close() {
+    const kept = [localStorage, this.session];
+    [localStorage, this.session] = [new Store(), new Store()];
+    await this.byLink();
+    [localStorage, this.session] = kept;
   }
   async reload() { await this.close(); return this.open(); }
   /** Longer than the autosave waits. */
@@ -231,7 +256,12 @@ const open = new Set<Tab>();
 afterEach(async () => {
   for (const tab of Array.from(open)) await tab.close();
   localStorage = new Store();
+  user = ME;
   sales = [];
+  keys.clear();
+  scrolledTo = null;
+  broughtIntoView = [];
+  said = [];
   calls = [];
   pushes = [];
   failure = null;
@@ -240,6 +270,7 @@ afterEach(async () => {
   firstSaleIsFree = false;
   uploading = null;
   uploaded = 0;
+  suggested = [];
 });
 
 const live = () => sales.map(({ title, address, status }) => [title, address, status]);
@@ -357,6 +388,47 @@ test('publishing worked but the answer got lost: trying again is the same sale',
   await tab.publish();
   assert.match(tab.text(), /is live/);
   assert.deepEqual(live(), [FIRST]);
+});
+
+for (const change of ['nothing', 'the name', 'a reload'] as const) {
+  test(`the sale was made but the answer got lost, then ${change === 'nothing' ? 'nothing changed' : change}: trying again leaves no extra draft`, async () => {
+    const tab = await new Tab().open();
+    await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+    failure = { on: /^POST \/sales$/, when: 'after' };
+    await tab.publish();
+    assert.doesNotMatch(tab.text(), /is live/);
+    failure = null;
+    assert.deepEqual(live(), [['Weekend sale', '12 Oak St', 'DRAFT']]);
+    if (change === 'the name') {
+      await tab.click(/^(← )?Back/);
+      await tab.reload();
+      await tab.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+    } else if (change === 'a reload') {
+      await tab.reload();
+      await tab.toReview();
+    }
+    await tab.publish();
+    assert.match(tab.text(), /is live/);
+    assert.deepEqual(live(), [change === 'the name' ? SECOND : FIRST]);
+  });
+}
+
+test('the next sale of a form that went on to add its items is a new one, not that draft again', async () => {
+  const [one, two] = await twoTabs();
+  await one.click(/Save draft & exit/);
+  await two.fill('Summer sale', '77 Pine Ave', '2099-06-05');
+  await two.publish();
+  assert.deepEqual(live(), [['Weekend sale', '12 Oak St', 'DRAFT'], SECOND]);
+});
+
+test('the "is live" message is in view, and its heading has the focus', async () => {
+  const tab = await new Tab().open();
+  await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  scrolledTo = null; // the last step, scrolled down to its button
+  await tab.publish();
+  assert.deepEqual(scrolledTo, [0, 0]);
+  assert.equal(window.document.activeElement?.tagName, 'H1');
+  assert.match(window.document.activeElement.textContent, /Weekend sale is live/);
 });
 
 test('a draft that is still a draft is updated, also after a reload', async () => {
@@ -558,4 +630,214 @@ test('"Start fresh" stays fresh when the page is left', async () => {
   assert.deepEqual(drafts(), []);
   await tab.reload();
   assert.equal(tab.name(), '');
+});
+
+test('a tab left open with nothing in it stays away from the draft of another tab', async () => {
+  const empty = await new Tab().open();
+  const tab = await new Tab().open();
+  await tab.pick('YARD');
+  await tab.type(/Sale name/, 'Weekend sale');
+  await tab.halfAMinute(); // of both tabs: the empty one is first in line, then the other one
+  await tab.close();
+  await empty.halfAMinute();
+  await empty.byLink();
+  assert.equal(empty.session.items.size, 0);
+  assert.equal(JSON.parse(localStorage.getItem('findasale_create_sale_draft')!).title, 'Weekend sale');
+  assert.equal((await new Tab().open()).name(), 'Weekend sale');
+});
+
+test('the 30 seconds still save what was typed', async () => {
+  const tab = await new Tab().open();
+  await tab.pick('YARD');
+  await tab.type(/Sale name/, 'Weekend sale');
+  await tab.halfAMinute();
+  await tab.reload();
+  assert.equal(tab.name(), 'Weekend sale');
+});
+
+test('what was typed a moment ago is there after going to another page by a link', async () => {
+  const tab = await new Tab().open();
+  await tab.byLink();
+  assert.deepEqual(drafts(), []); // nothing typed, nothing kept
+  await tab.open();
+  await tab.pick('YARD');
+  await tab.type(/Sale name/, 'Weekend sale');
+  await tab.byLink();
+  assert.equal((await tab.open()).name(), 'Weekend sale');
+  await tab.type(/Sale name/, 'Summer sale');
+  await tab.byLink();
+  assert.equal((await new Tab().open()).name(), 'Summer sale'); // in the copy of the browser too
+});
+
+test("leaving a sale that is live by a link doesn't make it the next draft", async () => {
+  for (const exit of ['publish', 'add items'] as const) {
+    const tab = await new Tab().open();
+    await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+    await (exit === 'publish' ? tab.publish() : tab.click(/Save draft & exit/));
+    await tab.byLink();
+    assert.deepEqual(drafts(), []);
+    assert.equal(tab.session.items.size, 0);
+  }
+});
+
+test('what one account typed is not kept as the draft of the next one', async () => {
+  const tab = await new Tab().open();
+  await tab.pick('YARD');
+  user = { ...ME, id: 'someone else' };
+  await tab.type(/Sale name/, 'Weekend sale'); // the page finds out who is signed in now
+  await tab.halfAMinute();
+  await tab.byLink();
+  assert.deepEqual(drafts(), []);
+  assert.equal(tab.session.items.size, 0);
+});
+
+for (const [then, also] of [['published', null], ['published, and the photos fail once', /^PUT .sales.s1/], ['opened again after a failed try', /^PUT .sales.s1/]] as const) {
+  test(`the sale was made but the answer got lost, then a reload and one photo less: it stays away (${then})`, async () => {
+    const tab = await atPhotos();
+    await tab.upload(3);
+    await tab.toReview();
+    failure = { on: /^POST \/sales$/, when: 'after' };
+    await tab.publish();
+    assert.deepEqual(sales[0].photoUrls, ['photo-1', 'photo-2', 'photo-3']);
+    failure = null;
+    await tab.reload();
+    await tab.toPhotos();
+    await tab.press('Remove photo 2');
+    sales[0].photoUrls = ['photo-1', 'photo-2', 'photo-3', 'from the phone']; // added elsewhere: that one stays
+    await tab.toReview();
+    if (also) {
+      failure = { on: also, when: 'before', status: 500 };
+      await tab.publish();
+      failure = null;
+      if (then.startsWith('opened')) {
+        await tab.reload();
+        await tab.toPhotos();
+        assert.deepEqual(tab.photos(), ['photo-1', 'photo-3', 'from the phone']);
+        await tab.toReview();
+      }
+    }
+    await tab.publish();
+    assert.match(tab.text(), /is live/);
+    assert.deepEqual(sales.map((s) => s.photoUrls), [['photo-1', 'photo-3', 'from the phone']]);
+    assert.doesNotMatch(localStorage.getItem('findasale_create_sale_draft_server_sales')!, /photosSent/);
+  });
+}
+
+test('a refused storefront: the panel with the ways on comes into view with the focus, each time', async () => {
+  const tab = await new Tab().open();
+  await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  failure = { on: /PATCH/, when: 'before', status: 403, data: { code: 'RETAIL_MODE_REQUIRES_TEAMS', upgradeUrl: '/pricing' } };
+  for (let time = 0; time < 2; time++) {
+    broughtIntoView = [];
+    const button = Array.from<any>(tab.box.querySelectorAll('button')).filter((b) => /^Publish now/.test(b.textContent)).pop();
+    button.focus(); // as a click does in a browser; the dialog gives the focus back to it
+    await tab.publish();
+    await tab.do(() => undefined); // it is shown when the dialog is gone
+    const panel = window.document.activeElement;
+    assert.match(panel.textContent, /^Storefront requires TEAMS.*Upgrade to TEAMSSwitch to Yard Sale/);
+    assert.deepEqual(broughtIntoView, [panel]);
+    // The toast says what the panel offers, and not where it is.
+    assert.match(said[said.length - 1], /TEAMS.*Upgrade.*Yard Sale/);
+    assert.doesNotMatch(said[said.length - 1], /below|above/);
+  }
+  // Only a new refusal does that, not a look at the dialog.
+  broughtIntoView = [];
+  await tab.click(/^Publish now/);
+  await tab.click(/^Go back/);
+  await tab.do(() => undefined);
+  assert.deepEqual(broughtIntoView, []);
+});
+
+test('the photo tips have no figures that nobody measured', async () => {
+  const tab = await atPhotos();
+  assert.match(tab.text(), /Photo tips/);
+  assert.doesNotMatch(tab.text(), /47%|more saves|view-through/);
+  assert.match(tab.text(), /wide room shot/);
+  assert.match(tab.text(), /3\+ rooms or sale areas/);
+});
+
+for (const dark of [false, true]) {
+  test(`a picked address reads as it is saved, and its preview can be read in ${dark ? 'dark' : 'light'} mode`, async () => {
+    window.document.documentElement.classList.toggle('dark', dark);
+    try {
+      const tab = await new Tab().open();
+      await tab.pick('YARD');
+      await tab.type(/Sale name/, 'Weekend sale');
+      await tab.click(/^Continue/);
+      suggested = [{
+        display_name: '219, East Michigan Avenue, Paw Paw Township, Van Buren County, Michigan, 49079, United States',
+        lat: '42.2', lon: '-85.9', address: '219 East Michigan Avenue', city: 'Paw Paw', state: 'MI', postcode: '49079',
+      }];
+      await tab.do(() => window.document.getElementById('address').focus());
+      await tab.type(/Sale address/, '219 E Michigan Ave, Paw Paw, MI');
+      await tab.do(() => new Promise((done) => setTimeout(done, 1100)));
+      const option = tab.box.querySelector('[role="option"]');
+      assert.deepEqual(Array.from<any>(option.children).map((line) => line.textContent), ['219 East Michigan Avenue', 'Paw Paw, MI 49079']);
+      await tab.do(() => option.click());
+      assert.deepEqual([/Sale address/, /^City/, /^State/, /^ZIP/].map((label) => tab.field(label).value), ['219 East Michigan Avenue', 'Paw Paw', 'MI', '49079']);
+
+      const preview = Array.from<any>(tab.box.querySelectorAll('div')).find((e) => e.children.length === 0 && /^📍/.test(e.textContent.trim()));
+      const props = preview[Object.keys(preview).find((key) => key.startsWith('__reactProps'))!].style; // jsdom doesn't keep a gradient
+      const grounds = props.background.match(/#[0-9a-f]{6}/gi);
+      assert.equal(grounds.length, 2);
+      const [, r, g_, b, a] = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(props.color) ?? [];
+      for (const ground of grounds.map(rgb)) {
+        const ratio = contrast(r ? over([r, g_, b].map(Number), Number(a), ground) : rgb(props.color), ground);
+        assert.ok(ratio >= 4.5, `${props.color} on ${ground}: ${ratio.toFixed(2)}`);
+      }
+    } finally {
+      window.document.documentElement.classList.remove('dark');
+    }
+  });
+}
+
+test('nothing says how many seconds an item takes: that was never measured', async () => {
+  const tab = await atPhotos();
+  assert.match(tab.text(), /One photo.*Smart tagging suggests a title and price/);
+  assert.doesNotMatch(tab.text(), /\b15 ?s/);
+  await tab.close();
+  localStorage = new Store();
+  const next = await new Tab().open();
+  await next.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  await next.publish();
+  assert.match(next.text(), /Snap one photo and Smart tagging suggests a title and price/);
+  assert.doesNotMatch(next.text(), /seconds per item/);
+});
+
+// ── the review step and the row of buttons ──
+
+test('the review step gives the preview it talks about: the draft is saved, then shown to its owner', async () => {
+  const tab = await new Tab().open();
+  await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
+  assert.doesNotMatch(tab.text(), /Preview available after/);
+  await tab.click(/Save as draft and preview/);
+  assert.deepEqual(live(), [['Weekend sale', '12 Oak St', 'DRAFT']]);
+  assert.deepEqual(pushes, ['/organizer/preview-sale/s1']);
+});
+
+test('on a phone the buttons at the bottom are one row, 44 px high, with a warning above them', async () => {
+  const tab = await new Tab().open();
+  const button = (name: RegExp) => Array.from<any>(tab.box.querySelectorAll('.sticky button')).find((b) => name.test(b.textContent));
+  const looksRight = (...names: RegExp[]) => {
+    const row = button(/Save draft/).parentElement;
+    const classes = row.className.split(/\s+/);
+    // Two columns can't wrap: the left one shrinks and its text goes on two lines.
+    for (const name of ['grid', 'grid-cols-[minmax(0,1fr)_auto]', 'sm:flex']) assert.ok(classes.includes(name), row.className);
+    for (const name of names) assert.equal(button(name).style.minHeight, '44px', String(name));
+    assert.equal(button(names[1]).parentElement.style.whiteSpace, 'nowrap');
+  };
+  looksRight(/Save draft & exit/, /^Continue/);
+  await tab.pick('YARD');
+  await tab.type(/Sale name/, 'Weekend sale');
+  await tab.click(/^Continue/);
+  await tab.type(/Start date/, '2099-05-01');
+  await tab.type(/End date/, '2099-05-01');
+  await tab.type(/address/i, '12 Oak St');
+  await tab.type(/^City/, 'Paw Paw');
+  await tab.type(/^State/, 'MI');
+  await tab.type(/^ZIP/, '49079');
+  await tab.toPhotos();
+  looksRight(/Save draft & exit/, /^Skip photos/, /^Back/);
+  const warning = Array.from<any>(tab.box.querySelectorAll('.sticky span')).find((e) => /fewer views/.test(e.textContent));
+  for (const name of ['col-span-2', 'row-start-1']) assert.ok(warning.className.split(/\s+/).includes(name), warning.className);
 });

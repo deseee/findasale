@@ -16,7 +16,7 @@ jest.mock('@sentry/node', () => ({ captureException: jest.fn(), captureMessage: 
 import { prisma } from '../lib/prisma';
 import { createRefund } from '../controllers/refundController';
 import { getEarningsBreakdown } from '../controllers/payoutController';
-import { getOrganizerReturns } from '../controllers/returnController';
+import { getOrganizerReturns, resolveReturnHandler } from '../controllers/returnController';
 import { executeVerifiedRefund } from '../services/refundService';
 import { executeVerifiedSquareRefund } from '../services/squareRefundService';
 
@@ -97,7 +97,6 @@ describe.each(['SQUARE', 'CASH'] as const)('%s', (processor) => {
 
   it.each<[string, Parameters<typeof sold>[2] | undefined, Record<string, unknown>]>([
     ['no request', undefined, {}],
-    ['a request nobody answered', { asked: 11, status: 'PENDING' }, {}],
     ['a declined one', { asked: 11, answered: 5, status: 'DENIED' }, {}],
     ['one asked for after the window, as could be done until December 2026', { asked: 9, answered: 5 }, {}],
     ['one asked for after the end of a dated sale', { asked: 11, answered: 5 }, { saleId: SALE }],
@@ -111,6 +110,21 @@ describe.each(['SQUARE', 'CASH'] as const)('%s', (processor) => {
     expect(mockRefundPayment).not.toHaveBeenCalled();
   });
 
+  it('with a request in time that still waits: no, but approving it is said to make it possible, and does', async () => {
+    const id = await sold(processor, 40, { asked: 11, status: 'PENDING' });
+    const res = await refund(id);
+    expect(res).toMatchObject({ statusCode: 400, body: { purchaseAgeDays: 40, message: 'This purchase is more than 30 days old, but the buyer asked to return it in time. Approve that request on your Orders page first, then you can refund it here.' } });
+    expect((await refund(id, ADMIN)).body.message).toMatch(/^An admin can only refund a purchase within 30 days of it.* the seller can refund it after approving that request on their Orders page\.$/);
+    expect(await statusOf(id)).toBe('PAID');
+    const { id: request } = (await prisma.returnRequest.findFirst({ where: { purchaseId: id } }))!;
+    expect((await call(resolveReturnHandler, OWNER, { params: { id: String(request) }, body: { status: 'APPROVED' } })).statusCode).toBe(200);
+    expect((await refund(id)).statusCode).toBe(200);
+  });
+
+  it('a request asked for too late promises nothing', async () => {
+    expect((await refund(await sold(processor, 40, { asked: 9, status: 'PENDING' }))).body.message).toMatch(/^Refunds can only be issued here within 30 days/);
+  });
+
   it('for 30 days after the approval and no longer', async () => {
     expect((await refund(await sold(processor, 65, { asked: 36, answered: 29.9 }))).statusCode).toBe(200);
     expect((await refund(await sold(processor, 65, { asked: 36, answered: 30.1 }))).statusCode).toBe(400);
@@ -120,7 +134,9 @@ describe.each(['SQUARE', 'CASH'] as const)('%s', (processor) => {
     const run = processor === 'SQUARE' ? executeVerifiedSquareRefund : executeVerifiedRefund;
     const id = await sold(processor, 40, { asked: 11, answered: 5 });
     expect((await refund(id, OTHER_OWNER)).statusCode).toBe(403);
-    expect((await refund(id, ADMIN)).statusCode).toBe(400);
+    const until = new Date(Date.now() + 25 * DAY).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'America/Detroit' });
+    expect(await refund(id, ADMIN)).toMatchObject({ statusCode: 400, body: { message: `An admin can only refund a purchase within 30 days of it. The seller approved a return of it and can still refund it on their Payouts page until ${until}.` } });
+    expect((await refund(await sold(processor, 40), ADMIN)).body.message).toMatch(processor === 'SQUARE' ? /Refund it in the seller's Square Dashboard instead\.$/ : /Give the buyer the money back directly instead\.$/);
     for (const by of ['admin', 'dispute'] as const) await expect(run(id, 20, by)).rejects.toMatchObject({ statusCode: 400, details: { purchaseAgeDays: 40 } });
     expect(await statusOf(id)).toBe('PAID');
     expect((await refund(await sold(processor, 29), ADMIN)).statusCode).toBe(200);
@@ -161,4 +177,46 @@ it('Payouts lists a purchase with an approved return below the latest 100, and t
 
   const until = Object.fromEntries((await call(getOrganizerReturns, OWNER)).body.returnRequests.map((r: any) => [r.purchaseId, r.refundUntil && Math.round((Date.parse(r.refundUntil) - Date.now()) / DAY)]));
   expect(until).toEqual({ [waiting]: 25, [declined]: null, [longAgo]: -5 });
+});
+
+it('the Orders page gets what an approval would give: when, and how without the Refund button', async () => {
+  const asked = async (...a: Parameters<typeof sold>) => sold(a[0], a[1], { status: 'PENDING', asked: 1, ...a[2] }, a[3]);
+  const inTime = await asked('SQUARE', 12);
+  const late = await asked('SQUARE', 40, { asked: 9 });
+  const cash = await asked('CASH', 40, { asked: 9 });
+  const split = await asked('SQUARE', 40, { asked: 9 }, { cashLegAmount: 5 });
+  const nearlyAYear = await asked('SQUARE', 355, { asked: 326 });
+  const overAYear = await sold('SQUARE', 380, { asked: 351, answered: 20 });
+  const rows = Object.fromEntries((await call(getOrganizerReturns, OWNER)).body.returnRequests
+    .map((r: any) => [r.purchaseId, [Math.round((Date.parse(r.refundUntil) - Date.now()) / DAY), r.refundElsewhere, r.approvalRefusal]]));
+  expect(rows).toEqual({
+    [inTime]: [30, 'Refund it in your Square Dashboard.', null],
+    [late]: [-10, 'Refund it in your Square Dashboard.', null],
+    [cash]: [-10, 'Give the buyer the money back directly.', null],
+    [split]: [-10, 'Refund the card part in your Square Dashboard, and hand back the cash part.', null],
+    [nearlyAYear]: [10, 'Refund it in your Square Dashboard.', null],
+    [overAYear]: [-15, 'Give the buyer the money back directly.', null], // Square's limit of a year, not 30 days after the approval
+  });
+});
+
+it('older purchases come page by page, each once, also when one is refunded in between', async () => {
+  const at = ago(3);
+  const all = Array.from({ length: 230 }, (_, i) => `${RUN}-all${String(i).padStart(3, '0')}`);
+  // three at the same moment around the first page break
+  await prisma.purchase.createMany({
+    data: all.map((id, i) => ({ id, amount: 1, status: 'PAID', saleId: STORE, processor: 'SQUARE', createdAt: i > 97 && i < 102 ? at : new Date(at.getTime() + (100 - i) * 60000) })) as any,
+  });
+  const page = async (before?: string) => (await call(getEarningsBreakdown, OWNER, { query: before === undefined ? {} : { before } })).body;
+  const first = await page();
+  expect(first.items).toHaveLength(100);
+  await prisma.purchase.update({ where: { id: first.items[99].purchaseId }, data: { status: 'REFUNDED' } });
+  const second = await page(first.nextBefore);
+  const third = await page(second.nextBefore);
+  expect([second.items.length, third.items.length, third.nextBefore]).toEqual([100, 30, null]);
+  const listed = [first, second, third].flatMap((p) => p.items.map((i: any) => i.purchaseId));
+  expect([...listed].sort()).toEqual(all);
+  for (const bad of ['', 'x', '2026-13-45T99:00:00.000Z_a', `${first.nextBefore}' or 1=1`]) {
+    expect((await call(getEarningsBreakdown, OWNER, { query: { before: bad } })).statusCode).toBe(400);
+  }
+  expect((await call(getEarningsBreakdown, OTHER_OWNER, { query: { before: first.nextBefore } })).body.items).toEqual([]);
 });

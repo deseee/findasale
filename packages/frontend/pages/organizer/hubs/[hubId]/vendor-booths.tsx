@@ -39,6 +39,7 @@ interface VendorBooth {
   // carry a legacy Stripe connection and a Square connection independently -- this is
   // additive, not a replacement.
   squareOnboarded: boolean;
+  squareState?: 'CONNECTED' | 'RECONNECT' | 'NOT_CONNECTED';
   // Finix sandbox pilot (2026-09-18, ADR-127 SS5.3/SS5.4 step 4), scoped specifically to
   // Maple Lake Mall's booths -- not a platform-wide rollout. Added 2026-09-25 (Patrick
   // correction): this was already on the wire from listVendorBooths's select but never
@@ -115,6 +116,8 @@ const shareInForm = (booth: VendorBooth) => String(booth.pendingRevenueShare?.pe
 function resolveBoothProcessorStatus(booth: VendorBooth): { label: string; tone: 'ok' | 'warn' | 'none' } {
   if (booth.finixOnboarded) return { label: 'Finix (sandbox pilot)', tone: 'ok' };
   if (booth.squareOnboarded) return { label: 'Square', tone: 'ok' };
+  // Connected once, but no card payment would go through now. Only the vendor can sign in to Square again.
+  if (booth.squareState === 'RECONNECT') return { label: 'Square not connected. The vendor has to connect it again.', tone: 'warn' };
   if (booth.stripeOnboarded) {
     return { label: 'Stripe (legacy -- cannot process payments)', tone: 'warn' };
   }

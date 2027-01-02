@@ -64,7 +64,7 @@ export async function getBatchOfUngeocodedSales(req: Request, res: Response): Pr
         zip: true,
         sourceName: true,
       },
-      orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }],
+      orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       take: MAX_WAITING,
     });
     const due = await salesDue(waiting);

@@ -894,6 +894,7 @@ router.get('/me/sales', authenticate, async (req: AuthRequest, res: Response) =>
         status: true,
         startDate: true,
         endDate: true,
+        isOngoing: true, // a storefront: its stored dates are placeholders
         state: true,
         sourceName: true,
         saleType: true,
@@ -1201,7 +1202,7 @@ router.get('/off-platform-sales', authenticate, async (req: AuthRequest, res: Re
     const [items, total] = await Promise.all([
       prisma.offPlatformSale.findMany({
         where: { organizerId: organizer.id },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         select: {
@@ -1269,6 +1270,7 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
             zip: true,
             startDate: true,
             endDate: true,
+            isOngoing: true, // a storefront: its stored dates are placeholders
             photoUrls: true,
             status: true,
             saleType: true,
@@ -1339,6 +1341,7 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
               zip: true,
               startDate: true,
               endDate: true,
+              isOngoing: true, // a storefront: its stored dates are placeholders
               photoUrls: true,
               status: true,
               saleType: true,
@@ -1614,7 +1617,7 @@ router.get('/:id/followers', publicDirectoryRateLimiter, authenticate, async (re
       prisma.follow.findMany({
         where: { organizerId },
         include: { user: { select: { name: true } } },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),

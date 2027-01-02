@@ -1,6 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { goodStandingWhere, HUNT_PASS_SELECT, withHuntPassBonus } from '../lib/huntPass';
-import { awardXp, awardsAfterRefunds, checkMonthlyXpCap, withUserXpLock, XP_AWARDS } from './xpService';
+import { awardXp, awardsAfterRefunds, checkMonthlyXpCap, takeBackRefundedPurchaseXp, withUserXpLock, XP_AWARDS } from './xpService';
 import { hasSettledPurchaseWhere, paymentRef, provenPurchases, settledPurchases } from './referralPurchaseProof';
 import type { Prisma, ReferralTranche } from '@prisma/client';
 
@@ -236,7 +236,7 @@ export const referralTrancheService = {
       const description = trancheKey(tranche, referrerId, referredUserId);
       const multiplier = purchaseId ? 1 : await this.getReputationMultiplier(referrerId);
 
-      return await withUserXpLock(referrerId, async (tx) => {
+      const released = await withUserXpLock(referrerId, async (tx) => {
         const pair = { referrerId_referredUserId: { referrerId, referredUserId } };
         const record = await tx.referralTranche.findUnique({ where: pair });
         if (!record || record[releasedAt]) return false;
@@ -255,6 +255,9 @@ export const referralTrancheService = {
         await tx.referralTranche.update({ where: pair, data });
         return true;
       });
+      // A refund that landed while this was being paid found nothing to take back yet. Does nothing when the payment stands.
+      if (released && purchaseId) await takeBackRefundedPurchaseXp(purchaseId);
+      return released;
     } catch (err) {
       console.error(`[referralTrancheService] releaseTrancheXp failed for ${referrerId} -> ${referredUserId} tranche ${tranche}:`, err);
       return false; // Never fail — this is non-critical

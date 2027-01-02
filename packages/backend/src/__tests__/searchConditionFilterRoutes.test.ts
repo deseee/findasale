@@ -24,6 +24,7 @@ const mockPrisma: any = {
   item: { findMany: jest.fn() },
   sale: { findMany: jest.fn() },
   itemLegendaryHold: { findUnique: jest.fn() },
+  organizer: { findMany: jest.fn().mockResolvedValue([]) },
   savedSearch: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
 };
 jest.mock('../lib/prisma', () => ({ __esModule: true, prisma: mockPrisma }));
@@ -166,8 +167,10 @@ describe('GET /api/search sales', () => {
   const notEnded = { OR: [{ isOngoing: true }, { endDate: { gte: expect.any(Date) } }] };
   const textMatches = [
     ...['title', 'description', 'city'].map((field) => ({ [field]: { contains: 'chair', mode: 'insensitive' } })),
-    { organizer: { businessName: { contains: 'chair', mode: 'insensitive' }, user: { role: 'ORGANIZER' } } },
+    { organizerId: { in: ['seller1'] } },
   ];
+  // The sellers are looked up by name first; an exact name asks with `equals`.
+  beforeEach(() => mockPrisma.organizer.findMany.mockImplementation(async ({ where }: any) => [{ id: where.businessName.equals ? 'exactSeller' : 'seller1' }]));
 
   it('text, seller and item matches share one OR in one query, beside the gate that leaves out sales that are over', async () => {
     search.mockResolvedValueOnce({ ...NOTHING, saleIds: ['a', 'b'] });
@@ -234,7 +237,7 @@ describe('GET /api/search sales', () => {
       const name = { equals: 'chair', mode: 'insensitive' };
       expect(exact).toEqual({
         ...page,
-        where: { ...page.where, AND: [...page.where.AND, { OR: [{ title: name }, { organizer: { businessName: name } }] }] },
+        where: { ...page.where, AND: [...page.where.AND, { OR: [{ title: name }, { organizerId: { in: ['exactSeller'] } }] }] },
         take: 5,
         skip: 0,
       });

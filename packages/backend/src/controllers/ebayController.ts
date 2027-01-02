@@ -8033,7 +8033,7 @@ export const getUnconfirmedWeightListings = async (req: AuthRequest, res: Respon
       prisma.item.findMany({
         where,
         // NULL weights first (the worse severity), then oldest listings first.
-        orderBy: [{ packageWeightOz: { sort: 'asc', nulls: 'first' } }, { listedOnEbayAt: 'asc' }],
+        orderBy: [{ packageWeightOz: { sort: 'asc', nulls: 'first' } }, { listedOnEbayAt: 'asc' }, { id: 'asc' }],
         skip: offset,
         take: limit,
         select: {

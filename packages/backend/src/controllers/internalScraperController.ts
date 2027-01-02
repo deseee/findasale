@@ -70,7 +70,8 @@ export const ingestFromGitHubActions = async (req: Request, res: Response): Prom
       }
     }
     await flushFreshnessTouches();
-    await flushScraperRevalidation();
+    // Not awaited: refreshing 25 city pages takes longer than the importer should wait for its answer. It never throws.
+    void flushScraperRevalidation();
 
     const failureReasons = topFailureReasons();
     console.log('[internalScraperController] Ingest complete:', stats, 'Top failure reasons:', failureReasons);

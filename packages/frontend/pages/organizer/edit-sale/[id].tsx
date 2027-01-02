@@ -1046,6 +1046,11 @@ const EditSalePage = () => {
                     ◌ DRAFT
                   </span>
                 )}
+                {sale.status !== 'PUBLISHED' && sale.status !== 'ENDED' && (
+                  <Link href={`/organizer/preview-sale/${sale.id}`} className="inline-flex items-center min-h-[44px] px-3 rounded border border-warm-300 dark:border-gray-600 text-sm font-medium text-warm-900 dark:text-gray-100 hover:bg-warm-50 dark:hover:bg-gray-800 flex-shrink-0" title="See the saved draft as shoppers will">
+                    Preview
+                  </Link>
+                )}
                 <button
                   ref={headerStatusButtonRef}
                   type="button"

@@ -44,7 +44,7 @@ beforeEach(() => {
     id: 'b1', hubId: 'hub1', boothNumber: '7', vendorName: 'Vera', vendorEmail: 'vera@example.com', userId: 'uVendor', status: 'CONFIRMED', deletedAt: null,
     isHubOwnerBooth: false, boothToken: 'tok', boothFee: 100, revenueSharePercent: 0, vendorSquarePlatformCustomerId: 'cus_1', vendorSquareCardId: 'card_1', vendorSquareBillingCancelledAt: null,
     rentAutoPaySince: SINCE, confirmedAt: new Date('2026-06-10T15:00:00Z'), createdAt: new Date('2026-06-01T15:00:00Z'),
-    user: { email: 'vera@example.com' }, hub: { name: 'Market', organizer: { businessName: 'Owner Co', userId: 'uOwner', squareOnboarded: true, squareLocationId: 'L1', user: { email: 'owner@example.com' } } },
+    user: { email: 'vera@example.com' }, hub: { name: 'Market', organizer: { businessName: 'Owner Co', userId: 'uOwner', squareOnboarded: true, squareMerchantId: 'M1', squareAccessTokenEncrypted: 't', squareLocationId: 'L1', user: { email: 'owner@example.com' } } },
   };
   Object.assign(db, {
     vendorBoothRentChange: { findMany: jest.fn(async () => []) },

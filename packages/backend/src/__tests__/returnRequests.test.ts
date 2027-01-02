@@ -7,6 +7,7 @@ jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService
 
 import { prisma } from '../lib/prisma';
 import { getMyReceipts } from '../controllers/receiptController';
+import { redateSale, updateSale } from '../controllers/saleController';
 import { getOrganizerReturns, getReturnRequests, requestReturnHandler, resolveReturnHandler } from '../controllers/returnController';
 
 const RUN = `returns-${Date.now()}`;
@@ -188,6 +189,55 @@ describe('the window, on the receipt and for the request', () => {
   });
 });
 
+describe('new dates for a sale', () => {
+  const ahead = (hours: number) => ago(-hours);
+  const redate = (id: string, startDate: Date, endDate: Date) => call(redateSale, OWNER, { params: { id }, body: { startDate: startDate.toISOString(), endDate: endDate.toISOString() } });
+  const edit = (id: string, body: object) => call(updateSale, OWNER, { params: { id }, body });
+  const deadlineIn = async (id: string) => {
+    const { receipts } = (await call(getMyReceipts, SHOPPER)).body;
+    return Math.round((Date.parse(receipts.find((r: any) => r.purchase.id === id).items[0].returnDeadline) - Date.now()) / HOUR);
+  };
+  const saleOf = async (id: string) => (await prisma.purchase.findUnique({ where: { id } }))!.saleId!;
+
+  it.each([
+    ['the date picker', (id: string) => redate(id, ahead(100), ahead(150))],
+    ['the edit page', (id: string) => edit(id, { startDate: ahead(100).toISOString(), endDate: ahead(150).toISOString() })],
+  ])('moved with %s to later: what was sold in the first round keeps its deadline, what is sold now has the new one', async (_name, move) => {
+    const closed = await purchase({ startDate: ago(200), endDate: ago(150) }, { createdAt: ago(170) });
+    const saleId = await saleOf(closed);
+    const open = `${closed}-b`; // an auction win paid a day ago
+    await prisma.purchase.create({ data: { id: open, amount: 20, status: 'PAID', userId: SHOPPER, saleId, createdAt: ago(24), updatedAt: ago(20) } });
+    expect((await move(saleId)).statusCode).toBe(200);
+    expect(await prisma.sale.findUnique({ where: { id: saleId } })).toMatchObject({ endDate: expect.any(Date) });
+    expect([await deadlineIn(closed), await deadlineIn(open)]).toEqual([-102, 24]);
+    expect((await ask(closed)).body.code).toBe('RETURN_WINDOW_CLOSED');
+    expect((await ask(open)).statusCode).toBe(201);
+    expect(Math.round((Date.now() - (await prisma.purchase.findUnique({ where: { id: open } }))!.updatedAt.getTime()) / HOUR)).toBe(20);
+
+    const fresh = `${closed}-c`;
+    await prisma.purchase.create({ data: { id: fresh, amount: 20, status: 'PAID', userId: SHOPPER, saleId, createdAt: ago(1) } });
+    expect(await deadlineIn(fresh)).toBe(150 + 48);
+    // and once more
+    expect((await redate(saleId, ahead(300), ahead(350))).statusCode).toBe(200);
+    expect([await deadlineIn(closed), await deadlineIn(open), await deadlineIn(fresh)]).toEqual([-102, 24, 350 + 48]);
+  });
+
+  it('a sale that goes on for longer is the same sale: its end counts for everyone', async () => {
+    const id = await purchase({ startDate: ago(20), endDate: ahead(4) }, { createdAt: ago(10) });
+    expect((await redate(await saleOf(id), ago(20), ahead(28))).statusCode).toBe(200);
+    expect(await deadlineIn(id)).toBe(28 + 48);
+  });
+
+  it('a new title changes nothing, and a storefront that becomes a dated sale keeps the 30 days of what it sold', async () => {
+    const id = await purchase({ saleType: 'RETAIL', isOngoing: true, endDate: ahead(9000) }, { createdAt: ago(24 * 24) });
+    const old = await purchase({ endDate: ago(60) }, { createdAt: ago(70) });
+    expect((await edit(await saleOf(old), { title: 'Oak Street estate' })).statusCode).toBe(200);
+    expect(await prisma.purchase.findUnique({ where: { id: old } })).toMatchObject({ returnsUntil: null });
+    expect((await edit(await saleOf(id), { saleType: 'ESTATE', startDate: ago(2).toISOString(), endDate: ahead(20).toISOString() })).statusCode).toBe(200);
+    expect(await deadlineIn(id)).toBe(6 * 24);
+  });
+});
+
 describe('answering', () => {
   const requested = async (over: Record<string, unknown> = {}) => {
     const purchaseId = await purchase({}, over);
@@ -294,6 +344,40 @@ describe('answering', () => {
     expect(body.returnRequests).toHaveLength(100);
     expect(body.returnRequests[0]).toMatchObject({ id, settled: null });
     expect(new Set(body.returnRequests.map((r: any) => r.id)).size).toBe(100);
+  });
+
+  it('requests nobody answered before the refund do not push out the ones that still have to be refunded, or newer answers', async () => {
+    const approved = await requested();
+    await answer(approved.id, 'APPROVED');
+    await prisma.returnRequest.update({ where: { id: approved.id }, data: { requestedAt: ago(20) } });
+    const declined = await requested();
+    await answer(declined.id, 'DENIED');
+    const other = await purchase({}, { status: 'REFUNDED' });
+    await prisma.returnRequest.createMany({ data: Array.from({ length: 105 }, () => ({ purchaseId: other, reason: 'x', requestedAt: ago(10) })) });
+    const ids = (await call(getOrganizerReturns, OWNER)).body.returnRequests.map((r: any) => r.id);
+    expect(ids).toHaveLength(100);
+    expect(ids.slice(0, 2)).toEqual([approved.id, declined.id]);
+  });
+
+  it('at a register shared by booths a return can be approved for 30 days, and declined after that', async () => {
+    const hubId = `${RUN}-hub-${++n}`;
+    await prisma.saleHub.create({ data: { id: hubId, name: 'Mall', slug: hubId, organizerId: ORG, lat: 42, lng: -85 } as any });
+    await prisma.boothCartTransaction.create({ data: { id: `${hubId}-cart`, hubId } });
+    const [soon, late] = await Promise.all([29.9, 30.1].map(async (days, i) => {
+      const id = `${RUN}-purchase-${n}-${i}`;
+      await prisma.purchase.create({ data: { id, amount: 7, status: 'PAID', userId: SHOPPER, processor: 'SQUARE', boothCartTransactionId: `${hubId}-cart`, createdAt: ago(40 * 24) } });
+      return (await prisma.returnRequest.create({ data: { purchaseId: id, reason: 'x', requestedAt: ago(days * 24) } })).id;
+    }));
+    const rows = (await call(getOrganizerReturns, OWNER)).body.returnRequests;
+    expect(rows.map((r: any) => [r.id, r.approvalRefusal, Date.parse(r.refundUntil) > Date.now()])).toEqual([
+      [soon, null, true],
+      [late, 'A return at a register shared by booths can only be approved within 30 days of the request. You can still decline it.', false],
+    ]);
+    expect(rows[0].refundElsewhere).toBe("Refund it in the booth's Square Dashboard.");
+    expect(await answer(late, 'APPROVED')).toMatchObject({ statusCode: 409, body: { message: expect.stringMatching(/within 30 days of the request.*The shopper was not sent an answer\.$/) } });
+    expect(await prisma.returnRequest.findUnique({ where: { id: late } })).toMatchObject({ status: 'PENDING', resolvedAt: null });
+    expect((await answer(late, 'DENIED')).statusCode).toBe(200);
+    expect((await answer(soon, 'APPROVED')).statusCode).toBe(200);
   });
 
   it('something bought at a register shared by booths is answered by the organizer of the hub', async () => {

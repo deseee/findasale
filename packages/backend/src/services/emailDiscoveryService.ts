@@ -1,5 +1,4 @@
 import { Prisma } from '@prisma/client';
-import * as cheerio from 'cheerio';
 import { prisma } from '../lib/prisma';
 import { randomUUID } from 'crypto';
 import {
@@ -7,28 +6,27 @@ import {
   calibrateConfidence as sharedCalibrateConfidence,
   isGenericEmail as sharedIsGenericEmail,
   registrableDomain,
-  padHtmlForTextExtraction,
-  sanitizeEmailCandidate,
-  isMalformedCandidate,
-  extractEmailCandidatesFromText,
   type DiscoverySource,
 } from './emailProvenance';
 import { isBlockedWebsiteDomain } from '../config/domainBlocklist';
 import {
   shouldFetch,
   recordOutcome,
+  emailLookedForSince,
+  recordEmailLookup,
   isTerminal,
   createRunDedupGuard,
   type RunDedupGuard,
 } from './scraper/domainFetchState';
 import { fetchPublicUrl } from './scraper/publicPageFetch';
+import { scrapeSiteEmails, EMAIL_SCRAPE_USER_AGENT, type SiteOutcome } from './siteEmailScrape';
 import { getCronCursor, saveCronCursor, clearCronCursor } from '../lib/cronCursor';
 
 /**
  * Email Discovery Service — Free tier pipeline
  *
  * Stages (in order):
- * 1. Website scrape — extract mailto: links and email patterns from /contact, /about, /team pages
+ * 1. Website scrape — extract mailto: links and email patterns from /contact, /about, /team pages (siteEmailScrape.ts)
  * 2. Common pattern probe — generate candidate emails from business name + domain
  * 3. SMTP deliverability — validate via MX lookup + RCPT TO without sending
  *
@@ -54,6 +52,12 @@ const EMAIL_FORMAT_REGEX = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/;
  * Same rationale as the S1186 isGenericEmail consolidation — this file must not be
  * able to drift out of sync with the other extraction callers again.
  */
+
+/**
+ * A site that was read and shows no address we can use, or that turned us away, is left alone this long. Without it every
+ * run read the same 7,200 sites again: 2.5 hours a night for 0 to 4 addresses (2026-12-24 to 30).
+ */
+const LOOK_AGAIN_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
 // Minimum confidence required to write to the DB
 const MIN_CONFIDENCE_TO_STORE = 0.60;
@@ -230,97 +234,9 @@ function calibrateConfidence(
 const GENERIC_PATTERNS = SHARED_GENERIC_PATTERNS;
 export { GENERIC_PATTERNS, calibrateConfidence };
 
-/**
- * Stage 1: Website Contact Page Scraping
- * Extract mailto links and email patterns from contact pages
- */
-async function scrapeWebsiteEmails(domain: string): Promise<{ emails: string[]; fetchOk: boolean }> {
-  const contactPaths = ['/contact', '/contact-us', '/about', '/team', '/'];
-  const emails: string[] = [];
-  // Tracks whether ANY path returned a 2xx response. False => dead/403/404 domain.
-  let fetchOk = false;
-
-  for (const path of contactPaths) {
-    try {
-      const url = `https://${domain}${path}`;
-      const response = await fetchPublicUrl(url, {
-        timeoutMs: 5000,
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        },
-      });
-
-      if (!response.ok) continue;
-      fetchOk = true;
-
-      const html = response.body.toString('utf8');
-      const $ = cheerio.load(html);
-
-      // Extract mailto links (highest confidence)
-      $('a[href^="mailto:"]').each((_, el) => {
-        const href = $(el).attr('href');
-        if (href) {
-          const match = href.match(/mailto:([^?#\s]*)/);
-          if (match && match[1]) {
-            // 2026-08-12 fix: decode URL-encoding BEFORE trimming/validating — see
-            // decodeMailtoCandidate() doc for why (leading %20 / fully-encoded hrefs
-            // were being stored verbatim otherwise).
-            const candidate = sanitizeEmailCandidate(match[1]);
-            // Apply structural checks — malformed mailto hrefs are rare but do occur
-            if (!isMalformedCandidate(candidate)) {
-              emails.push(candidate);
-            }
-          }
-        }
-      });
-
-      // Extract emails from text content — preprocess first to strip markdown artifacts
-      //
-      // 2026-08-12 fix: cheerio's $('body').text() concatenates every descendant text
-      // node with no separator — pad tag boundaries first so two adjacent-but-unrelated
-      // text nodes (e.g. a phone number next to an email) can never touch. See
-      // padHtmlForTextExtraction() doc.
-      const spacedHtml = padHtmlForTextExtraction(html);
-      const rawText = cheerio.load(spacedHtml)('body').text();
-      emails.push(...extractEmailCandidatesFromText(rawText));
-
-      // Parse schema.org Person markup
-      $('script[type="application/ld+json"]').each((_, el) => {
-        try {
-          const schema = JSON.parse($(el).html() || '{}');
-          // 2026-11-23 fix: schema.org `email` is not guaranteed to be a string — it can
-          // legally be an array (multiple ContactPoints) or absent/object per the vocab.
-          // Pushing a non-string here crashed isJunkEmail()/isGenericEmail() downstream
-          // with "email.toLowerCase is not a function", which the outer try/catch in
-          // discoverEmail() swallowed as a silent per-organizer failure (confirmed live
-          // 2026-11-23, Railway deploy logs: TypeError at emailDiscoveryService.js:280).
-          // Only push when it's actually a string.
-          if (typeof schema.email === 'string') emails.push(schema.email);
-          if (typeof schema.founder?.email === 'string') emails.push(schema.founder.email);
-        } catch {
-          // Invalid JSON, skip
-        }
-      });
-
-      // If we found emails, stop searching other pages
-      if (emails.length > 0) break;
-    } catch (err) {
-      const url = `https://${domain}${path}`;
-      console.warn(`[emailDiscovery] scrape failed for ${url}: ${(err as Error).message}`);
-    }
-  }
-
-  // Deduplicate, filter generic patterns, and filter junk/blocklisted addresses.
-  // S1186: was a locally-reimplemented `.includes()` substring check (same bug as the one
-  // fixed in emailProvenance.ts's isGenericEmail) — now delegates to the shared,
-  // boundary-safe helper so this file can't drift out of sync with it again.
-  const filtered = [...new Set(emails)].filter(
-    (email) => !sharedIsGenericEmail(email) && !isJunkEmail(email)
-  );
-
-  return { emails: filtered, fetchOk };
-}
+/** Addresses that can be stored: not a shared mailbox, not a placeholder or a tracking artifact, each once. */
+const usableEmails = (emails: string[]): string[] =>
+  [...new Set(emails)].filter((email) => !sharedIsGenericEmail(email) && !isJunkEmail(email));
 
 /**
  * Extract the first email from a vCard array (RDAP entity format).
@@ -351,7 +267,7 @@ async function lookupRdapEmail(domain: string): Promise<string | null> {
     const rdapUrl = `https://rdap.org/domain/${encodeURIComponent(domain)}`;
     const response = await fetchPublicUrl(rdapUrl, {
       timeoutMs: 8000,
-      headers: { 'Accept': 'application/rdap+json, application/json' },
+      headers: { 'Accept': 'application/rdap+json, application/json', 'User-Agent': EMAIL_SCRAPE_USER_AGENT },
     });
 
     if (!response.ok) return null;
@@ -426,7 +342,7 @@ function generateEmailPatterns(
  */
 export async function discoverEmail(
   organizerId: string,
-  opts?: { dedup?: RunDedupGuard }
+  opts?: { dedup?: RunDedupGuard; onSite?: (outcome: SiteOutcome) => void }
 ): Promise<string | null> {
   try {
     const organizer = await prisma.organizer.findUnique({
@@ -480,15 +396,26 @@ export async function discoverEmail(
       return null;
     }
 
-    // Stage 1: Website scraping
-    const { emails: scrapedEmails, fetchOk } = await scrapeWebsiteEmails(domain);
-
-    // Record the fetch outcome. A dead/403/404 domain (no 2xx on any path) escalates the
-    // breaker; once TERMINAL, mark every organizer on this exact website exhausted.
-    const outcome = await recordOutcome(domain, fetchOk);
-    if (!fetchOk && outcome.status === 'TERMINAL') {
-      await markOrganizerWebsiteExhausted(organizerId, website);
+    // Anti-abuse gate 5: this site had no address for us, or wanted nothing to do with us, not long ago.
+    if (await emailLookedForSince(domain, new Date(Date.now() - LOOK_AGAIN_AFTER_MS))) {
+      return null;
     }
+
+    // Stage 1: Website scraping
+    const origin = `${/^http:/i.test(website) ? 'http' : 'https'}://${domain}`;
+    const site = await scrapeSiteEmails(origin);
+    opts?.onSite?.(site.outcome);
+    const scrapedEmails = usableEmails(site.emails);
+
+    // Record the fetch outcome. A site that can't be read escalates the breaker; once TERMINAL, mark every organizer on
+    // this exact website exhausted. Obeying robots.txt is no failure. The breaker is shared with the jobs that read sale
+    // pages, so a refusal rests the site there only as long as any failure does; the month's rest for a site that wanted
+    // nothing to do with this search is the email lookup below, which only this search reads.
+    if (site.outcome !== 'robots') {
+      const outcome = await recordOutcome(domain, site.outcome === 'read');
+      if (outcome.status === 'TERMINAL') await markOrganizerWebsiteExhausted(organizerId, website);
+    }
+    if (scrapedEmails.length === 0 && site.outcome !== 'unreachable') await recordEmailLookup(domain);
 
     if (scrapedEmails.length > 0) {
       const bestEmail = scrapedEmails[0];
@@ -663,6 +590,9 @@ export async function emailDiscoveryBatchJob(
   let processed = 0;
   let discovered = 0;
   let skipped = 0;
+  const sites: Record<SiteOutcome, number> = { read: 0, refused: 0, unreachable: 0, robots: 0 };
+  const asked = () => Object.values(sites).reduce((sum, n) => sum + n, 0);
+  const onSite = (outcome: SiteOutcome) => void sites[outcome]++;
 
   // One de-dup guard for the whole batch — each website domain is fetched at most once per run.
   const dedup = createRunDedupGuard();
@@ -678,6 +608,7 @@ export async function emailDiscoveryBatchJob(
             { websiteEnrichmentExhausted: false },
           ],
         },
+        orderBy: { id: 'asc' },
         take: batchSize,
         ...(cursor && { skip: 1, cursor: { id: cursor } }),
         select: { id: true },
@@ -709,10 +640,11 @@ export async function emailDiscoveryBatchJob(
       // (shouldFetch/recordOutcome), so only one organizer per shared domain per run ever
       // reaches the breaker's read-then-write calls. discoverEmail() itself is untouched.
       const CONCURRENCY = 8;
+      const askedBefore = asked();
       for (let i = 0; i < organizers.length; i += CONCURRENCY) {
         const chunk = organizers.slice(i, i + CONCURRENCY);
         const results = await Promise.all(
-          chunk.map((org) => discoverEmail(org.id, { dedup }))
+          chunk.map((org) => discoverEmail(org.id, { dedup, onSite }))
         );
         for (const email of results) {
           if (email) {
@@ -729,8 +661,8 @@ export async function emailDiscoveryBatchJob(
       // Persist cursor after this successful batch so a mid-run redeploy resumes here.
       await saveCronCursor(EMAIL_DISCOVERY_CRON_JOB_NAME, cursor ?? null, organizers.length);
 
-      // Delay before next batch
-      if (organizers.length === batchSize) {
+      // Delay before next batch, when this one asked any site at all
+      if (organizers.length === batchSize && asked() > askedBefore) {
         await new Promise((r) => setTimeout(r, delayMs));
       }
     } catch (err) {
@@ -739,9 +671,13 @@ export async function emailDiscoveryBatchJob(
     }
   }
 
-  if (processed > 0 && discovered === 0) {
-    console.warn(`[emailDiscovery] WARNING: processed ${processed} organizers but discovered 0 emails — check scrape stage`);
+  if (asked() > 0 && sites.read === 0) {
+    console.warn(`[emailDiscovery] WARNING: asked ${asked()} sites and could read none of them — check scrape stage`);
   }
-  console.log(`[emailDiscovery] Complete: ${discovered}/${processed} discovered, ${skipped} skipped`);
+  console.log(
+    `[emailDiscovery] Complete: ${discovered}/${processed} discovered, ${skipped} skipped. Asked ${asked()} sites: ` +
+      `${sites.read} read, ${sites.refused} refused us, ${sites.unreachable} unreachable, ${sites.robots} closed by robots.txt; ` +
+      `the rest were asked in the last 30 days or are resting after a failure`
+  );
   return { processed, discovered, skipped };
 }
