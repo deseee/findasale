@@ -449,6 +449,15 @@ describe('card payments that are refunded afterwards', () => {
       expect(hasHuntPass(user())).toBe(false);
     });
 
+    it('ends the same with XP from before the lifetime total was kept: what was really earned is what stays', async () => {
+      Object.assign(user(), { huntPassActive: false, huntPassExpiry: null });
+      table('pointsTransaction').push({ userId: FARMER, type: 'VISIT', points: 700, createdAt: new Date('2026-03-01') }, { userId: FARMER, type: 'RARITY_BOOST', points: -700, createdAt: new Date('2026-03-02') });
+      await everythingPaid();
+      await refundEverything();
+      expect(user().explorerRank).toBe('SCOUT'); // the 700
+      expect(hasHuntPass(user())).toBe(false);
+    });
+
     it('a Hunt Pass that was bought is not touched', async () => {
       await everythingPaid();
       await refundEverything();
@@ -541,6 +550,18 @@ describe('a rank, when the XP of a purchase goes back', () => {
       'A purchase that earned you XP was charged back, so its XP and the rank it brought went back. The Hunt Pass that came with Grandmaster ended with it.',
       'The dispute about a purchase that earned you XP is settled, so its XP and your rank are back.',
     ]);
+  });
+
+  it('a won dispute brings back the rank of a member whose XP only the ledger knows in full, also after they spent some', async () => {
+    table('pointsTransaction').push({ userId: FARMER, type: 'VISIT', points: 11990, createdAt: new Date('2026-03-01') });
+    Object.assign(user(), { explorerRank: 'SAGE', guildXp: 11990, lifetimeXpEarned: 0 });
+    await bought('p', 15);
+    expect(user().explorerRank).toBe('GRANDMASTER');
+    await xp.clawBackChargebackXp('p', FARMER);
+    expect(user().explorerRank).toBe('SAGE');
+    expect(await xp.spendXp(FARMER, 300, 'EARLY_ACCESS_BOOST')).toBe(true);
+    await xp.restoreChargebackXp('p', FARMER, 'd');
+    expect(user().explorerRank).toBe('GRANDMASTER');
   });
 
   it('winning one dispute brings back no rank that other refunds took', async () => {

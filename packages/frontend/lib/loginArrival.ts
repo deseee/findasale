@@ -69,6 +69,15 @@ export function signedInArrivalTarget(user: ArrivalUser | null | undefined, quer
   return hasRole(user, 'ORGANIZER') ? '/organizer/dashboard' : '/';
 }
 
+/**
+ * "Access denied" can come up while a sign-in is still settling. The page that was asked for, when this account may open it;
+ * null when it may not, or when nobody is signed in.
+ */
+export function pageToTryAgain(user: ArrivalUser | null | undefined, asked: string | string[] | undefined): string | null {
+  const target = safeReturnTo(asked, '');
+  return user && target && canStayOn(target, user) ? target : null;
+}
+
 /** A page that sends a signed-in visitor back to /login this soon after we sent them on would loop. */
 export const ARRIVAL_LOOP_WINDOW_MS = 10_000;
 
@@ -77,12 +86,14 @@ export function isArrivalLoop(lastRedirectAt: number, now: number): boolean {
 }
 
 const LAST_ARRIVAL_KEY = 'fas_login_arrival_at';
+/** Kept apart from the one above: "access denied" can follow an arrival at once. */
+export const LAST_RETRY_KEY = 'fas_access_retry_at';
 
 /** Records this redirect, and answers false when one just happened in this tab (show the form instead). */
-export function claimArrivalRedirect(now: number = Date.now()): boolean {
+export function claimArrivalRedirect(now: number = Date.now(), key: string = LAST_ARRIVAL_KEY): boolean {
   try {
-    if (isArrivalLoop(Number(sessionStorage.getItem(LAST_ARRIVAL_KEY)) || 0, now)) return false;
-    sessionStorage.setItem(LAST_ARRIVAL_KEY, String(now));
+    if (isArrivalLoop(Number(sessionStorage.getItem(key)) || 0, now)) return false;
+    sessionStorage.setItem(key, String(now));
     return true;
   } catch {
     return false; // storage blocked: no way to spot a loop, so leave the visitor on the form

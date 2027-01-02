@@ -8,7 +8,7 @@ const entry: GuideEntry = {
   priority: 3,
   relatedGuides: ['post-a-haul', 'bounties-shopper', 'crews'],
   videoUrl: undefined,
-  body: `The leaderboard shows who leads the FindA.Sale community. The Collector's League is the same idea for Hunt Pass members. Your permanent rank and your place on a board are two different things: understanding both helps you know what you're actually climbing toward.
+  body: `The leaderboard shows who leads the FindA.Sale community. The Collector's League is the same idea for Hunt Pass members. Your rank and your place on a board are two different things: understanding both helps you know what you're actually climbing toward.
 
 ---
 

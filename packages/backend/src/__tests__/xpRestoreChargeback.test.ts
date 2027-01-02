@@ -22,6 +22,7 @@ jest.mock('../lib/prisma', () => {
         ledger.push(data);
         return data;
       }),
+      aggregate: jest.fn(async () => ({ _sum: { points: 0 } })), // what the member earned, for their rank
     },
     user: {
       update: jest.fn(async ({ where, data }: any) => {

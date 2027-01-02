@@ -161,6 +161,17 @@ describe('an old payment that names no purchase', () => {
     expect(xp()).toBe(0);
   });
 
+  it('two of three had bought there: it counts for those two, and the third friend\'s bonus is paid', async () => {
+    addUser('third', new Date('2026-10-01'));
+    addReward('r3', 'third');
+    buy('p1', { saleId: 's1' });
+    buy('p2', { userId: 'other', saleId: 's1' });
+    buy('p3', { userId: 'third', saleId: 's2' });
+    oldPayment();
+    for (const id of ['r1', 'r2']) expect((await payReferralPurchaseReward(id)).state).toBe('ALREADY_PAID');
+    expect((await payReferralPurchaseReward('r3')).state).toBe('PAID');
+  });
+
   it('says nothing about a friend who came later', async () => {
     buy('p1', { saleId: 's2' });
     oldPayment({ createdAt: new Date('2026-09-01') });

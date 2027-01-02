@@ -568,7 +568,7 @@ function rankUpMessage(
 ): string {
   const base = `Congratulations! You've advanced to ${rank} rank. Keep hunting!`;
   if (rank !== 'GRANDMASTER' || !hasRankHuntPass({ ...user, explorerRank: rank })) return base;
-  let message = `${base} Hunt Pass is now included with your rank at no cost, and it does not expire.`;
+  let message = `${base} Hunt Pass is now included with your rank at no cost, for as long as you hold the rank.`;
   if (hasPaidHuntPass(user) && user.huntPassBillingProcessor === 'square' && !user.huntPassCancelAtPeriodEnd) {
     const next = new Date(user.huntPassExpiry!).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
     message += ` ${PAID_PASS_STILL_RENEWS} on ${next} until you cancel it on the Hunt Pass page.`;
@@ -600,14 +600,14 @@ async function sendRankNotice(userId: string, { type, title, body, link }: RankN
  * The only writer that raises User.explorerRank as XP is earned or spent: to newRank, never lower. The conditional write
  * means only one caller performs the raise, so the notice goes out exactly once, and that XP taken back since `user` was
  * read raises nothing. spent is what this caller just took off the balance. An account flagged for fraud earns no XP
- * (awardXp) and gets no rank either. notice null raises without telling.
+ * (awardXp) and gets no rank either. byLedger: the caller holds the member's lock and read newRank from the ledger. notice null raises without telling.
  */
 async function raiseStoredRank(
   userId: string,
   newRank: ExplorerRank,
   user: Parameters<typeof rankUpMessage>[1],
   tx?: SpendXpTx,
-  { spent = 0, notice }: { spent?: number; notice?: RankNotice | null } = {}
+  { spent = 0, byLedger = false, notice }: { spent?: number; byLedger?: boolean; notice?: RankNotice | null } = {}
 ): Promise<boolean> {
   if (user.fraudSuspect) return false;
   const stored = higherRank(user.explorerRank, null);
@@ -618,7 +618,7 @@ async function raiseStoredRank(
       id: userId,
       explorerRank: { in: RANK_ORDER.slice(0, RANK_ORDER.indexOf(newRank)) },
       fraudSuspect: false,
-      OR: [{ guildXp: { gte: RANK_THRESHOLDS[newRank] - spent } }, { lifetimeXpEarned: { gte: RANK_THRESHOLDS[newRank] } }],
+      ...(byLedger ? {} : { OR: [{ guildXp: { gte: RANK_THRESHOLDS[newRank] - spent } }, { lifetimeXpEarned: { gte: RANK_THRESHOLDS[newRank] } }] }),
     },
     data: { explorerRank: newRank },
   });
@@ -635,31 +635,42 @@ async function raiseStoredRank(
 }
 
 /**
+ * Everything a member ever earned and kept, spent or not. lifetimeXpEarned starts in April 2026: for who was here before
+ * that, only the ledger knows.
+ */
+async function earnedByLedger(tx: Prisma.TransactionClient, userId: string): Promise<number> {
+  const ledger = await tx.pointsTransaction.aggregate({
+    where: { userId, OR: [{ points: { gt: 0 }, type: { not: 'BOOST_REFUND' } }, { type: { in: CLAWBACK_TYPES } }] },
+    _sum: { points: true },
+  });
+  return ledger._sum.points ?? 0;
+}
+
+/**
  * The only writer that lowers User.explorerRank, called under the member's XP lock once XP of a purchase was taken back. That
  * XP was never really earned, and neither was a rank that only that XP reached; it would make Grandmaster and its free Hunt
  * Pass a matter of buying, waiting and asking for the money back. Everything else keeps a rank:
  *  - spending and expiry, because spent XP still counts as earned;
  *  - a stored rank above what the XP explained before the claw-back (older members, ranks from before XP was kept).
  * A paid Hunt Pass is a matter of its own columns and is not touched; the one included with Grandmaster ends with the rank.
- * `user` is the member after the claw-back, xpBefore what counted toward their rank before it (xpTowardRank).
+ * `user` is the member after the claw-back, xpBefore what counted toward their rank before it (xpTowardRank) and taken what
+ * was taken back. Before and after are measured the same way, the ledger included, so a second refund lowers a rank that the
+ * first one left standing.
  */
 async function lowerRankAfterClawBack(
   tx: Prisma.TransactionClient,
   userId: string,
   user: HuntPassUser,
   xpBefore: number,
+  taken: number,
   what: 'refunded' | 'charged back'
 ): Promise<void> {
   const stored = higherRank(user.explorerRank, null);
   const lowerThanStored = (xp: number) => RANK_ORDER.indexOf(rankForXp(xp)) < RANK_ORDER.indexOf(stored);
-  if (lowerThanStored(xpBefore) || !lowerThanStored(xpTowardRank(user))) return;
-  // lifetimeXpEarned starts in April 2026. For who was here before that, only the ledger knows what they earned and spent.
-  const ledger = await tx.pointsTransaction.aggregate({
-    where: { userId, OR: [{ points: { gt: 0 }, type: { not: 'BOOST_REFUND' } }, { type: { in: CLAWBACK_TYPES } }] },
-    _sum: { points: true },
-  });
-  const earned = Math.max(xpTowardRank(user), ledger._sum.points ?? 0);
-  if (!lowerThanStored(earned)) return;
+  if (!lowerThanStored(xpTowardRank(user))) return;
+  const ledger = await earnedByLedger(tx, userId);
+  const earned = Math.max(xpTowardRank(user), ledger);
+  if (!lowerThanStored(earned) || lowerThanStored(Math.max(xpBefore, ledger + taken))) return;
   const rank = rankForXp(earned);
   await tx.user.update({ where: { id: userId }, data: { explorerRank: rank } });
 
@@ -1305,6 +1316,7 @@ async function takeBackPurchaseXp(
       userId,
       { ...user, lifetimeXpEarned: user.lifetimeXpEarned - lifetime },
       xpTowardRank({ ...user, guildXp: user.guildXp + total }),
+      total,
       type === 'CHARGEBACK_XP_CLAWBACK' ? 'charged back' : 'refunded'
     );
     if (buyerId) await reopenReferralRewards(tx, userId, buyerId, new Set(rows.filter((row) => row.points > 0).map((row) => row.type)));
@@ -1361,8 +1373,10 @@ export async function restoreChargebackXp(
         description: `Chargeback dispute ${disputeId} won: XP restored for purchase ${purchaseId} ${lifetimeNote(lifetime)}`,
       },
     });
-    const rank = effectiveRank(user);
+    // By the ledger too, as lowerRankAfterClawBack went by it
+    const rank = higherRank(effectiveRank(user), rankForXp(await earnedByLedger(tx, userId)));
     await raiseStoredRank(userId, rank, user, tx, {
+      byLedger: true,
       notice: {
         type: 'RANK_CHANGED',
         title: `Your rank is ${rank} again`,

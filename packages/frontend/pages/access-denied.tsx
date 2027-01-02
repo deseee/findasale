@@ -1,12 +1,19 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useAuth } from '../components/AuthContext';
-import { loginPath } from '../lib/loginArrival';
+import { claimArrivalRedirect, LAST_RETRY_KEY, loginPath, pageToTryAgain } from '../lib/loginArrival';
 
 const AccessDenied = () => {
-  const { user } = useAuth();
-  const asked = useRouter().query.redirect; // the page they came from (accessDeniedPath)
+  const { user, isLoading } = useAuth();
+  const router = useRouter();
+  const asked = router.query.redirect; // the page they came from (accessDeniedPath)
+
+  // Someone whose sign-in had only just come through belongs on the page after all. Once: a page that refuses them again stays refused.
+  useEffect(() => {
+    const target = isLoading ? null : pageToTryAgain(user, asked);
+    if (target && claimArrivalRedirect(Date.now(), LAST_RETRY_KEY)) router.replace(target);
+  }, [user, isLoading, asked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Determine context-appropriate messaging based on user role (L-006)
   const isShopper = user?.role === 'USER';

@@ -26,9 +26,9 @@ const not = (state: Exclude<ReferralRewardResult['state'], 'PAID'>): ReferralRew
 type LedgerDb = Pick<Prisma.TransactionClient, 'pointsTransaction' | 'purchase' | 'referralReward'>;
 
 /**
- * The oldest payments name neither a purchase nor a friend. One belongs to the friend who had bought something at the sale it
- * names, when that is only one of the referrer's friends. Otherwise nobody can tell, so it counts for every reward the
- * referrer had at the time: rather one bonus too few than the same one twice.
+ * The oldest payments name neither a purchase nor a friend. One belongs to a friend who had bought something at the sale it
+ * names, so it counts for each of those. When none of them had, nobody can tell, and it counts for every reward the referrer
+ * had at the time: rather one bonus too few than the same one twice.
  */
 async function oldPaymentStandsFor(db: LedgerDb, reward: ReferralReward): Promise<boolean> {
   const old = await db.pointsTransaction.findMany({
@@ -45,7 +45,7 @@ async function oldPaymentStandsFor(db: LedgerDb, reward: ReferralReward): Promis
       select: { userId: true },
       distinct: ['userId'],
     });
-    if (buyers.length !== 1 || buyers[0].userId === reward.referredUserId) return true;
+    if (buyers.length === 0 || buyers.some((buyer) => buyer.userId === reward.referredUserId)) return true;
   }
   return false;
 }

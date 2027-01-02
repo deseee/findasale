@@ -110,7 +110,7 @@ const HuntPassModal = ({ isOpen, onClose, onSuccess }: HuntPassModalProps) => {
           <>
             <p className="mb-5 text-sm text-warm-700 dark:text-warm-200">
               {includedMessage ||
-                'Hunt Pass is included free with your Grandmaster rank and does not expire. There is nothing to buy.'}
+                'Hunt Pass is included free for as long as you hold Grandmaster rank. There is nothing to buy.'}
             </p>
             <button
               type="button"

@@ -828,7 +828,7 @@ export async function notifyPayingGrandmasters(): Promise<void> {
       userId: u.id,
       type: HUNT_PASS_INCLUDED_NOTICE,
       title: 'Hunt Pass is included with your rank',
-      body: `Your Grandmaster rank includes Hunt Pass at no cost, and it does not expire. ${PAID_PASS_STILL_RENEWS} a month until you cancel it on the Hunt Pass page. You keep every perk if you cancel.`,
+      body: `Your Grandmaster rank includes Hunt Pass at no cost, for as long as you hold the rank. ${PAID_PASS_STILL_RENEWS} a month until you cancel it on the Hunt Pass page. You keep every perk if you cancel.`,
       link: '/shopper/hunt-pass',
       channel: 'OPERATIONAL',
     })),

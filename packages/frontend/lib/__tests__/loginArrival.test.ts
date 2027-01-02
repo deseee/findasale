@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ARRIVAL_LOOP_WINDOW_MS, accessDeniedPath, isArrivalLoop, loginPath, setSigningOut, signedInArrivalTarget } from '../loginArrival';
+import { ARRIVAL_LOOP_WINDOW_MS, accessDeniedPath, isArrivalLoop, loginPath, pageToTryAgain, setSigningOut, signedInArrivalTarget } from '../loginArrival';
 
 const shopper = { role: 'USER', roles: ['USER'] };
 const organizer = { role: 'ORGANIZER', roles: ['USER', 'ORGANIZER'] };
@@ -159,4 +159,13 @@ test('no page sends a visitor to sign in without saying where they came from', (
   const bare = files('pages').filter((file) => /router\.(push|replace)\('\/login'\)/.test(fs.readFileSync(path.join(root, file), 'utf8')));
   assert.deepEqual(bare.sort(), ['pages/age-verify.tsx', 'pages/verify-email.tsx']);
   assert.match(fs.readFileSync(path.join(root, 'hooks/useRedirect.ts'), 'utf8'), /url === '\/login' \? loginPath\(\) : url/);
+});
+
+test('"access denied" that came up while a sign-in was settling leads on, for who may open the page only', () => {
+  const admin = { role: 'USER', roles: ['ADMIN'] };
+  assert.equal(pageToTryAgain(admin, '/admin/users?tab=xp'), '/admin/users?tab=xp');
+  assert.equal(pageToTryAgain({ role: 'ORGANIZER' }, '/admin/users'), null);
+  assert.equal(pageToTryAgain({ role: 'USER' }, '/organizer/dashboard'), null);
+  assert.equal(pageToTryAgain(null, '/admin/users'), null);
+  for (const elsewhere of ['https://example.org/admin', '//example.org', '/login', undefined]) assert.equal(pageToTryAgain(admin, elsewhere), null);
 });
