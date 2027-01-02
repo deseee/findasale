@@ -15,7 +15,7 @@ import { takeVisitorAiCall, recordVisitorVisionCall } from '../lib/visitorAiBudg
 import { captureUnmetDemand } from '../services/unmetDemandService';
 import { categoryPatterns, distinctNames, escapeLike } from '../utils/categoryFilter';
 import { saleDateFields, withSaleDateFields } from '../utils/saleTimeZone';
-import { markDateUnconfirmed } from '../lib/dateUnconfirmed';
+import { isDateUnconfirmed } from '../lib/dateUnconfirmed';
 import { stripImportBoilerplate } from '../lib/importBoilerplate';
 
 const router = Router();
@@ -218,6 +218,7 @@ router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, re
             isAuctionSale: true,
             saleType: true,
             sourceName: true,
+            scrapedMetadata: true, // only for the date flag below; never sent
             organizer: { select: { id: true, businessName: true, reputationTier: true, timezone: true } },
           },
           take,
@@ -253,7 +254,10 @@ router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, re
 
     res.json({
       query: q,
-      sales: await markDateUnconfirmed(salesPage.map((sale: any) => withSaleDateFields({ ...sale, description: stripImportBoilerplate(sale.description) }))),
+      sales: salesPage.map(({ scrapedMetadata, ...sale }: any) => ({
+        ...withSaleDateFields({ ...sale, description: stripImportBoilerplate(sale.description) }),
+        ...(isDateUnconfirmed(scrapedMetadata) ? { dateUnconfirmed: true } : {}),
+      })),
       hasMoreSales,
       asOf: saleNow.toISOString(),
       items: itemsResult,
