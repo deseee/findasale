@@ -9,15 +9,17 @@ export function isDateUnconfirmed(scrapedMetadata: unknown): boolean {
 }
 
 /** For lists that do not select scrapedMetadata: one narrow query marks the unconfirmed ones. A failure leaves them unmarked. */
-export async function markDateUnconfirmed<T extends { id: string }>(sales: T[]): Promise<(T & { dateUnconfirmed?: true })[]> {
+export async function markDateUnconfirmed<T extends object>(sales: T[]): Promise<(T & { dateUnconfirmed?: true })[]> {
   if (sales.length === 0) return sales;
+  // Gated sales are loosely typed; every one carries its id
+  const idOf = (sale: T) => (sale as { id: string }).id;
   try {
     const rows = await prisma.sale.findMany({
-      where: { id: { in: sales.map((s) => s.id) }, scrapedMetadata: { path: ['dateUnconfirmed'], equals: true } },
+      where: { id: { in: sales.map(idOf) }, scrapedMetadata: { path: ['dateUnconfirmed'], equals: true } },
       select: { id: true, scrapedMetadata: true },
     });
     const flagged = new Set(rows.filter((r) => isDateUnconfirmed(r.scrapedMetadata)).map((r) => r.id));
-    return sales.map((s) => (flagged.has(s.id) ? { ...s, dateUnconfirmed: true as const } : s));
+    return sales.map((s) => (flagged.has(idOf(s)) ? { ...s, dateUnconfirmed: true as const } : s));
   } catch (error) {
     console.error('[dateUnconfirmed] lookup failed:', error instanceof Error ? error.message : error);
     return sales;
