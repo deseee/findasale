@@ -16,7 +16,14 @@ interface SaleSummary {
  * The address without a sale in it (/organizer/label-composer, /organizer/trails), which the guides and the support
  * chat send organizers to. One draft or published sale goes straight to the tool; otherwise the organizer picks one.
  */
-const PickSaleFor = ({ tool, heading }: { tool: string; heading: string }) => {
+interface Props {
+  heading: string;
+  /** This page's own address, to come back to after signing in. */
+  self: string;
+  hrefFor: (saleId: string) => string;
+}
+
+const PickSaleFor = ({ heading, self, hrefFor }: Props) => {
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const isOrganizer =
@@ -31,9 +38,9 @@ const PickSaleFor = ({ tool, heading }: { tool: string; heading: string }) => {
   const open = data?.filter((s) => s.status === 'DRAFT' || s.status === 'PUBLISHED');
   const sales = open && open.length > 0 ? open : data;
   let target: string | null = null;
-  if (!authLoading && !user) target = `/login?redirect=/organizer/${tool}`;
+  if (!authLoading && !user) target = `/login?redirect=${self}`;
   else if (!authLoading && !isOrganizer) target = '/organizer/dashboard';
-  else if (open?.length === 1) target = `/organizer/${tool}/${open[0].id}`;
+  else if (open?.length === 1) target = hrefFor(open[0].id);
 
   useEffect(() => {
     if (target) router.replace(target);
@@ -63,7 +70,7 @@ const PickSaleFor = ({ tool, heading }: { tool: string; heading: string }) => {
               {sales.map((sale) => (
                 <li key={sale.id}>
                   <Link
-                    href={`/organizer/${tool}/${sale.id}`}
+                    href={hrefFor(sale.id)}
                     className="block break-words rounded-lg border border-warm-200 bg-white p-4 font-medium text-warm-900 hover:border-amber-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
                   >
                     {sale.title}

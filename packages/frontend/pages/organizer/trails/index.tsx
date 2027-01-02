@@ -1,5 +1,11 @@
 import PickSaleFor from '../../../components/PickSaleFor';
 
-const TrailsPickSale = () => <PickSaleFor tool="trails" heading="Treasure trails" />;
+const TrailsPickSale = () => (
+  <PickSaleFor
+    heading="Treasure trails"
+    self="/organizer/trails"
+    hrefFor={(saleId) => `/organizer/trails/${saleId}`}
+  />
+);
 
 export default TrailsPickSale;
