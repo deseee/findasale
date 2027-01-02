@@ -26,8 +26,7 @@ import {
   isNonIdentityHost,
 } from '../../config/domainBlocklist';
 import { triggerSaleAndCityRevalidation, citySlugFromCityState } from '../revalidationService';
-import { repairedSaleEnd, replaceSaleDays, sanitizeSaleDays } from '../../utils/saleDays';
-import { ALTERED_DATE_SOURCES } from '../../utils/saleTimeZone';
+import { replaceSaleDays, sanitizeSaleDays } from '../../utils/saleDays';
 
 export interface ScrapeJob {
   source: string;
@@ -2069,20 +2068,6 @@ export async function ingestScrapedListing(
       if (listing.scrapedMetadata.endSource !== 'event') endDate.setTime(startDate.getTime());
       startDate.setUTCHours(0, 0, 0, 0);
       endDate.setUTCHours(23, 59, 59, 0);
-    }
-    if (endDate < startDate && ALTERED_DATE_SOURCES.includes(listing.sourceName)) {
-      const reason = `Ends before it starts (start=${startDate.toISOString()}, end=${endDate.toISOString()}) -- not ingested`;
-      console.warn(`[scraper] INGEST REFUSED END BEFORE START source=${listing.sourceName} url=${listing.sourceUrl} :: ${reason}`);
-      return { status: 'skipped', reason };
-    }
-    // An end before the start is a fault in the source, whichever it is. Stored as is, the sale would be closed before it
-    // happens (jobs/saleAutoCloseCron.ts). Its own days, when the source gives them, say best when it ends.
-    const lastDay = sanitizeSaleDays(listing.saleDays).pop();
-    const repairedEnd = repairedSaleEnd({ startDate, endDate, state: listing.state ?? null, sourceName: listing.sourceName });
-    if (repairedEnd) {
-      const end = lastDay && lastDay.endsAt > startDate ? lastDay.endsAt : repairedEnd;
-      console.warn(`[scraper] INGEST END BEFORE START source=${listing.sourceName} url=${listing.sourceUrl} start=${startDate.toISOString()} end=${endDate.toISOString()} -> ${end.toISOString()}`);
-      endDate.setTime(end.getTime());
     }
     // Write the normalised Dates back so downstream reads of listing.startDate /
     // listing.endDate (dedupe, Prisma create/update payloads) are type-correct too.

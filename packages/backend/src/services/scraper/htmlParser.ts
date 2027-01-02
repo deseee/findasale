@@ -261,7 +261,6 @@ export function parseGarageSalesFinderListingWithReason(html: string): {
       }
     }
     if (!startDate || !endDate) return { listing: null, reason: 'no_dates' };
-    // As the page says them, also when the end is before the start: ingestScrapedListing refuses that listing (ALTERED_DATE_SOURCES)
 
     let photoUrls: string[] = $('img[itemprop="image"]')
       .map((_, el) => $(el).attr('src'))

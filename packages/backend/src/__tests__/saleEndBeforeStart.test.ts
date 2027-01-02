@@ -1,6 +1,6 @@
 /**
- * An imported sale whose end is before its start: never stored that way, and repaired where it already is, before the
- * hourly job closes it by that end. GarageSaleFinder sends us altered dates, so its sales are refused or left alone instead.
+ * An imported sale whose end is before its start: refused at the import, and repaired where it is already stored, before the
+ * hourly job closes it by that end. GarageSaleFinder sends us altered dates, so its stored sales are left alone.
  */
 const mockDb: any = {
   organizer: { findFirst: jest.fn(), findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), count: jest.fn() },
@@ -88,41 +88,33 @@ describe('at the import', () => {
     sourceName: 'Facebook Events', sourceUrl: 'https://www.example.com/s/1', ...extra,
   });
 
-  it('a new sale is stored with the end of its day', async () => {
-    expect((await ingestScrapedListing(listing(), 'org1')).status).toBe('created');
-    expect(mockDb.sale.create.mock.calls[0][0].data).toMatchObject({ startDate: d('2027-01-06T00:00:00Z'), endDate: d('2027-01-06T23:59:59Z') });
-    expect(mockCheckDuplicate.mock.calls[0][0].endDate).toEqual(d('2027-01-06T23:59:59Z'));
+  it.each([
+    ['a day without a time', {}],
+    ['one from GarageSaleFinder', { sourceName: 'GarageSaleFinder' }],
+    ['one whose own days say when it ends', {
+      sourceName: 'EstateSalesNet', startDate: '2027-01-08T14:00:00Z', endDate: '2027-01-01T19:00:00Z',
+      saleDays: [{ startsAt: '2027-01-08T14:00:00Z', endsAt: '2027-01-08T19:00:00Z' }],
+    }],
+  ])('a new sale that ends before it starts is refused and logged: %s', async (_what, extra) => {
+    expect(await ingestScrapedListing(listing(extra), 'org1')).toEqual({ status: 'failed', reason: expect.stringContaining('End before start') });
+    expect(mockDb.sale.create).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('INGEST DATE ORDER REJECT'));
   });
 
-  it('one from GarageSaleFinder is refused and logged, new or known', async () => {
-    const gsf = listing({ sourceName: 'GarageSaleFinder' });
-    expect(await ingestScrapedListing(gsf, 'org1')).toEqual({ status: 'skipped', reason: expect.stringContaining('Ends before it starts') });
-    mockCheckDuplicate.mockResolvedValue({ isDuplicate: true, existingSaleId: 's1', action: 'rollForward' });
-    mockDb.sale.findUnique.mockResolvedValue({ organizer: { isClaimed: false } });
-    expect((await ingestScrapedListing(listing({ sourceName: 'GarageSaleFinder' }), 'org1')).status).toBe('skipped');
-    for (const write of [mockDb.sale.create, mockDb.sale.update, mockDb.sale.updateMany]) expect(write).not.toHaveBeenCalled();
-    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('INGEST REFUSED END BEFORE START source=GarageSaleFinder url=https://www.example.com/s/1'));
-  });
-
-  it('any other from GarageSaleFinder comes in as before', async () => {
+  it('one that ends after it starts comes in as before', async () => {
     const day = { startDate: '2027-01-06T00:00:00.000Z', endDate: '2027-01-06T23:59:59.000Z', sourceName: 'GarageSaleFinder' };
     expect((await ingestScrapedListing(listing(day), 'org1')).status).toBe('created');
+    expect(mockDb.sale.create.mock.calls[0][0].data).toMatchObject({ startDate: d(day.startDate), endDate: d(day.endDate) });
   });
 
-  it('its own days say when it ends, if the source gives them', async () => {
-    const saleDays = [
-      { startsAt: '2027-01-08T14:00:00Z', endsAt: '2027-01-08T19:00:00Z' },
-      { startsAt: '2027-01-09T14:00:00Z', endsAt: '2027-01-09T19:00:00Z' },
-    ];
-    await ingestScrapedListing(listing({ sourceName: 'EstateSalesNet', startDate: '2027-01-08T14:00:00Z', endDate: '2027-01-01T19:00:00Z', saleDays }), 'org1');
-    expect(mockDb.sale.create.mock.calls[0][0].data.endDate).toEqual(d('2027-01-09T19:00:00Z'));
-  });
-
-  it('a recurring event moved to its next date is too', async () => {
+  it('dates the wrong way round are never written over a sale we hold', async () => {
     mockCheckDuplicate.mockResolvedValue({ isDuplicate: true, existingSaleId: 's1', action: 'rollForward' });
     mockDb.sale.findUnique.mockResolvedValue({ organizer: { isClaimed: false } });
-    await ingestScrapedListing(listing({ sourceName: 'Facebook Events', startDate: '2027-01-06T23:00:00Z', endDate: '2026-12-30T23:00:00Z' }), 'org1');
-    expect(mockDb.sale.update.mock.calls[0][0].data).toMatchObject({ startDate: d('2027-01-06T23:00:00Z'), endDate: d('2027-01-07T04:59:59Z') });
+    await ingestScrapedListing(listing({ startDate: '2027-01-06T23:00:00Z', endDate: '2026-12-30T23:00:00Z' }), 'org1');
+    for (const [call] of [...mockDb.sale.update.mock.calls, ...mockDb.sale.updateMany.mock.calls]) {
+      expect(call.data).not.toHaveProperty('endDate');
+      expect(call.data).not.toHaveProperty('startDate');
+    }
   });
 });
 
