@@ -187,7 +187,7 @@ export function saleAddressGateForViewer(
  * source site's street address and exact pin. Public responses only need the display keys the frontend
  * reads; everything else is dropped on every public path, whatever the address gate says.
  */
-const PUBLIC_SCRAPED_METADATA_KEYS = ['aiEnriched', 'hours_display', 'dateApproximate'] as const;
+const PUBLIC_SCRAPED_METADATA_KEYS = ['aiEnriched', 'hours_display', 'dateApproximate', 'dateUnconfirmed', 'dateChecked'] as const;
 export function publicScrapedMetadata(meta: unknown): Record<string, unknown> | null {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
   const out: Record<string, unknown> = {};
