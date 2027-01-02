@@ -114,8 +114,8 @@ const BOXES: ReadonlyArray<readonly [number, number, number, number]> = [
 // behind it is a house number. The other states' codes aren't ours, so any four digits do. The codes are capitals: "act 2027"
 // and "the sa 1950s" are words, not postcodes. In a title only Western Australia is looked for, the others are too like words
 // ("SA 2027 SPRING SALE" in San Antonio). A US ZIP code on the listing outweighs a postcode read out of text.
-const AUSTRALIAN_ADDRESS = /\b(?:WA[\s,]+6\d{3}|(?:NSW|VIC|QLD|SA|TAS|ACT)[\s,]+\d{4})(?![\dA-Za-z-])(?!\s+(?!australia)[a-z])/;
-const AUSTRALIAN_TITLE = /\bWA[\s,]+6\d{3}(?![\dA-Za-z-])(?!\s+(?!australia)[a-z])/;
+const AUSTRALIAN_ADDRESS = /\b(?:WA[\s,]+6\d{3}|(?:NSW|VIC|QLD|SA|TAS|ACT)[\s,]+\d{4})(?![\dA-Za-z-])(?!\s+(?!Australia|AUSTRALIA|australia)[A-Za-z])/;
+const AUSTRALIAN_TITLE = /\bWA[\s,]+6\d{3}(?![\dA-Za-z-])(?!\s+(?!Australia|AUSTRALIA|australia)[A-Za-z])/;
 const AUSTRALIAN_NAMED = /\bwestern australia\b/i;
 const US_ZIP = /^\s*\d{5}(?:-\d{4})?\s*$/;
 
