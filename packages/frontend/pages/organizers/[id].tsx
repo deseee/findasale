@@ -38,6 +38,7 @@ interface Sale {
   zip: string;
   startDate: string;
   endDate: string;
+  isOngoing?: boolean; // a storefront: always open
   saleTimeZone?: string;
   datesAreDayOnly?: boolean;
   photoUrls: string[];
@@ -190,7 +191,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer, endedSaleIds = [] }:
   );
 
   const isPastSale = (s: Sale): boolean =>
-    clientNow ? new Date(s.endDate) < clientNow : endedSaleIds.includes(s.id);
+    !s.isOngoing && (clientNow ? new Date(s.endDate) < clientNow : endedSaleIds.includes(s.id));
   const upcomingSales = organizer.sales.filter(s => !isPastSale(s));
   const pastSales = organizer.sales.filter(isPastSale);
 
@@ -985,7 +986,7 @@ export const getStaticProps: GetStaticProps<OrganizerPageProps> = async ({ param
   return {
     props: {
       endedSaleIds: Array.isArray(organizer.sales)
-        ? (organizer.sales as Sale[]).filter((s) => new Date(s.endDate) < generatedAt).map((s) => s.id)
+        ? (organizer.sales as Sale[]).filter((s) => !s.isOngoing && new Date(s.endDate) < generatedAt).map((s) => s.id)
         : [],
       // isFollowing is per-viewer -- ship a safe static default, corrected client-side.
       // Location privacy (2026-10-13): this page is ISR cached for anonymous visitors, so the

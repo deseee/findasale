@@ -53,6 +53,8 @@ export type SaleDateField = 'startDate' | 'endDate';
 
 /** What the functions below need from a sale. Required, so a query that forgets one doesn't compile. */
 export interface DatedSale {
+  /** A storefront that is always open. Its stored start and end are placeholders and are never shown. */
+  isOngoing?: boolean | null;
   startDate: Date | string;
   endDate: Date | string;
   state: string | null;
@@ -131,6 +133,7 @@ const WEEKDAY_AND_DATE: Intl.DateTimeFormatOptions = { weekday: 'short', month: 
 
 /** "Fri, Dec 18", or whatever `options` asks for, on the calendar at the sale. For emails, posts and printed sheets. */
 export function formatSaleDate(sale: DatedSale, field: SaleDateField, options: Intl.DateTimeFormatOptions = WEEKDAY_AND_DATE): string {
+  if (sale.isOngoing) return 'Always open';
   return new Date(sale[field]).toLocaleDateString('en-US', { ...options, timeZone: zoneOfDates(sale) });
 }
 
@@ -148,6 +151,7 @@ export function formatSaleDateRange(
   sale: DatedSale,
   { start = WEEKDAY_AND_DATE, end = start, separator = ' – ' }: { start?: Intl.DateTimeFormatOptions; end?: Intl.DateTimeFormatOptions; separator?: string } = {}
 ): string {
+  if (sale.isOngoing) return 'Always open';
   const last = formatSaleDate(sale, 'endDate', end);
   return isOneDaySale(sale) ? last : `${formatSaleDate(sale, 'startDate', start)}${separator}${last}`;
 }

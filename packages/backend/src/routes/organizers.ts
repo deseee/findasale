@@ -889,6 +889,7 @@ router.get('/me/sales', authenticate, async (req: AuthRequest, res: Response) =>
         status: true,
         startDate: true,
         endDate: true,
+        isOngoing: true, // a storefront: its stored dates are placeholders
         state: true,
         sourceName: true,
         saleType: true,
@@ -1264,6 +1265,7 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
             zip: true,
             startDate: true,
             endDate: true,
+            isOngoing: true, // a storefront: its stored dates are placeholders
             photoUrls: true,
             status: true,
             saleType: true,
@@ -1334,6 +1336,7 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
               zip: true,
               startDate: true,
               endDate: true,
+              isOngoing: true, // a storefront: its stored dates are placeholders
               photoUrls: true,
               status: true,
               saleType: true,

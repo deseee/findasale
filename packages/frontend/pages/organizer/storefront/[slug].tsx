@@ -64,6 +64,7 @@ interface Sale {
   description: string | null;
   startDate: string;
   endDate: string;
+  isOngoing?: boolean; // a storefront: always open
   saleTimeZone?: string;
   datesAreDayOnly?: boolean;
   address: string;
@@ -268,10 +269,10 @@ const OrganizerStorefront = () => {
   // — Status pill computation —
   const now = new Date();
   const activeSale = sales.find(
-    s => s.status === 'PUBLISHED' && new Date(s.startDate) <= now && new Date(s.endDate) >= now
+    s => s.status === 'PUBLISHED' && (s.isOngoing || (new Date(s.startDate) <= now && new Date(s.endDate) >= now))
   );
   const upcomingSale = sales.find(
-    s => s.status === 'PUBLISHED' && new Date(s.startDate) > now
+    s => s.status === 'PUBLISHED' && !s.isOngoing && new Date(s.startDate) > now
   );
   const storefrontStatus = activeSale ? 'open' : upcomingSale ? 'upcoming' : 'closed';
   const statusLabel =
@@ -640,8 +641,8 @@ const OrganizerStorefront = () => {
                     const featuredImage = sale.photoUrls?.[0];
                     const saleStart = new Date(sale.startDate);
                     const saleEnd = new Date(sale.endDate);
-                    const isLive = sale.status === 'PUBLISHED' && saleStart <= now && saleEnd >= now;
-                    const isArchived = sale.status !== 'PUBLISHED' || saleEnd < now;
+                    const isLive = sale.status === 'PUBLISHED' && (!!sale.isOngoing || (saleStart <= now && saleEnd >= now));
+                    const isArchived = sale.status !== 'PUBLISHED' || (!sale.isOngoing && saleEnd < now);
                     const dateStr = formatSaleDate(sale, 'startDate');
 
                     return (

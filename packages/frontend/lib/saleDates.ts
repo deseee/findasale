@@ -12,6 +12,8 @@
 type DateInput = string | Date | null | undefined;
 
 export interface SaleDates {
+  /** A storefront that is always open. Its stored start and end are placeholders and are never shown. */
+  isOngoing?: boolean | null;
   startDate?: DateInput;
   endDate?: DateInput;
   /** IANA zone from the API: the organizer's setting, else the one for the sale's state. */
@@ -100,8 +102,11 @@ export const SHORT_DAY_AND_YEAR: Intl.DateTimeFormatOptions = { ...SHORT_DAY, ye
 /** "12/18/2026" */
 export const NUMERIC_DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'numeric', day: 'numeric' };
 
-/** "Dec 18", or whatever `options` asks for. '' when there is no usable date. */
+const ALWAYS_OPEN = 'Always open';
+
+/** "Dec 18", or whatever `options` asks for. '' when there is no usable date. "Always open" for a storefront. */
 export function formatSaleDate(sale: SaleDates, field: SaleDateField, options: Intl.DateTimeFormatOptions = SHORT_DAY): string {
+  if (sale.isOngoing) return ALWAYS_OPEN;
   const d = toDate(sale[field]);
   return d ? d.toLocaleDateString('en-US', { ...options, timeZone: zoneFor(sale, field) }) : '';
 }
@@ -165,6 +170,7 @@ export function formatSaleDateRange(
     missing = '',
   }: { start?: Intl.DateTimeFormatOptions; end?: Intl.DateTimeFormatOptions; separator?: string; missing?: string } = {}
 ): string {
+  if (sale.isOngoing) return ALWAYS_OPEN;
   const last = formatSaleDate(sale, 'endDate', end) || missing;
   return isOneDaySale(sale) ? last : `${formatSaleDate(sale, 'startDate', start) || missing}${separator}${last}`;
 }
