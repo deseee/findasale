@@ -17,6 +17,7 @@ import { safeHref, UNTRUSTED_LINK_REL } from '../../../lib/safeUrl';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../../lib/platformFees';
 import { formatSaleDate } from '../../../lib/saleDates';
 import ClaimListingModal from '../../../components/ClaimListingModal';
+import DateUnconfirmedNote from '../../../components/DateUnconfirmedNote';
 
 interface Shopper {
   id: string;
@@ -59,6 +60,7 @@ interface BrandKitData {
 }
 
 interface Sale {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   description: string | null;
@@ -790,6 +792,7 @@ const OrganizerStorefront = () => {
                               {formatSaleDate(sale, 'startDate', { month: 'short', day: 'numeric', year: 'numeric' })}
                             </span>
                           )}
+                          <DateUnconfirmedNote sale={sale} />
                         </div>
                       </Link>
                     );

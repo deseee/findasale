@@ -5,6 +5,7 @@ import { getPersonalizedFeed } from '../services/discoveryService';
 import { regionConfig } from '../config/regionConfig';
 import { gateSalesForViewer } from '../lib/publicSaleGate';
 import { hideSourceName } from '../utils/saleTimeZone';
+import { markDateUnconfirmed } from '../lib/dateUnconfirmed';
 
 const router = Router();
 
@@ -37,7 +38,7 @@ router.get('/', feedLimiter, async (req: AuthRequest | Request, res: Response) =
     // before the sale starts (owner/admin always); everyone else gets city-level location.
     const top = sales.slice(0, 20).map(({ score, ...sale }) => sale); // Strip score from response
     res.json({
-      sales: gateSalesForViewer(top, (req as AuthRequest).user).map(hideSourceName),
+      sales: await markDateUnconfirmed(gateSalesForViewer(top, (req as AuthRequest).user).map(hideSourceName)),
       personalized,
       reason: personalized
         ? 'Ranked by your browsing history and followed organizers'

@@ -19,6 +19,7 @@ import { useClientNow } from '@/hooks/useClientNow';
 import { safeHref, UNTRUSTED_LINK_REL } from '@/lib/safeUrl';
 import { toPublicOrganizer, toPublicSaleList } from '@/lib/seo/publicSaleLocation';
 import { formatSaleDate } from '@/lib/saleDates';
+import DateUnconfirmedNote from '../../components/DateUnconfirmedNote';
 
 interface ScrapedMetadata {
   aiEnriched?: {
@@ -29,6 +30,7 @@ interface ScrapedMetadata {
 }
 
 interface Sale {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   description: string;
@@ -867,6 +869,7 @@ const SaleCard = ({ sale }: { sale: Sale }) => {
         <Link href={`/sales/${sale.id}`}>
           <h3 className="font-semibold text-sm text-warm-900 dark:text-gray-100 leading-snug line-clamp-1 mb-1">{sale.title}</h3>
           <p className="text-xs text-warm-500 dark:text-gray-400">{formatSaleDate(sale, 'startDate')}</p>
+          <DateUnconfirmedNote sale={sale} />
         </Link>
         {/* Enriched listing metadata for scraped sales */}
         {sale.scrapedMetadata?.aiEnriched && (

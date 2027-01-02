@@ -38,6 +38,7 @@ import {
 } from '@/lib/seo/cityData';
 import { computeSaleStats, buildLiveDataFaqs, CitySaleStats } from '@/lib/seo/cityStats';
 import CityLiveStats from '@/components/CityLiveStats';
+import DateUnconfirmedNote from '@/components/DateUnconfirmedNote';
 
 // ---------------------------------------------------------------------------
 // Prerender list — build-time static generation
@@ -74,6 +75,7 @@ const TOP_FLEA_MARKET_CITIES = [
 ];
 
 interface SaleListing {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   saleType: string;
@@ -363,6 +365,7 @@ export default function FleaMarketsCityPage({
                       <p className="text-xs text-warm-600 dark:text-warm-400">
                         {formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR })}
                       </p>
+                      <DateUnconfirmedNote sale={sale} />
 
                       {sale.address && (
                         <p className="text-xs text-warm-500 dark:text-warm-400 mt-1 truncate">

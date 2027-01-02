@@ -19,8 +19,10 @@ import Link from 'next/link';
 import { useClientNow } from '@/hooks/useClientNow';
 import ListingPhoto from '@/components/ListingPhoto';
 import WeekendEmailSignup from '../../components/WeekendEmailSignup';
+import DateUnconfirmedNote from '@/components/DateUnconfirmedNote';
 
 interface SaleListing {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   saleType: string;
@@ -242,6 +244,7 @@ export default function ThisWeekendPage({
                           ? 'Always open'
                           : formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR })}
                       </p>
+                      <DateUnconfirmedNote sale={sale} />
 
                       {sale.address && (
                         <p className="text-xs text-warm-500 dark:text-warm-400 mt-1 truncate">

@@ -16,6 +16,7 @@ import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { CREATOR_PROGRAM_DISPLAY, formatCents } from '../../lib/creatorProgram';
 import { formatSaleDate, NUMERIC_DATE } from '../../lib/saleDates';
+import DateUnconfirmedNote from '../../components/DateUnconfirmedNote';
 
 type CommissionState = 'PENDING' | 'APPROVED' | 'PAID' | 'REVERSED';
 
@@ -72,6 +73,7 @@ interface DashboardData {
 }
 
 interface PromotableSale {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   city: string | null;
@@ -424,6 +426,7 @@ const CreatorDashboard = () => {
                             {placeLine(sale)}
                             {sale.startDate ? ` · ${formatSaleDate(sale, 'startDate', NUMERIC_DATE)}` : ''}
                           </p>
+                          <DateUnconfirmedNote sale={sale} />
                         </div>
                         <button
                           type="button"

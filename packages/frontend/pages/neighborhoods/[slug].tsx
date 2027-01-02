@@ -16,8 +16,10 @@ import { getSaleImageUrl } from '../../lib/imageUtils';
 import { serverFetch } from '@/lib/serverFetch';
 import { toPublicSaleList, formatPublicLocation } from '@/lib/seo/publicSaleLocation';
 import { formatSaleDateRange } from '@/lib/saleDates';
+import DateUnconfirmedNote from '../../components/DateUnconfirmedNote';
 
 interface NeighborhoodSale {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   description: string | null;
@@ -182,6 +184,7 @@ const NeighborhoodPage = ({ slug, name, description, sales, total }: Props) => {
                       <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">
                         📅 {formatSaleDateRange(sale, { start: WEEKDAY_AND_DATE })}
                       </p>
+                      <DateUnconfirmedNote sale={sale} />
 
                       <p className="text-xs text-warm-500 dark:text-warm-400 mt-0.5 truncate">
                         📍 {formatPublicLocation({ address: sale.address, city: sale.city })}

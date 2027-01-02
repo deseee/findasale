@@ -58,6 +58,7 @@ import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { saleDateFields } from '../utils/saleTimeZone';
 import { canAccessOrganizerSales } from '../utils/saleStaffAccess';
 import { listSitemapSales } from '../utils/thinSale'; // 2026-11-19: thin sales stay out of the sitemap
+import { isDateUnconfirmed } from '../lib/dateUnconfirmed';
 
 const router = Router();
 
@@ -286,6 +287,7 @@ router.get('/by-city/:citySlug', async (req, res) => {
         ...rest,
         ...(rest.organizer ? { organizer } : {}),
         ...saleDateFields(s), // saleTimeZone and datesAreDayOnly: how the page shows startDate and endDate
+        ...(isDateUnconfirmed(scrapedMetadata) ? { dateUnconfirmed: true } : {}), // the card says to check with the organizer
         startDate: s.startDate instanceof Date ? s.startDate.toISOString() : s.startDate,
         endDate: s.endDate instanceof Date ? s.endDate.toISOString() : s.endDate,
         photoUrl: s.photoUrls?.[0] ?? null,

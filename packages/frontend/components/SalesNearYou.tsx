@@ -4,8 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../lib/api';
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import { formatPublicLocation } from '@/lib/seo/publicSaleLocation';
+import DateUnconfirmedNote from './DateUnconfirmedNote';
 
 interface Sale {
+  scrapedMetadata?: Record<string, unknown> | null;
   id: string;
   title: string;
   startDate: string;
@@ -33,7 +35,7 @@ const SalesNearYou: React.FC = () => {
         },
       });
       // In a real app, filter by distance using user's geolocation
-      return (res.data || []).slice(0, 3) as Sale[];
+      return (res.data?.sales || []).slice(0, 3) as Sale[];
     },
   });
 
@@ -91,6 +93,7 @@ const SalesNearYou: React.FC = () => {
               <p className="text-xs text-warm-500 mb-2">
                 Starts {formatDistanceToNow(parseISO(sale.startDate), { addSuffix: true })}
               </p>
+              <DateUnconfirmedNote sale={sale} className="!mt-0 mb-2" />
               {formatPublicLocation(sale) && (
                 <p className="text-xs text-warm-600 dark:text-warm-400 truncate">
                   📍 {formatPublicLocation(sale)}

@@ -5,6 +5,7 @@ import { redis } from '../lib/redis'; // graceful Redis cache (in-memory fallbac
 import { GATE_ORGANIZER_SELECT, gateSalesForViewer } from '../lib/publicSaleGate';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 import { hideSourceName } from '../utils/saleTimeZone';
+import { markDateUnconfirmed } from '../lib/dateUnconfirmed';
 
 export const getTrendingItems = async (req: Request, res: Response) => {
   try {
@@ -136,7 +137,8 @@ export const getTrendingSales = async (req: Request, res: Response) => {
 
     // Transform response to include follower count via relationship (shape unchanged)
     // Cached and anonymous: always gated as a signed-out viewer (no street address, coarse lat/lng).
-    const salesWithFollowers = gateSalesForViewer(sales, undefined, [], now).map(hideSourceName).map((sale) => ({
+    const markedSales = await markDateUnconfirmed(gateSalesForViewer(sales, undefined, [], now).map(hideSourceName));
+    const salesWithFollowers = markedSales.map((sale) => ({
       ...sale,
       _count: {
         ...sale._count,

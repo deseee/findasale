@@ -15,6 +15,8 @@ import { takeVisitorAiCall, recordVisitorVisionCall } from '../lib/visitorAiBudg
 import { captureUnmetDemand } from '../services/unmetDemandService';
 import { categoryPatterns, distinctNames, escapeLike } from '../utils/categoryFilter';
 import { saleDateFields, withSaleDateFields } from '../utils/saleTimeZone';
+import { markDateUnconfirmed } from '../lib/dateUnconfirmed';
+import { stripImportBoilerplate } from '../lib/importBoilerplate';
 
 const router = Router();
 
@@ -251,7 +253,7 @@ router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, re
 
     res.json({
       query: q,
-      sales: salesPage.map((sale: any) => withSaleDateFields(sale)),
+      sales: await markDateUnconfirmed(salesPage.map((sale: any) => withSaleDateFields({ ...sale, description: stripImportBoilerplate(sale.description) }))),
       hasMoreSales,
       asOf: saleNow.toISOString(),
       items: itemsResult,

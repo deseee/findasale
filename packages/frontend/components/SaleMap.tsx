@@ -15,6 +15,7 @@ export interface SalePin {
   endDate: string;
   saleTimeZone?: string;
   datesAreDayOnly?: boolean;
+  dateUnconfirmed?: boolean;
   organizerName: string;
   photoUrl?: string;
   status?: 'active' | 'upcoming-soon' | 'upcoming';

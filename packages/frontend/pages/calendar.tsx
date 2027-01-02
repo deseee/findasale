@@ -9,8 +9,10 @@ import api from '../lib/api';
 import { saleDayKey, formatSaleDateRange } from '../lib/saleDates';
 import Skeleton from '../components/Skeleton';
 import RemindMeButton from '../components/RemindMeButton';
+import DateUnconfirmedNote from '../components/DateUnconfirmedNote';
 
 interface Sale {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   startDate: string;
@@ -250,6 +252,7 @@ const CalendarPage = () => {
                     <span className="text-blue-500 dark:text-blue-400 text-xs whitespace-nowrap">
                       {formatSaleDateRange(sale)}
                     </span>
+                    <DateUnconfirmedNote sale={sale} className="!mt-0 whitespace-nowrap" />
                   </Link>
                 ))}
               </div>
@@ -290,6 +293,7 @@ const CalendarPage = () => {
                           >
                             <p className="font-semibold text-amber-900 dark:text-amber-300 line-clamp-1">{sale.title}</p>
                             <p className="text-sm text-amber-700 dark:text-amber-400">{sale.city}, {sale.state}</p>
+                            <DateUnconfirmedNote sale={sale} />
                           </Link>
                           <div className="mt-2 pt-2 border-t border-amber-200 dark:border-amber-900/30">
                             <RemindMeButton saleId={sale.id} saleName={sale.title} />
@@ -347,6 +351,7 @@ const CalendarPage = () => {
                             >
                               {sale.title}
                             </Link>
+                            <DateUnconfirmedNote sale={sale} />
                             <div className="mt-1">
                               <RemindMeButton saleId={sale.id} saleName={sale.title} />
                             </div>

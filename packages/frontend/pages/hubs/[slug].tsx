@@ -34,6 +34,7 @@ import dynamic from 'next/dynamic';
 import { format, parseISO } from 'date-fns';
 import { useHub, type HubLinkedSale } from '../../hooks/useHubs';
 import { formatSaleDate } from '../../lib/saleDates';
+import DateUnconfirmedNote from '../../components/DateUnconfirmedNote';
 
 // Same no-SSR dynamic import pattern used everywhere else SaleMap is rendered
 // (components/SaleMap.tsx wraps SaleMapInner the same way) — Leaflet cannot run
@@ -176,6 +177,7 @@ export default function HubLandingPage() {
                           <> · {formatSaleDates(hub.sale)}</>
                         )}
                       </span>
+                      <DateUnconfirmedNote sale={hub.sale} />
                     </span>
                     <span aria-hidden="true" className="shrink-0 text-amber-700 dark:text-amber-300 font-semibold">
                       →

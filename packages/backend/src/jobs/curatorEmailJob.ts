@@ -11,6 +11,7 @@ import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { suppressionService } from '../services/suppressionService';
 import { escapeHtml } from '../utils/htmlEscape';
 import { formatSaleDateRange } from '../utils/saleTimeZone';
+import { isDateUnconfirmed } from '../lib/dateUnconfirmed';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -25,6 +26,7 @@ interface UpcomingSale {
   endDate: Date;
   sourceName: string | null;
   isOngoing: boolean;
+  scrapedMetadata?: unknown;
 }
 
 const buildDigestHtml = (
@@ -46,6 +48,7 @@ const buildDigestHtml = (
           <span style="font-size:13px; color:#6b5f52;">
             📍 ${escapeHtml(s.city)}, ${escapeHtml(s.state)} &nbsp;·&nbsp;
             ${s.isOngoing ? 'Always open' : formatSaleDateRange({ ...s, organizer })}
+            ${isDateUnconfirmed(s.scrapedMetadata) ? '<br/>Check date with organizer' : ''}
           </span>
         </td>
         <td style="padding:14px 0; border-bottom:1px solid #e8e0d8; text-align:right; white-space:nowrap;">
@@ -158,7 +161,7 @@ export const sendWeeklyCuratorDigest = async (): Promise<void> => {
           startDate: { gte: now, lte: sevenDaysOut },
         },
         orderBy: { startDate: 'asc' },
-        select: { id: true, title: true, city: true, state: true, startDate: true, endDate: true, sourceName: true, isOngoing: true },
+        select: { id: true, title: true, city: true, state: true, startDate: true, endDate: true, sourceName: true, isOngoing: true, scrapedMetadata: true },
       },
     },
   });

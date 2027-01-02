@@ -5,6 +5,7 @@ import { AuthRequest } from '../middleware/auth';
 import { saleDateFields } from '../utils/saleTimeZone';
 import { pinToSave } from '../lib/addressPin';
 import { geocodeAddressWithStatus } from '../services/geocodingService';
+import { isDateUnconfirmed } from '../lib/dateUnconfirmed';
 
 // Haversine distance calculation (kilometers)
 function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -167,7 +168,7 @@ export async function getPublicHubVendors(hubId: string): Promise<Array<{ boothN
     .sort((a, b) => a.boothNumber.localeCompare(b.boothNumber, undefined, { numeric: true, sensitivity: 'base' }));
 }
 
-export type HubPublicSale = { id: string; title: string; startDate: Date; endDate: Date; isOngoing: boolean; saleTimeZone: string; datesAreDayOnly?: boolean };
+export type HubPublicSale = { id: string; title: string; startDate: Date; endDate: Date; isOngoing: boolean; saleTimeZone: string; datesAreDayOnly?: boolean; dateUnconfirmed?: boolean };
 
 /** Max distance (km) between a hub pin and a sale pin for the two to count as the same venue. */
 const HUB_SALE_MAX_KM = 2;
@@ -197,7 +198,7 @@ export async function findHubPublicSale(
     },
     select: {
       id: true, title: true, startDate: true, endDate: true, isOngoing: true, lat: true, lng: true, state: true,
-      sourceName: true, organizer: { select: { timezone: true } },
+      sourceName: true, organizer: { select: { timezone: true } }, scrapedMetadata: true,
     },
     orderBy: { startDate: 'asc' },
     take: 50,
@@ -211,6 +212,7 @@ export async function findHubPublicSale(
     endDate: s.endDate,
     isOngoing: s.isOngoing,
     ...saleDateFields(s),
+    ...(isDateUnconfirmed(s.scrapedMetadata) ? { dateUnconfirmed: true } : {}),
   });
 
   const hubHasPin = typeof hub.lat === 'number' && typeof hub.lng === 'number';

@@ -56,6 +56,7 @@ export interface HubVendor {
 
 /** The hub's published FLEA_MARKET sale; inventory is browsed on that sale's page. */
 export interface HubLinkedSale {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   startDate: string;

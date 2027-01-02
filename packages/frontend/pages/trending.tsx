@@ -8,6 +8,7 @@ import { getSaleImageUrl, getItemImageUrl, isCloudinaryUrl } from '../lib/imageU
 import { formatSaleDate } from '../lib/saleDates';
 import ItemCard from '../components/ItemCard';
 import { SkeletonCard, SkeletonSaleCard } from '../components/SkeletonCards';
+import DateUnconfirmedNote from '../components/DateUnconfirmedNote';
 
 interface TrendingItem {
   id: string;
@@ -21,6 +22,7 @@ interface TrendingItem {
 }
 
 interface TrendingSale {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   city: string;
@@ -113,6 +115,7 @@ export default function TrendingPage() {
                           <span>📦 {sale._count.items} items</span>
                           <span>📅 {formatSaleDate(sale, 'startDate')}</span>
                         </div>
+                        <DateUnconfirmedNote sale={sale} />
                       </div>
                     </div>
                   </Link>

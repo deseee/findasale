@@ -32,6 +32,7 @@ import {
 import { createNotification } from './notificationService';
 import { squareAppFeeNetOfProcessingCents } from '../utils/feeCalculator';
 import { withSaleDateFields } from '../utils/saleTimeZone';
+import { markDateUnconfirmed } from '../lib/dateUnconfirmed';
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -271,7 +272,7 @@ export async function listPromotableSales(creatorUserId: string, q: unknown, lim
     orderBy: { startDate: 'asc' },
     take: Math.min(Math.max(limit, 1), 25),
   });
-  return sales.map(withSaleDateFields);
+  return markDateUnconfirmed(sales.map(withSaleDateFields));
 }
 
 // ---------------------------------------------------------------------------
