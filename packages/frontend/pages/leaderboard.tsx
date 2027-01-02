@@ -106,10 +106,10 @@ const Leaderboard = ({
           </div>
 
           {/* Tab Navigation */}
-          <div className="flex sm:gap-4 mb-8 border-b border-warm-300 dark:border-gray-700 dark:bg-gray-800 dark:text-warm-100">
+          <div className="grid grid-cols-3 sm:flex sm:gap-4 mb-8 border-b border-warm-300 dark:border-gray-700 dark:bg-gray-800 dark:text-warm-100">
             <button
               onClick={() => setActiveTab('shoppers')}
-              className={`flex-1 sm:flex-none px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
+              className={`min-w-0 px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
                 activeTab === 'shoppers'
                   ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-600 dark:border-amber-400'
                   : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-100'
@@ -119,7 +119,7 @@ const Leaderboard = ({
             </button>
             <button
               onClick={() => setActiveTab('organizers')}
-              className={`flex-1 sm:flex-none px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
+              className={`min-w-0 px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
                 activeTab === 'organizers'
                   ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-600 dark:border-amber-400'
                   : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-100'
@@ -129,7 +129,7 @@ const Leaderboard = ({
             </button>
             <button
               onClick={() => setActiveTab('scouts')}
-              className={`flex-1 sm:flex-none px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
+              className={`min-w-0 px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
                 activeTab === 'scouts'
                   ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-600 dark:border-amber-400'
                   : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-100'
@@ -176,7 +176,7 @@ const Leaderboard = ({
                       </div>
 
                       {/* Badges: on a phone they have their own line, under the name */}
-                      <div className="flex gap-2 basis-full pl-14 sm:basis-auto sm:pl-0">
+                      <div className="flex gap-2 w-full basis-full pl-14 sm:w-auto sm:basis-auto sm:pl-0">
                         {(shopper.badges?.length ?? 0) > 0 ? (
                           shopper.badges?.slice(0, 3).map((badge) => (
                             <div

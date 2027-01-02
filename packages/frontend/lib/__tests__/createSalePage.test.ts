@@ -426,6 +426,7 @@ test('the "is live" message is in view, and its heading has the focus', async ()
   await tab.fill('Weekend sale', '12 Oak St', '2099-05-01');
   scrolledTo = null; // the last step, scrolled down to its button
   await tab.publish();
+  await new Promise((done) => window.setTimeout(done, 10)); // one tick after the dialog has moved the focus
   assert.deepEqual(scrolledTo, [0, 0]);
   assert.equal(window.document.activeElement?.tagName, 'H1');
   assert.match(window.document.activeElement.textContent, /Weekend sale is live/);

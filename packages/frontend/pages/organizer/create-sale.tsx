@@ -3150,7 +3150,7 @@ const CreateSalePage: React.FC = () => {
       const { id, status, record } = await ensureServerSale(buildPayload(toSave));
       wizardIsDone(record);
       showToast(status === 'PUBLISHED' ? 'This sale is already live. Add items next.' : next === 'preview-sale' ? 'Draft saved.' : 'Draft saved. Add items next.', 'success');
-      router.push(`/organizer/${status === 'PUBLISHED' ? 'add-items' : next}/${id}`);
+      router.push(status !== 'PUBLISHED' && next === 'preview-sale' ? `/organizer/preview-sale/${id}` : `/organizer/add-items/${id}`);
     } catch (error: unknown) {
       saveDraft();
       if (showLocationRefused(error)) return;

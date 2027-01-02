@@ -47,7 +47,7 @@ export function SaleCityLinks({ city, state }: { city?: string | null; state?: s
   return (
     <div className="border-t border-warm-200 dark:border-gray-700 bg-warm-50 dark:bg-gray-900 py-6 px-4 mt-4">
       <div className="max-w-4xl mx-auto">
-        <p className="text-xs font-semibold uppercase tracking-wider text-warm-400 dark:text-gray-500 mb-3">
+        <p className="text-xs font-semibold uppercase tracking-wider text-warm-500 dark:text-gray-500 mb-3">
           More in {city}, {state}
         </p>
         <div className="flex flex-wrap gap-2">
