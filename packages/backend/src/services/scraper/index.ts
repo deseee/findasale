@@ -27,7 +27,6 @@ import {
 } from '../../config/domainBlocklist';
 import { triggerSaleAndCityRevalidation, citySlugFromCityState } from '../revalidationService';
 import { replaceSaleDays, sanitizeSaleDays } from '../../utils/saleDays';
-import { stripImportBoilerplate } from '../../lib/importBoilerplate';
 
 export interface ScrapeJob {
   source: string;
@@ -2049,8 +2048,6 @@ export async function ingestScrapedListing(
     // instead of each call site needing its own `instanceof Date ? ... : new Date(...)`
     // guard (the 2026-07-19 ~30h silent-zeroed-ingest outage was exactly one such
     // unguarded call site; dedupe.ts:301 was a second, still-live one).
-    // A source's appended boilerplate is never stored (lib/importBoilerplate.ts).
-    listing.description = stripImportBoilerplate(listing.description);
     const startDate = listing.startDate instanceof Date ? listing.startDate : new Date(listing.startDate as any);
     const endDate = listing.endDate instanceof Date ? listing.endDate : new Date(listing.endDate as any);
     const startValid = !!listing.startDate && !isNaN(startDate.getTime());

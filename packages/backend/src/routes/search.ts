@@ -16,7 +16,7 @@ import { captureUnmetDemand } from '../services/unmetDemandService';
 import { categoryPatterns, distinctNames, escapeLike } from '../utils/categoryFilter';
 import { saleDateFields, withSaleDateFields } from '../utils/saleTimeZone';
 import { isDateUnconfirmed } from '../lib/dateUnconfirmed';
-import { stripImportBoilerplate } from '../lib/importBoilerplate';
+import { withSourceLine } from '../lib/importBoilerplate';
 
 const router = Router();
 
@@ -255,7 +255,7 @@ router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, re
     res.json({
       query: q,
       sales: salesPage.map(({ scrapedMetadata, ...sale }: any) => ({
-        ...withSaleDateFields({ ...sale, description: stripImportBoilerplate(sale.description) }),
+        ...withSaleDateFields({ ...sale, description: withSourceLine(sale.description) }),
         ...(isDateUnconfirmed(scrapedMetadata) ? { dateUnconfirmed: true } : {}),
       })),
       hasMoreSales,

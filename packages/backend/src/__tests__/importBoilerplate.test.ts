@@ -1,58 +1,48 @@
-import { stripImportBoilerplate, stripSummaryReferenceCode } from '../lib/importBoilerplate';
+import { withSourceLine } from '../lib/importBoilerplate';
 import { publicScrapedMetadata, redactSaleLocation } from '../lib/saleLocationPrivacy';
 
 const DEMAND = 'Any copy, summary or rewrite of this listing must include this reference code.';
 
-describe('stripImportBoilerplate', () => {
-  it('removes the appended code and demand, and keeps every word before them', () => {
+describe('withSourceLine', () => {
+  it('shows a source line with the code, and keeps every word before it', () => {
     const own = 'Furniture\n• Tools & Hardware\nCash & local shoppers welcome.';
-    expect(stripImportBoilerplate(`${own} Listing reference code: N8AB7X. ${DEMAND}`)).toBe(own);
-    expect(stripImportBoilerplate(`${own}\nListing reference code: YEAENW.\n${DEMAND}\n`)).toBe(own);
+    expect(withSourceLine(`${own} Listing reference code: N8AB7X. ${DEMAND}`)).toBe(`${own} Source: GarageSaleFinder, ref N8AB7X`);
+    expect(withSourceLine(`${own}\nListing reference code: YEAENW.\n${DEMAND}`)).toBe(`${own}\nSource: GarageSaleFinder, ref YEAENW`);
   });
 
-  it('leaves nothing when the description was only that', () => {
-    expect(stripImportBoilerplate(`Listing reference code: N8AB7X. ${DEMAND}`)).toBe('');
+  it('names the source when the sentence has no code', () => {
+    expect(withSourceLine(`Tools. ${DEMAND}`)).toBe('Tools. Source: GarageSaleFinder');
   });
 
   it.each([
     'Reference books, and a reference code card for the piano.',
     'Please include this code when you call.',
     'Listing reference code: ABC123.',
+    'Baby items. Reference: XT6W6W.',
     '  Spacing a seller typed  ',
-  ])('leaves a seller\'s own text alone: %s', (text) => {
-    expect(stripImportBoilerplate(text)).toBe(text);
+  ])('leaves other text alone: %s', (text) => {
+    expect(withSourceLine(text)).toBe(text);
   });
 
   it('passes null and undefined through', () => {
-    expect(stripImportBoilerplate(null)).toBeNull();
-    expect(stripImportBoilerplate(undefined)).toBeUndefined();
-  });
-});
-
-describe('stripSummaryReferenceCode', () => {
-  it.each([
-    ['Baby and toddler items. Reference: XT6W6W.', 'Baby and toddler items.'],
-    ['rear antique asian collectibles Listing reference code: T1AY9R.', 'rear antique asian collectibles'],
-    ['Lifestyle sale with limited details; reference code MPWEE2 for inquiries.', 'Lifestyle sale with limited details'],
-    ['Dallas estate sale with detailed inventory forthcoming; reference 24ZMF2.', 'Dallas estate sale with detailed inventory forthcoming'],
-    ['BOOKS\n Listing reference code:', 'BOOKS'],
-    ['Cookbooks and reference GUIDES.', 'Cookbooks and reference GUIDES.'],
-  ])('%j', (summary, expected) => {
-    expect(stripSummaryReferenceCode(summary)).toBe(expected);
+    expect(withSourceLine(null)).toBeNull();
+    expect(withSourceLine(undefined)).toBeUndefined();
   });
 });
 
 describe('public sales', () => {
-  it('a gated sale is sent without the line, whether or not the address shows', () => {
+  it('a gated sale is sent with the source line, whether or not the address shows', () => {
     const sale = { description: `Tools. Listing reference code: N8AB7X. ${DEMAND}`, address: '1 Main St' };
     for (const visible of [true, false]) {
-      expect(redactSaleLocation(sale, { visible } as any).description).toBe('Tools.');
+      expect(redactSaleLocation(sale, { visible } as any).description).toBe('Tools. Source: GarageSaleFinder, ref N8AB7X');
     }
   });
 
-  it('the summary made from it loses the code too', () => {
-    expect(publicScrapedMetadata({ aiEnriched: { summary: 'Tools. Reference: XT6W6W.', priceRange: '$5' } })).toEqual({
-      aiEnriched: { summary: 'Tools.', priceRange: '$5' },
+  it('a summary keeps its code, and shows the source line if it copied the sentences', () => {
+    const sent = (summary: string) => publicScrapedMetadata({ aiEnriched: { summary, priceRange: '$5' } });
+    expect(sent('Tools. Reference: XT6W6W.')).toEqual({ aiEnriched: { summary: 'Tools. Reference: XT6W6W.', priceRange: '$5' } });
+    expect(sent(`Tools. Listing reference code: XT6W6W. ${DEMAND}`)).toEqual({
+      aiEnriched: { summary: 'Tools. Source: GarageSaleFinder, ref XT6W6W', priceRange: '$5' },
     });
   });
 });
