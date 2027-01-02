@@ -107,7 +107,7 @@ export async function keepReturnDeadlines(sale: SaleDates & { id: string; return
   if (same && sale.endDate > now && next.startDate <= now) return;
   const sold = await prisma.purchase.findMany({
     where: { saleId: sale.id, returnsUntil: null, status: { notIn: ['PENDING', 'FAILED'] } },
-    select: { id: true, createdAt: true, updatedAt: true, returnsUntil: true, squareOrderId: true, squarePaymentLinkId: true, digitalReceipt: { select: { createdAt: true } } },
+    select: { id: true, createdAt: true, updatedAt: true, returnsUntil: true, cashLegAmount: true, squareOrderId: true, squarePaymentLinkId: true, digitalReceipt: { select: { createdAt: true } } },
   });
   if (sold.length === 0) return;
   const until = sold.map((p) => returnDeadline({ ...p, sale }).toISOString().replace('Z', ''));
