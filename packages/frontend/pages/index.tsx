@@ -26,6 +26,8 @@ import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
 import { isDateUnconfirmed } from '../lib/saleDates';
 
 interface Sale {
+  dateUnconfirmed?: boolean;
+  scrapedMetadata?: Record<string, unknown> | null;
   id: string;
   title: string;
   description: string;
