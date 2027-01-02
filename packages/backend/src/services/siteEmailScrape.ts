@@ -130,10 +130,40 @@ export function aroundAtSigns(html: string): string {
   return pieces.join('\n').slice(0, MAX_PARSED_CHARS);
 }
 
+/** Deeper than this, building the page's tree takes minutes or runs out of stack, and nothing else runs meanwhile. */
+const MAX_DEPTH = 500;
+const TAG = /<(\/?)([a-zA-Z][\w:-]*)[^<>]*>/g;
+const NEVER_NESTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+
+/** Whether the tags of a page open further into one another than a real page does. A count of the tags, not a parse. */
+function tooDeep(html: string): boolean {
+  let depth = 0;
+  for (const [tag, closing, name] of html.matchAll(TAG)) {
+    if (closing) depth = Math.max(0, depth - 1);
+    else if (!tag.endsWith('/>') && !NEVER_NESTS.has(name.toLowerCase()) && ++depth > MAX_DEPTH) return true;
+  }
+  return false;
+}
+
+/** The addresses of a page too deep to parse: those in mailto links, then those in what is left without the tags. */
+function emailsWithoutParsing(html: string): string[] {
+  const decoded = html.replace(/&#0*64;|&#x0*40;|&commat;/gi, '@');
+  const emails: string[] = [];
+  for (const [, address] of decoded.matchAll(/href\s*=\s*["']?mailto:([^?#"'\s<>]*)/gi)) {
+    const candidate = address && sanitizeEmailCandidate(address);
+    if (candidate && !isMalformedCandidate(candidate)) emails.push(candidate);
+  }
+  const text = decoded.replace(/<(script|style)\b[^<>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ').replace(/<[^<>]*>/g, ' ');
+  emails.push(...extractEmailCandidatesFromText(text));
+  return emails;
+}
+
 /** Every address in a page, those in mailto links first. */
 export function emailsInPage(page: string): string[] {
+  const cut = aroundAtSigns(page);
+  if (tooDeep(cut)) return emailsWithoutParsing(cut);
   // Spaces around the tags, so the text of two elements can't run together (padHtmlForTextExtraction).
-  const $ = cheerio.load(padHtmlForTextExtraction(aroundAtSigns(page)));
+  const $ = cheerio.load(padHtmlForTextExtraction(cut));
   const emails: string[] = [];
 
   $('a[href^="mailto:"]').each((_, el) => {

@@ -105,3 +105,18 @@ describe('emailsInPage', () => {
     expect(preprocessTextForExtraction('[Mail us](mailto:hello@example.com?subject=a) [site](https://x.com/a@b.com) [email]').trim()).toBe('hello@example.com');
   });
 });
+
+describe('a page with tags nested very deep', () => {
+  it.each([
+    ['divs', '<div>'.repeat(40_000)],
+    ['list items', '<ul><li>'.repeat(5_000)],
+    ['bold tags', '<b>'.repeat(40_000)],
+  ])('is read at once, not parsed into a tree (%s)', (_name, nest) => {
+    const page = `<body>${nest}<a href="mailto:owner@shop.co">write</a> or hello&#64;shop.co <script>var x = "no@script.co";</script>`;
+    const started = Date.now();
+    const found = emailsInPage(page);
+    expect(found).toEqual(expect.arrayContaining(['owner@shop.co', 'hello@shop.co']));
+    expect(found).not.toContain('no@script.co');
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
