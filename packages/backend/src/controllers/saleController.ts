@@ -1984,6 +1984,7 @@ export const generateIcal = async (req: Request, res: Response) => {
         organizerName: sale.organizer?.businessName,
         days: icalDays.days,
         dayOnly: datesAreDayOnly(sale),
+        dateUnconfirmed: (sale as any).scrapedMetadata?.dateUnconfirmed === true,
       },
       { frontendUrl, includeWatermark: !canRemoveWatermark(sale.organizer) }
     );
