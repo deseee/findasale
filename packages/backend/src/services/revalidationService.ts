@@ -46,7 +46,7 @@ export function citySlugFromCityState(city: string | null | undefined, state: st
  * Returns the paths that were not made again, for a caller that wants to ask once more. With onlyGenerated, an item
  * page that nobody has opened yet is left alone instead of being built: it will be fresh when somebody does.
  */
-export async function triggerRevalidation(paths: string[], { onlyGenerated = false }: { onlyGenerated?: boolean } = {}): Promise<string[]> {
+export async function triggerRevalidation(paths: string[], { onlyGenerated = false, retry = true }: { onlyGenerated?: boolean; retry?: boolean } = {}): Promise<string[]> {
   const uniquePaths = Array.from(new Set(paths.filter((p) => typeof p === 'string' && p.startsWith('/'))));
   if (uniquePaths.length === 0) return [];
 
@@ -61,7 +61,7 @@ export async function triggerRevalidation(paths: string[], { onlyGenerated = fal
   const url = `${frontendBaseUrl}/api/revalidate?secret=${encodeURIComponent(secret)}`;
 
   let failed = await requestInPieces(url, uniquePaths, onlyGenerated);
-  if (failed.retry.length > 0) {
+  if (retry && failed.retry.length > 0) {
     // Once more, only for what wasn't refreshed. Refreshing a page twice does no harm.
     await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     const again = await requestInPieces(url, failed.retry, onlyGenerated);
@@ -201,7 +201,7 @@ async function runLaterBatch(): Promise<void> {
   for (const [path] of batch) laterPaths.delete(path);
   const givenUp: string[] = [];
   for (let i = 0; i < batch.length; i += LATER_PATHS_PER_REQUEST) {
-    const failed = await triggerRevalidation(batch.slice(i, i + LATER_PATHS_PER_REQUEST).map(([path]) => path), { onlyGenerated: true });
+    const failed = await triggerRevalidation(batch.slice(i, i + LATER_PATHS_PER_REQUEST).map(([path]) => path), { onlyGenerated: true, retry: false }); // the list itself tries again
     for (const path of failed) {
       const failures = (tries.get(path) ?? 0) + 1;
       if (failures >= LATER_MAX_TRIES) givenUp.push(path);

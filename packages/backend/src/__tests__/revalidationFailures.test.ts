@@ -25,13 +25,13 @@ afterEach(() => {
 });
 
 it('none when every page was made', async () => {
-  mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true, results: PATHS.map((path) => ({ path, revalidated: true })) }) });
+  mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true, results: PATHS.map((path) => ({ path, revalidated: true })) }) });
   expect(await triggerRevalidation(PATHS)).toEqual([]);
 });
 
 it('the ones the page server names in a 207', async () => {
   mockFetch.mockResolvedValue({
-    ok: true, status: 207, json: async () => ({ ok: false, results: [{ path: '/sales/s1', revalidated: true }, { path: '/items/i1', revalidated: false, error: 'timeout' }] }),
+    ok: true, status: 207, text: async () => JSON.stringify({ ok: false, results: [{ path: '/sales/s1', revalidated: true }, { path: '/items/i1', revalidated: false, error: 'timeout' }] }),
   });
   expect(await triggerRevalidation(PATHS)).toEqual(['/items/i1']);
 });
@@ -44,7 +44,7 @@ it('all of them when the request fails or runs out of time', async () => {
 });
 
 it('asked right away, a page is made again whether or not it was opened before', async () => {
-  mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true, results: [] }) });
+  mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => '' });
   await triggerRevalidation(PATHS);
   expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ paths: PATHS });
 });
@@ -62,7 +62,7 @@ describe('revalidateLater', () => {
 
   beforeEach(() => {
     jest.useFakeTimers();
-    mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true, results: [] }) });
+    mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => '' });
   });
   afterEach(() => {
     expect(jest.getTimerCount()).toBe(0); // nothing is left waiting
@@ -91,7 +91,7 @@ describe('revalidateLater', () => {
       most = Math.max(most, (open += 1));
       await new Promise((resolve) => setTimeout(resolve, 1000));
       open -= 1;
-      return { ok: true, status: 200, json: async () => ({ ok: true, results: [] }) };
+      return { ok: true, status: 200, text: async () => '' };
     });
     revalidateLater(pathsOf(20));
     await nextBatch();
@@ -117,7 +117,8 @@ describe('revalidateLater', () => {
   it('a sale with more items than the first request holds has all of its item pages made again', async () => {
     const ids = Array.from({ length: MAX_TAKEDOWN_ITEM_PATHS + 40 }, (_, i) => `i${i}`);
     await triggerSaleTakedownRevalidation('s1', ids, 'paw-paw-mi');
-    expect(requests()).toHaveLength(1);
+    expect(requests().flat()).toHaveLength(MAX_TAKEDOWN_ITEM_PATHS + 2); // sale, city and the first items, right away
+    expect(Math.max(...requests().map((asked) => asked.length))).toBe(8);
     await nextBatch();
     expect(requests().flat()).toEqual(['/sales/s1', '/city/paw-paw-mi', ...ids.map((id) => `/items/${id}`)]);
   });
