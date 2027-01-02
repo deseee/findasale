@@ -59,6 +59,8 @@ import { shownRarity } from '../utils/rarityFilter';
 import { SQUARE_SIGN_IN_SELECT, organizerSquareState } from '../services/squareReadinessService';
 import { getSalePublishReadiness } from '../services/salePublishReadinessService';
 import { canPublish, emailNotVerifiedBody } from '../lib/publishGate'; // 2026-10-23: verification is required to publish, not to set up // 2026-10-23: publish a sale together with its ready items // Privacy: public activity names are opt-in, first name + last initial
+import { markDateUnconfirmed } from '../lib/dateUnconfirmed';
+import { withSourceLine } from '../lib/importBoilerplate';
 
 // Feature #5: Sale type categories (inlined from shared package)
 enum SaleType {
@@ -778,6 +780,7 @@ export const getSale = async (req: Request, res: Response) => {
     const responseSale: any = {
       ...sale,
       items: visibleItems,
+      description: withSourceLine((sale as any).description),
       saleDays: serializeSaleDays(resolvedDays.days),
       saleDaysSource: resolvedDays.source,
       ...saleDateFields(sale), // saleTimeZone and datesAreDayOnly: how the page shows startDate and endDate
@@ -2032,7 +2035,7 @@ export const generateIcal = async (req: Request, res: Response) => {
       {
         id,
         title: sale.title,
-        description: sale.description,
+        description: withSourceLine(sale.description),
         address: icalGate.visible ? sale.address : '',
         city: sale.city,
         state: sale.state,
@@ -2126,7 +2129,8 @@ export const getSalesByNeighborhood = async (req: Request, res: Response) => {
       };
     });
 
-    res.json({ neighborhood: slug, sales: gateSalesForViewer(enrichedSales, (req as any).user).map(hideSourceName), total: enrichedSales.length });
+    const marked = await markDateUnconfirmed(gateSalesForViewer(enrichedSales, (req as any).user).map(hideSourceName));
+    res.json({ neighborhood: slug, sales: marked, total: enrichedSales.length });
   } catch (error) {
     console.error('Error fetching neighborhood sales:', error);
     res.status(500).json({ message: 'Server error' });
@@ -2215,7 +2219,8 @@ export const getSalesByCity = async (req: Request, res: Response) => {
       };
     });
 
-    res.json({ sales: gateSalesForViewer(enrichedSales, (req as any).user).map(hideSourceName), total, page: pageNum, totalPages: Math.ceil(total / limitNum) });
+    const marked = await markDateUnconfirmed(gateSalesForViewer(enrichedSales, (req as any).user).map(hideSourceName));
+    res.json({ sales: marked, total, page: pageNum, totalPages: Math.ceil(total / limitNum) });
   } catch (error) {
     console.error('Error fetching city sales:', error);
     res.status(500).json({ message: 'Server error while fetching city sales' });

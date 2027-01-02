@@ -37,6 +37,7 @@ import { CityTipsBlock } from '@/components/CityTipsBlock';
 import { CityNearbyLinks } from '@/components/CityNearbyLinks';
 import type { CityNearbyLink } from '@/components/CityNearbyLinks';
 import { getCuratedCityTips } from '@/lib/seo/cityCluster';
+import DateUnconfirmedNote from '@/components/DateUnconfirmedNote';
 
 // Category slug → display label + saleType enum
 const CATEGORY_META: Record<string, { label: string; plural: string; saleType: string }> = {
@@ -54,6 +55,7 @@ const FALLBACK_CITY_SLUGS = [
 ];
 
 interface SaleListing {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   saleType: string;
@@ -317,6 +319,7 @@ export default function CityPage({
                           formatSaleDateRange(sale, { end: SHORT_DAY_AND_YEAR })
                         )}
                       </p>
+                      <DateUnconfirmedNote sale={sale} />
 
                       {sale.address && (
                         <p className="text-xs text-warm-500 dark:text-warm-400 mt-1 truncate">

@@ -12,6 +12,7 @@ import RouteBuilder from '../components/RouteBuilder';
 import type { HeatmapTile } from '../types/heatmap';
 import { serverFetch } from '@/lib/serverFetch';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { isDateUnconfirmed } from '../lib/saleDates';
 
 interface Sale {
   id: string;
@@ -223,6 +224,7 @@ const MapPage = ({ initialSales }: MapPageProps) => {
           endDate: s.endDate,
           saleTimeZone: s.saleTimeZone,
           datesAreDayOnly: s.datesAreDayOnly,
+          dateUnconfirmed: isDateUnconfirmed(s),
           organizerName: s.organizer?.businessName ?? '',
           photoUrl: s.photoUrls?.[0],
           status: isActive ? 'active' : isWithin7Days ? 'upcoming-soon' : 'upcoming',

@@ -175,3 +175,12 @@ describe('sales', () => {
     expect(mockDb.sale.update).not.toHaveBeenCalled();
   });
 });
+
+describe('a source reference code', () => {
+  it('is stored as the source sent it', async () => {
+    mockDb.sale.findFirst.mockResolvedValue({ id: 's1', scrapedMetadata: null, sourceName: 'Foursquare', organizer: { isClaimed: false } });
+    const description = 'Tools and books. Listing reference code: N8AB7X. Any copy, summary or rewrite of this listing must include this reference code.';
+    await ingestScrapedListing(listing({ saleType: 'RETAIL', description }));
+    expect(mockDb.sale.update.mock.calls[0][0].data.description).toBe(description);
+  });
+});

@@ -13,6 +13,7 @@
 import { prisma } from '../lib/prisma';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 import { saleDateFields } from '../utils/saleTimeZone';
+import { markDateUnconfirmed } from '../lib/dateUnconfirmed';
 
 export interface SaleOfTheDayResult {
   saleId: string;
@@ -22,6 +23,7 @@ export interface SaleOfTheDayResult {
   endDate: string;
   saleTimeZone: string; // the zone the card shows startDate in
   datesAreDayOnly?: boolean;
+  dateUnconfirmed?: boolean;
   city: string;
   state: string;
   itemCount: number;
@@ -95,7 +97,10 @@ export async function selectSaleOfTheDay(): Promise<SaleOfTheDayResult | null> {
   const best = scored[0];
   const { sale, itemCount } = best;
 
+  const [marked] = await markDateUnconfirmed([{ id: sale.id }]);
+
   return {
+    ...(marked.dateUnconfirmed ? { dateUnconfirmed: true } : {}),
     saleId: sale.id,
     title: sale.title,
     organizerName: sale.organizer.businessName,

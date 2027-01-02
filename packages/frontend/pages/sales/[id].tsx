@@ -6,7 +6,7 @@ import { logIsrWrite } from '@/lib/isrWriteLogger'; // ADR-2026-09-16: ISR regen
 import { isValidSaleId, goneSaleRedirectPath, isThinSale, saleHeadTitle, saleMetaDescription, saleRevalidateSeconds } from '@/lib/seo/salePage'; // 2026-11-19: GSC 404 cleanup
 import SaleServerCopy, { SaleCityLinks } from '../../components/SaleServerCopy';
 import { cacheSecondsUntil } from '../../lib/seo/pageCacheTime';
-import { dayKeyIn, formatSaleDate, formatSaleTime, saleDayKey, saleDayWindows, saleIsoDate, saleTimeZoneOf, type SaleDateField, SHORT_DAY_AND_YEAR, formatSaleDateRange, isOneDaySale } from '../../lib/saleDates';
+import { dayKeyIn, formatSaleDate, formatSaleTime, saleDayKey, saleDayWindows, saleIsoDate, saleTimeZoneOf, type SaleDateField, SHORT_DAY_AND_YEAR, formatSaleDateRange, isOneDaySale, isDateUnconfirmed } from '../../lib/saleDates';
 import { removePhoto } from '../../lib/salePhotos';
 import SaleHoursList from '../../components/SaleHoursList';
 import Head from 'next/head';
@@ -293,6 +293,7 @@ interface OGSaleData {
 
 // Full sale and organizer data for JSON-LD structured data
 interface InitialSaleData {
+  dateUnconfirmed?: boolean;
   id: string;
   title: string;
   description: string;
@@ -2836,6 +2837,7 @@ export const getStaticProps: GetStaticProps<SaleDetailPageProps> = async ({ para
     // #439: Include isClaimed, items, and organizerId for Product schema JSON-LD
     const initialData: InitialSaleData = {
       id: sale.id,
+      dateUnconfirmed: isDateUnconfirmed(sale),
       title: sale.title || '',
       description: sale.description || '',
       // Location privacy (2026-10-13): ISR HTML is cached for anonymous visitors, so the street

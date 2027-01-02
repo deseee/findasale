@@ -334,6 +334,11 @@ const SaleMapInner = ({
                   <span style={{ fontSize: '12px', color: '#666', display: 'block', marginBottom: '8px' }}>
                     {formatSaleDateRange(pin, { start: PIN_DATE, missing: 'TBA' })}
                   </span>
+                  {pin.dateUnconfirmed && (
+                    <span style={{ fontSize: '12px', color: '#b45309', display: 'block', marginTop: '-6px', marginBottom: '8px' }}>
+                      Check date with organizer
+                    </span>
+                  )}
                   <span style={{ fontSize: '12px', color: '#888', display: 'block', marginBottom: '8px' }}>
                     by {pin.organizerName}
                   </span>

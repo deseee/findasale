@@ -23,8 +23,11 @@ import { useToast } from '../components/ToastContext';
 import { useAuth } from '../components/AuthContext';
 import { serverFetch } from '@/lib/serverFetch';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { isDateUnconfirmed } from '../lib/saleDates';
 
 interface Sale {
+  dateUnconfirmed?: boolean;
+  scrapedMetadata?: Record<string, unknown> | null;
   id: string;
   title: string;
   description: string;
@@ -161,6 +164,7 @@ const HomePage = ({ initialSalesData }: HomePageProps) => {
         endDate: s.endDate,
         saleTimeZone: s.saleTimeZone,
         datesAreDayOnly: s.datesAreDayOnly,
+        dateUnconfirmed: isDateUnconfirmed(s),
         organizerName: s.organizer.businessName,
         status: 'active' as const,
       }));

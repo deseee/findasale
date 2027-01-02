@@ -9,6 +9,7 @@
 import axios from 'axios';
 import { regionConfig } from '../config/regionConfig';
 import { trackAITokens, estimateTokensForRequest, isAICostCeilingExceeded, recordApiUsage, ANTHROPIC_COST_PER_M_TOKENS, recordAnthropicUsageOrEstimate, isAIDailyCallCapAvailable, trackAICall } from '../lib/aiCostTracker';
+import { withSourceLine } from '../lib/importBoilerplate';
 
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
@@ -211,6 +212,9 @@ export async function enrichScrapedListing(
   description: string,
   saleTitle: string
 ): Promise<EnrichedListingData | null> {
+  // The model gets the plain source line, not the sentence addressed to whoever copies the listing
+  description = withSourceLine(description);
+
   // Pre-flight checks
   if (!ANTHROPIC_API_KEY) {
     console.warn('[enrichment] ANTHROPIC_API_KEY not configured, skipping enrichment');
@@ -372,7 +376,9 @@ export async function enrichScrapedListingsBatch(
     return results;
   }
 
-  const eligible = items.filter((item) => item.description && item.description.length > 50);
+  const eligible = items
+    .map((item) => ({ ...item, description: withSourceLine(item.description) }))
+    .filter((item) => item.description && item.description.length > 50);
 
   // Free extraction first — identical logic/order to the single-item path.
   const needsAi: BatchEnrichmentItem[] = [];

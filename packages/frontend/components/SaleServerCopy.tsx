@@ -15,6 +15,7 @@ export interface SaleServerCopyData {
   id: string;
   title: string;
   typeLabel?: string | null;
+  dateUnconfirmed?: boolean;
   description: string;
   city: string;
   state: string;
@@ -86,6 +87,11 @@ export default function SaleServerCopy({ sale, liveFailed = false }: { sale: Sal
           <p className="mt-3 text-sm sale-dates">
             {[sale.typeLabel, dates, place, sale.status === 'ENDED' ? 'Ended' : ''].filter(Boolean).join(' · ')}
           </p>
+          {sale.dateUnconfirmed && (
+            <p role="note" className="mt-1 text-sm text-amber-200">
+              Please check the date with the organizer before you go. We could not confirm it, and it may be wrong.
+            </p>
+          )}
         </div>
       </div>
 

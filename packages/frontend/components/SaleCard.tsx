@@ -12,6 +12,7 @@ import VerifiedBadge from './VerifiedBadge'; // Feature #16
 import BoostBadge from './BoostBadge'; // Phase 2b: Boost badges
 import { useNetworkQuality } from '../hooks/useNetworkQuality';
 import SaleTypeBadge from './SaleTypeBadge'; // Brief F: Sale type badge system
+import DateUnconfirmedNote from './DateUnconfirmedNote';
 
 interface Sale {
   id: string;
@@ -265,11 +266,7 @@ const SaleCard: React.FC<SaleCardProps> = ({ sale, priority = false }) => {
               : formatSaleDateRange(sale, { missing: 'TBA' })}
             &nbsp;·&nbsp;{sale.city}, {sale.state}
           </p>
-          {(sale.scrapedMetadata as { dateUnconfirmed?: boolean } | null | undefined)?.dateUnconfirmed === true && (
-            <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
-              Check date with organizer
-            </p>
-          )}
+          <DateUnconfirmedNote sale={sale} />
           {(sale.scrapedMetadata as { dateApproximate?: boolean } | null | undefined)?.dateApproximate === true && (
             <p className="text-[11px] text-warm-500 dark:text-gray-400 mt-0.5">
               Dates approximate

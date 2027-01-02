@@ -226,3 +226,14 @@ export function saleIsoDate(sale: SaleDates, field: SaleDateField): string {
   const two = (n: number) => String(n).padStart(2, '0');
   return `${local}${offset < 0 ? '-' : '+'}${two(Math.floor(abs / 60))}:${two(abs % 60)}`;
 }
+
+/** What says nobody could confirm a sale's dates: a flat flag from list APIs, or the imported listing's metadata. */
+export interface DateConfirmation {
+  dateUnconfirmed?: boolean | null;
+  scrapedMetadata?: unknown;
+}
+
+export function isDateUnconfirmed(sale: DateConfirmation | null | undefined): boolean {
+  if (!sale) return false;
+  return sale.dateUnconfirmed === true || (sale.scrapedMetadata as { dateUnconfirmed?: unknown } | null | undefined)?.dateUnconfirmed === true;
+}

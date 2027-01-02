@@ -4,8 +4,10 @@ import { useToast } from './ToastContext';
 import { useXpSink } from '@/hooks/useXpSink';
 import AccessibleModal from './AccessibleModal';
 import { formatSaleDate, NUMERIC_DATE } from '../lib/saleDates';
+import DateUnconfirmedNote from './DateUnconfirmedNote';
 
 interface Sale {
+  scrapedMetadata?: Record<string, unknown> | null;
   id: string;
   title: string;
   city: string;
@@ -156,6 +158,7 @@ export const RarityBoostModal: React.FC<RarityBoostModalProps> = ({
                     <p className="text-xs text-gray-600 dark:text-gray-400">
                       {sale.city} • Ends {formatSaleDate(sale, 'endDate', NUMERIC_DATE)}
                     </p>
+                    <DateUnconfirmedNote sale={sale} />
                   </div>
                 ))}
               </div>

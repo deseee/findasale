@@ -13,6 +13,7 @@ import { datesAreDayOnly, knownSaleTimeZone } from '../utils/saleTimeZone';
 import { getRankBenefits } from '../utils/rankUtils';
 import { hasHuntPass } from './huntPass';
 import { effectiveRank } from './explorerRank';
+import { withSourceLine } from './importBoilerplate';
 
 /** How long after publish a shopper with no early access (anonymous / Initiate, no Hunt Pass) waits. */
 export const RARE_EARLY_ACCESS_HOURS = 6;
@@ -192,6 +193,8 @@ export function publicScrapedMetadata(meta: unknown): Record<string, unknown> | 
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
   const out: Record<string, unknown> = {};
   for (const k of PUBLIC_SCRAPED_METADATA_KEYS) if ((meta as any)[k] !== undefined) out[k] = (meta as any)[k];
+  const enriched = out.aiEnriched as { summary?: unknown } | null | undefined;
+  if (typeof enriched?.summary === 'string') out.aiEnriched = { ...enriched, summary: withSourceLine(enriched.summary) };
   return Object.keys(out).length ? out : null;
 }
 
@@ -202,6 +205,7 @@ export function publicScrapedMetadata(meta: unknown): Record<string, unknown> | 
  */
 export function redactSaleLocation<T extends Record<string, any>>(sale: T, gate: SaleAddressGate): T {
   const out: any = { ...sale };
+  if (typeof out.description === 'string') out.description = withSourceLine(out.description);
   if ('scrapedMetadata' in out) out.scrapedMetadata = publicScrapedMetadata(out.scrapedMetadata);
   if (gate.visible) return out;
   if ('address' in out) out.address = '';

@@ -52,6 +52,7 @@ import { newlyPublicFrom } from './itemSearchService';
 import { publicStampsSince } from './publicStamps';
 import { NOT_RESERVED_SEARCH_QUERY } from './weekendDigestSignupService';
 import { formatSaleDate } from '../utils/saleTimeZone';
+import { isDateUnconfirmed } from '../lib/dateUnconfirmed';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'https://finda.sale';
 
@@ -85,6 +86,7 @@ export interface MatchedSale {
   state: string;
   /** "Sat, Jan 2", on the calendar at the sale. */
   startsOn: string;
+  dateUnconfirmed?: boolean;
 }
 
 export interface NotifyMeRunSummary {
@@ -321,6 +323,7 @@ export async function findMatchesForTarget(
       where: saleWhere,
       select: {
         id: true, title: true, city: true, state: true, startDate: true, endDate: true, sourceName: true,
+        scrapedMetadata: true,
         organizer: { select: { timezone: true } },
       },
       orderBy: { createdAt: 'desc' },
@@ -345,6 +348,7 @@ export async function findMatchesForTarget(
       city: s.city,
       state: s.state,
       startsOn: formatSaleDate(s, 'startDate'),
+      ...(isDateUnconfirmed(s.scrapedMetadata) ? { dateUnconfirmed: true } : {}),
     })),
   };
 }
@@ -408,7 +412,7 @@ export function buildNotifyMeEmail(opts: {
     .map((s) => {
       return `<tr><td style="padding:10px 0;border-bottom:1px solid #e7e5e4;">
         <a href="${FRONTEND_URL}/sales/${esc(s.id)}" style="color:#b45309;font-weight:600;text-decoration:none;">${esc(s.title)}</a><br/>
-        <span style="font-size:13px;color:#78716c;">${esc([s.city, s.state].filter(Boolean).join(', '))} | starts ${esc(s.startsOn)}</span></td></tr>`;
+        <span style="font-size:13px;color:#78716c;">${esc([s.city, s.state].filter(Boolean).join(', '))} | starts ${esc(s.startsOn)}${s.dateUnconfirmed ? ' | Check date with organizer' : ''}</span></td></tr>`;
     })
     .join('');
 
@@ -433,7 +437,7 @@ ${manageUrl ? `<a href="${manageUrl}" style="color:#78716c;">Manage your alerts<
   const lines: string[] = [`You asked us to let you know when ${primary} turned up. Here is what is new:`, ''];
   if (sales.length) {
     lines.push('SALES');
-    sales.forEach((s) => lines.push(`- ${s.title} (${[s.city, s.state].filter(Boolean).join(', ')}): ${FRONTEND_URL}/sales/${s.id}`));
+    sales.forEach((s) => lines.push(`- ${s.title} (${[s.city, s.state].filter(Boolean).join(', ')}${s.dateUnconfirmed ? ', check date with organizer' : ''}): ${FRONTEND_URL}/sales/${s.id}`));
     if (moreSales > 0) lines.push(`${moreText(moreSales, 'sales')}:`, ...searchesFor('sales').map(({ url }) => `  ${url}`));
     lines.push('');
   }

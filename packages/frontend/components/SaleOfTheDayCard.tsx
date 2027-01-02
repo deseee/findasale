@@ -12,8 +12,10 @@ import api from '../lib/api';
 import Skeleton from './Skeleton';
 import { getSaleImageUrl } from '../lib/imageUtils';
 import { formatSaleDate } from '../lib/saleDates';
+import DateUnconfirmedNote from './DateUnconfirmedNote';
 
 interface SaleOfTheDayResult {
+  dateUnconfirmed?: boolean;
   saleId: string;
   title: string;
   organizerName: string;
@@ -137,6 +139,7 @@ const SaleOfTheDayCard: React.FC = () => {
               <p className="text-sm font-medium text-warm-800 dark:text-gray-200">
                 📅 {formattedDate} · {sale.city}, {sale.state}
               </p>
+              <DateUnconfirmedNote sale={sale} />
               <p className="text-sm text-warm-600 dark:text-gray-400">
                 {sale.itemCount} item{sale.itemCount !== 1 ? 's' : ''} listed
               </p>
