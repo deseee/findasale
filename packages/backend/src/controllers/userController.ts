@@ -9,6 +9,8 @@ import { firstNameLastInitial, publicMemberLabel } from '../utils/publicDisplayN
 import { handOffCrewsBeforeUserDeletion } from '../services/crewService'; // crew founder/memberCount handoff before user.delete
 import { deleteQueuedEmails } from '../services/deferredEmailQueue';
 import { withSaleDateFields } from '../utils/saleTimeZone';
+import { HUNT_PASS_INCLUDED_CODE, HUNT_PASS_SELECT, hasRankHuntPass, huntPassFields } from '../lib/huntPass';
+import { effectiveRank, RANK_SELECT, withHeldRank } from '../lib/explorerRank';
 
 // Helper function to convert Decimal values to numbers recursively
 const convertDecimalsToNumbers = (obj: any) => {
@@ -160,6 +162,8 @@ export const getUserProfile = async (req: AuthRequest, res: Response) => {
     const safeUser = stripSensitiveUserFields(user);
     res.json({
       ...safeUser,
+      explorerRank: effectiveRank(user),
+      ...huntPassFields(user),
       organizer: user.organizer ? withoutConnectedAccountKeys(user.organizer) : null,
     });
   } catch (error) {
@@ -592,11 +596,18 @@ export const activateHuntPassTrial = async (req: AuthRequest, res: Response) => 
     // Check if user has ever had Hunt Pass (huntPassExpiry is null if never had it)
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { huntPassActive: true, huntPassExpiry: true },
+      select: HUNT_PASS_SELECT,
     });
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (hasRankHuntPass(user)) {
+      return res.status(409).json({
+        code: HUNT_PASS_INCLUDED_CODE,
+        message: 'Hunt Pass is already included free with your Grandmaster rank. No trial is needed.',
+      });
     }
 
     // If huntPassExpiry is set (not null), user has already used trial or had active pass
@@ -616,16 +627,14 @@ export const activateHuntPassTrial = async (req: AuthRequest, res: Response) => 
         huntPassActive: true,
         huntPassExpiry: trialExpiryDate,
       },
-      select: {
-        huntPassActive: true,
-        huntPassExpiry: true,
-      },
+      select: HUNT_PASS_SELECT,
     });
 
     res.json({
       message: 'Hunt Pass trial activated! Enjoy 7 days of 1.5x XP and early access.',
       huntPassActive: updatedUser.huntPassActive,
       huntPassExpiry: updatedUser.huntPassExpiry,
+      ...huntPassFields(updatedUser),
     });
   } catch (error) {
     console.error('Error activating Hunt Pass trial:', error);
@@ -790,8 +799,7 @@ export const exportMyData = async (req: AuthRequest, res: Response) => {
         referralCode: true,
         categoryInterests: true,
         organizerCredits: true,
-        guildXp: true,
-        explorerRank: true,
+        ...RANK_SELECT,
         streakPoints: true,
         visitStreak: true,
         profileSlug: true,
@@ -877,7 +885,7 @@ export const exportMyData = async (req: AuthRequest, res: Response) => {
 
     const exportData = {
       exportedAt: new Date().toISOString(),
-      userProfile: userData,
+      userProfile: userData && { ...withHeldRank(userData), guildXp: userData.guildXp },
       organizedSales: sales,
       itemsListed: items,
       bids: bids,

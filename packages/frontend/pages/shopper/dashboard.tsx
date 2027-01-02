@@ -20,6 +20,7 @@ import Link from 'next/link';
 import api from '../../lib/api';
 import { getItemImageUrl } from '../../lib/imageUtils';
 import { useAuth } from '../../components/AuthContext';
+import { huntPassIncludedWithRank, userHasHuntPass } from '../../lib/huntPass';
 import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '../../components/ToastContext';
 import Head from 'next/head';
@@ -376,7 +377,7 @@ const ShopperDashboard = () => {
             <div className="relative bg-white dark:bg-gray-800 rounded-lg border border-warm-200 dark:border-gray-700 p-8 mb-8 text-center">
               <button
                 onClick={handleDismissWelcome}
-                className="absolute top-3 right-3 text-warm-400 dark:text-warm-600 hover:text-warm-600 dark:hover:text-warm-400 transition-colors"
+                className="absolute top-3 right-3 text-warm-500 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-400 transition-colors"
                 aria-label="Dismiss welcome card"
               >
                 ×
@@ -401,7 +402,7 @@ const ShopperDashboard = () => {
           ) : (
             // State B: Returning shopper
             <div className="mb-8">
-              <h1 className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-4">
+              <h1 className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-4 [overflow-wrap:anywhere]">
                 Welcome back, {user?.firstName || user?.name || 'Explorer'}!
               </h1>
 
@@ -435,6 +436,7 @@ const ShopperDashboard = () => {
                 rankXp={xpProfile.rankProgress.currentXp}
                 xpToNext={NEXT_RANK_THRESHOLDS[xpProfile.explorerRank]}
                 userName={user?.firstName || user?.name || 'Explorer'}
+                huntPassIncluded={huntPassIncludedWithRank(xpProfile)}
               />
             ) : (
               <div className="h-64 rounded-lg border border-warm-200 dark:border-gray-700 flex items-center justify-center bg-white dark:bg-gray-800">
@@ -448,7 +450,7 @@ const ShopperDashboard = () => {
             <div className="relative bg-white dark:bg-gray-800 rounded-lg border border-warm-200 dark:border-gray-700 p-6 mb-8 w-full">
               <button
                 onClick={() => setQrOpen(false)}
-                className="absolute top-3 right-3 text-warm-400 dark:text-gray-500 hover:text-warm-600 dark:hover:text-gray-300 transition-colors"
+                className="absolute top-3 right-3 text-warm-500 dark:text-gray-400 hover:text-warm-600 dark:hover:text-gray-300 transition-colors"
                 aria-label="Hide QR code panel"
               >
                 ×
@@ -463,7 +465,7 @@ const ShopperDashboard = () => {
                   className="w-48 h-48 border-2 border-warm-200 dark:border-gray-600 rounded-lg"
                 />
               </div>
-              <p className="text-xs text-warm-500 dark:text-warm-500 text-center">
+              <p className="text-xs text-warm-500 dark:text-warm-400 text-center">
                 Scan to verify your account and active holds at POS
               </p>
             </div>
@@ -495,7 +497,7 @@ const ShopperDashboard = () => {
           </div>
 
           {/* 4. Hunt Pass CTA strip (keep it slim) */}
-          {user && xpProfile && !user.huntPassActive && xpProfile.explorerRank !== 'GRANDMASTER' && (
+          {user && xpProfile && !userHasHuntPass(user) && !userHasHuntPass(xpProfile) && (
             <div className="flex items-center justify-between bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 rounded-lg px-4 py-3 mb-6">
               <span className="text-sm text-purple-800 dark:text-purple-200">
                 ⭐ <strong>Hunt Pass</strong>. Earn 1.5x XP on every purchase
@@ -514,7 +516,7 @@ const ShopperDashboard = () => {
             <div className="relative bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 border border-amber-200 dark:border-amber-700 rounded-lg p-5 mb-6">
               <button
                 onClick={handleDismissReferral}
-                className="absolute top-3 right-3 text-warm-400 dark:text-warm-600 hover:text-warm-600 dark:hover:text-warm-400 transition-colors"
+                className="absolute top-3 right-3 text-warm-500 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-400 transition-colors"
                 aria-label="Dismiss referral card"
               >
                 ×
@@ -524,7 +526,7 @@ const ShopperDashboard = () => {
                 <div className="flex-1">
                   <h3 className="font-semibold text-amber-900 dark:text-amber-200 mb-1">Share & Earn</h3>
                   <p className="text-sm text-amber-800 dark:text-amber-300 mb-3">
-                    Invite friends to FindA.Sale and earn XP for every sign-up. Share your personal link and climb the ranks faster!
+                    Invite friends to FindA.Sale and earn XP when they join and when they first buy something. Share your personal link and climb the ranks faster!
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Link
@@ -637,17 +639,17 @@ const ShopperDashboard = () => {
 
               {/* Rank Benefits: what the shopper's current rank unlocks */}
               {xpProfile && !xpLoading && (
-                <RankBenefitsCard rank={xpProfile.explorerRank} />
+                <RankBenefitsCard rank={xpProfile.explorerRank} huntPassIncluded={huntPassIncludedWithRank(xpProfile)} />
               )}
 
               {/* Hunt Pass Active Badge */}
-              {user && user.huntPassActive && (
+              {user && userHasHuntPass(user) && (
                 <div className="bg-gradient-to-r from-purple-50 to-pink-50 dark:from-purple-900/20 dark:to-pink-900/20 border border-purple-200 dark:border-purple-700 rounded-lg p-4">
                   <div className="flex items-start gap-3">
                     <span className="text-xl">✅</span>
                     <div className="flex-1">
                       <h3 className="font-semibold text-purple-900 dark:text-purple-300 mb-1">Hunt Pass Active</h3>
-                      <p className="text-sm text-purple-800 dark:text-purple-200">You're earning 1.5x XP on every action and get 6-hour early access to Legendary items!</p>
+                      <p className="text-sm text-purple-800 dark:text-purple-200">You're earning 1.5x XP on almost every action and get 12-hour early access to Legendary items!</p>
                     </div>
                   </div>
                 </div>
@@ -658,7 +660,7 @@ const ShopperDashboard = () => {
               {userDataLoading ? (
                 <Skeleton className="h-6 w-40" />
               ) : (
-                userData && userData.huntPassActive && <RareFindsFeed />
+                userData && userHasHuntPass(userData) && <RareFindsFeed />
               )}
 
               <ActivitySummary />

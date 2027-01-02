@@ -5,8 +5,9 @@ import { prisma } from '../lib/prisma';
 import { getVisionLabels } from '../services/cloudAIService';
 import { upload } from '../controllers/uploadController';
 import { notifyOnSearch } from '../controllers/searchNotificationController'; // #455
-import { PUBLIC_ITEMS_SQL, searchItemIds } from '../services/itemSearchService';
-import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
+import { publicItemsSql, searchItemIds } from '../services/itemSearchService';
+import { parseRarityFilter, shownRarity } from '../utils/rarityFilter';
+import { searchableItemGates } from '../lib/publicSaleGate';
 import { searchLimiter } from '../middleware/rateLimiter';
 import { optionalAuthenticate, AuthRequest } from '../middleware/auth';
 import { isAICostCeilingExceeded } from '../lib/aiCostTracker';
@@ -14,9 +15,15 @@ import { takeVisitorAiCall, recordVisitorVisionCall } from '../lib/visitorAiBudg
 import { captureUnmetDemand } from '../services/unmetDemandService';
 import { categoryPatterns, distinctNames, escapeLike } from '../utils/categoryFilter';
 import { saleDateFields, withSaleDateFields } from '../utils/saleTimeZone';
-import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy'; // 2026-10-13: public lists never show items still in an early-access window
 
 const router = Router();
+
+/** Who is asking: a member, or nobody. A member's answer holds the items their pass or rank opens early, so no cache keeps it. */
+function viewerOf(req: AuthRequest, res: Response) {
+  if (!req.user) return undefined;
+  res.set('Cache-Control', 'private, no-store');
+  return req.user;
+}
 
 /** Loads the items a search found, in the order of the search. */
 async function loadItems(ids: string[]) {
@@ -31,6 +38,8 @@ async function loadItems(ids: string[]) {
       photoUrls: true,
       category: true,
       condition: true,
+      rarity: true, // the badge on the item card
+      isLegendary: true,
       status: true,
       priceBeforeMarkdown: true,
       markdownApplied: true,
@@ -50,11 +59,33 @@ async function loadItems(ids: string[]) {
     },
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
-  return ids.flatMap((id) => byId.get(id) ?? []).map((item: any) => ({
+  return ids.flatMap((id) => byId.get(id) ?? []).map(({ isLegendary, ...item }: any) => ({
     ...item,
+    rarity: shownRarity({ rarity: item.rarity, isLegendary }),
     sale: item.sale && withSaleDateFields(item.sale),
     price: item.price != null ? Number(item.price) : null,
   }));
+}
+
+// Above this many sellers the name is an everyday word ("estate"), and the newest sales already fill the page.
+const MAX_SELLERS = 200;
+
+/**
+ * The sales whose seller has q in their name. The sellers are looked up first, on their own index: asked as part of one big
+ * OR, Postgres joined every organizer (106,000) and every user to answer a search (Sentry FINDASALE-NODEJS-68, up to 3.5 s).
+ * With the ids in hand every part of the OR has an index.
+ */
+async function sellersNamed(q: string): Promise<Prisma.SaleWhereInput[]> {
+  const named = { businessName: { contains: q, mode: 'insensitive' as const }, user: { role: 'ORGANIZER' as const } };
+  const sellers = await prisma.organizer.findMany({ where: named, select: { id: true }, take: MAX_SELLERS + 1 });
+  if (sellers.length > MAX_SELLERS) return [{ organizer: named }];
+  return sellers.length > 0 ? [{ organizerId: { in: sellers.map((s) => s.id) } }] : [];
+}
+
+/** The sellers called exactly q, whatever the case. */
+async function sellersExactlyNamed(q: string): Promise<string[]> {
+  const where = { businessName: { equals: escapeLike(q), mode: 'insensitive' as const } };
+  return (await prisma.organizer.findMany({ where, select: { id: true }, take: MAX_SELLERS })).map((s) => s.id);
 }
 
 // Search query validation schemas
@@ -66,6 +97,7 @@ const searchQuerySchema = z.object({
   priceMin: z.coerce.number().int().optional(),
   priceMax: z.coerce.number().int().optional(),
   condition: z.string().optional(),
+  rarity: z.string().optional().transform(parseRarityFilter), // RARE, LEGENDARY or RARE_OR_LEGENDARY; items only
   category: z.string().optional(),
   saleStatus: z.string().optional().default('all'),
   sortBy: z.string().optional().default('recent'),
@@ -93,17 +125,19 @@ const randomQuerySchema = z.object({
 });
 
 /**
- * GET /api/search?q=&type=all|sales|items&page=&limit=&priceMin=&priceMax=&condition=&category=&saleStatus=&sortBy=
+ * GET /api/search?q=&type=all|sales|items&page=&limit=&priceMin=&priceMax=&condition=&rarity=&category=&saleStatus=&sortBy=
  * Phase 29: Full-text search across published sales and available items with advanced filters.
  * totalItems is how many items the search finds, of which items holds one page. type=sales looks for no items and has none.
  * hasMoreSales says whether type=sales has another page after this one (type=all always holds the first sales page).
  * asOf is the time the sale dates were held against. Send it back with the next page, so a sale that ends in between
  * doesn't move the pages along and hide another.
+ * A signed-in shopper also finds the held items their pass or rank opens early, so their answer is never cached for others.
  */
-router.get('/', searchLimiter, async (req: Request, res: Response) => {
+router.get('/', searchLimiter, optionalAuthenticate, async (req: AuthRequest, res: Response) => {
   try {
+    const viewer = viewerOf(req, res);
     const validatedQuery = searchQuerySchema.parse(req.query);
-    const { q, type, page, limit, priceMin, priceMax, condition, category, saleStatus, sortBy, saleType, saleSubtype, asOf } = validatedQuery;
+    const { q, type, page, limit, priceMin, priceMax, condition, rarity, category, saleStatus, sortBy, saleType, saleSubtype, asOf } = validatedQuery;
     const skip = (page - 1) * limit;
 
     // Strip ", ST" state suffix so "san diego, CA" → "san diego" for city matching
@@ -129,6 +163,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
         q,
         category,
         condition,
+        rarity,
         saleType,
         saleSubtype,
         saleStatus: saleStatus === 'active' || saleStatus === 'upcoming' ? saleStatus : undefined,
@@ -138,6 +173,7 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
         limit,
         offset: type === 'items' ? skip : 0,
         now: saleNow,
+        viewer,
       },
       { items: type !== 'sales', sales: type !== 'items' },
     );
@@ -145,11 +181,16 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
 
     // One query for every way a sale can match (its own text, its seller's name, an item in it), so the filters,
     // the order and the paging hold for all of them.
+    const exactFirst = type !== 'items' && page === 1 && !endingSoon;
+    const [sellers, exactSellerIds] = await Promise.all([
+      type !== 'items' ? sellersNamed(q) : [],
+      exactFirst ? sellersExactlyNamed(q) : [],
+    ]);
     const saleMatches: Prisma.SaleWhereInput[] = [
       { title: { contains: q, mode: 'insensitive' } },
       { description: { contains: q, mode: 'insensitive' } },
       { city: { contains: cityQuery, mode: 'insensitive' } },
-      { organizer: { businessName: { contains: q, mode: 'insensitive' }, user: { role: 'ORGANIZER' } } },
+      ...sellers,
       ...(found.saleIds.length > 0 ? [{ id: { in: found.saleIds } }] : []),
     ];
     const findSales = (also: Prisma.SaleWhereInput[], take: number, skipSales: number) =>
@@ -189,8 +230,8 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
     const [salesResult, exactSales] = await Promise.all([
       type !== 'items' ? findSales([], limit + 1, type === 'sales' ? skip : 0) : [], // one more than a page, to know if there is another
       // A sale or seller with exactly this name comes first, however old it is
-      type !== 'items' && page === 1 && !endingSoon
-        ? findSales([{ OR: [{ title: exactName }, { organizer: { businessName: exactName } }] }], 5, 0)
+      exactFirst
+        ? findSales([{ OR: [{ title: exactName }, ...(exactSellerIds.length > 0 ? [{ organizerId: { in: exactSellerIds } }] : [])] }], 5, 0)
         : [],
     ]);
     const hasMoreSales = salesResult.length > limit;
@@ -229,16 +270,18 @@ router.get('/', searchLimiter, async (req: Request, res: Response) => {
  * GET /api/search/categories/:category?page=&limit=&also=
  * Phase 29: Browse available items by category across all published sales. also: one card on /categories can stand for
  * several stored categories with the same name ("Kitchen:Tins", "Collectibles:Tins"), and opens all of them.
+ * A signed-in shopper also gets the held items their pass or rank opens early.
  */
-router.get('/categories/:category', searchLimiter, async (req: Request, res: Response) => {
+router.get('/categories/:category', searchLimiter, optionalAuthenticate, async (req: AuthRequest, res: Response) => {
   try {
+    const viewer = viewerOf(req, res);
     const { category } = req.params;
     const validatedQuery = categoriesQuerySchema.parse(req.query);
     const { page, limit, also } = validatedQuery;
     const skip = (page - 1) * limit;
 
     const categories = distinctNames([category, ...also.split('|')]);
-    const { ids, total } = await searchItemIds({ category: categories, sort: 'newest', limit, offset: skip }, { items: true });
+    const { ids, total } = await searchItemIds({ category: categories, sort: 'newest', limit, offset: skip, viewer }, { items: true });
     const items = await loadItems(ids);
 
     res.json({
@@ -265,9 +308,11 @@ router.get('/categories/:category', searchLimiter, async (req: Request, res: Res
  * Feature #10: Serendipity Search — returns random available items from active sales.
  * All query params are optional. If lat/lng/radiusMiles provided, filters by proximity.
  * Uses ORDER BY RANDOM() for genuine serendipity on every request.
+ * A signed-in shopper also gets the held items their pass or rank opens early.
  */
-router.get('/random', async (req: Request, res: Response) => {
+router.get('/random', optionalAuthenticate, async (req: AuthRequest, res: Response) => {
   try {
+    const viewer = viewerOf(req, res);
     const validatedQuery = randomQuerySchema.parse(req.query);
     const { limit, maxPrice, category, lat, lng, radiusMiles } = validatedQuery;
 
@@ -336,7 +381,7 @@ router.get('/random', async (req: Request, res: Response) => {
         s."endDate" AS sale_end_date,
         s."sourceName" AS sale_source_name,
         o.timezone AS organizer_timezone
-      ${Prisma.raw(PUBLIC_ITEMS_SQL)}
+      ${Prisma.raw(publicItemsSql(viewer))}
         AND (s."isOngoing" = true OR s."endDate" >= NOW())
         ${priceCondition}
         ${categoryCondition}
@@ -385,6 +430,7 @@ router.get('/random', async (req: Request, res: Response) => {
  * CD2 Phase 3: Visual search — upload photo, extract Vision API labels, search items.
  * Accepts: multipart form data with image file
  * Returns: { detectedLabels: string[], results: Item[] }
+ * A signed-in shopper also gets the held items their pass or rank opens early.
  */
 router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo'), async (req: Request, res: Response) => { // public, no auth needed — visual search is open to guests
   try {
@@ -421,6 +467,7 @@ router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo
       return res.json({ detectedLabels: [], results: [] });
     }
 
+    const viewer = viewerOf(req as AuthRequest, res);
     // Build search query: OR logic across all detected labels
     const searchQuery = labels.join(' ');
 
@@ -435,7 +482,7 @@ router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo
         ],
         sale: { status: 'PUBLISHED', deletedAt: null },
         // AND-ed, not spread: PUBLIC_ITEM_FILTER's own `status` key used to overwrite status: 'AVAILABLE' (2026-10-13)
-        AND: [PUBLIC_ITEM_FILTER, { status: 'AVAILABLE' }, notEmbargoedForPublicWhere(new Date())],
+        AND: searchableItemGates(viewer), // the same items as text search
       },
       select: {
         id: true,
@@ -445,6 +492,8 @@ router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo
         photoUrls: true,
         category: true,
         condition: true,
+        rarity: true, // the badge on the item card
+        isLegendary: true,
         status: true,
         priceBeforeMarkdown: true,
         markdownApplied: true,
@@ -464,8 +513,9 @@ router.post('/visual', searchLimiter, optionalAuthenticate, upload.single('photo
 
     res.json({
       detectedLabels: labels,
-      results: items.map((item: any) => ({
+      results: items.map(({ isLegendary, ...item }: any) => ({
         ...item,
+        rarity: shownRarity({ rarity: item.rarity, isLegendary }),
         price: item.price != null ? Number(item.price) : null,
       })),
     });

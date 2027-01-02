@@ -11,6 +11,7 @@
 
 const mockPrisma: any = {
   item: { findUnique: jest.fn(), findMany: jest.fn() },
+  itemKitComponent: { findMany: jest.fn() },
   organizer: { findUnique: jest.fn(), findFirst: jest.fn() },
   workspaceMember: { findFirst: jest.fn() },
   bid: { findMany: jest.fn() },
@@ -38,8 +39,7 @@ jest.mock('../services/itemSaleGuard', () => {
 });
 jest.mock('../lib/tierEnforcement', () => ({ checkItemOverPhotoLimit: jest.fn() }));
 jest.mock('../services/xpService', () => ({
-  getSpendableXp: jest.fn(), spendXp: jest.fn(), awardXp: jest.fn(), applyHuntPassMultiplier: jest.fn(),
-  checkMonthlyXpCap: jest.fn(), XP_AWARDS: {},
+  getSpendableXp: jest.fn(), spendXp: jest.fn(), awardCappedXp: jest.fn(), XP_AWARDS: {},
 }));
 jest.mock('../services/descriptionMerger', () => ({ composeDescription: jest.fn(), stripShippingPhrases: (t: string) => t }));
 jest.mock('../services/webhookService', () => ({ fireWebhooks: jest.fn().mockResolvedValue(undefined) }));
@@ -70,7 +70,7 @@ jest.mock('../services/marketplace/reverbConnector', () => ({ withdrawReverbList
   'form-data', '../lib/socket', '../services/liveFeedService',
   '../helpers/itemQueries', '../utils/listingHealthScore',
   '../utils/getClientIp', '../services/notificationService', '../services/auctionService', '../lib/placesService',
-  '../utils/highValueFlagging', '../utils/rankUtils',
+  '../utils/highValueFlagging', // utils/rankUtils stays real: the early-access rule reads its rank head starts
   '../services/saleAlertEmailService', '../services/ebayPublishService',
   '../services/marketplace/etsyConnector', '../services/nativeShippingSuggestionService',
   '../services/shippingLabelService', '../services/itemChannelStatusService', '../utils/actingOrganizer',
@@ -125,6 +125,7 @@ beforeEach(() => {
     isMockData: false, compsRunAt: new Date(),
   });
   mockAssertCheckout.mockReset().mockImplementation(async (Err: any) => { throw new Err('guard reached'); });
+  mockPrisma.itemKitComponent.findMany.mockResolvedValue([]);
   // Staff lookup: only staff_user is an accepted, active member of org_owner's workspace (any role, any tier).
   mockPrisma.organizer.findUnique.mockImplementation(async ({ where }: any) =>
     where.userId === 'owner_user' ? { id: 'org_owner' } : null);
@@ -177,6 +178,31 @@ describe('1. getItemById: staff without any special permission see the address a
   it('signed-in shopper: embargoed item is a 404', async () => {
     const res = await run(item(EMBARGOED), SHOPPER);
     expect(res.statusCode).toBe(404);
+  });
+  it('our own page renderer is told when a held item opens; a shopper cannot tell it from a missing one', async () => {
+    const saved = process.env.REVALIDATE_SECRET;
+    process.env.REVALIDATE_SECRET = 'ssr-secret-for-tests';
+    try {
+      const as = async (row: any, secret?: string) => {
+        mockPrisma.item.findUnique.mockResolvedValue(row);
+        const res = makeRes();
+        await getItemById({ params: { id: 'i1' }, headers: secret ? { 'x-ssr-secret': secret } : {} }, res);
+        return res;
+      };
+      const held = item(EMBARGOED);
+      const renderer = await as(held, 'ssr-secret-for-tests');
+      expect(renderer.statusCode).toBe(404);
+      expect(renderer.body).toEqual({ message: 'Item not found', code: 'ITEM_HELD', opensAt: EMBARGOED.earlyAccessUntil });
+      const missing = await as(null);
+      for (const secret of [undefined, 'a guess']) {
+        const res = await as(held, secret);
+        expect([res.statusCode, res.body]).toEqual([missing.statusCode, missing.body]);
+      }
+      expect((await as(null, 'ssr-secret-for-tests')).body).not.toHaveProperty('opensAt');
+    } finally {
+      if (saved === undefined) delete process.env.REVALIDATE_SECRET;
+      else process.env.REVALIDATE_SECRET = saved;
+    }
   });
   it('signed-in shopper before the window: address removed, pin coarse', async () => {
     const res = await run(item(), SHOPPER);
@@ -340,6 +366,10 @@ describe('5. public item sub-resources: eBay comps, similar items, QR code', () 
     it('visible item: 200; embargoed item for staff: 200', async () => {
       expect((await run(item())).statusCode).toBe(200);
       expect((await run(item(EMBARGOED), STAFF)).statusCode).toBe(200);
+    });
+    it('never lists an item kept in the inventory or a deleted one', async () => {
+      await run(item());
+      expect(mockPrisma.item.findMany.mock.calls[0][0].where).toMatchObject({ inInventory: false, deletedAt: null, sale: { status: 'PUBLISHED', deletedAt: null } });
     });
   });
 

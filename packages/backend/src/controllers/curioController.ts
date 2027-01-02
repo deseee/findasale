@@ -15,6 +15,7 @@
  */
 
 import { Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import jwt from 'jsonwebtoken';
 import { issueRefreshToken } from '../services/refreshTokenService';
 import { prisma } from '../lib/prisma';
@@ -34,6 +35,7 @@ import {
   CURIO_FULL_SCAN_COST_ESTIMATE_USD,
   CURIO_DEGRADED_SCAN_COST_PER_IMAGE_USD,
 } from '../lib/curioCostTracker';
+import { huntPassFields } from '../lib/huntPass';
 
 const VALID_SOURCE_SURFACES = ['PWA_CAMERA', 'EXTENSION_RIGHTCLICK', 'EXTENSION_UPLOAD'];
 const VALID_DEAL_CHECK_DOMAINS = ['facebook.com', 'craigslist.org', 'offerup.com'];
@@ -392,7 +394,7 @@ export const listFinds = async (req: AuthRequest, res: Response): Promise<Respon
 
     const scans = await prisma.curioScan.findMany({
       where: { userId, deletedAt: null },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
@@ -578,7 +580,8 @@ export const convertScanToListing = async (req: AuthRequest, res: Response): Pro
           createdAt: updatedUser.createdAt.toISOString(),
           huntPassActive: updatedUser.huntPassActive,
           huntPassExpiry: updatedUser.huntPassExpiry,
-          guildXp: updatedUser.guildXp || 0,
+          ...huntPassFields(updatedUser),
+          guildXp: shownXp(updatedUser.guildXp),
         },
         process.env.JWT_SECRET!,
         { expiresIn: '1h' }

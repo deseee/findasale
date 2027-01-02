@@ -6,11 +6,13 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { useShopperCart } from '../hooks/useShopperCart';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 import api from '../lib/api';
 import { getItemImageUrl, getThumbnailUrl } from '../lib/imageUtils';
+import { loginPath } from '../lib/loginArrival';
 
 interface ShopperCartDrawerProps {
   isOpen: boolean;
@@ -19,6 +21,7 @@ interface ShopperCartDrawerProps {
 }
 
 const ShopperCartDrawer: React.FC<ShopperCartDrawerProps> = ({ isOpen, onClose, saleName = 'Sale' }) => {
+  const router = useRouter();
   const { user } = useAuth();
   const cart = useShopperCart(user?.id);
   const { showToast } = useToast();
@@ -153,7 +156,7 @@ const ShopperCartDrawer: React.FC<ShopperCartDrawerProps> = ({ isOpen, onClose, 
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <span className="text-warm-400 dark:text-gray-600 text-xs text-center px-1">No image</span>
+                          <span className="text-warm-500 dark:text-gray-400 text-xs text-center px-1">No image</span>
                         )}
                       </div>
                     </div>
@@ -221,7 +224,7 @@ const ShopperCartDrawer: React.FC<ShopperCartDrawerProps> = ({ isOpen, onClose, 
                 </button>
               ) : (
                 <Link
-                  href="/login"
+                  href={loginPath(router?.asPath)}
                   className="w-full bg-amber-600 hover:bg-amber-700 text-white font-semibold py-2 px-4 rounded-lg transition-colors text-center block"
                 >
                   Login or Register to Checkout

@@ -10,15 +10,15 @@ const entry: GuideEntry = {
   videoUrl: undefined,
   body: `# Hunt Pass: what you get and whether it's worth it
 
-Hunt Pass is a monthly subscription that unlocks early access to rare and legendary items, longer hold times, and bonus XP. If you've ever shown up to a sale and found the good stuff already gone, this is what fixes that.
+Hunt Pass is a monthly subscription that unlocks early access to rare and legendary items and bonus XP, which also gets you to longer hold times sooner. If you've ever shown up to a sale and found the good stuff already gone, this is what fixes that.
 
 ---
 
 ## What Hunt Pass includes
 
-**Early Access to rare and legendary items.** This is the main reason people subscribe. When an organizer marks an item as Rare or Legendary, Hunt Pass members see it 30 minutes before it goes live to everyone else. That matters when there's only one of something, and at estate sales, auctions, and consignment shops, there usually is only one.
+**Early Access to rare and legendary items.** This is the main reason people subscribe. When an organizer marks an item as Rare or Legendary, Hunt Pass members see it right away. Everyone else waits until 6 hours after listing for Rare items and 12 hours for Legendary items (higher shopper ranks see Legendary items a few hours early too). That matters when there's only one of something, and at estate sales, auctions, and consignment shops, there usually is only one.
 
-**Longer hold times.** Hunt Pass members get extended hold windows on items they reserve. You have more time to get to the sale without losing your item.
+**Longer hold times, sooner.** How long you can hold an item goes by your rank, not by the pass: 30 minutes when you start, up to 90 minutes for Grandmasters. The bonus XP from Hunt Pass gets you to each rank, and its longer holds, faster. More time to get to the sale without losing your item.
 
 **Bonus XP on actions you already take.** Posts, saves, check-ins, and referrals all earn more XP while your pass is active. Check the [Guild Primer](/shopper/guild-primer) for current multipliers.
 
@@ -29,6 +29,8 @@ Hunt Pass is a monthly subscription that unlocks early access to rare and legend
 ## What it costs
 
 Current pricing is at [finda.sale/pricing](/pricing). Check there: the price may change and that page is always current.
+
+If you reach Grandmaster rank, Hunt Pass is included free. It lasts as long as your rank, and spending XP or a new year never takes a rank away. If you were already paying, your paid subscription keeps renewing until you cancel it on the [Hunt Pass page](/shopper/hunt-pass).
 
 ---
 
@@ -59,14 +61,14 @@ The simplest test: have you ever shown up to a sale and found a rare item alread
 
 ## How to cancel
 
-Go to Settings → Subscription → Cancel. No cancellation fee. Your access continues until the end of the current billing period, then stops.
+Go to the [Hunt Pass page](/shopper/hunt-pass) or your profile and tap Cancel Hunt Pass. No cancellation fee. Your access continues until the end of the current billing period, then stops.
 
 ---
 
 ## Common questions
 
 **Does Hunt Pass guarantee I get the item?**
-No. Early Access means you see it first. You still need to hold or buy it before someone else does. But 30 minutes is a real head start when demand is high.
+No. Early Access means you see it first. You still need to hold or buy it before someone else does. But a head start of several hours is real when demand is high.
 
 **Does my pass carry over if I cancel and resubscribe?**
 Your XP history and rank stay intact. Early Access resumes immediately when you resubscribe. Nothing is lost.
@@ -101,8 +103,8 @@ Items tagged Rare or Legendary by the organizer. You'll see the badge on the ite
 VO: "You showed up on time. But someone else got there first."
 
 **[0:07–0:14]**
-*Shot: Phone notification: "Rare item added. Available to Hunt Pass members for 30 minutes."*
-VO: "Hunt Pass gives you a 30-minute head start on rare and legendary items before they go public."
+*Shot: Phone notification: "Rare item added. Hunt Pass members get 6 hours of early access."*
+VO: "Hunt Pass gives you a head start on rare and legendary items: 6 hours on rare, 12 on legendary."
 
 **[0:15–0:22]**
 *Shot: Shopper placing a hold on a vintage item from their phone.*
@@ -110,7 +112,7 @@ VO: "You see it, you hold it, it's yours. Before anyone else even knows it exist
 
 **[0:23–0:30]**
 *Shot: XP counter ticking up on dashboard.*
-VO: "You also earn bonus XP on every action while your pass is active. Posts, saves, check-ins: it all moves faster."
+VO: "You also earn bonus XP on almost every action while your pass is active. Posts, saves, check-ins: it all moves faster."
 
 **[0:31–0:38]**
 *Shot: Profile with Hunt Pass badge. Organizer "Hunt Pass preview" label on a sale listing.*

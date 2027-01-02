@@ -6,6 +6,18 @@ import { prisma } from '../lib/prisma';
 import { publicMemberLabel } from '../utils/publicDisplayName';
 import { createNotification } from '../lib/notificationService';
 import {
+  HUNT_PASS_INCLUDED_CODE,
+  HUNT_PASS_SELECT,
+  RANK_PASS_SELECT,
+  goodStandingWhere,
+  hasHuntPass,
+  hasRankHuntPass,
+  huntPassFields,
+  rankHuntPassWhere,
+} from '../lib/huntPass';
+import { effectiveRank, shownXp } from '../lib/explorerRank';
+import { settleUnansweredSignup, SIGNUP_PAID_TEXT, SIGNUP_UNKNOWN_TEXT } from '../services/huntPassSignupSettlement';
+import {
   HUNT_PASS_PRICE_CENTS,
   BILLING_INTERVAL_DAYS,
   createPlatformBillingCard,
@@ -16,6 +28,7 @@ import {
   completeBillingCharge,
   failBillingCharge,
   findUnansweredHuntPassSignup,
+  noteUnansweredCharge,
   recordUnansweredHuntPassSignup,
 } from '../services/organizerBillingLedger';
 
@@ -24,6 +37,20 @@ const router = Router();
 /** Long US date in UTC, e.g. "October 28, 2026" (server locale must never leak into copy). */
 const formatLongDate = (d: Date): string =>
   d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+/** Grandmasters are refused before any card is saved or charged: the pass is already theirs. */
+const huntPassIncluded = (res: Response, message: string) =>
+  res.status(409).json({ code: HUNT_PASS_INCLUDED_CODE, message });
+
+/**
+ * The same refusal at sign-up. An earlier sign-up charge that Square never answered is never sent again here: Square is
+ * only asked what became of it, and the member is told.
+ */
+const refuseIncludedSignup = async (res: Response, userId: string) => {
+  const earlier = await settleUnansweredSignup(userId);
+  const about = earlier === 'paid' ? ` ${SIGNUP_PAID_TEXT}` : earlier === 'unknown' ? ` ${SIGNUP_UNKNOWN_TEXT}` : '';
+  return huntPassIncluded(res, `Hunt Pass is already included free with your Grandmaster rank. There is nothing to buy.${about}`);
+};
 
 /** ISO week string "2026-W12", same convention as services/streakService.ts. */
 const isoWeek = (date: Date): string => {
@@ -88,10 +115,8 @@ router.get('/profile', authenticate, async (req: AuthRequest, res: Response) => 
         id: true,
         name: true,
         streakPoints: true,
-        guildXp: true,
         visitStreak: true,
-        huntPassActive: true,
-        huntPassExpiry: true,
+        ...HUNT_PASS_SELECT,
         huntPassStripeSubscriptionId: true,
         huntPassBillingProcessor: true,
         huntPassCancelAtPeriodEnd: true,
@@ -111,10 +136,11 @@ router.get('/profile', authenticate, async (req: AuthRequest, res: Response) => 
       userId: user.id,
       name: user.name,
       streakPoints: user.streakPoints,
-      guildXp: user.guildXp,
+      guildXp: shownXp(user.guildXp),
       visitStreak: user.visitStreak || streakData.currentStreak,
       huntPassActive: user.huntPassActive,
       huntPassExpiry: user.huntPassExpiry ? user.huntPassExpiry.toISOString() : null,
+      ...huntPassFields(user),
       huntPassSubscriptionId: user.huntPassStripeSubscriptionId,
       // Cancel state (2026-09-29): true = cancel is scheduled, access continues until huntPassExpiry
       huntPassCancelAtPeriodEnd: !!user.huntPassCancelAtPeriodEnd,
@@ -235,14 +261,15 @@ router.get('/leaderboard', async (_req, res: Response) => {
       where: {
         currentStreak: { gt: 0 },
         lastVisitWeek: { in: [thisWeek, lastWeek] },
-        user: { fraudSuspect: false },
+        // hasHuntPass below is false for a flagged or suspended Grandmaster, so listing them would give that away.
+        user: goodStandingWhere(),
       },
       orderBy: [{ currentStreak: 'desc' }, { longestStreak: 'desc' }],
       take: 50,
       select: {
         currentStreak: true,
         longestStreak: true,
-        user: { select: { name: true, explorerRank: true, huntPassActive: true, notificationPrefs: true } },
+        user: { select: { name: true, ...HUNT_PASS_SELECT, notificationPrefs: true } },
       },
     });
 
@@ -254,8 +281,9 @@ router.get('/leaderboard', async (_req, res: Response) => {
       displayName: shortName(r.user?.name, (r.user as any)?.notificationPrefs),
       currentStreak: r.currentStreak,
       longestStreak: r.longestStreak,
-      explorerRank: r.user?.explorerRank ?? null,
+      explorerRank: r.user ? effectiveRank(r.user) : null,
       huntPassActive: !!r.user?.huntPassActive,
+      hasHuntPass: hasHuntPass(r.user),
     }));
 
     res.json({
@@ -312,11 +340,18 @@ router.post('/subscribe-huntpass', authenticate, paymentLimiter, async (req: Aut
     // but now race-safe. Every early-return after this point MUST revert the claim (see
     // `claimed` reverts below) so a failed card/charge never leaves the account permanently
     // stuck "active" with no billing behind it.
+    // Grandmasters hold the pass through their rank: refuse before the claim, the card save and the charge.
+    const account = await prisma.user.findUnique({ where: { id: userId }, select: RANK_PASS_SELECT });
+    if (hasRankHuntPass(account)) return refuseIncludedSignup(res, userId);
+
     const claim = await prisma.user.updateMany({
-      where: { id: userId, huntPassActive: false },
+      // The rank filter also covers a rank-up that lands between the read above and this write.
+      where: { id: userId, huntPassActive: false, NOT: rankHuntPassWhere() },
       data: { huntPassActive: true },
     });
     if (claim.count !== 1) {
+      const latest = await prisma.user.findUnique({ where: { id: userId }, select: RANK_PASS_SELECT });
+      if (hasRankHuntPass(latest)) return refuseIncludedSignup(res, userId);
       return res.status(400).json({ message: 'Hunt Pass is already active on this account.' });
     }
     claimed = true;
@@ -337,6 +372,13 @@ router.post('/subscribe-huntpass', authenticate, paymentLimiter, async (req: Aut
       return res.status(400).json({ message: 'Could not save that card. Please check the details and try again.' });
     }
 
+    // Saving the card took a moment: someone who reached Grandmaster in it is not charged.
+    const beforeCharge = await prisma.user.findUnique({ where: { id: userId }, select: RANK_PASS_SELECT });
+    if (hasRankHuntPass(beforeCharge)) {
+      await prisma.user.update({ where: { id: userId }, data: { huntPassActive: false } });
+      return refuseIncludedSignup(res, userId);
+    }
+
     // An earlier sign-up charge that Square never answered is repeated as it was (same key), never followed by a second one.
     const repeat = await findUnansweredHuntPassSignup(userId);
     const chargeRequest = repeat?.charge ?? {
@@ -354,6 +396,7 @@ router.post('/subscribe-huntpass', authenticate, paymentLimiter, async (req: Aut
       if (chargeResult.unanswered) {
         console.error(`[streaks] subscribe-huntpass got no answer from Square for user ${userId}`);
         if (!repeat) await recordUnansweredHuntPassSignup(userId, chargeRequest);
+        else await noteUnansweredCharge(repeat.id, chargeRequest); // marks when it was last sent
         return res.status(502).json({ code: 'PAYMENT_UNCONFIRMED', message: unconfirmedBillingMessage('Your Hunt Pass is not active yet.') });
       }
       if (repeat) await failBillingCharge(repeat.id, chargeResult.message);
@@ -415,10 +458,14 @@ router.post('/cancel-huntpass', authenticate, async (req: AuthRequest, res: Resp
         huntPassActive: true,
         huntPassExpiry: true,
         huntPassCancelAtPeriodEnd: true,
+        ...RANK_PASS_SELECT,
       },
     });
 
     if (!user) return res.status(404).json({ message: 'User not found' });
+
+    // A Grandmaster who cancels a paid pass keeps the perks, so never tell them the perks will end.
+    const included = hasRankHuntPass(user);
 
     const respond = (alreadyCancelled: boolean, expiresAtDate: Date | null) => {
       const expiresAt = expiresAtDate ? expiresAtDate.toISOString() : null;
@@ -426,9 +473,11 @@ router.post('/cancel-huntpass', authenticate, async (req: AuthRequest, res: Resp
         cancelAtPeriodEnd: true,
         alreadyCancelled,
         expiresAt,
-        message: expiresAtDate
-          ? `Your Hunt Pass is canceled and will not renew. You keep every Hunt Pass perk until ${formatLongDate(expiresAtDate)}.`
-          : 'Your Hunt Pass is canceled and will not renew.',
+        message: included
+          ? 'Your paid Hunt Pass is canceled and will not renew. You keep every Hunt Pass perk at no cost with your Grandmaster rank.'
+          : expiresAtDate
+            ? `Your Hunt Pass is canceled and will not renew. You keep every Hunt Pass perk until ${formatLongDate(expiresAtDate)}.`
+            : 'Your Hunt Pass is canceled and will not renew.',
       });
     };
 
@@ -437,7 +486,9 @@ router.post('/cancel-huntpass', authenticate, async (req: AuthRequest, res: Resp
         userId: req.user!.id,
         type: 'huntpass_cancel_scheduled',
         title: 'Your Hunt Pass is canceled',
-        body: expiresAtDate
+        body: included
+          ? 'Your paid Hunt Pass will not renew and you will not be charged again. You keep every Hunt Pass perk at no cost with your Grandmaster rank.'
+          : expiresAtDate
           ? `Your Hunt Pass will not renew and you will not be charged again. You keep your Hunt Pass perks until ${formatLongDate(expiresAtDate)}. Changed your mind? You can keep it any time before then from the Hunt Pass page.`
           : 'Your Hunt Pass will not renew and you will not be charged again. Changed your mind? You can keep it any time from the Hunt Pass page.',
         link: '/shopper/hunt-pass',
@@ -500,10 +551,16 @@ router.post('/resume-huntpass', authenticate, async (req: AuthRequest, res: Resp
         huntPassActive: true,
         huntPassExpiry: true,
         huntPassCancelAtPeriodEnd: true,
+        ...RANK_PASS_SELECT,
       },
     });
 
     if (!user) return res.status(404).json({ message: 'User not found' });
+
+    // Resuming would restart charges for something the rank already includes.
+    if (hasRankHuntPass(user)) {
+      return huntPassIncluded(res, 'Hunt Pass is included free with your Grandmaster rank, so there is no subscription to restart.');
+    }
 
     const periodEnded = !!user.huntPassExpiry && user.huntPassExpiry.getTime() <= Date.now();
     if (!user.huntPassActive || (user.huntPassCancelAtPeriodEnd && periodEnded)) {

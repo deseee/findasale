@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { nextPlanUp } from '../salesLimit';
 
 const root = path.join(__dirname, '../..');
 const read = (name: string) => fs.readFileSync(path.join(root, name), 'utf8');
@@ -58,4 +59,16 @@ test('no plan has a limit on the items in a sale, and no text says one has', () 
   const found = ['data', 'components', 'pages', 'public', '../shared/src'].flatMap(files).flatMap((name) =>
     read(name).split('\n').filter((line) => /\b\d[\d,]* items per sale|\), \d[\d,]* items,|items? limit reached|items max for your tier/i.test(line)).map((line) => `${name}: ${line.trim()}`));
   assert.deepEqual(found, ["pages/shopper/ranks.tsx: 'Auto-confirm 2 items per sale',"]); // holds a shopper may have
+});
+
+test('at the limit, each plan is offered the one above it, and the top plan none', () => {
+  assert.equal(nextPlanUp('SIMPLE')?.name, 'PRO');
+  assert.match(nextPlanUp('SIMPLE')!.sales, /up to 3 sales/);
+  assert.equal(nextPlanUp('PRO')?.name, 'TEAMS');
+  assert.match(nextPlanUp('PRO')!.sales, /no limit/);
+  for (const tier of ['TEAMS', 'ENTERPRISE', '', undefined]) assert.equal(nextPlanUp(tier), null);
+  for (const page of ['pages/organizer/create-sale.tsx', 'pages/organizer/edit-sale/[id].tsx']) {
+    assert.match(read(page), /Upgrade to \{planUp\.name\}/, page);
+    assert.doesNotMatch(read(page), /Upgrade to PRO/, page);
+  }
 });

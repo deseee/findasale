@@ -74,6 +74,7 @@ async function backfillBatch(skip: number): Promise<{
         take: 1,
       },
     },
+    orderBy: { id: 'asc' },
     skip,
     take: BATCH_SIZE,
   });

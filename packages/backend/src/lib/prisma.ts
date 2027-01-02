@@ -92,7 +92,9 @@ async function runWithReconnect<T>(operation: string, run: () => Promise<T>): Pr
 baseClient.$on('query', (e: Prisma.QueryEvent) => {
   if (e.duration > 1000) {
     const msg = `Slow DB query (${e.duration}ms): ${e.query.substring(0, 200)}`;
-    console.warn('[prisma:slow]', msg);
+    // The column list fills those 200 characters. The rest says which query it is, and holds no values.
+    const from = e.query.indexOf(' FROM ', 200);
+    console.warn('[prisma:slow]', from > 0 ? `${msg} ...${e.query.substring(from, from + 600)}` : msg);
     try {
       Sentry.captureMessage(msg, 'warning');
     } catch (_err) {

@@ -28,7 +28,7 @@ import { buildListingEvent, JsonLdNode } from '@/lib/seo/eventJsonLd';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
 import { SHORT_DAY_AND_YEAR, formatSaleDateRange } from '@/lib/saleDates';
 import { getThisWeekendRange, isOnWeekend } from '@/lib/seo/cityStats';
-import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { cityFromSlug, cityLookup, missingCity } from '@/lib/seo/cityPage';
 import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -206,7 +206,7 @@ export default function ThisWeekendPage({
               <p className="text-warm-500 dark:text-warm-400 text-lg mb-3">
                 No sales listed for this weekend in {cityName}.
               </p>
-              <p className="text-warm-400 dark:text-gray-500 text-sm mb-6">
+              <p className="text-warm-500 dark:text-gray-400 text-sm mb-6">
                 Check back Thursday. We update weekly.
               </p>
               <Link
@@ -394,7 +394,7 @@ export const getServerSideProps: GetServerSideProps<ThisWeekendPageProps> = asyn
 
   const lookup = cityLookup(data);
   if (lookup === 'not-found') {
-    return { notFound: true };
+    return missingCity(data, (slug) => `/this-weekend/${slug}`);
   }
   if (lookup === 'unavailable') {
     return unavailable(`[internal-ssr/this-weekend] no usable answer for ${citySlug}`);

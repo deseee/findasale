@@ -102,7 +102,7 @@ const AdminBroadcast = () => {
       </div>
 
       {error && (
-        <div id="broadcast-error" role="alert" className="bg-red-100 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
+        <div id="broadcast-error" role="alert" className="bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
           {error}
         </div>
       )}

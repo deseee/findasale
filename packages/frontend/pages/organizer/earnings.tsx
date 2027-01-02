@@ -14,6 +14,7 @@ import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import EmptyState from '../../components/EmptyState';
 import { describeInclusiveRates } from '../../lib/platformFees';
+import { loginPath } from '../../lib/loginArrival';
 
 interface Sale {
   id: string;
@@ -45,7 +46,7 @@ const OrganizerEarningsPage = () => {
   // Redirect if not authenticated/authorized (hooks must run before early return — React #310 fix)
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 
@@ -144,8 +145,8 @@ const OrganizerEarningsPage = () => {
           </div>
 
           {/* Year selector and export */}
-          <div className="flex items-center justify-between mb-6 bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6 bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <label htmlFor="year-select" className="text-sm font-medium text-warm-700 dark:text-warm-300">
                 Year:
               </label>
@@ -217,7 +218,7 @@ const OrganizerEarningsPage = () => {
                     </div>
                     <span className="text-4xl">💵</span>
                   </div>
-                  <p className="text-xs text-warm-500 dark:text-warm-500 mt-3">
+                  <p className="text-xs text-warm-500 dark:text-warm-400 mt-3">
                     {totals.itemsSold} item{totals.itemsSold !== 1 ? 's' : ''} sold
                   </p>
                 </div>
@@ -233,7 +234,7 @@ const OrganizerEarningsPage = () => {
                     </div>
                     <span className="text-4xl">📊</span>
                   </div>
-                  <p className="text-xs text-warm-500 dark:text-warm-500 mt-3">
+                  <p className="text-xs text-warm-500 dark:text-warm-400 mt-3">
                     {totals.revenue > 0 ? `${((totals.fees / totals.revenue) * 100).toFixed(1)}%` : '0%'} of gross revenue
                   </p>
                 </div>

@@ -64,6 +64,7 @@ interface Sale {
   description: string | null;
   startDate: string;
   endDate: string;
+  isOngoing?: boolean; // a storefront: always open
   saleTimeZone?: string;
   datesAreDayOnly?: boolean;
   address: string;
@@ -238,7 +239,7 @@ const OrganizerStorefront = () => {
   if (isLoading) {
     return (
       <div className="min-h-screen bg-[#F4EFE7] dark:bg-[#0B0F17] flex items-center justify-center">
-        <div className="font-mono text-sm tracking-widest uppercase text-[rgba(26,24,20,0.4)]">Loading…</div>
+        <div className="font-mono text-sm tracking-widest uppercase text-[rgba(26,24,20,0.62)]">Loading…</div>
       </div>
     );
   }
@@ -268,10 +269,10 @@ const OrganizerStorefront = () => {
   // — Status pill computation —
   const now = new Date();
   const activeSale = sales.find(
-    s => s.status === 'PUBLISHED' && new Date(s.startDate) <= now && new Date(s.endDate) >= now
+    s => s.status === 'PUBLISHED' && (s.isOngoing || (new Date(s.startDate) <= now && new Date(s.endDate) >= now))
   );
   const upcomingSale = sales.find(
-    s => s.status === 'PUBLISHED' && new Date(s.startDate) > now
+    s => s.status === 'PUBLISHED' && !s.isOngoing && new Date(s.startDate) > now
   );
   const storefrontStatus = activeSale ? 'open' : upcomingSale ? 'upcoming' : 'closed';
   const statusLabel =
@@ -279,9 +280,9 @@ const OrganizerStorefront = () => {
     storefrontStatus === 'upcoming' ? 'Next sale upcoming' :
     'Between sales';
   const statusColor =
-    storefrontStatus === 'open' ? '#3F7A4B' :
-    storefrontStatus === 'upcoming' ? '#C2410C' :
-    'rgba(26,24,20,0.4)';
+    storefrontStatus === 'open' ? 'text-[#3F7A4B] dark:text-[#8FC79B]' :
+    storefrontStatus === 'upcoming' ? 'text-[#C2410C] dark:text-[#E97C4D]' :
+    'text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]';
 
   // Initials for logo placeholder
   const initials = brandKit.businessName
@@ -472,16 +473,12 @@ const OrganizerStorefront = () => {
                   {/* Meta row */}
                   <div className="flex flex-wrap items-center gap-3 text-sm">
                     {/* Status dot */}
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        className="inline-block h-2 w-2 rounded-full"
-                        style={{ backgroundColor: statusColor }}
-                      />
+                    <span className={`inline-flex items-center gap-1.5 ${statusColor}`}>
+                      <span className="inline-block h-2 w-2 rounded-full bg-current" />
                       <span
                         className="text-xs"
                         style={{
                           fontFamily: "'JetBrains Mono', monospace",
-                          color: statusColor,
                           letterSpacing: '0.04em',
                         }}
                       >
@@ -618,7 +615,7 @@ const OrganizerStorefront = () => {
               >
                 Sales
                 <span
-                  className="ml-2 text-sm font-normal text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]"
+                  className="ml-2 text-sm font-normal text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]"
                   style={{ fontFamily: "'JetBrains Mono', monospace", letterSpacing: '0.02em' }}
                 >
                   ({sales.length})
@@ -640,8 +637,8 @@ const OrganizerStorefront = () => {
                     const featuredImage = sale.photoUrls?.[0];
                     const saleStart = new Date(sale.startDate);
                     const saleEnd = new Date(sale.endDate);
-                    const isLive = sale.status === 'PUBLISHED' && saleStart <= now && saleEnd >= now;
-                    const isArchived = sale.status !== 'PUBLISHED' || saleEnd < now;
+                    const isLive = sale.status === 'PUBLISHED' && (!!sale.isOngoing || (saleStart <= now && saleEnd >= now));
+                    const isArchived = sale.status !== 'PUBLISHED' || (!sale.isOngoing && saleEnd < now);
                     const dateStr = formatSaleDate(sale, 'startDate');
 
                     return (
@@ -734,7 +731,7 @@ const OrganizerStorefront = () => {
                           {/* Attendance count (#362) */}
                           {sale.attendanceCount != null && sale.attendanceCount > 0 && (
                             <p
-                              className="text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)] mb-2"
+                              className="text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)] mb-2"
                               style={{ fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}
                             >
                               {sale.attendanceCount.toLocaleString()} attended
@@ -762,7 +759,7 @@ const OrganizerStorefront = () => {
                               directory-scraped Sale row (sourceName set) must not present
                               identically to a genuine in-app sale on the public storefront. */}
                           {sale.sourceName && (
-                            <p className="text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)] mb-2" style={{ fontSize: 11 }}>
+                            <p className="text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)] mb-2" style={{ fontSize: 11 }}>
                               Sourced from public records · details may vary
                             </p>
                           )}
@@ -819,7 +816,7 @@ const OrganizerStorefront = () => {
                     {brandKit.latestBroadcast.message}
                   </p>
                   <p
-                    className="text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]"
+                    className="text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]"
                     style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11 }}
                   >
                     {getRelativeTime(brandKit.latestBroadcast.sentAt)}
@@ -891,13 +888,12 @@ const OrganizerStorefront = () => {
                   </span>
                   {isOpenNow !== null && (
                     <span
-                      className="text-[10px] font-medium px-2 py-0.5 rounded-full"
-                      style={{
-                        fontFamily: "'JetBrains Mono', monospace",
-                        letterSpacing: '0.05em',
-                        background: isOpenNow ? 'rgba(63,122,75,0.10)' : 'rgba(20,18,14,0.06)',
-                        color: isOpenNow ? '#3F7A4B' : 'rgba(26,24,20,0.4)',
-                      }}
+                      className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                        isOpenNow
+                          ? 'bg-[rgba(63,122,75,0.10)] text-[#3F7A4B] dark:text-[#8FC79B]'
+                          : 'bg-[rgba(20,18,14,0.06)] dark:bg-white/10 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]'
+                      }`}
+                      style={{ fontFamily: "'JetBrains Mono', monospace", letterSpacing: '0.05em' }}
                     >
                       {isOpenNow ? 'Open now' : 'Closed'}
                     </span>
@@ -922,7 +918,7 @@ const OrganizerStorefront = () => {
                           </span>
                           <span
                             className={isClosed
-                              ? 'text-[rgba(26,24,20,0.4)] dark:text-[rgba(242,240,234,0.4)]'
+                              ? 'text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.55)]'
                               : 'text-[#1A1814] dark:text-[#F2F0EA]'}
                           >
                             {isClosed ? 'Closed' : `${hour.openTime} – ${hour.closeTime}`}
@@ -1091,7 +1087,7 @@ const OrganizerStorefront = () => {
                         style={{ background: brandKit.brandPrimaryColor }}
                         title={`Primary: ${brandKit.brandPrimaryColor}`}
                       />
-                      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'rgba(26,24,20,0.4)' }}>
+                      <span className="text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9 }}>
                         Primary
                       </span>
                     </div>
@@ -1103,7 +1099,7 @@ const OrganizerStorefront = () => {
                         style={{ background: brandKit.brandSecondaryColor }}
                         title={`Secondary: ${brandKit.brandSecondaryColor}`}
                       />
-                      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'rgba(26,24,20,0.4)' }}>
+                      <span className="text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9 }}>
                         Second
                       </span>
                     </div>
@@ -1115,7 +1111,7 @@ const OrganizerStorefront = () => {
                         style={{ background: brandKit.brandAccentColor }}
                         title={`Accent: ${brandKit.brandAccentColor}`}
                       />
-                      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'rgba(26,24,20,0.4)' }}>
+                      <span className="text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9 }}>
                         Accent
                       </span>
                     </div>
@@ -1125,24 +1121,6 @@ const OrganizerStorefront = () => {
             )}
           </div>
         </div>
-
-        {/* ── FOOTER ── */}
-        <footer className="bg-[#FBF8F2] dark:bg-[#121826] border-t border-[rgba(20,18,14,0.10)] dark:border-[rgba(255,255,255,0.08)] py-6 mt-8">
-          <div className="max-w-5xl mx-auto px-5 flex items-center justify-between gap-4">
-            <span
-              className="text-[#1A1814] dark:text-[#F2F0EA] font-semibold text-sm"
-              style={{ fontFamily: "'Inter Tight', sans-serif", letterSpacing: '-0.01em' }}
-            >
-              FindA.Sale
-            </span>
-            <Link
-              href="/"
-              className="text-sm text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)] hover:text-[#C2410C] dark:hover:text-[#E97C4D] transition-colors"
-            >
-              Back to home
-            </Link>
-          </div>
-        </footer>
       </div>
     </>
   );

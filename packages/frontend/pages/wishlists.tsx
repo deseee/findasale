@@ -9,6 +9,7 @@ import { useToast } from '../components/ToastContext';
 import EmptyState from '../components/EmptyState';
 import { getItemImageUrl, getThumbnailUrl } from '../lib/imageUtils';
 import WishlistShareButton from '../components/WishlistShareButton';
+import { loginPath } from '../lib/loginArrival';
 
 interface WishlistItem {
   id: string;
@@ -62,7 +63,7 @@ const WishlistsPage = () => {
   // Redirect if not logged in — wait for auth to resolve before redirecting
   useEffect(() => {
     if (!authLoading && user === null) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 
@@ -201,7 +202,7 @@ const WishlistsPage = () => {
                     setNewOccasion('');
                     setNewIsPublic(false);
                   }}
-                  className="bg-warm-200 hover:bg-warm-300 text-warm-900 dark:text-warm-100 font-semibold py-2 px-6 rounded-lg transition-colors"
+                  className="bg-warm-200 dark:bg-gray-700 hover:bg-warm-300 dark:hover:bg-gray-600 text-warm-900 dark:text-warm-100 font-semibold py-2 px-6 rounded-lg transition-colors"
                 >
                   Cancel
                 </button>
@@ -298,7 +299,7 @@ const WishlistsPage = () => {
                                   loading="lazy"
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center text-warm-400">
+                                <div className="w-full h-full flex items-center justify-center text-warm-500">
                                   No photo
                                 </div>
                               )}
@@ -326,11 +327,12 @@ const WishlistsPage = () => {
                           <button
                             onClick={() => removeItemMutation.mutate(wishlistItem.id)}
                             disabled={removeItemMutation.isPending}
-                            className="absolute top-2 right-2 bg-red-500 hover:bg-red-600 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50"
+                            className="absolute top-0 right-0 w-11 h-11 flex items-center justify-center text-white can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity disabled:opacity-50"
                             title="Remove from wishlist"
+                            aria-label="Remove from wishlist"
                           >
                             <svg
-                              className="w-4 h-4"
+                              className="w-6 h-6 p-1 rounded-full bg-red-600"
                               fill="none"
                               stroke="currentColor"
                               viewBox="0 0 24 24"

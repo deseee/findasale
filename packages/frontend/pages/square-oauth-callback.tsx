@@ -298,7 +298,7 @@ export default function SquareOAuthCallbackPage() {
               ) : (
                 <>
                   {!result.pendingConfirmation && (
-                    <p className="text-xs text-gray-500 dark:text-gray-500 mb-4">Redirecting you shortly…</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Redirecting you shortly…</p>
                   )}
                   <button
                     onClick={handleContinue}

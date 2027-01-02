@@ -6,7 +6,8 @@
 // work; gateSalesForViewer strips those helper keys again unless the endpoint already returned them.
 // The start day is read from startDate, endDate, state and sourceName (hideSourceName takes the last one out again).
 // ---------------------------------------------------------------------------------------------
-import { redactSalesForViewer, notEmbargoedForPublicWhere } from './saleLocationPrivacy';
+import type { Prisma } from '@prisma/client';
+import { redactSalesForViewer, notEmbargoedForPublicWhere, notEmbargoedForViewerWhere } from './saleLocationPrivacy';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { saleDateFields } from '../utils/saleTimeZone';
 
@@ -71,6 +72,19 @@ export function gateNestedSales<T extends Record<string, any>>(
 /** Item where for anything listed or counted publicly: public status AND not inside an early-access window. */
 export function publicItemWhere(now: Date = new Date()) {
   return { AND: [PUBLIC_ITEM_FILTER, notEmbargoedForPublicWhere(now)] };
+}
+
+/**
+ * Every item text search shows this viewer (publicItemsSql in services/itemSearchService), as Prisma conditions to put
+ * into an AND beside the sale's own `status: 'PUBLISHED'`. An item kept in the inventory is in no public list.
+ */
+export function searchableItemGates(viewer?: unknown, now: Date = new Date()): Prisma.ItemWhereInput[] {
+  return [
+    PUBLIC_ITEM_FILTER,
+    { status: 'AVAILABLE' },
+    notEmbargoedForViewerWhere(viewer, now),
+    { inInventory: false, deletedAt: null, sale: { deletedAt: null } },
+  ];
 }
 
 /** Organizer fields that must never be sent on a public surface. */

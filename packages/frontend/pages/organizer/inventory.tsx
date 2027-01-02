@@ -330,7 +330,7 @@ const InventoryPage: React.FC = () => {
                 </div>
                 <div className="flex gap-3">
                   <button onClick={() => setPullModal({ isOpen: false })} className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-900 dark:text-gray-100 font-semibold hover:bg-gray-50 dark:hover:bg-slate-700">Cancel</button>
-                  <button onClick={handleConfirmPull} disabled={!selectedSaleId || isPullingFromInventory} className="flex-1 px-4 py-2 bg-[#8FB897] hover:bg-[#7BA380] text-white font-semibold rounded-lg disabled:opacity-50">Pull Item</button>
+                  <button onClick={handleConfirmPull} disabled={!selectedSaleId || isPullingFromInventory} className="flex-1 px-4 py-2 bg-sage-600 hover:bg-sage-700 text-white font-semibold rounded-lg disabled:opacity-50">Pull Item</button>
                 </div>
               </div>
             </div>
@@ -352,7 +352,7 @@ const InventoryPage: React.FC = () => {
                     <p className="text-gray-600 dark:text-gray-400 text-sm">No price history</p>
                   )}
                 </div>
-                <button onClick={() => setHistoryModal({ isOpen: false })} className="w-full px-4 py-2 bg-[#8FB897] hover:bg-[#7BA380] text-white font-semibold rounded-lg">Close</button>
+                <button onClick={() => setHistoryModal({ isOpen: false })} className="w-full px-4 py-2 bg-sage-600 hover:bg-sage-700 text-white font-semibold rounded-lg">Close</button>
               </div>
             </div>
           )}
@@ -366,7 +366,7 @@ const InventoryPage: React.FC = () => {
                   <button onClick={() => setSelectedItemIds(new Set())} className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-700">
                     Clear
                   </button>
-                  <button onClick={() => { fetchUserSales(); setBatchPullModal(true); }} className="px-4 py-2 bg-[#8FB897] hover:bg-[#7BA380] text-white text-sm font-semibold rounded-lg">
+                  <button onClick={() => { fetchUserSales(); setBatchPullModal(true); }} className="px-4 py-2 bg-sage-600 hover:bg-sage-700 text-white text-sm font-semibold rounded-lg">
                     Pull {selectedItemIds.size} to Sale
                   </button>
                 </div>
@@ -405,7 +405,7 @@ const InventoryPage: React.FC = () => {
                       <button
                         onClick={handleBatchPull}
                         disabled={!batchSaleId || isPullingFromInventory}
-                        className="flex-1 px-4 py-2 bg-[#8FB897] hover:bg-[#7BA380] text-white font-semibold rounded-lg disabled:opacity-50"
+                        className="flex-1 px-4 py-2 bg-sage-600 hover:bg-sage-700 text-white font-semibold rounded-lg disabled:opacity-50"
                       >
                         Pull {selectedItemIds.size} Items
                       </button>

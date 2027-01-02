@@ -24,8 +24,9 @@ import { checkAiTagQuota, incrementAiTagCount } from '../lib/aiTagsQuotaTracker'
 import { notifyPriceDropAlerts } from '../services/priceDropService'; // Price drop alerts
 import { pushEvent } from '../services/liveFeedService'; // Feature #70: Live Sale Feed
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
-import { isItemEmbargoedForViewer, saleAddressGateForViewer, redactSaleLocation, notEmbargoedForPublicWhere, SaleAddressGate } from '../lib/saleLocationPrivacy'; // 2026-10-13 public sale privacy gates
+import { isItemEmbargoedForViewer, publicHoldEndsAt, LEGENDARY_EARLY_ACCESS_HOURS, saleAddressGateForViewer, redactSaleLocation, notEmbargoedForPublicWhere, SaleAddressGate } from '../lib/saleLocationPrivacy'; // 2026-10-13 public sale privacy gates
 import { isOrganizerStaff, isAdminViewer } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff (address gate, early-access items)
+import { loadOrganizerSquareState } from '../services/squareReadinessService';
 import { listPublicItemIds, parseSitemapPaging } from '../services/publicItemIndexService'; // GET /items/sitemap
 import { computeHealthScore, HealthResult } from '../utils/listingHealthScore'; // Sprint 1: Listing Health Score
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
@@ -37,7 +38,7 @@ import { closeAuction } from '../services/auctionService'; // Auction close flow
 import { haversineDistance } from '../lib/placesService'; // Geofencing for QR scans
 import { resetRapidDraftDebounce, rapidfireAIDebounce, heldAnalysisItems } from './uploadController'; // Rapidfire Mode: AI analysis debounce
 import { evaluateAutoHighValueFlag, shouldRetainAutoFlag } from '../utils/highValueFlagging'; // Feature #371: Auto high-value flagging
-import { awardXp, applyHuntPassMultiplier, XP_AWARDS, spendXp, getSpendableXp, checkMonthlyXpCap } from '../services/xpService'; // Phase 2a: XP awards
+import { awardCappedXp, XP_AWARDS, spendXp, getSpendableXp } from '../services/xpService'; // Phase 2a: XP awards
 import { getRankBenefits } from '../utils/rankUtils'; // Phase 2b: Legendary early access filtering
 import { enqueueFetchEbayComps } from '../jobs/fetchEbayComps'; // ADR-069 Phase 2: Async eBay comps
 import { enqueueMarketplacePostJob } from '../services/marketplace/marketplacePosterService'; // ADR-083
@@ -57,6 +58,7 @@ import { removeItemFromShopify, updateShopifyProductFields, markShopifyItemSold 
 import { withdrawDiscogsListingIfExists } from '../services/marketplace/discogsListingConnector'; // P0 (S-discogs-sold-parity 2026-09-15): withdraw Discogs listing on SOLD, mirrors endEbayListingIfExists/markShopifyItemSold
 import { evaluateLotItemEdit, lotDeleteBlocker, LOT_INVARIANT_MESSAGES } from '../services/bulkLot/bulkLotInvariants'; // ADR-136 Addendum B (#659): a lot stays a lot through the generic item form
 import { findBulkLotItemIds } from '../services/bulkLot/bulkLotService';
+import { loadPublicItemContents, lotCountNeedsConfirm } from '../services/publicItemContents'; // lot piece count and kit contents for shoppers
 import { isBulkLotsEnabled } from '../services/bulkLot/bulkLotConfig';
 import { prepareItemForDeletion, recordItemDeletion } from '../services/itemDeletionService'; // eBay sync hardening (2026-10-01): shared withdraw+snapshot+audit for every hard delete
 import { reopenEbayCancelledSale as reopenEbayCancelledSaleService } from '../services/ebaySaleReopenService'; // eBay sync hardening (2026-10-01): reopen an item whose eBay sale was cancelled/refunded
@@ -68,7 +70,7 @@ import { computeChannelStatusForItems, ChannelStatusItemInput, ExtensionPlatform
 import type { ActingOrganizerRequest } from '../utils/actingOrganizer'; // 2026-09-29: Markdown Re-tag handlers read req.actingOrganizer (owner or TEAMS staff)
 import { decodeHtmlEntities } from '../utils/htmlEntities'; // 2026-09-29: single-pass decode + tag strip for imported category text
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // 2026-09-29: sale window, rate limits, radius, impossible-speed guard shared by every location-gated XP path
-import { parseLatitude, parseLongitude, parseAccuracyMeters, buildQrScanLockKey } from '../utils/qrScanGuards'; // 2026-09-29: strict scan coordinates + advisory-lock key for the QR-scan dedupe
+import { parseLatitude, parseLongitude, parseAccuracyMeters } from '../utils/qrScanGuards'; // 2026-09-29: strict scan coordinates
 import { IMPORT_FIELD_KEYS, IMPORT_MAX_ROWS, buildImportItem, detectImportColumnMapping, importPhotoCapForTier, RawImportRow, ImportRowContext } from '../services/itemCsvImport'; // 2026-09-29: one shared, hardened row validator for bulk-import + legacy import-items
 import { CARD_PUBLIC_SELECT, CARD_EDIT_SELECT, parseCardInput, buildCardCreateData, buildCardNestedUpsert, isCardValidationError, cardValidationBody } from '../services/cardRecordService'; // ADR-134 #640 (B2): card record, the only ItemCard writer
 import { organizerEditStamp, organizerEditStampAlways } from '../utils/organizerEdit'; // 2026-10-04: Item.lastEditedAt, stamped only by organizer request handlers
@@ -86,8 +88,15 @@ import { ensureCurrentTermsId } from '../services/consignorTermsService';
 import { normalizeTextField } from '../services/textHomoglyphs'; // 2026-10-27: mixed-script homoglyph fix on title/description writes
 import { recordItemPriceHistory, markdownRestorePrice, MANUAL_PRICE_MARKDOWN_CLEAR, EXCLUDE_MARKDOWN_RESET } from '../utils/itemPriceHistory'; // 2026-10-29: price audit trail + markdown state rules
 import { hideSourceName, saleDateFields } from '../utils/saleTimeZone';
+import { hasHuntPass } from '../lib/huntPass';
+import { effectiveRank, RANK_SELECT, shownXp } from '../lib/explorerRank';
+import { answeredBusy } from '../utils/busyAnswer';
+import { isOwnSaleForXp, noSaleVisitXpMessage } from '../services/saleVisitXpService';
 import { isOwnLocation, LOCATION_NOT_THEIRS } from '../utils/ownLocation';
 import { PHOTO_LIST_IS_NULL } from '../utils/photoList';
+import { PAGE_ITEM_SELECT, refreshItemPages } from '../services/itemPageRefreshService'; // saved item and sale pages when an item goes on hold, off, or back on
+import { parseRarityFilter, rarityWhere, shownRarity } from '../utils/rarityFilter';
+import { isTrustedServerRequest } from '../middleware/rateLimitShared'; // getItemById tells our page renderer when a held item opens
 
 /**
  * Bug #469: Live-listing edit propagation.
@@ -391,28 +400,6 @@ export async function getConsignmentMinimumPriceCents(organizerId: string): Prom
   const cents = workspace?.settings?.consignmentMinimumPriceCents;
   return cents !== null && cents !== undefined ? cents : DEFAULT_CONSIGNMENT_MINIMUM_PRICE_CENTS;
 }
-
-// Hunt Pass Feature: Helper to check if item is visible to user based on rarity + Hunt Pass status
-// Rare: 6 hours early access for Hunt Pass holders
-// Legendary: 12 hours early access for Hunt Pass holders
-const isItemVisibleToUser = (
-  item: { rarity: string; createdAt: Date },
-  hasHuntPass: boolean
-): boolean => {
-  const now = new Date();
-  const createdAt = new Date(item.createdAt);
-  const hoursSinceCreation = (now.getTime() - createdAt.getTime()) / (1000 * 60 * 60);
-
-  if (item.rarity === 'LEGENDARY') {
-    // 12 hours early access for Hunt Pass
-    return hasHuntPass || hoursSinceCreation >= 12;
-  } else if (item.rarity === 'RARE') {
-    // 6 hours early access for Hunt Pass
-    return hasHuntPass || hoursSinceCreation >= 6;
-  }
-  // Common/Uncommon always visible
-  return true;
-};
 
 // Feature #310: Helper to calculate effective price after applying active discount rules
 // Returns null if item has no price, otherwise returns price with discount applied
@@ -1142,6 +1129,11 @@ export const getItemById = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'Item not found' });
     }
 
+    // A tier-grace locked item is hidden from shoppers, same as viewerMaySeeItem: owner, admin and staff still see it.
+    if (!isOwner && !isAdmin && item.status === 'GRACE_LOCKED' && !(await isItemOwnerSideViewer(item as any, authReq.user))) {
+      return res.status(404).json({ message: 'Item not found' });
+    }
+
     // Public sale privacy gates (2026-10-13, lib/saleLocationPrivacy.ts), parity with GET /sales/:id:
     //  - an item still inside its early-access window is a 404 for viewers without early access;
     //  - the nested sale's street address is shown only to signed-in viewers from the day before the start.
@@ -1158,12 +1150,19 @@ export const getItemById = async (req: Request, res: Response) => {
       if (isStaff) saleGate = { visible: true };
     }
     if (embargoed && !isOwner && !isAdmin && !isStaff) {
-      return res.status(404).json({ message: 'Item not found' });
+      // Only our own page renderer (x-ssr-secret) learns when the item opens, so that the empty copy it saves does not
+      // outlive the hold. Everyone else gets the same answer as for an item that does not exist.
+      const opensAt = isTrustedServerRequest(req) ? publicHoldEndsAt(item) : null;
+      return res.status(404).json({ message: 'Item not found', ...(opensAt ? { code: 'ITEM_HELD', opensAt } : {}) });
     }
     let publicSale: any = item.sale;
     if (item.sale) {
       const { timezone: _tz, ...saleOrganizer } = (item.sale.organizer ?? {}) as any;
       const { deletedAt: _deletedAt, sourceName: _sourceName, ...saleForResponse } = item.sale as any; // gate and date inputs only
+      // True only when a card payment can go through, so checkout says it up front instead of after the card is typed in.
+      if (saleOrganizer.squareOnboarded) {
+        saleOrganizer.squareOnboarded = (await loadOrganizerSquareState((item.sale as any).organizerId)) === 'CONNECTED';
+      }
       publicSale = {
         ...redactSaleLocation(saleForResponse, saleGate),
         ...(item.sale.organizer ? { organizer: saleOrganizer } : {}),
@@ -1180,7 +1179,12 @@ export const getItemById = async (req: Request, res: Response) => {
       viewerUserId: authReq.user?.id,
     });
 
-    res.json({ ...itemWithCounts, sale: publicSale, ...holdFields });
+    // Pieces in this lot / what is in this kit. Only titles and counts; see services/publicItemContents.ts.
+    const contents = await loadPublicItemContents(item, authReq.user, isOwner || isAdmin || isStaff, () =>
+      isOrganizerStaff(authReq.user!.id, item.sale?.organizerId ?? (item as any).organizerId),
+    );
+
+    res.json({ ...itemWithCounts, sale: publicSale, ...holdFields, ...contents });
   } catch (error) {
     console.error('Error fetching item:', error);
     res.status(500).json({ message: 'Server error while fetching item' });
@@ -1223,7 +1227,7 @@ export const getItemForEdit = async (req: AuthRequest, res: Response) => {
       // ADR-134 #640 (B2): the owner's edit read adds lockedFields + catalogPrintingId to the card block (never dedupKey/organizerId).
       // 2026-10-04 (U3): reverbListingId (so the Edit page can show the Reverb chip) and the eBay hold state (U2: the
       // "eBay sync paused" chip) are owner-only reads, added to THIS extra select only, never to the shared ITEM_DETAIL_SELECT.
-      select: { ...ITEM_DETAIL_SELECT, allowBestOffer: true, bestOfferAutoAcceptAmt: true, bestOfferMinimumAmt: true, excludeFromMarkdown: true, consignorId: true, locationId: true, lastEditedAt: true, lastSoldVia: true, reverbListingId: true, ebaySyncHeldAt: true, ebayHeldFields: true, ebayContentDirtyAt: true, card: { select: CARD_EDIT_SELECT } }
+      select: { ...ITEM_DETAIL_SELECT, allowBestOffer: true, bestOfferAutoAcceptAmt: true, bestOfferMinimumAmt: true, excludeFromMarkdown: true, consignorId: true, locationId: true, lastEditedAt: true, lastSoldVia: true, reverbListingId: true, ebaySyncHeldAt: true, ebayHeldFields: true, ebayContentDirtyAt: true, userEditedFields: true, isSet: true, bulkLot: { select: { id: true } }, card: { select: CARD_EDIT_SELECT } }
     });
 
     if (!item) {
@@ -1265,8 +1269,11 @@ export const getItemForEdit = async (req: AuthRequest, res: Response) => {
       }
     }
 
+    // The edit page offers a one-tap confirm when shoppers are not being shown the lot number yet.
+    const { userEditedFields, isSet, bulkLot, ...editItem } = item as any;
     const itemWithCounts = {
-      ...item,
+      ...(editItem as typeof item),
+      lotCountNeedsConfirm: lotCountNeedsConfirm({ ...editItem, userEditedFields, isSet, bulkLot }),
       inStock: inStockOf(item), // 2026-10-13: the one in-stock number (stockTotal / stockSold stay for compatibility)
       cartCount,
       views,
@@ -1334,6 +1341,37 @@ async function loadOwnedItemForMarketplace<S extends Record<string, unknown>>(
   }
   return { item: item as any, owner };
 }
+
+// POST /api/items/:id/confirm-lot-count: the organizer confirms the saved "Pieces in this lot" number, so shoppers see it.
+export const confirmLotCount = async (req: AuthRequest, res: Response) => {
+  try {
+    const loaded = await loadOwnedItemForMarketplace(req, res, { quantity: true, userEditedFields: true });
+    if (!loaded) return;
+    const { item } = loaded;
+    const quantity = (req.body as { quantity?: unknown } | undefined)?.quantity;
+    if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 2) {
+      return res.status(400).json({ message: 'Send the number of pieces you are confirming.' });
+    }
+    if (quantity !== item.quantity) {
+      return res.status(409).json({ message: 'The saved number changed. Reload the item and check it again.' });
+    }
+    if (!(item.userEditedFields ?? []).includes('quantity')) {
+      // push, never a rewrite of the array read above (that would drop a field lock saved in between); the quantity
+      // in the where clause refuses a number that changed in between.
+      const { count } = await prisma.item.updateMany({
+        where: { id: item.id, quantity },
+        data: { userEditedFields: { push: 'quantity' } },
+      });
+      if (count === 0) {
+        return res.status(409).json({ message: 'The saved number changed. Reload the item and check it again.' });
+      }
+    }
+    res.json({ lotCountNeedsConfirm: false });
+  } catch (error) {
+    console.error('Error confirming lot count:', error);
+    res.status(500).json({ message: 'Server error while confirming the number of pieces' });
+  }
+};
 
 // GET /api/items/:id/marketplace-status
 export const getItemMarketplaceStatusHandler = async (req: AuthRequest, res: Response) => {
@@ -1502,8 +1540,8 @@ export const getItemsBySaleId = async (req: Request, res: Response) => {
     // Try to get user from AuthRequest (optional — public endpoint)
     const user = (req as any).user;
 
-    // Item-level early-access embargo (earlyAccessUntil): hidden from everyone except Hunt Pass holders,
-    // the sale owner and admins (same rule as syndicationFormatterService + GET /sales/:id).
+    // Early-access windows (isItemEmbargoedForViewer, same rule as every other surface) apply to everyone
+    // except the sale owner, its staff and admins.
     let viewerOwnsSaleOrAdmin = user?.role === 'ADMIN';
 
     // A public item list is always scoped to one sale. Without saleId the query used to match every
@@ -1537,25 +1575,11 @@ export const getItemsBySaleId = async (req: Request, res: Response) => {
       }
     }
 
-    // Check if user has active Hunt Pass
-    const hasHuntPass = user?.huntPassActive && user?.huntPassExpiry && user.huntPassExpiry > new Date();
-
-    // Phase 2b: Get user rank for Legendary item filtering
-    const userRank = user?.explorerRank ?? 'INITIATE';
-
-    // Hunt Pass Feature: Rarity-based visibility filtering
-    // Query items without visibility restrictions, then filter in app code based on rarity + Hunt Pass
+    // Early-access windows are applied in app code below (they depend on the viewer's Hunt Pass and rank).
     const filterWhere: any = {
       saleId: saleId as string,
       ...PUBLIC_ITEM_FILTER,
     };
-
-    if (!hasHuntPass && !viewerOwnsSaleOrAdmin) {
-      filterWhere.AND = [
-        ...(Array.isArray(filterWhere.AND) ? filterWhere.AND : []),
-        { OR: [{ earlyAccessUntil: null }, { earlyAccessUntil: { lte: new Date() } }] },
-      ];
-    }
 
     // POS / organizer item search: respect ?status=AVAILABLE to exclude PENDING_REVIEW items,
     // and ?q= for title/description text filtering. Both params are optional (public browse ignores them).
@@ -1613,6 +1637,7 @@ export const getItemsBySaleId = async (req: Request, res: Response) => {
         organizerDiscountXp: true,
         isLegendary: true, // Phase 2b: Legendary early access
         legendaryVisibleAt: true, // Phase 2b: Legendary early access (internal only)
+        earlyAccessUntil: true, // early-access gate input (internal only)
         ebayListingId: true,
         ebayOfferId: true,
         ebayNeedsReview: true,
@@ -1680,29 +1705,14 @@ export const getItemsBySaleId = async (req: Request, res: Response) => {
     }
 
     // Owner, admin and the organizer's staff see every item of the sale (the embargo applies to everyone else).
-    // Filter based on rarity visibility + Hunt Pass status
-    if (!viewerOwnsSaleOrAdmin) items = items.filter(item => isItemVisibleToUser(item, hasHuntPass));
-
-    // Phase 2b: Filter Legendary items based on user rank
-    const isSageOrHigher = viewerOwnsSaleOrAdmin || ['SAGE', 'GRANDMASTER'].includes(userRank);
-    items = items.filter(item => {
-      if (!item.isLegendary || !item.legendaryVisibleAt) {
-        return true; // Non-legendary items always visible
-      }
-      // Legendary item: check visibility
+    if (!viewerOwnsSaleOrAdmin) {
       const now = new Date();
-      const legendaryVisibleAtTime = new Date(item.legendaryVisibleAt);
-      if (isSageOrHigher) {
-        // Sage/Grandmaster see all legendary items
-        return true;
-      }
-      // Lower ranks see only if time has passed
-      return now >= legendaryVisibleAtTime;
-    });
+      items = items.filter(item => !isItemEmbargoedForViewer(item, user, now));
+    }
 
     // Remove internal fields and add boost data before sending to client
     const itemsForClient = items.map(item => {
-      const { legendaryVisibleAt, ...rest } = item;
+      const { legendaryVisibleAt, earlyAccessUntil, ...rest } = item;
       return {
         ...rest,
         boost: boostsByItemId[item.id] ?? null,
@@ -1957,6 +1967,8 @@ export const createItem = async (req: AuthRequest, res: Response) => {
         ...(cardCreateBase ? pinnedCardCategoryFields(cardCreateBase, null, null) : {}),
       }
     });
+
+    void refreshItemPages([], [item]);
 
     // ADR-134 #640 (B2): read the stored card back in its owner shape (includes lockedFields). Card path only.
     const createdCard = cardCreateBase
@@ -2464,6 +2476,8 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
       if (fieldValueChanged(item.brand, brand || null)) fieldsBeingEdited.push('brand');
     }
     if (size !== undefined && fieldValueChanged(item.size, size || null)) fieldsBeingEdited.push('size');
+    // An organizer-changed lot count is what lets shoppers see it on a photo-grouped item (services/publicItemContents.ts).
+    if (quantity !== undefined && fieldValueChanged(item.quantity ?? 1, quantity === null ? 1 : parseInt(quantity, 10))) fieldsBeingEdited.push('quantity');
     if (color !== undefined && fieldValueChanged(item.color, color || null)) fieldsBeingEdited.push('color');
     if (material !== undefined && fieldValueChanged(item.material, material || null)) fieldsBeingEdited.push('material');
 
@@ -3015,6 +3029,8 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
         ...(cardPatch !== undefined || soldTransitionCommitted ? organizerEditStampAlways() : organizerEditStamp(item, updateData)),
       }
     });
+    // The Legendary switch, a rarity that comes with a new price, hiding and unpublishing all change what the public may see.
+    void refreshItemPages([item], [updatedItem]);
     // Back on sale by a status edit. Raising the in-stock number instead adds new units: the units that sold stay sold.
     if (item.status === 'SOLD' && updatedItem.status === 'AVAILABLE' && inStockRequested === undefined && !itemIsLot) {
       await onSoldItemMadeAvailable(item, restoredOneUnit ? 1 : 0);
@@ -3096,48 +3112,22 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     // Feature #145: Award XP for condition rating (once per item, when organizer submits a grade)
     // Bug #280 (S720): Previously gated on `!item.conditionGrade`, which blocked the award
     // whenever AI auto-populated conditionGrade (via processRapidDraft) before the
-    // organizer's first manual save. The pointsTransaction lookup below is the
+    // organizer's first manual save. The ledger lookup in awardCappedXp is the
     // authoritative "once per item" guard, so the in-memory check is unnecessary
     // and was suppressing the legitimate award.
     if (gradeFromBody) {
-      try {
-        // Check if this item has already earned CONDITION_RATING XP
-        const existingConditionXp = await prisma.pointsTransaction.findFirst({
-          where: {
-            userId: req.user.id,
-            type: 'CONDITION_RATING',
-            itemId: id,
-          },
-        });
-
-        if (!existingConditionXp) {
-          // Check monthly XP cap for CONDITION_RATING (50 XP/month max)
-          const monthlyRemaining = await checkMonthlyXpCap(req.user.id, 'CONDITION_RATING');
-          if (monthlyRemaining > 0) {
-            // Award XP to the organizer (Hunt Pass 1.5x applied pre-cap, capped at remaining monthly allowance)
-            const baseXp = XP_AWARDS.CONDITION_RATING;
-            const multipliedXp = await applyHuntPassMultiplier(req.user.id, baseXp);
-            const xpToAward = Math.min(multipliedXp, monthlyRemaining);
-            const xpResult = await awardXp(
-              req.user.id,
-              'CONDITION_RATING',
-              xpToAward,
-              {
-                itemId: id,
-                saleId: item.saleId ?? '',
-                description: `Condition rating S-D for item "${updatedItem.title}"`,
-                preMultipliedHuntPassXp: true,
-              }
-            );
-            // Include rank change in response if available
-            if (xpResult?.rankIncreased) {
-              (updatedItem as any).rankIncreased = true;
-              (updatedItem as any).newRank = xpResult.newRank;
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('[xpService] Failed to award condition rating XP:', err);
+      // Once per item, up to MONTHLY_XP_CAPS.CONDITION_RATING a month. Never throws, so it cannot fail the save.
+      const xpResult = await awardCappedXp(
+        req.user.id,
+        'CONDITION_RATING',
+        XP_AWARDS.CONDITION_RATING,
+        { itemId: id, saleId: item.saleId ?? undefined, description: `Condition rating S-D for item "${updatedItem.title}"` },
+        'item'
+      );
+      // Include rank change in response if available
+      if (xpResult?.rankIncreased) {
+        (updatedItem as any).rankIncreased = true;
+        (updatedItem as any).newRank = xpResult.newRank;
       }
     }
 
@@ -3175,7 +3165,8 @@ export const updateItem = async (req: AuthRequest, res: Response) => {
     }
 
     // Feature #70: Emit price drop event if price was reduced (skip-if-null: inventory items have no saleId)
-    if (price !== undefined && item.price && updateData.price !== undefined && updateData.price < item.price && item.saleId) {
+    if (price !== undefined && item.price && updateData.price !== undefined && updateData.price < item.price && item.saleId
+        && !isItemEmbargoedForViewer(updatedItem, null)) { // public feed: anonymous rule
       try {
         const io = getIO();
         pushEvent(io, item.saleId, {
@@ -4106,6 +4097,7 @@ export const deleteItem = async (req: AuthRequest, res: Response) => {
     await prisma.item.delete({
       where: { id }
     });
+    void refreshItemPages([item], []);
 
     // Audit row (never throws into the delete path).
     await recordItemDeletion(deletionSnapshot, 'single_delete', req.user.id);
@@ -4915,6 +4907,7 @@ export async function publishItemForUser(
     const item = await db.item.findUnique({
       where: { id: itemId },
       select: {
+        ...PAGE_ITEM_SELECT, // refreshItemPages
         id: true,
         saleId: true,
         draftStatus: true,
@@ -5025,11 +5018,11 @@ export async function publishItemForUser(
       updateData.userEditedFields = Array.from(new Set([...existingEdited, ...publishEditedFields]));
     }
 
-    // Hunt Pass Feature: Set 6-hour early access embargo for LEGENDARY items
+    // Hunt Pass Feature: Set the early access embargo for LEGENDARY items
     // Fetch full item to check rarity
     const fullItem = await db.item.findUnique({
       where: { id: itemId },
-      select: { rarity: true, createdAt: true }
+      select: { rarity: true, createdAt: true, earlyAccessUntil: true, legendaryVisibleAt: true }
     });
 
     // B5 (2026-10-04): a draft-born row still carries the schema default rarity (COMMON) because the draft path never
@@ -5047,10 +5040,11 @@ export async function publishItemForUser(
       }
     }
 
-    if (fullItem && effectiveRarity === ItemRarity.LEGENDARY) {
+    // Only a first publish starts a hold: a row that already has one was public (or held) before, and publishing it
+    // again must never hide it again. legendaryVisibleAt itself is stamped by the database trigger.
+    if (fullItem && effectiveRarity === ItemRarity.LEGENDARY && !fullItem.earlyAccessUntil && !fullItem.legendaryVisibleAt) {
       const now = new Date();
-      const sixHoursLater = new Date(now.getTime() + 6 * 60 * 60 * 1000); // 6 hours in ms
-      updateData.earlyAccessUntil = sixHoursLater;
+      updateData.earlyAccessUntil = new Date(now.getTime() + LEGENDARY_EARLY_ACCESS_HOURS * 60 * 60 * 1000);
     }
 
     // Update item with new state
@@ -5082,6 +5076,9 @@ export async function publishItemForUser(
     // Post-publish side effects. Deferred when the caller publishes inside a transaction (opts.deferSideEffects),
     // so they only ever fire for a publish that actually committed.
     const runSideEffects = () => {
+      // Published again after it was taken down: the saved pages still say it is not there.
+      void refreshItemPages([item], [{ ...item, ...updateData }]);
+
       // Fire webhooks for published item (X1: Zapier integration)
       fireWebhooks(user.id, 'item.published', {
         itemId: updatedItem.id,
@@ -5398,7 +5395,7 @@ export const getDraftItemsBySaleId = async (req: AuthRequest, res: Response) => 
         // (enrichment and card suggestions) is not sent to the page.
         catalogSuggestions: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: (pageNum - 1) * limitNum,
       take: limitNum,
     });
@@ -5588,6 +5585,8 @@ export const getInspirationItems = async (req: Request, res: Response): Promise<
     const items = await prisma.item.findMany({
       where: {
         photoUrls: { isEmpty: false },
+        inInventory: false,
+        deletedAt: null,
         sale: {
           status: 'PUBLISHED',
           deletedAt: null,
@@ -5696,7 +5695,7 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
       include: {
         sale: {
           select: {
-            id: true, lat: true, lng: true, status: true, deletedAt: true, startDate: true, endDate: true,
+            id: true, organizerId: true, lat: true, lng: true, status: true, deletedAt: true, startDate: true, endDate: true,
             organizer: { select: { timezone: true } },
           },
         },
@@ -5748,52 +5747,40 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
       return;
     }
 
-    // Import awardXp and cap check here to avoid circular dependency
-    const { awardXp, checkDailyXpCap, computeTreasureHuntScanXp } = await import('../services/xpService');
+    // Imported here to avoid circular dependency
+    const { awardCappedXpLocked, computeTreasureHuntScanXp, withUserXpLock, xpLimitMessage } = await import('../services/xpService');
 
-    // Dedupe-then-award must be ATOMIC (2026-09-29): the old findFirst-then-awardXp let N parallel requests all
-    // pass the "already scanned today" check and each collect XP. PointsTransaction has no unique key for
-    // (user, item, day), so the check + award run under a per-(user, item, day) Postgres advisory lock held for
-    // the whole transaction: a second request blocks on the lock, then re-checks and sees the committed
-    // TREASURE_HUNT_SCAN row awardXp wrote (awardXp commits on its own connection before the lock is released).
+    // The "already scanned today" check, the daily and the monthly limit (DAILY_XP_CAPS and MONTHLY_XP_CAPS
+    // .TREASURE_HUNT_SCAN, shared with the treasure hunt clues) and the award run together under the member's XP lock, so
+    // scans sent at the same moment can neither pay an item twice nor pass a limit.
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
-    const scanLockKey = buildQrScanLockKey(userId, itemId, today);
 
-    const scanOutcome = await prisma.$transaction(
-      async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${scanLockKey}))`;
+    // Scanning at a sale you run yourself is recorded, but earns nothing.
+    const ownSale = await isOwnSaleForXp(userId, item.sale);
+    const scanOutcome = ownSale ? { kind: 'awarded' as const, xpResult: null } : await withUserXpLock(userId, async (tx) => {
+      // Check if user has already scanned this item today (prevent duplicate scans)
+      const alreadyScannedToday = await tx.pointsTransaction.findFirst({
+        where: { userId, type: 'TREASURE_HUNT_SCAN', itemId, createdAt: { gte: today } },
+        select: { id: true },
+      });
+      if (alreadyScannedToday) return { kind: 'duplicate' as const };
 
-        // Check if user has already scanned this item today (prevent duplicate scans)
-        const alreadyScannedToday = await tx.pointsTransaction.findFirst({
-          where: { userId, type: 'TREASURE_HUNT_SCAN', itemId, createdAt: { gte: today } },
-          select: { id: true },
-        });
-        if (alreadyScannedToday) return { kind: 'duplicate' as const };
+      // Get user's current rank for XP multiplier calculation
+      const scanUser = await tx.user.findUnique({ where: { id: userId }, select: RANK_SELECT });
+      if (!scanUser) return { kind: 'no_user' as const };
 
-        // Get user's current rank for XP multiplier calculation
-        const scanUser = await tx.user.findUnique({ where: { id: userId }, select: { explorerRank: true } });
-        if (!scanUser) return { kind: 'no_user' as const };
-
-        // Shared helper: rank multiplier + Hunt Pass +10% bonus (fetches Hunt Pass status fresh)
-        const multipliedXp = await computeTreasureHuntScanXp(userId, scanUser.explorerRank);
-
-        // Check daily cap for TREASURE_HUNT_SCAN XP
-        const dailyRemaining = await checkDailyXpCap(userId, 'TREASURE_HUNT_SCAN');
-        const xpToAward = Math.min(multipliedXp, dailyRemaining);
-        if (xpToAward === 0) return { kind: 'capped' as const };
-
-        // Award XP (respecting daily cap; rank + Hunt Pass multiplier already applied above)
-        const awarded = await awardXp(userId, 'TREASURE_HUNT_SCAN', xpToAward, { itemId, preMultipliedHuntPassXp: true });
-        return { kind: 'awarded' as const, xpResult: awarded };
-      },
-      { maxWait: 10000, timeout: 30000 }
-    );
+      // Shared helper: rank multiplier + Hunt Pass +10% bonus (fetches Hunt Pass status fresh)
+      const multipliedXp = await computeTreasureHuntScanXp(userId, effectiveRank(scanUser), tx);
+      const awarded = await awardCappedXpLocked(tx, userId, 'TREASURE_HUNT_SCAN', multipliedXp, { itemId, preMultipliedHuntPassXp: true });
+      const limit = awarded || scanUser.fraudSuspect ? null : await xpLimitMessage(userId, 'TREASURE_HUNT_SCAN', tx);
+      return limit ? { kind: 'capped' as const, message: limit } : { kind: 'awarded' as const, xpResult: awarded };
+    });
 
     if (scanOutcome.kind === 'duplicate') {
       res.status(200).json({
         message: 'Item already scanned today.',
-        guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
+        guildXp: shownXp((await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp),
       });
       return;
     }
@@ -5803,8 +5790,8 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
     }
     if (scanOutcome.kind === 'capped') {
       res.status(200).json({
-        message: 'Daily item scan XP cap reached. Try again tomorrow.',
-        guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
+        message: scanOutcome.message,
+        guildXp: shownXp((await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp),
       });
       return;
     }
@@ -5823,8 +5810,10 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
 
     if (!badge) {
       // Create badge if it doesn't exist
-      badge = await prisma.badge.create({
-        data: {
+      badge = await prisma.badge.upsert({
+        where: { name: 'Item Scout' },
+        update: {},
+        create: {
           name: 'Item Scout',
           description: 'Scanned an item\'s QR code',
           criteria: { type: 'qr_scan' },
@@ -5832,29 +5821,16 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
       });
     }
 
-    // Award badge to user (upsert to avoid duplicates)
-    const existingBadge = await prisma.userBadge.findUnique({
-      where: {
-        userId_badgeId: { userId, badgeId: badge.id },
-      },
-    });
-
-    if (!existingBadge) {
-      await prisma.userBadge.create({
-        data: {
-          userId,
-          badgeId: badge.id,
-        },
-      });
-    }
+    // Award badge to user. One write that skips an existing row: looking first and writing after makes one of two first
+    // scans at the same moment fail on the unique key.
+    const { count: newBadges } = await prisma.userBadge.createMany({ data: [{ userId, badgeId: badge.id }], skipDuplicates: true });
 
     // Fetch updated user profile
     const updatedUser = await prisma.user.findUnique({
       where: { id: userId },
       select: {
         id: true,
-        guildXp: true,
-        explorerRank: true,
+        ...RANK_SELECT,
         userBadges: {
           include: { badge: true },
         },
@@ -5895,15 +5871,16 @@ export const recordQrScan = async (req: AuthRequest, res: Response): Promise<voi
     }
 
     res.json({
-      message: 'QR scan recorded successfully.',
+      message: ownSale ? `QR scan recorded. ${noSaleVisitXpMessage('OWN_SALE')}` : 'QR scan recorded successfully.',
       xpAwarded: xpResult?.xpAwarded || 0,
-      newRank: updatedUser?.explorerRank,
+      newRank: updatedUser ? effectiveRank(updatedUser) : undefined,
       rankIncreased: xpResult?.rankIncreased || false,
-      totalXp: updatedUser?.guildXp,
-      badgeAwarded: !existingBadge ? badge.name : null,
+      totalXp: shownXp(updatedUser?.guildXp),
+      badgeAwarded: newBadges > 0 ? badge.name : null,
       scanAndSplitTriggered,
     });
   } catch (error) {
+    if (answeredBusy(error, res, 'record this scan')) return;
     console.error('QR scan recording error:', error);
     res.status(500).json({ message: 'Failed to record QR scan.' });
   }
@@ -6007,8 +5984,7 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
     }
 
     // Hunt Pass required
-    const hasHuntPass = req.user.huntPassActive && req.user.huntPassExpiry && req.user.huntPassExpiry > new Date();
-    if (!hasHuntPass) {
+    if (!hasHuntPass(req.user)) {
       return res.status(403).json({ message: 'Hunt Pass subscription required' });
     }
 
@@ -6018,29 +5994,24 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
 
     // 2026-10-13: Sale.status is DRAFT | PUBLISHED | ENDED (schema.prisma); the old filter
     // status in ['LIVE', 'ACTIVE'] matched no sale at all, so this feed was always empty. Items come
-    // from published, non-deleted sales. A Hunt Pass holder already has the rarity and earlyAccessUntil
-    // early access; a Legendary item's legendaryVisibleAt window still applies below Sage rank
-    // (same rule as isItemEmbargoedForViewer).
-    const rareFindsNow = new Date();
-    const isSageOrHigher = ['SAGE', 'GRANDMASTER'].includes(req.user.explorerRank ?? 'INITIATE');
+    // from published, non-deleted sales. Only Hunt Pass holders get here, and no early-access window applies to them
+    // (isItemEmbargoedForViewer).
+    // The page's Rare and Legendary buttons send `rarity`; without it both are listed.
     const rareFindsGate = {
       sale: { status: 'PUBLISHED', deletedAt: null },
-      ...(isSageOrHigher ? {} : { NOT: { isLegendary: true, legendaryVisibleAt: { gt: rareFindsNow } } }),
+      AND: [rarityWhere(parseRarityFilter(req.query.rarity) ?? 'RARE_OR_LEGENDARY')],
     };
 
     // Get rare/legendary items from active sales
     const rareItems = await prisma.item.findMany({
       where: {
-        rarity: {
-          in: ['RARE', 'LEGENDARY']
-        },
         isActive: true,
         ...PUBLIC_ITEM_FILTER,
         ...rareFindsGate,
       },
-      orderBy: {
+      orderBy: [{
         createdAt: 'desc'
-      },
+      }, { id: 'desc' }],
       take: limit,
       skip: offset,
       select: {
@@ -6055,6 +6026,7 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
         ebayCategoryName: true,
         condition: true,
         rarity: true,
+        isLegendary: true,
         listingType: true,
         isAiTagged: true,
         createdAt: true,
@@ -6078,9 +6050,6 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
     // Get total count for pagination
     const total = await prisma.item.count({
       where: {
-        rarity: {
-          in: ['RARE', 'LEGENDARY']
-        },
         isActive: true,
         ...PUBLIC_ITEM_FILTER,
         ...rareFindsGate,
@@ -6088,7 +6057,7 @@ export const getRareFindsItems = async (req: AuthRequest, res: Response) => {
     });
 
     res.json({
-      data: rareItems,
+      data: rareItems.map(({ isLegendary, ...item }) => ({ ...item, rarity: shownRarity({ rarity: item.rarity, isLegendary }) })),
       total,
       limit,
       offset,
@@ -6369,6 +6338,8 @@ export const getSimilarItems = async (req: Request, res: Response) => {
         status: { in: ['AVAILABLE', 'PUBLISHED'] },
         id: { not: itemId },
         saleId: { not: null },
+        inInventory: false,
+        deletedAt: null,
         sale: { status: 'PUBLISHED', deletedAt: null },
         // Public (no auth): anonymous-level, never an item still inside its early-access window.
         AND: [notEmbargoedForPublicWhere(new Date())],
@@ -6902,7 +6873,7 @@ export const getMarkdownRetagQueue = async (req: AuthRequest, res: Response) => 
           markdownStepIndexApplied: true,
           markdownTierApplied: true,
         },
-        orderBy: { updatedAt: 'desc' },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         skip: (pageNum - 1) * limitNum,
         take: limitNum,
       }),

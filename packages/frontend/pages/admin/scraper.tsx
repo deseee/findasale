@@ -312,7 +312,7 @@ export default function ScraperAdminPage() {
                       {sale.claimEmails[0].claimed ? 'Claimed' : 'Sent'}
                     </span>
                   ) : (
-                    <span className="text-gray-400 dark:text-gray-500">Not sent</span>
+                    <span className="text-gray-500 dark:text-gray-400">Not sent</span>
                   )}
                 </td>
               </tr>

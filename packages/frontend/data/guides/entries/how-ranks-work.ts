@@ -17,15 +17,15 @@ There are five shopper ranks on FindA.Sale, from Initiate to Grandmaster. Your r
 ## What rank affects
 
 - **Hold duration.** Higher ranks get longer hold windows on reserved items.
-- **Early Access window.** At certain ranks, your Early Access window extends beyond the base Hunt Pass window.
-- **Bonus XP multiplier.** Higher ranks earn a slightly larger XP bonus on actions.
+- **Early Access to Legendary items.** Everyone else waits 12 hours after listing. Scouts wait 1 hour less, Rangers 2, Sages 4 and Grandmasters 6. With [Hunt Pass](/guides/hunt-pass), which Grandmaster includes for free, you don't wait at all, whatever your rank.
+- **Bonus XP on treasure hunts.** Finds in a Treasure Hunt pay Rangers 1.5 times the XP, Sages 1.75 times and Grandmasters twice.
 - **Season board.** Sage and Grandmaster members are ranked in the [Hall of Fame](/shopper/hall-of-fame) by the XP they earn each year.
 
 ---
 
 ## One important rule
 
-Your rank never goes down. Once you reach Scout, you stay Scout or higher. There is no decay, no reset, no way to lose a rank you've earned. Spending XP lowers your balance, not your rank, and the XP you spent still counts toward your next one.
+A rank you've earned is yours to keep. Once you reach Scout, you stay Scout or higher. There is no decay and no reset. Spending XP lowers your balance, not your rank, and the XP you spent still counts toward your next one. The one exception is XP from a purchase that is refunded or charged back: that XP goes back, and so does a rank that only it reached.
 
 ---
 

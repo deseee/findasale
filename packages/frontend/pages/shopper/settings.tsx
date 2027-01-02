@@ -51,6 +51,14 @@ function SettingsPage() {
     setLowBandwidthEnabled(isLowBandwidth);
   }, [isLowBandwidth]);
 
+  // /settings/notifications leads to #notifications here, but that section is only on the page once the account has loaded
+  const sectionsShown = mounted && !authLoading && !!user;
+  useEffect(() => {
+    if (sectionsShown && window.location.hash === '#notifications') {
+      document.getElementById('notifications')?.scrollIntoView({ block: 'start' });
+    }
+  }, [sectionsShown]);
+
   useEffect(() => {
     if (user?.categoryInterests) {
       setSelectedInterests(user.categoryInterests);
@@ -303,7 +311,7 @@ function SettingsPage() {
 
               {lowBandwidthEnabled && (
                 <div className="mt-4 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 rounded-lg">
-                  <p className="text-sm text-amber-800">
+                  <p className="text-sm text-amber-800 dark:text-amber-200">
                     <strong>Active:</strong> Images are optimized for slower connections and video previews are disabled.
                   </p>
                 </div>
@@ -315,7 +323,7 @@ function SettingsPage() {
               <p className="text-xs font-semibold text-gray-600 dark:text-gray-400 mb-2">Network Detection</p>
               <p className="text-sm text-gray-700 dark:text-gray-300">
                 Low-Bandwidth Mode is{' '}
-                <span className={isManualOverride ? 'text-amber-700 font-semibold' : 'text-gray-700'}>
+                <span className={isManualOverride ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-gray-700 dark:text-gray-300'}>
                   {isManualOverride ? 'manually overridden' : isLowBandwidth ? 'auto-detected' : 'not active'}
                 </span>
               </p>
@@ -323,7 +331,7 @@ function SettingsPage() {
           </div>
 
           {/* Notification Settings Section */}
-          <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 mb-8">
+          <div id="notifications" className="scroll-mt-32 bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 mb-8">
             <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-6">Notifications</h2>
 
             <div className="space-y-6">
@@ -759,7 +767,7 @@ function SettingsPage() {
 
               {/* Danger Zone */}
               <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-6">
-                <h3 className="text-lg font-semibold text-red-900 mb-2">Danger Zone</h3>
+                <h3 className="text-lg font-semibold text-red-900 dark:text-red-100 mb-2">Danger Zone</h3>
                 <p className="text-sm text-red-700 dark:text-red-300 mb-4">
                   These actions cannot be undone. Please proceed with caution.
                 </p>

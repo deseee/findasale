@@ -43,7 +43,7 @@ function ItemCard({ item }: { item: SimilarItem }) {
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-gray-400 dark:text-gray-500 text-sm">
+            <div className="w-full h-full flex items-center justify-center text-gray-500 dark:text-gray-400 text-sm">
               No photo
             </div>
           )}

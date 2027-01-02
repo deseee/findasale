@@ -757,7 +757,7 @@ const ConsignorPortalPage: React.FC = () => {
                               {item.markdownApplied && item.priceBeforeMarkdown != null ? (
                                 <div>
                                   <div>
-                                    <span className="line-through text-warm-400 dark:text-warm-500 font-normal mr-2">
+                                    <span className="line-through text-warm-500 dark:text-warm-400 font-normal mr-2">
                                       ${Number(item.priceBeforeMarkdown).toFixed(2)}
                                     </span>
                                     <span>${Number(item.price).toFixed(2)}</span>

@@ -13,6 +13,7 @@
  */
 
 import { prisma } from '../lib/prisma';
+import { HUNT_PASS_SELECT } from '../lib/huntPass';
 import { sendPushNotification } from '../utils/webpush';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
@@ -195,9 +196,7 @@ export const checkAlertsForNewSale = async (saleId: string): Promise<void> => {
             id: true,
             email: true,
             pushSubscriptions: true,
-            huntPassActive: true,
-            huntPassExpiry: true,
-            explorerRank: true,
+            ...HUNT_PASS_SELECT,
           },
         },
       },

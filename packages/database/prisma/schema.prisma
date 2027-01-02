@@ -2163,6 +2163,7 @@ model Purchase {
   reviewAskSentAt        DateTime? // When the post-purchase "rate the organizer" email was sent
   digitalReceipt         DigitalReceipt?
   returnRequests         ReturnRequest[]
+  returnsUntil           DateTime? // The return deadline that applied, kept when its sale gets new dates afterwards (services/returnService.ts keepReturnDeadlines). NULL = worked out from the sale
   checkoutEvidence       CheckoutEvidence? // Platform Safety #98: Chargeback defense documentation
   createdAt              DateTime              @default(now())
   updatedAt              DateTime              @updatedAt
@@ -8413,7 +8414,7 @@ model CityCoordinate {
   state      String
   lat        Float
   lng        Float
-  source     String   // 'nominatim-structured' | 'nominatim-freetext' | 'census' | 'sale-centroid' | 'nominatim-place' (checked to be a town of this name; see cityCentreService)
+  source     String   // 'nominatim-structured' | 'nominatim-freetext' | 'census' | 'sale-centroid' | 'nominatim-place' (checked to be a town of this name; see cityCentreService) | 'own-listing' (not checked, but a listing has it)
   geocodedAt DateTime @default(now())
 
   @@index([state])
@@ -8449,6 +8450,7 @@ model DomainFetchState {
   lastOutcome         String?
   lastAttemptAt       DateTime?
   nextEligibleAt      DateTime?
+  emailLookupAt       DateTime? // last time the site was searched for an email address and had none (emailDiscoveryService)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -9438,4 +9440,11 @@ model QuarantineAction {
   @@index([kind, expiresAt])
   @@index([userId, createdAt])
   @@index([source])
+}
+
+// Items that have had a real Legendary early-access hold. Written only by the database triggers of migration
+// z20261229000001_item_legendary_hold; no relation on purpose.
+model ItemLegendaryHold {
+  itemId String   @id
+  heldAt DateTime @default(now())
 }

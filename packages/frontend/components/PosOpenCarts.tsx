@@ -75,7 +75,7 @@ function CartCard({
               e.stopPropagation();
               onRemoveCart(cart.id);
             }}
-            className="text-gray-400 hover:text-red-500 transition text-lg leading-none p-1 min-w-[32px] min-h-[32px] flex items-center justify-center flex-shrink-0"
+            className="text-gray-500 dark:text-gray-400 hover:text-red-500 transition text-lg leading-none p-1 min-w-[32px] min-h-[32px] flex items-center justify-center flex-shrink-0"
             aria-label="Remove cart"
           >
             ✕

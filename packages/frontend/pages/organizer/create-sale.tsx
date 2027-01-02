@@ -27,11 +27,12 @@ import PublishWithoutItemsDialog from '../../components/PublishWithoutItemsDialo
 import StorefrontPlanNotice from '../../components/StorefrontPlanNotice';
 import { storefrontRefusal, type StorefrontRefusal } from '../../lib/storefrontPlan';
 import { isEmptySalePublishError, publishSaleStatus } from '../../lib/publishSale';
+import { nextPlanUp } from '../../lib/salesLimit';
 import { pinFor, settleAddress, type PlacedAddress } from '../../lib/typedAddress';
 import { OLD_PIN_KEPT, saveSale } from '../../lib/saveSale';
-import { NO_PHOTOS, parseStoredPhotos, photosChanged, savePhotoChanges, seenPhotos, type SalePhotos } from '../../lib/salePhotos';
+import { NO_PHOTOS, parseStoredPhotos, photosChanged, photosSentBefore, savePhotoChanges, seenPhotos, type SalePhotos } from '../../lib/salePhotos';
 import { describeSaleDates, describeSaleDays, firstSaleDateProblem, localDateString, moveOutInstant, parseLocalDate, saleDateProblems, saleDatesToSave, saleDayRows, shownSaleDateProblems, withSameHoursEachDay, type SaleHoursFields } from '../../lib/saleDateForm';
-import { draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, getOwnSale, isFinishedAs, keepDraftInTab, newDraftKey, readDraft, rememberDraftSale, saveDraft as storeDraft, saveDraftPhotos, saveDraftSale, type DraftSale } from '../../lib/saleDraft';
+import { draftSale, finishDraft, forgetDraft, forgetDraftSale, forgetOthersDrafts, forgetPhotosSent, getOwnSale, isFinishedAs, keepDraftInTab, newDraftKey, photosSentFor, readDraft, rememberDraftSale, rememberPhotosSent, saveDraft as storeDraft, saveDraftPhotos, saveDraftSale, type DraftSale } from '../../lib/saleDraft';
 import { undeliverableEmailMessage } from '../../lib/undeliverableEmail';
 import LocationSelector from '../../components/LocationSelector';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -41,6 +42,7 @@ import { getSubtypesFor } from '../../lib/sale-subtypes';
 import { SALE_TYPES, switchSaleType, type PickedSubtypes, type SaleTypeKey } from '../../lib/saleTypeChoice';
 import { withBoothVenue, withoutBoothVenue, type BeforeBooth, type BoothHub } from '../../lib/boothVenue';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../lib/platformFees'; // platform-set auction buyer premium — not organizer-configurable
+import { loginPath } from '../../lib/loginArrival';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DESIGN TOKENS (from fs-shared.jsx Session 3)
@@ -62,6 +64,7 @@ const DARK = {
   warn: '#E0A85B',
   error: '#FF9B8F', // 8.7:1 on surface
   chipBg: 'rgba(255,255,255,0.06)',
+  mapGround: 'linear-gradient(135deg, #19202F 0%, #263044 100%)', // text on it: 11:1 or more
 };
 
 const LIGHT = {
@@ -80,6 +83,7 @@ const LIGHT = {
   warn: '#9A3412', // amber-700: 6.4:1 on bg. Was #A87420, 3.5 to 4.0
   error: '#B42318', // 6.2:1 on surface
   chipBg: 'rgba(20,18,14,0.05)',
+  mapGround: 'linear-gradient(135deg, #e8e2d6 0%, #d6cfc0 100%)', // text on it: 11:1 or more
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -582,12 +586,11 @@ interface FooterProps {
 function WizardFooter({ c, onBack, onNext, onSaveDraft, nextLabel = 'Continue', backLabel = 'Back', warn, nextDisabled, saveDraftBusy = false }: FooterProps) {
   return (
     // Sticky via classes (not inline) so it can clear the fixed 56px mobile bottom tab bar (same offsets as the item form action bar).
-    <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 z-30" style={{
+    // On a phone the buttons are one row at any width: "Save draft & exit" goes on two lines when there is no room. The
+    // warning has a row of its own above them.
+    <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 z-30 grid grid-cols-[minmax(0,1fr)_auto] sm:flex sm:justify-between items-center gap-3 px-4 sm:px-6 py-3 sm:py-4" style={{
       borderTop: `1px solid ${c.border}`,
-      padding: '16px 24px',
-      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      background: c.bg, gap: 12,
-      flexWrap: 'wrap',
+      background: c.bg,
     }}>
       <button
         type="button"
@@ -596,24 +599,24 @@ function WizardFooter({ c, onBack, onNext, onSaveDraft, nextLabel = 'Continue', 
         style={{
           fontSize: 13, color: c.textDim, cursor: saveDraftBusy ? 'wait' : 'pointer',
           background: 'none', border: 'none', padding: '6px 0', minHeight: 44,
-          fontFamily: 'Inter, sans-serif',
+          fontFamily: 'Inter, sans-serif', textAlign: 'left', lineHeight: 1.3,
         }}
       >
         {saveDraftBusy ? 'Saving…' : <>💾 Save draft &amp; exit</>}
       </button>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        {warn && (
-          <span style={{
-            fontSize: 12, color: c.warn,
-            fontFamily: 'Inter, sans-serif',
-          }}>⚠ {warn}</span>
-        )}
+      {warn && (
+        <span className="col-span-2 row-start-1 sm:ml-auto" style={{
+          fontSize: 12, color: c.warn,
+          fontFamily: 'Inter, sans-serif',
+        }}>⚠ {warn}</span>
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, whiteSpace: 'nowrap' }}>
         {onBack && (
           <button
             type="button"
             onClick={onBack}
             style={{
-              padding: '9px 16px', borderRadius: 8,
+              padding: '9px 16px', borderRadius: 8, minHeight: 44,
               background: 'transparent', color: c.text,
               border: `1px solid ${c.borderStrong}`,
               fontWeight: 500, fontSize: 13, cursor: 'pointer',
@@ -626,7 +629,7 @@ function WizardFooter({ c, onBack, onNext, onSaveDraft, nextLabel = 'Continue', 
           onClick={onNext}
           disabled={nextDisabled}
           style={{
-            padding: '11px 22px', borderRadius: 8,
+            padding: '11px 20px', borderRadius: 8, minHeight: 44,
             background: nextDisabled ? c.chipBg : c.accent,
             color: nextDisabled ? c.textFaint : c.accentInk,
             border: 'none', fontWeight: 600, fontSize: 14,
@@ -1220,9 +1223,9 @@ function Step2({ c, form, setForm, validationErrors, setValidationErrors, vendor
               <div style={{
                 height: 120, borderRadius: 10, overflow: 'hidden',
                 border: `1px solid ${c.border}`, marginBottom: 14,
-                background: 'linear-gradient(135deg, #e8e2d6 0%, #d6cfc0 100%)',
+                background: c.mapGround,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 13, color: c.textDim, fontFamily: 'Inter, sans-serif',
+                fontSize: 13, color: c.text, fontFamily: 'Inter, sans-serif',
               }}>
                 📍 {form.address}
               </div>
@@ -1620,9 +1623,14 @@ function Step3({ c, photoUrls, setPhotoUrls, loading, onRetryLoading }: Step3Pro
           gap: 12,
         }}>
           {[
-            { stat: '3×', text: 'more saves when your cover is a wide room shot, not a single object.' },
-            { stat: '+47%', text: 'view-through when photos show 3+ rooms or sale areas.' },
-            { stat: '15s', text: 'per item once you start adding items. Smart tagging suggests a title and price from one photo.' },
+            // Li, Simchi-Levi, Wu & Zhu, Management Science 69(9), 2023: 11.0% more bookings on average for the one listing
+            // that uses its best photo layout, and the cover counts far more than the other photos.
+            // https://ideas.repec.org/a/inm/ormnsc/v69y2023i9p5209-5233.html
+            { stat: '+11%', text: 'bookings for an Airbnb listing with the best choice and order of photos, one study estimated. The cover counts most, so lead with a sharp, wide room shot.' },
+            // EstateSales.org: sales with photos "get double and triple the views than sales without".
+            // https://estatesales.org/university/take-good-estate-sale-photos
+            { stat: '2 to 3×', text: 'the views for sales with photos over sales without, one estate sale site reports. Show 3+ rooms or sale areas so shoppers know what is there.' },
+            { stat: 'One photo', text: 'is enough to start an item. Smart tagging suggests a title and price from it.' },
           ].map((t, i) => (
             <div key={i} style={{ fontSize: 12.5, color: c.textDim, fontFamily: 'Inter, sans-serif' }}>
               <div style={{
@@ -1916,6 +1924,7 @@ interface Step5Props {
   photosLoading: PhotosLoading;
   onPublish: () => void;
   onSaveDraft: () => void;
+  onPreview: () => void;
   onSchedule: () => void;
   isSubmitting: boolean;
   canSchedule: boolean;
@@ -1927,13 +1936,16 @@ interface Step5Props {
   retailTierError: null | { message: string; upgradeUrl: string };
   onDismissRetailTierError: () => void;
   onSwitchToFreeType: () => void;
+  /** "Publish without items?" is open on top of this step. */
+  dialogOpen: boolean;
 }
 function Step5({
-  c, form, photoCount, photosLoading, onPublish, onSaveDraft, onSchedule,
+  c, form, photoCount, photosLoading, onPublish, onSaveDraft, onPreview, onSchedule,
   isSubmitting, canSchedule, tierLimitError, onDismissTierError,
-  retailTierError, onDismissRetailTierError, onSwitchToFreeType,
+  retailTierError, onDismissRetailTierError, onSwitchToFreeType, dialogOpen,
 }: Step5Props) {
   const typeLabel = SALE_TYPE_TILES.find(t => t.key === form.saleType)?.label || form.saleType;
+  const planUp = nextPlanUp(tierLimitError?.tier);
 
   // Bug fix (2026-07-03): "Publish options" rail was a hard-coded 2-column CSS grid
   // (minmax(0,1fr) minmax(260px,340px)) with no responsive breakpoint anywhere in this
@@ -1949,6 +1961,20 @@ function Step5({
     mediaQuery.addEventListener('change', handler);
     return () => mediaQuery.removeEventListener('change', handler);
   }, []);
+
+  // The storefront panel is at the top of this step, and the buttons that bring it up are at the bottom. Each new one is
+  // brought into view once the dialog is gone: that one hands the focus back to "Publish now", in a timeout set before this.
+  const storefrontPanelRef = useRef<HTMLDivElement>(null);
+  const storefrontPanelShown = useRef<typeof retailTierError>(null);
+  useEffect(() => {
+    if (!retailTierError || dialogOpen || storefrontPanelShown.current === retailTierError) return;
+    const timer = window.setTimeout(() => {
+      storefrontPanelShown.current = retailTierError;
+      storefrontPanelRef.current?.focus({ preventScroll: true });
+      storefrontPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [retailTierError, dialogOpen]);
 
   const summaryRows = [
     { icon: '🏷️', label: 'Sale type & title', value: `${typeLabel} · ${form.title || '(no title)'}` },
@@ -1988,12 +2014,18 @@ function Step5({
 
       {/* Retail Mode tier gate — dead-end fix: give the organizer a way forward */}
       {retailTierError && (
-        <div style={{
-          marginBottom: 20, padding: 18, borderRadius: 12,
-          background: '#FFF3CD', border: '1px solid #F5C542',
-          fontFamily: 'Inter, sans-serif',
-        }}>
-          <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 6, color: '#856404' }}>
+        <div
+          ref={storefrontPanelRef}
+          tabIndex={-1}
+          role="group"
+          aria-labelledby="storefront-needs-teams"
+          style={{
+            marginBottom: 20, padding: 18, borderRadius: 12,
+            background: '#FFF3CD', border: '1px solid #F5C542',
+            fontFamily: 'Inter, sans-serif',
+          }}
+        >
+          <div id="storefront-needs-teams" style={{ fontWeight: 600, fontSize: 15, marginBottom: 6, color: '#856404' }}>
             Storefront requires TEAMS
           </div>
           <p style={{ fontSize: 13, color: '#664D03', marginBottom: 10 }}>
@@ -2045,19 +2077,20 @@ function Step5({
             Concurrent Sales Limit Reached
           </div>
           <p style={{ fontSize: 13, color: '#664D03', marginBottom: 10 }}>
-            You&apos;re running <strong>{tierLimitError.current}</strong> active sales. Your{' '}
-            <strong>{tierLimitError.tier}</strong> tier allows{' '}
-            <strong>{tierLimitError.limit}</strong>.
+            You&apos;re running <strong>{tierLimitError.current}</strong> active{' '}
+            {tierLimitError.current === 1 ? 'sale' : 'sales'}. Your <strong>{tierLimitError.tier}</strong> plan allows{' '}
+            <strong>{tierLimitError.limit}</strong> at a time.
+            {planUp ? ` ${planUp.sales}` : ' End one to publish this one.'}
           </p>
           <div style={{ display: 'flex', gap: 10 }}>
-            <Link
+            {planUp && <Link
               href={tierLimitError.upgradeUrl}
               style={{
                 padding: '8px 16px', borderRadius: 8,
                 background: c.accent, color: c.accentInk,
                 fontWeight: 600, fontSize: 13, textDecoration: 'none',
               }}
-            >Upgrade to PRO</Link>
+            >Upgrade to {planUp.name}</Link>}
             <button
               type="button"
               onClick={onDismissTierError}
@@ -2196,20 +2229,22 @@ function Step5({
             </button>
           </div>
 
-          {/* Preview -- disabled until a real sale id exists (2026-09-05 weekly audit M2: this
-              link had no onClick and never worked; no id-less preview route exists in this codebase,
-              and creating a throwaway draft sale as a side effect would clutter the organizer's
-              dashboard since DRAFT sales count as an active sale there -- so this is deliberately
-              a disabled state, not a dead link, until after Save as Draft / Publish produces an id) */}
-          <div style={{
-            padding: '14px', borderRadius: 10,
-            border: `1px dashed ${c.borderStrong}`,
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-            fontSize: 13, fontWeight: 500, color: c.textDim,
-            cursor: 'default', fontFamily: 'Inter, sans-serif',
-          }}>
-            👁 Preview available after you save as draft or publish
-          </div>
+          {/* The preview is the page of a saved draft, for its owner only (pages/organizer/preview-sale/[id].tsx), so this
+              saves one first. The label says so. */}
+          <button
+            type="button"
+            onClick={onPreview}
+            disabled={isSubmitting}
+            style={{
+              padding: '14px', borderRadius: 10, minHeight: 44,
+              background: 'transparent', border: `1px dashed ${c.borderStrong}`,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              fontSize: 13, fontWeight: 500, color: c.text,
+              cursor: isSubmitting ? 'not-allowed' : 'pointer', fontFamily: 'Inter, sans-serif',
+            }}
+          >
+            👁 Save as draft and preview
+          </button>
 
           {photoCount === 0 && (
             <div style={{
@@ -2248,6 +2283,16 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, []);
+  // The organizer pressed Publish far down a longer page, so the browser would leave them at the footer of this one. A
+  // jump and not a glide, so it needs no reduced-motion case. After a tick: the dialog that just closed moves focus too.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      window.scrollTo(0, 0);
+      headingRef.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   return (
     <div style={{
       minHeight: '100vh', background: c.bg, color: c.text,
@@ -2274,9 +2319,9 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
             fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase',
             color: c.success, marginBottom: 10,
           }}>Live now</div>
-          <h1 style={{
+          <h1 ref={headingRef} tabIndex={-1} style={{
             fontFamily: '"Inter Tight", "Inter", sans-serif',
-            fontSize: 'clamp(28px, 5vw, 40px)', fontWeight: 600,
+            fontSize: 'clamp(28px, 5vw, 40px)', fontWeight: 600, overflowWrap: 'anywhere',
             letterSpacing: '-0.025em', margin: 0, lineHeight: 1.1, color: c.text,
           }}>
             {saleTitle || 'Your sale'} is live.
@@ -2308,13 +2353,12 @@ function SuccessState({ c, saleTitle, saleId, onAddItems }: SuccessStateProps) {
               fontSize: 17, fontWeight: 600, letterSpacing: '-0.01em', color: c.text,
             }}>Add your first item</div>
             <div style={{ fontSize: 13, color: c.textDim, marginTop: 3 }}>
-              Snap a photo and Smart tagging suggests a title and price. Review, save, repeat. About 15 seconds per item.
+              Snap one photo and Smart tagging suggests a title and price. Review, save, repeat.
             </div>
           </div>
           <button
             type="button"
             onClick={onAddItems}
-            autoFocus
             style={{
               padding: '12px 22px', borderRadius: 10,
               background: c.accent, color: c.accentInk,
@@ -2521,13 +2565,14 @@ const CreateSalePage: React.FC = () => {
   // Auth guard — after all hooks
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 
   // 2026-10-23 (first-sale QA): the draft is kept per browser, so on a shared device one account's half-finished sale showed
   // up in another account's wizard. Runs once the signed-in user is known; the page shows its loading state until then.
   const [draftOwnerChecked, setDraftOwnerChecked] = useState(false);
+  const draftOwner = useRef<string | null>(null); // whose form this is
   useEffect(() => {
     if (authLoading || !user?.id || draftOwnerChecked) return;
     forgetOthersDrafts(user.id);
@@ -2544,8 +2589,14 @@ const CreateSalePage: React.FC = () => {
       setLastSaved(own && new Date(own.savedAt));
     }
     if (own) keepDraftInTab(own);
+    draftOwner.current = user.id;
     setDraftOwnerChecked(true);
   }, [authLoading, user?.id, draftOwnerChecked, restored]);
+
+  // The photos of a new sale that was sent to the server without an answer so far. Also written down in the browser, because the
+  // page may be loaded again before the next try (rememberPhotosSent in lib/saleDraft.ts).
+  const photosSent = useRef<string[]>([]);
+  const photosSentEarlier = useCallback(() => [...photosSent.current, ...photosSentFor(form.draftKey)], [form.draftKey]);
 
   // A draft that is on the server already: its photos.
   const serverSaleId = serverSale?.id;
@@ -2559,7 +2610,8 @@ const CreateSalePage: React.FC = () => {
         if (data?.status !== 'DRAFT') return setServerSale(null); // published meanwhile: this form doesn't touch it any more
         if (photosKnownFor.current !== serverSaleId) { // else it was saved meanwhile, and this answer is the older one
           photosKnownFor.current = serverSaleId;
-          setPhotos(p => seenPhotos(p, data?.photoUrls));
+          const sent = photosSentEarlier();
+          setPhotos(p => seenPhotos(photosSentBefore(p, sent, data?.photoUrls), data?.photoUrls));
         }
         setPhotosLoading('done');
       })
@@ -2574,16 +2626,16 @@ const CreateSalePage: React.FC = () => {
       current = false;
       setPhotosLoading('done');
     };
-  }, [draftOwnerChecked, serverSaleId, photosAttempt, form.draftKey]);
+  }, [draftOwnerChecked, serverSaleId, photosAttempt, form.draftKey, photosSentEarlier]);
 
   // Set once the sale of this form is on its own. The page can stay open after that (the "is live" screen, the PRO pop-up, the
   // way to add-items), and the autosave would bring the finished form back as the draft of the next sale.
   const wizardDone = useRef(false);
 
-  // Auto-save in this browser: on every step transition, every 30 seconds, when the photos were changed and when the page goes away
+  // Auto-save in this browser: on every step transition, every 30 seconds, when the photos were changed and when the page is left
   const saveDraft = useCallback(() => {
-    // Never write (or overwrite) a draft before it is known whose it is.
-    if (!user?.id || !draftOwnerChecked || wizardDone.current) return;
+    // Never write (or overwrite) a draft before it is known whose it is, and not under the name of whoever signed in since.
+    if (!user?.id || !draftOwnerChecked || draftOwner.current !== user.id || wizardDone.current) return;
     if (isFinishedAs(form.draftKey, () => payloadContent(salePayload(form, photos.urls)))) return; // in another tab
     const now = new Date();
     if (storeDraft({ form: { ...form }, photos: JSON.stringify(photos), savedAt: now.getTime(), owner: user.id })) {
@@ -2601,18 +2653,32 @@ const CreateSalePage: React.FC = () => {
     saveDraft();
   }, [photoEdits, saveDraft]);
 
-  // A reload, a closed tab, or another app on a phone, which may never come back to this page. Only what is new: a form
-  // nobody touched makes no draft, and a tab left open doesn't replace the later draft of another one.
+  // Nobody asked for these saves, so only what is new: a form nobody touched makes no draft, and a tab left open doesn't replace
+  // the later draft of another one.
+  const saveIfNew = useCallback(() => {
+    if (draftContent(form, photos) !== keptContent.current) saveDraft();
+  }, [form, photos, saveDraft]);
+
   useEffect(() => {
-    const save = () => { if (draftContent(form, photos) !== keptContent.current) saveDraft(); };
-    const onVisibility = () => { if (document.visibilityState === 'hidden') save(); };
-    window.addEventListener('pagehide', save);
+    const id = setInterval(saveIfNew, 30_000);
+    return () => clearInterval(id);
+  }, [saveIfNew]);
+
+  // A reload, a closed tab, or another app on a phone, which may never come back to this page.
+  useEffect(() => {
+    const onVisibility = () => { if (document.visibilityState === 'hidden') saveIfNew(); };
+    window.addEventListener('pagehide', saveIfNew);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.removeEventListener('pagehide', save);
+      window.removeEventListener('pagehide', saveIfNew);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [form, photos, saveDraft]);
+  }, [saveIfNew]);
+
+  // A link to another page of the site, or Back: the browser says nothing then, the page is only taken off the screen.
+  const saveOnLeaving = useRef(saveIfNew);
+  useEffect(() => { saveOnLeaving.current = saveIfNew; }, [saveIfNew]);
+  useEffect(() => () => saveOnLeaving.current(), []);
 
   // Is a restored draft out of date? Any set start or end date before today counts.
   const restoredDraftIsStale = (() => {
@@ -2641,12 +2707,6 @@ const CreateSalePage: React.FC = () => {
     if (typeof window !== 'undefined') window.scrollTo(0, 0);
     showToast('Started a new sale.', 'success');
   };
-
-  // Auto-save periodically
-  useEffect(() => {
-    const id = setInterval(saveDraft, 30_000);
-    return () => clearInterval(id);
-  }, [saveDraft]);
 
   // An address needs its city and state, or nobody ever finds it on the map. A full address typed in the address line is
   // spread over the empty boxes. False (with a message) when the organizer has to complete or correct it.
@@ -2755,6 +2815,8 @@ const CreateSalePage: React.FC = () => {
 
   const photosAreSaved = (saleId: string, now: string[] | undefined) => {
     photosKnownFor.current = saleId;
+    photosSent.current = [];
+    forgetPhotosSent(form.draftKey);
     setPhotosLoading('done');
     setPhotos(p => seenPhotos(p, now ?? p.saved));
     // In this browser too, or a photo removed from the sale later would count as added here when the draft is restored.
@@ -2789,9 +2851,10 @@ const CreateSalePage: React.FC = () => {
         // status is never accepted by the sale schema; leave it out of the update. Photos go by themselves, if changed here.
         const { status: _status, photoUrls: _photoUrls, ...updateBody } = payload;
         const { data, oldPinKept } = await saveSale(api, existing.id, { ...updateBody, onlyIfDraft: true });
-        const savedPhotos = photosChanged(photos) ? await savePhotoChanges(api, existing.id, photos, data?.photoUrls) : data?.photoUrls;
+        const here = photosSentBefore(photos, photosSentEarlier(), data?.photoUrls);
+        const savedPhotos = photosChanged(here) ? await savePhotoChanges(api, existing.id, here, data?.photoUrls) : data?.photoUrls;
         photosAreSaved(existing.id, savedPhotos);
-        const record = { ...existing, savedAs: content };
+        const record: DraftSale = { ...existing, savedAs: content };
         rememberDraftSale(form.draftKey, record, user?.id ?? '');
         setServerSale(record);
         if (oldPinKept) showToast(OLD_PIN_KEPT, 'warning');
@@ -2804,9 +2867,11 @@ const CreateSalePage: React.FC = () => {
         const refused = (error as { response?: { status?: number; data?: { code?: string; error?: string } } })?.response;
         return refused?.status === 404 || refused?.data?.code === 'SALE_NOT_DRAFT' || (refused?.status === 403 && !refused.data?.code && !refused.data?.error);
       },
-      create: async () => {
+      create: async (idempotencyKey, update) => {
         const { lat, lng, ...withoutPin } = payload; // a new sale has no old position to drop
-        const response = await api.post('/sales', lat === null || lng === null ? withoutPin : payload);
+        photosSent.current = [...photosSent.current, ...payload.photoUrls];
+        rememberPhotosSent(form.draftKey, payload.photoUrls, user?.id ?? '');
+        const response = await api.post('/sales', { ...(lat === null || lng === null ? withoutPin : payload), idempotencyKey });
         const record: DraftSale = {
           id: response.data.id,
           isFirstSaleFreePro: !!response.data.isFirstSaleFreePro,
@@ -2815,6 +2880,13 @@ const CreateSalePage: React.FC = () => {
           ),
           savedAs: content,
         };
+        // An earlier try did make the sale, and only its answer got lost. What was changed since goes on top of it.
+        if (response.data.replay) {
+          const { savedAs: _savedAs, ...made } = record;
+          rememberDraftSale(form.draftKey, made, user?.id ?? '');
+          setServerSale(made);
+          return update(made);
+        }
         photosAreSaved(record.id, payload.photoUrls);
         rememberDraftSale(form.draftKey, record, user?.id ?? '');
         setServerSale(record);
@@ -2956,7 +3028,7 @@ const CreateSalePage: React.FC = () => {
           message: data.message ?? 'Storefront requires TEAMS tier',
           upgradeUrl: data.upgradeUrl ?? '/pricing',
         });
-        showToast('Storefront requires TEAMS. Upgrade or switch sale type below.', 'error');
+        showToast('Storefront requires TEAMS. Upgrade to keep it, or switch to Yard Sale.', 'error');
       } else {
         const msg = err.response?.data?.message;
         showToast(msg || 'Failed to create sale', 'error');
@@ -3059,7 +3131,7 @@ const CreateSalePage: React.FC = () => {
   // Saves the sale to the account as a DRAFT (creating it, or updating the one this wizard already
   // created) and opens add-items. Shared by Step 5 "Save as draft", the footer "Save draft & exit"
   // and the dialog's "Add items first". On failure the local draft is kept and an error is shown.
-  const handleSaveAsDraft = async () => {
+  const handleSaveAsDraft = async (next: 'add-items' | 'preview-sale' = 'add-items') => {
     const toSave = withBoothVenue(form, vendorBooths); // from step 1 too, before Continue filled in the mall
     // Past dates are fine in a draft. An end before the start isn't: the server refuses it too.
     const problem = toSave.saleType === 'RETAIL' ? null : firstSaleDateProblem(saleDateProblems(toSave, { allowPast: true }));
@@ -3077,8 +3149,8 @@ const CreateSalePage: React.FC = () => {
     try {
       const { id, status, record } = await ensureServerSale(buildPayload(toSave));
       wizardIsDone(record);
-      showToast(status === 'PUBLISHED' ? 'This sale is already live. Add items next.' : 'Draft saved. Add items next.', 'success');
-      router.push(`/organizer/add-items/${id}`);
+      showToast(status === 'PUBLISHED' ? 'This sale is already live. Add items next.' : next === 'preview-sale' ? 'Draft saved.' : 'Draft saved. Add items next.', 'success');
+      router.push(status !== 'PUBLISHED' && next === 'preview-sale' ? `/organizer/preview-sale/${id}` : `/organizer/add-items/${id}`);
     } catch (error: unknown) {
       saveDraft();
       if (showLocationRefused(error)) return;
@@ -3265,7 +3337,8 @@ const CreateSalePage: React.FC = () => {
                   photoCount={photoUrls.length}
                   photosLoading={photosLoading}
                   onPublish={handlePublish}
-                  onSaveDraft={handleSaveAsDraft}
+                  onSaveDraft={() => handleSaveAsDraft()}
+                  onPreview={() => handleSaveAsDraft('preview-sale')}
                   onSchedule={handleSchedule}
                   isSubmitting={isSubmitting}
                   canSchedule={canAccess('PRO')}
@@ -3274,6 +3347,7 @@ const CreateSalePage: React.FC = () => {
                   retailTierError={retailTierError}
                   onDismissRetailTierError={() => setRetailTierError(null)}
                   onSwitchToFreeType={handleSwitchToFreeType}
+                  dialogOpen={showPublishDialog}
                 />
               )}
             </main>

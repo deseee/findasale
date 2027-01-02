@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
+import { loginPath } from '../../lib/loginArrival';
 
 interface ReferralStats {
   referralCode: string | null;
@@ -29,7 +30,7 @@ const OrganizerReferralsPage = () => {
 
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 

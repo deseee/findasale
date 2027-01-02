@@ -17,7 +17,8 @@
  */
 
 import { prisma } from '../lib/prisma';
-import { spendXp, refundXp, getSpendableXp } from './xpService';
+import { shownXp } from '../lib/explorerRank';
+import { spendXp, refundSpentXp, getSpendableXp } from './xpService';
 import { isUniqueViolation } from '../utils/uniqueViolation';
 import { getBoostPrice, getEffectiveDurationDays } from './boostPricing';
 import { getSquarePlatformClient, getPlatformSquareLocationId } from '../utils/square';
@@ -156,7 +157,7 @@ export async function purchaseBoost(
         select: { id: true, boostType: true, status: true, expiresAt: true, activatedAt: true },
       });
 
-      return { boost, newXpBalance: updatedUser?.guildXp };
+      return { boost, newXpBalance: shownXp(updatedUser?.guildXp) };
     });
 
     return {
@@ -297,8 +298,8 @@ export async function purchaseBoost(
 
 /**
  * Refund a boost purchase.
- * XP rail: puts exactly the XP that was paid back on the balance, together with the status. It was earned before, so it
- * doesn't count as earned again.
+ * XP rail: gives back exactly the XP that was spent, to the spendable balance only (BOOST_REFUND ledger row), together with
+ * the status. It was earned before, so it doesn't count as earned again.
  * Square rail: refunds the platform-level Square payment.
  * Stripe rail (historical rows only): Stripe is retired (2026-11-04), so the money cannot be returned from
  * here; the call throws STRIPE_RETIRED and the row is left unchanged for a manual refund.
@@ -320,8 +321,8 @@ export async function refundBoost(
     await prisma.$transaction(async (tx) => {
       // Of two refunds at once, only the one that changes the status gives the XP back
       const { count } = await tx.boostPurchase.updateMany({ where: { id: boostPurchaseId, status: { not: 'REFUNDED' } }, data: refunded });
-      if (count === 0) throw new Error(`[boostService] Already refunded`);
-      await refundXp(userId, xpCost, 'BOOST_REFUND', `Refund for ${boostType} boost`, tx);
+      if (count !== 1) throw new Error(`[boostService] Already refunded`);
+      await refundSpentXp(userId, xpCost, 'BOOST_REFUND', `Refund for ${boostType} boost`, tx);
     });
     return;
   } else if (boost.paymentMethod === 'STRIPE' && boost.stripePaymentIntentId) {

@@ -133,7 +133,7 @@ const PublishCelebration: React.FC<PublishCelebrationProps> = ({
               </button>
 
               {/* Hint: click to close */}
-              <p className="text-xs text-warm-400 dark:text-gray-500 mt-6">
+              <p className="text-xs text-warm-500 dark:text-gray-400 mt-6">
                 Click anywhere to dismiss
               </p>
             </>

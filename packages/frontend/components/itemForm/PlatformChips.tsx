@@ -23,7 +23,7 @@ export const PlatformChipStrip: React.FC<{
 }> = ({ chips, onJump, emptyText }) => {
   const listed = chips.filter((c) => c.listed);
   if (listed.length === 0) {
-    return <span className="text-[11px] text-warm-500 dark:text-warm-400">{emptyText}</span>;
+    return <span className="text-[11px] text-warm-600 dark:text-warm-400">{emptyText}</span>;
   }
   return (
     <>

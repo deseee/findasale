@@ -3,6 +3,9 @@ import { getPassport, getUnseenUnlocks, markPassportSeen } from '../services/loy
 import { prisma } from '../lib/prisma';
 import { opaqueUserId } from '../utils/opaqueUserId';
 import { publicMemberLabel } from '../utils/publicDisplayName';
+import { HUNT_PASS_SELECT, goodStandingWhere, hasHuntPass, huntPassHolderWhere } from '../lib/huntPass';
+import { effectiveRank, shownXp } from '../lib/explorerRank';
+import { rarityWhere, shownRarity } from '../utils/rarityFilter';
 
 /**
  * GET /api/loyalty/passport
@@ -82,11 +85,7 @@ export async function getLootLegend(req: Request, res: Response) {
     const purchases = await prisma.purchase.findMany({
       where: {
         userId,
-        item: {
-          rarity: {
-            in: ['LEGENDARY']
-          }
-        }
+        item: rarityWhere('LEGENDARY')
       },
       select: {
         id: true,
@@ -98,6 +97,7 @@ export async function getLootLegend(req: Request, res: Response) {
             title: true,
             photoUrls: true,
             rarity: true,
+            isLegendary: true,
             sale: {
               select: {
                 id: true,
@@ -112,7 +112,12 @@ export async function getLootLegend(req: Request, res: Response) {
       }
     });
 
-    res.json(purchases);
+    res.json(purchases.map(({ item, createdAt, ...row }) => {
+      const purchase = { ...row, createdAt, purchasedAt: createdAt }; // the page shows purchasedAt
+      if (!item) return { ...purchase, item };
+      const { isLegendary, ...shown } = item;
+      return { ...purchase, item: { ...shown, rarity: shownRarity({ rarity: item.rarity, isLegendary }) } };
+    }));
   } catch (error) {
     console.error('Error fetching loot legend:', error);
     res.status(500).json({ message: 'Internal server error' });
@@ -122,7 +127,8 @@ export async function getLootLegend(req: Request, res: Response) {
 /**
  * Hunt Pass Feature: Collector's League Leaderboard
  * GET /api/loyalty/collector-league
- * Returns top 50 Hunt Pass holders by guildXp
+ * Returns top 50 Hunt Pass holders (paid, trial or included with Grandmaster) by guildXp. Deleted, suspended and
+ * fraud-flagged accounts are left out, paying or not.
  */
 export async function getCollectorLeague(req: Request, res: Response) {
   try {
@@ -130,16 +136,11 @@ export async function getCollectorLeague(req: Request, res: Response) {
 
     const now = new Date();
     const topUsers = await prisma.user.findMany({
-      where: {
-        huntPassActive: true,
-        huntPassExpiry: { gt: now }
-      },
+      where: { ...huntPassHolderWhere(now), ...goodStandingWhere() },
       select: {
         id: true,
         name: true,
-        explorerRank: true,
-        guildXp: true,
-        huntPassActive: true,
+        ...HUNT_PASS_SELECT,
         notificationPrefs: true
       },
       orderBy: {
@@ -156,9 +157,10 @@ export async function getCollectorLeague(req: Request, res: Response) {
       position: index + 1,
       id: opaqueUserId(user.id),
       name: publicMemberLabel(user.name, user.notificationPrefs),
-      explorerRank: user.explorerRank,
-      guildXp: user.guildXp,
+      explorerRank: effectiveRank(user),
+      guildXp: shownXp(user.guildXp),
       huntPassActive: user.huntPassActive,
+      hasHuntPass: hasHuntPass(user, now),
       isCurrentUser: userId ? user.id === userId : false
     }));
 

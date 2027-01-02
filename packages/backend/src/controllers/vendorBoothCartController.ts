@@ -39,6 +39,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { isPayoutFlaggedForReview } from '../services/connectAccountGuard'; // S1198 (2026-09-06): bank-fingerprint collusion hold, VendorBooth wiring
 import { computeCashierDiscretionCap, resolveCashierDiscretion, isCashierDiscretionGrantedTo, CashierActorType } from '../services/cashierDiscretionService'; // ADR cashier-discretionary-discount (2026-09-25)
 import { currentRevenueShare } from '../services/boothRevenueShare';
+import { boothCardRefusal, loadBoothSquareStates } from '../services/squareReadinessService';
 import { resolveOrganizerSquareAccessToken } from '../services/squarePaymentService'; // 2026-09-16 fix: live Square OAuth scope check (ADR-123 §5 item 1/§9), see computeLegFeeSplit
 import { getSquareGrantedScopes, SQUARE_ADDITIONAL_RECIPIENTS_SCOPE } from '../services/squareConnectService'; // 2026-09-16 fix: same
 import { isPurchaseKeyViolation } from '../utils/uniqueViolation'; // 2026-11-05: P2002 on a Purchase key = already recorded
@@ -1282,6 +1283,59 @@ async function resolveBoothLegItems(cartTransactionId: string, boothsRepresented
  * same cart: if the cart is already IN_PROGRESS, this is a no-op (guard already ran).
  * Throws CheckoutGuardError (caller must 403) or a plain Error for cart-state issues.
  */
+/**
+ * Every booth in the cart that still has something to pay must be able to take a card, BEFORE a shopper is asked for theirs
+ * (2026-12-30). This used to surface only after the card was entered, saved and used up, and the cart was then closed. The
+ * same rules as authorizeBoothCartSquareLegs, and the sign-in is really resolved (and renewed when due), so one that Square
+ * refuses is caught here too. Null when every booth can.
+ */
+async function findCardRefusal(cart: {
+  id: string;
+  boothsRepresented: string[];
+  cashierBoothId: string | null;
+}): Promise<{ vendorBoothId: string; message: string } | null> {
+  const [booths, legs] = await Promise.all([
+    prisma.vendorBooth.findMany({
+      where: { id: { in: cart.boothsRepresented } },
+      include: { hub: { select: { organizer: { select: { id: true, squareMerchantId: true, subscriptionTier: true, stripeConnectId: true, stripeOnboarded: true, stripeAccountType: true, squareOnboarded: true, squareLocationId: true } } } } },
+    }),
+    prisma.boothCartLeg.findMany({
+      where: { cartTransactionId: cart.id, status: { in: ['PENDING', 'REQUIRES_CAPTURE', 'CAPTURED'] } },
+      select: { vendorBoothId: true },
+    }),
+  ]);
+  const covered = new Set(legs.map((l) => l.vendorBoothId));
+  const open = booths.filter((b) => !covered.has(b.id));
+  const states = await loadBoothSquareStates(open.map((b) => b.id));
+  for (const booth of open) {
+    const items = await resolveBoothLegItems(cart.id, cart.boothsRepresented, booth.id);
+    if (items.length === 0) continue; // everything from this booth was taken off again
+    let state = states.get(booth.id) ?? 'NOT_CONNECTED';
+    if (state === 'CONNECTED') {
+      try {
+        await resolveVendorBoothSquareAccessToken(booth);
+      } catch (err) {
+        if (!(err instanceof SquareBoothOnboardingIncompleteError)) throw err;
+        state = 'RECONNECT';
+      }
+    }
+    const refusal = boothCardRefusal(booth, state);
+    if (refusal) return { vendorBoothId: booth.id, message: refusal };
+
+    const feeSplit = await computeLegFeeSplit({
+      amountCents: items.reduce((sum, i) => sum + i.netPriceCents, 0),
+      revenueSharePercent: currentRevenueShare(booth),
+      processor: 'SQUARE',
+      hubOwnerOrganizer: booth.hub.organizer,
+      cartCashierBoothId: cart.cashierBoothId,
+      legOwnerVendorBoothId: booth.id,
+      legOwnerIsHubOwnerBooth: booth.isHubOwnerBooth,
+    });
+    if (feeSplit.blocked) return { vendorBoothId: booth.id, message: feeSplit.reason };
+  }
+  return null;
+}
+
 async function beginCartCheckout(params: {
   cart: { id: string; hubId: string; status: string; boothsRepresented: string[] };
   hubId: string;
@@ -1693,6 +1747,12 @@ export const beginBoothCartSquareCheckout = async (req: BoothAuthRequest, res: R
     if (!cart) return res.status(404).json({ error: 'Cart not found' });
     if (!callerOwnsCart(req.boothAuth, cart)) return res.status(403).json({ error: CART_NOT_YOURS_ERROR });
 
+    // Before the cart locks, so the cashier can still take cash or take the items off.
+    const refusal = await findCardRefusal(cart);
+    if (refusal) {
+      return res.status(409).json({ error: refusal.message, code: 'BOOTH_SQUARE_NOT_CONNECTED', vendorBoothId: refusal.vendorBoothId });
+    }
+
     try {
       await beginCartCheckout({
         cart,
@@ -1840,6 +1900,12 @@ export const authorizeBoothCartSquareLegs = async (req: BoothAuthRequest, res: R
         });
         if (!gate.ok) return res.status(gate.status).json({ error: gate.body.message, ...gate.body });
       }
+    }
+
+    // A connection lost since the QR code was shown: the card token is still unused, nothing was saved or charged.
+    const refusal = await findCardRefusal(cart);
+    if (refusal) {
+      return res.status(409).json({ error: refusal.message, code: 'BOOTH_SQUARE_NOT_CONNECTED', vendorBoothId: refusal.vendorBoothId });
     }
 
     const claimedSourceId = cart.squarePendingSourceId;

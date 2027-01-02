@@ -4,6 +4,7 @@
  * finalizing locks, and restoring access on re-upgrade.
  */
 
+import { refreshItemPages } from './itemPageRefreshService'; // saved public pages of locked and restored items
 import { TIER_LIMITS } from '../constants/tierLimits';
 import { prisma } from '../lib/prisma';
 import { createNotification } from '../lib/notificationService'; // S1195 sweep continuation (2026-08-08): finalizeGracePeriod notification-gap fix
@@ -145,6 +146,7 @@ export async function finalizeGracePeriod(organizerId: string) {
         graceLockedReason: 'items_over_limit'
       }
     });
+    void refreshItemPages(itemsToLock, itemsToLock.map((item) => ({ ...item, status: 'GRACE_LOCKED' })));
   }
 
   // Remove staff access (set graceRemovedAt) only when the owner is no longer on TEAMS.
@@ -244,6 +246,8 @@ export async function clearGracePeriod(organizerId: string, restoredTier?: strin
         graceLockedReason: null
       }
     });
+    const lockedItems = organizer.sales.flatMap((s) => s.items);
+    void refreshItemPages(lockedItems, lockedItems.map((item) => ({ ...item, status: 'AVAILABLE' })));
   }
 
   // Restore team members that were removed, when the new tier allows staff

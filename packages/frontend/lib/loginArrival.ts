@@ -69,6 +69,15 @@ export function signedInArrivalTarget(user: ArrivalUser | null | undefined, quer
   return hasRole(user, 'ORGANIZER') ? '/organizer/dashboard' : '/';
 }
 
+/**
+ * "Access denied" can come up while a sign-in is still settling. The page that was asked for, when this account may open it;
+ * null when it may not, or when nobody is signed in.
+ */
+export function pageToTryAgain(user: ArrivalUser | null | undefined, asked: string | string[] | undefined): string | null {
+  const target = safeReturnTo(asked, '');
+  return user && target && canStayOn(target, user) ? target : null;
+}
+
 /** A page that sends a signed-in visitor back to /login this soon after we sent them on would loop. */
 export const ARRIVAL_LOOP_WINDOW_MS = 10_000;
 
@@ -77,16 +86,36 @@ export function isArrivalLoop(lastRedirectAt: number, now: number): boolean {
 }
 
 const LAST_ARRIVAL_KEY = 'fas_login_arrival_at';
+/** Kept apart from the one above: "access denied" can follow an arrival at once. */
+export const LAST_RETRY_KEY = 'fas_access_retry_at';
 
 /** Records this redirect, and answers false when one just happened in this tab (show the form instead). */
-export function claimArrivalRedirect(now: number = Date.now()): boolean {
+export function claimArrivalRedirect(now: number = Date.now(), key: string = LAST_ARRIVAL_KEY): boolean {
   try {
-    if (isArrivalLoop(Number(sessionStorage.getItem(LAST_ARRIVAL_KEY)) || 0, now)) return false;
-    sessionStorage.setItem(LAST_ARRIVAL_KEY, String(now));
+    if (isArrivalLoop(Number(sessionStorage.getItem(key)) || 0, now)) return false;
+    sessionStorage.setItem(key, String(now));
     return true;
   } catch {
     return false; // storage blocked: no way to spot a loop, so leave the visitor on the form
   }
+}
+
+/**
+ * The sign-in page that brings the visitor back to `from` afterwards: this page, unless a link names another. In an effect
+ * or a press leave it out, because router.asPath is still the bare pattern ("/sales/[id]") while a page opens.
+ * Someone who logs out goes to the bare /login: the next person to sign in here may be someone else.
+ */
+export function loginPath(from?: string): string {
+  const target = pageToReturnTo(from);
+  return signingOut || !target ? '/login' : `/login?redirect=${encodeURIComponent(target)}`;
+}
+
+/** `from`, or else this page, when it is one to come back to after signing in; '' when it is not. */
+function pageToReturnTo(from?: string): string {
+  const here = typeof window === 'undefined' ? '' : `${window.location?.pathname ?? ''}${window.location?.search ?? ''}`;
+  const target = safeReturnTo(from ?? here, '');
+  const path = target.split(/[?#]/)[0];
+  return path === '/' || ['/login', '/register', '/access-denied'].some((page) => isUnder(path, page)) ? '' : target;
 }
 
 // "Log out" opens /login at once, while the logout request is still running and `user` is still set. Without this
@@ -100,6 +129,11 @@ export const isSigningOut = (): boolean => signingOut;
 
 /**
  * Where a page sends a visitor who may not see it. Someone who has just logged out from it belongs on /login, not on
- * "access denied", which would also replace the /login page that is still loading.
+ * "access denied", which would also replace the /login page that is still loading. That page is told which one was asked
+ * for, so that its "Log In" link leads back there. Call it in an effect, like loginPath.
  */
-export const accessDeniedPath = (): '/login' | '/access-denied' => (signingOut ? '/login' : '/access-denied');
+export function accessDeniedPath(): string {
+  if (signingOut) return '/login';
+  const target = pageToReturnTo();
+  return target ? `/access-denied?redirect=${encodeURIComponent(target)}` : '/access-denied';
+}

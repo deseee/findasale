@@ -925,7 +925,7 @@ const ReviewPage = () => {
   if (!saleId) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-pulse text-warm-400">Loading...</div>
+        <div className="animate-pulse text-warm-500">Loading...</div>
       </div>
     );
   }
@@ -1816,7 +1816,7 @@ const ReviewPage = () => {
           {/* ── Page header ── */}
           <div className="mb-6 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4">
             <div className="min-w-0">
-              <p className="text-[10px] font-mono tracking-widest uppercase text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA] mb-1">
+              <p className="text-[10px] font-mono tracking-widest uppercase text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] mb-1">
                 Item Manager · Smart Review
               </p>
               <h1
@@ -1940,7 +1940,7 @@ const ReviewPage = () => {
                         style={{ width: totalCount > 0 ? `${(publishedCount / totalCount) * 100}%` : '0%' }}
                       />
                     </div>
-                    <p className="mt-1 text-[10px] font-mono tracking-wide text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA]">
+                    <p className="mt-1 text-[10px] font-mono tracking-wide text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]">
                       {totalCount > 0 ? Math.round((publishedCount / totalCount) * 100) : 0}% published
                     </p>
                   </div>
@@ -2032,7 +2032,7 @@ const ReviewPage = () => {
                       </label>
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="relative w-32">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[rgba(26,24,20,0.5)] dark:text-[#B8B8BA]" aria-hidden="true">$</span>
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]" aria-hidden="true">$</span>
                           <input
                             id="bulk-price-input"
                             type="number"
@@ -2228,7 +2228,7 @@ const ReviewPage = () => {
                         </div>
                         <div className="flex items-center gap-2 sm:gap-3">
                           {item.isAiTagged && item.aiConfidence != null && (
-                            <span className="text-[10px] font-mono tracking-wide text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA]">
+                            <span className="text-[10px] font-mono tracking-wide text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]">
                               {Math.round(item.aiConfidence * 100)}% confidence
                             </span>
                           )}
@@ -2291,7 +2291,7 @@ const ReviewPage = () => {
                         const sourceLabel = (groundedSource && sourceLabels[groundedSource]) || 'Identified from photos';
                         const confidencePct = typeof groundedConfidence === 'number' ? Math.round(groundedConfidence * 100) : null;
                         return (
-                          <div className="-mt-2 mb-3 flex items-start gap-1.5 text-[11px] text-[rgba(26,24,20,0.55)] dark:text-[#B8B8BA]">
+                          <div className="-mt-2 mb-3 flex items-start gap-1.5 text-[11px] text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-px flex-shrink-0" aria-hidden="true">
                               <circle cx="11" cy="11" r="7" />
                               <line x1="16.65" y1="16.65" x2="21" y2="21" />
@@ -2347,7 +2347,7 @@ const ReviewPage = () => {
                               <div className="w-full h-full flex items-center justify-center text-2xl text-[rgba(26,24,20,0.3)]">📷</div>
                             )}
                           </button>
-                          <p className="mt-1 text-center text-[10px] font-mono text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA]">
+                          <p className="mt-1 text-center text-[10px] font-mono text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]">
                             {item.photoUrls.length} photo{item.photoUrls.length !== 1 ? 's' : ''}
                           </p>
                           </div>{/* end mobile flex wrapper */}
@@ -2373,7 +2373,7 @@ const ReviewPage = () => {
                           {/* Category + Condition row */}
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                              <label className="block text-[10px] font-mono tracking-widest uppercase text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA] mb-1">
+                              <label className="block text-[10px] font-mono tracking-widest uppercase text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] mb-1">
                                 Category
                               </label>
                               <EbayCategoryPicker
@@ -2428,8 +2428,8 @@ const ReviewPage = () => {
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-mono tracking-widest uppercase text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA] mb-1">
-                                MPN <span className="text-[rgba(26,24,20,0.35)] dark:text-[#8A8A8C]">· optional</span>
+                              <label className="block text-[10px] font-mono tracking-widest uppercase text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] mb-1">
+                                MPN <span className="text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]">· optional</span>
                               </label>
                               <input
                                 type="text"
@@ -2440,8 +2440,8 @@ const ReviewPage = () => {
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-mono tracking-widest uppercase text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA] mb-1">
-                                UPC <span className="text-[rgba(26,24,20,0.35)] dark:text-[#8A8A8C]">· optional</span>
+                              <label className="block text-[10px] font-mono tracking-widest uppercase text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] mb-1">
+                                UPC <span className="text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]">· optional</span>
                               </label>
                               <input
                                 type="text"
@@ -2453,8 +2453,8 @@ const ReviewPage = () => {
                             </div>
                             {/* FCC ID: always shown in this Product IDs row (category alone does not decide who needs one) */}
                             <div>
-                              <label className="block text-[10px] font-mono tracking-widest uppercase text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA] mb-1">
-                                FCC ID <span className="text-[rgba(26,24,20,0.35)] dark:text-[#8A8A8C]">· optional</span>
+                              <label className="block text-[10px] font-mono tracking-widest uppercase text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] mb-1">
+                                FCC ID <span className="text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]">· optional</span>
                               </label>
                               <input
                                 type="text"
@@ -2464,7 +2464,7 @@ const ReviewPage = () => {
                                 placeholder="A3LSMG991U"
                                 className="w-full px-3 py-2 text-sm font-mono rounded-lg bg-white dark:bg-[#1C1C1E] text-[#1A1814] dark:text-[#F5F5F0] border border-black/10 dark:border-[#3A3A3C] focus:outline-none focus:border-[rgba(26,24,20,0.3)] dark:focus:border-[#B8B8BA] placeholder-[rgba(26,24,20,0.4)] dark:placeholder-[#B8B8BA]"
                               />
-                              <p className="mt-1 text-[11px] text-[rgba(26,24,20,0.5)] dark:text-[#8A8A8C]">
+                              <p className="mt-1 text-[11px] text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]">
                                 Found on the device label or battery compartment (e.g. A3LSMG991U)
                               </p>
                             </div>
@@ -2526,7 +2526,7 @@ const ReviewPage = () => {
                                     key={r}
                                     type="button"
                                     onClick={() => updateItemMutation.mutate({ itemId: item.id, updates: { rarity: r } as any })}
-                                    className={`flex-1 py-1.5 text-center rounded-lg text-[10px] font-mono tracking-wide transition-all border ${!sel ? 'text-[rgba(26,24,20,0.5)] dark:text-[#B8B8BA] border-black/10 dark:border-[#3A3A3C]' : ''}`}
+                                    className={`flex-1 py-1.5 text-center rounded-lg text-[10px] font-mono tracking-wide transition-all border ${!sel ? 'text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] border-black/10 dark:border-[#3A3A3C]' : ''}`}
                                     style={{
                                       background: sel ? (isDark ? rc.darkBg : rc.bg) : 'transparent',
                                       color: sel ? (isDark ? rc.darkFg : rc.fg) : undefined,
@@ -2548,7 +2548,7 @@ const ReviewPage = () => {
                           {/* ── PRICE FIELD: Critical rule: never pre-fill aiSuggestedPrice ── */}
                           <div>
                             <div className="flex items-center justify-between mb-1.5">
-                              <label className={`text-[10px] font-mono tracking-widest uppercase ${hasError ? 'text-[#C04A2B]' : 'text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA]'}`}>
+                              <label className={`text-[10px] font-mono tracking-widest uppercase ${hasError ? 'text-[#C04A2B]' : 'text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]'}`}>
                                 Your price{hasError ? ' · Required' : ''}
                               </label>
                               {/* aiSuggestedPrice reference: display only from PriceSuggestion */}
@@ -2577,7 +2577,7 @@ const ReviewPage = () => {
                               style={{ borderColor: hasError ? '#C04A2B' : 'rgba(20,18,14,0.18)' }}
                             >
                               <span
-                                className="text-xl font-medium text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA]"
+                                className="text-xl font-medium text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]"
                                 style={{ fontFamily: 'Inter Tight, sans-serif' }}
                               >
                                 $
@@ -2634,7 +2634,7 @@ const ReviewPage = () => {
                               </p>
                             )}
                             {!priceStr && !hasError && (
-                              <p className="mt-1 text-[11px] text-[rgba(26,24,20,0.4)] dark:text-[#B8B8BA] italic">
+                              <p className="mt-1 text-[11px] text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] italic">
                                 Tap Use on a suggestion, or type your price.
                               </p>
                             )}
@@ -2689,7 +2689,7 @@ const ReviewPage = () => {
                             <p
                               role="status"
                               aria-live="polite"
-                              className="min-h-[16px] text-[11px] text-center text-[rgba(26,24,20,0.5)] dark:text-[#B8B8BA]"
+                              className="min-h-[16px] text-[11px] text-center text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA]"
                             >
                               {autosaveStatusText(autosaveStatuses.get(item.id) ?? 'idle')}
                             </p>
@@ -2702,7 +2702,7 @@ const ReviewPage = () => {
                         <button
                           type="button"
                           onClick={() => handleToggleExpand(item.id)}
-                          className="text-xs font-medium text-[rgba(26,24,20,0.5)] dark:text-[#B8B8BA] hover:text-[#1A1814] dark:hover:text-[#F5F5F0] transition-colors flex items-center gap-1"
+                          className="text-xs font-medium text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] hover:text-[#1A1814] dark:hover:text-[#F5F5F0] transition-colors flex items-center gap-1"
                         >
                           {expandedItemId === item.id ? '▲ Less details' : '▼ More details (description, condition grade, listing type)'}
                         </button>
@@ -2754,7 +2754,7 @@ const ReviewPage = () => {
                             {tier === 'TEAMS' && (
                               <div>
                                 <label htmlFor={`review-consignor-${item.id}`} className="block text-xs font-medium text-[rgba(26,24,20,0.62)] dark:text-[#B8B8BA] mb-1">
-                                  Consignor <span className="font-normal text-warm-400 dark:text-warm-500">(optional)</span>
+                                  Consignor <span className="font-normal text-warm-500 dark:text-warm-400">(optional)</span>
                                 </label>
                                 <ConsignorSearchSelect
                                   inputId={`review-consignor-${item.id}`}

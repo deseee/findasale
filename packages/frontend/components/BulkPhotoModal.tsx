@@ -97,7 +97,7 @@ const BulkPhotoModal: React.FC<BulkPhotoModalProps> = ({
         <h3 id="bulk-photo-modal-title" className="text-lg font-bold text-warm-900 dark:text-gray-100 mb-4">Manage Photos</h3>
 
         {/* Info */}
-        <p className="text-warm-700 mb-4 text-sm">
+        <p className="text-warm-700 dark:text-warm-300 mb-4 text-sm">
           {operation === 'add' ? 'Add' : 'Remove'} photos for{' '}
           <span className="font-semibold">{selectedCount}</span> item
           {selectedCount !== 1 ? 's' : ''}.
@@ -118,7 +118,7 @@ const BulkPhotoModal: React.FC<BulkPhotoModalProps> = ({
               className="w-4 h-4 text-amber-600"
               disabled={isApplying || loading}
             />
-            <span className="text-warm-700 font-medium">Add Photos</span>
+            <span className="text-warm-700 dark:text-warm-300 font-medium">Add Photos</span>
           </label>
 
           <label className="flex items-center gap-3 cursor-pointer">
@@ -134,13 +134,13 @@ const BulkPhotoModal: React.FC<BulkPhotoModalProps> = ({
               className="w-4 h-4 text-amber-600"
               disabled={isApplying || loading}
             />
-            <span className="text-warm-700 font-medium">Remove Photos</span>
+            <span className="text-warm-700 dark:text-warm-300 font-medium">Remove Photos</span>
           </label>
         </div>
 
         {/* Photo URL Input */}
         <div className="mb-4">
-          <label className="block text-sm font-medium text-warm-700 mb-2">
+          <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
             Photo URL
           </label>
           <div className="flex gap-2">
@@ -160,7 +160,7 @@ const BulkPhotoModal: React.FC<BulkPhotoModalProps> = ({
                 }
               }}
               placeholder="https://example.com/photo.jpg"
-              className="flex-1 px-3 py-2 border border-warm-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="flex-1 px-3 py-2 border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 rounded text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
               disabled={isApplying || loading}
              aria-label="https://example.com/photo.jpg" />
             <button
@@ -190,7 +190,7 @@ const BulkPhotoModal: React.FC<BulkPhotoModalProps> = ({
               {photoUrls.map((url, idx) => (
                 <li
                   key={idx}
-                  className="flex items-center justify-between text-sm text-warm-700 p-2 bg-white dark:bg-gray-700 rounded border border-warm-100 dark:border-gray-600"
+                  className="flex items-center justify-between text-sm text-warm-700 dark:text-warm-300 p-2 bg-white dark:bg-gray-700 rounded border border-warm-100 dark:border-gray-600"
                 >
                   <span className="truncate flex-1 text-xs">{url}</span>
                   <button
@@ -207,7 +207,7 @@ const BulkPhotoModal: React.FC<BulkPhotoModalProps> = ({
         )}
 
         {/* Helper text */}
-        <p className="text-xs text-warm-600 mb-4">
+        <p className="text-xs text-warm-600 dark:text-warm-400 mb-4">
           {operation === 'add'
             ? 'Add up to 5 photos per operation. Accepts any public image URL.'
             : 'Enter the exact URL to remove. Leave other fields empty to remove all instances.'}
@@ -218,7 +218,7 @@ const BulkPhotoModal: React.FC<BulkPhotoModalProps> = ({
           <button
             onClick={onClose}
             disabled={isApplying || loading}
-            className="px-4 py-2 border border-warm-300 text-warm-700 rounded hover:bg-warm-50 disabled:opacity-50 transition-colors"
+            className="px-4 py-2 border border-warm-300 text-warm-700 dark:text-warm-300 rounded hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
           >
             Cancel
           </button>

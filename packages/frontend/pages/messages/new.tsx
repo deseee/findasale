@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
+import { loginPath } from '../../lib/loginArrival';
 
 /**
  * Phase 20: Start a new conversation with an organizer.
@@ -37,7 +38,7 @@ const NewMessagePage = () => {
     return (
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900 flex items-center justify-center p-8">
         <Head><title>New Message. FindA.Sale</title></Head>
-        <Link href="/login" className="px-6 py-3 bg-amber-600 text-white rounded-lg font-semibold">Log in</Link>
+        <Link href={loginPath(router.asPath)} className="px-6 py-3 bg-amber-600 text-white rounded-lg font-semibold">Log in</Link>
       </div>
     );
   }

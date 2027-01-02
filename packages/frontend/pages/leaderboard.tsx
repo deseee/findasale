@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { GetStaticProps } from 'next';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../components/AuthContext';
+import { userHasHuntPass } from '../lib/huntPass';
 import { serverFetch } from '@/lib/serverFetch';
 import api from '../lib/api';
 
@@ -14,6 +15,7 @@ interface ShopperRank {
   score: number;
   explorerRank: string;
   huntPassActive?: boolean;
+  hasHuntPass?: boolean;
   badges?: Array<{
     id: string;
     name: string;
@@ -104,33 +106,33 @@ const Leaderboard = ({
           </div>
 
           {/* Tab Navigation */}
-          <div className="flex gap-4 mb-8 border-b border-warm-300 dark:border-gray-700 dark:bg-gray-800 dark:text-warm-100">
+          <div className="grid grid-cols-3 sm:flex sm:gap-4 mb-8 border-b border-warm-300 dark:border-gray-700 dark:bg-gray-800 dark:text-warm-100">
             <button
               onClick={() => setActiveTab('shoppers')}
-              className={`px-6 py-3 font-semibold transition-colors ${
+              className={`min-w-0 px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
                 activeTab === 'shoppers'
-                  ? 'text-amber-600 border-b-2 border-amber-600'
-                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900'
+                  ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-600 dark:border-amber-400'
+                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-100'
               }`}
             >
               Top Shoppers
             </button>
             <button
               onClick={() => setActiveTab('organizers')}
-              className={`px-6 py-3 font-semibold transition-colors ${
+              className={`min-w-0 px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
                 activeTab === 'organizers'
-                  ? 'text-amber-600 border-b-2 border-amber-600'
-                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900'
+                  ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-600 dark:border-amber-400'
+                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-100'
               }`}
             >
               Top Organizers
             </button>
             <button
               onClick={() => setActiveTab('scouts')}
-              className={`px-6 py-3 font-semibold transition-colors ${
+              className={`min-w-0 px-1 sm:px-6 py-3 text-sm sm:text-base font-semibold transition-colors ${
                 activeTab === 'scouts'
-                  ? 'text-amber-600 border-b-2 border-amber-600'
-                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900'
+                  ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-600 dark:border-amber-400'
+                  : 'text-warm-600 dark:text-warm-400 hover:text-warm-900 dark:hover:text-warm-100'
               }`}
             >
               Scout Leaderboard
@@ -150,17 +152,17 @@ const Leaderboard = ({
                     key={shopper.userId}
                     className={`bg-gradient-to-r ${getRankColor(shopper.rank)} dark:from-gray-800 dark:to-gray-700 rounded-lg p-4 border border-warm-200 dark:border-gray-700 transition-transform hover:scale-102`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-2">
                       {/* Rank and Name */}
-                      <div className="flex items-center gap-4 flex-1">
-                        <div className="text-3xl font-bold text-amber-600 w-12 text-center">
+                      <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
+                        <div className="text-3xl font-bold text-amber-600 w-12 flex-shrink-0 text-center">
                           {getMedalEmoji(shopper.rank)}
                         </div>
-                        <div>
+                        <div className="min-w-0 break-words">
                           <p className="text-warm-900 dark:text-warm-100 font-semibold text-lg">
                             {shopper.name}
-                            {shopper.huntPassActive && (
-                              <span className="ml-1.5" title="Hunt Pass subscriber">🏆</span>
+                            {userHasHuntPass(shopper) && (
+                              <span className="ml-1.5" title="Hunt Pass member">🏆</span>
                             )}
                           </p>
                           <p className="text-sm text-warm-600 dark:text-warm-400">{shopper.explorerRank}</p>
@@ -168,19 +170,19 @@ const Leaderboard = ({
                       </div>
 
                       {/* Score */}
-                      <div className="text-center mr-6">
+                      <div className="flex-shrink-0 text-center sm:mr-6">
                         <p className="text-2xl font-bold text-amber-600">{shopper.score}</p>
                         <p className="text-xs text-warm-600 dark:text-warm-400">XP</p>
                       </div>
 
-                      {/* Badges */}
-                      <div className="flex gap-2">
+                      {/* Badges: on a phone they have their own line, under the name */}
+                      <div className="flex gap-2 w-full basis-full pl-14 sm:w-auto sm:basis-auto sm:pl-0">
                         {(shopper.badges?.length ?? 0) > 0 ? (
                           shopper.badges?.slice(0, 3).map((badge) => (
                             <div
                               key={badge.id}
                               title={badge.name}
-                              className="flex items-center justify-center w-10 h-10 rounded-full bg-warm-200 border border-warm-300 dark:border-gray-700 dark:bg-gray-800 dark:text-warm-100 text-lg"
+                              className="flex flex-shrink-0 items-center justify-center w-10 h-10 rounded-full bg-warm-200 border border-warm-300 dark:border-gray-700 dark:bg-gray-800 dark:text-warm-100 text-lg"
                             >
                               {badge.iconUrl ? (
                                 <img
@@ -217,13 +219,13 @@ const Leaderboard = ({
                     key={org.organizerId}
                     className={`bg-gradient-to-r ${getRankColor(org.rank)} dark:from-gray-800 dark:to-gray-700 rounded-lg p-4 border border-warm-200 dark:border-gray-700 transition-transform hover:scale-102`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-3">
                       {/* Rank and Name */}
-                      <div className="flex items-center gap-4 flex-1">
-                        <div className="text-3xl font-bold text-amber-600 w-12 text-center">
+                      <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
+                        <div className="text-3xl font-bold text-amber-600 w-12 flex-shrink-0 text-center">
                           {getMedalEmoji(org.rank)}
                         </div>
-                        <div>
+                        <div className="min-w-0 break-words">
                           <Link
                             href={`/organizers/${org.organizerId}`}
                             className="text-warm-900 dark:text-warm-100 font-semibold text-lg hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
@@ -238,7 +240,7 @@ const Leaderboard = ({
 
                       {/* Items Sold */}
                       {org.totalItemsSold > 0 && (
-                        <div className="text-center">
+                        <div className="text-center flex-shrink-0">
                           <p className="text-2xl font-bold text-amber-600">{org.totalItemsSold}</p>
                           <p className="text-xs text-warm-600 dark:text-warm-400">items sold</p>
                         </div>
@@ -266,13 +268,13 @@ const Leaderboard = ({
                         scout.isCurrentUser ? 'ring-2 ring-amber-500' : ''
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-3">
                         {/* Rank and Name */}
-                        <div className="flex items-center gap-4 flex-1">
-                          <div className="text-3xl font-bold text-amber-600 w-12 text-center">
+                        <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
+                          <div className="text-3xl font-bold text-amber-600 w-12 flex-shrink-0 text-center">
                             {getMedalEmoji(scout.rank)}
                           </div>
-                          <div>
+                          <div className="min-w-0 break-words">
                             <p className="text-warm-900 dark:text-warm-100 font-semibold text-lg">
                               {scout.displayName}
                               {scout.isCurrentUser && (
@@ -284,7 +286,7 @@ const Leaderboard = ({
                         </div>
 
                         {/* Organizers Introduced */}
-                        <div className="text-center">
+                        <div className="text-center flex-shrink-0">
                           <p className="text-2xl font-bold text-amber-600">{scout.count}</p>
                           <p className="text-xs text-warm-600 dark:text-warm-400">
                             organizer{scout.count !== 1 ? 's' : ''} introduced

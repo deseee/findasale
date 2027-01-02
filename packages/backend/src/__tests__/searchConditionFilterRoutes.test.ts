@@ -23,11 +23,13 @@ jest.mock('express', () => {
 const mockPrisma: any = {
   item: { findMany: jest.fn() },
   sale: { findMany: jest.fn() },
+  itemLegendaryHold: { findUnique: jest.fn() },
+  organizer: { findMany: jest.fn().mockResolvedValue([]) },
   savedSearch: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
 };
 jest.mock('../lib/prisma', () => ({ __esModule: true, prisma: mockPrisma }));
 jest.mock('../index', () => ({ __esModule: true, prisma: mockPrisma }));
-jest.mock('../services/itemSearchService', () => ({ __esModule: true, searchItemIds: jest.fn(), newItemIdsFor: jest.fn() }));
+jest.mock('../services/itemSearchService', () => ({ __esModule: true, searchItemIds: jest.fn(), newItemIdsFor: jest.fn(), newlyPublicFrom: () => null }));
 jest.mock('../services/cloudAIService', () => ({ __esModule: true, getVisionLabels: jest.fn() }));
 jest.mock('../controllers/uploadController', () => ({ __esModule: true, upload: { single: () => (_q: unknown, _r: unknown, n: () => void) => n() } }));
 jest.mock('../controllers/searchNotificationController', () => ({ __esModule: true, notifyOnSearch: jest.fn() }));
@@ -42,6 +44,7 @@ import { checkNewMatches, getUserSavedSearches, updateSavedSearch } from '../con
 import { newItemIdsFor, searchItemIds } from '../services/itemSearchService';
 import { conditionFilterValues } from '../utils/conditionFilter';
 import { categoryWhere } from '../utils/categoryFilter';
+import { rarityWhere } from '../utils/rarityFilter';
 import { captureUnmetDemand } from '../services/unmetDemandService';
 import { matchesWhere } from './helpers/prismaWhereMatcher';
 
@@ -77,6 +80,7 @@ beforeEach(() => {
   (newItemIdsFor as jest.Mock).mockResolvedValue(['new1']);
   mockPrisma.item.findMany.mockResolvedValue([]);
   mockPrisma.sale.findMany.mockResolvedValue([]);
+  mockPrisma.itemLegendaryHold.findUnique.mockResolvedValue(null); // no backfill marker; callers use .then/.catch on it
 });
 
 describe('GET /api/search items', () => {
@@ -97,16 +101,25 @@ describe('GET /api/search items', () => {
   });
 
   it('hands on every filter, with cents as dollars, and leaves out one that is not asked for', async () => {
-    await run({ priceMin: '1250', priceMax: '9900', condition: 'USED', category: 'Furniture', saleType: 'YARD', saleSubtype: 'moving', saleStatus: 'active', page: '3', limit: '5' });
+    await run({ priceMin: '1250', priceMax: '9900', condition: 'USED', rarity: 'legendary', category: 'Furniture', saleType: 'YARD', saleSubtype: 'moving', saleStatus: 'active', page: '3', limit: '5' });
     expect(search.mock.calls).toEqual([[
       {
-        q: 'chair', category: 'Furniture', condition: 'USED', priceMin: 12.5, priceMax: 99, saleType: 'YARD', saleSubtype: 'moving', saleStatus: 'active',
+        q: 'chair', category: 'Furniture', condition: 'USED', rarity: 'LEGENDARY', priceMin: 12.5, priceMax: 99, saleType: 'YARD', saleSubtype: 'moving', saleStatus: 'active',
         sort: 'newest', limit: 5, offset: 10, now: expect.any(Date),
       },
       { items: true, sales: false },
     ]]);
     await run();
     expect(itemQuery()).toEqual({ q: 'chair', sort: 'newest', limit: 10, offset: 0, now: expect.any(Date) });
+  });
+
+  it('hands on who is asking, and keeps their answer out of every cache', async () => {
+    const user = { id: 'u1', explorerRank: 'SAGE' };
+    const res = Object.assign(makeRes(), { set: jest.fn() });
+    await searchHandler()({ query: { q: 'chair' }, user }, res);
+    expect(res.statusCode).toBe(200);
+    expect(itemQuery().viewer).toBe(user);
+    expect(res.set.mock.calls).toEqual([['Cache-Control', 'private, no-store']]);
   });
 
   it('keeps the order of the search, whatever order the rows come in, with the total of all of them', async () => {
@@ -154,8 +167,10 @@ describe('GET /api/search sales', () => {
   const notEnded = { OR: [{ isOngoing: true }, { endDate: { gte: expect.any(Date) } }] };
   const textMatches = [
     ...['title', 'description', 'city'].map((field) => ({ [field]: { contains: 'chair', mode: 'insensitive' } })),
-    { organizer: { businessName: { contains: 'chair', mode: 'insensitive' }, user: { role: 'ORGANIZER' } } },
+    { organizerId: { in: ['seller1'] } },
   ];
+  // The sellers are looked up by name first; an exact name asks with `equals`.
+  beforeEach(() => mockPrisma.organizer.findMany.mockImplementation(async ({ where }: any) => [{ id: where.businessName.equals ? 'exactSeller' : 'seller1' }]));
 
   it('text, seller and item matches share one OR in one query, beside the gate that leaves out sales that are over', async () => {
     search.mockResolvedValueOnce({ ...NOTHING, saleIds: ['a', 'b'] });
@@ -222,7 +237,7 @@ describe('GET /api/search sales', () => {
       const name = { equals: 'chair', mode: 'insensitive' };
       expect(exact).toEqual({
         ...page,
-        where: { ...page.where, AND: [...page.where.AND, { OR: [{ title: name }, { organizer: { businessName: name } }] }] },
+        where: { ...page.where, AND: [...page.where.AND, { OR: [{ title: name }, { organizerId: { in: ['exactSeller'] } }] }] },
         take: 5,
         skip: 0,
       });
@@ -453,13 +468,22 @@ describe('saved-search new-match check asks for what the search page would show'
 
   it('the text is looked for by the item search, among the items listed since the last check', async () => {
     const where = await alertWhere({ q: ' lamp ' });
-    expect((newItemIdsFor as jest.Mock).mock.calls.at(-1)).toEqual(['lamp', new Date('2026-01-01')]);
+    expect((newItemIdsFor as jest.Mock).mock.calls.at(-1)).toEqual(['lamp', new Date('2026-01-01'), { id: 'u1' }, null, { everything: false, headStartHours: 0 }]);
     expect(where.AND).toContainEqual({ id: { in: ['new1'] } });
     expect(where.OR).toBeUndefined(); // no second way of matching the text beside it
     (newItemIdsFor as jest.Mock).mockClear();
     const noText = await alertWhere({ q: ' ', category: 'home' });
     expect(newItemIdsFor).not.toHaveBeenCalled();
     expect(JSON.stringify(noText)).not.toContain('"id"');
+  });
+
+  it('a saved rarity means the same as in the search', async () => {
+    expect((await alertWhere({ rarity: 'RARE' })).AND).toContainEqual(rarityWhere('RARE'));
+    expect((await searched({ rarity: 'RARE' })).rarity).toBe('RARE');
+    for (const rarity of ['shiny', '']) {
+      expect((await alertWhere({ rarity })).AND).toHaveLength((await alertWhere({})).AND.length);
+      expect((await searched({ rarity })).rarity).toBeUndefined();
+    }
   });
 
   it('a category covers the longer stored names, as in the search', async () => {

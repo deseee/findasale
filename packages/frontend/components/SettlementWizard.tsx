@@ -333,7 +333,7 @@ export default function SettlementWizard({ saleId, saleType, saleSubtype }: Sett
               <button
                 onClick={() => closeMutation.mutate()}
                 disabled={closeMutation.isPending}
-                className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg transition-colors disabled:opacity-50 text-sm"
+                className="flex-1 py-2.5 bg-green-700 hover:bg-green-800 text-white font-medium rounded-lg transition-colors disabled:opacity-50 text-sm"
               >
                 {closeMutation.isPending ? 'Closing...' : 'Close Settlement'}
 

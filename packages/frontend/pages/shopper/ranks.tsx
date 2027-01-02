@@ -13,8 +13,10 @@ import Link from 'next/link';
 import { useAuth } from '@/components/AuthContext';
 import useXpProfile from '@/hooks/useXpProfile';
 import { ExplorerRank } from '@/components/RankBadge';
-import { Check } from 'lucide-react';
+import { Check, Lock } from 'lucide-react';
 import RankLevelingHint from '@/components/RankLevelingHint';
+import { INCLUDED_PASS_PERK, huntPassIncludedWithRank, ownRankPerks } from '@/lib/huntPass';
+import { loginPath } from '../../lib/loginArrival';
 
 // Rank metadata
 const RANK_ORDER: ExplorerRank[] = ['INITIATE', 'SCOUT', 'RANGER', 'SAGE', 'GRANDMASTER'];
@@ -113,6 +115,7 @@ const RANK_PERKS: Record<ExplorerRank, string[]> = {
     'Hold items for 90 minutes',
     'Hold 3 items at the same time',
     '6-hour early access to Legendary items',
+    INCLUDED_PASS_PERK,
     'Unlimited wishlist',
     'All holds auto-confirm automatically',
     'Permanent Hall of Fame eligibility',
@@ -130,6 +133,7 @@ interface RankCardProps {
   isCurrentRank: boolean;
   isLocked: boolean;
   xpToUnlock?: number;
+  huntPassIncluded: boolean; // the server says this member's rank includes the pass (huntPassSource 'rank')
 }
 
 const RankCard: React.FC<RankCardProps> = ({
@@ -137,38 +141,43 @@ const RankCard: React.FC<RankCardProps> = ({
   isCurrentRank,
   isLocked,
   xpToUnlock,
+  huntPassIncluded,
 }) => {
   const config = RANK_CONFIG[rank];
-  const perks = RANK_PERKS[rank];
+  // Their own rank lists the pass only when they have it. Everyone else reads what the rank includes.
+  const perks = isCurrentRank ? ownRankPerks(RANK_PERKS[rank], huntPassIncluded) : RANK_PERKS[rank];
   const threshold = config.threshold;
+  const PerkIcon = isLocked ? Lock : Check;
 
+  // A locked card is told by its greys, its padlocks and its dashed edge. No opacity: that made its text unreadable.
   return (
     <div
       className={`
-        border-l-4 rounded-lg p-6 transition-all
+        border-l-4 rounded-lg p-4 sm:p-6 transition-all
         ${isCurrentRank
           ? `${config.borderColor} ${config.borderColorDark} ${config.bgTint} ${config.bgTintDark} bg-white dark:bg-gray-800`
           : isLocked
-            ? `border-gray-300 dark:border-gray-600 opacity-60 bg-white dark:bg-gray-800 border-l-4`
+            ? `border-dashed border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800`
             : `${config.borderColor} ${config.borderColorDark} bg-white dark:bg-gray-800`
         }
       `}
     >
       {/* Header: Rank badge + name + threshold */}
-      <div className="flex items-start justify-between mb-4">
+      {/* "Your rank" goes to a line of its own where it doesn't fit beside the name: "Grandmaster" on a phone */}
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 mb-4">
         <div className="flex items-center gap-3">
-          <span className="text-4xl">{config.emoji}</span>
+          <span className={`text-4xl ${isLocked ? 'grayscale' : ''}`}>{config.emoji}</span>
           <div>
             <h2 className={`text-2xl font-bold ${isLocked ? 'text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-white'}`}>
               {config.label}
             </h2>
-            <p className={`text-sm ${isLocked ? 'text-gray-400 dark:text-gray-500' : 'text-gray-600 dark:text-gray-400'}`}>
+            <p className={`text-sm ${isLocked ? 'text-gray-500 dark:text-gray-400' : 'text-gray-600 dark:text-gray-400'}`}>
               {formatXp(threshold)} XP
             </p>
           </div>
         </div>
         {isCurrentRank && (
-          <div className="px-3 py-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-xs font-semibold rounded-full">
+          <div className="px-3 py-1 whitespace-nowrap bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-xs font-semibold rounded-full">
             📍 Your rank
           </div>
         )}
@@ -178,14 +187,14 @@ const RankCard: React.FC<RankCardProps> = ({
       <div className="h-px bg-gray-200 dark:bg-gray-700 my-4" />
 
       {/* Perks list */}
-      <div className={`space-y-3 mb-6 ${isLocked ? 'opacity-70' : ''}`}>
+      <div className="space-y-3 mb-6">
         {perks.map((perk, idx) => (
           <div key={idx} className="flex items-start gap-3">
-            <Check
+            <PerkIcon
               size={18}
               className={`flex-shrink-0 mt-0.5 ${
                 isLocked
-                  ? 'text-gray-400 dark:text-gray-500'
+                  ? 'text-gray-500 dark:text-gray-400'
                   : 'text-emerald-600 dark:text-emerald-400'
               }`}
             />
@@ -220,7 +229,7 @@ const RankCard: React.FC<RankCardProps> = ({
             </span>{' '}
             XP
             <br />
-            <span className="text-xs text-gray-500 dark:text-gray-500">
+            <span className="text-xs text-gray-500 dark:text-gray-400">
               {formatXp(xpToUnlock)} XP to go
             </span>
           </p>
@@ -263,7 +272,7 @@ function RanksPage() {
             Sign in to view your rank and see what it unlocks.
           </p>
           <Link
-            href="/login"
+            href={loginPath(router.asPath)}
             className="inline-block px-6 py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-semibold transition-colors"
           >
             Sign In
@@ -343,7 +352,7 @@ function RanksPage() {
               const config = RANK_CONFIG[rank];
               const isCurrentRank = rank === currentRank;
               const isLocked = RANK_ORDER.indexOf(rank) > RANK_ORDER.indexOf(currentRank); // a rank once reached is kept
-              const xpToUnlock = isLocked ? config.threshold - earnedXp : 0;
+              const xpToUnlock = isLocked ? Math.max(0, config.threshold - earnedXp) : 0;
 
               return (
                 <RankCard
@@ -352,6 +361,7 @@ function RanksPage() {
                   isCurrentRank={isCurrentRank}
                   isLocked={isLocked}
                   xpToUnlock={xpToUnlock}
+                  huntPassIncluded={huntPassIncludedWithRank(xpProfile)}
                 />
               );
             })}

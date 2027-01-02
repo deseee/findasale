@@ -3,6 +3,7 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import api from '../../lib/api';
 import { safeHref, UNTRUSTED_LINK_REL } from '../../lib/safeUrl';
+import { loginPath } from '../../lib/loginArrival';
 
 interface OutreachOpen {
   emailAddress: string;
@@ -26,7 +27,7 @@ export default function OutreachOpensPage() {
       .then(res => setOpens(res.data.opens))
       .catch(err => {
         if (err.response?.status === 401 || err.response?.status === 403) {
-          router.push('/login');
+          router.push(loginPath());
         } else {
           setError('Failed to load outreach opens');
         }

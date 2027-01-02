@@ -102,7 +102,7 @@ export default function DonationModal({
 
   const handleDownloadReceipt = () => {
     if (donation) {
-      const receiptUrl = `/organizers/donations/${donation.id}/receipt`;
+      const receiptUrl = `/api/organizers/donations/${donation.id}/receipt`;
       window.open(receiptUrl, '_blank');
       showToast('Receipt downloaded!', 'success');
       onSuccess?.();
@@ -157,7 +157,7 @@ export default function DonationModal({
         <h2 id="donation-modal-title" className="text-xl font-bold text-gray-900 dark:text-white">Donate Unsold Items</h2>
         <button
           onClick={onClose}
-          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-2xl leading-none"
+          className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-2xl leading-none"
           aria-label="Close"
         >
           ×
@@ -371,7 +371,7 @@ export default function DonationModal({
                 <button
                   onClick={handleDownloadReceipt}
                   disabled={!donation}
-                  className="flex-1 py-2 px-3 rounded-lg bg-green-600 hover:bg-green-700 disabled:bg-gray-300 dark:disabled:bg-gray-600 text-white font-medium"
+                  className="flex-1 py-2 px-3 rounded-lg bg-green-700 hover:bg-green-800 disabled:bg-gray-300 dark:disabled:bg-gray-600 text-white font-medium"
                 >
                   Download Receipt
                 </button>

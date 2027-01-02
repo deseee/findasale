@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { canRemoveWatermark } from '../utils/watermarkPolicy';
 import { formatSaleDate, formatSaleTime, DatedSale, SaleDateField } from '../utils/saleTimeZone';
+import { resolveSaleDays } from '../utils/saleDays';
 
 /**
  * Sale-type label mapping (mirrors the pattern already used in
@@ -21,6 +22,15 @@ const SALE_TYPE_LABELS: Record<string, string> = {
 /** "December 18, 2026 at 7:00 PM", or just the date when the listing gives only a day. */
 const formatDate = (sale: DatedSale, field: SaleDateField): string =>
   [formatSaleDate(sale, field, { month: 'long', day: 'numeric', year: 'numeric' }), formatSaleTime(sale, field)].filter(Boolean).join(' at ');
+
+/**
+ * "Open 9:00 AM to 3:00 PM each day", for a sale of more days with the same hours. A start on Saturday 9 AM and an end on Sunday
+ * 3 PM don't say when Saturday closes. Not for an import, whose hours in between nobody stated (resolveSaleDays).
+ */
+export async function sameHoursLine(sale: DatedSale & { id: string; isOngoing?: boolean | null }): Promise<string | null> {
+  const { source } = await resolveSaleDays(sale, sale.organizer?.timezone);
+  return source === 'derived' ? `Open ${formatSaleTime(sale, 'startDate')} to ${formatSaleTime(sale, 'endDate')} each day` : null;
+}
 
 export const generateMarketingKit = async (req: AuthRequest, res: Response) => {
   try {
@@ -69,6 +79,8 @@ export const generateMarketingKit = async (req: AuthRequest, res: Response) => {
       margin: 2,
       color: { dark: '#1a1a2e', light: '#ffffff' },
     });
+
+    const sameHours = await sameHoursLine(sale);
 
     // pdfkit is a lazy dynamic import — only loaded on first request
     // (avoids crashing the server before the Docker image rebuild)
@@ -147,6 +159,7 @@ export const generateMarketingKit = async (req: AuthRequest, res: Response) => {
       .fontSize(14)
       .text(`Start: ${formatDate(sale, 'startDate')}`, margin, doc.y + 6, { width: contentWidth, align: 'center' })
       .text(`End:    ${formatDate(sale, 'endDate')}`, { width: contentWidth, align: 'center' });
+    if (sameHours) doc.text(sameHours, { width: contentWidth, align: 'center' });
 
     // ── QR section ─────────────────────────────────────────
     const qrLabelY = doc.y + 26;

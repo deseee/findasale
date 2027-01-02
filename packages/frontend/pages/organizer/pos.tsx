@@ -36,6 +36,7 @@ import { BULK_COPY, BULK_ERROR_COPY, BulkLot, BulkQuote, cartLabelForLot, cartLa
 import { PosTierStatus } from '../../lib/types/posTiers';
 import QRCode from 'react-qr-code';
 import { socketAuth, reconnectAfterServerDrop } from '../../lib/socketAuth';
+import { loginPath } from '../../lib/loginArrival';
 
 // Cart line text for a consignor price tag: "Consigned tag $5.00, <consignor>, Booth <n>" (booth only on the venue register).
 function consignorTagLineTitle(priceCents: number, consignorName: string | null, boothNumber: string | null, boothName: string | null): string {
@@ -629,8 +630,10 @@ export default function POSPage() {
   const [bulkModalLot, setBulkModalLot] = useState<BulkLot | null>(null);
   const cartHasBulk = cart.some((c) => !!c.bulkQuantity);
 
-  // Pending Payments polling
-  const { data: activePendingPayments = [] } = useQuery<PendingPayment[]>({
+  // Pending Payments polling. No `= []` here: without data (signed out, or the request failed) that is a new list on every
+  // render, and the effect below would then set state forever. The page never became idle, so Next.js never got to draw
+  // the page it was going to: the address said /login and the screen stayed empty.
+  const { data: activePendingPayments } = useQuery<PendingPayment[]>({
     queryKey: ['pos-active-payment-requests'],
     queryFn: async () => {
       const res = await api.get<PendingPayment[]>('/pos/payment-requests/active');
@@ -734,7 +737,7 @@ export default function POSPage() {
     // now, and cleanly rejects (venueStartFailure, or a 403 from /pos/context and
     // friends) anyone who reaches a surface they don't actually have access to.
     if (!loading && !user) {
-      router.replace('/login');
+      router.replace(loginPath());
     }
   }, [user, loading, router]);
 
@@ -3277,7 +3280,7 @@ export default function POSPage() {
                         {item.vendorName || 'Unknown booth'}{item.boothNumber ? ` (Booth ${item.boothNumber})` : ''}
                       </span>
                     </span>
-                    <span className="text-sm font-semibold text-sage-700 ml-2 shrink-0">
+                    <span className="text-sm font-semibold text-sage-700 dark:text-sage-300 ml-2 shrink-0">
                       +${item.price?.toFixed(2) ?? '0.00'}
                     </span>
                   </button>
@@ -3286,7 +3289,7 @@ export default function POSPage() {
             </ul>
           )}
           {venueItemSearch.trim().length > 1 && venueSearchResults.length === 0 && (
-            <p className="mt-1 text-xs text-warm-400 dark:text-warm-500 italic">No available items match that search.</p>
+            <p className="mt-1 text-xs text-warm-500 dark:text-warm-400 italic">No available items match that search.</p>
           )}
         </div>
       )}
@@ -3333,7 +3336,7 @@ export default function POSPage() {
                     className="w-full text-left px-3 py-2 hover:bg-warm-50 dark:hover:bg-gray-700 flex items-center justify-between"
                   >
                     <span className="text-sm text-warm-900 dark:text-warm-100 truncate">{item.title}</span>
-                    <span className="text-sm font-semibold text-sage-700 ml-2 shrink-0">
+                    <span className="text-sm font-semibold text-sage-700 dark:text-sage-300 ml-2 shrink-0">
                       {bulkLotById.get(item.id)?.pricePerThousandLabel ?? `+$${item.price?.toFixed(2) ?? '0.00'}`}
                     </span>
                   </button>
@@ -3343,7 +3346,7 @@ export default function POSPage() {
           )}
 
           {itemSearch.trim().length > 1 && searchResults.length === 0 && (
-            <p className="mt-1 text-xs text-warm-400 dark:text-warm-500 italic">No available items match that search.</p>
+            <p className="mt-1 text-xs text-warm-500 dark:text-warm-400 italic">No available items match that search.</p>
           )}
         </div>
       )}
@@ -3443,7 +3446,7 @@ export default function POSPage() {
           </div>
           <button
             onClick={() => setLinkedShopperData(null)}
-            className="text-warm-400 hover:text-warm-600 dark:hover:text-warm-200 text-xs shrink-0"
+            className="text-warm-500 hover:text-warm-600 dark:hover:text-warm-200 text-xs shrink-0"
             title="Unlink account"
           >
             ✕
@@ -3520,7 +3523,7 @@ export default function POSPage() {
                         <button
                           type="button"
                           onClick={() => setDiscretionOpenForCartId(null)}
-                          className="text-xs text-warm-400 hover:text-warm-600 dark:hover:text-warm-200"
+                          className="text-xs text-warm-500 hover:text-warm-600 dark:hover:text-warm-200"
                         >
                           Cancel
                         </button>
@@ -3545,7 +3548,7 @@ export default function POSPage() {
                   </span>
                   <button
                     onClick={() => removeFromCart(item.id)}
-                    className="text-warm-400 hover:text-red-600 text-lg leading-none"
+                    className="text-warm-500 hover:text-red-600 text-lg leading-none"
                   >
                     ×
                   </button>
@@ -3572,7 +3575,7 @@ export default function POSPage() {
                   <button
                     type="button"
                     onClick={() => { setDiscountOpen(false); setDiscountValueInput(''); setDiscountReasonNote(''); }}
-                    className="text-xs text-warm-400 hover:text-warm-600 dark:hover:text-warm-200"
+                    className="text-xs text-warm-500 hover:text-warm-600 dark:hover:text-warm-200"
                   >
                     Remove
                   </button>
@@ -3782,7 +3785,7 @@ export default function POSPage() {
       {cart.length > 0 && (
         <div className="mb-4">
           <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-1">
-            Buyer email <span className="text-warm-400 dark:text-warm-500 font-normal">(optional. For receipt)</span>
+            Buyer email <span className="text-warm-500 dark:text-warm-400 font-normal">(optional. For receipt)</span>
           </label>
           <input
             type="email"
@@ -3872,7 +3875,7 @@ export default function POSPage() {
                         <button
                           onClick={() => handleCancelPayment(payment.id)}
                           disabled={successPaymentId === payment.id}
-                          className="ml-2 text-gray-400 hover:text-red-500 transition text-lg leading-none p-1 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                          className="ml-2 text-gray-500 dark:text-gray-400 hover:text-red-500 transition text-lg leading-none p-1 min-w-[44px] min-h-[44px] flex items-center justify-center"
                           aria-label="Cancel payment request"
                         >
                           ✕
@@ -4301,7 +4304,7 @@ export default function POSPage() {
               className={
                 ENABLE_MANUAL_CARD_ENTRY
                   ? 'text-xs text-sage-700 dark:text-sage-400 hover:underline'
-                  : 'text-xs text-warm-400 dark:text-gray-500 cursor-not-allowed'
+                  : 'text-xs text-warm-500 dark:text-gray-400 cursor-not-allowed'
               }
             >
               {ENABLE_MANUAL_CARD_ENTRY ? 'No reader? Enter card manually' : 'Manual card entry unavailable'}
@@ -4865,7 +4868,7 @@ export default function POSPage() {
           tier; it now shows the organizer's real tier-based inclusive rate (served by
           /pos/context from getInclusivePlatformFeeRate), computed on the CARD amount only. */}
       {!venueHubId && cart.length > 0 && (paymentMode === 'card' || paymentMode === 'manual_card') && paymentStatus === 'idle' && (
-        <p className="mt-4 text-xs text-warm-400 dark:text-warm-500 text-center">
+        <p className="mt-4 text-xs text-warm-500 dark:text-warm-400 text-center">
           {posFee
             ? posFee.referralDiscountActive
               ? 'Referral discount active: no platform fee on this sale.'
@@ -4886,7 +4889,7 @@ export default function POSPage() {
 
       {/* Back link */}
       <div className="mt-8 text-center">
-        <a href="/organizer/dashboard" className="text-sm text-warm-400 dark:text-warm-500 hover:text-warm-600 dark:hover:text-warm-400">
+        <a href="/organizer/dashboard" className="text-sm text-warm-500 dark:text-warm-400 hover:text-warm-600 dark:hover:text-warm-400">
           ← Back to Dashboard
         </a>
       </div>
@@ -4947,7 +4950,7 @@ export default function POSPage() {
               )}
 
               {qrScanStatus === 'found' && (
-                <div className="absolute bottom-0 left-0 right-0 bg-green-600 text-white p-2 text-xs rounded-b-lg text-center">
+                <div className="absolute bottom-0 left-0 right-0 bg-green-700 text-white p-2 text-xs rounded-b-lg text-center">
                   ✓ {qrScanMessage}
                 </div>
               )}

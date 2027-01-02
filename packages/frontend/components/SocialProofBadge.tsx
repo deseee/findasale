@@ -34,7 +34,7 @@ const SocialProofBadge: React.FC<SocialProofBadgeProps> = ({
     );
   }
 
-  // Compact variant: just show main engagement count with icon
+  // Compact variant: just show main engagement count with icon. It lies on a photo, so its background is solid
   if (variant === 'compact') {
     const message =
       socialProof.totalEngagement === 1
@@ -47,9 +47,9 @@ const SocialProofBadge: React.FC<SocialProofBadgeProps> = ({
 
     return (
       <div
-        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#6B8F71]/10 to-[#5a7a60]/10 text-xs font-medium text-[#5a7a60] border border-[#6B8F71]/20 ${className}`}
+        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white dark:bg-gray-900 text-xs font-medium text-sage-700 dark:text-sage-200 border border-sage-200 dark:border-sage-700 shadow-sm ${className}`}
       >
-        <span className="text-[#6B8F71]">👥</span>
+        <span aria-hidden="true">👥</span>
         <span>
           {message} {engagementLabel}
         </span>
@@ -64,12 +64,12 @@ const SocialProofBadge: React.FC<SocialProofBadgeProps> = ({
       <div
         className={`inline-flex flex-col gap-2 p-3 rounded-lg bg-gradient-to-r from-[#6B8F71]/10 to-[#5a7a60]/10 border border-[#6B8F71]/20 ${className}`}
       >
-        <div className="text-xs font-semibold text-[#5a7a60]">Activity</div>
+        <div className="text-xs font-semibold text-sage-700 dark:text-sage-200">Activity</div>
         <div className="flex gap-4 text-sm">
           {itemProof.favoriteCount > 0 && (
             <div className="flex items-center gap-1">
               <span className="text-lg">❤️</span>
-              <span className="text-[#5a7a60]">
+              <span className="text-sage-700 dark:text-sage-200">
                 {itemProof.favoriteCount} save{itemProof.favoriteCount !== 1 ? 's' : ''}
               </span>
             </div>
@@ -77,7 +77,7 @@ const SocialProofBadge: React.FC<SocialProofBadgeProps> = ({
           {itemProof.activeBidCount > 0 && (
             <div className="flex items-center gap-1">
               <span className="text-lg">🏆</span>
-              <span className="text-[#5a7a60]">
+              <span className="text-sage-700 dark:text-sage-200">
                 {itemProof.activeBidCount} bid{itemProof.activeBidCount !== 1 ? 's' : ''}
               </span>
             </div>
@@ -85,7 +85,7 @@ const SocialProofBadge: React.FC<SocialProofBadgeProps> = ({
           {itemProof.activeHoldCount > 0 && (
             <div className="flex items-center gap-1">
               <span className="text-lg">🛒</span>
-              <span className="text-[#5a7a60]">
+              <span className="text-sage-700 dark:text-sage-200">
                 {itemProof.activeHoldCount} hold{itemProof.activeHoldCount !== 1 ? 's' : ''}
               </span>
             </div>
@@ -99,12 +99,12 @@ const SocialProofBadge: React.FC<SocialProofBadgeProps> = ({
       <div
         className={`inline-flex flex-col gap-2 p-3 rounded-lg bg-gradient-to-r from-[#6B8F71]/10 to-[#5a7a60]/10 border border-[#6B8F71]/20 ${className}`}
       >
-        <div className="text-xs font-semibold text-[#5a7a60]">Sale Activity</div>
+        <div className="text-xs font-semibold text-sage-700 dark:text-sage-200">Sale Activity</div>
         <div className="flex gap-4 text-sm">
           {saleProof.totalFavorites > 0 && (
             <div className="flex items-center gap-1">
               <span className="text-lg">❤️</span>
-              <span className="text-[#5a7a60]">
+              <span className="text-sage-700 dark:text-sage-200">
                 {saleProof.totalFavorites} save{saleProof.totalFavorites !== 1 ? 's' : ''}
               </span>
             </div>
@@ -112,7 +112,7 @@ const SocialProofBadge: React.FC<SocialProofBadgeProps> = ({
           {saleProof.totalActiveBids > 0 && (
             <div className="flex items-center gap-1">
               <span className="text-lg">🏆</span>
-              <span className="text-[#5a7a60]">
+              <span className="text-sage-700 dark:text-sage-200">
                 {saleProof.totalActiveBids} bid{saleProof.totalActiveBids !== 1 ? 's' : ''}
               </span>
             </div>
@@ -120,7 +120,7 @@ const SocialProofBadge: React.FC<SocialProofBadgeProps> = ({
           {saleProof.totalActiveHolds > 0 && (
             <div className="flex items-center gap-1">
               <span className="text-lg">🛒</span>
-              <span className="text-[#5a7a60]">
+              <span className="text-sage-700 dark:text-sage-200">
                 {saleProof.totalActiveHolds} hold{saleProof.totalActiveHolds !== 1 ? 's' : ''}
               </span>
             </div>

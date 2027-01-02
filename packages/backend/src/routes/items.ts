@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   getItemById,
   getItemForEdit,
+  confirmLotCount,
   getItemMarketplaceStatusHandler, // 2026-10-04 (U3)
   acknowledgeItemMarketplacePush, // 2026-10-04 (U1)
   repushItemToEbay, // 2026-10-04 (U1)
@@ -82,6 +83,7 @@ import { isOwnCloudinaryImageUrl } from '../utils/cloudinaryOwnership'; // secur
 import { ensureCurrentTermsId } from '../services/consignorTermsService';
 import { inStockOf } from '../services/inventoryStockMath'; // 2026-10-15: bulk Mark available on a SOLD item that still has units in stock
 import { recordItemPriceHistory, MANUAL_PRICE_MARKDOWN_CLEAR } from '../utils/itemPriceHistory'; // 2026-10-29: bulk price writes log history and replace markdowns
+import { PAGE_ITEM_SELECT, refreshItemPages } from '../services/itemPageRefreshService'; // saved item and sale pages when items are hidden, unpublished, deleted or shown again
 import { importedOnlyEditNeedsDirtyMark, importedOnlyIdsNeedingDirtyMark } from '../utils/ebayImportedEditMarker'; // imported-only eBay items: a bulk category/tags/photos edit must survive the next import
 
 // Bulk operations validation schemas
@@ -233,7 +235,7 @@ router.use(itemEndpointLimiter);
 router.get('/sitemap', getSitemapItems);
 
 // Sprint 4a: FTS search endpoints — MUST be declared before /:id to avoid param capture
-router.get('/search', searchItemsHandler);           // GET /api/items/search?q=...
+router.get('/search', optionalAuthenticate, searchItemsHandler); // GET /api/items/search?q=...
 router.get('/categories', getItemCategoriesHandler); // GET /api/items/categories
 router.get('/inspiration', getInspirationItems);     // GET /api/items/inspiration — Feature #78
 router.get('/rare-finds', authenticate, getRareFindsItems); // GET /api/items/rare-finds — Hunt Pass exclusive
@@ -301,6 +303,7 @@ router.post('/bulk', authenticate, requireTier('SIMPLE'), bulkItemsLimiter, asyn
     const items = await prisma.item.findMany({
       where: { id: { in: itemIds } },
       select: {
+        ...PAGE_ITEM_SELECT, // refreshItemPages
         id: true,
         status: true,
         listingType: true, // 2026-10-13: a KIT is never hard-deleted by the bulk delete (kit removal frees its components)
@@ -715,6 +718,7 @@ router.post('/bulk', authenticate, requireTier('SIMPLE'), bulkItemsLimiter, asyn
         }
         succeeded.push(...confirmedIds);
         await prisma.item.deleteMany({ where: { id: { in: confirmedIds } } });
+        void refreshItemPages(confirmedItems, []);
         for (const snap of deletionSnapshots) {
           await recordItemDeletion(snap, 'bulk_delete', authReq.user.id);
         }
@@ -939,6 +943,7 @@ router.post('/bulk', authenticate, requireTier('SIMPLE'), bulkItemsLimiter, asyn
           where: { id: { in: confirmedIds } },
           data: { isActive, ...organizerEditStampAlways() },
         });
+        void refreshItemPages(confirmedItems, confirmedItems.map((item) => ({ ...item, isActive })));
         const action = isActive ? 'activated' : 'hidden';
         const activeStatus = failed.length > 0 ? 207 : 200;
         return res.status(activeStatus).json({
@@ -1103,6 +1108,7 @@ router.post('/bulk', authenticate, requireTier('SIMPLE'), bulkItemsLimiter, asyn
           where: { id: { in: confirmedIds } },
           data: { draftStatus: value as string, ...organizerEditStampAlways() },
         });
+        void refreshItemPages(confirmedItems, confirmedItems.map((item) => ({ ...item, draftStatus: value as string })));
         // 2026-10-11: Published -> Draft / Pending Review ends every live API-driven marketplace listing.
         // Runs AFTER the status write and never fails or rolls back the request; problems go in withdrawalWarnings.
         const unpublishedIds = confirmedItems.filter((item) => item.draftStatus === 'PUBLISHED').map((item) => item.id);
@@ -1372,6 +1378,7 @@ router.get('/:id', optionalAuthenticate, getItemById);
 router.get('/', optionalAuthenticate, getItemsBySaleId); // optional auth (2026-10-13): owner/staff/admin see their own embargoed items; everyone else gets the public list
 router.post('/', authenticate, uploadImages.array('images', 5), createItem);
 router.put('/:id', authenticate, updateItem);
+router.post('/:id/confirm-lot-count', authenticate, confirmLotCount);
 router.post('/:id/mark-sold-off-platform', authenticate, markItemSoldOffPlatform); // BYOR (2026-09-06): mark a plain AVAILABLE item sold using the organizer's own payment method
 router.post('/:id/reopen-ebay-cancelled-sale', authenticate, reopenEbayCancelledSale); // eBay sync hardening (2026-10-01): reopen an item whose eBay sale was cancelled/refunded (verified against eBay; 409 otherwise)
 router.post('/:id/undo-sold-off-platform', authenticate, undoItemSoldOffPlatform); // BYOR (2026-09-07): undo a mark-sold-off-platform action, scoped to un-invoiced OFF_PLATFORM_MANUAL items only

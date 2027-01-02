@@ -8,6 +8,7 @@ import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import Layout from '../../components/Layout';
 import QuickReplyPicker from '../../components/QuickReplyPicker';
+import { loginPath } from '../../lib/loginArrival';
 
 interface Message {
   id: string;
@@ -79,7 +80,7 @@ const MessageThreadPage = () => {
     return (
       <div className="min-h-screen bg-warm-50 dark:bg-gray-900 flex items-center justify-center p-8">
         <Head><title>Messages. FindA.Sale</title></Head>
-        <Link href="/login" className="px-6 py-3 bg-amber-600 text-white rounded-lg font-semibold">Log in</Link>
+        <Link href={loginPath(router.asPath)} className="px-6 py-3 bg-amber-600 text-white rounded-lg font-semibold">Log in</Link>
       </div>
     );
   }
@@ -144,7 +145,7 @@ const MessageThreadPage = () => {
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 pb-40 md:pb-28">
         {messages.length === 0 && (
-          <p className="text-center text-warm-400 text-sm py-8">No messages yet. Send one below.</p>
+          <p className="text-center text-warm-500 text-sm py-8">No messages yet. Send one below.</p>
         )}
         {messages.map((msg) => {
           const isMine = msg.sender.id === user.id;
@@ -163,7 +164,7 @@ const MessageThreadPage = () => {
                   </div>
                 )}
                 {msg.body}
-                <div className={`text-[10px] mt-1 ${isMine ? 'text-amber-200' : 'text-warm-400'}`}>
+                <div className={`text-[10px] mt-1 ${isMine ? 'text-amber-200' : 'text-warm-500'}`}>
                   {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </div>
               </div>

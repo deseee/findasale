@@ -14,6 +14,7 @@ import { useAuth } from '../../components/AuthContext';
 import { useFeedbackSurvey } from '../../hooks/useFeedbackSurvey';
 import CheckoutModal from '../../components/CheckoutModal';
 import PhotoLightbox from '../../components/PhotoLightbox';
+import PhotoOrPlaceholder from '../../components/PhotoOrPlaceholder';
 import CountdownTimer from '../../components/CountdownTimer'; // CD2: Live Drop
 import ReverseAuctionBadge from '../../components/ReverseAuctionBadge'; // CD2 Phase 4
 import BuyingPoolCard from '../../components/BuyingPoolCard';
@@ -21,6 +22,7 @@ import { useToast } from '../../components/ToastContext';
 import ItemShareButton from '../../components/ItemShareButton';
 import SocialProofMessage from '../../components/SocialProofMessage'; // Feature #54
 import RarityBadge from '../../components/RarityBadge'; // Feature #57
+import { shownRarity } from '../../lib/rarityFilter';
 import { getItemImageUrl, getThumbnailUrl, getOptimizedUrl } from '../../lib/imageUtils';
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import { useHeartAnimation } from '../../hooks/useHeartAnimation';
@@ -46,7 +48,9 @@ import MessageComposeModal from '../../components/MessageComposeModal'; // ADR-0
 import BulkLotCard from '../../components/BulkLotCard'; // ADR-136 (#659): bulk lot price per 1,000 in place of the buy buttons
 import BulkPackCheckoutModal from '../../components/BulkPackCheckoutModal'; // ADR-136 Addendum E: buy whole packs of a lot online
 import { BulkLot, readBulkStatus } from '../../lib/bulkLot';
+import { KitContents, contentsPreviewText, contentsSchemaText, kitContentsView, lotPieceText } from '../../lib/itemContents';
 import { serverFetch } from '@/lib/serverFetch';
+import { cacheSecondsUntil } from '@/lib/seo/pageCacheTime';
 
 interface Item {
   id: string;
@@ -73,6 +77,7 @@ interface Item {
   reverseStartDate?: string; // CD2 Phase 4
   isAiTagged?: boolean; // B2: AI tagging disclosure
   rarity?: string; // Feature #57: Item rarity badge (COMMON | UNCOMMON | RARE | LEGENDARY)
+  isLegendary?: boolean; // the organizer's switch: Legendary whatever the rarity says
   shippingAvailable?: boolean; // ADR-110 Track 1: gates the "ship this to me" checkout toggle
   shippingPrice?: number | null; // ADR-110 Track 1: listing-time price; server recomputes the real charge from the buyer's ZIP at checkout
   sale: {
@@ -144,6 +149,8 @@ interface Item {
   organizerDiscountXp?: number; // D-XP-003: XP cost of discount
   stockTotal?: number | null; // ADR-087 P2: multi-unit stock pool total (null/1 = single-unit)
   stockSold?: number; // ADR-087 P2: units sold so far across all channels (server-owned)
+  lotPieceCount?: number | null; // pieces sold together as one lot (never stock)
+  kitContents?: KitContents | null; // kit items only: titles and per-kit counts
 }
 
 interface BidHistory {
@@ -168,6 +175,7 @@ interface OGItemData {
   photoUrl: string | null;
   saleId: string;
   saleName: string;
+  contentsText?: string | null; // "Kit of 3 pieces" / "Lot of 8 pieces" for link previews
   organizer?: {
     subscriptionTier?: string;
     removeWatermarkEnabled?: boolean;
@@ -209,7 +217,7 @@ function mapConditionToSchema(condition: string): string {
 const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
   const router = useRouter();
   const { id } = router.query;
-  const { user } = useAuth();
+  const { user, isLoading: sessionLoading } = useAuth();
   const { showToast } = useToast();
   const { showSurvey } = useFeedbackSurvey();
   const queryClient = useQueryClient();
@@ -245,7 +253,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
   // Queries
   const {
     data: item,
-    isLoading: isItemLoading,
+    isPending: isItemLoading,
     error: itemError,
     refetch: refetchItem,
   } = useQuery<Item>({
@@ -565,12 +573,15 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
       saleId={ogData.saleId}
       canonicalUrl={`https://finda.sale/items/${ogData.id}`}
       organizer={ogData.organizer}
+      contentsText={ogData.contentsText}
     />
   ) : null;
 
   // Server-side and pre-mount: render only OG meta + skeleton so FB/Twitter bots
   // get the correct OG tags without any browser-specific code running server-side.
-  if (!mounted || isItemLoading) {
+  // An item that opens early for a member is "not found" to a visitor. While a lapsed sign-in is being renewed that is no
+  // answer yet: the page asks again once the member is back (lookAgainAsMember).
+  if (!mounted || isItemLoading || (sessionLoading && !item)) {
     return (
       <>
         {ogHead}
@@ -605,12 +616,16 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
   const isAuction = !!item.auctionStartPrice || item.listingType === 'AUCTION';
   const isReverseAuction = item.reverseAuction === true;
   const isSold = item.status === 'SOLD';
+  const canEnlarge = !isSold && item.photoUrls.length > 0;
 
   // ADR-087 P2 (D5): Multi-unit stock: units remaining for the public storefront.
   // Single-unit items (stockTotal null/1) show nothing new: the 99% case, no regression.
   const stockTotalUnits = item.stockTotal ?? 1;
   const unitsRemaining = stockTotalUnits - (item.stockSold ?? 0);
-  const showUnitsAvailable = stockTotalUnits > 1 && !isAuction && !isReverseAuction && !isSold && unitsRemaining > 0;
+  // A bulk lot's stock is a count of cards, which the bulk lot card words itself.
+  const showUnitsAvailable = stockTotalUnits > 1 && !bulkLotInfo && !isAuction && !isReverseAuction && !isSold && unitsRemaining > 0;
+  const lotText = lotPieceText(item.lotPieceCount, { sold: isSold, stockTotal: item.stockTotal });
+  const kitView = kitContentsView(item.kitContents, { sold: isSold });
 
   // A reverse auction's daily drops are already in item.price (reverseAuctionJob lowers it each day), and that is what
   // checkout charges. The drop and the floor come from the API in cents.
@@ -636,6 +651,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
           saleId={item.sale?.id || ''}
           organizer={ogData?.organizer}
           canonicalUrl={`https://finda.sale/items/${item.id}`}
+          contentsText={contentsPreviewText(item.lotPieceCount, item.kitContents)}
         />
       ) : (
         // CSR fallback: used only when getStaticProps didn't return ogData
@@ -644,6 +660,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
           saleName={item.sale?.title || 'FindA.Sale'}
           saleId={item.sale?.id || ''}
           canonicalUrl={`https://finda.sale/items/${item.id}`}
+          contentsText={contentsPreviewText(item.lotPieceCount, item.kitContents)}
         />
       )}
 
@@ -666,7 +683,9 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
               };
 
               // Add optional fields only if data exists
-              if (item.description) schema.description = item.description;
+              const contentsText = contentsSchemaText(item.lotPieceCount, item.kitContents, item.stockTotal);
+              const fullDescription = [item.description, contentsText].filter(Boolean).join('\n\n');
+              if (fullDescription) schema.description = fullDescription;
 
               // Image(s): include all available photos for rich snippets
               if (item.photoUrls && item.photoUrls.length > 0) {
@@ -732,14 +751,14 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
             <div className="flex flex-col gap-4 min-w-0">
               {/* Main Photo */}
               <div
-                onClick={isSold ? undefined : () => setIsLightboxOpen(true)}
-                className={`relative w-full bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden transition ${isSold ? 'cursor-default' : 'cursor-pointer group'}`}
+                onClick={canEnlarge ? () => setIsLightboxOpen(true) : undefined}
+                className={`relative w-full bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden transition ${canEnlarge ? 'cursor-pointer group' : 'cursor-default'}`}
               >
-                <img
-                  key={item.photoUrls[selectedPhotoIndex]}
-                  src={getItemImageUrl(getOptimizedUrl(item.photoUrls[selectedPhotoIndex])) ?? undefined}
+                <PhotoOrPlaceholder
+                  src={getItemImageUrl(getOptimizedUrl(item.photoUrls[selectedPhotoIndex]))}
                   alt={item.title}
                   className="w-full h-96 object-contain group-hover:opacity-90 transition"
+                  placeholderClassName="w-full h-64 md:h-96"
                 />
                 {isSold && (
                   <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
@@ -804,7 +823,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
                   {/* 2026-10-29: only a live markdown shows was/now (a manual price or a "Keep out of automatic markdowns" save clears it) */}
                   {item.markdownApplied !== false && item.priceBeforeMarkdown && item.priceBeforeMarkdown > currentPrice ? (
                     <>
-                      <span className="text-2xl line-through text-gray-400 dark:text-gray-500">
+                      <span className="text-2xl line-through text-gray-500 dark:text-gray-400">
                         ${item.priceBeforeMarkdown.toFixed(2)}
                       </span>
                       <span className="text-4xl font-bold text-green-600 dark:text-green-400">
@@ -916,9 +935,9 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
               </div>
 
               {/* Feature #57: Rarity Badge */}
-              {item.rarity && (
+              {shownRarity(item) && (
                 <div>
-                  <RarityBadge rarity={item.rarity} size="md" />
+                  <RarityBadge rarity={shownRarity(item)} size="md" />
                 </div>
               )}
 
@@ -927,6 +946,30 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
               <div className="text-gray-700 dark:text-gray-300 text-sm leading-relaxed">
                 <p className="whitespace-pre-wrap">{item.description}</p>
               </div>
+
+              {lotText && (
+                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100" data-testid="lot-piece-count">
+                  {lotText}
+                </p>
+              )}
+
+              {kitView && (
+                <section
+                  className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4"
+                  data-testid="kit-contents"
+                >
+                  <h2 className="text-base font-bold text-gray-900 dark:text-gray-100">{kitView.heading}</h2>
+                  <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">{kitView.summary}</p>
+                  <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+                    {kitView.lines.map((line, index) => (
+                      <li key={index} className="break-words">
+                        {line}
+                      </li>
+                    ))}
+                    {kitView.otherLine && <li className="text-gray-600 dark:text-gray-400">{kitView.otherLine}</li>}
+                  </ul>
+                </section>
+              )}
 
               {/* Tags */}
               {item.tags && item.tags.length > 0 && (
@@ -1144,7 +1187,7 @@ const ItemDetail: React.FC<ItemDetailProps> = ({ ogData, initialData }) => {
                     <div className="space-y-2">
                       <button
                         onClick={handleBuyNow}
-                        className="w-full py-2 px-4 rounded-lg font-semibold transition bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="w-full py-2 px-4 rounded-lg font-semibold transition bg-green-700 text-white hover:bg-green-800 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Buy It Now
                       </button>
@@ -1542,7 +1585,11 @@ export async function getStaticProps(context: GetStaticPropsContext) {
       // left unchanged (86400 for both) to keep this dispatch scoped to adding
       // observability, not re-litigating items/[id]'s cost tuning separately.
       await logIsrWrite('items/[id]', res.status === 404 ? 'backend_404' : 'backend_non_2xx');
-      return { props: { ogData: null, initialData: null }, revalidate: 86400 };
+      // An item still on hold looks exactly like a missing one to a visitor. Only the time this empty copy is kept
+      // differs, so that it does not outlive the hold.
+      const answer = res.status === 404 ? await res.json().catch(() => null) : null;
+      const opensAt = answer?.code === 'ITEM_HELD' ? answer.opensAt : null;
+      return { props: { ogData: null, initialData: null }, revalidate: cacheSecondsUntil(opensAt, 86400, 60) };
     }
     const item = await res.json();
 
@@ -1563,6 +1610,7 @@ export async function getStaticProps(context: GetStaticPropsContext) {
         : null,
       saleId: item.sale?.id || '',
       saleName: item.sale?.title || 'FindA.Sale',
+      contentsText: contentsPreviewText(item.lotPieceCount, item.kitContents),
       organizer: item.sale?.organizer ? {
         subscriptionTier: item.sale.organizer.subscriptionTier,
         removeWatermarkEnabled: item.sale.organizer.removeWatermarkEnabled,

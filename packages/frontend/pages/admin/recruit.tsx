@@ -332,7 +332,7 @@ export default function AdminRecruitPage() {
                 <div className="flex flex-wrap items-center gap-2 mb-3">
                   <span
                     className={`rounded-full px-3 py-1 text-sm font-bold ${
-                      stats.killSwitch.open ? 'bg-green-600 text-white' : 'bg-gray-700 text-white dark:bg-gray-600'
+                      stats.killSwitch.open ? 'bg-green-700 text-white' : 'bg-gray-700 text-white dark:bg-gray-600'
                     }`}
                   >
                     {stats.killSwitch.open ? 'SENDING ON' : 'SENDING OFF'}
@@ -367,7 +367,7 @@ export default function AdminRecruitPage() {
                   <button onClick={pause} disabled={busy || !stats.killSwitch.flag} className={`${btn} bg-gray-800 text-white dark:bg-gray-600`}>
                     Pause
                   </button>
-                  <button onClick={resume} disabled={busy || stats.killSwitch.flag} className={`${btn} bg-green-600 hover:bg-green-700 text-white`}>
+                  <button onClick={resume} disabled={busy || stats.killSwitch.flag} className={`${btn} bg-green-700 hover:bg-green-800 text-white`}>
                     Resume
                   </button>
                 </div>

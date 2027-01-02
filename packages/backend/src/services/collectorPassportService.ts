@@ -10,6 +10,8 @@
  */
 
 import { prisma } from '../lib/prisma';
+import { HUNT_PASS_SELECT } from '../lib/huntPass';
+import { RANK_SELECT, withHeldRank, shownXp } from '../lib/explorerRank';
 import { publicItemWhere } from '../lib/publicSaleGate';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
 import { visibleItemsForRecipient } from '../lib/messageSaleLocation';
@@ -97,8 +99,9 @@ export const updatePassport = async (
 /**
  * Get a public collector passport by userId
  * Returns 404 if not found or user's passport is private
+ * The XP balance is the member's own to see (viewerId), never another visitor's.
  */
-export const getPublicPassport = async (userId: string): Promise<any> => {
+export const getPublicPassport = async (userId: string, viewerId?: string): Promise<any> => {
   const passport = await prisma.collectorPassport.findUnique({
     where: { userId },
     select: {
@@ -110,7 +113,7 @@ export const getPublicPassport = async (userId: string): Promise<any> => {
       isPublic: true,
       createdAt: true,
       user: {
-        select: { id: true, name: true, explorerRank: true, guildXp: true },
+        select: { id: true, name: true, ...RANK_SELECT },
       },
     },
   });
@@ -120,7 +123,8 @@ export const getPublicPassport = async (userId: string): Promise<any> => {
   // Check if public
   if (!passport.isPublic) return null;
 
-  return passport;
+  const { guildXp } = passport.user;
+  return { ...passport, user: { ...withHeldRank(passport.user), ...(viewerId === userId ? { guildXp: shownXp(guildXp) } : {}) } };
 };
 
 /**
@@ -168,7 +172,7 @@ export const checkPassportMatchForNewSale = async (saleId: string): Promise<void
       },
       include: {
         user: {
-          select: { id: true, email: true, pushSubscriptions: true, huntPassActive: true, huntPassExpiry: true, explorerRank: true },
+          select: { id: true, email: true, pushSubscriptions: true, ...HUNT_PASS_SELECT },
         },
       },
     });
@@ -366,6 +370,8 @@ export const getMatchingItems = async (passportId: string): Promise<any[]> => {
         deletedAt: null,
         createdAt: { gte: thirtyDaysAgo },
       },
+      inInventory: false,
+      deletedAt: null,
       // 2026-10-13: public item filter + no early-access / embargoed items in shopper-facing matches
       ...publicItemWhere(new Date()),
     },
@@ -439,6 +445,7 @@ export const checkAndAwardPassportCompletion = async (userId: string): Promise<v
       // Award 50 XP and mark completed
       const xpResult = await awardXp(userId, 'COLLECTOR_PASSPORT_COMPLETE', 50, {
         description: 'Collector Passport completed: specialties + categories + keywords defined',
+        idempotencyKey: `COLLECTOR_PASSPORT_COMPLETE:${userId}`,
       });
 
       if (xpResult) {

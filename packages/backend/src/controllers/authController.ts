@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
@@ -10,7 +11,7 @@ import { ipKeyGenerator } from 'express-rate-limit';
 import { handleReferralBadge } from './userController';
 import { addShopperSubscriber, addOrganizerSubscriber, isTestOrSyntheticEmail } from '../services/mailerliteService';
 import { processReferral } from '../services/referralService';
-import { awardXp, XP_AWARDS } from '../services/xpService';
+import { awardCappedXp, XP_AWARDS } from '../services/xpService';
 import { referralTrancheService } from '../services/referralTrancheService';
 import { checkRegistrationLimit, recordRegistration } from '../lib/registrationRateLimiter';
 import { issueChallenge, verifyChallenge } from '../lib/registrationChallenge';
@@ -26,6 +27,7 @@ import { issueRefreshToken } from '../services/refreshTokenService';
 import { finishApprovedClaim } from '../services/claimRequestService';
 import { enforceOAuthAssertion } from '../utils/oauthAssertion';
 import { createNotification } from '../lib/notificationService';
+import { huntPassFields } from '../lib/huntPass';
 
 // SECURITY FIX P0: OAuth redirect URI allowlist to prevent open redirect attacks
 const ALLOWED_REDIRECT_URIS = () => {
@@ -489,8 +491,8 @@ export const register = async (req: Request, res: Response) => {
       });
 
       if (referrer) {
-        // Award XP to referrer for signup (non-blocking, after transaction)
-        awardXp(referrer.id, 'REFERRAL_SIGNUP', XP_AWARDS.REFERRAL_SIGNUP).catch((err) =>
+        // Award XP to referrer for signup, at most 100 a month (non-blocking, after transaction)
+        awardCappedXp(referrer.id, 'REFERRAL_SIGNUP', XP_AWARDS.REFERRAL_SIGNUP).catch((err) =>
           console.error('[referral] Failed to award signup XP to referrer:', err)
         );
 
@@ -759,7 +761,8 @@ export const oauthLogin = async (req: Request, res: Response) => {
         createdAt: user.createdAt.toISOString(),
         huntPassActive: user.huntPassActive,
         huntPassExpiry: user.huntPassExpiry,
-        guildXp: user.guildXp || 0, // Phase 2a: Explorer's Guild XP
+        ...huntPassFields(user),
+        guildXp: shownXp(user.guildXp), // Phase 2a: Explorer's Guild XP
         // explorerRank removed: fetch fresh from /api/xp/profile instead of caching stale rank in JWT
       },
       process.env.JWT_SECRET!,
@@ -806,6 +809,9 @@ export const oauthLogin = async (req: Request, res: Response) => {
     const validatedReturnTo = isValidRedirectUri(returnTo) ? returnTo : null;
 
     res.json({ user: userWithoutPassword, token, returnTo: validatedReturnTo });
+
+    // An invited friend who signs in with Google or Facebook has a login day too. recordLogin never throws.
+    await referralTrancheService.recordLogin(user.id);
   } catch (error) {
     console.error('OAuth login error:', error);
     res.status(500).json({ message: 'Server error during OAuth login' });
@@ -912,7 +918,8 @@ async function mintSessionTokens(
       createdAt: user.createdAt.toISOString(),
       huntPassActive: user.huntPassActive,
       huntPassExpiry: user.huntPassExpiry,
-      guildXp: user.guildXp || 0, // Phase 2a: Explorer's Guild XP
+      ...huntPassFields(user),
+      guildXp: shownXp(user.guildXp), // Phase 2a: Explorer's Guild XP
       // explorerRank removed: fetch fresh from /api/xp/profile instead of caching stale rank in JWT
     },
     process.env.JWT_SECRET!,
@@ -1267,7 +1274,8 @@ export const redeemInvite = async (req: Request, res: Response) => {
         createdAt: updatedUser.createdAt.toISOString(),
         huntPassActive: updatedUser.huntPassActive,
         huntPassExpiry: updatedUser.huntPassExpiry,
-        guildXp: updatedUser.guildXp || 0, // Phase 2a: Explorer's Guild XP
+        ...huntPassFields(updatedUser),
+        guildXp: shownXp(updatedUser.guildXp), // Phase 2a: Explorer's Guild XP
         // explorerRank removed: fetch fresh from /api/xp/profile instead of caching stale rank in JWT
       },
       process.env.JWT_SECRET!,

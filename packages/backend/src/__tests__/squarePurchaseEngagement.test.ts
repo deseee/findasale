@@ -11,8 +11,7 @@ jest.mock('../lib/prisma', () => ({
     purchase: { findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     pointsTransaction: { findFirst: jest.fn() },
     referral: { findUnique: jest.fn() },
-    referralReward: { findFirst: jest.fn(), update: jest.fn() },
-    organizerReferral: { findUnique: jest.fn(), updateMany: jest.fn() },
+    referralReward: { findFirst: jest.fn() },
     user: { findUnique: jest.fn() },
   },
 }));
@@ -24,6 +23,7 @@ jest.mock('../services/achievementService', () => ({ checkAndAward: jest.fn() })
 jest.mock('../services/xpService', () => ({
   awardXp: jest.fn(),
   applyHuntPassMultiplier: jest.fn(),
+  awardsAfterRefunds: jest.fn(),
   XP_AWARDS: {
     PURCHASE: 10,
     FIRST_PURCHASE_EVER: 50,
@@ -34,19 +34,22 @@ jest.mock('../services/xpService', () => ({
 }));
 jest.mock('../services/badgeService', () => ({ checkAndAwardOgBuyer: jest.fn() }));
 jest.mock('../services/referralTrancheService', () => ({
-  referralTrancheService: { recordFirstPurchase: jest.fn(), recordOwnReferralSuccess: jest.fn() },
+  referralTrancheService: { recordPurchase: jest.fn(), recordOwnReferralSuccess: jest.fn() },
 }));
-jest.mock('../services/referralFraudService', () => ({
-  evaluateReferralFraud: jest.fn(),
-  getAccountAgeDays: jest.fn(() => 30),
-  MIN_ACCOUNT_AGE_DAYS: 7,
+jest.mock('../services/referralRewardService', () => ({ payReferralPurchaseReward: jest.fn() }));
+jest.mock('../services/referralPurchaseProof', () => ({
+  ...jest.requireActual('../services/referralPurchaseProof'),
+  provenPurchases: jest.fn(),
 }));
 
 import { prisma } from '../lib/prisma';
 import { awardStamp, awardReferralStampForReferee } from '../services/loyaltyService';
 import { checkAndAward } from '../services/achievementService';
-import { awardXp, applyHuntPassMultiplier } from '../services/xpService';
+import { awardXp, applyHuntPassMultiplier, awardsAfterRefunds } from '../services/xpService';
 import { checkAndAwardOgBuyer } from '../services/badgeService';
+import { referralTrancheService } from '../services/referralTrancheService';
+import { payReferralPurchaseReward } from '../services/referralRewardService';
+import { provenPurchases } from '../services/referralPurchaseProof';
 import {
   awardSquarePurchaseEngagement,
   fireSquarePurchaseEngagement,
@@ -59,6 +62,7 @@ const mRefStamp = awardReferralStampForReferee as jest.Mock;
 const mAchievement = checkAndAward as jest.Mock;
 const mOg = checkAndAwardOgBuyer as jest.Mock;
 const mMultiplier = applyHuntPassMultiplier as jest.Mock;
+const mAfterRefunds = awardsAfterRefunds as jest.Mock;
 
 type Row = Record<string, any>;
 function purchaseRow(over: Row = {}): Row {
@@ -93,7 +97,6 @@ function setupDb(all: Row[]) {
   db.pointsTransaction.findFirst.mockResolvedValue(null);
   db.referral.findUnique.mockResolvedValue(null);
   db.referralReward.findFirst.mockResolvedValue(null);
-  db.organizerReferral.findUnique.mockResolvedValue(null);
   db.user.findUnique.mockResolvedValue({ createdAt: new Date('2026-01-01') });
 }
 
@@ -102,6 +105,7 @@ beforeEach(() => {
   warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   mMultiplier.mockImplementation(async (_u: string, base: number) => base);
   mAwardXp.mockResolvedValue({ newXp: 10 });
+  mAfterRefunds.mockResolvedValue({ standing: [], takenBack: [] });
   mStamp.mockResolvedValue(undefined);
   mRefStamp.mockResolvedValue(undefined);
   mAchievement.mockResolvedValue([]);
@@ -146,6 +150,47 @@ describe('awardSquarePurchaseEngagement: awards', () => {
     await awardSquarePurchaseEngagement('p1');
     const types = mAwardXp.mock.calls.map((c) => c[1]);
     expect(types).toEqual(['PURCHASE_COMPLETED']);
+  });
+
+  it('a milestone that a refund took back is earned by the next purchase, whatever else was bought meanwhile, once per refund', async () => {
+    mAfterRefunds.mockResolvedValue({ standing: [], takenBack: [{ purchaseId: 'p0' }] });
+    await awardSquarePurchaseEngagement('p1'); // the shopper has 3 other paid purchases
+    const first = mAwardXp.mock.calls.find((c) => c[1] === 'FIRST_PURCHASE_EVER');
+    expect(first![3]).toMatchObject({ purchaseId: 'p1', idempotencyKey: 'FIRST_PURCHASE_EVER:u1:after:p0' });
+  });
+
+  it('but never while the milestone of another purchase stands', async () => {
+    db.purchase.count.mockResolvedValue(0);
+    mAfterRefunds.mockResolvedValue({ standing: [{ purchaseId: 'p2' }], takenBack: [{ purchaseId: 'p0' }] });
+    await awardSquarePurchaseEngagement('p1');
+    expect(mAwardXp.mock.calls.map((c) => c[1])).toEqual(['PURCHASE_COMPLETED']);
+  });
+});
+
+describe('awardSquarePurchaseEngagement: whoever referred the shopper', () => {
+  beforeEach(() => {
+    db.referral.findUnique.mockResolvedValue({ referrerId: 'refU' });
+    db.referralReward.findFirst.mockResolvedValue({ id: 'rw1' });
+    (provenPurchases as jest.Mock).mockResolvedValue([{ purchaseIds: ['p1'], paidAt: new Date() }]);
+  });
+
+  it('every purchase counts, a later one too, and the two services decide what is due', async () => {
+    await awardSquarePurchaseEngagement('p1'); // the shopper has 3 other paid purchases
+    expect(referralTrancheService.recordPurchase).toHaveBeenCalledWith('u1', 'p1');
+    expect(payReferralPurchaseReward).toHaveBeenCalledWith('rw1');
+    expect(mAwardXp.mock.calls.map((c) => c[1])).toEqual(['PURCHASE_COMPLETED']); // it pays no referral XP itself
+  });
+
+  it("is a successful referral of the referrer's own, never of the shopper", async () => {
+    await awardSquarePurchaseEngagement('p1');
+    expect((referralTrancheService.recordOwnReferralSuccess as jest.Mock).mock.calls).toEqual([['refU']]);
+  });
+
+  it('but not when the purchase proves nothing, such as one at a sale the referrer runs', async () => {
+    (provenPurchases as jest.Mock).mockResolvedValue([]);
+    await awardSquarePurchaseEngagement('p1');
+    expect(provenPurchases).toHaveBeenCalledWith('u1', 'refU');
+    expect(referralTrancheService.recordOwnReferralSuccess).not.toHaveBeenCalled();
   });
 });
 
@@ -207,13 +252,6 @@ describe('awardSquarePurchaseEngagement: idempotency', () => {
     mStamp.mockClear();
     await awardSquarePurchaseEngagement('c3');
     expect(mStamp.mock.calls[0][3]).toBe('c2');
-  });
-
-  it('organizer referral credit is gated by the status flip: a losing concurrent caller awards nothing', async () => {
-    db.organizerReferral.findUnique.mockResolvedValue({ referrerId: 'refU', status: 'PENDING' });
-    db.organizerReferral.updateMany.mockResolvedValue({ count: 0 });
-    await awardSquarePurchaseEngagement('p1');
-    expect(mAwardXp.mock.calls.map((c) => c[1])).not.toContain('ORGANIZER_REFERRAL_PURCHASE');
   });
 });
 

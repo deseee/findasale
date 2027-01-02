@@ -14,7 +14,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useRedirectWhen } from '../../hooks/useRedirect';
-import { accessDeniedPath } from '../../lib/loginArrival';
 import { CLAIM_COPY, classifyClaim, forgetClaim, rememberedClaim } from '../../lib/claimOutcome';
 import { useToast } from '../../components/ToastContext';
 import { useOrganizerTier } from '../../hooks/useOrganizerTier';
@@ -78,7 +77,7 @@ import { formatSaleDate, formatSaleDateRange } from '../../lib/saleDates';
 const SELLING_TOOLS = [
   { label: 'Create Sale', icon: '📋', href: '/organizer/create-sale', requiredTier: null },
   { label: 'Add Items', icon: '📷', href: (saleId: string) => `/organizer/add-items/${saleId}`, requiredTier: null },
-  { label: 'QR Codes', icon: '📱', href: '/organizer/qr', requiredTier: null },
+  { label: 'QR Codes', icon: '📱', href: '/organizer/qr-codes', requiredTier: null },
   { label: 'POS Checkout', icon: '💳', href: '/organizer/pos', requiredTier: null },
   { label: 'Print Inventory', icon: '🖨️', href: '/organizer/print-inventory', requiredTier: 'PRO' },
   { label: 'Analytics', icon: '📊', href: '/organizer/insights', requiredTier: 'SIMPLE' },
@@ -97,6 +96,7 @@ interface Sale {
   endDate: string;
   saleTimeZone?: string;
   datesAreDayOnly?: boolean;
+  isOngoing?: boolean; // a storefront: always open
   photoUrls: string[];
   city: string;
   state: string;
@@ -634,7 +634,7 @@ const OrganizerDashboard = () => {
 
   // Auth guard: after all hooks
   const noAccess = !authLoading && (!user || !(user.roles?.includes('ORGANIZER') || user.role === 'ORGANIZER' || user.role === 'ADMIN'));
-  useRedirectWhen(noAccess, accessDeniedPath());
+  useRedirectWhen(noAccess, '/access-denied');
   if (noAccess) return null;
 
   const isLoading = !isClient || authLoading || salesLoading;
@@ -965,7 +965,7 @@ const OrganizerDashboard = () => {
               const activeOrDraftSales = salesData?.filter((s: Sale) => ['DRAFT', 'PUBLISHED', 'SCHEDULED'].includes(s.status)) ?? [];
               if (activeOrDraftSales.length <= 1) {
                 return (
-                  <Link href={activeSale ? `/organizer/pos?saleId=${activeSale.id}` : '/organizer/sales'} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 transition-colors flex items-center gap-1">
+                  <Link href={activeSale ? `/organizer/pos?saleId=${activeSale.id}` : '/organizer/sales'} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-700 hover:bg-green-800 transition-colors flex items-center gap-1">
                     <ShoppingCart className="w-4 h-4" />
                     POS
                   </Link>
@@ -975,7 +975,7 @@ const OrganizerDashboard = () => {
                 <div className="relative">
                   <button
                     onClick={() => setPosDropdownOpen(!posDropdownOpen)}
-                    className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 transition-colors flex items-center gap-1"
+                    className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-700 hover:bg-green-800 transition-colors flex items-center gap-1"
                     aria-haspopup="true"
                     aria-expanded={posDropdownOpen}
                   >
@@ -1025,7 +1025,7 @@ const OrganizerDashboard = () => {
             </Link>
 
             {storefrontSlug && (
-              <Link href={`/organizer/storefront/${storefrontSlug}`} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 transition-colors flex items-center gap-1">
+              <Link href={`/organizer/storefront/${storefrontSlug}`} className="rounded-full px-4 py-2 text-sm font-medium text-white bg-green-700 hover:bg-green-800 transition-colors flex items-center gap-1">
                 <Eye className="w-4 h-4" />
                 My Storefront
               </Link>
@@ -1343,9 +1343,9 @@ const OrganizerDashboard = () => {
                               <Link href={`/organizer/edit-sale/${activeSale.id}`} className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors" title="Edit sale details" aria-label="Edit sale details">
                                 <Pencil className="w-3.5 h-3.5" />
                               </Link>
-                              {/* A DRAFT has no public page yet (/sales/:id 404s for it, even for the owner), so the shopper-view eye only shows once it is live. */}
-                              {(activeSale.status === 'PUBLISHED' || activeSale.status === 'ENDED') && (
-                                <Link href={`/sales/${activeSale.id}`} className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-800 transition-colors" title="View this sale as shoppers see it" aria-label="View this sale as shoppers see it">
+                              {/* A draft has no public page yet. Its owner sees it at preview-sale. */}
+                              {(activeSale.status === 'PUBLISHED' || activeSale.status === 'ENDED' || activeSale.status === 'DRAFT') && (
+                                <Link href={activeSale.status === 'DRAFT' ? `/organizer/preview-sale/${activeSale.id}` : `/sales/${activeSale.id}`} className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-800 transition-colors" title="View this sale as shoppers see it" aria-label="View this sale as shoppers see it">
                                   <Eye className="w-3.5 h-3.5" />
                                 </Link>
                               )}
@@ -1364,7 +1364,7 @@ const OrganizerDashboard = () => {
                               ) : null; })()}
                               {/* Weather Strip: own row on mobile, inline with badges on desktop */}
                               <div className="w-full sm:w-auto sm:flex-shrink-0">
-                                <WeatherStrip saleStartDate={activeSale.startDate} dateLabel={formatSaleDate(activeSale, 'startDate', { weekday: 'short', month: 'short', day: 'numeric' })} saleCity={activeSale.city} status={activeSale?.status === 'PUBLISHED' ? 'LIVE' : undefined} />
+                                <WeatherStrip sale={activeSale} />
                               </div>
                             </div>
                           </div>
@@ -1498,7 +1498,7 @@ const OrganizerDashboard = () => {
                             setDismissedSharePrompts(next);
                             localStorage.setItem(`share-prompt-dismissed-${activeSale.id}`, '1');
                           }}
-                          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors p-0.5"
+                          className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors p-0.5"
                           aria-label="Dismiss"
                         >
                           ✕
@@ -2002,7 +2002,7 @@ const OrganizerDashboard = () => {
               <div className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 border border-green-200 dark:border-green-700 rounded-lg p-8 text-center">
                 <h2 className="text-2xl font-bold text-green-900 dark:text-green-100 mb-2">Great job! Your sale has ended.</h2>
                 <p className="text-green-700 dark:text-green-300 mb-6">Check out your earnings and see what sold.</p>
-                <Link href="/organizer/create-sale" className="inline-block bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-lg transition-colors">
+                <Link href="/organizer/create-sale" className="inline-block bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-8 rounded-lg transition-colors">
                   Create Another Sale
                 </Link>
               </div>

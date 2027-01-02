@@ -10,7 +10,9 @@ import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/components/AuthContext';
+import { startHuntPassTrial, userHasHuntPass } from '../../lib/huntPass';
 import { useRedirectWhen } from '@/hooks/useRedirect';
 import { useToast } from '@/components/ToastContext';
 import api from '@/lib/api';
@@ -28,14 +30,17 @@ interface LootItem {
     sale: {
       id: string;
       title: string;
-    };
+    } | null;
   };
 }
 
 function LootLegendPage() {
   const router = useRouter();
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, updateUser } = useAuth();
+  const userId = user?.id; // the collection is loaded per person, not again when their pass changes
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const [startingTrial, setStartingTrial] = useState(false);
   const [items, setItems] = useState<LootItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,8 +51,23 @@ function LootLegendPage() {
     setMounted(true);
   }, []);
 
+  // A dismissed trial offer stays away after a reload, for this member in this browser
+  const dismissedKey = userId ? `fas_trial_offer_dismissed_${userId}` : null;
   useEffect(() => {
-    if (!mounted || authLoading || !user) return;
+    if (!dismissedKey) return;
+    try {
+      setBannerDismissed(localStorage.getItem(dismissedKey) === '1');
+    } catch { /* storage blocked: the offer shows again */ }
+  }, [dismissedKey]);
+  const dismissOffer = () => {
+    setBannerDismissed(true);
+    try {
+      if (dismissedKey) localStorage.setItem(dismissedKey, '1');
+    } catch { /* storage blocked: gone until the next reload */ }
+  };
+
+  useEffect(() => {
+    if (!mounted || authLoading || !userId) return;
 
     const fetchLootLegend = async () => {
       try {
@@ -66,20 +86,20 @@ function LootLegendPage() {
     };
 
     fetchLootLegend();
-  }, [mounted, authLoading, user, router, showToast]);
+  }, [mounted, authLoading, userId, router, showToast]);
 
   const handleTrialActivate = async () => {
-    try {
-      await api.post('/hunt-pass/trial');
-      setBannerDismissed(true);
-      showToast('Hunt Pass trial activated! Enjoy 7 days of premium access. 🎟️', 'success');
-    } catch (err: any) {
-      if (err?.response?.status === 409) {
-        setBannerDismissed(true); // already used, silently hide
-      } else {
-        showToast('Error activating trial. Please try again.', 'error');
-      }
+    if (startingTrial) return;
+    setStartingTrial(true);
+    const result = await startHuntPassTrial((url) => api.post(url));
+    if (result.user) {
+      updateUser(result.user);
+      queryClient.invalidateQueries({ queryKey: ['xpProfile'] });
+      queryClient.invalidateQueries({ queryKey: ['streak-profile'] });
     }
+    if (result.hideOffer) dismissOffer();
+    showToast(result.message, result.tone);
+    setStartingTrial(false);
   };
 
   // Redirect if not authenticated
@@ -98,7 +118,8 @@ function LootLegendPage() {
   }
 
   // Check Hunt Pass status
-  const hasHuntPass = user?.huntPassActive && user?.huntPassExpiry && new Date(user.huntPassExpiry) > new Date();
+  const hasHuntPass =
+    user?.hasHuntPass ?? (user?.huntPassActive && user?.huntPassExpiry && new Date(user.huntPassExpiry) > new Date());
 
   return (
     <>
@@ -113,7 +134,7 @@ function LootLegendPage() {
           <p className="text-gray-600 dark:text-gray-400">Your collection of legendary and epic finds</p>
         </div>
 
-        {!bannerDismissed && user && !user.huntPassActive && (
+        {!bannerDismissed && user && !userHasHuntPass(user) && (
           <div className="mx-4 mb-6 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl p-4 flex items-start gap-3">
             <span className="text-2xl">🎟️</span>
             <div className="flex-1">
@@ -121,18 +142,19 @@ function LootLegendPage() {
                 Try Hunt Pass FREE for 7 days
               </p>
               <p className="text-amber-700 dark:text-amber-300 text-xs mt-0.5">
-                Get 1.5x XP on every action, early access to Rare and Legendary items, and extra monthly coupon slots.
+                Get 1.5x XP on almost every action, early access to Rare and Legendary items, and extra monthly coupon slots.
               </p>
               <button
                 onClick={handleTrialActivate}
-                className="mt-2 text-xs font-semibold text-amber-900 dark:text-amber-100 underline hover:no-underline"
+                disabled={startingTrial}
+                className="mt-2 text-xs font-semibold text-amber-900 dark:text-amber-100 underline hover:no-underline disabled:opacity-70"
               >
-                Activate free trial →
+                {startingTrial ? 'Starting your trial…' : 'Activate free trial →'}
               </button>
             </div>
             <button
-              onClick={() => setBannerDismissed(true)}
-              className="text-amber-500 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 text-lg leading-none flex-shrink-0"
+              onClick={dismissOffer}
+              className="text-amber-800 hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-200 text-lg leading-none flex-shrink-0"
               aria-label="Dismiss"
             >
               ×
@@ -186,12 +208,12 @@ function LootLegendPage() {
                   {/* Rarity Badge */}
                   <div className="absolute top-2 right-2">
                     <span
-                      className={`inline-block px-3 py-1 rounded-full text-sm font-bold text-white ${
+                      className={`inline-block px-3 py-1 rounded-full text-sm font-bold ${
                         purchase.item.rarity === 'LEGENDARY'
-                          ? 'bg-yellow-500'
+                          ? 'bg-yellow-300 text-yellow-900'
                           : purchase.item.rarity === 'EPIC'
-                            ? 'bg-purple-500'
-                            : 'bg-blue-500'
+                            ? 'bg-purple-700 text-white'
+                            : 'bg-blue-700 text-white'
                       }`}
                     >
                       {purchase.item.rarity}
@@ -205,9 +227,9 @@ function LootLegendPage() {
                     {purchase.item.title}
                   </h3>
                   <p className="text-sm text-gray-600 dark:text-gray-400 mb-2 line-clamp-1">
-                    {purchase.item.sale.title}
+                    {purchase.item.sale?.title}
                   </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-500">
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
                     {new Date(purchase.purchasedAt).toLocaleDateString()}
                   </p>
                 </div>

@@ -12,9 +12,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
-import Layout from '../../components/Layout';
 import Skeleton from '../../components/Skeleton';
 import Link from 'next/link';
+import { loginPath } from '../../lib/loginArrival';
 
 interface TrailStop {
   id: string;
@@ -37,6 +37,10 @@ interface Trail {
   stops: TrailStop[];
   isFeatured?: boolean;
   completionCount?: number;
+  /** Every stop and the bonus for finishing, worked out by the server that pays it. */
+  estimatedXp?: number;
+  /** The viewer's own completion, if any. */
+  completions?: Array<{ completionBonusXp: number }>;
   organizer?: {
     businessName?: string;
   };
@@ -105,7 +109,8 @@ export default function TrailDetailPage() {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['trail', trailId] });
-      showToast(`+${data.xpAwarded} XP earned!`, 'success');
+      // A second try that only completes the trail earns nothing for the stop itself
+      if (data.xpAwarded > 0 || !data.completionTriggered) showToast(`+${data.xpAwarded} XP earned!`, 'success');
       if (data.completionTriggered) {
         showToast(
           `🎉 Trail Complete! +${data.completionBonusXp} completion bonus XP!`,
@@ -160,7 +165,7 @@ export default function TrailDetailPage() {
   const handleCheckIn = async (stopId: string) => {
     if (!user) {
       showToast('Sign in to check in at stops', 'info');
-      router.push('/login');
+      router.push(loginPath());
       return;
     }
 
@@ -239,7 +244,7 @@ export default function TrailDetailPage() {
 
   if (trailLoading) {
     return (
-      <Layout>
+      <>
         <div className="max-w-4xl mx-auto px-4 py-8">
           <Skeleton className="h-12 mb-6" />
           <Skeleton className="h-32 mb-8" />
@@ -247,13 +252,13 @@ export default function TrailDetailPage() {
             <Skeleton key={i} className="h-24 mb-4" />
           ))}
         </div>
-      </Layout>
+      </>
     );
   }
 
   if (!trail) {
     return (
-      <Layout>
+      <>
         <div className="max-w-4xl mx-auto px-4 py-8 text-center">
           <h1 className="text-2xl font-bold text-warm-900 dark:text-warm-100 mb-4">
             Trail not found
@@ -262,7 +267,7 @@ export default function TrailDetailPage() {
             Back to Trails
           </Link>
         </div>
-      </Layout>
+      </>
     );
   }
 
@@ -272,11 +277,11 @@ export default function TrailDetailPage() {
   const isCompleted = completedStopIds.length >= trail.minStopsRequired;
   const totalXpEarned = Object.values(userProgress).reduce(
     (sum, progress: any) => sum + (progress.baseXp || 0) + (progress.photoXp || 0),
-    0
+    trail.completions?.[0]?.completionBonusXp ?? 0
   );
 
   return (
-    <Layout>
+    <>
       <Head>
         <title>{`${trail.name ?? ''} | Treasure Trails | FindA.Sale`}</title>
         <meta name="description" content={trail.description || trail.name} />
@@ -320,7 +325,7 @@ export default function TrailDetailPage() {
             <div>
               <p className="text-xs text-warm-600 dark:text-warm-400">Est. XP</p>
               <p className="text-2xl font-bold text-warm-900 dark:text-warm-100">
-                +{trail.stops.length * 3 + 5}
+                {trail.estimatedXp ? `+${trail.estimatedXp}` : '–'}
               </p>
             </div>
             <div>
@@ -394,7 +399,7 @@ export default function TrailDetailPage() {
               Sign in to check in at stops and earn XP
             </p>
             <Link
-              href="/login"
+              href={loginPath(router.asPath)}
               className="inline-block px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition"
             >
               Sign In
@@ -538,6 +543,6 @@ export default function TrailDetailPage() {
           </Link>
         </div>
       </div>
-    </Layout>
+    </>
   );
 }

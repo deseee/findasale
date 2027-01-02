@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import api from '../lib/api';
 import { useToast } from './ToastContext';
 import { useAuth } from './AuthContext';
+import { loginPath } from '../lib/loginArrival';
 
 interface SaleRSVPButtonProps {
   saleId: string;
@@ -41,7 +42,7 @@ const SaleRSVPButton: React.FC<SaleRSVPButtonProps> = ({ saleId, onRSVPChange })
 
   const handleToggleRSVP = async () => {
     if (!user) {
-      router.push('/login');
+      router.push(loginPath());
       return;
     }
 

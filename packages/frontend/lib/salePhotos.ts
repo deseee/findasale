@@ -34,6 +34,15 @@ export function mergePhotos({ urls, saved }: SalePhotos, now: string[]): string[
 /** After loading or saving the sale: its photos are `now`, and what was changed here meanwhile stays changed. */
 export const seenPhotos = (photos: SalePhotos, now: unknown): SalePhotos => ({ urls: mergePhotos(photos, list(now)), saved: list(now) });
 
+/**
+ * When making the sale worked but its answer got lost: the photos that were `sent` with it and are on the sale count as seen, so
+ * one that was removed here since is taken off instead of coming back.
+ */
+export const photosSentBefore = ({ urls, saved }: SalePhotos, sent: string[], now: unknown): SalePhotos => ({
+  urls,
+  saved: [...saved, ...list(now).filter((url) => sent.includes(url) && !saved.includes(url))],
+});
+
 /** Saves the changes made here. `now` is what the sale has, from the answer to the save just before. Returns what it has after. */
 export async function savePhotoChanges(api: Pick<Api, 'put'>, id: string, photos: SalePhotos, now: unknown): Promise<string[]> {
   const has = Array.isArray(now) ? list(now) : photos.saved;
@@ -50,6 +59,9 @@ export async function changeCover(api: Api, id: string, cover: string | undefine
   if (!same(urls, has)) await api.put(`/sales/${id}`, { photoUrls: urls });
   return urls;
 }
+
+/** Takes one photo off the sale. The others stay, and without the cover the next one becomes it. */
+export const removePhoto = (api: Api, id: string, url: string): Promise<string[]> => changeCover(api, id, url, null);
 
 /** The copy in this browser of the photos of a half-made sale, so they come back with the rest of the draft. */
 export function parseStoredPhotos(raw: string | null): SalePhotos {

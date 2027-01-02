@@ -17,6 +17,7 @@ jest.mock('../services/squareBillingService', () => ({
 jest.mock('../lib/prisma', () => ({
   prisma: {
     user: {
+      findUnique: async () => ({ explorerRank: 'SCOUT' }),
       updateMany: async () => { if (active) return { count: 0 }; active = true; return { count: 1 }; },
       update: async ({ data }: any) => { if (data.huntPassActive === false) active = false; return {}; },
     },

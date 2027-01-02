@@ -176,7 +176,7 @@ const PriceResearchPanel: React.FC<PriceResearchPanelProps> = ({
               </span>
             )}
           </div>
-          <span className="text-warm-500 text-sm">
+          <span className="text-warm-600 dark:text-warm-300 text-sm">
             {isCollapsed ? '▶' : '▼'}
           </span>
         </button>

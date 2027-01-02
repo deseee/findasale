@@ -21,6 +21,7 @@ interface FoundResponse {
   bonus: number;
   completed: boolean;
   totalProgress: string;
+  noXpMessage?: string; // set at a sale you run yourself
 }
 
 const CluePage = () => {
@@ -106,6 +107,8 @@ const CluePage = () => {
             'success'
           );
         }
+      } else if (data.noXpMessage) {
+        showToast(`Clue found (${data.totalProgress}). ${data.noXpMessage}`, 'info');
       } else {
         showToast(`You already found this clue! (${data.totalProgress})`, 'info');
       }
@@ -163,7 +166,7 @@ const CluePage = () => {
           {/* Main Card */}
           <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden">
             {/* Header */}
-            <div className="bg-gradient-to-r from-amber-500 to-amber-600 p-6 text-white">
+            <div className="bg-gradient-to-r from-amber-600 to-amber-700 p-6 text-white">
               <h1 className="text-2xl font-bold mb-2">🎯 Treasure Hunt Clue</h1>
               <p className="text-amber-100 text-sm">Find the item matching this clue</p>
             </div>

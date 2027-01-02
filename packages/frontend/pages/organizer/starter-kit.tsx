@@ -214,7 +214,7 @@ export default function StarterKitPage() {
           </div>
 
           {/* Footer */}
-          <div className="text-center py-6 text-warm-500 dark:text-warm-500 text-xs no-print">
+          <div className="text-center py-6 text-warm-500 dark:text-warm-400 text-xs no-print">
             <p>
               Questions?{' '}
               <Link href="/organizer/dashboard" className="text-amber-600 hover:underline">

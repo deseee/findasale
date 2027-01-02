@@ -33,7 +33,7 @@ import { mergeFaqs } from '@/lib/seo/cityFaqs';
 import { pickNearbyCities } from '@/lib/seo/cityCluster';
 import type { CitySlugRow, NearbyCityLinkData } from '@/lib/seo/cityCluster';
 import { CityNearbyLinks } from '@/components/CityNearbyLinks';
-import { cityFromSlug, cityLookup } from '@/lib/seo/cityPage';
+import { cityFromSlug, cityLookup, missingCity } from '@/lib/seo/cityPage';
 import { normalizeCitySlug } from '@/lib/seo/citySlug';
 import CityLiveStats from '@/components/CityLiveStats';
 
@@ -393,7 +393,7 @@ export default function CityCategoryPage({
                       <span className="font-medium text-warm-900 dark:text-warm-100 text-sm pr-4">
                         {faq.question}
                       </span>
-                      <span className="flex-shrink-0 text-warm-400 dark:text-warm-500 group-open:rotate-180 transition-transform text-lg leading-none">
+                      <span className="flex-shrink-0 text-warm-400 dark:text-warm-400 group-open:rotate-180 transition-transform text-lg leading-none">
                         ›
                       </span>
                     </summary>
@@ -511,7 +511,7 @@ export const getStaticProps: GetStaticProps<CityCategoryPageProps> = async ({ pa
   // Geocoder confirmed this slug isn't a real place -- a genuine not-found.
   const lookup = cityLookup(data);
   if (lookup === 'not-found') {
-    return { notFound: true, revalidate: 86400 };
+    return { ...missingCity(data, (slug) => `/city/${slug}/${categorySlug}`), revalidate: 86400 };
   }
   // Geocoder call itself failed -- unknown either way, never 404 on this.
   if (lookup === 'unavailable') {

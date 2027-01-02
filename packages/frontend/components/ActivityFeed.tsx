@@ -126,7 +126,7 @@ const ActivityFeed = ({ saleId }: Props) => {
                 {getIcon(activity.type)}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-sm text-warm-800 truncate">{activity.message}</p>
+                <p className="text-sm text-warm-800 dark:text-warm-200 truncate">{activity.message}</p>
                 <p className="text-xs text-warm-500">{getTimeAgo(activity.timestamp)}</p>
               </div>
             </div>

@@ -265,6 +265,12 @@ export function isDefinitiveSquareRejection(err: unknown): boolean {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** The XP of a payment that was refunded in full goes back too. Never throws: it can never disturb a refund. */
+const takeBackRefundedXp = (purchaseId: string): Promise<void> =>
+  import('./xpService')
+    .then(({ takeBackRefundedPurchaseXp }) => takeBackRefundedPurchaseXp(purchaseId))
+    .catch((err) => console.error(`[squareRefundService] Failed to take back the XP of purchase ${purchaseId} (non-fatal):`, err));
+
 interface FinalizablePurchase {
   id: string;
   amount: number;
@@ -532,6 +538,7 @@ async function runPostRefundBookkeeping(args: {
     console.error(`[executeVerifiedSquareRefund] Vendor refund notification failed for purchase ${purchaseId} (non-fatal):`, err)
   );
   void noteRefundAfterPaidPayout(purchaseId); // never throws
+  void takeBackRefundedXp(purchaseId); // never throws
 }
 
 /**
@@ -1480,12 +1487,15 @@ export async function handleSquareDisputeWebhook(event: SquareDisputeWebhookEven
           }
         });
         // XP clawback is per purchase row (XP is earned per row).
-        const { clawBackChargebackXp } = await import('./xpService');
+        const { clawBackChargebackXp, xpEarnersOfPurchase } = await import('./xpService');
         for (const row of rows as any[]) {
           if (!row.user) continue;
           await runDisputeStepOnce(dispute.id, `xp:${row.id}`, async () => {
-            const clawedBackXp = await clawBackChargebackXp(row.id, row.user.id);
-            console.log(`[squareRefundService] Clawed back ${clawedBackXp} XP from user ${row.user.id} for chargeback`);
+            // The buyer, and whoever earned XP because of this purchase: their referrer, the organizer
+            for (const userId of new Set<string>([row.user.id, ...(await xpEarnersOfPurchase(row.id))])) {
+              const clawedBackXp = await clawBackChargebackXp(row.id, userId);
+              console.log(`[squareRefundService] Clawed back ${clawedBackXp} XP from user ${userId} for chargeback`);
+            }
           });
         }
       }
@@ -1668,13 +1678,15 @@ async function reverseBuyerDisputePenalties(disputeId: string, rows: any[]): Pro
     });
   }
 
-  const { restoreChargebackXp } = await import('./xpService');
+  const { restoreChargebackXp, xpEarnersOfPurchase } = await import('./xpService');
   for (const row of rows) {
     if (!row.user) continue;
     if (!(await disputeStepRecorded(disputeId, `xp:${row.id}`))) continue; // nothing was clawed back for this row
     await runDisputeStepOnce(disputeId, `xp-restore:${row.id}`, async () => {
-      const restored = await restoreChargebackXp(row.id, row.user.id, disputeId);
-      console.log(`[squareRefundService] Dispute ${disputeId} WON: restored ${restored} XP to user ${row.user.id} for purchase ${row.id}.`);
+      for (const userId of new Set<string>([row.user.id, ...(await xpEarnersOfPurchase(row.id))])) {
+        const restored = await restoreChargebackXp(row.id, userId, disputeId);
+        console.log(`[squareRefundService] Dispute ${disputeId} WON: restored ${restored} XP to user ${userId} for purchase ${row.id}.`);
+      }
     });
   }
 }
@@ -1856,6 +1868,7 @@ export async function syncSquareRefundWebhookStatus(refund: {
       });
       if (restock.itemId) fireRefundStockSync(restock.itemId);
       if (applied) void noteRefundAfterPaidPayout(row.id); // never throws
+      if (applied) void takeBackRefundedXp(row.id); // never throws
       console.log(`[squareRefundService] Purchase ${row.id} marked REFUNDED from external Square refund ${refundId} (payment ${paymentId}).`);
       Sentry.captureMessage('Square refund.updated: external refund applied (no FindA.Sale-initiated flow saw it first)', {
         level: 'info',

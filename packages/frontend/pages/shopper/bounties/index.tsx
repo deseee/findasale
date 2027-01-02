@@ -308,7 +308,7 @@ export default function ShopperBountiesPage() {
               {/* Optional Message */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Message to Shopper <span className="text-gray-400">(optional)</span>
+                  Message to Shopper <span className="text-gray-500 dark:text-gray-400">(optional)</span>
                 </label>
                 <textarea
                   value={submissionModal.message}

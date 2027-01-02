@@ -177,7 +177,7 @@ const AdminReferralFraudSignals = () => {
       </div>
 
       {error && (
-        <div className="bg-red-100 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-4">
+        <div className="bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-4">
           {error}
         </div>
       )}
@@ -236,7 +236,7 @@ const AdminReferralFraudSignals = () => {
                         <button
                           onClick={() => handleReview(record.id, 'APPROVED')}
                           disabled={actionLoading === record.id || record.reviewOutcome === 'APPROVED'}
-                          className="bg-green-500 hover:bg-green-600 disabled:bg-green-300 text-white text-xs px-2 py-1 rounded"
+                          className="bg-green-700 hover:bg-green-800 disabled:bg-green-300 text-white text-xs px-2 py-1 rounded"
                         >
                           {actionLoading === record.id ? '...' : 'Approve'}
                         </button>

@@ -11,6 +11,7 @@ interface StreakProfile {
   visitStreak: number;
   huntPassActive: boolean;
   huntPassExpiry: string | null;
+  hasHuntPass?: boolean;
   streaks: Record<string, any>;
 }
 
@@ -44,9 +45,8 @@ const StreakWidget: React.FC = () => {
 
   // Check if Hunt Pass is actually active (not expired)
   const isHuntPassValid =
-    profile.huntPassActive &&
-    profile.huntPassExpiry &&
-    new Date(profile.huntPassExpiry) > new Date();
+    profile.hasHuntPass ??
+    (profile.huntPassActive && profile.huntPassExpiry && new Date(profile.huntPassExpiry) > new Date());
 
   return (
     <>

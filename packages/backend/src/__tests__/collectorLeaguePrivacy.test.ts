@@ -3,14 +3,17 @@
  * opaque id and "First L." only; the viewer is flagged with isCurrentUser. No real ids, no full names.
  */
 const mockUserFindMany = jest.fn();
-jest.mock('../lib/prisma', () => ({ prisma: { user: { findMany: (...a: any[]) => mockUserFindMany(...a) } } }));
+const mockPurchases = jest.fn();
+jest.mock('../lib/prisma', () => ({
+  prisma: { user: { findMany: (...a: any[]) => mockUserFindMany(...a) }, purchase: { findMany: (...a: any[]) => mockPurchases(...a) } },
+}));
 jest.mock('../services/loyaltyService', () => ({
   getPassport: jest.fn(),
   getUnseenUnlocks: jest.fn(),
   markPassportSeen: jest.fn(),
 }));
 
-import { getCollectorLeague } from '../controllers/loyaltyController';
+import { getCollectorLeague, getLootLegend } from '../controllers/loyaltyController';
 import { opaqueUserId } from '../utils/opaqueUserId';
 
 function makeRes() {
@@ -25,7 +28,7 @@ describe('getCollectorLeague', () => {
     process.env.JWT_SECRET = 'test-secret';
     mockUserFindMany.mockReset();
     mockUserFindMany.mockResolvedValue([
-      { id: 'u-alice-real-id', name: 'Alice Anderson', explorerRank: 'SAGE', guildXp: 6000, huntPassActive: true, notificationPrefs: { showNameInGoingList: true } },
+      { id: 'u-alice-real-id', name: 'Alice Anderson', explorerRank: 'SAGE', guildXp: 6000, huntPassActive: true, huntPassExpiry: new Date(Date.now() + 86400000), notificationPrefs: { showNameInGoingList: true } },
       { id: 'u-bob-real-id', name: 'Bob Brown', explorerRank: 'SCOUT', guildXp: 700, huntPassActive: true }, // did not opt in to a public name
       { id: 'u-eve-real-id', name: 'eve@example.com', explorerRank: 'SCOUT', guildXp: 600, huntPassActive: true, notificationPrefs: { showNameInGoingList: true } }, // account name is an email address
     ]);
@@ -47,6 +50,7 @@ describe('getCollectorLeague', () => {
       explorerRank: 'SAGE',
       guildXp: 6000,
       huntPassActive: true,
+      hasHuntPass: true,
       isCurrentUser: false,
     });
     expect(rows[1].isCurrentUser).toBe(true);
@@ -60,4 +64,19 @@ describe('getCollectorLeague', () => {
     await getCollectorLeague({} as any, res);
     expect(res.json.mock.calls[0][0].every((r: any) => r.isCurrentUser === false)).toBe(true);
   });
+});
+
+it('the loot legend says when each find was bought, and only the own ones', async () => {
+  const createdAt = new Date('2026-11-05T12:00:00Z');
+  mockPurchases.mockResolvedValue([
+    { id: 'p1', itemId: 'i1', createdAt, item: { id: 'i1', title: 'Clock', photoUrls: [], rarity: 'COMMON', isLegendary: true, sale: { id: 's', title: 'S' } } },
+    { id: 'p2', itemId: null, createdAt, item: null },
+  ]);
+  const res = makeRes();
+  await getLootLegend({ user: { id: 'me' } } as any, res);
+  expect(mockPurchases.mock.calls[0][0].where.userId).toBe('me');
+  const [clock, gone] = res.json.mock.calls[0][0];
+  expect(clock).toMatchObject({ purchasedAt: createdAt, item: { rarity: 'LEGENDARY' } });
+  expect(clock.item).not.toHaveProperty('isLegendary');
+  expect(gone.purchasedAt).toEqual(createdAt);
 });

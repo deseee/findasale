@@ -3,6 +3,7 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import api from '../../lib/api';
 import { useToast } from '../../components/ToastContext';
+import { loginPath } from '../../lib/loginArrival';
 
 interface FlaggedUser {
   userId: string;
@@ -25,7 +26,7 @@ export default function XpVelocityPage() {
       .then(res => setUsers(res.data.flagged))
       .catch(err => {
         if (err.response?.status === 401 || err.response?.status === 403) {
-          router.push('/login');
+          router.push(loginPath());
         } else {
           setError('Failed to load XP velocity data');
         }

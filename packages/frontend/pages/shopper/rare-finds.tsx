@@ -10,9 +10,11 @@ import { useQuery } from '@tanstack/react-query';
 import Head from 'next/head';
 import Link from 'next/link';
 import api from '../../lib/api';
+import PhotoOrPlaceholder from '../../components/PhotoOrPlaceholder';
 import { getItemImageUrl } from '../../lib/imageUtils';
 import { shopperConditionText } from '../../lib/shopperCondition';
 import { useAuth } from '../../components/AuthContext';
+import { userHasHuntPass } from '../../lib/huntPass';
 import { useRedirectWhen } from '../../hooks/useRedirect';
 import Skeleton from '../../components/Skeleton';
 
@@ -43,26 +45,26 @@ const RareFindsPage = () => {
   const [page, setPage] = useState(0);
   const [rarity, setRarity] = useState<string>('ALL'); // ALL, RARE, LEGENDARY
 
-  // Determine limit based on rarity filter
   const limit = 20;
-  const offset = page * limit;
-  const rarityFilter = rarity === 'ALL' ? undefined : rarity;
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['rare-finds', page, rarity],
+  const listOf = (listPage: number, listRarity: string) => ({
+    queryKey: ['rare-finds', listPage, listRarity],
     queryFn: async () => {
       const params = new URLSearchParams({
         limit: limit.toString(),
-        offset: offset.toString(),
+        offset: (listPage * limit).toString(),
       });
-      if (rarityFilter) {
-        params.append('rarity', rarityFilter);
+      if (listRarity !== 'ALL') {
+        params.append('rarity', listRarity);
       }
       const response = await api.get(`/items/rare-finds?${params.toString()}`);
       return response.data;
     },
     enabled: !!user?.id,
   });
+  const { data, isLoading } = useQuery(listOf(page, rarity));
+  // For the count on "All Rarities" while another button is chosen. The page opens with this list, so it is at hand.
+  const { data: everything } = useQuery(listOf(0, 'ALL'));
 
   // Redirect if not authenticated
   const needsLogin = !authLoading && !user;
@@ -70,7 +72,7 @@ const RareFindsPage = () => {
   if (needsLogin) return null;
 
   // Check Hunt Pass
-  const hasHuntPass = user?.huntPassActive;
+  const hasHuntPass = userHasHuntPass(user);
 
   if (!authLoading && !hasHuntPass) {
     return (
@@ -105,15 +107,20 @@ const RareFindsPage = () => {
   const total = data?.total || 0;
   const totalPages = Math.ceil(total / limit);
 
+  /** How many items a button stands for: always on All Rarities, on another one while it is chosen. */
+  const countLabel = (button: string, count: number | undefined) =>
+    count !== undefined && (button === 'ALL' || (button === rarity && !isLoading)) ? ` (${count})` : '';
+
+  // The badges lie on photos: solid and the same in both themes
   const rarityColor: Record<string, { bg: string; text: string; badge: string }> = {
     RARE: {
-      bg: 'bg-purple-100 dark:bg-purple-900/30',
-      text: 'text-purple-700 dark:text-purple-300',
+      bg: 'bg-purple-100',
+      text: 'text-purple-800',
       badge: '🟣 Rare (6h early access)'
     },
     LEGENDARY: {
-      bg: 'bg-yellow-100 dark:bg-yellow-900/30',
-      text: 'text-yellow-700 dark:text-yellow-300',
+      bg: 'bg-yellow-100',
+      text: 'text-yellow-800',
       badge: '⭐ Legendary (12h early access)'
     }
   };
@@ -150,7 +157,7 @@ const RareFindsPage = () => {
                   : 'bg-white dark:bg-gray-800 text-warm-900 dark:text-warm-100 border border-warm-200 dark:border-gray-700 hover:border-purple-300'
               }`}
             >
-              All Rarities ({total})
+              All Rarities{countLabel('ALL', everything?.total)}
             </button>
             <button
               onClick={() => { setRarity('RARE'); setPage(0); }}
@@ -160,7 +167,7 @@ const RareFindsPage = () => {
                   : 'bg-white dark:bg-gray-800 text-warm-900 dark:text-warm-100 border border-warm-200 dark:border-gray-700 hover:border-purple-300'
               }`}
             >
-              🟣 Rare
+              🟣 Rare{countLabel('RARE', total)}
             </button>
             <button
               onClick={() => { setRarity('LEGENDARY'); setPage(0); }}
@@ -170,7 +177,7 @@ const RareFindsPage = () => {
                   : 'bg-white dark:bg-gray-800 text-warm-900 dark:text-warm-100 border border-warm-200 dark:border-gray-700 hover:border-yellow-300'
               }`}
             >
-              ⭐ Legendary
+              ⭐ Legendary{countLabel('LEGENDARY', total)}
             </button>
           </div>
 
@@ -186,7 +193,7 @@ const RareFindsPage = () => {
               <p className="text-warm-600 dark:text-warm-400 text-lg mb-4">
                 No rare items available right now.
               </p>
-              <p className="text-warm-500 dark:text-warm-500 mb-6">
+              <p className="text-warm-500 dark:text-warm-400 mb-6">
                 Check back soon for new rare finds from organizers!
               </p>
               <Link
@@ -200,17 +207,17 @@ const RareFindsPage = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 mb-12">
               {items.map((item: RareItem) => {
                 const colors = rarityColor[item.rarity] || rarityColor.RARE;
-                const photoUrl = getItemImageUrl(item.photoUrls?.[0]) || '/placeholder.png';
+                const photoUrl = getItemImageUrl(item.photoUrls?.[0]);
 
                 return (
                   <Link
                     key={item.id}
-                    href={`/item/${item.id}`}
+                    href={`/items/${item.id}`}
                     className="group block rounded-lg border border-warm-200 dark:border-gray-600 overflow-hidden hover:shadow-lg hover:border-warm-300 dark:hover:border-gray-500 transition-all"
                   >
                     {/* Photo */}
                     <div className="relative bg-warm-100 dark:bg-gray-700 h-48 overflow-hidden">
-                      <img
+                      <PhotoOrPlaceholder
                         src={photoUrl}
                         alt={item.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
@@ -235,7 +242,7 @@ const RareFindsPage = () => {
                         </p>
                       )}
                       {item.condition && (
-                        <p className="text-xs text-warm-500 dark:text-warm-500 mt-1 capitalize">
+                        <p className="text-xs text-warm-600 dark:text-warm-400 mt-1 capitalize">
                           {shopperConditionText(item.condition)}
                         </p>
                       )}

@@ -57,13 +57,12 @@ jest.mock('../services/itemSaleGuard', () => {
   return { commitItemSale: (...a: unknown[]) => mockCommit(...a), ItemAlreadyCommittedError };
 });
 jest.mock('../lib/tierEnforcement', () => ({ checkItemOverPhotoLimit: (...a: unknown[]) => mockPhotoLimit(...a) }));
+const mockAwardCappedXp = jest.fn();
 jest.mock('../services/xpService', () => ({
   getSpendableXp: (...a: unknown[]) => mockGetSpendableXp(...a),
   spendXp: (...a: unknown[]) => mockSpendXp(...a),
-  awardXp: jest.fn(),
-  applyHuntPassMultiplier: jest.fn(),
-  checkMonthlyXpCap: jest.fn(),
-  XP_AWARDS: {},
+  awardCappedXp: (...a: unknown[]) => mockAwardCappedXp(...a),
+  XP_AWARDS: { CONDITION_RATING: 5 },
 }));
 jest.mock('../services/descriptionMerger', () => ({
   composeDescription: (...a: unknown[]) => mockComposeDescription(...a),
@@ -462,12 +461,16 @@ describe('updateItem: marketplacePlan, hold, dirty, strict skipMarketplaceSync',
 
     it('grade: case-insensitive S to D kept, unknown ignored, empty clears', async () => {
       arrange(saleItem());
+      mockAwardCappedXp.mockReset().mockResolvedValue(null);
       await run({ conditionGrade: 'a' });
       expect(writtenData().conditionGrade).toBe('A');
+      // XP for the grade: counted and paid in one place, once per item
+      expect(mockAwardCappedXp.mock.calls).toEqual([[OWNER_USER, 'CONDITION_RATING', 5, expect.objectContaining({ itemId: 'i1', saleId: 's1' }), 'item']]);
       mockPrisma.item.update.mockReset();
       arrange(saleItem({ conditionGrade: 'B' }));
       const res = await run({ conditionGrade: 'Z' });
       expect(res.statusCode).toBe(200);
+      expect(mockAwardCappedXp).toHaveBeenCalledTimes(1);
       expect(writtenData()).not.toHaveProperty('conditionGrade');
       mockPrisma.item.update.mockReset();
       arrange(saleItem({ conditionGrade: 'B' }));

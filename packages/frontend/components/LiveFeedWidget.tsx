@@ -67,7 +67,7 @@ const LiveFeedWidget: React.FC<LiveFeedWidgetProps> = ({ saleId }) => {
   if (loading) {
     return (
       <div className="w-full p-4 rounded-lg bg-gradient-to-r from-[#6B8F71]/10 to-[#5a7a60]/10 border border-[#6B8F71]/20">
-        <div className="text-sm text-[#5a7a60]">Connecting to live feed...</div>
+        <div className="text-sm text-sage-700 dark:text-sage-200">Connecting to live feed...</div>
       </div>
     );
   }
@@ -75,7 +75,7 @@ const LiveFeedWidget: React.FC<LiveFeedWidgetProps> = ({ saleId }) => {
   if (events.length === 0) {
     return (
       <div className="w-full p-4 rounded-lg bg-gradient-to-r from-[#6B8F71]/10 to-[#5a7a60]/10 border border-[#6B8F71]/20">
-        <div className="text-sm text-[#5a7a60]">No activity yet</div>
+        <div className="text-sm text-sage-700 dark:text-sage-200">No activity yet</div>
       </div>
     );
   }
@@ -90,10 +90,10 @@ const LiveFeedWidget: React.FC<LiveFeedWidgetProps> = ({ saleId }) => {
       <div className="px-4 py-3 border-b border-[#6B8F71]/20 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="inline-block w-2 h-2 rounded-full bg-[#6B8F71] animate-pulse" />
-          <h3 className="text-xs font-semibold text-[#5a7a60]">Live Activity</h3>
+          <h3 className="text-xs font-semibold text-sage-700 dark:text-sage-200">Live Activity</h3>
         </div>
         {connected && (
-          <span className="text-xs text-[#6B8F71]">{totalEvents} event{totalEvents !== 1 ? 's' : ''}</span>
+          <span className="text-xs text-sage-600 dark:text-sage-300">{totalEvents} event{totalEvents !== 1 ? 's' : ''}</span>
         )}
       </div>
 
@@ -111,18 +111,18 @@ const LiveFeedWidget: React.FC<LiveFeedWidgetProps> = ({ saleId }) => {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex-1">
-                      <p className="text-sm text-[#5a7a60]">
+                      <p className="text-sm text-sage-700 dark:text-sage-200">
                         <span className="font-medium">{event.itemTitle}</span>
                         {' '}
-                        <span className="text-[#6B8F71]">{getEventLabel(event.type)}</span>
+                        <span className="text-sage-600 dark:text-sage-300">{getEventLabel(event.type)}</span>
                       </p>
                       {event.amount !== undefined && (
-                        <p className="text-xs text-[#6B8F71] mt-1">
+                        <p className="text-xs text-sage-600 dark:text-sage-300 mt-1">
                           ${event.amount.toFixed(2)}
                         </p>
                       )}
                     </div>
-                    <span className="text-xs text-[#6B8F71] flex-shrink-0 whitespace-nowrap">
+                    <span className="text-xs text-sage-600 dark:text-sage-300 flex-shrink-0 whitespace-nowrap">
                       {formatRelativeTime(event.timestamp)}
                     </span>
                   </div>

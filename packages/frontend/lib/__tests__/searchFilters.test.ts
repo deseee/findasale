@@ -10,10 +10,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import FilterSidebar from '../../components/FilterSidebar';
 import SearchFilterPanel, { type SearchFilters } from '../../components/SearchFilterPanel';
 import { filtersFromQuery, itemSearchParams, queryWithItemFilters, type SearchFacets } from '../../hooks/useItemSearch';
-import { buildSearchHref, centsToDollars, describeFilters, dollarsToCents, panelFiltersFromQuery, savedFiltersFor, saleStatusLabel } from '../searchFilters';
+import {
+  buildSearchHref, centsToDollars, describeFilters, dollarsToCents, panelFiltersFromQuery, savedFiltersFor, saleStatusLabel, setTabParam, tabFromQuery,
+} from '../searchFilters';
 
 const NO_FILTERS: SearchFilters = {
-  priceMin: null, priceMax: null, condition: '', category: '', saleStatus: 'all', sortBy: 'recent', saleType: '', saleSubtype: '',
+  priceMin: null, priceMax: null, condition: '', rarity: '', category: '', saleStatus: 'all', sortBy: 'recent', saleType: '', saleSubtype: '',
 };
 const NO_SALE_FILTERS = { saleType: '', saleSubtype: '', saleStatus: '', sortBy: '' };
 const queryOf = (href: string) => Object.fromEntries(new URL(href, 'https://example.test').searchParams);
@@ -85,18 +87,35 @@ test('a sale status is named as in the filter panel, and all sales have no name'
   assert.deepEqual(['active', 'upcoming', 'all', '', 'over', undefined].map(saleStatusLabel), ['Active Now', 'Upcoming', '', '', '', '']);
 });
 
+test('the Items tab asks for the rarity of the address, beside the sale filters', () => {
+  const asked = itemSearchParams(filtersFromQuery({ q: 'chair', rarity: 'rare_or_legendary', sortBy: 'ending_soon' }), { ...NO_SALE_FILTERS, saleStatus: 'active', sortBy: 'ending_soon' });
+  assert.deepEqual(asked, { limit: 20, offset: 0, q: 'chair', rarity: 'RARE_OR_LEGENDARY', saleStatus: 'active', notOver: 'true', sort: 'ending_soon' });
+  assert.equal('rarity' in itemSearchParams(filtersFromQuery({ q: 'chair', rarity: 'shiny' }), NO_SALE_FILTERS), false);
+});
+
 test('the first value counts for a key that is in the address twice, on every tab', () => {
   const twice = (first: string) => [first, 'x'];
   const address = {
-    q: twice('chair'), category: twice('art'), condition: twice('USED'), priceMin: twice('2000'), priceMax: twice('5000'), sort: twice('newest'), offset: twice('20'),
+    q: twice('chair'), category: twice('art'), condition: twice('USED'), rarity: twice('RARE'), priceMin: twice('2000'), priceMax: twice('5000'), sort: twice('newest'), offset: twice('20'),
     saleStatus: twice('active'), sortBy: twice('ending_soon'), saleType: twice('YARD'), saleSubtype: twice('moving'),
   };
   assert.deepEqual(filtersFromQuery(address), {
-    q: 'chair', category: 'art', condition: 'USED', priceMin: '20', priceMax: '50', sort: 'newest', offset: 20,
+    q: 'chair', category: 'art', condition: 'USED', rarity: 'RARE', priceMin: '20', priceMax: '50', sort: 'newest', offset: 20,
   });
   assert.deepEqual(panelFiltersFromQuery(address), {
-    priceMin: 2000, priceMax: 5000, condition: 'USED', category: 'art', saleStatus: 'active', sortBy: 'ending_soon', saleType: 'YARD', saleSubtype: 'moving',
+    priceMin: 2000, priceMax: 5000, condition: 'USED', rarity: 'RARE', category: 'art', saleStatus: 'active', sortBy: 'ending_soon', saleType: 'YARD', saleSubtype: 'moving',
   });
+});
+
+test('the open tab stays in the address, beside every filter', () => {
+  assert.deepEqual([tabFromQuery({}), tabFromQuery({ tab: 'items' }), tabFromQuery({ tab: ['sales', 'items'] }), tabFromQuery({ tab: 'maps' })], ['all', 'items', 'sales', 'all']);
+  const address = { q: 'chair', saleType: 'YARD', rarity: 'RARE' };
+  const items = setTabParam(queryWithItemFilters(address, filtersFromQuery(address)), 'items');
+  assert.deepEqual(queryOf(`/search?${items}`), { ...address, tab: 'items' });
+  // A filter chosen on the Items tab keeps the tab, and going back to All leaves the filter
+  const filtered = queryWithItemFilters(queryOf(`/search?${items}`), { ...filtersFromQuery(address), category: 'tools' });
+  assert.equal(filtered.get('tab'), 'items');
+  assert.deepEqual(queryOf(`/search?${setTabParam(filtered, 'all')}`), { ...address, category: 'tools' });
 });
 
 test('a category from the other tabs is ticked on the Items tab, also one it does not list', () => {
@@ -125,8 +144,8 @@ test('the clear button is always in the markup, and only hidden while there is n
   const clear = (html: string) => Array.from(html.matchAll(/<button type="button" class="([^"]*)">Clear (?:all filters|Filters)</g)).map((m) => m[1].split(' ').includes('invisible'));
   assert.deepEqual(clear(sidebar({})), [true, true]); // the sidebar and the drawer
   assert.deepEqual(clear(panel({})), [true]);
-  for (const one of ['priceMin', 'priceMax', 'category', 'condition']) assert.deepEqual(clear(sidebar({ [one]: one === 'condition' ? 'USED' : '100' })), [false, false], one);
-  for (const one of [{ priceMin: 0 }, { priceMax: 100 }, { category: 'Art' }, { condition: 'USED' }, { saleStatus: 'active' as const }, { saleType: 'YARD' }]) assert.deepEqual(clear(panel(one)), [false]);
+  for (const one of ['priceMin', 'priceMax', 'category', 'condition', 'rarity']) assert.deepEqual(clear(sidebar({ [one]: one === 'condition' ? 'USED' : one === 'rarity' ? 'RARE' : '100' })), [false, false], one);
+  for (const one of [{ priceMin: 0 }, { priceMax: 100 }, { category: 'Art' }, { condition: 'USED' }, { rarity: 'LEGENDARY' as const }, { saleStatus: 'active' as const }, { saleType: 'YARD' }]) assert.deepEqual(clear(panel(one)), [false]);
 });
 
 test('a typed price adds nothing to a panel and takes nothing out of it', () => {
@@ -147,10 +166,11 @@ test('each filter shows what ticking it would find: longer names added up, 0 for
     conditions: [{ name: 'USED', count: 32 }, { name: 'Very Good', count: 3 }], // a tick on Used does not find the last one
     priceRange: null,
   };
-  const counts = (html: string) => Object.fromEntries(Array.from(html.matchAll(/capitalize[^>]*>([^<]+)<\/span>(?:<span[^>]*>(\d+)<)?/g)).map((m) => [m[1], m[2]]));
+  const counts = (html: string) => Object.fromEntries(Array.from(html.matchAll(/<span class="flex-1[^>]*>([^<]+)<\/span>(?:<span[^>]*>(\d+)<)?/g)).map((m) => [m[1], m[2]]));
   const shown = counts(sidebar({}, facets));
-  assert.deepEqual([shown.collectibles, shown.home, shown.art, shown.clothing], ['25', '7', '0', '0']);
+  assert.deepEqual([shown.Collectibles, shown.Home, shown.Art, shown.Clothing], ['25', '7', '0', '0']);
   assert.deepEqual([shown.Used, shown.New], ['32', '0']);
+  assert.ok('Legendary' in shown && shown.Legendary === undefined); // the server counts no rarities
   assert.deepEqual(Array.from(new Set(Object.values(counts(sidebar({}))))), [undefined]);
 });
 
@@ -175,14 +195,14 @@ test('the sidebar offers the order Ending Soon only while the other tabs have it
 
 test('Save Search stores every filter that narrows the search, prices in cents, and the re-run link gives them back', () => {
   const filters: SearchFilters = {
-    ...NO_FILTERS, priceMin: 2000, priceMax: 9950, condition: 'USED', category: 'Furniture', saleStatus: 'active', saleType: 'YARD', saleSubtype: 'moving',
+    ...NO_FILTERS, priceMin: 2000, priceMax: 9950, condition: 'USED', rarity: 'LEGENDARY', category: 'Furniture', saleStatus: 'active', saleType: 'YARD', saleSubtype: 'moving',
   };
   const saved = savedFiltersFor('oak chair', filters);
   assert.deepEqual(saved, {
-    q: 'oak chair', category: 'Furniture', condition: 'USED', saleStatus: 'active', saleType: 'YARD', saleSubtype: 'moving', priceMin: 2000, priceMax: 9950, pricesIn: 'cents',
+    q: 'oak chair', category: 'Furniture', condition: 'USED', rarity: 'LEGENDARY', saleStatus: 'active', saleType: 'YARD', saleSubtype: 'moving', priceMin: 2000, priceMax: 9950, pricesIn: 'cents',
   });
   assert.deepEqual(queryOf(buildSearchHref(saved)), {
-    q: 'oak chair', category: 'Furniture', condition: 'USED', saleStatus: 'active', saleType: 'YARD', saleSubtype: 'moving', priceMin: '2000', priceMax: '9950',
+    q: 'oak chair', category: 'Furniture', condition: 'USED', rarity: 'LEGENDARY', saleStatus: 'active', saleType: 'YARD', saleSubtype: 'moving', priceMin: '2000', priceMax: '9950',
   });
   assert.deepEqual(savedFiltersFor('chair', NO_FILTERS), { q: 'chair' });
 });
@@ -190,6 +210,7 @@ test('Save Search stores every filter that narrows the search, prices in cents, 
 test('a row saved before still opens the same search, whichever page saved it', () => {
   assert.equal(buildSearchHref({ q: 'lamp', priceMin: 2000 }), '/search?q=lamp&priceMin=2000');
   assert.equal(buildSearchHref({ q: 'lamp', dateFilter: 'all', saleType: 'YARD' }), '/search?q=lamp&saleType=YARD');
+  assert.equal(buildSearchHref({ q: 'lamp', rarity: 'shiny' }), '/search?q=lamp');
   assert.equal(buildSearchHref({}), '/search');
 });
 
@@ -197,6 +218,8 @@ test('the saved list shows prices in dollars and names the sale type', () => {
   assert.equal(describeFilters({ q: 'lamp', priceMin: 2000, priceMax: 9950 }), '"lamp" \u00b7 $20\u2013$99.50');
   assert.equal(describeFilters({ priceMin: '2000' }), '$20+');
   assert.equal(describeFilters({ priceMax: 5000 }), 'up to $50');
+  assert.equal(describeFilters({ q: 'lamp', rarity: 'LEGENDARY', priceMin: 500 }), '"lamp" \u00b7 Legendary \u00b7 $5+');
+  assert.equal(describeFilters({ rarity: 'nope' }), 'All sales');
   assert.equal(describeFilters({ saleType: 'RETAIL' }), 'Resale');
   assert.equal(describeFilters({ saleType: 'YARD', saleSubtype: 'moving' }), 'Moving Sale');
   assert.equal(describeFilters({}), 'All sales');

@@ -153,7 +153,7 @@ const EarlyAccessItemsPage = () => {
                           className="w-full h-full object-cover hover:scale-105 transition-transform"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-warm-400 dark:text-gray-600">
+                        <div className="w-full h-full flex items-center justify-center text-warm-500 dark:text-gray-400">
                           <span className="text-4xl">📷</span>
                         </div>
                       )}
@@ -182,7 +182,7 @@ const EarlyAccessItemsPage = () => {
                       </div>
 
                       {/* View Button */}
-                      <button className="w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold text-sm transition-colors">
+                      <button className="w-full px-4 py-2 bg-green-700 hover:bg-green-800 text-white rounded-lg font-semibold text-sm transition-colors">
                         View Item
                       </button>
                     </div>

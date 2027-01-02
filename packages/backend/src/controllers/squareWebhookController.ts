@@ -5,6 +5,8 @@ import { prisma } from '../lib/prisma';
 import { createNotification } from '../lib/notificationService';
 import { handleSquareDisputeWebhook, type SquareDisputeWebhookEvent } from '../services/squareRefundService'; // findasale-hacker fix-and-reverify (2026-09-08): wire the REAL dispute handler -- squareRefundService.ts's handleSquareDisputeWebhook was fully built for exactly this call site (see its own doc comment) but was never actually invoked here; the dispute.created/dispute.state.updated cases below were silently calling a local log-only stub instead, meaning real Square chargebacks were never processed (no DISPUTED/DISPUTE_LOST status, no serial-chargeback buyer suspension, no organizer notification, no chargeback-rate metric). See VALID-STATE-ONLY-EXPOSURE finding in the 2026-09-08 security-QA pass.
 import { syncSquareRefundWebhookStatus } from '../services/squareRefundService'; // dispatched 2026-10-11 (health-scout Wave 1 #4 finding): wire the REAL refund-sync function -- squareRefundService.ts's syncSquareRefundWebhookStatus was built for exactly this call site (see its own doc comment) but the refund.updated case below was silently calling a local log-only stub instead, meaning a Square refund issued OUTSIDE FindA.Sale's own refund flow (Seller Dashboard, Square-side auto-refund) never updated the Purchase row or restored stock.
+import { isSquareTokenDead } from '../services/squareConnectService';
+import { decryptToken } from '../utils/tokenCrypto';
 import { resolveSquareOwners, fetchAndCheckSquareBankFingerprints } from '../services/squareConnectService'; // dispatched 2026-10-11 (health-scout Wave 1 #2 finding): resolveSquareOwners + fetchAndCheckSquareBankFingerprints were both already built in squareConnectService.ts (the latter does its OWN live Bank Accounts API fetch, which is why the bank_account.* webhook payload's own fingerprint-field gap never mattered -- see that function's doc comment) but neither was ever called from here.
 import { resolveOrganizerSquareAccessToken, SquareOnboardingIncompleteError } from '../services/squarePaymentService'; // NOTE: imported here, not added to squareConnectService.ts itself -- squarePaymentService.ts already imports refreshSquareAccessToken FROM squareConnectService.ts, so importing this back would be a circular import. The controller sits above both services, so it can safely import from each.
 import { resolveVendorBoothSquareAccessToken, SquareBoothOnboardingIncompleteError } from '../services/squareVendorBoothCartService'; // same circular-import reasoning as the organizer import directly above.
@@ -658,6 +660,35 @@ export async function claimSquareWebhookEvent(
 }
 
 /**
+ * Drops the stored sign-ins of a Square merchant that ended our access, so its pages say "connect Square again" and checkout
+ * refuses cards up front (services/squareReadinessService.ts). The merchant id and everything else stays. Each token is first
+ * checked with Square: a delayed notice must not end a connection that was made again since.
+ *
+ * A booth that signed in itself keeps a mark of it (an expiry of 0, which no linked booth has): without one it looks like a
+ * booth linked to its owner's organizer account, and would be pointed at that account, and paid there, without being asked.
+ */
+export async function forgetRevokedSquareSignIns(merchantId: string): Promise<number> {
+  const select = { id: true, squareAccessTokenEncrypted: true } as const;
+  const clear = { squareAccessTokenEncrypted: null, squareRefreshTokenEncrypted: null, squareTokenExpiresAt: null };
+  const [organizers, booths] = await Promise.all([
+    prisma.organizer.findMany({ where: { squareMerchantId: merchantId, squareAccessTokenEncrypted: { not: null } }, select }),
+    prisma.vendorBooth.findMany({ where: { squareAccountId: merchantId, squareAccessTokenEncrypted: { not: null } }, select }),
+  ]);
+  const clearBooth = { ...clear, squareTokenExpiresAt: new Date(0) };
+  let dropped = 0;
+  for (const [rows, table, data] of [[organizers, prisma.organizer, clear], [booths, prisma.vendorBooth, clearBooth]] as Array<[typeof organizers, any, object]>) {
+    for (const row of rows) {
+      if (!(await isSquareTokenDead(decryptToken(row.squareAccessTokenEncrypted as string)))) continue;
+      // Only while it is still the token that was checked.
+      const done = await table.updateMany({ where: { id: row.id, squareAccessTokenEncrypted: row.squareAccessTokenEncrypted }, data });
+      dropped += done.count;
+    }
+  }
+  console.log(`[square-webhook] oauth.authorization.revoked: ${dropped} stored sign-in(s) dropped.`);
+  return dropped;
+}
+
+/**
  * The per-event dispatch (2026-09-30: extracted from handleSquareWebhook unchanged). Takes an already
  * signature-verified, already-claimed event and runs its handler; a handler throw propagates to the caller. Every
  * handler here is idempotent (guarded flips, unique Purchase keys, dispute step markers), which is what makes it safe
@@ -701,6 +732,12 @@ export async function processSquareWebhookEvent(event: SquareWebhookEnvelope): P
         bankAccount,
         event.merchant_id
       );
+      break;
+    }
+
+    case 'oauth.authorization.revoked': {
+      // The merchant switched FindA.Sale off in Square (or Square did). Without this the pages went on saying "connected".
+      if (event.merchant_id) await forgetRevokedSquareSignIns(event.merchant_id);
       break;
     }
 

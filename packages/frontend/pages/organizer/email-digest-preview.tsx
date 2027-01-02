@@ -126,7 +126,7 @@ export default function EmailDigestPreview() {
         <div className="max-w-6xl mx-auto">
           {/* Header */}
           <div className="mb-8">
-            <Link href="/organizer/insights" className="text-sm text-amber-700 hover:text-amber-900 mb-4 inline-block">
+            <Link href="/organizer/insights" className="text-sm text-amber-700 dark:text-amber-300 hover:text-amber-900 mb-4 inline-block">
               ← Back to Analytics
             </Link>
             <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100 mb-2">Weekly Email Digest</h1>
@@ -152,8 +152,8 @@ export default function EmailDigestPreview() {
                 disabled={updatePreferenceMutation.isPending}
                 className={`px-6 py-2 rounded-lg font-medium transition-colors ${
                   isEmailEnabled
-                    ? 'bg-red-100 text-red-700 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/40'
-                    : 'bg-green-100 text-green-700 hover:bg-green-200 dark:hover:bg-green-900/40'
+                    ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/40'
+                    : 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 hover:bg-green-200 dark:hover:bg-green-900/40'
                 } disabled:opacity-50 disabled:cursor-not-allowed`}
               >
                 {updatePreferenceMutation.isPending ? 'Updating...' : isEmailEnabled ? 'Disable' : 'Enable'}

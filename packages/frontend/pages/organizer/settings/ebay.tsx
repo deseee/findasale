@@ -17,6 +17,7 @@ import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
 import { useToast } from '../../../components/ToastContext';
 import EbayCategoryPicker from '../../../components/EbayCategoryPicker';
+import { loginPath } from '../../../lib/loginArrival';
 
 // Type definitions
 // Mirrors PolicyClassification in packages/backend/src/utils/ebayPolicyParser.ts.
@@ -385,7 +386,7 @@ const EbayPolicySetupPage = () => {
   // Fetch setup data on mount
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
       return;
     }
 

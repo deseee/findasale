@@ -56,7 +56,7 @@ const BulkPriceModal: React.FC<BulkPriceModalProps> = ({
       <div className="bg-white dark:bg-gray-800 rounded-lg p-6 max-w-sm mx-4 shadow-xl">
         <h3 id="bulk-price-modal-title" className="text-lg font-bold text-warm-900 dark:text-gray-100 mb-4">Update Prices</h3>
 
-        <p className="text-warm-700 mb-6 text-sm">
+        <p className="text-warm-700 dark:text-warm-300 mb-6 text-sm">
           Updating {selectedCount} item{selectedCount !== 1 ? 's' : ''}
         </p>
 
@@ -74,7 +74,7 @@ const BulkPriceModal: React.FC<BulkPriceModalProps> = ({
               }}
               className="w-4 h-4 text-amber-600"
             />
-            <span className="text-warm-700 font-medium">Set Fixed Price</span>
+            <span className="text-warm-700 dark:text-warm-300 font-medium">Set Fixed Price</span>
           </label>
 
           <label className="flex items-center gap-3 cursor-pointer">
@@ -89,13 +89,13 @@ const BulkPriceModal: React.FC<BulkPriceModalProps> = ({
               }}
               className="w-4 h-4 text-amber-600"
             />
-            <span className="text-warm-700 font-medium">Apply Discount %</span>
+            <span className="text-warm-700 dark:text-warm-300 font-medium">Apply Discount %</span>
           </label>
         </div>
 
         {/* Value Input */}
         <div className="mb-6">
-          <label className="block text-sm font-medium text-warm-700 mb-2">
+          <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
             {priceType === 'fixed' ? 'New Price ($)' : 'Discount (%)'}
           </label>
           <input
@@ -110,12 +110,12 @@ const BulkPriceModal: React.FC<BulkPriceModalProps> = ({
             }}
             placeholder={priceType === 'fixed' ? '25.00' : '-10'}
             step={priceType === 'fixed' ? '0.01' : '1'}
-            className="w-full px-3 py-2 border border-warm-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+            className="w-full px-3 py-2 border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 rounded text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
             disabled={loading}
             aria-label={priceType === 'fixed' ? 'New price in dollars' : 'Discount percentage'}
           />
           {priceType === 'discount' && (
-            <p className="text-xs text-warm-600 mt-1">
+            <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">
               Positive = price increase, Negative = price decrease
             </p>
           )}
@@ -133,7 +133,7 @@ const BulkPriceModal: React.FC<BulkPriceModalProps> = ({
           <button
             onClick={onClose}
             disabled={loading}
-            className="px-4 py-2 border border-warm-300 text-warm-700 rounded hover:bg-warm-50 disabled:opacity-50"
+            className="px-4 py-2 border border-warm-300 text-warm-700 dark:text-warm-300 rounded hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50"
           >
             Cancel
           </button>

@@ -3,8 +3,8 @@
  */
 const mockSearch = { findMany: jest.fn(), updateMany: jest.fn() };
 const mockWait = { findMany: jest.fn(), updateMany: jest.fn() };
-const mockItem = { findMany: jest.fn() };
-const mockSale = { findMany: jest.fn() };
+const mockItem = { findMany: jest.fn(), count: jest.fn() };
+const mockSale = { findMany: jest.fn(), count: jest.fn() };
 const mockSend = jest.fn();
 const mockIsSuppressed = jest.fn();
 
@@ -113,6 +113,31 @@ describe('sending', () => {
     expect(arg.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
   });
 
+  it('says how many more match beside the ones listed, with a link to each search, and counts only when there can be more', async () => {
+    const lamps = Array.from({ length: 8 }, (_, i) => ({ id: `i${i}`, title: `Lamp ${i}`, price: 25, sale: { title: 'S', city: 'Paw Paw', state: 'MI' } }));
+    const alerts = [searchRow('s1', 'a@gmail.com', 'brass lamp'), searchRow('s2', 'a@gmail.com', 'lamp')];
+    mockItem.findMany.mockResolvedValue(lamps);
+    mockItem.count.mockResolvedValue(47);
+    mockSearch.findMany.mockResolvedValueOnce(alerts).mockResolvedValue([]);
+    await runNotifyMeSender(t0);
+    expect(mockItem.count).toHaveBeenCalledTimes(1);
+    expect(mockItem.count.mock.calls[0][0].where).toEqual({ OR: mockItem.findMany.mock.calls.map(([args]) => args.where) });
+    expect(mockSale.count).not.toHaveBeenCalled();
+    const { html, text } = mockSend.mock.calls[0][0];
+    for (const body of [html, text]) {
+      expect(body).toContain('and 39 more items');
+      expect(body).toMatch(/search\?q=brass%20lamp&(amp;)?tab=items/);
+      expect(body).toMatch(/search\?q=lamp&(amp;)?tab=items/);
+    }
+
+    mockItem.findMany.mockResolvedValue(lamps.slice(0, 1));
+    mockItem.count.mockClear();
+    mockSearch.findMany.mockResolvedValueOnce(alerts).mockResolvedValue([]);
+    await runNotifyMeSender(t0);
+    expect(mockItem.count).not.toHaveBeenCalled();
+    expect(mockSend.mock.calls[1][0].html).not.toMatch(/ more items?\b/);
+  });
+
   it('skips a person who was already emailed in the last 24 hours', async () => {
     mockSearch.findMany
       .mockResolvedValueOnce([searchRow('s1', 'a@gmail.com', 'lamp')])
@@ -155,7 +180,7 @@ describe('sending', () => {
     mockSearch.findMany.mockResolvedValueOnce([row]).mockResolvedValueOnce([]).mockResolvedValueOnce([row]).mockResolvedValue([]);
     await runNotifyMeSender(t0);
     await runNotifyMeSender(t0);
-    const wheres = mockItem.findMany.mock.calls.map((c) => c[0].where.createdAt.gt.toISOString());
+    const wheres = mockItem.findMany.mock.calls.map((c) => c[0].where.AND.find((gate: any) => gate.OR?.[0].createdAt).OR[0].createdAt.gt.toISOString());
     expect(wheres).toEqual(['2026-09-25T00:00:00.000Z', '2026-09-25T00:00:00.000Z']);
     expect(mockSend).toHaveBeenCalledTimes(2);
   });

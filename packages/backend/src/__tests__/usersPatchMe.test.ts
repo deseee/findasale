@@ -103,6 +103,7 @@ describe('profileSlug', () => {
     mockPrisma.user.findUnique.mockResolvedValue({ profileSlug: null, guildXp: 5000 });
     mockGetSpendableXp.mockResolvedValue(5000);
     mockTx.user.findUnique.mockResolvedValue({ profileSlug: null });
+    mockTx.user.update.mockResolvedValue({ id: 'u1', profileSlug: 'cool-slug', guildXp: -20 }); // a refund came after the XP was spent
     mockSpendXp.mockResolvedValue(true);
     const res = await call({ profileSlug: 'cool-slug' });
     expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
@@ -113,7 +114,7 @@ describe('profileSlug', () => {
     expect(mockSpendXp.mock.calls[0][4]).toBe(mockTx); // 5th arg is the transaction client
     expect(mockTx.user.update).toHaveBeenCalledTimes(1);
     expect(mockPrisma.user.update).not.toHaveBeenCalled(); // no separate, non-transactional write
-    expect(res.json).toHaveBeenCalledWith({ id: 'u1', profileSlug: 'cool-slug' });
+    expect(res.json).toHaveBeenCalledWith({ id: 'u1', profileSlug: 'cool-slug', guildXp: 0 }); // nobody is shown less than 0
   });
 
   it('a taken slug (P2002 inside the transaction) is a 409 and the spend only ever ran on the tx client, so it rolls back', async () => {
@@ -281,5 +282,44 @@ describe('POST /users/setup-organizer address policy (2026-12-27)', () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     await setup()(reqFor('someone@gmail.com'), makeRes());
     expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GET /users/:id/rank-info', () => {
+  const INCLUDED = 'Hunt Pass included free: see Rare and Legendary items right away';
+  const rankInfo = async (member: any, viewerId: string): Promise<any> => {
+    const utils = jest.requireMock('../utils/rankUtils') as { getRankProgressInfo: jest.Mock; getRankBenefits: jest.Mock };
+    const real = jest.requireActual('../utils/rankUtils') as Record<string, (...a: any[]) => any>;
+    utils.getRankProgressInfo.mockImplementation((...a: any[]) => real.getRankProgressInfo(...a));
+    utils.getRankBenefits.mockImplementation((...a: any[]) => real.getRankBenefits(...a));
+    mockPrisma.user.findUnique.mockResolvedValue({ id: 'm1', guildXp: 0, rankUpHistory: [], fraudSuspect: false, suspendedAt: null, deletedAt: null, ...member });
+    const route = mockRoutes.find((x) => x.method === 'get' && x.path === '/:id/rank-info');
+    const res = makeRes();
+    await route.handlers[route.handlers.length - 1]({ user: { id: viewerId }, params: { id: 'm1' } }, res);
+    return res.json.mock.calls[0][0];
+  };
+  const perksOf = async (member: any, viewerId: string): Promise<string[]> => (await rankInfo(member, viewerId)).perksUnlocked;
+
+  it('only the member themself sees their XP and when they ranked up', async () => {
+    const rankUpHistory = [{ rank: 'SCOUT', timestamp: '2026-11-01T00:00:00.000Z', xpAtTime: 510 }];
+    const member = { explorerRank: 'SCOUT', guildXp: 800, rankUpHistory };
+    expect(await rankInfo(member, 'm1')).toMatchObject({ currentRank: 'SCOUT', guildXp: 800, xpToNextRank: 1200, rankUpHistory });
+    const other = await rankInfo(member, 'someone');
+    expect(other.currentRank).toBe('SCOUT');
+    for (const key of ['guildXp', 'xpToNextRank', 'percentToNextRank', 'rankUpHistory']) expect(other).not.toHaveProperty(key);
+  });
+
+  it('other viewers see the same perks for every Grandmaster, so a flag never shows', async () => {
+    const plain = await perksOf({ explorerRank: 'GRANDMASTER' }, 'someone');
+    expect(plain).toContain(INCLUDED);
+    for (const flag of [{ fraudSuspect: true }, { suspendedAt: new Date() }]) {
+      expect(await perksOf({ explorerRank: 'GRANDMASTER', ...flag }, 'someone')).toEqual(plain);
+    }
+    expect(await perksOf({ explorerRank: 'SAGE' }, 'someone')).not.toContain(INCLUDED);
+  });
+
+  it("the member's own list follows the pass they really have", async () => {
+    expect(await perksOf({ explorerRank: 'GRANDMASTER' }, 'm1')).toContain(INCLUDED);
+    expect(await perksOf({ explorerRank: 'GRANDMASTER', fraudSuspect: true }, 'm1')).not.toContain(INCLUDED);
   });
 });

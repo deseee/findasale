@@ -5,7 +5,8 @@
  *   3. the trail's organizer and their workspace team may check in but earn 0 XP and no completion bonus
  *   4. check-in refused for a stop of another trail (404), an inactive trail, a private trail (unless owner),
  *      and an impossible jump since the user's previous trail check-in (QR-scan speed thresholds)
- *   5. at most 150 trail XP per user per UTC day; past the cap check-ins still count but award 0
+ *   5. at most 150 trail XP per user per UTC day, and MONTHLY_XP_CAPS.TRAIL a month; past a cap check-ins still count but
+ *      award 0
  * Plus the legit path: a normal shopper completing a 3-stop trail earns 3 + 3 + 3 + 40.
  *
  * The database is a small in-memory model; awardXp is recorded, not executed.
@@ -19,9 +20,10 @@ const db: {
   checkIns: Row[];
   points: Row[];
   completions: Row[];
+  photos: Row[];
   organizers: Row[];
   teamUserIds: Set<string>;
-} = { stops: [], trails: [], checkIns: [], points: [], completions: [], organizers: [], teamUserIds: new Set() };
+} = { stops: [], trails: [], checkIns: [], points: [], completions: [], photos: [], organizers: [], teamUserIds: new Set() };
 
 let clock = 0;
 const mockPrisma: any = {
@@ -32,7 +34,7 @@ const mockPrisma: any = {
   treasureTrail: {
     findUnique: jest.fn(async ({ where }: any) => {
       const t = db.trails.find((x) => x.id === where.id);
-      return t ? { ...t, stops: db.stops.filter((s) => s.trailId === t.id).map((s) => ({ order: s.order ?? 0 })) } : null;
+      return t ? { ...t, organizer: db.organizers.find((o) => o.id === t.organizerId) ?? null, stops: db.stops.filter((s) => s.trailId === t.id).map((s) => ({ order: s.order ?? 0 })) } : null;
     }),
     create: jest.fn(async ({ data }: any) => ({ id: 'new-trail', ...data, stops: [] })),
     update: jest.fn(async () => ({})),
@@ -63,6 +65,7 @@ const mockPrisma: any = {
       db.checkIns.push(row);
       return row;
     }),
+    update: jest.fn(async ({ where, data }: any) => Object.assign(db.checkIns.find((c) => c.id === where.id) as Row, data)),
   },
   pointsTransaction: {
     aggregate: jest.fn(async ({ where }: any) => ({
@@ -77,7 +80,18 @@ const mockPrisma: any = {
     findUnique: jest.fn(async ({ where }: any) => db.completions.find((c) => c.trailId === where.trailId_userId.trailId && c.userId === where.trailId_userId.userId) ?? null),
     create: jest.fn(async ({ data }: any) => { db.completions.push(data); return data; }),
   },
+  trailPhoto: {
+    findFirst: jest.fn(async ({ where }: any) => db.photos.find((p) => p.stopId === where.stopId && p.userId === where.userId) ?? null),
+    create: jest.fn(async ({ data }: any) => { db.photos.push(data); return data; }),
+  },
   user: { findUnique: jest.fn(async () => ({ guildXp: 500 })) },
+};
+/** One member's locked work runs one after the other, as with the advisory lock. */
+let mockLock: Promise<unknown> = Promise.resolve();
+const mockWithLock = (_userId: string, fn: (tx: any) => Promise<any>) => {
+  const run = mockLock.then(() => fn(mockPrisma));
+  mockLock = run.catch(() => undefined);
+  return run;
 };
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 
@@ -85,9 +99,13 @@ const mockAwardXp = jest.fn(async (userId: string, type: string, points: number)
   db.points.push({ userId, type, points, createdAt: new Date() });
   return {};
 });
+let mockLeftThisMonth = Number.MAX_SAFE_INTEGER;
 jest.mock('../services/xpService', () => ({
+  checkMonthlyXpCap: jest.fn(async (_userId: string, type: string) => (type === 'TRAIL' ? mockLeftThisMonth : 0)),
   awardXp: (...a: any[]) => (mockAwardXp as any)(...a),
-  applyHuntPassMultiplier: jest.fn(async (_u: string, base: number) => base),
+  awardCappedXp: (...a: any[]) => (mockAwardXp as any)(...a),
+  XP_AWARDS: { ORG_TRAIL_COMPLETION: 15 },
+  withUserXpLock: (userId: string, fn: any) => mockWithLock(userId, fn),
   spendXp: jest.fn(async () => true),
   getSpendableXp: jest.fn(async () => 500),
 }));
@@ -96,7 +114,7 @@ jest.mock('../services/qrScanGuardService', () => ({ qrScanConfig: () => ({ maxS
 jest.mock('../lib/publicSaleGate', () => ({ GATE_ORGANIZER_SELECT: {}, gateSalesForViewer: jest.fn() }));
 jest.mock('../lib/saleLocationPrivacy', () => ({ redactSaleLocation: jest.fn() }));
 
-import { checkInAtStop, addStop, createTrail } from '../controllers/trailController';
+import { checkInAtStop, addStop, createTrail, estimatedTrailXp, getMyTrails, getTrail, listTrails, postStopPhoto } from '../controllers/trailController';
 
 const HERE = { latitude: 42.2178, longitude: -85.8911 }; // Paw Paw, MI
 const FAR = { latitude: 41.8781, longitude: -87.6298 }; // Chicago, ~170 km away
@@ -117,6 +135,7 @@ const pointsFor = (userId: string) => db.points.filter((p) => p.userId === userI
 beforeEach(() => {
   jest.clearAllMocks();
   clock = 0;
+  mockLeftThisMonth = Number.MAX_SAFE_INTEGER;
   db.stops = [
     { id: 's1', trailId: 't1', ...HERE, baseXp: 3, order: 0 },
     { id: 's2', trailId: 't1', ...HERE, baseXp: 3, order: 1 },
@@ -133,6 +152,7 @@ beforeEach(() => {
   db.checkIns = [];
   db.points = [];
   db.completions = [];
+  db.photos = [];
   db.organizers = [{ id: 'org1', userId: 'owner-user' }];
   db.teamUserIds = new Set(['staff-user']);
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -148,7 +168,81 @@ describe('legit path', () => {
     expect(r3.body).toEqual(expect.objectContaining({ completionTriggered: true, completionBonusXp: 40 }));
     expect(pointsFor('shopper')).toEqual(['TRAIL_STOP_CHECKIN:3', 'TRAIL_STOP_CHECKIN:3', 'TRAIL_STOP_CHECKIN:3', 'TRAIL_COMPLETION:40']);
     expect(db.completions[0]).toEqual(expect.objectContaining({ completionBonusXp: 40, totalXpEarned: 49 }));
-    expect(pointsFor('org1')).toEqual(['TRAIL_COMPLETION:15']); // the organizer's per-completion reward is unchanged
+    // The organizer's per-completion reward goes to their account (never to the Organizer row id), as its own type.
+    expect(pointsFor('owner-user')).toEqual(['ORG_TRAIL_COMPLETION:15']);
+    expect(pointsFor('org1')).toEqual([]);
+  });
+});
+
+describe('the XP shown before the walk', () => {
+  it('is what a shopper is paid for walking the whole trail, whether it has more stops than it takes to finish or not', async () => {
+    for (const [trailId, minStopsRequired, stops] of [['t1', 3, 3], ['t1', 3, 5], ['t1', 5, 5], ['t1', 5, 4]] as const) {
+      db.checkIns = []; db.points = []; db.completions = [];
+      db.trails.find((t) => t.id === trailId)!.minStopsRequired = minStopsRequired;
+      db.stops = Array.from({ length: stops }, (_, i) => ({ id: `w${i}`, trailId, ...HERE, baseXp: 3, order: i }));
+      for (const stop of db.stops) await checkIn('shopper', trailId, stop.id);
+      const paid = db.points.filter((p) => p.userId === 'shopper').reduce((sum, p) => sum + p.points, 0);
+      expect([stops, minStopsRequired, estimatedTrailXp(stops, minStopsRequired)]).toEqual([stops, minStopsRequired, paid]);
+    }
+    expect(estimatedTrailXp(3, 3)).toBe(49);
+  });
+
+  it('comes with every trail that is listed or opened, and each stop says 3', async () => {
+    const trail = { id: 't1', isPublic: true, minStopsRequired: 3, organizer: null, sale: null, stops: [{ id: 's1', baseXp: 1000000 }, { id: 's2', baseXp: 3 }, { id: 's3', baseXp: 3 }] };
+    mockPrisma.treasureTrail.findMany = jest.fn(async () => [trail]);
+    mockPrisma.treasureTrail.count = jest.fn(async () => 1);
+    mockPrisma.treasureTrail.findUnique.mockResolvedValueOnce(trail);
+    const open = async (handler: any) => {
+      const res = makeRes();
+      await handler({ params: { trailId: 't1' }, query: {}, user: { id: 'shopper' } }, res);
+      return res.body;
+    };
+    expect((await open(listTrails)).trails[0].estimatedXp).toBe(49);
+    expect(await open(getMyTrails)).toMatchObject({ total: 1, trails: [{ estimatedXp: 49 }] });
+    const opened = await open(getTrail);
+    expect(opened.estimatedXp).toBe(49);
+    expect(opened.stops.map((stop: Row) => stop.baseXp)).toEqual([3, 3, 3]);
+  });
+});
+
+describe('a completion that failed after its last check-in', () => {
+  const failOnce = () => mockPrisma.trailCompletion.create.mockRejectedValueOnce(new Error('connection lost'));
+
+  it('is made up for by the next try, and paid once', async () => {
+    await checkIn('shopper', 't1', 's1');
+    await checkIn('shopper', 't1', 's2');
+    failOnce();
+    expect((await checkIn('shopper', 't1', 's3')).statusCode).toBe(500);
+    expect(db.checkIns).toHaveLength(3); // the check-in itself was stored
+    expect(db.completions).toHaveLength(0);
+
+    const again = await checkIn('shopper', 't1', 's3');
+    expect(again.statusCode).toBe(200);
+    expect(again.body).toEqual({ xpAwarded: 0, completionTriggered: true, completionBonusXp: 40, totalXpAtStop: 0 });
+    expect(db.completions[0]).toEqual(expect.objectContaining({ completionBonusXp: 40, totalXpEarned: 49 }));
+
+    for (const stop of ['s1', 's3']) expect((await checkIn('shopper', 't1', stop)).statusCode).toBe(409);
+    expect(db.checkIns).toHaveLength(3);
+    expect(db.completions).toHaveLength(1);
+    expect(pointsFor('shopper')).toEqual(['TRAIL_STOP_CHECKIN:3', 'TRAIL_STOP_CHECKIN:3', 'TRAIL_STOP_CHECKIN:3', 'TRAIL_COMPLETION:40']);
+    expect(pointsFor('owner-user')).toEqual(['ORG_TRAIL_COMPLETION:15']);
+  });
+
+  it('two tries at the same moment pay it once', async () => {
+    for (const stop of ['s1', 's2']) await checkIn('shopper', 't1', stop);
+    failOnce();
+    await checkIn('shopper', 't1', 's3');
+    const tries = await Promise.all([checkIn('shopper', 't1', 's3'), checkIn('shopper', 't1', 's3')]);
+    expect(tries.map((res) => res.statusCode).sort()).toEqual([200, 409]);
+    expect(pointsFor('shopper').filter((paid) => paid.startsWith('TRAIL_COMPLETION'))).toEqual(['TRAIL_COMPLETION:40']);
+  });
+
+  it('a repeat before the trail is done stays a 409', async () => {
+    await checkIn('shopper', 't1', 's1');
+    const again = await checkIn('shopper', 't1', 's1');
+    expect(again.statusCode).toBe(409);
+    expect(again.body).toEqual({ message: 'Already checked in at this stop.' });
+    expect(db.completions).toHaveLength(0);
   });
 });
 
@@ -243,6 +337,39 @@ describe('rule 5: 150 trail XP per UTC day', () => {
     expect(db.completions).toHaveLength(1);
     const today = db.points.filter((p) => p.userId === 'shopper').reduce((s, p) => s + p.points, 0);
     expect(today).toBe(150);
+  });
+
+  it('check-ins at the same moment share one cap, and the last two stops complete the trail once', async () => {
+    db.points.push({ userId: 'shopper', type: 'TRAIL_COMPLETION', points: 146, createdAt: new Date() });
+    const results = await Promise.all(['s1', 's2', 's3'].map((stop) => checkIn('shopper', 't1', stop)));
+    expect(results.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+    expect(db.points.filter((p) => p.userId === 'shopper').reduce((sum, p) => sum + p.points, 0)).toBe(150);
+    expect(db.completions).toHaveLength(1);
+    expect(results.filter((r) => r.body.completionTriggered)).toHaveLength(1);
+    expect(pointsFor('owner-user')).toEqual(['ORG_TRAIL_COMPLETION:15']);
+  });
+
+  it('two uploads of a stop photo at the same moment pay once', async () => {
+    await checkIn('shopper', 't1', 's1');
+    const post = async () => {
+      const res = makeRes();
+      await postStopPhoto({ params: { trailId: 't1', stopId: 's1' }, body: { cloudinaryUrl: 'u', cloudinaryId: 'c' }, user: { id: 'shopper' } } as any, res);
+      return res;
+    };
+    const [first, second] = await Promise.all([post(), post()]);
+    expect([first.statusCode, second.statusCode]).toEqual([201, 409]);
+    expect(first.body.xpAwarded).toBe(2);
+    expect(pointsFor('shopper')).toEqual(['TRAIL_STOP_CHECKIN:3', 'TRAIL_STOP_CHECKIN:2']);
+  });
+
+  it('the monthly limit holds the same way: what is left is paid, and the trail still completes', async () => {
+    mockLeftThisMonth = 2;
+    const r1 = await checkIn('shopper', 't1', 's1');
+    mockLeftThisMonth = 0;
+    const r2 = await checkIn('shopper', 't1', 's2');
+    const r3 = await checkIn('shopper', 't1', 's3');
+    expect([r1.body.xpAwarded, r2.body.xpAwarded, r3.body.xpAwarded]).toEqual([2, 0, 0]);
+    expect(r3.body).toMatchObject({ completionTriggered: true, completionBonusXp: 0 });
   });
 
   it('XP earned before today does not count against the cap', async () => {

@@ -37,7 +37,7 @@ export interface PublicExplorerPassport {
     name: string;
     collectorTitle: string | null;
     explorerRank: 'INITIATE' | 'SCOUT' | 'RANGER' | 'SAGE' | 'GRANDMASTER';
-    guildXp: number;
+    guildXp?: number; // only on the member's own profile
   };
 }
 

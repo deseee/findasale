@@ -34,25 +34,27 @@ jobs:
       - name: Install dependencies
         run: pnpm install --filter database
 
+      # Refuses any pending or failed migration that is not in `expected`, and fails if `migrate status` itself failed
+      # (it also exits 1 for normal states, so the script reads what it listed).
       - name: Check pending migrations
         working-directory: packages/database
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           EXPECTED: ${{ inputs.expected }}
-        run: |
-          set +e
-          npx prisma migrate status > status.txt 2>&1
-          set -e
-          cat status.txt
-          # Prisma lists pending migration names one per line after the "...not yet been applied:" header, ending at a blank line.
-          pending=$(awk '/not yet been applied/{f=1;next} f && NF==0 {exit} f {gsub(/[[:space:]]/,""); print}' status.txt | sort -u)
-          echo "Pending: ${pending:-none}"
-          for m in $pending; do
-            case ",${EXPECTED// /}," in
-              *",$m,"*) ;;
-              *) echo "::error::Pending migration $m is not in the expected list; refusing to apply."; exit 1 ;;
-            esac
-          done
+        run: node scripts/check-pending-migrations.js
+
+      # A cancelled or failed legendary-hold migration would block every later deploy (P3009). Only those two
+      # re-runnable migrations (z20261229000001 and z20261229000002) are ever marked rolled back, and each only when it
+      # is in the expected list.
+      # Re-running right after a cancelled job: the old database session may still be running and holding Prisma's
+      # migration lock (deploy would stop with P1002). The script waits up to 6 minutes for it; if it is still held,
+      # wait a few minutes and re-run.
+      - name: Recover a failed legendary-hold migration
+        working-directory: packages/database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EXPECTED: ${{ inputs.expected }}
+        run: node scripts/resolve-failed-backfill.js
 
       - name: Apply migrations
         working-directory: packages/database

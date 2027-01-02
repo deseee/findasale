@@ -62,7 +62,7 @@ const SaleFloorMap: React.FC<SaleFloorMapProps> = ({ items, onRoomClick }) => {
             <div className="mt-1.5 text-xs" style={{ color: 'rgba(26,24,20,0.5)' }}>
               {count === 1 ? '1 item' : `${count} items`}
               {onRoomClick && (
-                <span className="ml-1 opacity-0 group-hover:opacity-100 transition-opacity"> · tap to filter</span>
+                <span className="ml-1 can-hover:opacity-0 can-hover:group-hover:opacity-100 transition-opacity"> · tap to filter</span>
               )}
             </div>
           </button>

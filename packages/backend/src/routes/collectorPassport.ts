@@ -3,7 +3,7 @@
  */
 
 import express from 'express';
-import { authenticate } from '../middleware/auth';
+import { authenticate, optionalAuthenticate } from '../middleware/auth';
 import {
   getMyPassport,
   updateMyPassport,
@@ -18,7 +18,7 @@ router.get('/my', authenticate, getMyPassport);
 router.patch('/my', authenticate, updateMyPassport);
 router.get('/matches', authenticate, getMyMatches);
 
-// Public routes
-router.get('/users/:userId', getPublicPassportEndpoint);
+// Public routes (a signed-in member also gets their own XP on their own profile)
+router.get('/users/:userId', optionalAuthenticate, getPublicPassportEndpoint);
 
 export default router;

@@ -71,7 +71,7 @@ const ReputationBadge: React.FC<ReputationBadgeProps> = ({
   if (isNew) {
     // New organizer badge variant
     return (
-      <div className={`inline-flex items-center gap-2 ${sizeClasses[size]} font-medium`}>
+      <div className={`inline-flex flex-wrap items-center gap-2 ${sizeClasses[size]} font-medium`}>
         <div className="inline-flex gap-0.5">
           {stars}
         </div>
@@ -92,7 +92,7 @@ const ReputationBadge: React.FC<ReputationBadgeProps> = ({
         {normalizedScore.toFixed(1)}
       </span>
       {showCount && saleCount > 0 && (
-        <span className="text-xs text-warm-500 dark:text-warm-500">
+        <span className="text-xs text-warm-500 dark:text-warm-400">
           ({saleCount} sales)
         </span>
       )}

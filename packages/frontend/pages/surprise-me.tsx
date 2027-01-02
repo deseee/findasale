@@ -9,6 +9,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
 import api from '../lib/api';
+import { useAuth } from '../components/AuthContext';
 import { getItemImageUrl, isCloudinaryUrl } from '../lib/imageUtils';
 
 const CATEGORIES = [
@@ -55,12 +56,14 @@ const formatPrice = (price: number | null) =>
     : 'Price TBD';
 
 const SurpriseMePage = () => {
+  const { user, isLoading: sessionLoading } = useAuth();
   const [maxPrice, setMaxPrice] = useState('');
   const [category, setCategory] = useState('');
   const [seed, setSeed] = useState(0); // bumping this triggers a re-fetch for new random results
 
-  const { data, isLoading, isError, isFetching } = useQuery<SerendipityResponse>({
-    queryKey: ['serendipity', maxPrice, category, seed],
+  const { data, isPending: isLoading, isError, isFetching } = useQuery<SerendipityResponse>({
+    // Per person: a pass or a rank opens items early, so one member's finds are never shown to the next.
+    queryKey: ['serendipity', user?.id ?? null, maxPrice, category, seed],
     queryFn: async () => {
       const params: Record<string, string> = { limit: '12' };
       if (maxPrice) params.maxPrice = maxPrice;
@@ -68,6 +71,7 @@ const SurpriseMePage = () => {
       const res = await api.get('/search/random', { params });
       return res.data as SerendipityResponse;
     },
+    enabled: !sessionLoading, // until then a member's finds would be kept as the signed-out ones
     staleTime: 0, // always fresh. Serendipity means new results each time
   });
 
@@ -87,7 +91,7 @@ const SurpriseMePage = () => {
 
       <main className="container mx-auto px-4 py-8">
         {/* Breadcrumb */}
-        <nav className="text-sm text-warm-400 mb-6 flex items-center gap-2">
+        <nav className="text-sm text-warm-500 mb-6 flex items-center gap-2">
           <Link href="/" className="hover:text-amber-600">
             Home
           </Link>

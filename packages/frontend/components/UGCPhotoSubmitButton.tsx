@@ -78,10 +78,10 @@ export default function UGCPhotoSubmitButton({
           <div className="bg-white dark:bg-warm-800 rounded-lg shadow-xl max-w-md w-full">
             {/* Header */}
             <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-              <h2 className="text-xl font-semibold text-gray-900">Tag Your Find</h2>
+              <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Tag Your Find</h2>
               <button
                 onClick={() => setIsOpen(false)}
-                className="text-gray-400 hover:text-gray-600 text-2xl"
+                className="text-gray-500 dark:text-gray-400 hover:text-gray-600 text-2xl"
               >
                 ×
               </button>
@@ -91,7 +91,7 @@ export default function UGCPhotoSubmitButton({
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               {/* Photo URL */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Photo URL
                 </label>
                 <input
@@ -99,7 +99,7 @@ export default function UGCPhotoSubmitButton({
                   value={photoUrl}
                   onChange={(e) => setPhotoUrl(e.target.value)}
                   placeholder="https://example.com/photo.jpg"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   required
                   aria-label="Photo URL"
                 />
@@ -107,7 +107,7 @@ export default function UGCPhotoSubmitButton({
 
               {/* Caption */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Caption (optional)
                 </label>
                 <textarea
@@ -115,14 +115,14 @@ export default function UGCPhotoSubmitButton({
                   onChange={(e) => setCaption(e.target.value)}
                   placeholder="Tell us about your find..."
                   rows={3}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
                   aria-label="Photo caption"
                 />
               </div>
 
               {/* Tags */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Tags (comma-separated, optional)
                 </label>
                 <input
@@ -130,7 +130,7 @@ export default function UGCPhotoSubmitButton({
                   value={tagsInput}
                   onChange={(e) => setTagsInput(e.target.value)}
                   placeholder="e.g., vintage, furniture, mid-century"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   aria-label="Photo tags comma-separated"
                 />
               </div>
@@ -148,7 +148,7 @@ export default function UGCPhotoSubmitButton({
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
-                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors font-medium"
+                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
                 >
                   Cancel
                 </button>
@@ -156,7 +156,7 @@ export default function UGCPhotoSubmitButton({
                   type="submit"
                   disabled={submitMutation.isPending}
                   className="flex-1 px-4 py-2 text-white rounded-lg hover:opacity-90 transition-opacity font-medium disabled:opacity-50"
-                  style={{ backgroundColor: '#8FB897' }}
+                  style={{ backgroundColor: '#3E6E53' }}
                 >
                   {submitMutation.isPending ? 'Submitting...' : 'Submit Photo'}
                 </button>

@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { effectiveRank, RANK_SELECT, shownXp } from '../lib/explorerRank';
 import { spendXp, getSpendableXp, XP_SINKS } from '../services/xpService';
 import {
   MAX_CREW_MEMBERS,
@@ -48,8 +49,7 @@ const USER_PUBLIC_SELECT = {
   id: true,
   name: true,
   profileSlug: true,
-  guildXp: true,
-  explorerRank: true,
+  ...RANK_SELECT, // guildXp is shown, the rest only gives the rank
   notificationPrefs: true, // only read to apply the public-name opt-in gate; never returned
 } as const;
 
@@ -251,7 +251,7 @@ export async function createCrew(req: AuthRequest, res: Response) {
       memberCount: crew.memberCount,
       createdAt: crew.createdAt,
       xpSpent: cost,
-      remainingXp: after?.guildXp ?? null,
+      remainingXp: after ? shownXp(after.guildXp) : null,
     });
   } catch (error: any) {
     if (sendRuleError(res, error)) return;
@@ -282,7 +282,7 @@ export async function listCrews(req: AuthRequest, res: Response) {
       prisma.crew.count({ where }),
       prisma.crew.findMany({
         where,
-        orderBy: [{ memberCount: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ memberCount: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         select: {
@@ -382,7 +382,7 @@ export async function getMyCrews(req: AuthRequest, res: Response) {
         creationCost: XP_SINKS.CREW_CREATION,
       },
       xp: {
-        guildXp: me?.guildXp ?? 0,
+        guildXp: shownXp(me?.guildXp),
         spendable,
       },
     });
@@ -426,8 +426,8 @@ export async function getCrew(req: any, res: Response) {
         name: ident.name,
         profileSlug: ident.profileSlug,
         profilePublic: ident.profilePublic,
-        guildXp: u.guildXp,
-        explorerRank: u.explorerRank,
+        guildXp: shownXp(u.guildXp),
+        explorerRank: effectiveRank(u),
       };
     };
 
@@ -498,8 +498,8 @@ export async function getCrewLeaderboard(req: any, res: Response) {
             name: ident.name,
             profileSlug: ident.profileSlug,
             profilePublic: ident.profilePublic,
-            guildXp: m.user?.guildXp ?? 0,
-            explorerRank: m.user?.explorerRank ?? 'INITIATE',
+            guildXp: shownXp(m.user?.guildXp),
+            explorerRank: effectiveRank(m.user),
           },
         };
       }),
@@ -785,7 +785,7 @@ export async function getCrewFeed(req: any, res: Response) {
       },
       include: {
         user: {
-          select: { id: true, name: true, profileSlug: true, explorerRank: true, notificationPrefs: true },
+          select: { id: true, name: true, profileSlug: true, ...RANK_SELECT, notificationPrefs: true },
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -810,7 +810,7 @@ export async function getCrewFeed(req: any, res: Response) {
             name: ident.name,
             profileSlug: ident.profileSlug,
             profilePublic: ident.profilePublic,
-            explorerRank: p.user?.explorerRank,
+            explorerRank: p.user ? effectiveRank(p.user) : undefined,
           },
         };
       }),

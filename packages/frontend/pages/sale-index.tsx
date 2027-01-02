@@ -133,7 +133,7 @@ export default function SaleIndexPage({
             )}
 
             {generatedAt && (
-              <p className="mt-4 text-xs text-warm-400 dark:text-warm-500">
+              <p className="mt-4 text-xs text-warm-500 dark:text-warm-400">
                 Last updated {formatGeneratedAt(generatedAt)}
               </p>
             )}

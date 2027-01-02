@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Compass } from 'lucide-react';
 import RankBadge, { ExplorerRank } from './RankBadge';
 import RankProgressBar from './RankProgressBar';
+import { grandmasterEarlyAccessPerk } from '../lib/huntPass';
 
 interface RankHeroSectionProps {
   rank: ExplorerRank;
@@ -10,6 +11,7 @@ interface RankHeroSectionProps {
   xpToNext: number;
   userName?: string;
   xpToNextRank?: number; // Amount of XP needed to reach next rank
+  huntPassIncluded?: boolean; // the server says this member's rank includes the pass (huntPassSource 'rank')
 }
 
 // Rank-specific perks (top 4-5 for display)
@@ -38,7 +40,7 @@ const RANK_PERKS: Record<ExplorerRank, string[]> = {
   GRANDMASTER: [
     'Hold items for 90 minutes',
     'All holds auto-confirm',
-    '6-hour early access',
+    grandmasterEarlyAccessPerk(false),
     'Unlimited wishlist',
     'All cosmetics unlocked',
   ],
@@ -78,35 +80,42 @@ const getRankHeroStyles = (rank: ExplorerRank): string => {
   }
 };
 
-// Rank-specific text colors for title and subtitle
+// Rank-specific text colors. The Grandmaster card is dark in both themes, the others follow the theme.
+const THEMED_TEXT = { body: 'text-gray-700 dark:text-gray-200', link: 'text-sage-700 hover:text-sage-900 dark:text-sage-300 dark:hover:text-sage-100' };
 const getRankTextColors = (
   rank: ExplorerRank,
-): { title: string; subtitle: string } => {
+): { title: string; subtitle: string; body: string; link: string } => {
   switch (rank) {
     case 'INITIATE':
       return {
         title: 'text-amber-900 dark:text-amber-200',
-        subtitle: 'text-amber-600 dark:text-amber-400',
+        subtitle: 'text-amber-700 dark:text-amber-400',
+        ...THEMED_TEXT,
       };
     case 'SCOUT':
       return {
         title: 'text-green-900 dark:text-green-200',
-        subtitle: 'text-green-600 dark:text-green-400',
+        subtitle: 'text-green-800 dark:text-green-400',
+        ...THEMED_TEXT,
       };
     case 'RANGER':
       return {
         title: 'text-blue-900 dark:text-blue-200',
-        subtitle: 'text-blue-600 dark:text-blue-400',
+        subtitle: 'text-blue-700 dark:text-blue-300',
+        ...THEMED_TEXT,
       };
     case 'SAGE':
       return {
         title: 'text-purple-900 dark:text-purple-200',
-        subtitle: 'text-purple-600 dark:text-purple-400',
+        subtitle: 'text-purple-700 dark:text-purple-300',
+        ...THEMED_TEXT,
       };
     case 'GRANDMASTER':
       return {
         title: 'text-yellow-400 dark:text-yellow-300',
         subtitle: 'text-yellow-300 dark:text-yellow-400',
+        body: 'text-gray-200',
+        link: 'text-yellow-300 hover:text-yellow-200',
       };
   }
 };
@@ -120,7 +129,7 @@ const NEXT_RANK_PERKS: Record<ExplorerRank, string> = {
   RANGER:
     '75-min holds, 3 concurrent holds, and 4-hour early access',
   SAGE:
-    'auto-confirm holds, 6-hour early access, all cosmetics free',
+    'auto-confirm holds, 6-hour early access, free Hunt Pass so you see Legendary items right away, all cosmetics free',
   GRANDMASTER: 'Peak rank achieved. All perks unlocked 👑',
 };
 
@@ -130,8 +139,11 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
   xpToNext,
   userName = 'Explorer',
   xpToNextRank = 0,
+  huntPassIncluded = false,
 }) => {
-  const perks = RANK_PERKS[rank];
+  const perks = RANK_PERKS[rank].map((perk) =>
+    perk === grandmasterEarlyAccessPerk(false) ? grandmasterEarlyAccessPerk(huntPassIncluded) : perk
+  );
   const displayPerks = perks.slice(0, 4);
   const textColors = getRankTextColors(rank);
   const NEXT_RANK_MAP: Record<ExplorerRank, ExplorerRank | null> = {
@@ -148,10 +160,11 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
   return (
     <div className={`rounded-lg border-2 p-5 mb-4 ${getRankHeroStyles(rank)}`}>
       {/* Header: Rank Badge + Title */}
-      <div className="flex items-start gap-6 mb-6">
+      {/* On a phone the name goes under the badge: beside it there is no room for a longer one */}
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3 mb-6">
         <RankBadge rank={rank} size="lg" />
-        <div className="flex-1">
-          <h1 className={`text-3xl font-bold ${textColors.title} mb-1`}>
+        <div className="flex-1 min-w-[12rem]">
+          <h1 className={`text-3xl font-bold ${textColors.title} mb-1 [overflow-wrap:anywhere]`}>
             {userName}
           </h1>
           <p className={`text-lg ${textColors.subtitle} font-semibold`}>
@@ -167,17 +180,18 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
           nextRankXp={xpToNext}
           currentRank={rank}
           nextRank={NEXT_RANK_MAP[rank]}
+          onDark={rank === 'GRANDMASTER'}
         />
       </div>
 
       {/* Current Rank Perks - Single Line */}
       <div className="mb-4">
-        <p className="text-sm text-sage-600 dark:text-sage-400 mb-3">
+        <p className={`text-sm ${textColors.body} mb-3`}>
           {displayPerks.join(' · ')}
         </p>
         <Link
           href="/shopper/ranks"
-          className="text-sm font-semibold text-sage-700 hover:text-sage-900 dark:text-sage-300 dark:hover:text-sage-100 inline-flex items-center gap-1"
+          className={`text-sm font-semibold ${textColors.link} inline-flex items-center gap-1`}
         >
           See all perks →
         </Link>
@@ -195,8 +209,7 @@ export const RankHeroSection: React.FC<RankHeroSectionProps> = ({
           <div>
             <p className={`text-base font-semibold ${textColors.title}`}>
               {calculatedXpToNext.toLocaleString()} XP to{' '}
-              {nextRank ? nextRank.charAt(0) + nextRank.slice(1).toLowerCase() : 'Grandmaster'}{' '}
-             . Unlock {NEXT_RANK_PERKS[rank]}
+              {nextRank ? nextRank.charAt(0) + nextRank.slice(1).toLowerCase() : 'Grandmaster'}. Unlock {NEXT_RANK_PERKS[rank]}
             </p>
             <p className={`text-xs ${textColors.subtitle}`}>
               {rankXp.toLocaleString()} / {nextRankThreshold.toLocaleString()} XP

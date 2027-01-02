@@ -99,7 +99,7 @@ const WishlistShareButton: React.FC<WishlistShareButtonProps> = ({
     <div className="relative inline-block">
       <button
         onClick={() => setShowShare(!showShare)}
-        className="inline-flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-lg text-sm transition-colors"
+        className="inline-flex items-center gap-2 bg-green-700 hover:bg-green-800 text-white font-semibold py-2 px-4 rounded-lg text-sm transition-colors"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -115,7 +115,7 @@ const WishlistShareButton: React.FC<WishlistShareButtonProps> = ({
       {showShare && (
         <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-warm-800 rounded-lg shadow-lg p-4 z-50 border border-warm-200 dark:border-warm-700">
           <div className="space-y-3">
-            <p className="text-sm text-warm-700 font-medium">Share this wishlist</p>
+            <p className="text-sm text-warm-700 dark:text-warm-300 font-medium">Share this wishlist</p>
 
             {shareUrl && (
               <div className="flex gap-2">

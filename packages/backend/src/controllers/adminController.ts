@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import jwt from 'jsonwebtoken';
 import * as Sentry from '@sentry/node';
 import { AuthRequest } from '../middleware/auth';
@@ -22,6 +23,7 @@ import { releaseAccountQuarantine } from '../services/quarantineService';
 import { dropUserSockets } from '../lib/dropUserSockets';
 import { triggerSaleTakedownRevalidation, citySlugFromCityState } from '../services/revalidationService'; // 2026-10-23: purge a deleted sale's cached public pages
 import { saleDateFields } from '../utils/saleTimeZone';
+import { huntPassFields } from '../lib/huntPass';
 import { escapeHtml } from '../utils/htmlEscape';
 
 // BUG #2: role display helper — the scalar `user.role` (deprecated) can drift out of
@@ -488,7 +490,7 @@ export const getUsers = async (req: AuthRequest, res: Response) => {
           },
           skip,
           take: limit,
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
         tx.user.count({ where }),
       ]);
@@ -932,7 +934,7 @@ export const getSales = async (req: AuthRequest, res: Response) => {
         },
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
       prisma.sale.count({ where }),
     ]);
@@ -1398,7 +1400,7 @@ export const getAdminItems = async (req: AuthRequest, res: Response) => {
         },
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
       prisma.item.count({ where }),
     ]);
@@ -2120,7 +2122,7 @@ export const listAllFraudSignals = async (req: AuthRequest, res: Response) => {
           item: { select: { id: true, title: true } },
           sale: { select: { id: true, title: true, paymentsHeldAt: true, paymentsHeldReason: true } },
         },
-        orderBy: [{ confidenceScore: 'desc' }, { detectedAt: 'desc' }],
+        orderBy: [{ confidenceScore: 'desc' }, { detectedAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limitNum,
       }),
@@ -2276,7 +2278,7 @@ export const listConnectBankFingerprintFlags = async (req: AuthRequest, res: Res
     const [rows, total] = await Promise.all([
       prisma.connectBankFingerprint.findMany({
         where,
-        orderBy: [{ flagged: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ flagged: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limitNum,
       }),
@@ -2581,7 +2583,7 @@ export const getAdminPurchases = async (req: AuthRequest, res: Response) => {
           item: { select: { id: true, title: true } },
           sale: { select: { id: true, title: true, organizerId: true, organizer: { select: { businessName: true } } } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
       }),
@@ -2790,7 +2792,8 @@ export const impersonateUser = async (req: AuthRequest, res: Response) => {
         createdAt: targetUser.createdAt.toISOString(),
         huntPassActive: targetUser.huntPassActive,
         huntPassExpiry: targetUser.huntPassExpiry,
-        guildXp: targetUser.guildXp || 0,
+        ...huntPassFields(targetUser),
+        guildXp: shownXp(targetUser.guildXp),
         impersonatedBy: adminUserId, // trace claim — any action taken during this session is attributable
         // 2026-09-25 (exit-impersonation-adr): req.user here IS the admin (this whole router
         // requires authenticate+requireAdmin before this handler runs), so no extra DB lookup

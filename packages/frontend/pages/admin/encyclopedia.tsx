@@ -214,7 +214,7 @@ const AdminEncyclopedia = () => {
                   </td>
                   <td className="px-6 py-4 text-sm text-warm-600 dark:text-warm-400">
                     {entry.triggerItemId ? (
-                      <a href={`/organizer/items/${entry.triggerItemId}`} className="text-blue-600 dark:text-blue-400 hover:underline">
+                      <a href={`/items/${entry.triggerItemId}`} className="text-blue-600 dark:text-blue-400 hover:underline">
                         Item #{entry.triggerItemId.substring(0, 8)}
                       </a>
                     ) : (
@@ -232,7 +232,7 @@ const AdminEncyclopedia = () => {
                       <button
                         onClick={() => handlePromote(entry.id)}
                         disabled={processingEntryId === entry.id}
-                        className="inline-flex items-center gap-1 px-3 py-1 bg-green-600 hover:bg-green-700 disabled:bg-green-400 disabled:cursor-not-allowed text-white text-xs rounded transition"
+                        className="inline-flex items-center gap-1 px-3 py-1 bg-green-700 hover:bg-green-800 disabled:bg-green-400 disabled:cursor-not-allowed text-white text-xs rounded transition"
                         title="Promote to Published"
                       >
                         <CheckCircle size={14} />

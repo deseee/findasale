@@ -370,3 +370,23 @@ describe('gsfPace', () => {
     expect(gsfMinRequestIntervalMs()).toBe(20000);
   });
 });
+
+// Dec 30 2026: five pages for sales on Jan 1 to 6 gave Dec 30 as the end. The site sends us altered copies, in the data and in
+// the text, so a likely end is not worked out from the page: the listing is refused at the import (saleEndBeforeStart.test.ts).
+describe('an end date before the start', () => {
+  const dates = (html: string) => {
+    const { startDate, endDate } = parseGarageSalesFinderListing(html)!;
+    return [startDate!.toISOString().slice(0, 10), endDate!.toISOString().slice(0, 10)];
+  };
+
+  it('is passed on as it is, whatever days the text names', () => {
+    expect(dates(`<html><body><h2 itemprop="name">Estate sale</h2><div itemprop="address">12 Main St, Paw Paw, MI 49079</div>
+<meta itemprop="startDate" content="2027-01-06"><meta itemprop="endDate" content="2026-12-30"><p>Wednesday, January 6 | 11 AM-3 PM Thursday, January 7 | 9 AM-1 PM</p></body></html>`))
+      .toEqual(['2027-01-06', '2026-12-30']);
+  });
+
+  it('from JSON-LD too', () => {
+    expect(dates(NEW_NO_MICRODATA.replace(/<ul>.*<\/ul>/s, '<script type="application/ld+json">{"startDate":"2027-01-05","endDate":"2026-12-30"}</script>')))
+      .toEqual(['2027-01-05', '2026-12-30']);
+  });
+});

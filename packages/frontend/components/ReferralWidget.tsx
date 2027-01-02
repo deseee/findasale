@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useReferral } from '../hooks/useReferral';
+import { REFERRAL_PURCHASE_TEXT, REFERRAL_SIGNUP_TEXT, REFERRAL_XP, referralNumbers } from '../lib/referralInfo';
 
 const ReferralWidget: React.FC = () => {
   const { data, isLoading, isError, claimReward, isClaimingReward } = useReferral();
@@ -32,7 +33,7 @@ const ReferralWidget: React.FC = () => {
     return (
       <div className="bg-white dark:bg-warm-800 rounded-lg shadow-md p-6 mb-8">
         <div className="flex items-center justify-center py-8">
-          <p className="text-warm-600">Loading referral information...</p>
+          <p className="text-warm-600 dark:text-warm-400">Loading referral information...</p>
         </div>
       </div>
     );
@@ -49,11 +50,13 @@ const ReferralWidget: React.FC = () => {
     );
   }
 
+  const { joined, bonusesPaid, waiting } = referralNumbers(data);
+
   return (
     <div className="bg-white rounded-lg shadow-md p-6 mb-8 dark:bg-slate-800">
       <h2 className="text-2xl font-bold mb-1 text-warm-900 dark:text-white">Share & Earn</h2>
       <p className="text-warm-600 dark:text-warm-300 text-sm mb-6">
-        Invite friends to FindA.Sale and earn rewards for each successful referral.
+        Invite friends to FindA.Sale and earn XP when they join and when they first buy something.
       </p>
 
       {/* Referral Code Section */}
@@ -75,8 +78,8 @@ const ReferralWidget: React.FC = () => {
             onClick={handleCopyCode}
             className={`px-4 py-2 rounded-lg font-semibold transition-colors ${
               copiedCode
-                ? 'bg-green-500 text-white'
-                : 'bg-[#8FB897] hover:bg-[#7da686] text-white'
+                ? 'bg-green-700 text-white'
+                : 'bg-sage-600 hover:bg-sage-700 text-white'
             }`}
           >
             {copiedCode ? 'Copied!' : 'Copy'}
@@ -103,8 +106,8 @@ const ReferralWidget: React.FC = () => {
             onClick={handleCopyLink}
             className={`px-4 py-2 rounded-lg font-semibold transition-colors whitespace-nowrap ${
               copiedLink
-                ? 'bg-green-500 text-white'
-                : 'bg-[#8FB897] hover:bg-[#7da686] text-white'
+                ? 'bg-green-700 text-white'
+                : 'bg-sage-600 hover:bg-sage-700 text-white'
             }`}
           >
             {copiedLink ? 'Copied!' : 'Copy'}
@@ -115,7 +118,7 @@ const ReferralWidget: React.FC = () => {
                 try {
                   await navigator.share({
                     title: 'Join FindA.Sale',
-                    text: `Check out this sale on FindA.Sale! Use my referral code ${data?.referralCode} to get rewards.`,
+                    text: `Find estate sales, yard sales, auctions and more on FindA.Sale. Sign up with my link, or use my code ${data?.referralCode}.`,
                     url: data?.referralLink || '',
                   });
                 } catch (err) {
@@ -134,31 +137,31 @@ const ReferralWidget: React.FC = () => {
       {/* Stats Section */}
       <div className="border-t border-warm-200 dark:border-slate-700 pt-6">
         <h3 className="text-lg font-semibold text-warm-800 dark:text-warm-100 mb-4">
-          Your Rewards
+          Your Referrals
         </h3>
         <div className="grid grid-cols-3 gap-4">
           {/* Total Referrals */}
           <div className="bg-warm-50 dark:bg-slate-700 rounded-lg p-4 text-center">
-            <div className="text-3xl font-bold text-[#8FB897]">
-              {data?.totalReferrals ?? 0}
+            <div className="text-3xl font-bold text-sage-600 dark:text-sage-300">
+              {joined}
             </div>
-            <p className="text-sm text-warm-600 dark:text-warm-300">Referrals</p>
+            <p className="text-sm text-warm-600 dark:text-warm-300">Friends joined</p>
           </div>
 
-          {/* Total Rewards Earned */}
+          {/* Purchase Bonuses Paid */}
           <div className="bg-warm-50 dark:bg-slate-700 rounded-lg p-4 text-center">
             <div className="text-3xl font-bold text-amber-600">
-              {data?.totalRewardsEarned ?? 0}
+              {bonusesPaid}
             </div>
-            <p className="text-sm text-warm-600 dark:text-warm-300">Points Earned</p>
+            <p className="text-sm text-warm-600 dark:text-warm-300">Purchase bonuses paid</p>
           </div>
 
-          {/* Pending Rewards */}
+          {/* No Purchase Bonus Yet */}
           <div className="bg-warm-50 dark:bg-slate-700 rounded-lg p-4 text-center">
             <div className="text-3xl font-bold text-orange-500">
-              {data?.pendingRewards ?? 0}
+              {waiting}
             </div>
-            <p className="text-sm text-warm-600 dark:text-warm-300">Pending</p>
+            <p className="text-sm text-warm-600 dark:text-warm-300">No purchase bonus yet</p>
           </div>
         </div>
       </div>
@@ -166,7 +169,7 @@ const ReferralWidget: React.FC = () => {
       {/* Info Message */}
       <div className="mt-6 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
         <p className="text-sm text-blue-700 dark:text-blue-300">
-          💡 <strong>Tip:</strong> You earn 50 points for each friend who joins using your referral code!
+          💡 <strong>Tip:</strong> You earn {REFERRAL_XP.signup} XP {REFERRAL_SIGNUP_TEXT}, and {REFERRAL_XP.firstPurchase} XP {REFERRAL_PURCHASE_TEXT}.
         </p>
       </div>
     </div>

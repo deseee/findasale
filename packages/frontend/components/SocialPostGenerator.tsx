@@ -74,13 +74,13 @@ const SocialPostGenerator: React.FC<Props> = ({ saleId, saleTitle, onClose }) =>
             <h2 className="text-xl font-bold text-warm-900 dark:text-warm-100">📣 Social Media Post</h2>
             <p className="text-sm text-warm-500 mt-0.5">{saleTitle}</p>
           </div>
-          <button aria-label="Close" onClick={onClose} className="text-warm-400 hover:text-warm-600 text-2xl leading-none">×</button>
+          <button aria-label="Close" onClick={onClose} className="text-warm-500 hover:text-warm-700 dark:hover:text-warm-100 text-2xl leading-none">×</button>
         </div>
 
         <div className="p-6 space-y-5">
           {/* Platform selector */}
           <div>
-            <label className="block text-sm font-medium text-warm-700 mb-3">Choose platform</label>
+            <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-3">Choose platform</label>
             <div className="flex gap-2">
               {PLATFORMS.map(p => (
                 <button
@@ -101,15 +101,15 @@ const SocialPostGenerator: React.FC<Props> = ({ saleId, saleTitle, onClose }) =>
 
           {/* Optional highlights */}
           <div>
-            <label className="block text-sm font-medium text-warm-700 mb-2">
-              Highlights to mention <span className="text-warm-400 font-normal">(optional)</span>
+            <label className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-2">
+              Highlights to mention <span className="text-warm-600 dark:text-warm-300 font-normal">(optional)</span>
             </label>
             <textarea
               value={highlights}
               onChange={e => setHighlights(e.target.value)}
               rows={2}
               placeholder="e.g. Rare mid-century furniture, early bird 20% off, free parking..."
-              className="w-full border border-warm-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 resize-none"
+              className="w-full border border-warm-300 rounded-lg px-3 py-2 text-sm bg-white dark:bg-warm-900 text-warm-900 dark:text-warm-100 focus:outline-none focus:ring-2 focus:ring-amber-400 resize-none"
             />
           </div>
 
@@ -152,7 +152,7 @@ const SocialPostGenerator: React.FC<Props> = ({ saleId, saleTitle, onClose }) =>
                 </div>
               ) : (
                 <div className="w-full h-32 bg-warm-100 rounded-xl flex items-center justify-center border-2 border-dashed border-warm-300">
-                  <span className="text-sm text-warm-500">No photo available</span>
+                  <span className="text-sm text-warm-700">No photo available</span>
                 </div>
               )}
 
@@ -161,9 +161,9 @@ const SocialPostGenerator: React.FC<Props> = ({ saleId, saleTitle, onClose }) =>
                   <span className="text-xs font-semibold text-amber-700 uppercase tracking-wide">
                     {PLATFORMS.find(p => p.id === platform)?.icon} {platform} post
                   </span>
-                  <span className="text-xs text-warm-400">{generatedPost.length} chars</span>
+                  <span className="text-xs text-warm-700">{generatedPost.length} chars</span>
                 </div>
-                <p className="text-sm text-warm-900 dark:text-warm-100 whitespace-pre-wrap leading-relaxed">{generatedPost}</p>
+                <p className="text-sm text-warm-900 whitespace-pre-wrap leading-relaxed">{generatedPost}</p>
               </div>
 
               <div className="flex gap-2">
@@ -171,7 +171,7 @@ const SocialPostGenerator: React.FC<Props> = ({ saleId, saleTitle, onClose }) =>
                   onClick={handleCopy}
                   className={`flex-1 py-2.5 rounded-xl font-semibold text-sm transition ${
                     copied
-                      ? 'bg-green-500 text-white'
+                      ? 'bg-green-700 text-white'
                       : 'bg-amber-600 hover:bg-amber-700 text-white'
                   }`}
                 >
@@ -180,13 +180,13 @@ const SocialPostGenerator: React.FC<Props> = ({ saleId, saleTitle, onClose }) =>
                 <button
                   onClick={handleRegenerate}
                   disabled={generateMutation.isPending}
-                  className="px-4 py-2.5 border border-warm-300 rounded-xl text-sm font-semibold text-warm-700 hover:bg-warm-50 transition disabled:opacity-60"
+                  className="px-4 py-2.5 border border-warm-300 rounded-xl text-sm font-semibold text-warm-700 dark:text-warm-300 hover:bg-warm-50 dark:hover:bg-gray-700 transition disabled:opacity-60"
                 >
                   🔄 Retry
                 </button>
               </div>
 
-              <p className="text-xs text-warm-400 text-center">
+              <p className="text-xs text-warm-600 dark:text-warm-300 text-center">
                 Tip: Edit the text before posting to add your personal touch
               </p>
             </div>

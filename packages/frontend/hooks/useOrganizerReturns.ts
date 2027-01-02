@@ -16,8 +16,12 @@ export interface OrganizerReturn {
   settled: string | null;
   /** The purchase is on the Payouts page, where its Refund button is. */
   onPayouts: boolean;
-  /** Of an approved one: until when that button refunds it. */
+  /** Until when that button refunds it, or would if a request that waits is approved now. */
   refundUntil: string | null;
+  /** How the money goes back without that button, as a sentence. */
+  refundElsewhere: string;
+  /** Why it can only be declined, or null. */
+  approvalRefusal: string | null;
 }
 
 export const ORGANIZER_RETURNS_KEY = ['organizer-returns'];

@@ -4,6 +4,9 @@ import api from '../lib/api';
 export interface HuntPassStatus {
   huntPassActive: boolean;
   huntPassExpiry: string | null;
+  /** true for a paid or trial pass, and for Grandmasters (included free) */
+  hasHuntPass?: boolean;
+  huntPassSource?: 'rank' | 'paid' | null;
   /** true = cancel is scheduled: access continues until huntPassExpiry, then it stops renewing */
   huntPassCancelAtPeriodEnd: boolean;
   huntPassBillingProcessor: string | null;

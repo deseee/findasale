@@ -10,16 +10,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import api from '../lib/api';
-
-interface AddressSuggestion {
-  displayName: string;
-  lat: number;
-  lng: number;
-  address: string;
-  city: string;
-  state: string;
-  zip: string;
-}
+import { suggestionLines, type AddressSuggestion } from '../lib/addressSuggestion';
 
 const MIN_LENGTH = 6; // the same as SUGGESTION_MIN_LENGTH in geocodeController.ts
 const TYPING_PAUSE_MS = 1000;
@@ -117,7 +108,7 @@ const AddressAutocomplete = ({
           lat: parseFloat(item.lat),
           lng: parseFloat(item.lon),
           address: item.address || '',
-          city: item.city || item.town || item.village || '',
+          city: item.city || '',
           state: item.state || '',
           zip: item.postcode || '',
         })).slice(0, 5); // Limit to 5 suggestions
@@ -177,7 +168,9 @@ const AddressAutocomplete = ({
 
       {isOpen && suggestions.length > 0 && (
         <div role="listbox" className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-gray-800 border border-warm-300 dark:border-gray-700 rounded-lg shadow-lg z-40">
-          {suggestions.map((suggestion, idx) => (
+          {suggestions.map((suggestion, idx) => {
+            const [firstLine, secondLine] = suggestionLines(suggestion);
+            return (
             <button
               key={idx}
               type="button"
@@ -188,12 +181,11 @@ const AddressAutocomplete = ({
               onClick={() => handleSelectSuggestion(suggestion)}
               className="w-full text-left px-4 py-3 hover:bg-warm-50 dark:hover:bg-gray-700 border-b border-warm-100 dark:border-gray-700 last:border-b-0 transition"
             >
-              <div className="font-medium text-sm text-warm-900 dark:text-warm-100">{suggestion.displayName.split(',')[0]}</div>
-              <div className="text-xs text-warm-600 dark:text-warm-400 truncate">
-                {suggestion.displayName.split(',').slice(1).join(',').trim()}
-              </div>
+              <div className="font-medium text-sm text-warm-900 dark:text-warm-100">{firstLine}</div>
+              <div className="text-xs text-warm-600 dark:text-warm-400 truncate">{secondLine}</div>
             </button>
-          ))}
+            );
+          })}
         </div>
       )}
 

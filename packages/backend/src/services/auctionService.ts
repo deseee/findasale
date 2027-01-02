@@ -7,7 +7,7 @@ import { syncMarketplaceStock } from './marketplaceStockSyncService'; // ADR-087
 import { createSquareCheckoutLink } from './squareCheckoutLinkService'; // Square migration Wave S2 #2 (2026-09-09): auction-winner-pays-later replacement for the Stripe Checkout Session below
 import { buildSquareIdempotencyKey } from './squarePaymentService';
 import { calculateApplicationFee, formatBuyerPremiumRate, getInclusivePlatformFeeRate, applyInclusiveFloor, squareAppFeeNetOfProcessingCents, SubscriptionTier } from '../utils/feeCalculator'; // inclusive-fee migration (2026-09-24, Patrick ruling): the winner completes payment remotely (Square hosted checkout link) -- ONLINE channel, mirrors jobs/auctionJob.ts's cron path exactly
-import { awardXp, applyHuntPassMultiplier, XP_AWARDS, checkMonthlyXpCap } from './xpService'; // XP parity with jobs/auctionJob.ts — see awardAuctionWinXp below
+import { awardCappedXp, XP_AWARDS } from './xpService'; // XP parity with jobs/auctionJob.ts — see awardAuctionWinXp below
 import { evaluateAuctionReserve } from '../utils/auctionRules'; // Shared reserve rule — identical to jobs/auctionJob.ts
 import { lotChannelRefusal } from './bulkLot/bulkLotInvariants'; // ADR-136 Addendum B (#659): a bulk lot is never an auction
 import { isBulkLotsEnabled } from './bulkLot/bulkLotConfig';
@@ -418,10 +418,9 @@ export async function closeAuction(itemId: string): Promise<CloseAuctionResult> 
  * not a policy. Every element is mirrored deliberately, none of it invented here:
  *
  *   · Amount:     `XP_AWARDS.AUCTION_WIN` (flat, no value multiplier — D-XP-009).
- *   · Multiplier: `applyHuntPassMultiplier` applied to the base BEFORE the cap check.
- *   · Cap:        `checkMonthlyXpCap(userId, 'AUCTION')`; nothing is awarded when the monthly
- *                 allowance is exhausted, and a partial award is clamped to what remains.
- *   · Flag:       `preMultipliedHuntPassXp: true`, so `awardXp` does not multiply a second time.
+ *   · Cap:        `awardCappedXp(userId, 'AUCTION')`: the Hunt Pass multiplier first, then the
+ *                 monthly cap, counted and paid under the member's XP lock. Nothing is awarded when
+ *                 the allowance is exhausted, and a partial award is clamped to what remains.
  *   · Timing:     after the winner and reserve are settled, before the winner is notified.
  *   · Failure:    swallowed and logged. XP is a reward, not part of the transaction — a broken
  *                 XP service must never fail an auction close that has already taken money.
@@ -434,17 +433,7 @@ export async function closeAuction(itemId: string): Promise<CloseAuctionResult> 
  */
 async function awardAuctionWinXp(winnerId: string, itemId: string, saleId: string): Promise<void> {
   try {
-    const baseXp = XP_AWARDS.AUCTION_WIN;
-    const totalXp = await applyHuntPassMultiplier(winnerId, baseXp);
-    const monthlyRemaining = await checkMonthlyXpCap(winnerId, 'AUCTION');
-    if (monthlyRemaining > 0) {
-      const xpToAward = Math.min(totalXp, monthlyRemaining);
-      await awardXp(winnerId, 'AUCTION_WIN', xpToAward, {
-        itemId,
-        saleId,
-        preMultipliedHuntPassXp: true,
-      });
-    }
+    await awardCappedXp(winnerId, 'AUCTION', XP_AWARDS.AUCTION_WIN, { itemId, saleId });
   } catch (err) {
     console.error('[XP] Failed to award XP for auction win (manual close):', err);
   }

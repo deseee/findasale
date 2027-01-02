@@ -61,7 +61,7 @@ const UnsubscribePage = () => {
           )}
 
           {status === 'error' && (
-            <div className="p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-red-800">
+            <div className="p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-red-800 dark:text-red-200">
               <p className="font-medium mb-2">Error</p>
               <p className="text-sm">{message}</p>
             </div>

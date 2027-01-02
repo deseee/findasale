@@ -216,7 +216,7 @@ const AdminUsers = () => {
         </div>
 
         {error && (
-          <div className="bg-red-100 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
+          <div className="bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
             {error}
           </div>
         )}
@@ -262,7 +262,7 @@ const AdminUsers = () => {
                 className="w-4 h-4 rounded border-warm-300 text-amber-600 focus:ring-amber-600"
               />
               Hide scraped organizers
-              <span className="text-warm-500 dark:text-warm-500 text-xs">(unmanaged listings imported by scrapers. Not real registered users)</span>
+              <span className="text-warm-500 dark:text-warm-400 text-xs">(unmanaged listings imported by scrapers. Not real registered users)</span>
             </label>
           </div>
         </div>
@@ -320,7 +320,7 @@ const AdminUsers = () => {
                       {u.oauthProvider ? (
                         <span className="capitalize">{u.oauthProvider}</span>
                       ) : (
-                        <span className="text-warm-400 dark:text-warm-500">email</span>
+                        <span className="text-warm-500 dark:text-warm-400">email</span>
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm text-center text-warm-600 dark:text-warm-400">{u.purchaseCount}</td>

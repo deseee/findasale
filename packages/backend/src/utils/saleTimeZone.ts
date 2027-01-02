@@ -53,6 +53,8 @@ export type SaleDateField = 'startDate' | 'endDate';
 
 /** What the functions below need from a sale. Required, so a query that forgets one doesn't compile. */
 export interface DatedSale {
+  /** A storefront that is always open. Its stored start and end are placeholders and are never shown. */
+  isOngoing?: boolean | null;
   startDate: Date | string;
   endDate: Date | string;
   state: string | null;
@@ -74,6 +76,14 @@ const LAST_SECOND_OF_DAY = 86399;
  * Foursquare, OSM and the flea market backfill use the time of the import.
  */
 export const DAY_ONLY_SOURCES: readonly string[] = ['GarageSaleFinder'];
+
+/**
+ * Sources that have sent us listings with altered dates, in the data and in the text alike (GarageSaleFinder, Dec 2026). What the
+ * real date was can't be told from such a listing, so nothing is worked out from it: a new one that ends before it starts is
+ * refused (ingestScrapedListing), and a stored one stays as it is (repairedSaleEnd, saleAutoCloseCron, and its town in
+ * importedPlaceRepairJob).
+ */
+export const ALTERED_DATE_SOURCES: readonly string[] = ['GarageSaleFinder'];
 
 /**
  * True when the sale's dates are days with no time. The clock can't tell on its own: a 7 PM to 7 PM sale in Detroit in
@@ -123,6 +133,7 @@ const WEEKDAY_AND_DATE: Intl.DateTimeFormatOptions = { weekday: 'short', month: 
 
 /** "Fri, Dec 18", or whatever `options` asks for, on the calendar at the sale. For emails, posts and printed sheets. */
 export function formatSaleDate(sale: DatedSale, field: SaleDateField, options: Intl.DateTimeFormatOptions = WEEKDAY_AND_DATE): string {
+  if (sale.isOngoing) return 'Always open';
   return new Date(sale[field]).toLocaleDateString('en-US', { ...options, timeZone: zoneOfDates(sale) });
 }
 
@@ -140,6 +151,7 @@ export function formatSaleDateRange(
   sale: DatedSale,
   { start = WEEKDAY_AND_DATE, end = start, separator = ' – ' }: { start?: Intl.DateTimeFormatOptions; end?: Intl.DateTimeFormatOptions; separator?: string } = {}
 ): string {
+  if (sale.isOngoing) return 'Always open';
   const last = formatSaleDate(sale, 'endDate', end);
   return isOneDaySale(sale) ? last : `${formatSaleDate(sale, 'startDate', start)}${separator}${last}`;
 }

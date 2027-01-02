@@ -712,7 +712,7 @@ const OrganizerMembersPage = () => {
                                 <button
                                   onClick={() => handleGiveRegisterAccess(row)}
                                   disabled={busy}
-                                  className="w-full sm:w-auto px-5 py-3 min-h-[48px] bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 transition text-base font-semibold"
+                                  className="w-full sm:w-auto px-5 py-3 min-h-[48px] bg-green-700 text-white rounded-lg hover:bg-green-800 disabled:opacity-50 transition text-base font-semibold"
                                 >
                                   {busy ? 'Working...' : 'Give register access'}
                                 </button>
@@ -944,7 +944,7 @@ const OrganizerMembersPage = () => {
                                 updateAvailabilityMutation.isPending ||
                                 !editingAvailability[member.id]
                               }
-                              className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 transition text-sm font-medium"
+                              className="flex-1 px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 disabled:opacity-50 transition text-sm font-medium"
                             >
                               Save Availability
                             </button>

@@ -117,7 +117,7 @@ const FraudSignalsPage = () => {
         {/* Breadcrumb */}
         <div className="bg-white dark:bg-gray-800 border-b border-warm-200 dark:border-gray-700 px-4 py-4 mb-8">
           <div className="max-w-6xl mx-auto flex items-center gap-3">
-            <Link href="/organizer/dashboard" className="text-warm-400 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 text-sm">
+            <Link href="/organizer/dashboard" className="text-warm-500 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 text-sm">
               ← Dashboard
             </Link>
             <span className="text-warm-300 dark:text-gray-600">/</span>
@@ -213,11 +213,11 @@ const FraudSignalsPage = () => {
                               {riskLevel} (Score: {signal.confidenceScore})
                             </span>
                           </div>
-                          <p className="text-xs text-warm-500 dark:text-gray-500">
+                          <p className="text-xs text-warm-500 dark:text-gray-400">
                             Bidder: {signal.userName} ({signal.userEmail})
                           </p>
                           {signal.itemTitle && (
-                            <p className="text-xs text-warm-500 dark:text-gray-500">
+                            <p className="text-xs text-warm-500 dark:text-gray-400">
                               Item: {signal.itemTitle}
                             </p>
                           )}
@@ -237,7 +237,7 @@ const FraudSignalsPage = () => {
                       {/* Expanded Details */}
                       {expandedSignalId === signal.id && (
                         <div className="mt-6 pt-6 border-t border-warm-200 dark:border-gray-700">
-                          <p className="text-xs text-warm-500 dark:text-gray-500 mb-4">
+                          <p className="text-xs text-warm-500 dark:text-gray-400 mb-4">
                             Detected: {new Date(signal.detectedAt).toLocaleString()}
                           </p>
                           {signal.reviewOutcome === 'PENDING' ? (
@@ -281,7 +281,7 @@ const FraudSignalsPage = () => {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12l2 2 4-4m10.5-2.5a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                   <p className="text-warm-600 dark:text-gray-400 text-lg font-semibold mb-2">No fraud signals detected</p>
-                  <p className="text-warm-500 dark:text-gray-500">Your sale looks clean! Keep monitoring for protection.</p>
+                  <p className="text-warm-500 dark:text-gray-400">Your sale looks clean! Keep monitoring for protection.</p>
                 </div>
               )}
 

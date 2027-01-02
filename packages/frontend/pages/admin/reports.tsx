@@ -258,7 +258,7 @@ const AdminReportsPage = () => {
         {activeTab === 'organizers' && (
           <div>
             {organizersError && (
-              <div className="bg-red-100 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
+              <div className="bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
                 {organizersError}
               </div>
             )}
@@ -430,7 +430,7 @@ const AdminReportsPage = () => {
         {activeTab === 'revenue' && (
           <div>
             {revenueError && (
-              <div className="bg-red-100 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
+              <div className="bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
                 {revenueError}
               </div>
             )}

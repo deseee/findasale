@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { jsonLdSafe } from '@/lib/jsonLdSafe';
+import { faqAnswerText } from '../lib/faqText';
 import Head from 'next/head';
 import Link from 'next/link';
 import { auctionWorkedExample, describeInclusiveRates, MINIMUM_TRANSACTION_FEE_LABEL } from '../lib/platformFees';
@@ -107,7 +108,7 @@ const shopperFAQs: FAQItem[] = [
           <li><strong>Rare</strong>. Vintage, collectible, or high-value items that don't come up often</li>
           <li><strong>Legendary</strong>. Museum-quality, one-of-a-kind, or exceptionally rare finds</li>
         </ul>
-        Higher rarity items are surfaced in the <strong>Rare Finds</strong> feed available to Hunt Pass subscribers. Rarity is set automatically. Organizers can't manually inflate it.
+        Higher rarity items are surfaced in the <strong>Rare Finds</strong> feed available to Hunt Pass subscribers. Rarity is set automatically. An organizer can also mark a special item Legendary, and it then counts as Legendary everywhere.
       </>
     ),
   },
@@ -115,7 +116,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What is the Rare Finds feed?',
     answer: (
       <>
-        Rare Finds is a curated feed exclusively for Hunt Pass subscribers that shows RARE and LEGENDARY items from sales in your area. Hunt Pass members see Legendary items 6 hours early, before the general public. It's the best way to stay ahead of serious competition on the finds that matter most.
+        Rare Finds is a curated feed exclusively for Hunt Pass subscribers that shows RARE and LEGENDARY items from sales in your area. Hunt Pass members see Legendary items 12 hours early, before the general public. It's the best way to stay ahead of serious competition on the finds that matter most.
       </>
     ),
   },
@@ -263,7 +264,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'How do I earn XP?',
     answer: (
       <>
-        XP comes from a wide range of activities. Visiting sales, making purchases, winning auctions, posting hauls, leaving item reviews, fulfilling bounties, completing Treasure Trails, referring friends, daily streaks, seasonal challenges, and more. Hunt Pass subscribers earn 1.5× XP on every action. The complete table of XP values per action lives in <Link href="/shopper/guild-primer" className="text-amber-600 hover:underline">the Guild walkthrough</Link> under "How to Earn XP".
+        XP comes from a wide range of activities. Visiting sales, making purchases, winning auctions, posting hauls, leaving item reviews, fulfilling bounties, completing Treasure Trails, referring friends, daily streaks, seasonal challenges, and more. Hunt Pass subscribers earn 1.5× XP on almost every action. The complete table of XP values per action lives in <Link href="/shopper/guild-primer" className="text-amber-600 hover:underline">the Guild walkthrough</Link> under "How to Earn XP".
       </>
     ),
   },
@@ -287,7 +288,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What happens to my rank each year?',
     answer: (
       <>
-        Nothing. You keep your rank and your XP on January 1st. A rank you have reached is yours to keep, and spending XP lowers your balance, not your rank. What starts over on January 1st (UTC) is the season board in the <Link href="/shopper/hall-of-fame" className="text-amber-600 hover:underline">Hall of Fame</Link>, which ranks Sage and Grandmaster members by the XP they earn that year. Reaching <strong>Grandmaster</strong> unlocks free Hunt Pass, and because the rank is permanent there is nothing to re-qualify for.
+        Nothing. You keep your rank and your XP on January 1st. A rank you have reached is yours to keep, and spending XP lowers your balance, not your rank. The one exception is XP from a purchase that is refunded or charged back: that XP goes back, and so does a rank that only it reached. What starts over on January 1st (UTC) is the season board in the <Link href="/shopper/hall-of-fame" className="text-amber-600 hover:underline">Hall of Fame</Link>, which ranks Sage and Grandmaster members by the XP they earn that year. Reaching <strong>Grandmaster</strong> includes Hunt Pass free. The pass lasts as long as the rank, so there is nothing to renew or to re-qualify for. If you already pay for Hunt Pass, that paid subscription keeps renewing until you cancel it on the Hunt Pass page.
       </>
     ),
   },
@@ -303,7 +304,7 @@ const shopperFAQs: FAQItem[] = [
     question: 'What is Hunt Pass?',
     answer: (
       <>
-        Hunt Pass is the competitive layer on top of the Explorer's Guild. For $4.99/month you get a 1.5× XP multiplier on all actions, 6-hour early access to Legendary items, seasonal challenge access with exclusive cosmetics, and the ability to create your own Treasure Trails. Learn more on the <Link href="/shopper/hunt-pass" className="text-amber-600 hover:underline">Hunt Pass page</Link>.
+        Hunt Pass is the competitive layer on top of the Explorer's Guild. For $4.99/month (included free with Grandmaster rank) you get a 1.5× XP multiplier on almost every action, 12-hour early access to Legendary items, seasonal challenge access with exclusive cosmetics, and the ability to create your own Treasure Trails. Learn more on the <Link href="/shopper/hunt-pass" className="text-amber-600 hover:underline">Hunt Pass page</Link>.
       </>
     ),
   },
@@ -658,7 +659,7 @@ const FAQPage = () => {
                   name: faq.question,
                   acceptedAnswer: {
                     '@type': 'Answer',
-                    text: typeof faq.answer === 'string' ? faq.answer : 'See full answer on finda.sale/faq',
+                    text: faqAnswerText(faq.answer),
                   },
                 })),
                 ...organizerFAQs.slice(0, 5).map((faq) => ({
@@ -666,7 +667,7 @@ const FAQPage = () => {
                   name: faq.question,
                   acceptedAnswer: {
                     '@type': 'Answer',
-                    text: typeof faq.answer === 'string' ? faq.answer : 'See full answer on finda.sale/faq',
+                    text: faqAnswerText(faq.answer),
                   },
                 })),
               ],

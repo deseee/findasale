@@ -1,4 +1,6 @@
 import { prisma } from '../lib/prisma';
+import { HUNT_PASS_SELECT, hasRankHuntPass } from '../lib/huntPass';
+import { organizerIdsRunBy, runsOrganizerSales } from '../utils/saleStaffAccess';
 
 /**
  * Loyalty + Sale Passport service (feature #29).
@@ -221,12 +223,15 @@ interface EvalOutput {
 
 async function evalAttendance(userId: string, now: Date): Promise<EvalOutput> {
   const out: EvalOutput = { candidates: [], progress: {} };
-  const checkins: any[] = await prisma.saleCheckin.findMany({
+  const everyCheckin: any[] = await prisma.saleCheckin.findMany({
     where: { userId },
     orderBy: { checkinAt: 'asc' },
     take: 2000,
-    select: { saleId: true, checkinAt: true, sale: { select: { city: true, state: true, zip: true } } },
+    select: { saleId: true, checkinAt: true, sale: { select: { city: true, state: true, zip: true, organizerId: true } } },
   });
+  // Working at your own sale, or your team's, is not a visit. It earns no XP either (services/saleVisitXpService.ts).
+  const ownOrganizers = everyCheckin.length > 0 ? await organizerIdsRunBy(userId) : new Set<string>();
+  const checkins = everyCheckin.filter((c) => !ownOrganizers.has(c.sale?.organizerId));
 
   if (checkins.length > 0) {
     const first = checkins[0];
@@ -605,6 +610,10 @@ export async function awardStampDetailed(
   refId?: string
 ): Promise<EvaluationResult> {
   try {
+    if (type === 'ATTEND_SALE' && saleId) {
+      const sale = await prisma.sale.findUnique({ where: { id: saleId }, select: { organizerId: true } });
+      if (sale?.organizerId && (await runsOrganizerSales(userId, sale.organizerId))) return { ...EMPTY_RESULT };
+    }
     let counted = true;
     if (refId) {
       counted = await recordActivityLedger(userId, type, refId, saleId);
@@ -1019,13 +1028,13 @@ export async function checkEarlyAccess(userId: string, itemId: string): Promise<
   // Item is embargoed; check if user has active Hunt Pass
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { huntPassActive: true, huntPassExpiry: true },
+    select: HUNT_PASS_SELECT,
   });
 
   if (!user) {
     return false;
   }
 
-  // User has early access if Hunt Pass is active and not expired
-  return user.huntPassActive && (!user.huntPassExpiry || user.huntPassExpiry > now);
+  // Early access with a paid or trial pass, or the one included with Grandmaster
+  return hasRankHuntPass(user) || (user.huntPassActive && (!user.huntPassExpiry || user.huntPassExpiry > now));
 }

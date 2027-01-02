@@ -137,7 +137,7 @@ export function PosPaymentRequestAlert() {
           </h2>
           <p className="text-sm text-warm-600 dark:text-warm-400 mt-1">{pending.saleName}</p>
           {pending.saleLocation && (
-            <p className="text-xs text-warm-400 dark:text-warm-500 mt-0.5">{pending.saleLocation}</p>
+            <p className="text-xs text-warm-500 dark:text-warm-400 mt-0.5">{pending.saleLocation}</p>
           )}
         </div>
 

@@ -115,8 +115,8 @@ export default function TagPage({ tag, itemCount, items, ogImageUrl }: TagPagePr
                 Home
               </Link>
               <span>›</span>
-              <Link href="/tags" className="hover:text-amber-600">
-                Tags
+              <Link href="/categories" className="hover:text-amber-600">
+                Categories
               </Link>
               <span>›</span>
               <span className="text-warm-900 dark:text-warm-100 font-medium">{formattedTag}</span>
@@ -149,7 +149,7 @@ export default function TagPage({ tag, itemCount, items, ogImageUrl }: TagPagePr
                             unoptimized={isCloudinaryUrl(item.thumbnailUrl!)}
                           />
                         ) : (
-                          <div className="flex items-center justify-center h-full bg-warm-200 text-warm-500 dark:text-warm-400">
+                          <div className="flex items-center justify-center h-full bg-warm-200 dark:bg-gray-700 text-warm-500 dark:text-warm-400">
                             <svg
                               className="w-12 h-12"
                               fill="none"
@@ -192,7 +192,7 @@ export default function TagPage({ tag, itemCount, items, ogImageUrl }: TagPagePr
                         {/* Condition Badge */}
                         {item.condition && (
                           <div className="flex items-center gap-2 text-xs">
-                            <span className="bg-warm-200 text-warm-800 dark:text-warm-200 px-2 py-1 rounded">
+                            <span className="bg-warm-200 dark:bg-gray-700 text-warm-800 dark:text-warm-200 px-2 py-1 rounded">
                               {shopperConditionText(item.condition)}
                             </span>
                           </div>

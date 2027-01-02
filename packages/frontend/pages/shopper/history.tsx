@@ -24,6 +24,7 @@ import UGCPhotoSubmitButton from '../../components/UGCPhotoSubmitButton';
 import { getItemImageUrl, isCloudinaryUrl } from '../../lib/imageUtils';
 import { shopperReturnStatus } from '../../lib/returnStatus';
 import { useToast } from '../../components/ToastContext';
+import { loginPath } from '../../lib/loginArrival';
 
 type ViewType = 'list' | 'gallery' | 'receipts' | 'disputes';
 
@@ -102,7 +103,7 @@ const PurchaseHistoryPage = () => {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 
@@ -397,7 +398,7 @@ const PurchaseHistoryPage = () => {
                   <p className="text-4xl mb-4">🏺</p>
                   <p className="text-2xl font-semibold text-slate-700 dark:text-gray-300 mb-2">Your collection is empty</p>
                   <p className="text-slate-600 dark:text-gray-400 mb-8">Make your first purchase at a sale to start building your collection history.</p>
-                  <Link href="/" className="px-6 py-3 bg-[#8FB897] text-white rounded-lg hover:bg-opacity-90 transition inline-block font-semibold">
+                  <Link href="/" className="px-6 py-3 bg-sage-600 text-white rounded-lg hover:bg-opacity-90 transition inline-block font-semibold">
                     Find a Sale Near You
                   </Link>
                 </div>
@@ -436,9 +437,9 @@ const PurchaseHistoryPage = () => {
                               <div className="flex items-center justify-center w-full h-full bg-gradient-to-br from-slate-300 to-slate-400 text-white text-sm">No image</div>
                             )}
                           </div>
-                          <h3 className="font-semibold text-slate-900 dark:text-gray-100 line-clamp-2 group-hover:text-[#8FB897] transition mb-1">{purchase.item.title}</h3>
+                          <h3 className="font-semibold text-slate-900 dark:text-gray-100 line-clamp-2 group-hover:text-sage-600 dark:group-hover:text-sage-300 transition mb-1">{purchase.item.title}</h3>
                           <p className="text-sm text-slate-600 dark:text-gray-400 mb-1">{purchase.item.category}</p>
-                          <p className="text-lg font-bold text-[#8FB897] mb-1">${purchase.amount.toFixed(2)}</p>
+                          <p className="text-lg font-bold text-sage-600 dark:text-sage-300 mb-1">${purchase.amount.toFixed(2)}</p>
                           <p className="text-xs text-slate-500 dark:text-gray-400">{purchase.sale.title}</p>
                         </Link>
                       ))}
@@ -447,14 +448,14 @@ const PurchaseHistoryPage = () => {
 
                   {lootLogData && lootLogData.totalPages > currentPage && (
                     <div className="text-center mb-8">
-                      <button onClick={handleLoadMore} className="px-8 py-3 border-2 border-[#8FB897] text-[#8FB897] font-semibold rounded-lg hover:bg-[#8FB897] hover:text-white transition">
+                      <button onClick={handleLoadMore} className="px-8 py-3 border-2 border-sage-600 dark:border-sage-300 text-sage-600 dark:text-sage-300 font-semibold rounded-lg hover:bg-sage-600 hover:text-white dark:hover:text-white transition">
                         Load More
                       </button>
                     </div>
                   )}
 
                   <div className="text-center">
-                    <button onClick={handleShare} className="px-6 py-3 bg-[#8FB897] text-white rounded-lg hover:bg-opacity-90 transition font-semibold">
+                    <button onClick={handleShare} className="px-6 py-3 bg-sage-600 text-white rounded-lg hover:bg-opacity-90 transition font-semibold">
                       Share my collection
                     </button>
                   </div>

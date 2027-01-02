@@ -1,6 +1,14 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { HUNT_PASS_INCLUDED_NOTICE, HUNT_PASS_SIGNUP_NOTICE_PREFIX, PAID_PASS_STILL_RENEWS } from '../lib/huntPass';
+
+/** Channel of a deleted notice whose row has to stay, because "tell each person once, ever" is decided from it. */
+const DISMISSED = 'DISMISSED';
+const isOnceEverNotice = (n: { type: string; body: string }): boolean =>
+  n.type === HUNT_PASS_INCLUDED_NOTICE ||
+  n.type.startsWith(HUNT_PASS_SIGNUP_NOTICE_PREFIX) ||
+  (n.type === 'RANK_UP' && n.body.includes(PAID_PASS_STILL_RENEWS));
 
 /**
  * GET /api/notifications/inbox
@@ -21,7 +29,7 @@ export const getNotifications = async (req: AuthRequest, res: Response) => {
     const type = (req.query.type as string) || null;
 
     // Build where clause with channel and type filters
-    const whereClause: any = { userId };
+    const whereClause: any = { userId, channel: { not: DISMISSED } };
     if (channel !== 'ALL' && ['OPERATIONAL', 'DISCOVERY'].includes(channel)) {
       whereClause.channel = channel;
     }
@@ -133,9 +141,13 @@ export const deleteNotification = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Access denied' });
     }
 
-    await prisma.notification.delete({
-      where: { id },
-    });
+    if (isOnceEverNotice(notification)) {
+      await prisma.notification.update({ where: { id }, data: { channel: DISMISSED, read: true } });
+    } else {
+      await prisma.notification.delete({
+        where: { id },
+      });
+    }
 
     return res.json({ message: 'Notification deleted' });
   } catch (error) {

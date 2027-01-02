@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { getRankBenefits } from '../utils/rankUtils';
+import { effectiveRank, RANK_SELECT } from '../lib/explorerRank';
 import { publicItemWhere } from '../lib/publicSaleGate';
 import { ITEM_VISIBILITY_SALE_SELECT, viewerMaySeeItem } from './itemController';
 import { firstNameLastInitial } from '../utils/publicDisplayName';
@@ -110,10 +111,11 @@ export const addToWishlist = async (req: AuthRequest, res: Response) => {
     // Phase 2a: Fetch user and enforce rank-based slot limit
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
-      select: { explorerRank: true },
+      select: RANK_SELECT,
     });
 
-    const rankBenefits = getRankBenefits(user?.explorerRank ?? 'INITIATE');
+    const rank = effectiveRank(user);
+    const rankBenefits = getRankBenefits(rank);
     const maxSlots = rankBenefits.wishlistSlots === 'unlimited'
       ? Infinity
       : rankBenefits.wishlistSlots;
@@ -122,7 +124,7 @@ export const addToWishlist = async (req: AuthRequest, res: Response) => {
     const currentItemCount = wishlist.items.length;
     if (currentItemCount >= maxSlots) {
       return res.status(403).json({
-        error: `Your ${user?.explorerRank || 'INITIATE'} rank allows ${maxSlots} wishlist saves. Upgrade to save more.`,
+        error: `Your ${rank} rank allows ${maxSlots} wishlist saves. Upgrade to save more.`,
         maxSlots,
         currentCount: currentItemCount,
       });

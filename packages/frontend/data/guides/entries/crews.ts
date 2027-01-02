@@ -33,7 +33,7 @@ const entry: GuideEntry = {
 
 - **The discount.** Every member of that Crew gets 10% off their own held items at that sale for 45 minutes after it starts. You do not type a code. It is applied automatically when the organizer sends you your payment request for those items, and it comes off before fees are added. Each member can use it once per sale, and your total never drops below $1.00. If the register already took a discount off the same items, you get whichever is bigger, not both. A payment link that covers several shoppers at once does not include the Crew discount, so ask the organizer to send you your own payment request.
 - **If a request does not go through.** If a payment request with your discount is cancelled or expires unpaid, your discount comes back, and you can use it on the next request while the 45 minutes last. Once a request is paid, the discount is used.
-- **The XP.** Members who count toward the four also earn 75 XP, once per sale and at most one Crew Invasion payout per day. That XP is held for 72 hours before you can spend it, like purchase XP.
+- **The XP.** Members who count toward the four also earn 75 XP, once per sale, at most one Crew Invasion payout per day and 300 XP a month. That XP is held for 72 hours before you can spend it, like purchase XP.
 
 Everyone in the Crew who is holding at that sale gets a notification when it starts.
 

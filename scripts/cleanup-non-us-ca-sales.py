@@ -72,11 +72,11 @@ def judge(rows):
 
 def hide(cur, apply):
     cur.execute(
-        'SELECT id, status, "deletedAt", "cancellationReason", "sourceName", address, city, state, lat, lng '
+        'SELECT id, status, "deletedAt", "cancellationReason", "sourceName", address, city, state, zip, lat, lng '
         'FROM "Sale" WHERE status IN %s ORDER BY state, city, id', (PUBLIC_STATUSES,))
     cols = [d[0] for d in cur.description]
     sales = [dict(zip(cols, r)) for r in cur.fetchall()]
-    reasons = judge([{k: s[k] for k in ('address', 'city', 'state', 'lat', 'lng')} for s in sales])
+    reasons = judge([{k: s[k] for k in ('address', 'city', 'state', 'zip', 'lat', 'lng')} for s in sales])
     hits = [(s, why) for s, why in zip(sales, reasons) if why]
 
     print(f'public-status sales checked: {len(sales)}')

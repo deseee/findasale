@@ -15,10 +15,8 @@ jest.mock('../../lib/prisma', () => ({
 }));
 jest.mock('../../services/restrictedItem/cardPaymentGate', () => ({ gateCardCharge: jest.fn(), defaultGateDeps: jest.fn() }));
 jest.mock('../../services/xpService', () => ({
-  awardXp: jest.fn(),
-  applyHuntPassMultiplier: jest.fn(async () => 20),
+  awardCappedXp: jest.fn(async () => { throw new Error('no XP today'); }), // the winner still gets the mail
   XP_AWARDS: { AUCTION_WIN: 20 },
-  checkMonthlyXpCap: jest.fn(async () => 0),
 }));
 jest.mock('../../lib/transactionalEmailService', () => ({ transactionalEmailService: { emails: { send: (...a: any[]) => mockSend(...a) } } }));
 jest.mock('../../services/suppressionService', () => ({ suppressionService: { isHardSuppressed: jest.fn(async () => false) } }));
@@ -35,6 +33,7 @@ import { endAuctions } from '../auctionJob';
 
 it('escapes the title', async () => {
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
   mockSend.mockResolvedValue({ sent: true });
   await endAuctions();
   expect(mockSend).toHaveBeenCalledTimes(1);

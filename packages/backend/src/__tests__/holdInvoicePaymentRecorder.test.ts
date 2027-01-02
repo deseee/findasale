@@ -43,7 +43,10 @@ jest.mock('../services/facebookNudgeService', () => ({ notifyFacebookExportedIte
 jest.mock('../services/marketplaceStockSyncService', () => ({ syncMarketplaceStock: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService: { emails: { send: jest.fn().mockResolvedValue(undefined) } } }));
 jest.mock('../services/squarePurchaseEngagementService', () => ({ fireSquarePurchaseEngagement: jest.fn() }));
-jest.mock('../services/xpService', () => ({ awardXp: jest.fn().mockResolvedValue({}), XP_AWARDS: {} }));
+const mockAward = jest.fn();
+jest.mock('../services/xpService', () => ({ awardCappedXp: (...args: unknown[]) => mockAward(...args), XP_AWARDS: { PAYMENT_COMPLETED: 15 } }));
+const mockOwnSale = jest.fn();
+jest.mock('../services/saleVisitXpService', () => ({ isOwnSaleForXp: (...args: unknown[]) => mockOwnSale(...args) }));
 
 import { prisma } from '../lib/prisma';
 import { sellItemUnits, InsufficientStockError } from '../services/itemStockService';
@@ -118,10 +121,45 @@ async function run(inv: any, tx: any, items: any[] = ITEMS) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockOwnSale.mockResolvedValue(false);
   (sellItemUnits as jest.Mock).mockResolvedValue({ fullySoldOut: true, remainingStock: 0 });
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+describe('markHoldInvoicePaid, XP for the shopper', () => {
+  const pay = async (over: any = {}, paymentId: string | null = 'pi_1', source: any = 'webhook') => {
+    db.holdInvoice.findUnique.mockResolvedValue(invoice(over));
+    db.item.findMany.mockResolvedValue(ITEMS);
+    db.itemReservation.findMany.mockResolvedValue([]);
+    const { tx } = makeTx();
+    db.$transaction.mockImplementation(async (cb: any) => cb(tx));
+    expect((await markHoldInvoicePaid('inv_1', { processor: 'STRIPE', externalPaymentId: paymentId }, { source })).recorded).toBe(true);
+    await flush();
+  };
+
+  it('a card payment earns it inside the monthly limit, under its purchase, so a dispute or refund finds it', async () => {
+    await pay();
+    expect(mockAward.mock.calls).toEqual([
+      ['u1', 'PAYMENT_COMPLETED', 15, { saleId: 'sale_1', purchaseId: 'pur_1', idempotencyKey: 'PAYMENT_COMPLETED:inv_1' }],
+    ]);
+  });
+
+  it('an invoice paid in cash, whoever typed it in, earns nothing', async () => {
+    await pay({ cashAmountCents: 2520 }, null, 'pos-cash');
+    await pay({ cashAmountCents: 2520 }, 'cash_123');
+    expect(mockAward).not.toHaveBeenCalled();
+  });
+
+  it('a sale the shopper runs, or a guest, earns nothing', async () => {
+    mockOwnSale.mockResolvedValue(true);
+    await pay();
+    expect(mockOwnSale).toHaveBeenCalledWith('u1', { id: 'sale_1' });
+    mockOwnSale.mockResolvedValue(false);
+    await pay({ shopperUserId: null, shopper: null });
+    expect(mockAward).not.toHaveBeenCalled();
+  });
 });
 
 describe('markHoldInvoicePaid, crew-discounted invoice', () => {

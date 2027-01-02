@@ -2,22 +2,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
 import { saleDateFields } from '../utils/saleTimeZone';
-/**
- * Curated tag vocabulary — mirrors packages/shared/src/constants/tagVocabulary.ts
- * Duplicated here because backend tsconfig rootDir=./src blocks cross-package source imports.
- * If updating tags, update both files. Quarterly review owned by Patrick.
- */
-const CURATED_TAGS = [
-  'mid-century-modern', 'art-deco', 'victorian', 'craftsman', 'industrial',
-  'farmhouse', 'bohemian', 'danish-modern', 'scandinavian', 'atomic-age',
-  'hollywood-regency', 'arts-and-crafts', 'colonial', 'transitional', 'contemporary',
-  'walnut', 'oak', 'teak', 'brass', 'cast-iron',
-  'wicker', 'leather', 'ceramic', 'glass', 'chrome',
-  'hand-painted', 'signed', 'original', 'limited-edition', 'first-edition',
-  'handmade', 'restored', 'vintage-1950s', 'vintage-1960s', 'vintage-1970s',
-  'collectible', 'antique', 'sterling-silver', 'costume-jewelry', 'fine-art',
-  'folk-art', 'architectural-salvage', 'garden-decor', 'holiday-decor', 'musical',
-] as const;
+import { CURATED_TAGS } from '../lib/curatedTags';
 
 /**
  * Tag Controller — Sprint 3
@@ -130,7 +115,7 @@ export const getItemsByTag = async (req: Request, res: Response) => {
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),

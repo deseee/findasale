@@ -74,7 +74,7 @@ export const SquarePaymentRequestForm: React.FC<SquarePaymentRequestFormProps> =
         return;
       }
       if (!squareLocationId) {
-        setLoadError('This organizer has not finished connecting Square yet.');
+        setLoadError('Cards can’t be taken until Square is connected. The organizer can connect it in Settings.');
         return;
       }
       try {

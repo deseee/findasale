@@ -1,16 +1,18 @@
 import { Request, Response } from 'express';
-import { getSaleAddressGate, isItemEmbargoedForViewer, SaleAddressGate, redactSalesForViewer, notEmbargoedForPublicWhere, hasNoLocationToProtect, publicScrapedMetadata } from '../lib/saleLocationPrivacy';
+import { shownXp } from '../lib/explorerRank';
+import { getSaleAddressGate, isItemEmbargoedForViewer, nextPublicReleaseAt, SaleAddressGate, redactSalesForViewer, notEmbargoedForPublicWhere, hasNoLocationToProtect, publicScrapedMetadata } from '../lib/saleLocationPrivacy';
 import { addSaleDateFields, stripInternalSaleFields } from '../lib/publicSaleGate'; // 2026-12-27: one list of owner/admin-only Sale fields
-import { canAccessOrganizerSales, isOrganizerStaff } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff see the street address
+import { canAccessOrganizerSales, isOrganizerStaff, runsOrganizerSales } from '../utils/saleStaffAccess'; // owner organizer + any active workspace staff see the street address
 import { z } from 'zod';
 import QRCode from 'qrcode';
 import { handleFavoriteBadge } from './userController';
 import { prisma } from '../lib/prisma';
 import { saleHasProFeatures } from '../lib/saleProFeatures'; // 2026-10-23: per-sale PRO features ($9.99 a-la-carte upgrade)
 import { Prisma } from '@prisma/client';
-import type { Organizer } from '@prisma/client';
+import type { Organizer, Sale } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth';
 import { createNotification } from '../lib/notificationService';
+import { peopleInLine, tellPeopleInLine } from '../services/lineSaleOffService';
 import { notifyFollowersOfNewSale } from '../services/followerNotificationService';
 import { syncOrganizerTier } from '../services/tierService';
 import { notifyMatchedBuyers } from '../services/buyerMatchService';
@@ -21,9 +23,11 @@ import { generateSaleDescription, isAnthropicAvailable } from '../services/cloud
 import { PUBLIC_ITEM_FILTER, isPublicItem } from '../helpers/itemQueries'; // Phase 1B: Rapidfire Mode public item filtering
 import { canRemoveWatermark } from '../utils/watermarkPolicy'; // #27b: iCal watermark footer
 import { buildSaleIcs } from '../utils/icalBuilder'; // RFC 5545 builder for GET /sales/:id/calendar.ics
+import { keepReturnDeadlines } from '../services/returnService';
 import { SALE_DATES_REQUIRED, SALE_DAYS_INVALID, SALE_ENDS_BEFORE_START, endsAfterStart } from '../utils/saleDateOrder';
 import { datesAreDayOnly, saleDateFields, saleTimeZone, withSaleDateFields, hideSourceName } from '../utils/saleTimeZone';
 import { resolveSaleDays, serializeSaleDays, sanitizeSaleDays, replaceSaleDays, loadSaleDays, moveSaleDays, moveSaleDaysToStart, MAX_EXPLICIT_DAYS, SaleDayWindow } from '../utils/saleDays'; // 2026-12-17: per-day open/close windows
+import { createKeyOf, draftOfCreateKey } from '../utils/saleCreateKey';
 import { invalidateCommandCenterCache } from '../services/commandCenterService'; // P2-3: Cache invalidation
 import { triggerSaleAndCityRevalidation, triggerSaleTakedownRevalidation, citySlugFromCityState, debouncedTriggerSaleAndCityRevalidation } from '../services/revalidationService'; // ADR 2026-07-11: on-demand ISR revalidation
 import { citySpellings } from '../utils/citySlug';
@@ -35,7 +39,8 @@ import { getIO } from '../lib/socket'; // V1: Socket.io instance
 import { checkAlertsForNewSale } from '../services/wishlistAlertService'; // Feature #32: Wishlist Alerts
 import { checkFollowsForNewSale } from '../services/smartFollowService'; // Feature #32: Smart Follow
 import { checkPassportMatchForNewSale } from '../services/collectorPassportService'; // Feature #45: Collector Passport
-import { awardXp, XP_AWARDS, applyHuntPassMultiplier, RANK_EARLY_ACCESS_HOURS } from '../services/xpService'; // Explorer's Guild XP awards
+import { awardXp, XP_AWARDS, RANK_EARLY_ACCESS_HOURS } from '../services/xpService'; // Explorer's Guild XP awards
+import { awardSaleVisitXp, noXpNote, repeatCheckinMessage } from '../services/saleVisitXpService'; // the limits on all sale visit XP
 import { checkAndAwardLocalLegend } from '../services/badgeService'; // Feature #399: Local Legend badge
 import { awardStampDetailed } from '../services/loyaltyService'; // Feature #29: Sale Passport (check-in stamps)
 import { referralTrancheService } from '../services/referralTrancheService'; // Feature: Referral tranche system
@@ -48,7 +53,10 @@ import { ADDRESS_LACKS_CITY, addressChanged, isTooFarForEntrance, lacksCity, pin
 import { redis } from '../lib/redis'; // Perf: short-TTL cache for getCities GROUP BY
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // anti-spoof guard for check-in (2026-09-29)
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
+import { joinOpenLine, lineJoinBlock } from '../lib/lineQueue';
 import { publicShopperLabel } from '../utils/publicDisplayName';
+import { shownRarity } from '../utils/rarityFilter';
+import { SQUARE_SIGN_IN_SELECT, organizerSquareState } from '../services/squareReadinessService';
 import { getSalePublishReadiness } from '../services/salePublishReadinessService';
 import { canPublish, emailNotVerifiedBody } from '../lib/publishGate'; // 2026-10-23: verification is required to publish, not to set up // 2026-10-23: publish a sale together with its ready items // Privacy: public activity names are opt-in, first name + last initial
 
@@ -355,7 +363,7 @@ export const listSales = async (req: Request, res: Response) => {
         where,
         skip,
         take: limit,
-        orderBy: [{ isPinned: 'desc' }, { startDate: 'asc' }],
+        orderBy: [{ isPinned: 'desc' }, { startDate: 'asc' }, { id: 'asc' }],
         include: {
           organizer: {
             // userId + timezone: address gate inputs only (removed from the response by gateSalesForViewer)
@@ -617,6 +625,7 @@ export const getSale = async (req: Request, res: Response) => {
             // for the public-safe exposure precedent (mirrors CheckoutModal.tsx's existing
             // organizerSquareOnboarded/squareMerchantId/squareLocationId props).
             squareOnboarded: true, squareMerchantId: true, squareLocationId: true, stripeOnboarded: true,
+            ...SQUARE_SIGN_IN_SELECT, // read here, never sent: responseSale.organizer names its fields one by one
             user: { select: { userBadges: { include: { badge: true } } } }
           }
         },
@@ -675,6 +684,9 @@ export const getSale = async (req: Request, res: Response) => {
       }
       return res.status(404).json({ message: 'Sale not found' });
     }
+
+    // Only its owner or an admin gets here with a sale that isn't public: no cache may keep it.
+    if (sale.status !== 'PUBLISHED' && sale.status !== 'ENDED') res.setHeader('Cache-Control', 'private, no-store');
 
     // Street address gate (signed-in shoppers only, from the day before the sale starts, sale local time).
     let addressGate: SaleAddressGate = (isOrganizer || isAdmin || hasNoLocationToProtect(sale)) // online-only: no street and no pin to protect
@@ -747,13 +759,17 @@ export const getSale = async (req: Request, res: Response) => {
 
     // Embargoed early-access / Legendary items never reach viewers without early access (organizer + admin keep all).
     const now = new Date();
+    // Workspace staff see held items too (same rule as GET /items/:id); looked up only when something is held.
+    const staffSeesHeld = !isPrivilegedViewer && Boolean(authReq.user?.id)
+      && sale.items.some((item: any) => isItemEmbargoedForViewer(item, authReq.user, now))
+      && await isOrganizerStaff(authReq.user!.id, sale.organizerId);
     const visibleItems = isPrivilegedViewer
       ? sale.items
       : sale.items
-          .filter((item: any) => !isItemEmbargoedForViewer(item, authReq.user, now))
+          .filter((item: any) => staffSeesHeld || !isItemEmbargoedForViewer(item, authReq.user, now))
           .map((item: any) => {
             const { createdAt, isLegendary, legendaryVisibleAt, earlyAccessUntil, ...publicItem } = item;
-            return publicItem;
+            return { ...publicItem, rarity: shownRarity(item) };
           });
 
     // Per-day open/close windows (2026-12-17) for the sale page's day list and the calendar fallback.
@@ -792,12 +808,17 @@ export const getSale = async (req: Request, res: Response) => {
         // processor-identity fields (same exposure precedent as CheckoutModal.tsx's own
         // organizerSquareOnboarded/squareMerchantId/squareLocationId props for bounty checkout)
         // so CartDrawer.tsx can decide Stripe vs. Square BEFORE calling a checkout endpoint.
-        squareOnboarded: organizer.squareOnboarded,
+        squareOnboarded: organizerSquareState(organizer) === 'CONNECTED', // so checkout says up front when cards can't be taken
         squareMerchantId: organizer.squareMerchantId,
         squareLocationId: organizer.squareLocationId,
         stripeOnboarded: organizer.stripeOnboarded,
       },
     };
+
+    // Only our own page renderer (x-ssr-secret) learns when the next held item opens, so that the item list it saves is
+    // made again then. It never sends this on to the visitor.
+    const nextItemOpensAt = isTrustedServerRequest(req) ? nextPublicReleaseAt(sale.items, now) : null;
+    if (nextItemOpensAt) responseSale.nextItemOpensAt = nextItemOpensAt;
 
     const convertedSale = convertDecimalsToNumbers(isPrivilegedViewer ? responseSale : stripInternalSaleFields(responseSale));
 
@@ -948,6 +969,21 @@ export const createSale = async (req: AuthRequest, res: Response) => {
       : { startDate: openDates, endDate: saleData.endDate ?? defaultEndDate(openDates) };
     if (!endsAfterStart(startDate, endDate)) return res.status(400).json(SALE_ENDS_BEFORE_START);
 
+    // The same form sent again because the answer to the first try got lost: the draft it made, instead of a second one. The page
+    // saves what is in the form now on top of it.
+    const sendDraftAgain = (draft: Sale) => {
+      const freeProUsedAt = organizer?.firstSaleFreeProUsedAt ? new Date(organizer.firstSaleFreeProUsedAt).getTime() : 0;
+      return res.status(200).json({
+        ...convertDecimalsToNumbers(draft),
+        achievements: [],
+        isFirstSaleFreePro: Math.abs(draft.createdAt.getTime() - freeProUsedAt) < 60_000, // given for this sale, just before it was made
+        replay: true,
+      });
+    };
+    const createKey = createKeyOf(req.body);
+    const earlier = await draftOfCreateKey(organizerId, createKey);
+    if (earlier.draft) return sendDraftAgain(earlier.draft);
+
     // Feature #249: Check concurrent sales gate before creating draft
     let isFirstSaleFreePro = false;
     if (organizer) {
@@ -998,20 +1034,29 @@ export const createSale = async (req: AuthRequest, res: Response) => {
     }
 
     // DORM_DASH and isOnlineOnly sales may omit address fields — provide DB-required defaults
-    const sale = await prisma.sale.create({
-      data: {
-        ...saleData,
-        photoUrls: saleData.photoUrls ?? [],
-        startDate,
-        endDate,
-        address: saleData.address ?? '',
-        city: saleData.city ?? '',
-        state: saleData.state ?? '',
-        zip: saleData.zip ?? '',
-        organizerId,
-        status: 'DRAFT',
-      }
-    });
+    let sale: Sale;
+    try {
+      sale = await prisma.sale.create({
+        data: {
+          ...saleData,
+          id: earlier.id, // undefined without a key: the usual cuid
+          photoUrls: saleData.photoUrls ?? [],
+          startDate,
+          endDate,
+          address: saleData.address ?? '',
+          city: saleData.city ?? '',
+          state: saleData.state ?? '',
+          zip: saleData.zip ?? '',
+          organizerId,
+          status: 'DRAFT',
+        }
+      });
+    } catch (error) {
+      // Both tries came in at the same time, and the other one was first.
+      const { draft } = (error as { code?: string }).code === 'P2002' ? await draftOfCreateKey(organizerId, createKey) : { draft: undefined };
+      if (!draft) throw error;
+      return sendDraftAgain(draft);
+    }
 
     // 2026-12-17: per-day hours, when the organizer set different hours for different days.
     if (requestedSaleDays?.length) await replaceSaleDays(sale.id, requestedSaleDays);
@@ -1026,6 +1071,7 @@ export const createSale = async (req: AuthRequest, res: Response) => {
           await awardXp(req.user.id, 'FIRST_SALE_CREATED', XP_AWARDS.FIRST_SALE_CREATED, {
             saleId: sale.id,
             description: 'First sale created!',
+            idempotencyKey: `FIRST_SALE_CREATED:${req.user.id}`,
           });
         }
       } catch (err) {
@@ -1176,6 +1222,11 @@ export const updateSale = async (req: AuthRequest, res: Response) => {
       saleUpdate.isOngoing = false;
     }
 
+    await keepReturnDeadlines(existingSale, {
+      startDate: new Date((saleUpdate.startDate ?? existingSale.startDate) as Date | string),
+      endDate: new Date((saleUpdate.endDate ?? existingSale.endDate) as Date | string),
+      isOngoing: saleUpdate.isOngoing === undefined ? existingSale.isOngoing : saleUpdate.isOngoing === true,
+    });
     const sale = await prisma.sale.update({ where: { id }, data: saleUpdate });
 
     // 2026-12-17: per-day hours. Sent => store exactly these (empty clears). Only a new start sent => the days that moved
@@ -1342,7 +1393,9 @@ export const deleteSale = async (req: AuthRequest, res: Response) => {
       select: { id: true, title: true },
     });
 
-    await prisma.sale.update({ where: { id }, data: { deletedAt: new Date() } });
+    // Of two requests at the same moment one deletes the sale; the other finds it gone and tells nobody again.
+    const { count } = await prisma.sale.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: new Date() } });
+    if (count === 0) return res.status(404).json({ message: 'Sale not found' });
 
     const holdsReleasedCount = await releaseActiveHoldsAndNotify({
       saleId: id,
@@ -1351,6 +1404,12 @@ export const deleteSale = async (req: AuthRequest, res: Response) => {
       notificationBody: (itemTitle) =>
         `"${existingSale.title}" was removed by the organizer. Your hold on "${itemTitle}" has been released.`,
     });
+
+    // Read after the delete, which nobody joins the line after. In the background: a long line must not hold up the answer.
+    // The status is read again: a cancel that came in between has told them already.
+    const status = (await prisma.sale.findUnique({ where: { id }, select: { status: true } }))?.status ?? existingSale.status;
+    const waitingInLine = await peopleInLine({ ...existingSale, status });
+    void tellPeopleInLine(waitingInLine, existingSale, 'deleted');
 
     // ADR 2026-07-11: on-demand ISR revalidation. 2026-10-23 (first-sale QA): the sale's
     // own /sales/[id] page and its item pages are ISR-cached for up to 7 days, so a deleted
@@ -1366,7 +1425,7 @@ export const deleteSale = async (req: AuthRequest, res: Response) => {
     res.json({
       message: 'Sale deleted successfully',
       hadActivity,
-      counts: { soldItems: soldItemCount, purchases: purchaseCount, reviews: reviewCount, affiliateLinks: affiliateLinkCount, holdsReleased: holdsReleasedCount },
+      counts: { soldItems: soldItemCount, purchases: purchaseCount, reviews: reviewCount, affiliateLinks: affiliateLinkCount, holdsReleased: holdsReleasedCount, waitingInLine: waitingInLine.length },
     });
   } catch (error) {
     console.error(error);
@@ -1527,10 +1586,9 @@ export const redateSale = async (req: AuthRequest, res: Response) => {
     // Days with their own hours move along. They would still show the old dates on the sale page otherwise.
     const days = await loadSaleDays(id);
     const movedDays = moveSaleDays(days, dates.startDate, dates.endDate, saleTimeZone(existing.state, existing.organizer?.timezone));
-    const sale = await prisma.sale.update({
-      where: { id },
-      data: movedDays.length ? windowOfDays(movedDays) : dates,
-    });
+    const newDates = movedDays.length ? windowOfDays(movedDays) : dates;
+    await keepReturnDeadlines(existing, { ...newDates, isOngoing: existing.isOngoing });
+    const sale = await prisma.sale.update({ where: { id }, data: newDates });
     if (days.length) await replaceSaleDays(id, movedDays);
     if (sale.status === 'PUBLISHED') {
       const citySlug = citySlugFromCityState(sale.city, sale.state);
@@ -1593,6 +1651,8 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
     }
 
     if (status === 'PUBLISHED' && lacksCity(existingSale)) return res.status(400).json(ADDRESS_LACKS_CITY);
+    // Creating and editing refuse this too. An older sale, or an import they claimed, can still hold it.
+    if (status === 'PUBLISHED' && !existingSale.isOngoing && existingSale.endDate < existingSale.startDate) return res.status(400).json(SALE_ENDS_BEFORE_START);
 
     // Feature #249: Check concurrent sales gate when transitioning DRAFT → PUBLISHED or ENDED → PUBLISHED
     if ((status === 'PUBLISHED' && existingSale.status === 'DRAFT') || (status === 'PUBLISHED' && existingSale.status === 'ENDED')) {
@@ -1740,7 +1800,8 @@ export const updateSaleStatus = async (req: AuthRequest, res: Response) => {
             if (!existingSalePublishedXp) {
               awardXp(org.userId, 'SALE_PUBLISHED', XP_AWARDS.SALE_PUBLISHED, {
                 saleId: updated.id,
-                description: 'First sale published milestone'
+                description: 'First sale published milestone',
+                idempotencyKey: `SALE_PUBLISHED:${org.userId}`,
               }).catch(err =>
                 console.error('[XP] Failed to award SALE_PUBLISHED XP:', err)
               );
@@ -2107,7 +2168,7 @@ export const getSalesByCity = async (req: Request, res: Response) => {
         // Anonymous-level public count (see publicItemCountWhere): never counts hidden or embargoed items.
         _count: { select: { items: { where: publicItemCountWhere(now) } } },
       },
-      orderBy: { startDate: 'asc' },
+      orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
     });
 
     const total = await prisma.sale.count({
@@ -2607,13 +2668,17 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
 
     // #120: Store cancellation reason and mark as cancelled
     const reason = cancellationReason || 'NOT_PROVIDED';
-    const cancelled = await prisma.sale.update({
-      where: { id },
+    const waitingInLine = await peopleInLine(existingSale); // read first: a cancelled sale has no line any more
+    // Of two requests at the same moment one cancels the sale; the other tells nobody again.
+    const { count } = await prisma.sale.updateMany({
+      where: { id, deletedAt: null, status: existingSale.status },
       data: {
         status: 'CANCELLED',
         cancellationReason: reason
       }
     });
+    if (count === 0) return res.status(409).json({ message: 'This sale was just changed or already cancelled. Reload the page to see it.' });
+    const cancelled = await prisma.sale.findUniqueOrThrow({ where: { id } });
 
     // Bug fix (S1195, 2026-08-08, notification-gap dispatch): cancelSale previously ended
     // here with only the organizer notified below -- any shopper with an active hold
@@ -2631,6 +2696,7 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
       notificationBody: (itemTitle) =>
         `"${existingSale.title}" was cancelled by the organizer. Your hold on "${itemTitle}" has been released.`,
     });
+    void tellPeopleInLine(waitingInLine, existingSale, 'cancelled');
 
     // ADR 2026-07-11: on-demand ISR revalidation — a cancelled sale that was
     // PUBLISHED needs to drop off its city listing page; its own /sales/[id]
@@ -2669,7 +2735,7 @@ export const cancelSale = async (req: AuthRequest, res: Response) => {
 };
 
 /**
- * Phase 2a: Record a visit to a sale and award 10 XP (daily cap enforced)
+ * Phase 2a: Record a visit to a sale and award visit XP (once per sale per day, inside the limits on visit XP)
  * POST /api/sales/:id/visit
  */
 export const recordVisit = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -2687,118 +2753,30 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
       where: { id: saleId },
     });
 
-    if (!sale || sale.deletedAt) {
+    // Only a live sale counts, as for page views (pointsController.trackSaleVisit)
+    if (!sale || sale.deletedAt || sale.status !== 'PUBLISHED') {
       res.status(404).json({ message: 'Sale not found.' });
       return;
     }
 
-    // Award visit XP with daily and monthly caps
-    const { awardXp, checkDailyXpCap, XP_AWARDS } = await import('../services/xpService');
-
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-
-    // Use transaction to serialize visit checks for this user — prevents race condition
-    // where two concurrent requests both see "not visited yet" before either creates the record
-    const xpResult = await prisma.$transaction(async (tx) => {
-      // Check if user already recorded a visit to this sale today (prevent duplicate visits)
-      const alreadyVisitedToday = await tx.pointsTransaction.findFirst({
-        where: {
-          userId,
-          type: 'VISIT',
-          saleId,
-          createdAt: {
-            gte: today,
-          },
-        },
-      });
-
-      if (alreadyVisitedToday) {
-        return null; // Already visited, will return early below
-      }
-
-      // Check daily cap (max 2 unique sales per day)
-      const visitCountToday = await tx.pointsTransaction.count({
-        where: {
-          userId,
-          type: 'VISIT',
-          createdAt: { gte: today },
-        },
-      });
-
-      if (visitCountToday >= 2) {
-        return 'daily_cap'; // Daily cap reached
-      }
-
-      // Check monthly cap (max 100 XP from visits)
-      const monthStart = new Date();
-      monthStart.setUTCHours(0, 0, 0, 0);
-      monthStart.setDate(1);
-      const monthlyVisitXp = await tx.pointsTransaction.aggregate({
-        where: {
-          userId,
-          type: 'VISIT',
-          createdAt: { gte: monthStart },
-        },
-        _sum: { points: true },
-      });
-      const visitedXpThisMonth = monthlyVisitXp._sum.points || 0;
-
-      if (visitedXpThisMonth >= 100) {
-        return 'monthly_cap'; // Monthly cap reached
-      }
-
-      // All checks passed within the transaction, eligible to award XP
-      return 'proceed';
+    const award = await awardSaleVisitXp({
+      userId,
+      sale,
+      type: 'VISIT',
+      baseXp: XP_AWARDS.VISIT,
+      description: `Visited sale: ${sale.title}`,
+      once: 'day',
     });
 
-    // Handle transaction result outside the transaction block
-    if (xpResult === null) {
+    if (award.reason) {
+      const { noXpReason, noXpMessage } = noXpNote(award);
       res.status(200).json({
-        message: 'Sale already visited today.',
-        guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
+        message:
+          award.reason === 'ALREADY_EARNED' ? 'Sale already visited today.' : ['Visit recorded.', noXpMessage].filter(Boolean).join(' '),
+        xpAwarded: 0,
+        ...(noXpReason ? { noXpReason } : {}),
+        guildXp: shownXp((await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp),
       });
-      return;
-    }
-
-    if (xpResult === 'daily_cap') {
-      res.status(200).json({
-        message: 'Daily visit XP limit reached (2 sales per day).',
-        guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
-      });
-      return;
-    }
-
-    if (xpResult === 'monthly_cap') {
-      res.status(200).json({
-        message: 'Monthly visit XP limit reached (100 XP per month).',
-        guildXp: (await prisma.user.findUnique({ where: { id: userId }, select: { guildXp: true } }))?.guildXp,
-      });
-      return;
-    }
-
-    // Award XP (outside transaction to avoid long lock hold)
-    const awardResult = await awardXp(userId, 'VISIT', XP_AWARDS.VISIT, { saleId, description: `Visited sale: ${sale.title}` });
-
-    if (!awardResult) {
-      // awardXp() returns null both when its internal fraud check blocks the
-      // award (Platform Safety #118) and on a genuine unexpected failure --
-      // those need different HTTP responses. Re-check the fraud flag here
-      // (cheap, only hit on this rare null path) rather than changing
-      // awardXp()'s return contract, which 40+ other call sites across the
-      // codebase depend on as a simple truthy/falsy check.
-      // Audit finding 2026-09-26: this branch was unconditionally returning
-      // 500 for fraud-blocked visits, mislabeling a working fraud check as a
-      // server crash. Fixed 2026-09-27.
-      const awardingUser = await prisma.user.findUnique({ where: { id: userId }, select: { fraudSuspect: true, guildXp: true } });
-      if (awardingUser?.fraudSuspect) {
-        res.status(200).json({
-          message: 'Visit recorded, but XP was not awarded.',
-          guildXp: awardingUser.guildXp,
-        });
-        return;
-      }
-      res.status(500).json({ message: 'Failed to award XP.' });
       return;
     }
 
@@ -2814,7 +2792,7 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
 
     // Feature: Record referral tranche sale visit (non-blocking)
     try {
-      await referralTrancheService.recordSaleVisit(userId, saleId);
+      await referralTrancheService.recordSaleVisit(userId);
     } catch (err) {
       console.error('[referralTranche] recordSaleVisit failed:', err);
       // Never fail the visit recording due to tranche logic
@@ -2822,9 +2800,9 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
 
     res.json({
       message: 'Visit recorded. XP awarded!',
-      guildXp: awardResult.newXp,
-      explorerRank: awardResult.newRank,
-      rankIncreased: awardResult.rankIncreased,
+      guildXp: award.newXp,
+      explorerRank: award.newRank,
+      rankIncreased: award.rankIncreased,
     });
   } catch (error) {
     console.error('Record visit error:', error);
@@ -2833,9 +2811,36 @@ export const recordVisit = async (req: AuthRequest, res: Response): Promise<void
 };
 
 /**
+ * The shopper's number after a check-in: only on a sale whose organizer opened its line. Someone already in it sees
+ * their number even once it takes no new people. Null otherwise, or once they have gone in. The organizer and their
+ * team never take a place in their own line. Best effort: never fails the check-in.
+ */
+const joinLineOnCheckin = async (
+  saleId: string,
+  userId: string,
+  sale: Parameters<typeof lineJoinBlock>[0] &
+    Parameters<typeof joinOpenLine>[0] & { organizer?: Parameters<typeof lineJoinBlock>[1]; publishedAt?: Date | null },
+  explorerRank?: Parameters<typeof isSaleLocked>[1]
+): Promise<number | null> => {
+  try {
+    // Who may take a new place: the same rules as Join Line, including early access.
+    const mayJoin =
+      !lineJoinBlock(sale, sale.organizer) &&
+      !(sale.publishedAt && isSaleLocked(sale.publishedAt, explorerRank || 'INITIATE')) &&
+      !(await runsOrganizerSales(userId, sale.organizerId));
+    const joined = await joinOpenLine(sale, sale.organizer?.timezone, userId, mayJoin);
+    return !joined || joined.entry.status === 'ENTERED' ? null : joined.entry.position;
+  } catch (err) {
+    console.error('Check-in line join failed:', err);
+    return null;
+  }
+};
+
+/**
  * POST /api/sales/:saleId/checkin
  * Award XP when a shopper checks in via QR code
- * Prevents duplicate check-ins on the same day (max 10 XP/day)
+ * Prevents duplicate check-ins on the same day. The XP has the limits of saleVisitXpService;
+ * a check-in that earns none still counts and still joins the line.
  */
 export const checkInToSale = async (req: AuthRequest, res: Response) => {
   try {
@@ -2850,8 +2855,10 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
       select: {
-        id: true, title: true, status: true, deletedAt: true, lat: true, lng: true, startDate: true, endDate: true,
-        organizer: { select: { timezone: true } },
+        id: true, title: true, status: true, lat: true, lng: true, startDate: true, endDate: true,
+        state: true, sourceName: true,
+        organizerId: true, publishedAt: true, deletedAt: true, isOngoing: true, purchaseModel: true, alaCarteFeePaid: true,
+        organizer: { select: { id: true, timezone: true, subscriptionTier: true } },
       },
     });
 
@@ -2905,66 +2912,38 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
     });
 
     if (todayCheckin) {
+      // A repeat scan still puts a shopper who has no place into the line (2026-12-29).
+      const repeatPosition = await joinLineOnCheckin(saleId, userId, sale, (req as any).user?.explorerRank);
+      // Only promise XP tomorrow when tomorrow can pay: not at a sale they run, nor once the month's XP is used up.
+      const repeatMessage = await repeatCheckinMessage(userId, sale);
       return res.json({
         success: true,
         xpEarned: 0,
         alreadyCheckedIn: true,
+        queuePosition: repeatPosition,
         saleTitle: sale.title,
         message: 'Already checked in today',
+        ...(repeatMessage ? { noXpMessage: repeatMessage } : {}),
       });
     }
 
-    // Award VISIT XP (5 base, 7 with Hunt Pass — same as sale visit per guild-primer)
-    let baseXp = XP_AWARDS.VISIT;
-
-    // Apply Hunt Pass multiplier (1.5x)
-    let finalXp = await applyHuntPassMultiplier(userId, baseXp);
-
-    // Apply crew visit bonus (1.25x) if user's crew visited together
-    const crewBonus = await checkCrewVisitBonus(userId, saleId);
-    if (crewBonus > 1.0) {
-      finalXp = Math.round(finalXp * crewBonus);
-    }
-
-    const awardResult = await awardXp(userId, 'SALE_CHECKIN', finalXp, {
-      saleId,
+    // Same XP as a sale visit, times the Hunt Pass multiplier and the crew bonus (1.25x if the crew visited together).
+    const award = await awardSaleVisitXp({
+      userId,
+      sale: { id: saleId },
+      type: 'SALE_CHECKIN',
+      baseXp: XP_AWARDS.VISIT,
       description: `Checked in to sale: ${sale.title}`,
-      preMultipliedHuntPassXp: true,
+      once: 'day',
+      multiplier: await checkCrewVisitBonus(userId, saleId),
     });
 
-    if (!awardResult) {
-      return res.status(500).json({ message: 'Failed to award XP' });
-    }
+    const queuePosition = await joinLineOnCheckin(saleId, userId, sale, (req as any).user?.explorerRank);
 
-    // Attempt to join the virtual queue if one exists for this sale
-    let queuePosition: number | null = null;
-    try {
-      const existingEntry = await prisma.lineEntry.findUnique({
-        where: { saleId_userId: { saleId, userId } },
-      });
-      if (!existingEntry || existingEntry.status === 'CANCELLED') {
-        const lastEntry = await prisma.lineEntry.findFirst({
-          where: { saleId },
-          orderBy: { position: 'desc' },
-        });
-        const position = (lastEntry?.position ?? 0) + 1;
-        if (existingEntry) {
-          await prisma.lineEntry.update({
-            where: { id: existingEntry.id },
-            data: { position, status: 'WAITING' },
-          });
-        } else {
-          await prisma.lineEntry.create({
-            data: { saleId, userId, position, status: 'WAITING' },
-          });
-        }
-        queuePosition = position;
-      } else {
-        queuePosition = existingEntry.position;
-      }
-    } catch {
-      // Queue join is best-effort — don't fail the check-in if no line exists
-    }
+    // UNAVAILABLE (a flagged account, or the XP could not be recorded) leaves no "checked in today" row, so this whole
+    // path runs again on every scan. The attendance row below is one per sale; badges and stamps wait for a check-in
+    // that was recorded.
+    const recorded = award.reason !== 'UNAVAILABLE';
 
     // Feature #399: Local Legend badge — check after recording check-in
     // SaleCheckin is the source of truth for unique visits per sale per user
@@ -2985,7 +2964,8 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
           checkinAt: new Date(),
         },
       });
-      localLegendAwarded = await checkAndAwardLocalLegend(userId, saleId);
+      // Working at a sale they run, or their team runs, is not a visit: no XP, no stamp, no place in line, no badge
+      if (recorded && award.reason !== 'OWN_SALE') localLegendAwarded = await checkAndAwardLocalLegend(userId, saleId);
     } catch (err) {
       console.error('[Local Legend] Error during badge check:', err);
     }
@@ -2995,8 +2975,8 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
     // from SaleCheckin. Never throws, so it can never fail the check-in itself.
     let passportUnlocks: { stamps: { key: string; name: string; icon: string }[]; milestones: { milestone: number; badgeType: string; name: string }[] } | null = null;
     try {
-      const passportResult = await awardStampDetailed(userId, 'ATTEND_SALE', saleId, saleId);
-      if (passportResult.newStamps.length > 0 || passportResult.newMilestones.length > 0) {
+      const passportResult = recorded ? await awardStampDetailed(userId, 'ATTEND_SALE', saleId, saleId) : null;
+      if (passportResult && (passportResult.newStamps.length > 0 || passportResult.newMilestones.length > 0)) {
         passportUnlocks = {
           stamps: passportResult.newStamps.map((st) => ({ key: st.key, name: st.name, icon: st.icon })),
           milestones: passportResult.newMilestones.map((m) => ({ milestone: m.milestone, badgeType: m.badgeType, name: m.name })),
@@ -3008,12 +2988,13 @@ export const checkInToSale = async (req: AuthRequest, res: Response) => {
 
     res.json({
       success: true,
-      xpEarned: finalXp,
-      alreadyCheckedIn: false,
+      xpEarned: award.xpAwarded,
+      ...noXpNote(award),
+      alreadyCheckedIn: award.reason === 'ALREADY_EARNED',
       saleTitle: sale.title,
-      guildXp: awardResult.newXp,
-      explorerRank: awardResult.newRank,
-      rankIncreased: awardResult.rankIncreased,
+      guildXp: award.newXp,
+      explorerRank: award.newRank,
+      rankIncreased: award.rankIncreased,
       queuePosition,
       ...(localLegendAwarded ? { localLegendBadge: localLegendAwarded } : {}),
       ...(passportUnlocks ? { passportUnlocks } : {}),

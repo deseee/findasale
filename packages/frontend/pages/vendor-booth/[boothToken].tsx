@@ -95,16 +95,18 @@ interface FeeCharge {
  */
 interface SquarePayoutStatus {
   squareAccountId: string | null;
+  /** True only when a card payment can go through (backend services/squareReadinessService.ts). */
   squareOnboarded: boolean;
+  squareState?: 'CONNECTED' | 'RECONNECT' | 'NOT_CONNECTED';
   payoutsFlaggedForReview: boolean;
 }
 
 /**
  * 'loading'    nothing decided yet. Never render a setup button in this state.
  * 'notStarted' no Square account on this booth at all.
- * 'incomplete' an account exists but Square hasn't reported it as onboarded yet -- this is
- *              cache-only, there is no live re-verify against Square on every poll.
- * 'ready'      Square reports the account onboarded.
+ * 'incomplete' an account was connected, but no card payment would go through: the sign-in is missing
+ *              or ended, or Square has not finished the account. Connecting again fixes the first two.
+ * 'ready'      card payments can go through.
  * 'unknown'    this booth is not one of the signed-in user's booths, or the lookup failed.
  */
 type SquarePayoutSetupState = 'loading' | 'notStarted' | 'incomplete' | 'ready' | 'unknown';
@@ -683,12 +685,12 @@ const VendorBoothTokenPage: React.FC = () => {
                     {squarePayoutSetup === 'incomplete' ? (
                       <div className="mb-3 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-800 rounded-lg">
                         <p className="text-sm font-bold text-amber-900 dark:text-amber-300">
-                          Your Square setup is not finished
+                          Square is not connected
                         </p>
                         <p className="text-sm text-amber-800 dark:text-amber-400 mt-1">
-                          Your Square account setup isn't fully finished on Square's side yet. You
-                          may need to complete a few more steps in Square before payouts can go
-                          through.
+                          Your booth was linked to Square before, but we have no working sign-in for it,
+                          so it can only take cash. Sign in to Square again to take cards. If this message
+                          stays, open Square and finish the steps it lists for your account.
                         </p>
                       </div>
                     ) : (
@@ -705,7 +707,7 @@ const VendorBoothTokenPage: React.FC = () => {
                       {squareOnboarding
                         ? 'Connecting…'
                         : squarePayoutSetup === 'incomplete'
-                        ? 'Finish Payout Setup (Square)'
+                        ? 'Connect Square again'
                         : 'Set Up Payouts (Square)'}
                     </button>
                   </div>

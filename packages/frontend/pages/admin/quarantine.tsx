@@ -7,6 +7,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 interface Action {
   id: string;
@@ -41,7 +42,7 @@ export default function QuarantinePage() {
       .get('/admin/quarantine')
       .then((res) => setActions(res.data.actions))
       .catch((err) => {
-        if (err.response?.status === 401 || err.response?.status === 403) router.push('/login');
+        if (err.response?.status === 401 || err.response?.status === 403) router.push(loginPath());
         else setError("Couldn't load the quarantine list.");
       });
   };

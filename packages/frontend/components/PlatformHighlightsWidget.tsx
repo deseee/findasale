@@ -38,7 +38,7 @@ export default function PlatformHighlightsWidget() {
   });
 
   const coverageColor =
-    !data ? 'text-warm-400'
+    !data ? 'text-warm-500'
     : data.coverageScore >= 80 ? 'text-green-600 dark:text-green-400'
     : data.coverageScore >= 50 ? 'text-yellow-600 dark:text-yellow-400'
     : 'text-orange-600 dark:text-orange-400';
@@ -79,7 +79,7 @@ export default function PlatformHighlightsWidget() {
           </div>
         </div>
       ) : isError || !data ? (
-        <p className="text-sm text-warm-400 dark:text-warm-500">Platform data unavailable</p>
+        <p className="text-sm text-warm-500 dark:text-warm-400">Platform data unavailable</p>
       ) : (
         <div className="space-y-4">
           {/* Coverage score + headline stats row */}

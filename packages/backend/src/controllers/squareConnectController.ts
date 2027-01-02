@@ -22,6 +22,7 @@ import { resolveAndBackfillSquareLocationId } from '../services/squarePosPayment
 // Consignor portal Square connect (2026-10-06): the consignor row write is shared with the new
 // public portal flow so the two can never drift. ORGANIZER mode is the same unconditional update.
 import { persistConsignorSquareConnection } from '../services/consignorSquareConnectService';
+import { organizerSquareState } from '../services/squareReadinessService';
 import { announcePendingPayoutAccount, loadPendingPayoutAccounts } from '../services/consignorPayoutAccountService';
 
 /**
@@ -64,7 +65,8 @@ export const getSquareOrganizerStatus = async (req: AuthRequest, res: Response) 
 
     return res.json({
       squareMerchantId: organizer.squareMerchantId,
-      squareOnboarded: organizer.squareOnboarded,
+      squareOnboarded: organizerSquareState(organizer) === 'CONNECTED', // true only when a card payment can go through
+      squareState: organizerSquareState(organizer),
       squareLocationId: organizer.squareLocationId,
       payoutsFlaggedForReview: organizer.payoutsFlaggedForReview,
     });
@@ -83,7 +85,7 @@ export const initiateSquareOrganizerOnboarding = async (req: AuthRequest, res: R
     const organizer = await prisma.organizer.findFirst({ where: { userId } });
     if (!organizer) return res.status(404).json({ message: 'Organizer not found.' });
 
-    if (organizer.squareOnboarded && organizer.squareMerchantId) {
+    if (organizer.squareMerchantId && organizerSquareState(organizer) === 'CONNECTED') {
       // Self-heal (2026-09-13, "organizer not finished connecting Square" bug fix):
       // squareOnboarded+squareMerchantId being true here does NOT guarantee
       // squareLocationId is set -- see squarePosPaymentAdapter.ts's preflightAccountStatus
@@ -193,7 +195,8 @@ export const getHubOwnerSquareStatus = async (req: AuthRequest, res: Response) =
     if (!ownsHub) return res.status(404).json({ message: 'You do not own a hub yet.' });
 
     return res.json({
-      onboarded: organizer.squareOnboarded,
+      onboarded: organizerSquareState(organizer) === 'CONNECTED',
+      squareState: organizerSquareState(organizer),
       needsAccount: !organizer.squareMerchantId,
       squareMerchantId: organizer.squareMerchantId,
     });
@@ -215,7 +218,7 @@ export const initiateHubOwnerSquareOnboarding = async (req: AuthRequest, res: Re
     const ownsHub = await prisma.saleHub.findFirst({ where: { organizerId: organizer.id }, select: { id: true } });
     if (!ownsHub) return res.status(404).json({ message: 'You do not own a hub yet.' });
 
-    if (organizer.squareOnboarded && organizer.squareMerchantId) {
+    if (organizer.squareMerchantId && organizerSquareState(organizer) === 'CONNECTED') {
       // Square has no documented equivalent to Stripe's accounts.createLoginLink (one-click
       // hosted-dashboard access) -- flagged as a real, small gap rather than fabricating an
       // API call that doesn't exist. The vendor/organizer can log into squareup.com directly.
@@ -340,6 +343,13 @@ export const handleSquareConnectCallback = async (req: AuthRequest, res: Respons
           squareRefreshTokenEncrypted,
           squareTokenExpiresAt,
         },
+      });
+      // Booths without a sign-in of their own charge with this one, but only while both name the same Square account. They
+      // move along when the organizer connects another account; left behind, they read "connected" and refused every card.
+      await prisma.vendorBooth.updateMany({
+        // A booth that had its own sign-in (it has an expiry) keeps its own account, also after Square ended that sign-in.
+        where: { userId, deletedAt: null, squareAccessTokenEncrypted: null, squareTokenExpiresAt: null, squareAccountId: { not: null } },
+        data: { squareAccountId: status.merchantId, squareOnboarded: status.active },
       });
     } else if (ownerType === 'CONSIGNOR') {
       // Shared with the consignor portal flow (consignorSquareConnectService.ts). A different account

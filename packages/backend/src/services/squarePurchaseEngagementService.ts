@@ -26,14 +26,14 @@
 import { prisma } from '../lib/prisma';
 import { awardStamp, awardReferralStampForReferee } from './loyaltyService';
 import { checkAndAward } from './achievementService';
-import { awardXp, applyHuntPassMultiplier, XP_AWARDS } from './xpService';
+import { awardXp, applyHuntPassMultiplier, awardsAfterRefunds, XP_AWARDS } from './xpService';
 import { checkAndAwardOgBuyer } from './badgeService';
 import { referralTrancheService } from './referralTrancheService';
-import { evaluateReferralFraud, getAccountAgeDays, MIN_ACCOUNT_AGE_DAYS } from './referralFraudService';
+import { payReferralPurchaseReward } from './referralRewardService';
+import { provenPurchases, SYNTHETIC_PAYMENT_REF } from './referralPurchaseProof';
 import { fireReferralCreditCheck } from './affiliateService'; // roadmap #661: organizer referral credit rides on the same post-commit hook
 
 const HOLD_72H_MS = 72 * 60 * 60 * 1000;
-const HOLD_24H_MS = 24 * 60 * 60 * 1000;
 
 /** A payment under this total earns nothing (money review 2026-09-29): micro-purchases were XP farming. */
 const MIN_ENGAGEMENT_PURCHASE_DOLLARS = 1;
@@ -47,7 +47,6 @@ const inFlight = new Map<string, Promise<void>>();
  * payment is the QR / phone POS request the shopper confirms while logged in (posPaymentController): a real
  * Square payment id on a row that carries the shopper's userId. Synthetic ids (cash_, sq_test_, pos_) never count.
  */
-const SYNTHETIC_PAYMENT_REF = /^(cash_|sq_test_|pos_)/;
 function isVerifiedShopperCardPosRow(seed: { userId?: string | null; squarePaymentId?: string | null }): boolean {
   return !!seed.userId && typeof seed.squarePaymentId === 'string' && seed.squarePaymentId.length > 0 && !SYNTHETIC_PAYMENT_REF.test(seed.squarePaymentId);
 }
@@ -215,32 +214,27 @@ async function awardForCanonical(canonicalId: string, siblingIds: string[]): Pro
       });
     });
 
-    // 2. First-purchase milestone, org-signup XP, referral tranche and referral reward.
+    // 2. First-purchase milestone and org-signup XP.
     await step('first-purchase milestones', async () => {
-      const otherPaid = await prisma.purchase.count({
-        where: { userId, status: 'PAID', isTestTransaction: false, id: { notIn: siblingIds } },
-      });
-      if (otherPaid > 0) return; // not the shopper's first purchase
       if (await xpAlreadyAwarded(userId, 'FIRST_PURCHASE_EVER', siblingIds)) return;
-      const everAwarded = await prisma.pointsTransaction.findFirst({
-        where: { userId, type: 'FIRST_PURCHASE_EVER' },
-        select: { id: true },
-      });
-      if (everAwarded) return;
+      const { standing, takenBack } = await awardsAfterRefunds(userId, { type: 'FIRST_PURCHASE_EVER' });
+      if (standing.length > 0) return;
+      if (takenBack.length === 0) {
+        const otherPaid = await prisma.purchase.count({
+          where: { userId, status: 'PAID', isTestTransaction: false, id: { notIn: siblingIds } },
+        });
+        if (otherPaid > 0) return; // not the shopper's first purchase
+      }
+      // A refund took the milestone back, so this purchase earns it instead. The key names that refund: once per refund.
+      const refunded = takenBack.length > 0 ? `:after:${takenBack[takenBack.length - 1].purchaseId}` : '';
 
       await step('FIRST_PURCHASE_EVER XP', async () => {
         await awardXp(userId, 'FIRST_PURCHASE_EVER', XP_AWARDS.FIRST_PURCHASE_EVER, {
           saleId,
           purchaseId: purchase.id,
           description: 'First purchase milestone',
-          idempotencyKey: `FIRST_PURCHASE_EVER:${userId}`, // 2026-11-05: once per shopper, enforced by the database
+          idempotencyKey: `FIRST_PURCHASE_EVER:${userId}${refunded}`, // 2026-11-05: once per shopper, enforced by the database
         });
-      });
-
-      await step('referral tranche', async () => {
-        await referralTrancheService.recordFirstPurchase(userId, purchase.id);
-        const buyerReferral = await prisma.referral.findUnique({ where: { referredUserId: userId } });
-        if (buyerReferral) await referralTrancheService.recordOwnReferralSuccess(userId);
       });
 
       await step('ORG_SHOPPER_SIGNUP XP', async () => {
@@ -253,73 +247,33 @@ async function awardForCanonical(canonicalId: string, siblingIds: string[]): Pro
           description: `New shopper first purchase at sale ${purchase.saleId}`,
         });
       });
-
-      await step('referral reward', async () => {
-        const referralReward: any = await prisma.referralReward.findFirst({ where: { referredUserId: userId } });
-        if (!referralReward) return;
-        const referrer = await prisma.user.findUnique({ where: { id: referralReward.referrerId } });
-        if (!referrer) return;
-
-        await evaluateReferralFraud(referralReward.referrerId, userId, referralReward.id);
-
-        const buyer = await prisma.user.findUnique({ where: { id: userId }, select: { createdAt: true } });
-        const ageDays = getAccountAgeDays(buyer?.createdAt || new Date());
-
-        if (ageDays < MIN_ACCOUNT_AGE_DAYS) {
-          const deferUntil = new Date();
-          deferUntil.setDate(deferUntil.getDate() + (MIN_ACCOUNT_AGE_DAYS - ageDays));
-          await prisma.referralReward.update({
-            where: { id: referralReward.id },
-            data: { deferredUntil: deferUntil, deferredReason: 'ACCOUNT_AGE_GATE' },
-          });
-          return;
-        }
-        if (referralReward.fraudReviewStatus !== 'CLEAR') return; // fraud review pending, defer
-        if (await xpAlreadyAwarded(referralReward.referrerId, 'REFERRAL_FIRST_PURCHASE', siblingIds)) return;
-        await awardXp(referralReward.referrerId, 'REFERRAL_FIRST_PURCHASE', XP_AWARDS.REFERRAL_FIRST_PURCHASE, {
-          saleId,
-          purchaseId: purchase.id,
-          holdUntil: new Date(new Date(purchase.createdAt).getTime() + HOLD_24H_MS),
-          description: 'First purchase referral bonus',
-        });
-      });
     });
 
-    // 3. Referred organizer completed an external purchase: credit the referring organizer once.
-    await step('organizer referral', async () => {
-      const organizerReferral: any = await prisma.organizerReferral.findUnique({ where: { refereeId: userId } });
-      if (!organizerReferral || organizerReferral.status !== 'PENDING') return;
-      const externalPurchaseCount = await prisma.purchase.count({
-        where: {
-          userId,
-          status: 'PAID',
-          isTestTransaction: false,
-          sale: { organizer: { userId: { not: organizerReferral.referrerId } } },
-        },
-      });
-      if (externalPurchaseCount < 1) return;
-      // Status flip first is the idempotency gate; only the caller that flips it awards.
-      const flipped = await prisma.organizerReferral.updateMany({
-        where: { refereeId: userId, status: 'PENDING' },
-        data: { status: 'CREDITED' },
-      });
-      if (!flipped || flipped.count < 1) return;
-      await awardXp(organizerReferral.referrerId, 'ORGANIZER_REFERRAL_PURCHASE', XP_AWARDS.ORGANIZER_REFERRAL_PURCHASE, {
-        saleId,
-        purchaseId: purchase.id,
-        holdUntil: new Date(Date.now() + HOLD_72H_MS),
-        description: 'Referred organizer completed external purchase',
-      });
+    // 2b. Whoever referred this shopper. On every purchase, because the second one counts for a tranche of its own, and a first
+    // one at a sale the referrer runs proves nothing yet. Nothing is paid here: the daily jobs pay once the purchase has stood
+    // for 14 days (services/referralPurchaseProof.ts), and find it by itself if this step never ran. The same goes for an
+    // organizer who referred this shopper as an organizer (payOrganizerReferralPurchases).
+    await step('referral tranche', async () => {
+      await referralTrancheService.recordPurchase(userId, purchase.id);
+      // The shopper's referrer now has a successful referral of their own, which counts for whoever referred THEM.
+      const buyerReferral = await prisma.referral.findUnique({ where: { referredUserId: userId } });
+      if (buyerReferral && (await provenPurchases(userId, buyerReferral.referrerId)).length > 0) {
+        await referralTrancheService.recordOwnReferralSuccess(buyerReferral.referrerId);
+      }
+    });
+    await step('referral reward', async () => {
+      const referralReward = await prisma.referralReward.findFirst({ where: { referredUserId: userId }, select: { id: true } });
+      if (referralReward) await payReferralPurchaseReward(referralReward.id);
     });
 
-    // 4. OG Buyer badge (first 100 purchasers at a sale; idempotent per user+sale).
+    // 3. OG Buyer badge (first 100 purchasers at a sale; idempotent per user+sale).
     if (saleId) {
       await step('OG Buyer badge', async () => {
         await checkAndAwardOgBuyer(userId, saleId, purchase.id);
       });
     }
 
-    // 5. Achievement, Sale Passport stamp (+ legacy counter) and Friend Finder stamp.
+    // 4. Achievement, Sale Passport stamp (+ legacy counter) and Friend Finder stamp.
     await step('achievement', async () => {
       await checkAndAward(userId, 'PURCHASE_MADE');
     });

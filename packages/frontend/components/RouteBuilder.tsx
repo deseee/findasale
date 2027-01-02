@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { planRoute, RouteResult, RouteError } from '../lib/routeApi';
 import { useToast } from './ToastContext';
 import { formatPublicLocation } from '@/lib/seo/publicSaleLocation';
+import { geocodedTown } from '../lib/geocodedTown';
 
 interface RouteSale {
   id: string;
@@ -71,7 +72,7 @@ const RouteBuilder: React.FC<RouteBuilderProps> = ({ sales }) => {
               setMyLocationGeo({
                 lat,
                 lng,
-                city: data.address.city || data.address.town || data.address.village,
+                city: geocodedTown(data.address),
                 state: data.address.state,
               });
             }
@@ -269,7 +270,7 @@ const RouteBuilder: React.FC<RouteBuilderProps> = ({ sales }) => {
                 <span className="font-semibold text-amber-800 dark:text-amber-300">
                   {result.summary.totalDistanceMi} mi
                 </span>
-                <span className="text-warm-400 dark:text-warm-500">·</span>
+                <span className="text-warm-400 dark:text-warm-400">·</span>
                 <span className="text-amber-700 dark:text-amber-300">~{result.summary.totalDurationMin} min drive</span>
               </div>
 

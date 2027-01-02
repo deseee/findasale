@@ -44,6 +44,7 @@ import {
 import type { BoothNotifyResult } from '../services/vendorBoothLifecycleNotificationService';
 import { partPeriodReason } from '../services/boothRentPeriod';
 import { canMarkRentPaid, endBoothRent, endRentAutoPay, markRentPaidByHand, rentSoFarThisMonth } from '../services/boothRentOwed';
+import { loadBoothSquareStates, loadOrganizerSquareState, organizerSquareState, withTrueSquareState } from '../services/squareReadinessService';
 import { NO_WAITING_SHARE, currentRevenueShare, planRevenueShareChange, waitingRevenueShare } from '../services/boothRevenueShare';
 
 
@@ -174,7 +175,7 @@ export const listVendorBooths = async (req: AuthRequest, res: Response) => {
       orderBy: { boothNumber: 'asc' },
     });
 
-    return res.status(200).json(booths.map(serializeBooth));
+    return res.status(200).json((await withTrueSquareState(booths)).map(serializeBooth));
   } catch (error) {
     console.error('[listVendorBooths] Error:', error);
     return res.status(500).json({ error: 'Failed to list vendor booths' });
@@ -1043,7 +1044,7 @@ export const listMyVendorBooths = async (req: AuthRequest, res: Response) => {
       orderBy: { createdAt: 'desc' },
     });
 
-    return res.status(200).json(booths.map(serializeBooth));
+    return res.status(200).json((await withTrueSquareState(booths)).map(serializeBooth));
   } catch (error) {
     console.error('[listMyVendorBooths] Error:', error);
     return res.status(500).json({ error: 'Failed to list your vendor booths' });
@@ -1293,7 +1294,7 @@ export const squareSetupVendorBoothFeeBilling = async (req: AuthRequest, res: Re
     }
 
     const hubOwnerOrganizer = booth.hub.organizer;
-    if (!hubOwnerOrganizer.squareOnboarded || !hubOwnerOrganizer.squareLocationId) {
+    if (organizerSquareState(hubOwnerOrganizer) !== 'CONNECTED' || !hubOwnerOrganizer.squareLocationId) {
       return res.status(400).json({
         error:
           "Your hub organizer hasn't finished connecting Square yet, so booth rent can't be auto-charged. Ask them to finish connecting Square, then try again.",
@@ -1398,7 +1399,7 @@ export const getVendorBoothFeeBillingStatus = async (req: AuthRequest, res: Resp
     if (booth.userId !== req.user.id) return res.status(403).json({ error: 'You do not operate this booth' });
 
     const hubOwnerOrganizer = booth.hub.organizer;
-    const squareReady = !!(hubOwnerOrganizer.squareOnboarded && hubOwnerOrganizer.squareLocationId);
+    const squareReady = organizerSquareState(hubOwnerOrganizer) === 'CONNECTED' && !!hubOwnerOrganizer.squareLocationId;
     const squareLocationId = squareReady ? hubOwnerOrganizer.squareLocationId : null;
 
     if (!booth.vendorSquareCardId) {
@@ -1567,16 +1568,22 @@ export const startVendorBoothSquareOnboarding = async (req: AuthRequest, res: Re
     if (!booth || booth.deletedAt) return res.status(404).json({ error: 'Booth not found' });
     if (booth.userId !== req.user.id) return res.status(403).json({ error: 'You do not operate this booth' });
 
-    if (booth.squareAccountId && booth.squareOnboarded) {
+    // "Already connected" only when a card payment would really go through (2026-12-30). The flag alone sent a booth whose
+    // Square sign-in was missing back to "already connected", with no way to connect it again.
+    const squareState = (await loadBoothSquareStates([booth.id])).get(booth.id);
+    if (squareState === 'CONNECTED') {
       return res.status(200).json({ alreadyOnboarded: true, squareAccountId: booth.squareAccountId });
     }
 
     // Reuse-resolution: does the claiming user already have a working Square identity as an
     // Organizer? If so, copy it over directly -- no second OAuth grant needed. Cached-only,
     // see the function-level comment above for why.
-    if (!booth.squareAccountId) {
+    // Also for a booth that was linked this way before and has lost its match (the organizer has since connected another
+    // Square account): without a sign-in of its own, the organizer's is the only one it ever used. A booth whose own sign-in
+    // Square ended (it keeps an expiry, see forgetRevokedSquareSignIns) signs in again itself.
+    if (!booth.squareAccessTokenEncrypted && !booth.squareTokenExpiresAt) {
       const existing = await resolveExistingSquareIdentityForUser(booth.userId!);
-      if (existing?.squareOnboarded) {
+      if (existing?.squareOnboarded && (await loadOrganizerSquareState(existing.organizerId)) === 'CONNECTED') {
         await prisma.vendorBooth.update({
           where: { id: booth.id },
           data: { squareAccountId: existing.squareMerchantId, squareOnboarded: true },
@@ -1584,13 +1591,12 @@ export const startVendorBoothSquareOnboarding = async (req: AuthRequest, res: Re
         // Reusing an already-working Square identity means this booth just became
         // payment-ready in one shot, with no return trip through Square's hosted OAuth
         // flow -- mirrors startVendorBoothStripeOnboarding's identical reuse-branch
-        // notification above (:786). booth.squareOnboarded was falsy on the way in
-        // (the outer `if (!booth.squareAccountId)` guard above already establishes this
-        // branch is reached only when the booth was not already Square-onboarded), so
-        // this is always a genuine false->true transition, not a repeat.
-        notifyOrganizerBoothSquareConnected(booth.id).catch(err =>
-          console.warn('[booth-lifecycle] Square notification failed for booth', booth.id, err)
-        );
+        // notification above (:786). Only for a booth that was not connected before: a repaired link is no news.
+        if (!booth.squareOnboarded) {
+          notifyOrganizerBoothSquareConnected(booth.id).catch(err =>
+            console.warn('[booth-lifecycle] Square notification failed for booth', booth.id, err)
+          );
+        }
         return res.status(200).json({ linkedExistingAccount: true, squareOnboarded: true });
       }
     }
@@ -1605,7 +1611,8 @@ export const startVendorBoothSquareOnboarding = async (req: AuthRequest, res: Re
 
 /**
  * GET /api/vendor-booth/:vendorBoothId/square/status
- * Auth: booth owner only. Cached-read only (no live Square API call) -- see
+ * Auth: booth owner only. squareOnboarded is true only when a card payment can go through (squareReadinessService.ts).
+ * No live Square API call -- see
  * startVendorBoothSquareOnboarding's comment on why this dispatch cannot live-verify
  * against Square the way getVendorBoothStripeStatus does against Stripe.
  */
@@ -1618,9 +1625,11 @@ export const getVendorBoothSquareStatus = async (req: AuthRequest, res: Response
     if (!booth || booth.deletedAt) return res.status(404).json({ error: 'Booth not found' });
     if (booth.userId !== req.user.id) return res.status(403).json({ error: 'You do not operate this booth' });
 
+    const squareState = (await loadBoothSquareStates([booth.id])).get(booth.id) ?? 'NOT_CONNECTED';
     return res.status(200).json({
       squareAccountId: booth.squareAccountId,
-      squareOnboarded: booth.squareOnboarded,
+      squareOnboarded: squareState === 'CONNECTED',
+      squareState,
       payoutsFlaggedForReview: booth.payoutsFlaggedForReview,
     });
   } catch (error) {

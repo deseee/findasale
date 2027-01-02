@@ -39,7 +39,7 @@ export interface ItemFormSectionProps {
 
 const Chevron = ({ open }: { open: boolean }) => (
   <svg
-    className={`w-4 h-4 flex-shrink-0 text-warm-500 dark:text-warm-400 transition-transform ${open ? 'rotate-180' : ''}`}
+    className={`w-4 h-4 flex-shrink-0 text-warm-600 dark:text-warm-400 transition-transform ${open ? 'rotate-180' : ''}`}
     fill="none"
     stroke="currentColor"
     strokeWidth={2}
@@ -106,7 +106,7 @@ const ItemFormSection: React.FC<ItemFormSectionProps> = ({
               {title}
             </span>
             {summary ? (
-              <span className="min-w-0 truncate text-xs font-normal text-warm-500 dark:text-warm-400">{summary}</span>
+              <span className="min-w-0 truncate text-xs font-normal text-warm-600 dark:text-warm-400">{summary}</span>
             ) : null}
           </span>
           <Chevron open={open} />

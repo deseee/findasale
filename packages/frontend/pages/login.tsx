@@ -200,7 +200,7 @@ const LoginPage = () => {
               <button
                 type="button"
                 onClick={() => setShowPassword(v => !v)}
-                className="absolute inset-y-0 right-0 flex items-center pr-3 text-warm-400 hover:text-warm-600 dark:text-gray-500 dark:hover:text-gray-300 focus:outline-none z-20"
+                className="absolute inset-y-0 right-0 flex items-center pr-3 text-warm-500 hover:text-warm-600 dark:text-gray-400 dark:hover:text-gray-300 focus:outline-none z-20"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? (

@@ -7,6 +7,7 @@ import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import TierGate from '../../components/TierGate';
 import { NUMERIC_DATE, saleDayKey, formatSaleDateRange } from '../../lib/saleDates';
+import { loginPath } from '../../lib/loginArrival';
 
 interface Sale {
   id: string;
@@ -55,7 +56,7 @@ export default function OrganizerCalendarPage() {
   // Redirect if not authorized — must be in useEffect, not early return, to preserve hooks order (React #310 fix)
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 
@@ -133,7 +134,7 @@ export default function OrganizerCalendarPage() {
       {/* Header with breadcrumb */}
       <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-4">
         <div className="max-w-6xl mx-auto flex items-center gap-3">
-          <Link href="/organizer/dashboard" className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-400 text-sm">
+          <Link href="/organizer/dashboard" className="text-gray-500 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-400 text-sm">
             ← Dashboard
           </Link>
           <span className="text-gray-300 dark:text-gray-600">/</span>
@@ -147,7 +148,7 @@ export default function OrganizerCalendarPage() {
           <div className="lg:col-span-2">
             {/* Month header with navigation */}
             <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-6 mb-8">
-              <div className="flex items-center justify-between mb-6">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 mb-6">
                 <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{monthYear}</h2>
                 <div className="flex gap-2">
                   <button

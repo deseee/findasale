@@ -85,7 +85,7 @@ const BidReviewQueue = () => {
   if (error) {
     return (
       <div className="container mx-auto px-4 py-8">
-        <div className="bg-red-100 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded">
+        <div className="bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded">
           {error}
         </div>
       </div>
@@ -128,7 +128,7 @@ const BidReviewQueue = () => {
                 {records.map(record => (
                   <tr key={record.id} className="border-b border-warm-100 dark:border-gray-700 hover:bg-warm-50 dark:hover:bg-gray-700">
                     <td className="px-4 py-3 text-warm-900 dark:text-warm-100">
-                      <a href={`/item/${record.itemId}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
+                      <a href={`/items/${record.itemId}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
                         {record.itemTitle}
                       </a>
                     </td>
@@ -150,7 +150,7 @@ const BidReviewQueue = () => {
                       <button
                         onClick={() => handleBidAction(record.bidId, 'approve')}
                         disabled={actionLoading === record.bidId}
-                        className="bg-green-500 hover:bg-green-600 disabled:bg-green-300 text-white text-xs px-2 py-1 rounded"
+                        className="bg-green-700 hover:bg-green-800 disabled:bg-green-300 text-white text-xs px-2 py-1 rounded"
                       >
                         {actionLoading === record.bidId ? '...' : 'Approve'}
                       </button>

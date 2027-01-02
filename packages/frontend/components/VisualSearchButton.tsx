@@ -1,122 +1,128 @@
-import React, { useState, useRef } from 'react';
+/**
+ * The search bar with photo search: a camera button inside the text field, and under the bar the chosen photo while it is
+ * looked at, with its results, or what went wrong. The server limits it (backend routes/search.ts, POST /search/visual):
+ * a daily allowance for signed-out visitors and the shared monthly ceiling, each with its own message shown here.
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, Loader2 } from 'lucide-react';
 import api from '../lib/api';
+import { onForgetAnswers } from '../lib/sessionAnswers';
+import { PHOTO_SEARCH_DOWN, photoProblem, photoSearchError, photoWasRead } from '../lib/photoSearch';
 
 interface VisualSearchButtonProps {
-  onResults?: (data: { detectedLabels: string[]; results: any[] }) => void;
+  onResults: (data: { detectedLabels: string[]; results: any[] }) => void;
+  onClear: () => void;
+  /** The search by words, tab and filters. When it changes, the photo goes, with its results. */
+  wordSearch: string;
+  /** The text field. It needs room on its right for the camera button (pr-14). */
+  children: React.ReactNode;
+  /** The Search button beside it. */
+  submit: React.ReactNode;
 }
 
-const VisualSearchButton: React.FC<VisualSearchButtonProps> = ({ onResults }) => {
+const VisualSearchButton: React.FC<VisualSearchButtonProps> = ({ onResults, onClear, wordSearch, children, submit }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const latest = useRef(0); // only the photo chosen last is shown
   const [isLoading, setIsLoading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const reset = useCallback(() => {
+    latest.current += 1;
+    setIsLoading(false);
+    setPreviewUrl(null);
+    setError(null);
+  }, []);
+  // The photo goes with the results when someone else is here (hooks/usePhotoResults.ts)
+  useEffect(() => onForgetAnswers(reset), [reset]);
+  const searched = useRef(wordSearch);
+  useEffect(() => {
+    if (searched.current === wordSearch) return;
+    searched.current = wordSearch;
+    reset();
+    onClear();
+  }, [wordSearch, reset, onClear]);
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = ''; // so the same photo can be chosen again
     if (!file) return;
 
-    // Validate file type
-    if (!file.type.startsWith('image/')) {
-      setError('Please select an image file');
+    reset();
+    onClear();
+    const problem = photoProblem(file);
+    if (problem) {
+      setError(problem);
       return;
     }
-
-    // Show preview
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      setPreviewUrl(event.target?.result as string);
-    };
-    reader.readAsDataURL(file);
-
-    // Upload and search
+    const mine = latest.current;
+    setPreviewUrl(URL.createObjectURL(file));
     setIsLoading(true);
-    setError(null);
-
     try {
       const formData = new FormData();
       formData.append('photo', file);
-
       const response = await api.post('/search/visual', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-      });
-
-      onResults?.(response.data);
-    } catch (err: any) {
-      console.error('Visual search error:', err);
-      setError(err.response?.data?.error || 'Failed to analyze image. Please try another.');
+        rateLimitToast: false, // the answer says more than "wait 60 seconds"
+      } as any);
+      if (mine !== latest.current) return;
+      if (photoWasRead(response.data)) onResults(response.data);
+      else setError(PHOTO_SEARCH_DOWN);
+    } catch (err) {
+      if (mine === latest.current) setError(photoSearchError(err));
     } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleButtonClick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleClearPreview = () => {
-    setPreviewUrl(null);
-    setError(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
+      if (mine === latest.current) setIsLoading(false);
     }
   };
 
   return (
-    <div className="flex flex-col gap-2">
-      <button
-        type="button"
-        onClick={handleButtonClick}
-        disabled={isLoading}
-        className="flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 disabled:from-warm-300 disabled:to-warm-300 text-white font-semibold rounded-xl transition-all"
-        aria-label="Search by photo"
-      >
-        <span className="text-lg">📷</span>
-        <span>Search by Photo</span>
-        {isLoading && <span className="ml-2 inline-block animate-spin">⏳</span>}
-      </button>
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        onChange={handleFileSelect}
-        className="hidden"
-        aria-hidden="true"
-      />
+    <>
+      <div className="flex gap-2">
+        <div className="relative flex-1 min-w-0">
+          {children}
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isLoading}
+            aria-label="Search by photo"
+            title="Search by photo"
+            aria-busy={isLoading}
+            className="absolute inset-y-0 right-1 my-auto flex h-11 w-11 items-center justify-center rounded-lg text-warm-600 dark:text-warm-300 hover:bg-warm-100 hover:text-amber-700 dark:hover:bg-gray-700 dark:hover:text-amber-300 disabled:cursor-wait transition-colors"
+          >
+            {isLoading ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Camera className="h-5 w-5" aria-hidden="true" />}
+          </button>
+          <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileSelect} className="hidden" tabIndex={-1} aria-hidden="true" />
+        </div>
+        {submit}
+      </div>
 
       {previewUrl && (
-        <div className="mt-3 p-3 border-2 border-amber-200 rounded-lg bg-warm-50">
-          <div className="flex gap-3">
-            <img
-              src={previewUrl}
-              alt="Search preview"
-              className="w-16 h-16 rounded object-cover"
-            />
-            <div className="flex-1 flex flex-col justify-center">
-              <p className="text-sm font-medium text-warm-900 dark:text-warm-100">Photo selected</p>
-              {isLoading && (
-                <p className="text-xs text-warm-500 mt-1">Analyzing image...</p>
-              )}
-              {!isLoading && onResults && (
-                <button
-                  type="button"
-                  onClick={handleClearPreview}
-                  className="text-xs text-amber-600 hover:text-amber-700 font-medium mt-1"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
+        <div className="mt-3 flex items-center gap-3 rounded-xl border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-800 p-3">
+          <img src={previewUrl} alt="The photo you chose" className="h-14 w-14 flex-shrink-0 rounded-lg object-cover" />
+          <p role="status" className="min-w-0 flex-1 text-sm text-warm-900 dark:text-warm-100">
+            {isLoading ? 'Looking for items like this…' : error ? 'This photo could not be searched.' : 'Results for your photo'}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              reset();
+              onClear();
+            }}
+            className="min-h-[44px] flex-shrink-0 px-3 text-sm font-semibold text-amber-700 dark:text-amber-300 hover:underline"
+          >
+            Clear
+          </button>
         </div>
       )}
-
       {error && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
-          <p className="text-sm text-red-700">{error}</p>
-        </div>
+        <p role="alert" className="mt-3 rounded-xl border border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-900/30 p-3 text-sm text-red-800 dark:text-red-200">
+          {error}
+        </p>
       )}
-    </div>
+    </>
   );
 };
 

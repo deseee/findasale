@@ -1,15 +1,20 @@
 /**
- * POST /api/points/track-visit: page-visit XP is awarded for a live sale, once per member and sale, within the daily and
- * monthly visit limits that POST /api/sales/:id/visit uses. Prisma and the XP service are mocks.
+ * POST /api/points/track-visit: page-visit XP is awarded for a live sale, once per member and sale, inside the limits
+ * on sale visit XP (services/saleVisitXpService.ts, covered in saleVisitXp.test.ts). Prisma and the
+ * XP service are mocks.
  */
 jest.mock('../lib/prisma', () => ({
   prisma: {
     sale: { findFirst: jest.fn() },
-    pointsTransaction: { findFirst: jest.fn(), count: jest.fn(), aggregate: jest.fn() },
+    organizer: { findUnique: jest.fn() },
+    workspaceMember: { findFirst: jest.fn() },
+    user: { findUnique: jest.fn() },
+    pointsTransaction: { findFirst: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
   },
 }));
 jest.mock('../services/xpService', () => ({
   awardXp: jest.fn(),
+  withUserXpLock: (_userId: string, fn: any) => fn(require('../lib/prisma').prisma),
   XP_AWARDS: { VISIT: 5 },
   VISIT_XP_LIMITS: { salesPerDay: 2, xpPerMonth: 100 },
 }));
@@ -17,6 +22,7 @@ jest.mock('../services/referralTrancheService', () => ({ referralTrancheService:
 
 import { prisma } from '../lib/prisma';
 import { awardXp } from '../services/xpService';
+import { referralTrancheService } from '../services/referralTrancheService';
 import { trackSaleVisit } from '../controllers/pointsController';
 
 const db: any = prisma;
@@ -32,9 +38,12 @@ async function visit(user: { id: string } | undefined = { id: 'u1' }, body: Reco
 
 beforeEach(() => {
   jest.clearAllMocks();
-  db.sale.findFirst.mockResolvedValue({ id: 'sale_1' });
+  db.sale.findFirst.mockResolvedValue({ id: 'sale_1', organizerId: 'org_1' });
+  db.organizer.findUnique.mockResolvedValue(null);
+  db.workspaceMember.findFirst.mockResolvedValue(null);
+  db.user.findUnique.mockResolvedValue({ explorerRank: 'INITIATE', guildXp: 0 });
   db.pointsTransaction.findFirst.mockResolvedValue(null);
-  db.pointsTransaction.count.mockResolvedValue(0);
+  db.pointsTransaction.findMany.mockResolvedValue([]);
   db.pointsTransaction.aggregate.mockResolvedValue({ _sum: { points: null } });
   award.mockResolvedValue({ xpAwarded: 5, newXp: 5, newRank: 'INITIATE', rankIncreased: false });
 });
@@ -44,7 +53,7 @@ describe('trackSaleVisit', () => {
     const out = await visit();
     expect(out).toEqual({ code: 200, body: expect.objectContaining({ xpAwarded: 5 }) });
     expect(db.sale.findFirst.mock.calls[0][0].where).toEqual({ id: 'sale_1', status: 'PUBLISHED', deletedAt: null });
-    expect(award).toHaveBeenCalledWith('u1', 'VISIT', 5, expect.objectContaining({ saleId: 'sale_1', idempotencyKey: 'VISIT:u1:sale_1' }));
+    expect(award).toHaveBeenCalledWith('u1', 'VISIT', 5, expect.objectContaining({ saleId: 'sale_1', idempotencyKey: 'VISIT:u1:sale_1' }), db);
   });
 
   it('awards nothing for a sale that does not exist or is not published', async () => {
@@ -60,12 +69,27 @@ describe('trackSaleVisit', () => {
   });
 
   it('stops at the daily and the monthly limit', async () => {
-    db.pointsTransaction.count.mockResolvedValue(2);
-    expect((await visit()).body.xpAwarded).toBe(0);
-    db.pointsTransaction.count.mockResolvedValue(0);
+    db.pointsTransaction.findMany.mockResolvedValue([{ saleId: 'sale_2' }, { saleId: 'sale_3' }]);
+    expect((await visit()).body).toMatchObject({ xpAwarded: 0, noXpReason: 'DAILY_LIMIT' });
+    db.pointsTransaction.findMany.mockResolvedValue([]);
     db.pointsTransaction.aggregate.mockResolvedValue({ _sum: { points: 100 } });
-    expect((await visit()).body.xpAwarded).toBe(0);
+    expect((await visit()).body).toMatchObject({ xpAwarded: 0, noXpReason: 'MONTHLY_LIMIT' });
     expect(award).not.toHaveBeenCalled();
+    expect(referralTrancheService.recordSaleVisit).toHaveBeenCalledTimes(2); // the visit itself still counts
+  });
+
+  it('gives no reason when the XP could not be added, so a flagged account cannot tell', async () => {
+    award.mockResolvedValue(null);
+    const { code, body } = await visit();
+    expect(code).toBe(200);
+    expect(body).toEqual({ message: 'Sale visit tracked', xpAwarded: 0, authenticated: true });
+  });
+
+  it('awards nothing, and credits no referrer, when the organizer looks at their own sale', async () => {
+    db.organizer.findUnique.mockResolvedValue({ id: 'org_1' });
+    expect((await visit()).body).toMatchObject({ xpAwarded: 0, noXpReason: 'OWN_SALE' });
+    expect(award).not.toHaveBeenCalled();
+    expect(referralTrancheService.recordSaleVisit).not.toHaveBeenCalled();
   });
 
   it('answers a signed-out visitor without awarding, and 400 without a sale id', async () => {

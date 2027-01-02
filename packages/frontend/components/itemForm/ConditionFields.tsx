@@ -81,11 +81,11 @@ export const ConditionGradePicker: React.FC<{
           );
         })}
       </div>
-      <div className="text-xs text-gray-400 mt-0.5">
+      <div className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
         {EDIT_GRADES.map((g) => `${g}=${CONDITION_GRADE_LABELS[g as 'A' | 'B' | 'C' | 'D']}`).join(' · ')}
       </div>
       {condition && !gradeApplies(condition) ? (
-        <div className="text-xs text-gray-400 mt-0.5">The grade only changes the eBay condition for used items.</div>
+        <div className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">The grade only changes the eBay condition for used items.</div>
       ) : null}
       {ebayPreview ? (
         <div className="text-xs text-warm-600 dark:text-warm-300 mt-0.5">On eBay this shows as: {ebayPreview}</div>

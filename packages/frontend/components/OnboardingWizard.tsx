@@ -169,7 +169,7 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                 e.stopPropagation();
                 handleDismiss();
               }}
-              className="text-warm-400 dark:text-gray-400 hover:text-warm-600 dark:hover:text-gray-300 font-semibold text-lg cursor-pointer pointer-events-auto"
+              className="text-warm-500 dark:text-gray-400 hover:text-warm-600 dark:hover:text-gray-300 font-semibold text-lg cursor-pointer pointer-events-auto"
               aria-label="Close wizard"
               type="button"
             >

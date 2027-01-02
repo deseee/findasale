@@ -112,14 +112,14 @@ const QuickReplyPicker: React.FC<Props> = ({ onSelect }) => {
                 value={newTitle}
                 onChange={e => setNewTitle(e.target.value)}
                 placeholder="Template name"
-                className="w-full border border-warm-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-amber-400"
+                className="w-full border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-amber-400"
                aria-label="Template name" />
               <textarea
                 value={newBody}
                 onChange={e => setNewBody(e.target.value)}
                 placeholder="Response text..."
                 rows={3}
-                className="w-full border border-warm-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-amber-400 resize-none"
+                className="w-full border border-warm-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-amber-400 resize-none"
               />
               <button
                 onClick={() => createMutation.mutate({ title: newTitle, body: newBody })}
@@ -133,7 +133,7 @@ const QuickReplyPicker: React.FC<Props> = ({ onSelect }) => {
 
           <div className="max-h-52 overflow-y-auto">
             {filtered.length === 0 ? (
-              <p className="text-xs text-warm-400 text-center py-4">No templates yet</p>
+              <p className="text-xs text-warm-500 text-center py-4">No templates yet</p>
             ) : (
               filtered.map(template => (
                 <div
@@ -147,8 +147,9 @@ const QuickReplyPicker: React.FC<Props> = ({ onSelect }) => {
                   </div>
                   <button
                     onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(template.id); }}
-                    className="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-600 transition text-xs flex-shrink-0 mt-0.5"
+                    className="can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-visible:opacity-100 no-hover:min-w-[44px] no-hover:min-h-[44px] text-red-600 hover:text-red-700 transition text-xs flex-shrink-0 mt-0.5"
                     title="Delete template"
+                    aria-label={`Delete template ${template.title}`}
                   >
                     X
                   </button>

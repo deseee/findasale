@@ -426,7 +426,7 @@ const PickupSlotManager: React.FC<Props> = ({ saleId }) => {
                   <p className="text-warm-600 dark:text-gray-400">
                     {format(parseISO(slot.startsAt), 'h:mm a')}, {format(parseISO(slot.endsAt), 'h:mm a')}
                   </p>
-                  <p className="text-xs text-warm-600 dark:text-gray-500">Capacity: {slot.capacity}</p>
+                  <p className="text-xs text-warm-600 dark:text-gray-400">Capacity: {slot.capacity}</p>
                 </div>
               ))}
             </div>

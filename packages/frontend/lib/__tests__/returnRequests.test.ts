@@ -16,8 +16,9 @@ Object.assign(g, { window, document: window.document, HTMLElement: window.HTMLEl
 
 let calls: unknown[] = [];
 let respond: (method: string, url: string) => unknown = () => ({});
-const send = (method: string) => async (url: string, body?: unknown) => { calls.push([method, url, ...(body === undefined ? [] : [body])]); return { data: respond(method, url) }; };
+const send = (method: string) => async (url: string, body?: unknown) => { calls.push([method, url, ...(body === undefined ? [] : [body])]); return { data: await respond(method, url) }; };
 const api = { get: send('get'), post: send('post'), patch: send('patch') };
+const ago = (days: number) => new Date(Date.now() - days * 24 * 3600 * 1000).toISOString();
 const refuse = (status: number, data: object) => { throw Object.assign(new Error(`HTTP ${status}`), { response: { status, data } }); };
 let toasts: string[] = [];
 const replaced: [RegExp, object][] = [
@@ -41,6 +42,7 @@ const { act } = fromHere('react-dom/test-utils');
 const { QueryClient, QueryClientProvider } = fromHere('@tanstack/react-query');
 const ReceiptCard = fromHere('../../components/ReceiptCard.tsx').default;
 const { shopperReturnStatus } = fromHere('../../lib/returnStatus.ts');
+const RefundDialog = fromHere('../../components/RefundDialog.tsx').default;
 const OrganizerReturnRequests = fromHere('../../components/OrganizerReturnRequests.tsx').default;
 loader._load = load;
 
@@ -164,7 +166,7 @@ test('on a receipt with several items the shopper picks which one goes back', as
   assert.ok(page.button('Request Return'), 'the lamp can still go back');
 });
 
-const open = { id: 7, reason: 'It <b>wobbles</b>', status: 'PENDING', requestedAt: '2026-12-30T12:00:00Z', resolvedAt: null, itemTitle: 'Brass lamp', saleTitle: 'Oak Street sale', buyerName: 'Dana Shopper', price: 20, refunded: false, settled: null, onPayouts: true };
+const open = { id: 7, reason: 'It <b>wobbles</b>', status: 'PENDING', requestedAt: '2026-12-30T12:00:00Z', resolvedAt: null, itemTitle: 'Brass lamp', saleTitle: 'Oak Street sale', buyerName: 'Dana Shopper', price: 20, refunded: false, settled: null, onPayouts: true, refundUntil: null, refundElsewhere: 'Refund it in your Square Dashboard.', approvalRefusal: null };
 const list = (rows: object[]) => ({ pendingCount: rows.filter((r: any) => r.status === 'PENDING').length, returnRequests: rows });
 
 test('the organizer sees who wants to return what and why, and approves it without moving money', async () => {
@@ -178,22 +180,50 @@ test('the organizer sees who wants to return what and why, and approves it witho
   await page.click('Yes, approve');
   assert.deepEqual(calls[1], ['patch', '/returns/7/resolve', { status: 'APPROVED' }]);
   assert.deepEqual(toasts, ['Return approved. The shopper has been told.']);
+  assert.deepEqual(page.refreshed, ['organizer-returns', 'earnings-breakdown'], 'Payouts lists it from now on');
   assert.match(page.box.textContent, /The money has not been sent back by this/);
   assert.equal(page.button('Approve'), undefined);
   assert.ok(Array.from<any>(page.box.querySelectorAll('a')).every((a) => a.getAttribute('href') === '/organizer/payouts'));
 });
 
 test('an approved return says until when it can be refunded on Payouts, and what to do after that', async () => {
-  const [soon, past] = [5, -5].map((days) => new Date(Date.now() + days * 24 * 3600 * 1000).toISOString());
+  const [soon, past] = [ago(-5), ago(5)];
   const approved = { ...open, status: 'APPROVED', resolvedAt: '2026-12-30T13:00:00Z' };
-  respond = () => list([{ ...approved, refundUntil: soon }, { ...approved, id: 8, refundUntil: past }, { ...approved, id: 9, refundUntil: past, onPayouts: false }]);
+  const booths = { onPayouts: false, refundElsewhere: "Refund it in the booth's Square Dashboard." };
+  respond = () => list([
+    { ...approved, refundUntil: soon }, { ...approved, id: 8, refundUntil: past, resolvedAt: ago(20) }, { ...approved, id: 9, refundUntil: past, ...booths },
+    { ...approved, id: 10, refundUntil: past, resolvedAt: ago(1), refundElsewhere: 'Give the buyer the money back directly.' },
+  ]);
   const page = await show(React.createElement(OrganizerReturnRequests, { enabled: true }));
-  const [now, late, booth] = Array.from<any>(page.box.querySelectorAll('li')).map((li) => li.textContent);
+  const [now, late, booth, never] = Array.from<any>(page.box.querySelectorAll('li')).map((li) => li.textContent);
   const day = (iso: string) => new Date(iso).toLocaleDateString();
   assert.ok(now.includes(`Refund it with the Refund button on Payouts until ${day(soon)}.`), now);
-  assert.ok(late.includes(`until ${day(past)}. Refund it in your Square Dashboard now, or hand back the cash.`), late);
+  assert.ok(late.includes(`It could be refunded on Payouts until ${day(past)}. Refund it in your Square Dashboard.`), late);
   assert.doesNotMatch(late, /Refund button/);
-  assert.match(booth, /Refund it in your Square Dashboard, or hand back the cash\.$/);
+  assert.match(booth, /Refund it in the booth's Square Dashboard\.$/);
+  // Approved after the last day: no date before the approval, and no dashboard that takes it no more
+  assert.ok(never.endsWith(`Approved ${day(ago(1))}. The money has not been sent back by this. It was already too late to refund it on Payouts then. Give the buyer the money back directly.`), never);
+});
+
+test('before an approval the organizer reads until when and where that sale is refunded', async () => {
+  const [until, over] = [ago(-12), ago(3)];
+  respond = () => list([
+    { ...open, id: 1, refundUntil: until }, { ...open, id: 2, refundUntil: over }, { ...open, id: 3, refundUntil: until, onPayouts: false, refundElsewhere: "Refund it in the booth's Square Dashboard." },
+    { ...open, id: 4, refundUntil: over, onPayouts: false, approvalRefusal: 'A return at a register shared by booths can only be approved within 30 days of the request.' },
+  ]);
+  const page = await show(React.createElement(OrganizerReturnRequests, { enabled: true }));
+  const rows = Array.from<any>(page.box.querySelectorAll('li'));
+  const asked = async (i: number) => {
+    await act(async () => { Array.from<any>(rows[i].querySelectorAll('button')).find((b) => b.textContent === 'Approve').click(); });
+    const text = rows[i].querySelector('[role="group"] p').textContent;
+    await page.click('Cancel');
+    return text;
+  };
+  assert.ok((await asked(0)).includes(`This does not refund them: you do that yourself on Payouts, until ${new Date(until).toLocaleDateString()}. You can answer only once.`));
+  assert.match(await asked(1), /it is too late to do that on Payouts\. Refund it in your Square Dashboard\. You can answer only once\.$/);
+  assert.match(await asked(2), /a sale at a register shared by booths has no Refund button here\. Refund it in the booth's Square Dashboard\./);
+  assert.deepEqual(Array.from<any>(rows[3].querySelectorAll('button')).map((b) => b.textContent), ['Decline']);
+  assert.match(rows[3].textContent, /can only be approved within 30 days of the request/);
 });
 
 test('nothing can be answered once the money is back or settled elsewhere', async () => {
@@ -212,11 +242,31 @@ test('nothing can be answered once the money is back or settled elsewhere', asyn
   assert.doesNotMatch(page.box.textContent, /Waiting for your answer|waiting\)|Refund button|has not been sent back/);
 });
 
-test('a refund settles the request on the page it is made from', () => {
-  for (const file of ['pages/organizer/orders.tsx', 'pages/organizer/payouts.tsx']) {
-    const refund = /const refundMutation = useMutation\(.*?onError:/.exec(read(file))![0];
-    assert.match(refund, /invalidateQueries\(\{ queryKey: ORGANIZER_RETURNS_KEY \}\)/, file);
-  }
+test('a refund is one request however often the button is pressed, and settles the request for a return', async () => {
+  let answer = (_: unknown) => {};
+  respond = (method) => (method === 'post' ? new Promise((r) => { answer = r; }) : {});
+  let closed = 0;
+  const purchase = { purchaseId: 'p1', itemTitle: 'Brass lamp', saleTitle: 'Oak Street sale', purchaseDate: '2026-12-30T12:00:00Z', salePrice: 20 };
+  const page = await show(React.createElement(RefundDialog, { purchase, onClose: () => { closed += 1; } }));
+  await act(async () => { for (let i = 0; i < 3; i++) page.button('Refund').click(); });
+  assert.deepEqual(calls, [['post', '/stripe/refund/p1']]);
+  await page.click('Cancel');
+  assert.equal(closed, 0, 'stays while the refund is made');
+  await act(async () => { answer({ surchargeRefundedAmount: 1.5, cashRefundMessage: 'Hand back $5.00 in cash.' }); await new Promise((r) => setTimeout(r, 5)); });
+  assert.deepEqual([closed, toasts], [1, ['Refund issued. Card-not-present fee returned: $1.50. Hand back $5.00 in cash.']]);
+  assert.deepEqual(page.refreshed, ['earnings-breakdown', 'payout-balance', 'refund-history', 'organizer-returns']);
+  for (const file of ['pages/organizer/orders.tsx', 'pages/organizer/payouts.tsx']) assert.match(read(file), /<RefundDialog key=\{refunding\.purchaseId\} purchase=\{refunding\}/, file);
+});
+
+test('a refund that is refused says so in the dialog, over nothing else, and can be tried again', async () => {
+  respond = (method) => (method === 'post' ? refuse(400, { message: 'Approve that request on your Orders page first, then you can refund it here.' }) : {});
+  const page = await show(React.createElement(RefundDialog, { purchase: { purchaseId: 'p1', itemTitle: 'Lamp', saleTitle: 'Oak', purchaseDate: '', salePrice: 20 }, onClose: () => {} }));
+  await page.click('Refund');
+  assert.match(page.box.querySelector('[role="dialog"] [role="alert"]').textContent, /Approve that request on your Orders page first/);
+  assert.deepEqual(toasts, []);
+  await page.click('Refund');
+  assert.equal(calls.length, 2);
+  for (const button of page.box.querySelectorAll('button')) assert.match(button.className, /min-h-\[44px\]/, button.textContent);
 });
 
 test('declining, an answer that was already given, and a list that does not load', async () => {
@@ -254,7 +304,6 @@ test('every text about returns has the window the server uses', () => {
   const refund = /REFUND_WINDOW_DAYS = (\d+);/.exec(server)![1];
   assert.match(read('pages/support.tsx'), new RegExp(`Payouts page, within ${refund} days of approving`));
   assert.match(read('pages/faq.tsx'), new RegExp(`within ${refund} days of purchase, or within ${refund} days of approving a return request`));
-  assert.match(read('components/OrganizerReturnRequests.tsx'), new RegExp(`on Payouts, within ${refund} days\\.`));
   assert.match(read('pages/sales/[id].tsx'), new RegExp(`sale\\.isOngoing \\? '${days} days'`));
   assert.doesNotMatch(read('pages/faq.tsx'), /All sales are final/);
   assert.doesNotMatch(read('pages/organizer/settings.tsx'), /Return Window&quot; field/, 'there is no such field');

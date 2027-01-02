@@ -107,7 +107,7 @@ const NeighborhoodPage = ({ slug, name, description, sales, total }: Props) => {
             </h1>
             <p className="text-warm-500 dark:text-warm-400 mt-1 text-sm">{description}</p>
             {total > 0 && (
-              <p className="text-amber-700 font-medium mt-2 text-sm">
+              <p className="text-amber-700 dark:text-amber-300 font-medium mt-2 text-sm">
                 {total} upcoming sale{total !== 1 ? 's' : ''} in this area
               </p>
             )}
@@ -166,7 +166,7 @@ const NeighborhoodPage = ({ slug, name, description, sales, total }: Props) => {
                           {sale.title}
                         </p>
                         {active && (
-                          <span className="flex-shrink-0 text-xs bg-green-50 dark:bg-green-900/20 text-green-700 px-2 py-0.5 rounded-full font-medium">
+                          <span className="flex-shrink-0 text-xs bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 px-2 py-0.5 rounded-full font-medium">
                             Happening Now
                           </span>
                         )}

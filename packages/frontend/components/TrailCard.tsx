@@ -25,7 +25,6 @@ interface TrailCardProps {
 
 const TrailCard: React.FC<TrailCardProps> = ({ trail, userCompleted = false }) => {
   const stopCount = trail.stops?.length || 0;
-  const estimatedXp = trail.estimatedXp || (stopCount * 3) + 5; // 3 XP per stop + 5 completion bonus (approximation)
 
   return (
     <Link href={`/trails/${trail.id}`}>
@@ -52,7 +51,7 @@ const TrailCard: React.FC<TrailCardProps> = ({ trail, userCompleted = false }) =
 
           {/* Completed badge */}
           {userCompleted && (
-            <div className="absolute top-2 left-2 bg-green-600 text-white px-2.5 py-1 rounded-full text-xs font-semibold shadow-md flex items-center gap-1">
+            <div className="absolute top-2 left-2 bg-green-700 text-white px-2.5 py-1 rounded-full text-xs font-semibold shadow-md flex items-center gap-1">
               ✓ Completed
             </div>
           )}
@@ -80,10 +79,13 @@ const TrailCard: React.FC<TrailCardProps> = ({ trail, userCompleted = false }) =
                 {stopCount} stop{stopCount !== 1 ? 's' : ''}
               </span>
             </div>
-            <div className="flex items-center gap-1 text-warm-700 dark:text-warm-300">
-              <span>⭐</span>
-              <span>+{estimatedXp} XP</span>
-            </div>
+            {/* From the server, which pays it: 3 XP a stop and the bonus for finishing */}
+            {trail.estimatedXp ? (
+              <div className="flex items-center gap-1 text-warm-700 dark:text-warm-300">
+                <span>⭐</span>
+                <span>+{trail.estimatedXp} XP</span>
+              </div>
+            ) : null}
           </div>
 
           {/* Completion count (if available) */}

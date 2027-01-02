@@ -187,7 +187,7 @@ export default function ChecklistPage() {
                           <span
                             className={`text-sm ${
                               checked[item.id]
-                                ? 'line-through text-gray-400 dark:text-gray-500'
+                                ? 'line-through text-gray-500 dark:text-gray-400'
                                 : 'text-gray-700 dark:text-gray-200'
                             }`}
                           >

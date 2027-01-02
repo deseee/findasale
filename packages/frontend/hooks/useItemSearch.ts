@@ -8,12 +8,15 @@ import { useRouter } from 'next/router';
 import { useEffect, useRef } from 'react';
 import api from '../lib/api';
 import { normalizeConditionFilterValue } from '../lib/shopperCondition';
+import { parseRarityFilterValue, type RarityFilterValue } from '../lib/rarityFilter';
 import { centsToDollars, dollarsToCents, firstValue, saleStatusLabel, type AddressQuery } from '../lib/searchFilters';
+import { useAuth } from '../components/AuthContext';
 
 export interface ItemSearchFilters {
   q: string;
   category: string;
   condition: string;
+  rarity: RarityFilterValue;
   priceMin: string; // dollars, as typed and as GET /api/items/search takes them (the address holds cents)
   priceMax: string;
   sort: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'ending_soon';
@@ -28,6 +31,7 @@ export interface ItemSearchResult {
   category: string | null;
   condition: string | null;
   conditionGrade?: string | null;
+  rarity?: string | null;
   saleId: string;
   organizerId: string;
   businessName: string;
@@ -61,13 +65,14 @@ const defaultSort = (query: AddressQuery): ItemSearchFilters['sort'] =>
 
 /** What GET /api/items/search is asked. */
 export function itemSearchParams(filters: ItemSearchFilters, saleFilters: SaleFilters): Record<string, string | number> {
-  const { q, category, condition, priceMin, priceMax, sort, offset } = filters;
+  const { q, category, condition, rarity, priceMin, priceMax, sort, offset } = filters;
   const { saleType, saleSubtype, saleStatus, sortBy } = saleFilters;
   const params: Record<string, string | number> = { limit: LIMIT, offset };
 
   if (q.trim()) params.q = q.trim();
   if (category) params.category = category;
   if (condition) params.condition = condition;
+  if (rarity) params.rarity = rarity;
   if (saleType) params.saleType = saleType;
   if (saleSubtype) params.saleSubtype = saleSubtype;
   if (saleStatusLabel(saleStatus)) params.saleStatus = saleStatus;
@@ -80,15 +85,19 @@ export function itemSearchParams(filters: ItemSearchFilters, saleFilters: SaleFi
 
 export function useItemSearch(filters: ItemSearchFilters, saleFilters: SaleFilters) {
   const params = itemSearchParams(filters, saleFilters);
+  // Results are personal (a pass or a rank opens items early), so one person's list is never shown to the next.
+  const { user, isLoading: sessionLoading } = useAuth();
 
   return useQuery<ItemSearchResponse>({
-    queryKey: ['itemSearch', params],
+    queryKey: ['itemSearch', user?.id ?? null, params],
     queryFn: async () => {
       const res = await api.get('/items/search', { params });
       return res.data as ItemSearchResponse;
     },
+    enabled: !sessionLoading, // until then a member's list would be kept as the signed-out one
     staleTime: 5 * 60 * 1000, // 5 min
-    placeholderData: (prev) => prev, // keep showing previous results while fetching
+    // Keep showing the previous results while fetching, unless someone else signed in meanwhile
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === (user?.id ?? null) ? prev : undefined),
   });
 }
 
@@ -100,6 +109,7 @@ export function filtersFromQuery(query: AddressQuery): ItemSearchFilters {
     category: firstValue(query.category),
     // Old bookmarked values (excellent, Very Good, poor ...) read as the condition they mean today.
     condition: normalizeConditionFilterValue(firstValue(query.condition)),
+    rarity: parseRarityFilterValue(firstValue(query.rarity)),
     priceMin: centsToDollars(firstValue(query.priceMin)),
     priceMax: centsToDollars(firstValue(query.priceMax)),
     // Ending soon is offered here only while the other tabs have it
@@ -113,6 +123,7 @@ const ownKeys = (filters: ItemSearchFilters, address: AddressQuery): Record<stri
   q: filters.q,
   category: filters.category,
   condition: filters.condition,
+  rarity: filters.rarity,
   priceMin: dollarsToCents(filters.priceMin),
   priceMax: dollarsToCents(filters.priceMax),
   sort: filters.sort !== defaultSort(address) ? filters.sort : '',

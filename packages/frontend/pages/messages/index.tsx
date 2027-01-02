@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import EmptyState from '../../components/EmptyState';
+import { loginPath } from '../../lib/loginArrival';
 
 interface ConversationSummary {
   id: string;
@@ -52,7 +53,7 @@ const MessagesPage = () => {
           <div className="text-5xl mb-4">💬</div>
           <h1 className="text-2xl font-bold text-warm-900 dark:text-warm-100 mb-3">Messages</h1>
           <p className="text-warm-600 dark:text-warm-400 mb-6">Log in to view your messages.</p>
-          <Link href="/login" className="inline-block px-6 py-3 bg-amber-600 text-white rounded-lg font-semibold hover:bg-amber-700 transition-colors">
+          <Link href={loginPath(router.asPath)} className="inline-block px-6 py-3 bg-amber-600 text-white rounded-lg font-semibold hover:bg-amber-700 transition-colors">
             Log in
           </Link>
         </div>
@@ -154,7 +155,7 @@ const MessagesPage = () => {
                           </span>
                         )}
                       </div>
-                      <span className="text-xs text-warm-400 flex-shrink-0">{timeAgo}</span>
+                      <span className="text-xs text-warm-500 flex-shrink-0">{timeAgo}</span>
                     </div>
                     {conv.sale && (
                       <p className="text-xs text-amber-600 truncate">{conv.sale.title}</p>
@@ -162,7 +163,7 @@ const MessagesPage = () => {
                     {preview && (
                       <p className={`text-xs truncate mt-0.5 ${unread > 0 ? 'text-warm-900 dark:text-warm-100 font-medium' : 'text-warm-500 dark:text-warm-400'}`}>
                         {preview.senderId === user.id ? 'You: ' : ''}{preview.body}
-                        {preview.item && <span className="text-warm-400"> · Re: {preview.item.title}</span>}
+                        {preview.item && <span className="text-warm-500"> · Re: {preview.item.title}</span>}
                       </p>
                     )}
                   </div>

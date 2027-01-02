@@ -209,7 +209,7 @@ const AdminFraudSignals = () => {
       </div>
 
       {error && (
-        <div className="bg-red-100 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-4">
+        <div className="bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-4">
           {error}
         </div>
       )}
@@ -251,20 +251,20 @@ const AdminFraudSignals = () => {
                           <div className="text-xs text-warm-500 dark:text-warm-400">{record.user.email}</div>
                         </>
                       ) : (
-                        <span className="text-warm-400">(deleted user)</span>
+                        <span className="text-warm-500">(deleted user)</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-warm-900 dark:text-warm-100">
                       {record.sale ? (
-                        <a href={`/sale/${record.sale.id}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
+                        <a href={`/sales/${record.sale.id}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">
                           {record.sale.title}
                         </a>
                       ) : (
-                        <span className="text-warm-400">(deleted sale)</span>
+                        <span className="text-warm-500">(deleted sale)</span>
                       )}
                       {record.item && (
                         <div className="text-xs text-warm-500 dark:text-warm-400">
-                          Item: <a href={`/item/${record.item.id}`} target="_blank" rel="noopener noreferrer" className="hover:underline">{record.item.title}</a>
+                          Item: <a href={`/items/${record.item.id}`} target="_blank" rel="noopener noreferrer" className="hover:underline">{record.item.title}</a>
                         </div>
                       )}
                     </td>
@@ -310,7 +310,7 @@ const AdminFraudSignals = () => {
                             onClick={() => handleClearHold(record.sale!.id)}
                             disabled={actionLoading === `hold-${record.sale!.id}`}
                             title="Sale is currently blocking ALL purchases. Clears once every CONFIRMED signal on it is dismissed"
-                            className="bg-green-600 hover:bg-green-700 disabled:bg-green-300 text-white text-xs px-2 py-1 rounded"
+                            className="bg-green-700 hover:bg-green-800 disabled:bg-green-300 text-white text-xs px-2 py-1 rounded"
                           >
                             {actionLoading === `hold-${record.sale!.id}` ? '...' : 'Clear Sale Hold'}
                           </button>

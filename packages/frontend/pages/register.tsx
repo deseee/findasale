@@ -459,7 +459,7 @@ const RegisterPage = () => {
             </div>
             <div>
               <label htmlFor="dateOfBirth" className="block text-xs text-warm-600 dark:text-warm-400 mb-1 px-1">
-                Date of Birth <span className="text-warm-400 dark:text-warm-500">(required to verify you&apos;re 13 or older)</span>
+                Date of Birth <span className="text-warm-500 dark:text-warm-400">(required to verify you&apos;re 18 or older)</span>
               </label>
               <input
                 id="dateOfBirth"
@@ -596,14 +596,14 @@ const RegisterPage = () => {
               <svg className="h-4 w-4 text-green-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
               </svg>
-              <span className="text-sm text-green-700">Invite code <strong>{formData.inviteCode}</strong> applied</span>
+              <span className="text-sm text-green-700 dark:text-green-300">Invite code <strong>{formData.inviteCode}</strong> applied</span>
             </div>
           )}
 
           {!formData.inviteCode && !claimOrganizerId && (
             <div>
               <label htmlFor="inviteCode" className="block text-sm font-medium text-warm-700 dark:text-warm-300 mb-1">
-                Beta Invite Code <span className="text-warm-400 font-normal">(if you have one)</span>
+                Beta Invite Code <span className="text-warm-500 font-normal">(if you have one)</span>
               </label>
               <input
                 id="inviteCode"

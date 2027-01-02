@@ -7,7 +7,9 @@ import { GATE_ORGANIZER_SELECT, gateNestedSales } from '../lib/publicSaleGate';
 import { hideSourceName } from '../utils/saleTimeZone';
 import { createNotification } from '../services/notificationService';
 import { resolveItemOwnerOrganizer } from '../utils/itemOwner';
-import { awardXp, spendXp, getSpendableXp, XP_AWARDS } from '../services/xpService';
+import { HUNT_PASS_SELECT } from '../lib/huntPass';
+import { awardCappedXp, spendXp, getSpendableXp, XP_AWARDS } from '../services/xpService';
+import { isOwnSaleForXp } from '../services/saleVisitXpService';
 import { getInclusivePlatformFeeRate, calculateInclusiveCommissionCents, MIN_CARD_SALE_CENTS, SubscriptionTier } from '../utils/feeCalculator'; // Fee-precedence bug fix (2026-08-24): this file had its OWN local getPlatformFeeRate; inclusive-fee migration (2026-09-24, Patrick ruling) -- bounty Square purchase is buyer-initiated online checkout
 // shadow (hardcoded 0.10 for PRO/TEAMS too) that was never touched by the 2026-08-22 fee-precedence
 // fix applied everywhere else (stripeController.ts, terminalController.ts, jobs/auctionJob.ts,
@@ -22,6 +24,7 @@ import {
   unansweredChargeMessage,
 } from '../services/squarePaymentService'; // Square migration Wave S2 #1 (2026-09-09): additive Square branch, see completeBountyPurchase
 import { applyCashDebtToAppFee, settleCashDebtCollection, releaseCashDebtClaim } from '../services/cashFeeService'; // Stripe-removal cash-fee-debt recoupment (2026-09-12)
+import { loadOrganizerSquareState } from '../services/squareReadinessService';
 import { assertSaleCanAcceptPayment } from '../services/paymentEligibilityService'; // BUG FIX (2026-09-09, findasale-dev BUG MODE): completeBountyPurchase's Stripe branch was skipping this shared sale-status / Stripe-Connect-onboarding gate that createPaymentIntent/createCartCheckoutSession (stripeController.ts) already enforce (2026-08-27 carding incident). Stripe-specific fields -- used ONLY in the Stripe branch below. Square eligibility is governed separately (organizerHasSquare + resolveOrganizerSquareAccessToken), so this must not run for Square-onboarded organizers who have no live Stripe Connect account at all.
 import { assertSaleCanAcceptSquarePayment } from '../services/squarePaymentEligibilityService'; // BUG FIX (2026-09-13, findasale-dev + findasale-hacker re-investigation of the Blocked Queue's two 'Bounty purchase (Stripe path)' rows, Session Added 2026-09-09): those rows described completeBountyPurchase skipping the sale-status/payments-held eligibility gate the generic checkout endpoints enforce. By the time of this re-investigation the Stripe branch itself was already dead (see the 2026-09-12 Stripe-removal comment further down, which replaced it with an unconditional throw) -- but the SAME gap was found live in the Square branch below, the only processor path real shoppers can actually reach today. This is the Square-flavored sibling of assertSaleCanAcceptPayment above (squarePaymentEligibilityService.ts's own header explains why it's a separate function, not a shared/parameterized one) -- same call shape squarePaymentController.ts's createSquarePayment already uses.
 import { assertCheckoutAllowed, CheckoutGuardError } from '../services/checkoutGuard'; // S1072 Finding #4 collusion/wash-trade guard -- BUG FIX (2026-09-09): was missing from BOTH processor branches here. Identity-based (buyer vs. organizer fingerprints), not Stripe-specific, so added once, shared, before the Square/Stripe branch split.
@@ -43,6 +46,15 @@ import { withdrawDiscogsListingIfExists } from '../services/marketplace/discogsL
 import { withdrawReverbListingIfExists } from '../services/marketplace/reverbConnector'; // 2026-09-23: withdraw Reverb listing on SOLD, beside Discogs
 import { endEbayListingIfExists } from './ebayController';
 import { isHttpUrl } from '../utils/safeLinkUrl';
+import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
+
+/** Item columns the early-access rule reads; strip them with stripGateFields before responding. */
+const EARLY_ACCESS_GATE_SELECT = { rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true } as const;
+function stripGateFields(item: any): any {
+  if (!item) return item;
+  const { rarity, createdAt, earlyAccessUntil, isLegendary, legendaryVisibleAt, ...rest } = item;
+  return rest;
+}
 import { notifyFacebookExportedItemSold } from '../services/facebookNudgeService';
 import { createOrFindExisting } from '../utils/uniqueViolation';
 
@@ -180,13 +192,18 @@ export const getMyBounties = async (req: AuthRequest, res: Response) => {
       where: { userId: req.user.id },
       include: {
         sale: { select: { id: true, title: true, address: true, startDate: true, endDate: true, state: true, sourceName: true, organizer: { select: GATE_ORGANIZER_SELECT } } },
-        item: { select: { id: true, title: true, price: true } },
+        item: { select: { id: true, title: true, price: true, ...EARLY_ACCESS_GATE_SELECT } },
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
     // 2026-10-13: street address only from the day before the sale (public sale gate)
-    return res.json(gateNestedSales(bounties, req.user).map((b) => ({ ...b, sale: b.sale && hideSourceName(b.sale) })));
+    // A linked item still inside its early-access window is not named or priced yet.
+    return res.json(gateNestedSales(bounties, req.user).map((b: any) => ({
+      ...b,
+      item: b.item && isItemEmbargoedForViewer(b.item, req.user) ? null : stripGateFields(b.item),
+      sale: b.sale && hideSourceName(b.sale),
+    })));
   } catch (error) {
     console.error('getMyBounties error:', error);
     return res.status(500).json({ message: 'Server error.' });
@@ -227,11 +244,19 @@ export const fulfillBounty = async (req: AuthRequest, res: Response) => {
     const updated = await prisma.missingListingBounty.update({
       where: { id },
       data: { status: 'FULFILLED', itemId: itemId || null },
-      include: { item: { select: { id: true, title: true, price: true } } },
+      include: { item: { select: { id: true, title: true, price: true, ...EARLY_ACCESS_GATE_SELECT } } },
     });
 
-    // Notify the shopper that their bounty has been fulfilled
-    const itemLink = updated.item ? `/items/${updated.item.id}` : undefined;
+    // Notify the shopper that their bounty has been fulfilled. A link to an item they cannot open yet would be a dead
+    // page, so it points at their requests instead.
+    let itemLink = updated.item ? `/items/${updated.item.id}` : undefined;
+    if (updated.item) {
+      const shopper = await prisma.user.findUnique({
+        where: { id: bounty.userId },
+        select: HUNT_PASS_SELECT,
+      });
+      if (isItemEmbargoedForViewer(updated.item, shopper)) itemLink = '/shopper/bounties';
+    }
     await createNotification(
       bounty.userId,
       'BOUNTY_FULFILLED',
@@ -244,12 +269,12 @@ export const fulfillBounty = async (req: AuthRequest, res: Response) => {
     // Award XP to the bounty creator (shopper) for the bounty being fulfilled
     // Only applies to shopper-first bounties (no saleId), which don't pay cash rewards
     if (!bounty.saleId) {
-      awardXp(bounty.userId, 'BOUNTY_FULFILLMENT_SHOPPER', XP_AWARDS.BOUNTY_FULFILLMENT_SHOPPER, {
+      awardCappedXp(bounty.userId, 'BOUNTY_FULFILLMENT_SHOPPER', XP_AWARDS.BOUNTY_FULFILLMENT_SHOPPER, {
         description: 'Bounty fulfilled'
       }).catch(err => console.error('[bountyController] XP award failed:', err));
     }
 
-    return res.json(updated);
+    return res.json({ ...updated, item: stripGateFields(updated.item) });
   } catch (error) {
     console.error('fulfillBounty error:', error);
     return res.status(500).json({ message: 'Server error.' });
@@ -305,12 +330,12 @@ export const getLocalBounties = async (req: AuthRequest, res: Response) => {
     const organizerSaleIds = organizerSales.map((s: any) => s.id);
 
     // Build query for OPEN bounties not from organizer's sales
-    let orderBy: any = { createdAt: 'desc' };
+    let orderBy: any = [{ createdAt: 'desc' }, { id: 'desc' }];
     if (sortBy === 'offer_price_desc') {
-      orderBy = { offerPrice: 'desc' };
+      orderBy = [{ offerPrice: 'desc' }, { id: 'desc' }];
     } else if (sortBy === 'distance_asc') {
       // NOTE (deferred): implement distance sorting once Sales have consistent lat/lng
-      orderBy = { createdAt: 'desc' };
+      orderBy = [{ createdAt: 'desc' }, { id: 'desc' }];
     }
 
     const bounties = await prisma.missingListingBounty.findMany({
@@ -466,9 +491,9 @@ export const getMySubmissions = async (req: AuthRequest, res: Response) => {
     const { status, sort, limit } = req.query;
     const limitNum = Math.min(100, Math.max(1, parseInt(limit as string) || 20));
 
-    let orderBy: any = { submittedAt: 'desc' };
+    let orderBy: any = [{ submittedAt: 'desc' }, { id: 'desc' }];
     if (sort === 'expiring_soonest') {
-      orderBy = { expiresAt: 'asc' };
+      orderBy = [{ expiresAt: 'asc' }, { id: 'asc' }];
     }
 
     const submissions = await prisma.bountySubmission.findMany({
@@ -485,6 +510,7 @@ export const getMySubmissions = async (req: AuthRequest, res: Response) => {
             price: true,
             saleId: true,
             photoUrls: true,
+            ...EARLY_ACCESS_GATE_SELECT,
             // Square migration Wave S2 #1 follow-up (2026-09-09): the frontend needs to know
             // BEFORE opening CheckoutModal whether this bounty's organizer is Square-onboarded,
             // so it can tokenize via the Web Payments SDK first instead of the blind
@@ -495,7 +521,7 @@ export const getMySubmissions = async (req: AuthRequest, res: Response) => {
             sale: {
               select: {
                 organizer: {
-                  select: { squareOnboarded: true, squareMerchantId: true, squareLocationId: true },
+                  select: { id: true, squareOnboarded: true, squareMerchantId: true, squareLocationId: true },
                 },
               },
             },
@@ -506,6 +532,13 @@ export const getMySubmissions = async (req: AuthRequest, res: Response) => {
       orderBy,
       take: limitNum,
     });
+
+    // squareOnboarded is true only when a card payment can go through, as on the sale and item pages.
+    const sellers = submissions.map((s: any) => s.item?.sale?.organizer).filter((o: any) => o?.squareOnboarded);
+    const sellerIds: string[] = Array.from(new Set(sellers.map((o: any) => o.id)));
+    const connected = new Set<string>();
+    await Promise.all(sellerIds.map(async (id) => { if ((await loadOrganizerSquareState(id)) === 'CONNECTED') connected.add(id); }));
+    for (const o of sellers as any[]) o.squareOnboarded = connected.has(o.id);
 
     // Count unreviewed (PENDING_REVIEW)
     const unreviewed = await prisma.bountySubmission.count({
@@ -526,7 +559,10 @@ export const getMySubmissions = async (req: AuthRequest, res: Response) => {
     const formattedSubmissions = submissions.map((s: any) => ({
       id: s.id,
       bounty: s.bounty,
-      item: s.item,
+      // An item still inside its early-access window keeps its place in the list without title, photo or price.
+      item: s.item && isItemEmbargoedForViewer(s.item, req.user)
+        ? { id: s.item.id, title: 'Early access item (opens to you soon)', price: null, saleId: null, photoUrls: [], sale: null }
+        : stripGateFields(s.item),
       organizer: s.organizer,
       message: s.shopperMessage,
       status: s.status,
@@ -783,7 +819,7 @@ export const getCommunityBounties = async (req: AuthRequest, res: Response) => {
       prisma.missingListingBounty.findMany({
         where,
         include: { user: { select: { id: true, name: true } } },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: Number(offset),
         take: Math.min(100, Number(limit) || 20),
       }),
@@ -885,6 +921,10 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
     }
     if (!['PENDING_REVIEW', 'APPROVED'].includes(submission.status)) {
       return res.status(400).json({ message: 'Submission cannot be purchased.' });
+    }
+    // An item this shopper cannot see yet (early-access window) cannot be bought.
+    if (isItemEmbargoedForViewer(submission.item, req.user)) {
+      return res.status(409).json({ message: 'This item is not available for purchase yet.' });
     }
     // ADR-136 Addendum B (#659): a submission made before an item became a lot must not be bought as one unit. Checked
     // before any charge or XP movement.
@@ -1086,26 +1126,6 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
       // Square's own idempotency check before reaching here again).
       await settleCashDebtCollection({ organizerId: submission.item.sale!.organizerId, debtAppliedCents: squareDebtAppliedCents });
 
-      // BUG FIX (Gap 1, 2026-09-09): XP deduct/award now happen HERE -- immediately after the
-      // Square charge is confirmed successful -- instead of unconditionally before any charge
-      // was even attempted (the pre-existing bug this fix closes; see the removed Steps 2-3
-      // comment above). Best-effort / non-blocking: Square has already captured real money by
-      // this line, so a rare XP-balance race must never strand a paying buyer without their
-      // item -- same posture as this file's other fire-and-forget XP awards (e.g.
-      // fulfillBounty above).
-      await spendXp(
-        userId,
-        XP_BOUNTY_COST,
-        'BOUNTY_FULFILLMENT',
-        { description: `Bounty submission purchase: ${submission.item.title}` }
-      ).catch(err => console.error(`[completeBountyPurchase][square] spendXp failed (non-fatal, charge already succeeded) for user ${userId}:`, err));
-      await awardXp(
-        submission.organizerId,
-        'BOUNTY_FULFILLMENT',
-        XP_ORGANIZER_REWARD,
-        { description: `Earned from bounty submission: ${submission.item.title}` }
-      ).catch(err => console.error(`[completeBountyPurchase][square] awardXp failed (non-fatal, charge already succeeded) for organizer ${submission.organizerId}:`, err));
-
       // Step 5 (Square): Update submission status to PURCHASED -- identical to the Stripe
       // branch's Step 5 below, just reached from this earlier return.
       const squareUpdatedSubmission = await prisma.bountySubmission.update({
@@ -1159,11 +1179,29 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
           bountyId: submission.bountyId,
           purchaseId: squarePurchase.id,
           status: squareUpdatedSubmission.status,
-          xpDeducted: XP_BOUNTY_COST,
-          organizerXpAwarded: XP_ORGANIZER_REWARD,
+          xpDeducted: 0, // the first request moved the XP
+          organizerXpAwarded: 0,
           processor: 'SQUARE',
         });
       }
+
+      // BUG FIX (Gap 1, 2026-09-09): XP is deducted and awarded only once the Square charge is confirmed, never before one
+      // was attempted. 2026-12-30: and only once its purchase is recorded, so a replayed request moves no XP a second time
+      // and a dispute or a refund finds the award by its purchase. Best-effort: Square has captured real money by now, so a
+      // rare XP-balance race must never strand a paying buyer without their item. The award never throws. It has a monthly
+      // limit (MONTHLY_XP_CAPS.BOUNTY_FULFILLMENT), and buying from a sale you run earns the seller nothing.
+      await spendXp(
+        userId,
+        XP_BOUNTY_COST,
+        'BOUNTY_FULFILLMENT',
+        { description: `Bounty submission purchase: ${submission.item.title}` }
+      ).catch(err => console.error(`[completeBountyPurchase][square] spendXp failed (non-fatal, charge already succeeded) for user ${userId}:`, err));
+      const buysFromOwnSale = await isOwnSaleForXp(userId, submission.item.sale!);
+      const organizerAward = buysFromOwnSale ? null : await awardCappedXp(submission.organizerId, 'BOUNTY_FULFILLMENT', XP_ORGANIZER_REWARD, {
+        purchaseId: squarePurchase.id,
+        description: `Earned from bounty submission: ${submission.item.title}`,
+      }, 'purchase');
+      const organizerXpAwarded = organizerAward?.xpAwarded ?? 0;
 
       // Fingerprint hygiene (2026-09-30): a card sale with no fingerprint bypasses dedup / self-dealing checks; structured warn so it is greppable.
       if (!chargeResult.cardFingerprint) {
@@ -1245,7 +1283,7 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
         submission.organizerId,
         'BOUNTY_PURCHASED',
         'Bounty Purchased!',
-        `Your submission was purchased! You earned ${XP_ORGANIZER_REWARD} XP.`,
+        organizerXpAwarded > 0 ? `Your submission was purchased! You earned ${organizerXpAwarded} XP.` : 'Your submission was purchased!',
         `/bounties/submissions`,
         'OPERATIONAL'
       );
@@ -1259,7 +1297,7 @@ export const completeBountyPurchase = async (req: AuthRequest, res: Response) =>
         purchaseId: squarePurchase.id,
         status: squareUpdatedSubmission.status,
         xpDeducted: XP_BOUNTY_COST,
-        organizerXpAwarded: XP_ORGANIZER_REWARD,
+        organizerXpAwarded,
         processor: 'SQUARE',
       });
     }

@@ -3,7 +3,7 @@
  * there is nothing before it knows.
  * Run: npm test   (node:test through tsx)
  */
-import { queries } from './fixtures/queryAnswers';
+import { queries, session } from './fixtures/queryAnswers';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
@@ -70,6 +70,26 @@ test('once it is known, the page says what there is', () => {
   assert.match(html, /5 items available/);
   assert.doesNotMatch(html, NOTHING);
   assert.match(open(null, { isReady: true }, { isError: true, isLoading: false }).html, /Failed to load items/);
+});
+
+test('a member sees the public list only while their own loads, and nothing is asked before it is known who they are', (t) => {
+  t.after(() => Object.assign(session, { user: null, isLoading: false }));
+  Object.assign(session, { user: null, isLoading: true });
+  const unknown = open(3, { isReady: true });
+  assert.equal(unknown.asked.enabled, false);
+  assert.match(unknown.html, /Coin 2/); // what the server put into the page stays on it
+  const nothingYet = open(null, { isReady: true }).html;
+  assert.match(nothingYet, SKELETON);
+  assert.doesNotMatch(nothingYet, NOTHING);
+
+  Object.assign(session, { user: { id: 'member' }, isLoading: false });
+  const { asked } = open(3, { isReady: true, also: 'x' });
+  assert.equal(asked.enabled, true);
+  const own = open(3, { isReady: true }, answered(3, { isPlaceholderData: true }));
+  assert.equal(own.asked.initialData, undefined); // the public list is never kept as theirs
+  assert.equal(own.asked.placeholderData.pages[0].items.length, 3);
+  assert.doesNotMatch(own.html, /3 items available/); // theirs may hold more
+  assert.notDeepEqual(own.asked.queryKey, unknown.asked.queryKey);
 });
 
 test('the coins card counts every series by where they are filed, in a short address; a comic with years is its own card', () => {

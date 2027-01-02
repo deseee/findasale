@@ -132,7 +132,7 @@ export default function CitiesPage({ stateGroups, totalCities }: CitiesPageProps
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm border border-warm-300 dark:border-gray-600 text-warm-700 dark:text-warm-300 hover:border-amber-500 hover:text-amber-600 dark:hover:border-amber-500 dark:hover:text-amber-400 transition-colors bg-white dark:bg-slate-800"
                     >
                       {city.name}
-                      <span className="text-warm-400 dark:text-gray-500 text-xs">({city.count})</span>
+                      <span className="text-warm-500 dark:text-gray-400 text-xs">({city.count})</span>
                     </Link>
                   ))}
                 </div>

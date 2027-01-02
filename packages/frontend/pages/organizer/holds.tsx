@@ -587,7 +587,7 @@ const OrganizerHoldsPage = () => {
           {selectedIds.size > 0 && (
             <div className="relative z-50 flex flex-wrap items-center gap-3 mb-6 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3">
               <span className="text-sm font-medium text-amber-800 dark:text-amber-400">{selectedIds.size} selected</span>
-              <div className="flex gap-2 ml-auto">
+              <div className="flex flex-wrap gap-2 min-w-0 sm:ml-auto">
                 <button
                   onClick={() => handleBatch('release')}
                   disabled={batchMutation.isPending}
@@ -612,7 +612,7 @@ const OrganizerHoldsPage = () => {
                   disabled={batchMutation.isPending}
                   title="How to settle these items when marked sold"
                   aria-label="Settlement method"
-                  className="text-sm bg-white dark:bg-warm-800 border border-warm-300 dark:border-warm-600 text-warm-700 dark:text-warm-200 px-2 py-1.5 rounded-md disabled:opacity-50"
+                  className="max-w-full text-sm bg-white dark:bg-warm-800 border border-warm-300 dark:border-warm-600 text-warm-700 dark:text-warm-200 px-2 py-1.5 rounded-md disabled:opacity-50"
                 >
                   <option value="AUTO">Auto (recommended)</option>
                   <option value="RECORD">Record cash sale</option>
@@ -624,7 +624,7 @@ const OrganizerHoldsPage = () => {
                   onClick={() => handleBatch('markSold')}
                   disabled={batchMutation.isPending || selectionHasPaymentOut}
                   title={selectionHasPaymentOut ? 'A selected hold already has a payment request out. Cancel it first, or wait for the shopper to pay.' : undefined}
-                  className="text-sm bg-green-600 hover:bg-green-700 text-white px-4 py-1.5 rounded-md disabled:opacity-50 transition-colors"
+                  className="text-sm bg-green-700 hover:bg-green-800 text-white px-4 py-1.5 rounded-md disabled:opacity-50 transition-colors"
                 >
                   Mark Sold
                 </button>
@@ -673,9 +673,9 @@ const OrganizerHoldsPage = () => {
                       onClick={() => toggleBuyerExpand(buyerKey)}
                       className="w-full flex items-center justify-between px-5 py-3 bg-warm-50 dark:bg-gray-700 hover:bg-warm-100 dark:hover:bg-gray-600 transition-colors"
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0 text-left">
                         <span className="text-warm-900 dark:text-warm-100 font-semibold">{group.buyerName}</span>
-                        <span className="text-warm-400 dark:text-warm-500 text-sm">{group.buyerEmail}</span>
+                        <span className="text-warm-600 dark:text-warm-400 text-sm break-all">{group.buyerEmail}</span>
                         {typeof group.holds[0].user.fraudConfidenceScore === 'number' && (
                           <FraudBadge confidenceScore={group.holds[0].user.fraudConfidenceScore} size="sm" />
                         )}
@@ -693,12 +693,12 @@ const OrganizerHoldsPage = () => {
                             )}
                           </div>
                         )}
-                        <span className="bg-amber-100 text-amber-700 text-xs font-semibold px-2 py-0.5 rounded-full">
+                        <span className="bg-amber-100 text-amber-700 text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">
                           {group.holds.length} {group.holds.length === 1 ? 'hold' : 'holds'}
                         </span>
                       </div>
                       <svg
-                        className={`h-5 w-5 text-warm-400 dark:text-warm-500 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                        className={`h-5 w-5 flex-shrink-0 text-warm-400 dark:text-warm-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
                         fill="none"
                         stroke="currentColor"
                         viewBox="0 0 24 24"
@@ -730,14 +730,14 @@ const OrganizerHoldsPage = () => {
                                   className="w-full h-full object-cover"
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center text-warm-400 dark:text-warm-500 text-2xl">📷</div>
+                                <div className="w-full h-full flex items-center justify-center text-warm-400 dark:text-warm-400 text-2xl">📷</div>
                               )}
                             </div>
 
                             {/* Details */}
                             <div className="flex-1 min-w-0">
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
+                              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                                <div className="min-w-0">
                                   <Link
                                     href={`/items/${hold.item.id}`}
                                     className="font-semibold text-warm-900 dark:text-warm-100 hover:text-amber-600 dark:hover:text-amber-400 line-clamp-1"
@@ -745,17 +745,17 @@ const OrganizerHoldsPage = () => {
                                     {hold.item.title}
                                   </Link>
                                   {hold.item.price != null && (
-                                    <span className="ml-2 text-sm font-medium text-green-700">${hold.item.price.toFixed(2)}</span>
+                                    <span className="ml-2 text-sm font-medium text-green-700 dark:text-green-400">${hold.item.price.toFixed(2)}</span>
                                   )}
                                 </div>
                                 {/* Single actions */}
-                                <div className="flex gap-2 flex-shrink-0">
+                                <div className="flex flex-wrap gap-2 sm:justify-end sm:flex-shrink-0 sm:max-w-[60%]">
                                   {hold.status === 'PENDING' && (
                                     <button
                                       onClick={() => updateMutation.mutate({ id: hold.id, status: 'CONFIRMED' })}
                                       disabled={updateMutation.isPending}
                                       title="Approve this hold. Shopper will be notified they can come pick up the item"
-                                      className="text-xs bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded disabled:opacity-50"
+                                      className="text-xs bg-green-700 hover:bg-green-800 text-white px-3 py-1 rounded disabled:opacity-50"
                                     >
                                       Approve Hold
                                     </button>
@@ -764,7 +764,7 @@ const OrganizerHoldsPage = () => {
                                     onClick={() => batchMutation.mutate({ ids: [hold.id], action: 'extend' })}
                                     disabled={batchMutation.isPending}
                                     title="Add 30 minutes to this hold's expiry"
-                                    className="text-xs border border-blue-400 text-blue-600 hover:bg-blue-50 px-3 py-1 rounded disabled:opacity-50"
+                                    className="text-xs border border-blue-400 text-blue-600 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 px-3 py-1 rounded disabled:opacity-50"
                                   >
                                     Extend (+30min)
                                   </button>
@@ -773,7 +773,7 @@ const OrganizerHoldsPage = () => {
                                       onClick={() => setPendingRelease(hold)}
                                       disabled={releaseInvoiceMutation.isPending}
                                       title="Cancel the payment request you sent this shopper. Their payment link stops working and the item goes back on hold for them."
-                                      className="text-xs border border-blue-400 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 px-3 py-1 rounded disabled:opacity-50"
+                                      className="text-xs border border-blue-400 text-blue-600 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 px-3 py-1 rounded disabled:opacity-50"
                                     >
                                       {releaseInvoiceMutation.isPending ? 'Cancelling...' : 'Cancel payment request'}
                                     </button>
@@ -783,7 +783,7 @@ const OrganizerHoldsPage = () => {
                                       onClick={() => setPendingReleasePaymentLink(hold)}
                                       disabled={releasePaymentLinkMutation.isPending}
                                       title="Cancel the checkout link you sent this shopper. It stops working and the item goes back on hold for them. Don't wait on the automatic ~10-minute cleanup."
-                                      className="text-xs border border-blue-400 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 px-3 py-1 rounded disabled:opacity-50"
+                                      className="text-xs border border-blue-400 text-blue-600 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 px-3 py-1 rounded disabled:opacity-50"
                                     >
                                       {releasePaymentLinkMutation.isPending ? 'Cancelling...' : 'Cancel payment request'}
                                     </button>
@@ -792,7 +792,7 @@ const OrganizerHoldsPage = () => {
                                     onClick={() => updateMutation.mutate({ id: hold.id, status: 'CANCELLED' })}
                                     disabled={updateMutation.isPending}
                                     title="Cancel this hold. Item becomes available again for other shoppers"
-                                    className="text-xs border border-red-400 text-red-600 hover:bg-red-50 px-3 py-1 rounded disabled:opacity-50"
+                                    className="text-xs border border-red-400 text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/20 px-3 py-1 rounded disabled:opacity-50"
                                   >
                                     Cancel Hold
                                   </button>
@@ -804,7 +804,7 @@ const OrganizerHoldsPage = () => {
                                   invoice bundles by shopper, so the card has to say it. */}
                               <p className="text-xs text-warm-600 dark:text-warm-300 mt-0.5">
                                 Held by <span className="font-medium text-warm-800 dark:text-warm-100">{hold.user.name}</span>
-                                <span className="text-warm-400 dark:text-warm-500"> · {hold.user.email}</span>
+                                <span className="text-warm-600 dark:text-warm-400 break-all"> · {hold.user.email}</span>
                               </p>
                               {hold.note && (
                                 <p className="text-xs text-warm-600 dark:text-warm-400 mt-1 italic">"{hold.note}"</p>
@@ -823,7 +823,7 @@ const OrganizerHoldsPage = () => {
                                   </p>
                                 );
                               })()}
-                              <div className="flex items-center gap-3 mt-2">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
                                 <span
                                   className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
                                     hold.status === 'CONFIRMED'
@@ -852,7 +852,7 @@ const OrganizerHoldsPage = () => {
                                   audience="organizer"
                                   holderName={hold.user.name}
                                 />
-                                <span className="text-xs text-warm-400 dark:text-warm-500">
+                                <span className="text-xs text-warm-600 dark:text-warm-400">
                                   Placed {formatDistanceToNow(parseISO(hold.createdAt), { addSuffix: true })}
                                 </span>
                               </div>

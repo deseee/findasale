@@ -21,6 +21,7 @@ import TierGate from '../../../components/TierGate';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import Skeleton from '../../../components/Skeleton';
 import Link from 'next/link';
+import { loginPath } from '../../../lib/loginArrival';
 
 interface Sale {
   id: string;
@@ -37,7 +38,7 @@ export default function FlipReportIndexPage() {
   // Redirect if not authenticated or not an organizer
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 

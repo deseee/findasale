@@ -55,6 +55,8 @@ import { approveClaim, approvedClaimFor, claimProof, listClaims, rejectClaim } f
 import { foreignOnlyOrganizerWhere } from '../lib/foreignListings';
 import { reissuedTokenTtl, supportSessionClaims } from '../lib/sessionReissue';
 import { withSaleDateFields } from '../utils/saleTimeZone';
+import { HUNT_PASS_SELECT, hasRankHuntPass, huntPassFields } from '../lib/huntPass';
+import { effectiveRank, shownXp } from '../lib/explorerRank';
 
 const router = Router();
 
@@ -630,7 +632,10 @@ router.post('/me/onboarding-complete', authenticate, async (req: AuthRequest, re
         subscriptionTier: updated.subscriptionTier ?? 'SIMPLE',
         organizerTokenVersion: updated.tokenVersion ?? 0,
         onboardingComplete: updated.onboardingComplete,
-        guildXp: user!.guildXp || 0, // Phase 2a: Explorer's Guild XP
+        guildXp: shownXp(user!.guildXp), // Phase 2a: Explorer's Guild XP
+        huntPassActive: user!.huntPassActive,
+        huntPassExpiry: user!.huntPassExpiry,
+        ...huntPassFields(user!),
         ...supportSessionClaims(req.user),
       },
       process.env.JWT_SECRET!,
@@ -889,6 +894,7 @@ router.get('/me/sales', authenticate, async (req: AuthRequest, res: Response) =>
         status: true,
         startDate: true,
         endDate: true,
+        isOngoing: true, // a storefront: its stored dates are placeholders
         state: true,
         sourceName: true,
         saleType: true,
@@ -1196,7 +1202,7 @@ router.get('/off-platform-sales', authenticate, async (req: AuthRequest, res: Re
     const [items, total] = await Promise.all([
       prisma.offPlatformSale.findMany({
         where: { organizerId: organizer.id },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         select: {
@@ -1264,6 +1270,7 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
             zip: true,
             startDate: true,
             endDate: true,
+            isOngoing: true, // a storefront: its stored dates are placeholders
             photoUrls: true,
             status: true,
             saleType: true,
@@ -1334,6 +1341,7 @@ router.get('/:id', publicDirectoryRateLimiter, optionalAuthenticate, async (req:
               zip: true,
               startDate: true,
               endDate: true,
+              isOngoing: true, // a storefront: its stored dates are placeholders
               photoUrls: true,
               status: true,
               saleType: true,
@@ -1609,7 +1617,7 @@ router.get('/:id/followers', publicDirectoryRateLimiter, authenticate, async (re
       prisma.follow.findMany({
         where: { organizerId },
         include: { user: { select: { name: true } } },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),
@@ -1843,9 +1851,7 @@ router.get('/smart-buyers/:saleId', authenticate, async (req: AuthRequest, res: 
           select: {
             id: true,
             name: true,
-            guildXp: true,
-            explorerRank: true,
-            huntPassActive: true,
+            ...HUNT_PASS_SELECT,
           },
         },
       },
@@ -1858,9 +1864,7 @@ router.get('/smart-buyers/:saleId', authenticate, async (req: AuthRequest, res: 
           select: {
             id: true,
             name: true,
-            guildXp: true,
-            explorerRank: true,
-            huntPassActive: true,
+            ...HUNT_PASS_SELECT,
           },
         },
       },
@@ -1888,9 +1892,10 @@ router.get('/smart-buyers/:saleId', authenticate, async (req: AuthRequest, res: 
         userId: user.id,
         displayName: user.name || 'Anonymous',
         avatarUrl: null,
-        tier: user.huntPassActive ? 'HUNT_PASS' : 'FREE',
-        xp: user.guildXp || 0,
-        rank: user.explorerRank || 'INITIATE',
+        // The paid flag stays on through payment grace, so it is read as is; Grandmasters hold the pass by rank.
+        tier: user.huntPassActive || hasRankHuntPass(user) ? 'HUNT_PASS' : 'FREE',
+        xp: shownXp(user.guildXp),
+        rank: effectiveRank(user),
         isFollowing: followerSet.has(user.id),
       }));
 

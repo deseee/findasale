@@ -483,7 +483,7 @@ export const getLocationInventory = async (req: AuthRequest, res: Response) => {
         createdAt: true,
         updatedAt: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: skipNum,
       take: takeNum,
     });

@@ -218,6 +218,17 @@ test('Min, Max and another filter within half a second all count', async (t) => 
   assert.deepEqual([panel.filters().priceMin, panel.filters().priceMax, panel.filters().category], [2000, 5000, 'Tools']);
 });
 
+test('a rarity chosen while a price is being typed keeps both', async (t) => {
+  const panel = await openPanel(t);
+  await panel.enter('price-min', '20');
+  await panel.enter('rarity-select', 'LEGENDARY');
+  assert.deepEqual([panel.filters().priceMin, panel.filters().rarity], [2000, 'LEGENDARY']);
+  await panel.wait(1000);
+  assert.equal(panel.changes.length, 1);
+  await panel.enter('rarity-select', '');
+  assert.deepEqual([panel.filters().priceMin, panel.filters().rarity], [2000, '']);
+});
+
 test('opening another tab applies a price still being typed, once', async (t) => {
   const panel = await openPanel(t);
   await panel.applyTyped();

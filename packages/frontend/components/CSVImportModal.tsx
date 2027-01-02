@@ -202,8 +202,8 @@ const CSVImportModal: React.FC<CSVImportModalProps> = ({ isOpen, onClose, saleId
           {(['upload', 'mapping', 'result'] as Step[]).map((s, i) => (
             <React.Fragment key={s}>
               {i > 0 && <div className="h-px flex-1 bg-warm-200 dark:bg-gray-600" />}
-              <span className={`flex items-center gap-1 font-medium ${step === s ? 'text-amber-600' : (step === 'result' && s !== 'result') || (step === 'mapping' && s === 'upload') ? 'text-green-600 dark:text-green-400' : 'text-warm-400 dark:text-warm-500'}`}>
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs ${step === s ? 'bg-amber-600 text-white' : (step === 'result' && s !== 'result') || (step === 'mapping' && s === 'upload') ? 'bg-green-600 text-white' : 'bg-warm-200 dark:bg-gray-600 text-warm-500'}`}>
+              <span className={`flex items-center gap-1 font-medium ${step === s ? 'text-amber-600' : (step === 'result' && s !== 'result') || (step === 'mapping' && s === 'upload') ? 'text-green-600 dark:text-green-400' : 'text-warm-500 dark:text-warm-400'}`}>
+                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs ${step === s ? 'bg-amber-600 text-white' : (step === 'result' && s !== 'result') || (step === 'mapping' && s === 'upload') ? 'bg-green-700 text-white' : 'bg-warm-200 dark:bg-gray-600 text-warm-500'}`}>
                   {((step === 'result' && s !== 'result') || (step === 'mapping' && s === 'upload')) ? '✓' : i + 1}
                 </span>
                 {s === 'upload' ? 'Upload' : s === 'mapping' ? 'Map Columns' : 'Done'}
@@ -249,7 +249,7 @@ const CSVImportModal: React.FC<CSVImportModalProps> = ({ isOpen, onClose, saleId
                 aria-label="CSV file upload"
                 onChange={(e) => { if (e.target.files?.[0]) handleFileSelect(e.target.files[0]); }}
               />
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-10 w-10 mx-auto text-warm-400 dark:text-warm-500 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-10 w-10 mx-auto text-warm-400 dark:text-warm-400 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
               </svg>
               {file ? (

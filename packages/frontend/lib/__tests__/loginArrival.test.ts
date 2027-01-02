@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ARRIVAL_LOOP_WINDOW_MS, accessDeniedPath, isArrivalLoop, setSigningOut, signedInArrivalTarget } from '../loginArrival';
+import { ARRIVAL_LOOP_WINDOW_MS, accessDeniedPath, isArrivalLoop, loginPath, pageToTryAgain, setSigningOut, signedInArrivalTarget } from '../loginArrival';
 
 const shopper = { role: 'USER', roles: ['USER'] };
 const organizer = { role: 'ORGANIZER', roles: ['USER', 'ORGANIZER'] };
@@ -85,6 +85,29 @@ test('after logging out a page sends its visitor to /login, otherwise to /access
   assert.equal(accessDeniedPath(), '/access-denied');
 });
 
+test('"access denied" knows the page that was asked for, and its Log In link leads back there', () => {
+  const at = (pathname: string, search = '') => { (globalThis as any).window = { location: { pathname, search } }; };
+  try {
+    at('/admin/users/7', '?tab=xp');
+    assert.equal(accessDeniedPath(), '/access-denied?redirect=%2Fadmin%2Fusers%2F7%3Ftab%3Dxp');
+    assert.equal(loginPath('/admin/users/7?tab=xp'), '/login?redirect=%2Fadmin%2Fusers%2F7%3Ftab%3Dxp');
+    at('/access-denied', '?redirect=%2Fadmin');
+    assert.equal(accessDeniedPath(), '/access-denied');
+    assert.equal(loginPath(), '/login'); // never back to "access denied"
+    assert.equal(loginPath('//evil.example'), '/login');
+  } finally {
+    delete (globalThis as any).window;
+  }
+  // Signed in as someone who may not see it: no link to sign in, so no way round in circles
+  const page = fs.readFileSync(path.join(__dirname, '../../pages/access-denied.tsx'), 'utf8');
+  assert.match(page, /\} else if \(user\) \{[\s\S]*\} else \{\s*\/\/ Not logged in[\s\S]*loginPath\(typeof asked === 'string' \? asked : '\/'\)/);
+  assert.equal(signedInArrivalTarget(shopper, { redirect: '/admin/users/7' }), '/');
+  // The hook works it out in its effect: while rendering, the address would change once "access denied" has opened
+  for (const file of ['organizer/dashboard.tsx', 'organizer/platforms.tsx']) {
+    assert.match(fs.readFileSync(path.join(__dirname, '../../pages', file), 'utf8'), /useRedirectWhen\(noAccess, '\/access-denied'\)/, file);
+  }
+});
+
 test('the public organizer profile is not an organizer page', () => {
   assert.equal(signedInArrivalTarget(shopper, { redirect: '/organizers/abc' }), '/organizers/abc');
 });
@@ -108,4 +131,41 @@ test('a second redirect within the window counts as a loop', () => {
   assert.equal(isArrivalLoop(1_000, 1_000 + ARRIVAL_LOOP_WINDOW_MS - 1), true);
   assert.equal(isArrivalLoop(1_000, 1_000 + ARRIVAL_LOOP_WINDOW_MS), false);
   assert.equal(isArrivalLoop(9_000, 1_000), false); // clock moved back
+});
+
+test('a page that needs a sign-in is where the visitor comes back to', () => {
+  assert.equal(loginPath('/shopper/history?view=disputes'), '/login?redirect=%2Fshopper%2Fhistory%3Fview%3Ddisputes');
+  (globalThis as any).window = { location: { pathname: '/organizer/add-items/s1', search: '' } };
+  assert.equal(loginPath(), '/login?redirect=%2Forganizer%2Fadd-items%2Fs1');
+  assert.equal(signedInArrivalTarget(organizer, { redirect: '/organizer/add-items/s1' }), '/organizer/add-items/s1');
+  setSigningOut(true); // whoever signs in next may be someone else
+  assert.equal(loginPath(), '/login');
+  setSigningOut(false);
+  delete (globalThis as any).window;
+});
+
+test('it never leads off the site, or round in a circle', () => {
+  for (const from of ['', '/', '/?q=lamp', '/login', '/login?message=x', '/register?ref=a', '//evil.example', 'https://evil.example', '/\\evil.example']) {
+    assert.equal(loginPath(from), '/login', from);
+  }
+});
+
+test('no page sends a visitor to sign in without saying where they came from', () => {
+  const root = process.cwd();
+  const files = (dir: string): string[] =>
+    fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory() ? files(`${dir}/${entry.name}`) : entry.name.endsWith('.tsx') ? [`${dir}/${entry.name}`] : []);
+  // These two are no page to come back to: a used email link, and the age question of a sign-up
+  const bare = files('pages').filter((file) => /router\.(push|replace)\('\/login'\)/.test(fs.readFileSync(path.join(root, file), 'utf8')));
+  assert.deepEqual(bare.sort(), ['pages/age-verify.tsx', 'pages/verify-email.tsx']);
+  assert.match(fs.readFileSync(path.join(root, 'hooks/useRedirect.ts'), 'utf8'), /url === '\/login' \? loginPath\(\) : url/);
+});
+
+test('"access denied" that came up while a sign-in was settling leads on, for who may open the page only', () => {
+  const admin = { role: 'USER', roles: ['ADMIN'] };
+  assert.equal(pageToTryAgain(admin, '/admin/users?tab=xp'), '/admin/users?tab=xp');
+  assert.equal(pageToTryAgain({ role: 'ORGANIZER' }, '/admin/users'), null);
+  assert.equal(pageToTryAgain({ role: 'USER' }, '/organizer/dashboard'), null);
+  assert.equal(pageToTryAgain(null, '/admin/users'), null);
+  for (const elsewhere of ['https://example.org/admin', '//example.org', '/login', undefined]) assert.equal(pageToTryAgain(admin, elsewhere), null);
 });

@@ -2,14 +2,15 @@
  * Feature: Verified Social Share XP System Controller
  *
  * Endpoints for generating shareable sale links and tracking verified clicks with XP awards.
- * XP is awarded only to authenticated users (2 XP per unique click, capped at 20 XP per link).
+ * XP is awarded only for clicks by signed-in people (2 XP per unique click, capped at 20 XP per link), inside the link
+ * owner's limits on visit XP (services/saleVisitXpService.ts) and never for a sale the link owner runs.
  */
 
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
-import { awardXp, XP_AWARDS } from '../services/xpService';
+import { awardSaleVisitXp } from '../services/saleVisitXpService';
 import crypto from 'crypto';
 
 /**
@@ -211,27 +212,33 @@ export const recordShareClick = async (req: Request | AuthRequest, res: Response
         // Calculate XP to award (min of 2 and remaining cap)
         const xpToAward = Math.min(2, 20 - shareLink.totalXpAwarded);
 
-        // Create click record with XP
-        await prisma.saleShareLinkClick.create({
+        // Claim this clicker first (unique per link and clicker), then pay the link owner
+        const click = await prisma.saleShareLinkClick.create({
           data: {
             shareLinkId: shareLink.id,
             clickerId,
-            xpAwarded: xpToAward,
+            xpAwarded: 0,
           },
         });
 
-        // Award XP to the link creator
-        await awardXp(shareLink.userId, 'SHARE', xpToAward, {
-          saleId: shareLink.saleId,
+        const award = await awardSaleVisitXp({
+          userId: shareLink.userId,
+          sale: { id: shareLink.saleId },
+          type: 'SHARE',
+          baseXp: xpToAward,
           description: `Verified share link click from user ${clickerId}`,
         });
+        const counted = Math.min(xpToAward, award.xpAwarded); // the link's own cap counts XP before the Hunt Pass bonus
+        if (counted > 0) {
+          await prisma.saleShareLinkClick.update({ where: { id: click.id }, data: { xpAwarded: counted } });
+        }
 
         // Update link counters atomically
         await prisma.saleShareLink.update({
           where: { id: shareLink.id },
           data: {
             uniqueClicks: { increment: 1 },
-            totalXpAwarded: { increment: xpToAward },
+            totalXpAwarded: { increment: counted },
           },
         });
       }

@@ -1,10 +1,12 @@
 import { Request, Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { createNotification } from '../lib/notificationService';
 import { stripSensitiveUserFields } from '../utils/authSecurity';
 import { sanitizeHeaderText } from '../utils/htmlEscape';
 import { issueRefreshToken } from '../services/refreshTokenService';
+import { referralTrancheService } from '../services/referralTrancheService';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'crypto';
 import type { Organizer } from '@prisma/client';
@@ -19,6 +21,7 @@ import {
   getAndValidateChallenge,
   clearChallenge,
 } from '../lib/webauthnChallenges';
+import { huntPassFields } from '../lib/huntPass';
 
 const WEBAUTHN_RP_ID = process.env.WEBAUTHN_RP_ID || 'localhost';
 const WEBAUTHN_ORIGIN = process.env.WEBAUTHN_ORIGIN || 'http://localhost:3000';
@@ -479,7 +482,8 @@ export const authenticateComplete = async (req: Request, res: Response) => {
           createdAt: user.createdAt.toISOString(),
           huntPassActive: user.huntPassActive,
           huntPassExpiry: user.huntPassExpiry,
-          guildXp: user.guildXp || 0, // Phase 2a: Explorer's Guild XP
+          ...huntPassFields(user),
+          guildXp: shownXp(user.guildXp), // Phase 2a: Explorer's Guild XP
         },
         jwtSecret,
         { expiresIn: '1h' } // matches authController.ts login() — was '7d'
@@ -523,6 +527,9 @@ export const authenticateComplete = async (req: Request, res: Response) => {
         token,
         user: stripSensitiveUserFields(user),
       });
+
+      // An invited friend who signs in with a passkey has a login day too. recordLogin never throws.
+      await referralTrancheService.recordLogin(user.id);
     } catch (verifyError) {
       console.error('Passkey verification error:', verifyError);
       return res.status(400).json({ message: 'Invalid credential response' });

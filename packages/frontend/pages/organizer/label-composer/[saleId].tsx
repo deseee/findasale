@@ -770,7 +770,7 @@ export default function LabelComposerPage() {
               )}
             </div>
             <div className="flex items-center gap-2">
-              <span className="hidden sm:inline text-xs text-warm-400 dark:text-gray-500 font-mono">
+              <span className="hidden sm:inline text-xs text-warm-500 dark:text-gray-400 font-mono">
                 Ctrl+P print · Ctrl+S save
               </span>
             </div>
@@ -815,7 +815,7 @@ export default function LabelComposerPage() {
                   </div>
                 )}
                 {!cardProbeLoading && !saleHasCards && (
-                  <p className="text-xs text-warm-400 dark:text-gray-500 mt-2">
+                  <p className="text-xs text-warm-500 dark:text-gray-400 mt-2">
                     Add card details to items to use card labels
                   </p>
                 )}
@@ -899,7 +899,7 @@ export default function LabelComposerPage() {
                         : 'border-warm-300 dark:border-gray-600 border-dashed hover:border-warm-400 dark:hover:border-gray-500'
                     }`}
                   >
-                    <span className="text-warm-400 dark:text-gray-500">$</span>
+                    <span className="text-warm-500 dark:text-gray-400">$</span>
                     <input
                       type="number"
                       step="0.01"
@@ -952,7 +952,7 @@ export default function LabelComposerPage() {
                   ))}
                   <button
                     onClick={() => dispatch({ type: 'SET_QTY', qty: 0 })}
-                    className="px-3 py-2 min-h-[44px] sm:min-h-0 rounded-lg border border-warm-200 dark:border-gray-700 text-warm-400 dark:text-gray-500 text-sm hover:text-warm-600 dark:hover:text-gray-300 transition-colors"
+                    className="px-3 py-2 min-h-[44px] sm:min-h-0 rounded-lg border border-warm-200 dark:border-gray-700 text-warm-500 dark:text-gray-400 text-sm hover:text-warm-600 dark:hover:text-gray-300 transition-colors"
                   >
                     clear
                   </button>
@@ -982,11 +982,11 @@ export default function LabelComposerPage() {
                   <h2 className="text-sm font-semibold text-warm-500 dark:text-gray-400 uppercase tracking-wide">
                     Batch
                   </h2>
-                  <span className="text-xs text-warm-400 dark:text-gray-500">drag to reorder</span>
+                  <span className="text-xs text-warm-500 dark:text-gray-400">drag to reorder</span>
                 </div>
 
                 {state.items.length === 0 ? (
-                  <p className="text-sm text-warm-400 dark:text-gray-500 py-4 text-center">
+                  <p className="text-sm text-warm-500 dark:text-gray-400 py-4 text-center">
                     No labels yet. Pick a price and add to batch.
                   </p>
                 ) : (
@@ -1007,7 +1007,7 @@ export default function LabelComposerPage() {
                           {rowPriceText(item)}
                         </span>
                         {item.source.kind === 'item' && (
-                          <span className="text-xs text-warm-400 dark:text-gray-500 font-mono truncate max-w-[120px]">
+                          <span className="text-xs text-warm-500 dark:text-gray-400 font-mono truncate max-w-[120px]">
                             {(item.source as any).itemCode}
                           </span>
                         )}
@@ -1041,12 +1041,12 @@ export default function LabelComposerPage() {
                 )}
 
                 <div className="flex items-baseline justify-between mt-3 pt-3 border-t border-warm-200 dark:border-gray-700">
-                  <span className="text-xs font-mono text-warm-400 dark:text-gray-500">
+                  <span className="text-xs font-mono text-warm-500 dark:text-gray-400">
                     {state.items.length} price{state.items.length !== 1 ? 's' : ''} · {totalLabels} label{totalLabels !== 1 ? 's' : ''}
                   </span>
                   <span className="text-2xl font-bold text-warm-900 dark:text-white">
                     {totalLabels}
-                    <span className="text-sm text-warm-400 dark:text-gray-500 font-normal"> / {LABELS_PER_PAGE}</span>
+                    <span className="text-sm text-warm-500 dark:text-gray-400 font-normal"> / {LABELS_PER_PAGE}</span>
                   </span>
                 </div>
               </div>
@@ -1056,14 +1056,14 @@ export default function LabelComposerPage() {
                 <h2 className="text-sm font-semibold text-warm-500 dark:text-gray-400 uppercase tracking-wide mb-1">
                   {cardMode ? 'Pull from card items' : 'Pull from priced items'}
                 </h2>
-                <p className="text-xs text-warm-400 dark:text-gray-500 mb-3">
+                <p className="text-xs text-warm-500 dark:text-gray-400 mb-3">
                   {cardMode
                     ? 'Items with card details. The label count starts at the copies still in stock. Prices come from your item records.'
                     : 'Search your catalog. Items already priced get their tag added at the listed price.'}
                 </p>
 
                 <div className="flex items-center gap-2 bg-warm-50 dark:bg-gray-900 border border-warm-200 dark:border-gray-700 rounded-lg px-3 py-2 min-h-[44px]">
-                  <span className="text-warm-400 dark:text-gray-500 text-sm">⌕</span>
+                  <span className="text-warm-400 dark:text-gray-400 text-sm">⌕</span>
                   <input
                     type="text"
                     value={searchQuery}
@@ -1072,7 +1072,7 @@ export default function LabelComposerPage() {
                     className="flex-1 min-w-0 bg-transparent border-none outline-none text-sm text-warm-900 dark:text-white placeholder-warm-400 dark:placeholder-gray-500"
                    aria-label={cardMode ? 'Search card items' : 'Search items'} />
                   {catalogData && (
-                    <span className="text-xs font-mono text-warm-400 dark:text-gray-500 flex-shrink-0">
+                    <span className="text-xs font-mono text-warm-500 dark:text-gray-400 flex-shrink-0">
                       {catalogData.items.length} match{catalogData.items.length !== 1 ? 'es' : ''}
                     </span>
                   )}
@@ -1189,7 +1189,7 @@ export default function LabelComposerPage() {
                               onChange={e => toggle(e.target.checked)}
                               className="rounded border-warm-300 dark:border-gray-600"
                             />
-                            <span className="font-mono text-xs text-warm-400 dark:text-gray-500 w-14 flex-shrink-0">
+                            <span className="font-mono text-xs text-warm-500 dark:text-gray-400 w-14 flex-shrink-0">
                               #{item.code}
                             </span>
                             <span className="text-warm-800 dark:text-gray-200 truncate flex-1">
@@ -1214,7 +1214,7 @@ export default function LabelComposerPage() {
                     </div>
 
                     {catalogData.nextCursor && (
-                      <p className="mt-1 text-xs text-warm-400 dark:text-gray-500">
+                      <p className="mt-1 text-xs text-warm-500 dark:text-gray-400">
                         Showing the first {catalogData.items.length}. Search to narrow the list.
                       </p>
                     )}
@@ -1246,11 +1246,11 @@ export default function LabelComposerPage() {
                       ? 'Expand to choose starting label'
                       : `Starting at label ${startPosition} · skipping ${startPosition - 1}`}
                   </span>
-                  <span className="text-warm-400 dark:text-gray-500 text-xs ml-2">{startPosExpanded ? '▲' : '▼'}</span>
+                  <span className="text-warm-500 dark:text-gray-400 text-xs ml-2">{startPosExpanded ? '▲' : '▼'}</span>
                 </button>
                 {startPosExpanded && (
                   <div className="px-4 pb-4">
-                    <p className="text-xs text-warm-400 dark:text-gray-500 mb-3">
+                    <p className="text-xs text-warm-500 dark:text-gray-400 mb-3">
                       Already peeled a few labels off this sheet? Tap the first blank slot. Labels before it are skipped so your printout lines up. (Counts left-to-right, top-to-bottom.)
                     </p>
                     <div className="grid grid-cols-3 gap-1 w-48 sm:w-32 mb-2">
@@ -1302,7 +1302,7 @@ export default function LabelComposerPage() {
                     <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
                     finda.sale · {sale?.title || '...'}
                   </div>
-                  <span className="text-xs font-mono text-warm-400 dark:text-gray-500">
+                  <span className="text-xs font-mono text-warm-500 dark:text-gray-400">
                     {Math.min(totalLabels, (state.currentPage + 1) * LABELS_PER_PAGE) - state.currentPage * LABELS_PER_PAGE} / {LABELS_PER_PAGE} used
                     {blanksOnPage > 0 && ` · ${blanksOnPage} blank${blanksOnPage !== 1 ? 's' : ''}`}
                   </span>
@@ -1405,7 +1405,7 @@ export default function LabelComposerPage() {
                       {i + 1}
                     </button>
                   ))}
-                  <span className="text-xs font-mono text-warm-400 dark:text-gray-500">
+                  <span className="text-xs font-mono text-warm-500 dark:text-gray-400">
                     {totalPages === 1 ? 'single sheet' : `${totalPages} sheets`}
                   </span>
                 </div>
@@ -1417,7 +1417,7 @@ export default function LabelComposerPage() {
                 <h2 className="text-sm font-semibold text-warm-500 dark:text-gray-400 uppercase tracking-wide mb-2">
                   Leftovers
                 </h2>
-                <p className="text-xs text-warm-400 dark:text-gray-500 mb-3">
+                <p className="text-xs text-warm-500 dark:text-gray-400 mb-3">
                   {blanksOnPage > 0
                     ? `${blanksOnPage} blank cell${blanksOnPage !== 1 ? 's' : ''} on this page. Don't waste label paper.`
                     : 'Page is full. No blanks to fill.'}
@@ -1505,7 +1505,7 @@ export default function LabelComposerPage() {
             >
               Clear all
             </button>
-            <span className="ml-auto text-xs font-mono text-warm-400 dark:text-gray-500">
+            <span className="ml-auto text-xs font-mono text-warm-500 dark:text-gray-400">
               Avery 5160 · {totalLabels} labels · {totalPages} sheet{totalPages !== 1 ? 's' : ''}
             </span>
           </div>
@@ -1540,7 +1540,7 @@ export default function LabelComposerPage() {
                       className="inline-flex items-center gap-1.5 bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-sm"
                     >
                       <span className="text-warm-700 dark:text-gray-300 font-medium">{b.name}</span>
-                      <span className="text-xs text-warm-400 dark:text-gray-500">
+                      <span className="text-xs text-warm-500 dark:text-gray-400">
                         ({b.itemCount} price{b.itemCount !== 1 ? 's' : ''})
                       </span>
                       <button

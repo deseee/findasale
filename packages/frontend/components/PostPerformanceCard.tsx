@@ -54,12 +54,12 @@ export default function PostPerformanceCard({
 
       {/* Key Metrics */}
       <div className="grid grid-cols-2 gap-4 mb-6">
-        <div className="bg-warm-50 rounded-lg p-4">
-          <p className="text-warm-600 text-xs font-semibold uppercase mb-1">Total Clicks</p>
+        <div className="bg-warm-50 dark:bg-gray-700 rounded-lg p-4">
+          <p className="text-warm-600 dark:text-warm-300 text-xs font-semibold uppercase mb-1">Total Clicks</p>
           <p className="text-3xl font-bold text-amber-600">{stats.totalClicks}</p>
         </div>
-        <div className="bg-warm-50 rounded-lg p-4">
-          <p className="text-warm-600 text-xs font-semibold uppercase mb-1">Top Source</p>
+        <div className="bg-warm-50 dark:bg-gray-700 rounded-lg p-4">
+          <p className="text-warm-600 dark:text-warm-300 text-xs font-semibold uppercase mb-1">Top Source</p>
           <p className="text-lg font-semibold text-warm-900 dark:text-warm-100">{topSource?.source || 'N/A'}</p>
           {topSource && <p className="text-xs text-warm-500">{topSource.count} clicks</p>}
         </div>

@@ -49,7 +49,7 @@ These are two different things and it's worth knowing the difference.
 
 A **wishlist save** is passive. You're bookmarking the item so you can find it again and get alerts. The organizer doesn't see it. No commitment.
 
-A **hold** is active. You're asking the organizer to reserve the item for you for a set period: usually 24 to 48 hours. Holds are visible to the organizer and may require a response. Some organizers charge a small hold deposit.
+A **hold** is active. You're asking the organizer to reserve the item for you for a set time: 30 to 90 minutes, longer the higher your rank. Holds are visible to the organizer and may require a response. Some organizers charge a small hold deposit.
 
 If you just want to track something, save it. If you're serious and don't want it to disappear, request a hold.
 

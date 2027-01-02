@@ -63,7 +63,7 @@ export const OneOffKitCheckbox: React.FC<{ id: string; checked: boolean; disable
       <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="h-5 w-5 rounded border-gray-300 accent-amber-600" />
       One-off kit, made for one buyer
     </label>
-    <p className="text-xs text-warm-500 dark:text-warm-400">
+    <p className="text-xs text-warm-600 dark:text-warm-400">
       It stays for sale on FindA.Sale but is never posted to a marketplace by itself, and the extension hides it unless you ask to see one-off kits. A listing that is already up stays up.
     </p>
   </div>
@@ -179,7 +179,7 @@ export const KitContentsSection: React.FC<{ itemId: string; saleId: string | nul
         <p className="text-sm text-warm-900 dark:text-warm-100" data-testid="kit-available">
           {kitAvailableLine(kit.available)}
         </p>
-        <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">
+        <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">
           Selling one kit takes the listed quantity from every item inside it, and selling those items on their own lowers this number. You do not type it.
         </p>
       </div>
@@ -297,7 +297,7 @@ export const KitContentsSection: React.FC<{ itemId: string; saleId: string | nul
               </button>
             )}
           </div>
-          <p className="text-xs text-warm-500 dark:text-warm-400">The items inside save with this button. The name, price and description save with the form's Save.</p>
+          <p className="text-xs text-warm-600 dark:text-warm-400">The items inside save with this button. The name, price and description save with the form's Save.</p>
         </div>
       )}
     </div>
@@ -333,7 +333,7 @@ export const MakeThisKit: React.FC<{ itemId: string; saleId: string | null; item
         <button type="button" onClick={() => setOpen(true)} className={secondaryBtn}>
           Make this a kit
         </button>
-        <p className="mt-1 text-xs text-warm-500 dark:text-warm-400">Turn this listing into a kit made of other items you already have. It keeps its own photos, description and price.</p>
+        <p className="mt-1 text-xs text-warm-600 dark:text-warm-400">Turn this listing into a kit made of other items you already have. It keeps its own photos, description and price.</p>
       </div>
     );
   }
@@ -368,7 +368,7 @@ export const MakeThisKit: React.FC<{ itemId: string; saleId: string | null; item
   return (
     <div className="space-y-3 rounded-lg border border-warm-200 p-3 dark:border-gray-700" data-testid="make-kit">
       <h3 className="text-sm font-semibold text-warm-900 dark:text-warm-100">What goes in this kit</h3>
-      <p className="text-xs text-warm-500 dark:text-warm-400">Save any other changes to this item first. Picking items here does not change its photos, description or price.</p>
+      <p className="text-xs text-warm-600 dark:text-warm-400">Save any other changes to this item first. Picking items here does not change its photos, description or price.</p>
       {parts.length === 0 && <p className="text-sm text-warm-700 dark:text-warm-300">No items yet. Search below and add some.</p>}
       <ul className="space-y-2">
         {parts.map((p) => (
@@ -500,7 +500,7 @@ export const InKitsNote: React.FC<{ itemId: string }> = ({ itemId }) => {
           </li>
         ))}
       </ul>
-      <p className="text-xs text-warm-500 dark:text-warm-400 mt-1">Selling one of these kits takes this item down by the amount shown.</p>
+      <p className="text-xs text-warm-600 dark:text-warm-400 mt-1">Selling one of these kits takes this item down by the amount shown.</p>
     </div>
   );
 };

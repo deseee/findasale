@@ -139,7 +139,7 @@ const NotificationBell = () => {
           />
         </svg>
         {unreadCount > 0 && (
-          <span className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white text-xs font-bold">
+          <span className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
@@ -201,7 +201,7 @@ const NotificationBell = () => {
                       <p className="text-xs text-warm-600 dark:text-gray-300 mt-1">
                         {notification.body}
                       </p>
-                      <p className="text-xs text-warm-400 dark:text-gray-500 mt-2">
+                      <p className="text-xs text-warm-500 dark:text-gray-400 mt-2">
                         {timeAgo(notification.createdAt)}
                       </p>
                     </div>
@@ -209,7 +209,7 @@ const NotificationBell = () => {
                       onClick={(e) =>
                         handleDeleteNotification(e, notification.id)
                       }
-                      className="flex-shrink-0 text-warm-300 dark:text-gray-600 hover:text-warm-500 dark:hover:text-gray-400"
+                      className="flex-shrink-0 text-warm-500 dark:text-gray-400 hover:text-warm-500 dark:hover:text-gray-400"
                       aria-label="Delete notification"
                     >
                       <svg

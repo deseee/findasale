@@ -195,3 +195,26 @@ describe('utils/thinSale', () => {
     expect(hasThinDescription('x'.repeat(THIN_SALE_MIN_DESCRIPTION_CHARS))).toBe(false);
   });
 });
+
+describe('GET /sales/:id with an item that is still held', () => {
+  const HOUR = 3600000;
+  const held = { id: 'i1', title: 'Tiffany lamp', rarity: 'RARE', createdAt: new Date(Date.now() - HOUR), isActive: true, status: 'AVAILABLE', draftStatus: 'PUBLISHED' };
+
+  it('tells our own page renderer when the list changes next, and a visitor nothing', async () => {
+    mockPrisma.sale.findUnique.mockImplementation(async () => saleRow({ items: [{ ...held }] }));
+    mockPrisma.review.aggregate.mockResolvedValue({ _avg: { rating: null }, _count: { id: 0, rating: 0 } });
+    const renderer = await run(true);
+    expect(renderer.statusCode).toBe(200);
+    expect(new Date(renderer.body.nextItemOpensAt).getTime()).toBe(held.createdAt.getTime() + 6 * HOUR);
+    const visitor = await run(false);
+    expect(visitor.statusCode).toBe(200);
+    expect(visitor.body).not.toHaveProperty('nextItemOpensAt');
+    for (const res of [renderer, visitor]) expect(JSON.stringify(res.body)).not.toContain('Tiffany');
+  });
+
+  it('says nothing when no item is held', async () => {
+    mockPrisma.sale.findUnique.mockImplementation(async () => saleRow({ items: [{ ...held, createdAt: new Date(Date.now() - 7 * HOUR) }] }));
+    mockPrisma.review.aggregate.mockResolvedValue({ _avg: { rating: null }, _count: { id: 0, rating: 0 } });
+    expect((await run(true)).body).not.toHaveProperty('nextItemOpensAt');
+  });
+});

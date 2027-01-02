@@ -10,6 +10,7 @@ import EmptyState from '../components/EmptyState';
 import { useAuth } from '../components/AuthContext';
 import { serverFetch } from '@/lib/serverFetch';
 import { toPublicSaleList } from '@/lib/seo/publicSaleLocation';
+import { loginPath } from '../lib/loginArrival';
 
 interface FeedSale {
   id: string;
@@ -72,7 +73,7 @@ const FeedPage = ({ initialSales }: FeedPageProps) => {
             <div>
               <h1 className="text-3xl font-bold text-warm-900 dark:text-warm-100">Your Feed</h1>
               <p className="text-sm text-warm-500 dark:text-gray-400 mt-1">
-                <Link href="/login" className="text-amber-600 hover:underline">Log in</Link> to personalize your feed
+                <Link href={loginPath('/feed')} className="text-amber-600 hover:underline">Log in</Link> to personalize your feed
               </p>
             </div>
             <Link href="/" className="text-sm text-amber-600 hover:underline self-center">

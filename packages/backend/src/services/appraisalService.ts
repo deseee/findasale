@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
-import { awardXp, checkDailyXpCap, XP_AWARDS } from './xpService';
+import { awardCappedXp, XP_AWARDS } from './xpService';
+import { organizerIdsRunBy } from '../utils/saleStaffAccess';
 import { createNotification } from '../lib/notificationService';
 import { publicShopperLabel } from '../utils/publicDisplayName';
 
@@ -73,9 +74,29 @@ export const addPhotoUrl = async (
   }
 };
 
+/** Thrown when someone answers a request of their own, or of the organizer team they are on. */
+export class OwnAppraisalError extends Error {
+  constructor() {
+    super('This is a request from you or your team, so someone else has to value it.');
+  }
+}
+
+/**
+ * Of these members, the ones who may not value this member's request: the member, and everyone who runs the same
+ * organizer's sales. Throws on a database error.
+ */
+async function appraisersOnTheSameSide(requesterId: string, memberIds: string[]): Promise<Set<string>> {
+  const requesterRuns = await organizerIdsRunBy(requesterId);
+  const same = new Set<string>();
+  for (const id of new Set(memberIds)) {
+    if (id === requesterId || (requesterRuns.size > 0 && [...(await organizerIdsRunBy(id))].some((run) => requesterRuns.has(run)))) same.add(id);
+  }
+  return same;
+}
+
 /**
  * Submit a community response to an appraisal request
- * One response per user per request (enforced by DB unique constraint)
+ * One response per user per request (enforced by DB unique constraint). Never by the requester or their own team.
  */
 export const submitResponse = async (
   requestId: string,
@@ -96,6 +117,10 @@ export const submitResponse = async (
     if (data.estimatedLow > data.estimatedHigh) {
       throw new Error('Estimated low cannot exceed estimated high');
     }
+
+    const request = await prisma.appraisalRequest.findUnique({ where: { id: requestId }, select: { submittedByUserId: true } });
+    if (!request) throw new Error('Appraisal request not found');
+    if ((await appraisersOnTheSameSide(request.submittedByUserId, [responderId])).size > 0) throw new OwnAppraisalError();
 
     const response = await prisma.appraisalResponse.create({
       data: {
@@ -122,15 +147,22 @@ export const submitResponse = async (
  * Median = (sum of all lows + sum of all highs) / (2 * count)
  * Confidence = min(((responseCount - 5) * 5), 100)
  *
- * P0 SECURITY FIX: Award 20 XP to each responder, with a hard platform cap of 5 appraisal selections per day per user
- * Once a user has been awarded for 5 appraisal selections in a calendar day (UTC), no more XP is awarded for that day
+ * P0 SECURITY FIX: Award 20 XP to each responder, at most DAILY_XP_CAPS.APPRAISAL_SELECTED a day (UTC) and
+ * MONTHLY_XP_CAPS.APPRAISAL_SELECTED a month. Asking costs XP, but XP spent still counts toward the asker's rank: without a
+ * monthly limit a group answering each other's requests would turn it into rank progress for all of them.
+ * Answers from the requester or their own team count for nothing: not toward the 5, the estimate or the XP.
  */
 export const calculateConsensus = async (requestId: string) => {
   try {
+    const request = await prisma.appraisalRequest.findUnique({ where: { id: requestId }, select: { submittedByUserId: true } });
+    if (!request) return null;
+
     // Fetch all responses for this request
-    const responses = await prisma.appraisalResponse.findMany({
+    const everyResponse = await prisma.appraisalResponse.findMany({
       where: { requestId },
     });
+    const ownSide = await appraisersOnTheSameSide(request.submittedByUserId, everyResponse.map((r) => r.responderId));
+    const responses = everyResponse.filter((r) => !ownSide.has(r.responderId));
 
     if (responses.length < 5) {
       console.log(
@@ -184,51 +216,18 @@ export const calculateConsensus = async (requestId: string) => {
       console.error(`[AppraisalService] Failed to notify requester for request ${requestId}:`, err)
     );
 
-    // Award XP to each responder — uses locked value (D-XP-004, cap of 5 selections/day)
-    const XP_AWARD_AMOUNT = XP_AWARDS.APPRAISAL_SELECTED;
-    const MAX_SELECTIONS_PER_DAY = 5;
+    // Award XP to each responder, inside the daily and the monthly limit. One that fails never stops the others.
     const awardedResponders: string[] = [];
     const cappedResponders: string[] = [];
-
-    // Get today's UTC day boundary
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-
-    for (const response of responses) {
-      try {
-        // Count how many appraisal selections this user has already had awarded today
-        const todaySelections = await prisma.pointsTransaction.count({
-          where: {
-            userId: response.responderId,
-            type: 'APPRAISAL_SELECTED',
-            createdAt: {
-              gte: today,
-            },
-          },
-        });
-
-        // Check if user has already reached the 5-selection cap for today
-        if (todaySelections >= MAX_SELECTIONS_PER_DAY) {
-          cappedResponders.push(response.responderId);
-          continue;
-        }
-
-        // Award XP
-        await awardXp(response.responderId, 'APPRAISAL_SELECTED', XP_AWARD_AMOUNT, {
-          description: `Appraisal response selected in consensus for request ${requestId}`,
-        });
-        awardedResponders.push(response.responderId);
-      } catch (xpError) {
-        console.error(
-          `[AppraisalService] Failed to award XP to responder ${response.responderId}:`,
-          xpError
-        );
-        // Continue with other responders even if one fails
-      }
+    for (const { responderId } of responses) {
+      const award = await awardCappedXp(responderId, 'APPRAISAL_SELECTED', XP_AWARDS.APPRAISAL_SELECTED, {
+        description: `Appraisal response selected in consensus for request ${requestId}`,
+      });
+      (award ? awardedResponders : cappedResponders).push(responderId);
     }
 
     console.log(
-      `[AppraisalService] Consensus calculated for request ${requestId}: $${finalLow}–$${finalHigh}, confidence ${confidenceScore}%. XP awarded to ${awardedResponders.length} responders${cappedResponders.length > 0 ? `, ${cappedResponders.length} hit 5-selection daily cap` : ''}.`
+      `[AppraisalService] Consensus calculated for request ${requestId}: $${finalLow}–$${finalHigh}, confidence ${confidenceScore}%. XP awarded to ${awardedResponders.length} responders${cappedResponders.length > 0 ? `, ${cappedResponders.length} not paid (limit reached or account on hold)` : ''}.`
     );
 
     return consensus;
@@ -276,6 +275,21 @@ export const getRequest = async (requestId: string) => {
 };
 
 /**
+ * A request as the appraisal lists show it: how many estimates it has, its photos as plain addresses, and the range of the
+ * consensus under the names the pages read. The original fields stay.
+ */
+const forList = <
+  T extends { photos: { cloudinaryUrl: string }[]; communityResponses: unknown[]; consensus?: { finalLow: number; finalHigh: number } | null },
+>(request: T) => ({
+  ...request,
+  responseCount: request.communityResponses.length,
+  photoUrls: request.photos.map((photo) => photo.cloudinaryUrl),
+  ...(request.consensus
+    ? { consensus: { ...request.consensus, estimatedLow: request.consensus.finalLow, estimatedHigh: request.consensus.finalHigh } }
+    : {}),
+});
+
+/**
  * Get all appraisal requests submitted by a user (with pagination)
  */
 export const getRequestsBySubmitter = async (
@@ -287,7 +301,7 @@ export const getRequestsBySubmitter = async (
     const [requests, total] = await Promise.all([
       prisma.appraisalRequest.findMany({
         where: { submittedByUserId: userId },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: offset,
         take: limit,
         include: {
@@ -309,7 +323,7 @@ export const getRequestsBySubmitter = async (
       }),
     ]);
 
-    return { requests, total };
+    return { requests: requests.map(forList), total };
   } catch (error) {
     console.error(
       '[AppraisalService] Failed to fetch requests by submitter:',
@@ -332,7 +346,7 @@ export const getOpenRequests = async (limit: number = 20, offset: number = 0) =>
             in: ['PENDING', 'IN_REVIEW'],
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: offset,
         take: limit,
         include: {
@@ -356,7 +370,7 @@ export const getOpenRequests = async (limit: number = 20, offset: number = 0) =>
 
     // Community feed: the submitter is shown by the shared public-name rule, without the account id.
     const publicRequests = requests.map(({ submittedByUserId, submittedBy, ...request }) => ({
-      ...request,
+      ...forList(request),
       submittedBy: { name: publicShopperLabel(submittedBy?.name, submittedBy?.notificationPrefs) },
     }));
 

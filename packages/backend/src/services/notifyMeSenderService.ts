@@ -8,7 +8,8 @@
  *
  * What it does on each run (see jobs/notifyMeSenderJob.ts for the schedule + flag):
  *   1. Loads active, not-yet-notified entries from both tables.
- *   2. Matches each entry against sales / items that became public AFTER the entry was created
+ *   2. Matches each entry against sales / items that became public AFTER the entry was created (listed later, or drafted
+ *      earlier and published later, or held for early access until later)
  *      (all words of the query must appear in title / description / category, optional city filter).
  *   3. Groups by recipient email: ONE email per person per run, and never more than one email per
  *      person per 24 hours (a person's later matches wait for the next day's run).
@@ -46,7 +47,9 @@ import { transactionalEmailService } from '../lib/transactionalEmailService';
 import { suppressionService, isEmailDomainBlocked } from './suppressionService';
 import { bulkEmailEnabled } from '../utils/bulkEmailGate';
 import { PUBLIC_ITEM_FILTER } from '../helpers/itemQueries';
-import { notEmbargoedForPublicWhere } from '../lib/saleLocationPrivacy';
+import { notEmbargoedForPublicWhere, RARE_EARLY_ACCESS_HOURS } from '../lib/saleLocationPrivacy';
+import { newlyPublicFrom } from './itemSearchService';
+import { publicStampsSince } from './publicStamps';
 import { NOT_RESERVED_SEARCH_QUERY } from './weekendDigestSignupService';
 import { formatSaleDate } from '../utils/saleTimeZone';
 
@@ -60,7 +63,7 @@ export interface NotifyTarget {
   email: string;
   term: string;
   city: string | null;
-  /** Only sales/items created after this instant count as "new" for this entry (armedAt ?? createdAt). */
+  /** Only sales/items that became public after this instant count as "new" for this entry (armedAt ?? createdAt). */
   since: Date;
   /** Alert age origin used for the 90-day expiry (armedAt ?? createdAt). Same as since. */
   armedAt: Date;
@@ -126,7 +129,7 @@ export function notifyMeMaxTargetsPerRun(): number {
   return intEnv('NOTIFY_ME_MAX_TARGETS_PER_RUN', 300, 1, 2000);
 }
 
-/** Items/sales created longer ago than this are never surfaced by an alert. */
+/** Items/sales that became public longer ago than this are never surfaced by an alert. */
 const LOOKBACK_DAYS = 30;
 /** Alerts older than this (from armedAt ?? createdAt) are deactivated instead of matched. */
 export const NOTIFY_ME_EXPIRY_DAYS = 90;
@@ -218,7 +221,25 @@ function saleVisibilityWhere(now: Date, city: string | null): any[] {
   return clauses;
 }
 
-export function buildItemWhere(target: NotifyTarget, now: Date): any | null {
+/**
+ * Items the public could first see after `since`: the rule of the saved search alerts (savedSearchController), for someone
+ * who waits for every hold. stampedSince: see services/publicStamps.
+ */
+function newToThePublicWhere(since: Date, now: Date, stampedSince: Date | null): any {
+  const from = newlyPublicFrom(since, stampedSince);
+  return {
+    OR: [
+      { createdAt: { gt: since } },
+      // Listed before it, and still held for the public at that time
+      { rarity: 'RARE', createdAt: { gt: new Date(since.getTime() - RARE_EARLY_ACCESS_HOURS * 3600000) } },
+      { earlyAccessUntil: { gt: since, lte: now } },
+      // Drafted before it and published later, or a Legendary item whose hold ended later
+      ...(from ? [{ legendaryVisibleAt: { gt: from.plain, lte: now } }] : []),
+    ],
+  };
+}
+
+export function buildItemWhere(target: NotifyTarget, now: Date, stampedSince: Date | null = null): any | null {
   const tokens = tokenizeTerm(target.term);
   if (tokens.length === 0) return null;
   return {
@@ -226,7 +247,6 @@ export function buildItemWhere(target: NotifyTarget, now: Date): any | null {
     isActive: true,
     draftStatus: 'PUBLISHED',
     moderationStatus: 'APPROVED',
-    createdAt: { gt: target.since },
     sale: {
       status: 'PUBLISHED',
       deletedAt: null,
@@ -239,6 +259,7 @@ export function buildItemWhere(target: NotifyTarget, now: Date): any | null {
       // early-access / Legendary / rarity embargo). An embargoed item matches on a later run once it opens.
       PUBLIC_ITEM_FILTER,
       notEmbargoedForPublicWhere(now),
+      newToThePublicWhere(target.since, now, stampedSince),
       ...tokens.map((t) => ({
         OR: [
           { title: { contains: t, mode: 'insensitive' } },
@@ -257,8 +278,9 @@ export function buildSaleWhere(target: NotifyTarget, now: Date): any | null {
     status: 'PUBLISHED',
     deletedAt: null,
     isInventoryContainer: false,
-    createdAt: { gt: target.since },
     AND: [
+      // Listed after it, or a draft from before it that was published after it
+      { OR: [{ createdAt: { gt: target.since } }, { publishedAt: { gt: target.since } }] },
       ...saleVisibilityWhere(now, target.city),
       ...tokens.map((t) => ({
         OR: [
@@ -273,12 +295,13 @@ export function buildSaleWhere(target: NotifyTarget, now: Date): any | null {
 
 export async function findMatchesForTarget(
   target: NotifyTarget,
-  now: Date = new Date()
-): Promise<{ items: MatchedItem[]; sales: MatchedSale[] }> {
+  now: Date = new Date(),
+  stampedSince: Date | null = null
+): Promise<{ items: MatchedItem[]; sales: MatchedSale[]; itemWhere?: any; saleWhere?: any }> {
   const lookbackFloor = new Date(now.getTime() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
   const effective: NotifyTarget = { ...target, since: target.since > lookbackFloor ? target.since : lookbackFloor };
 
-  const itemWhere = buildItemWhere(effective, now);
+  const itemWhere = buildItemWhere(effective, now, stampedSince);
   const saleWhere = buildSaleWhere(effective, now);
   if (!itemWhere || !saleWhere) return { items: [], sales: [] };
 
@@ -306,6 +329,8 @@ export async function findMatchesForTarget(
   ]);
 
   return {
+    itemWhere,
+    saleWhere,
     items: items.map((i: any) => ({
       id: i.id,
       title: i.title,
@@ -341,10 +366,13 @@ export function buildNotifyMeEmail(opts: {
   terms: string[];
   items: MatchedItem[];
   sales: MatchedSale[];
+  /** How many match beside the ones listed. The alert is sent once, so the email says that there are more. */
+  moreItems?: number;
+  moreSales?: number;
   unsubUrl: string;
   isAccountHolder: boolean;
 }): { subject: string; html: string; text: string } {
-  const { terms, items, sales, unsubUrl, isAccountHolder } = opts;
+  const { terms, items, sales, moreItems = 0, moreSales = 0, unsubUrl, isAccountHolder } = opts;
   const primary = terms[0] || 'your search';
   // The subject never contains the user-supplied search term (it is attacker-controlled text that would
   // land in third-party inboxes as a subject line). The escaped term is shown in the body only.
@@ -355,6 +383,16 @@ export function buildNotifyMeEmail(opts: {
 
   const searchUrl = `${FRONTEND_URL}/search?q=${encodeURIComponent(primary)}`;
   const manageUrl = isAccountHolder ? `${FRONTEND_URL}/shopper/notify-me` : null;
+  // Each alert has a search of its own, so each gets a link
+  const searchesFor = (tab: 'items' | 'sales') =>
+    terms.map((term) => ({ term, url: `${FRONTEND_URL}/search?q=${encodeURIComponent(term)}&tab=${tab}` }));
+  const moreText = (count: number, tab: 'items' | 'sales') => `and ${count} more ${count === 1 ? tab.slice(0, -1) : tab}`;
+  const moreRow = (count: number, tab: 'items' | 'sales') =>
+    count > 0
+      ? `<tr><td style="padding:10px 0;font-size:14px;color:#44403c;">${moreText(count, tab)}. See all for ${searchesFor(tab)
+          .map(({ term, url }) => `<a href="${esc(url)}" style="color:#b45309;">${esc(term)}</a>`)
+          .join(', ')}</td></tr>`
+      : '';
 
   const itemRows = items
     .map((i) => {
@@ -383,8 +421,8 @@ export function buildNotifyMeEmail(opts: {
 <p style="margin:6px 0 0;font-size:14px;color:#fef3c7;">Something you were waiting for just showed up</p></td></tr>
 <tr><td style="padding:24px 28px;">
 <p style="margin:0 0 16px;font-size:15px;color:#292524;">You asked us to let you know when <strong>${esc(primary)}</strong>${terms.length > 1 ? ' and your other alerts' : ''} turned up. Here is what is new:</p>
-${saleRows ? `<h3 style="margin:20px 0 4px;font-size:15px;color:#292524;">Sales</h3><table width="100%" cellpadding="0" cellspacing="0">${saleRows}</table>` : ''}
-${itemRows ? `<h3 style="margin:20px 0 4px;font-size:15px;color:#292524;">Items</h3><table width="100%" cellpadding="0" cellspacing="0">${itemRows}</table>` : ''}
+${saleRows ? `<h3 style="margin:20px 0 4px;font-size:15px;color:#292524;">Sales</h3><table width="100%" cellpadding="0" cellspacing="0">${saleRows}${moreRow(moreSales, 'sales')}</table>` : ''}
+${itemRows ? `<h3 style="margin:20px 0 4px;font-size:15px;color:#292524;">Items</h3><table width="100%" cellpadding="0" cellspacing="0">${itemRows}${moreRow(moreItems, 'items')}</table>` : ''}
 <p style="margin:24px 0 0;text-align:center;"><a href="${searchUrl}" style="display:inline-block;background:#d97706;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">See all results</a></p>
 </td></tr>
 <tr><td style="padding:16px 28px;background:#f5f5f4;border-top:1px solid #e7e5e4;text-align:center;">
@@ -396,11 +434,13 @@ ${manageUrl ? `<a href="${manageUrl}" style="color:#78716c;">Manage your alerts<
   if (sales.length) {
     lines.push('SALES');
     sales.forEach((s) => lines.push(`- ${s.title} (${[s.city, s.state].filter(Boolean).join(', ')}): ${FRONTEND_URL}/sales/${s.id}`));
+    if (moreSales > 0) lines.push(`${moreText(moreSales, 'sales')}:`, ...searchesFor('sales').map(({ url }) => `  ${url}`));
     lines.push('');
   }
   if (items.length) {
     lines.push('ITEMS');
     items.forEach((i) => lines.push(`- ${i.title}${i.price != null ? ` ($${i.price.toFixed(2)})` : ''}: ${FRONTEND_URL}/items/${i.id}`));
+    if (moreItems > 0) lines.push(`${moreText(moreItems, 'items')}:`, ...searchesFor('items').map(({ url }) => `  ${url}`));
     lines.push('');
   }
   lines.push(`See all results: ${searchUrl}`, '');
@@ -661,6 +701,7 @@ export async function runNotifyMeSender(now: Date = new Date()): Promise<NotifyM
   summary.recipients = byEmail.size;
 
   const cooling = await recentlyNotifiedEmails(now);
+  const stampedSince = await publicStampsSince();
   const maxEmails = notifyMeMaxEmailsPerRun();
   let consecutiveFailures = 0;
 
@@ -680,13 +721,20 @@ export async function runNotifyMeSender(now: Date = new Date()): Promise<NotifyM
     const matchedTargets: NotifyTarget[] = [];
     const itemsById = new Map<string, MatchedItem>();
     const salesById = new Map<string, MatchedSale>();
+    const matchedWheres: { items: any[]; sales: any[] } = { items: [], sales: [] };
+    let cutItems = false; // an alert found as many as one query may bring, so there can be more
+    let cutSales = false;
     for (const t of personTargets) {
       try {
-        const m = await findMatchesForTarget(t, now);
+        const m = await findMatchesForTarget(t, now, stampedSince);
         if (m.items.length === 0 && m.sales.length === 0) continue;
         matchedTargets.push(t);
         m.items.forEach((i) => itemsById.set(i.id, i));
         m.sales.forEach((s) => salesById.set(s.id, s));
+        matchedWheres.items.push(m.itemWhere);
+        matchedWheres.sales.push(m.saleWhere);
+        cutItems ||= m.items.length >= MAX_ITEMS_IN_EMAIL;
+        cutSales ||= m.sales.length >= MAX_SALES_IN_EMAIL;
       } catch (err: any) {
         console.error(`[notifyMeSender] Match query failed for entry ${t.id}:`, err?.message);
       }
@@ -718,11 +766,21 @@ export async function runNotifyMeSender(now: Date = new Date()): Promise<NotifyM
     const claimTime = new Date();
     if (!(await claim(matchedTargets, claimTime))) continue;
 
+    const items = Array.from(itemsById.values()).slice(0, MAX_ITEMS_IN_EMAIL);
+    const sales = Array.from(salesById.values()).slice(0, MAX_SALES_IN_EMAIL);
+    // One count over all of this person's alerts, so a match of two of them counts once. A failed count costs no email.
+    const [itemTotal, saleTotal] = await Promise.all([
+      cutItems ? prisma.item.count({ where: { OR: matchedWheres.items } }).catch(() => itemsById.size) : itemsById.size,
+      cutSales ? prisma.sale.count({ where: { OR: matchedWheres.sales } }).catch(() => salesById.size) : salesById.size,
+    ]);
+
     const unsubUrl = `${FRONTEND_URL}/api/shopper/waitlist/unsubscribe?token=${encodeURIComponent(token)}`;
     const content = buildNotifyMeEmail({
       terms: Array.from(new Set(matchedTargets.map((t) => t.term))),
-      items: Array.from(itemsById.values()).slice(0, MAX_ITEMS_IN_EMAIL),
-      sales: Array.from(salesById.values()).slice(0, MAX_SALES_IN_EMAIL),
+      items,
+      sales,
+      moreItems: Math.max(0, itemTotal - items.length),
+      moreSales: Math.max(0, saleTotal - sales.length),
       unsubUrl,
       isAccountHolder: matchedTargets.some((t) => t.source === 'WAITLIST'),
     });

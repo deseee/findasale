@@ -5,7 +5,7 @@ import { Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import * as referralService from '../services/referralService';
-import { awardXp, XP_AWARDS } from '../services/xpService'; // Explorer's Guild XP awards
+import { noReferralRewardMessage, payReferralPurchaseReward } from '../services/referralRewardService';
 import { awardReferralStampForReferee } from '../services/loyaltyService'; // Feature #29: Sale Passport (Friend Finder stamp)
 
 // GET /api/referrals/dashboard
@@ -102,21 +102,15 @@ export const claimReward = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Forbidden: reward does not belong to user' });
     }
 
-    if (reward.redeemedAt) {
-      return res.status(400).json({ message: 'Reward already redeemed' });
+    // The bonus is normally paid as soon as the friend's purchase allows it. This pays it when that has not happened.
+    const result = await payReferralPurchaseReward(rewardId);
+    if (result.state === 'PAID') {
+      return res.json({ message: 'Reward claimed successfully', rewardId, xpAwarded: result.xpAwarded });
     }
-
-    // Only the request that marks the reward redeemed may award for it.
-    if (!(await referralService.claimReward(rewardId))) {
-      return res.status(400).json({ message: 'Reward already redeemed' });
+    if (result.state === 'ALREADY_PAID') {
+      return res.status(400).json({ message: 'Reward already redeemed', detail: noReferralRewardMessage(result.state) });
     }
-
-    // Award XP for claiming referral reward
-    awardXp(req.user.id, 'REFERRAL_REWARD_CLAIMED', XP_AWARDS.REFERRAL_FIRST_PURCHASE, { couponId: rewardId }).catch(err =>
-      console.error('[XP] Failed to award XP for referral reward claimed:', err)
-    );
-
-    res.json({ message: 'Reward claimed successfully', rewardId });
+    res.status(result.state === 'UNAVAILABLE' ? 503 : 409).json({ message: noReferralRewardMessage(result.state), state: result.state });
   } catch (error) {
     console.error('Error claiming reward:', error);
     res.status(500).json({ message: 'Failed to claim reward' });
@@ -156,7 +150,7 @@ export const listFraudSignals = async (req: AuthRequest, res: Response) => {
           }
         }
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: offset,
       take: limitNum
     });
@@ -226,7 +220,6 @@ export const reviewFraudSignal = async (req: AuthRequest, res: Response) => {
         data: { fraudReviewStatus: 'APPROVED' }
       });
 
-      // If there's a deferred reward with DEVICE_ABUSE reason, we can now award XP
       const reward = await prisma.referralReward.findUnique({
         where: { id: signal.referralReward.id }
       });
@@ -239,25 +232,8 @@ export const reviewFraudSignal = async (req: AuthRequest, res: Response) => {
         );
       }
 
-      if (reward && reward.deferredReason === 'DEVICE_ABUSE') {
-        // Award XP to referrer now that fraud is cleared
-        const { awardXp, XP_AWARDS } = await import('../services/xpService');
-        awardXp(reward.referrerId, 'REFERRAL_FIRST_PURCHASE', XP_AWARDS.REFERRAL_FIRST_PURCHASE, {
-          description: 'First purchase referral bonus (approved by admin)'
-        }).catch(err =>
-          console.error('[admin] Failed to award deferred XP:', err)
-        );
-
-        // Clear deferred status
-        await prisma.referralReward.update({
-          where: { id: reward.id },
-          data: {
-            deferredUntil: null,
-            deferredReason: null,
-            fraudReviewStatus: 'APPROVED'
-          }
-        });
-      }
+      // The bonus that waited for this review, if the friend has bought something. Once, however it was paid before.
+      if (reward) await payReferralPurchaseReward(reward.id);
     } else {
       // REJECTED: mark as rejected
       await prisma.referralReward.update({

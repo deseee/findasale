@@ -219,7 +219,7 @@ const CheckoutSuccessPage = () => {
                     <p className="text-gray-900 dark:text-white font-medium">{pickupDates}</p>
                   </div>
                 )}
-                <p className="text-xs text-gray-600 dark:text-gray-500 pt-2 border-t border-gray-300 dark:border-gray-700">
+                <p className="text-xs text-gray-600 dark:text-gray-400 pt-2 border-t border-gray-300 dark:border-gray-700">
                   Contact the organizer for specific pickup times and details.
                 </p>
               </div>

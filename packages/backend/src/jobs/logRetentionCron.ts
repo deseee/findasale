@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { cronGuard } from '../utils/cronGuard';
 import { prisma } from '../index';
+import { deleteOldCrawlerVisits } from '../utils/deleteOldCrawlerVisits';
 
 /**
  * logRetentionCron.ts — Operational-log retention sweep
@@ -70,10 +71,8 @@ export function scheduleLogRetentionCron(): void {
           // ~85% GPTBot/ClaudeBot/OAI-SearchBot) was found with no retention policy
           // anywhere in the codebase, growing 2-8K rows/day unbounded.
           name: 'CrawlerVisit',
-          run: () =>
-            prisma.crawlerVisit.deleteMany({
-              where: { createdAt: { lt: cutoff } },
-            }),
+          // Thousands of rows a night, so in pieces (Sentry FINDASALE-NODEJS-A7).
+          run: () => deleteOldCrawlerVisits(prisma, cutoff),
         },
       ];
 

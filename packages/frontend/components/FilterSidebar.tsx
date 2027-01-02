@@ -7,6 +7,8 @@ import React from 'react';
 import { SearchFacets, ItemSearchFilters } from '../hooks/useItemSearch';
 import { countInCategory } from '../lib/categoryMatch';
 import { SHOPPER_CONDITION_FILTER_OPTIONS, normalizeConditionFilterValue } from '../lib/shopperCondition';
+import { RARITY_FILTER_OPTIONS } from '../lib/rarityFilter';
+import { formatCategoryLabel } from '../lib/itemConstants';
 
 const CATEGORIES = [
   'furniture', 'decor', 'vintage', 'textiles', 'collectibles',
@@ -71,12 +73,12 @@ const CheckRow = ({
       onChange={onToggle}
       className="w-4 h-4 rounded border-warm-300 dark:border-gray-600 text-amber-600 focus:ring-amber-500"
     />
-    <span className="flex-1 text-sm text-warm-800 dark:text-gray-200 capitalize group-hover:text-warm-900 dark:group-hover:text-gray-100">
+    <span className="flex-1 text-sm text-warm-800 dark:text-gray-200 group-hover:text-warm-900 dark:group-hover:text-gray-100">
       {label}
     </span>
     {count !== null && (
       <span
-        className={`text-xs text-warm-400 dark:text-gray-500 transition-opacity ${countIsOld ? 'opacity-30' : ''}`}
+        className={`text-xs text-warm-600 dark:text-gray-400 transition-opacity ${countIsOld ? 'opacity-30' : ''}`}
         aria-hidden={countIsOld || undefined}
       >
         {count}
@@ -87,7 +89,7 @@ const CheckRow = ({
 
 const FiltersContent = ({ filters, facets, facetsAreOld = false, endingSoon, onChange, onClear }: Omit<FilterSidebarProps, 'mobileOpen' | 'onMobileClose'>) => {
   const hasActiveFilters =
-    filters.category || filters.condition || filters.priceMin || filters.priceMax;
+    filters.category || filters.condition || filters.rarity || filters.priceMin || filters.priceMax;
   // The other tabs write the category as "Furniture", and have some that aren't in this list
   const category = filters.category.toLowerCase();
   const categories = !category || CATEGORIES.includes(category) ? CATEGORIES : [...CATEGORIES, category];
@@ -111,7 +113,7 @@ const FiltersContent = ({ filters, facets, facetsAreOld = false, endingSoon, onC
         </select>
       </div>
 
-      <hr className="border-warm-100" />
+      <hr className="border-warm-100 dark:border-gray-700" />
 
       {/* Category */}
       <div>
@@ -121,7 +123,7 @@ const FiltersContent = ({ filters, facets, facetsAreOld = false, endingSoon, onC
           return (
             <CheckRow
               key={cat}
-              label={cat}
+              label={formatCategoryLabel(cat)}
               value={cat}
               selected={selected}
               count={countFor(facets, 'categories', cat)}
@@ -132,7 +134,7 @@ const FiltersContent = ({ filters, facets, facetsAreOld = false, endingSoon, onC
         })}
       </div>
 
-      <hr className="border-warm-100" />
+      <hr className="border-warm-100 dark:border-gray-700" />
 
       {/* Condition */}
       <div>
@@ -154,7 +156,25 @@ const FiltersContent = ({ filters, facets, facetsAreOld = false, endingSoon, onC
         })}
       </div>
 
-      <hr className="border-warm-100" />
+      <hr className="border-warm-100 dark:border-gray-700" />
+
+      {/* Rarity */}
+      <div>
+        <p className="text-sm font-semibold text-warm-900 dark:text-gray-200 mb-2">Rarity</p>
+        {RARITY_FILTER_OPTIONS.map((opt) => (
+          <CheckRow
+            key={opt.value}
+            label={opt.label}
+            value={opt.value}
+            selected={filters.rarity === opt.value}
+            count={null}
+            countIsOld={false}
+            onToggle={() => onChange({ rarity: filters.rarity === opt.value ? '' : opt.value, offset: 0 })}
+          />
+        ))}
+      </div>
+
+      <hr className="border-warm-100 dark:border-gray-700" />
 
       {/* Price range */}
       <div>
@@ -169,7 +189,7 @@ const FiltersContent = ({ filters, facets, facetsAreOld = false, endingSoon, onC
 
             className="w-full text-sm border border-warm-300 dark:border-gray-600 rounded-lg px-2 py-2 bg-white dark:bg-gray-800 text-warm-800 dark:text-gray-200 placeholder-warm-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
-          <span className="text-warm-400 dark:text-gray-500 text-sm">–</span>
+          <span className="text-warm-600 dark:text-gray-400 text-sm">–</span>
           <input
             type="number"
             min={0}
@@ -187,7 +207,7 @@ const FiltersContent = ({ filters, facets, facetsAreOld = false, endingSoon, onC
       <button
         type="button"
         onClick={onClear}
-        className={`w-full text-sm text-amber-700 hover:text-amber-900 underline text-left transition-colors ${hasActiveFilters ? '' : 'invisible'}`}
+        className={`w-full text-sm text-amber-700 hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-200 underline text-left transition-colors ${hasActiveFilters ? '' : 'invisible'}`}
       >
         Clear all filters
       </button>
@@ -215,7 +235,7 @@ const FilterSidebar: React.FC<FilterSidebarProps> = ({
     {/* Mobile: full-screen drawer */}
     {mobileOpen && (
       <div
-        className="fixed inset-0 z-40 flex flex-col md:hidden"
+        className="fixed inset-0 z-50 flex flex-col md:hidden"
         role="dialog"
         aria-modal="true"
         aria-label="Search filters"

@@ -13,6 +13,8 @@ jest.mock('../lib/prisma', () => {
 });
 jest.mock('../lib/notificationService', () => ({ createNotification: (...a: unknown[]) => mockNotify(...a) }));
 jest.mock('../services/refreshTokenService', () => ({ issueRefreshToken: jest.fn().mockResolvedValue('refresh') }));
+const mockLogin = jest.fn();
+jest.mock('../services/referralTrancheService', () => ({ referralTrancheService: { recordLogin: (...a: unknown[]) => mockLogin(...a) } }));
 jest.mock('../lib/webauthnChallenges', () => ({
   generateAndStoreChallenge: jest.fn().mockReturnValue('challenge'),
   getAndValidateChallenge: jest.fn().mockResolvedValue('challenge'),
@@ -88,5 +90,7 @@ describe('signing in with a passkey', () => {
     for (const k of ['password', 'resetToken', 'resetTokenExpiry', 'emailVerificationToken', 'emailVerificationTokenExpiry', 'deviceFingerprint', 'fraudSuspect']) {
       expect(res.body.user).not.toHaveProperty(k);
     }
+    // An invited friend's login day counts, however they sign in.
+    expect(mockLogin).toHaveBeenCalledWith('u1');
   });
 });

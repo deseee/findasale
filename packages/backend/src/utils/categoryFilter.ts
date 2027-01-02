@@ -19,6 +19,18 @@ export function categoryPatterns(name: string): string[] {
   return [exact, ...ENDINGS.map((ending) => `${exact}${ending}%`)];
 }
 
+/** The same rule for a stored category at hand. */
+export const nameCovers = (name: string, stored: string): boolean => {
+  const [short, long] = [name.toLowerCase(), stored.toLowerCase()];
+  return long === short || ENDINGS.some((ending) => long.startsWith(short + ending));
+};
+
+/** Every shorter name that covers a stored category: "Home & Garden:Lamps" is also in "Home" and in "Home & Garden". */
+export const shorterNames = (stored: string): string[] =>
+  Array.from(stored, (_char, i) => stored.slice(0, i)).filter(
+    (name) => name.trim() !== '' && ENDINGS.some((ending) => stored.startsWith(ending, name.length)),
+  );
+
 // A card on /categories stands for a few dozen stored names at the very most
 const MAX_NAMES = 100;
 

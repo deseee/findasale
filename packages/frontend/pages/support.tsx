@@ -35,7 +35,7 @@ const FAQ_DATA = [
     category: 'Getting Started',
     question: 'Can I run a sale without setting up payments first?',
     answer:
-      'You can create and preview a sale without connecting Square, but the sale cannot go live and accept payments until your Square account is verified. We recommend completing Square onboarding before you start building your inventory so there\'s no delay when you\'re ready to publish.',
+      'You can create, preview and publish a sale without connecting Square. To preview a draft, open Edit Sale and click Preview. Shoppers can\'t pay online until your Square account is verified. We recommend completing Square onboarding before you publish, so the first shopper who wants something can pay for it.',
   },
 
   // Sales Management FAQs

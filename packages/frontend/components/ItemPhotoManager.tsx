@@ -122,8 +122,8 @@ const ItemPhotoManager: React.FC<ItemPhotoManagerProps> = ({
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
-        <label className="block text-sm font-medium text-warm-700">
-          Photos <span className="text-warm-400 font-normal">({photos.length})</span>
+        <label className="block text-sm font-medium text-warm-700 dark:text-warm-200">
+          Photos <span className="text-warm-600 dark:text-warm-300 font-normal">({photos.length})</span>
         </label>
         {headerActions ?? (
           <button
@@ -146,7 +146,7 @@ const ItemPhotoManager: React.FC<ItemPhotoManagerProps> = ({
       </div>
 
       {error && (
-        <p className="text-red-500 text-sm mb-3">{error}</p>
+        <p className="text-red-700 dark:text-red-300 text-sm mb-3">{error}</p>
       )}
 
       {photos.length === 0 ? (
@@ -157,7 +157,7 @@ const ItemPhotoManager: React.FC<ItemPhotoManagerProps> = ({
           onClick={() => fileInputRef.current?.click()}
           onKeyDown={(e) => e.key === 'Enter' && fileInputRef.current?.click()}
         >
-          <p className="text-warm-500 text-sm">No photos yet. Click to upload</p>
+          <p className="text-warm-600 dark:text-warm-300 text-sm">No photos yet. Click to upload</p>
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-3">
@@ -187,7 +187,7 @@ const ItemPhotoManager: React.FC<ItemPhotoManagerProps> = ({
               <button
                 type="button"
                 onClick={() => handleDelete(i)}
-                className="absolute top-1 right-1 bg-red-500 hover:bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold opacity-80 hover:opacity-100 transition-opacity"
+                className="absolute top-1 right-1 bg-red-700 hover:bg-red-800 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold transition-colors"
                 aria-label={`Remove photo ${i + 1}`}
               >
                 ×
@@ -221,7 +221,7 @@ const ItemPhotoManager: React.FC<ItemPhotoManagerProps> = ({
         </div>
       )}
 
-      <p className="text-xs text-warm-400 mt-2">
+      <p className="text-xs text-warm-600 dark:text-warm-300 mt-2">
         First photo is the cover shown on item cards. Tap × to delete, ← → to reorder.
       </p>
 

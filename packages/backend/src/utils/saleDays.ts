@@ -11,13 +11,18 @@
  *                  start's local opening time and the end's local closing time. This matches how the
  *                  create-sale form works (one start time and one end time that apply to every day).
  *   3. "single":   anything else (one-day sales, date-only sales, ongoing storefronts, overnight hours,
- *                  very long windows) keeps the old single startDate -> endDate window.
+ *                  very long windows) keeps the old single startDate -> endDate window. So does an imported sale: its
+ *                  start and end are not a form's "same hours each day". The end is only the last closing, and the start
+ *                  of some is the moment of the import, so daily hours would be hours that nobody stated.
+ *
+ * resolveSaleDays is the one place that decides this, for the calendar file, the marketing kit and, as saleDaysSource in
+ * GET /sales/:id, for the website (saleDayWindows in packages/frontend/lib/saleDates.ts).
  *
  * Every database read/write here is wrapped so that a missing SaleDay table (migration not yet applied)
  * degrades to "no explicit days" instead of failing the request.
  */
 import { prisma } from '../lib/prisma';
-import { datesAreDayOnly, saleTimeZone } from './saleTimeZone';
+import { ALTERED_DATE_SOURCES, datesAreDayOnly, saleTimeZone, type DatedSale } from './saleTimeZone';
 
 export { DEFAULT_SALE_DAYS_TIMEZONE, STATE_TIME_ZONES, saleTimeZone } from './saleTimeZone';
 
@@ -76,6 +81,33 @@ export function zonedWallTimeToUtc(
   let result = guess - zoneOffsetMs(new Date(guess), timeZone);
   result = guess - zoneOffsetMs(new Date(result), timeZone);
   return new Date(result);
+}
+
+/** A sale that is open past midnight is open for this long at most. Longer says the end is simply wrong. */
+const MAX_OVERNIGHT_MS = 12 * 3600000;
+
+/**
+ * The end to store for an imported sale whose end is before its start, or null when the end is fine or the source is one whose
+ * dates say nothing (ALTERED_DATE_SOURCES). saleAutoCloseCron closes a sale by its end, so a wrong one ends it too early.
+ *  - A day without a time ends when that day does, 23:59:59 UTC like every other day.
+ *  - 8 PM to 1 AM on the same date runs past midnight, so it closes the next morning.
+ *  - Anything else ends when its first day does, on the clock at the sale.
+ */
+export function repairedSaleEnd(sale: DatedSale): Date | null {
+  const start = new Date(sale.startDate);
+  const end = new Date(sale.endDate);
+  if (!(end.getTime() < start.getTime()) || ALTERED_DATE_SOURCES.includes(sale.sourceName ?? '')) return null;
+  if (datesAreDayOnly(sale)) {
+    return new Date(start.getTime() + 86399000);
+  }
+  const timeZone = saleTimeZone(sale.state, sale.organizer?.timezone);
+  const s = localParts(start, timeZone);
+  const e = localParts(end, timeZone);
+  if (s.year === e.year && s.month === e.month && s.day === e.day) {
+    const nextMorning = zonedWallTimeToUtc(e.year, e.month, e.day + 1, e.hour, e.minute, timeZone);
+    if (nextMorning.getTime() - start.getTime() <= MAX_OVERNIGHT_MS) return nextMorning;
+  }
+  return new Date(zonedWallTimeToUtc(s.year, s.month, s.day + 1, 0, 0, timeZone).getTime() - 1000);
 }
 
 const MAX_DERIVED_DAYS = 14;
@@ -261,6 +293,8 @@ export interface SaleForDays {
   endDate: Date | string;
   state?: string | null;
   isOngoing?: boolean | null;
+  /** Set on an imported listing. Required, so a query that forgets it doesn't compile. */
+  sourceName: string | null;
 }
 
 /** The windows to show and to put in the calendar file, with where they came from. */
@@ -276,7 +310,7 @@ export async function resolveSaleDays(
   const explicit = preloadedExplicit ?? (await loadSaleDays(sale.id));
   if (explicit.length > 0) return { days: explicit, source: 'explicit', timeZone };
 
-  if (!sale.isOngoing) {
+  if (!sale.isOngoing && !sale.sourceName) {
     const derived = deriveDailyWindows(start, end, timeZone);
     if (derived) return { days: derived, source: 'derived', timeZone };
   }

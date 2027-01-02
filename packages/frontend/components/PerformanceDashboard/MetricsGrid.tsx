@@ -84,18 +84,18 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({ data }) => {
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
       {/* Revenue Card */}
       <div className="bg-white dark:bg-warm-800 rounded-lg shadow p-6 border-l-4 border-green-600">
-        <p className="text-warm-600 text-sm font-semibold uppercase mb-2">Total Revenue</p>
+        <p className="text-warm-600 dark:text-warm-400 text-sm font-semibold uppercase mb-2">Total Revenue</p>
         <p className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-3">${data.revenue.total.toFixed(2)}</p>
-        <p className="text-xs text-warm-600 mb-3">
+        <p className="text-xs text-warm-600 dark:text-warm-400 mb-3">
           Net: ${data.revenue.organiserNetRevenue.toFixed(2)}
         </p>
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div>
-            <p className="text-warm-600">Online</p>
+            <p className="text-warm-600 dark:text-warm-400">Online</p>
             <p className="font-bold text-warm-900 dark:text-warm-100">{data.revenue.sourceCounts.online}</p>
           </div>
           <div>
-            <p className="text-warm-600">POS</p>
+            <p className="text-warm-600 dark:text-warm-400">POS</p>
             <p className="font-bold text-warm-900 dark:text-warm-100">{data.revenue.sourceCounts.pos}</p>
           </div>
         </div>
@@ -103,20 +103,20 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({ data }) => {
 
       {/* Conversion Rate Card */}
       <div className="bg-white dark:bg-warm-800 rounded-lg shadow p-6 border-l-4 border-blue-600">
-        <p className="text-warm-600 text-sm font-semibold uppercase mb-2">Conversion Rate</p>
+        <p className="text-warm-600 dark:text-warm-400 text-sm font-semibold uppercase mb-2">Conversion Rate</p>
         <p className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-3">
           {(data.purchasingMetrics.conversionRate * 100).toFixed(1)}%
         </p>
-        <p className="text-xs text-warm-600 mb-2">
+        <p className="text-xs text-warm-600 dark:text-warm-400 mb-2">
           {Math.round(data.purchasingMetrics.conversionRate * 100)}% of favorited items purchased
         </p>
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div>
-            <p className="text-warm-600">Buyers</p>
+            <p className="text-warm-600 dark:text-warm-400">Buyers</p>
             <p className="font-bold text-warm-900 dark:text-warm-100">{data.purchasingMetrics.totalUniqueBuyers}</p>
           </div>
           <div>
-            <p className="text-warm-600">Avg Cart</p>
+            <p className="text-warm-600 dark:text-warm-400">Avg Cart</p>
             <p className="font-bold text-warm-900 dark:text-warm-100">
               ${data.purchasingMetrics.averageCartValue.toFixed(2)}
             </p>
@@ -126,7 +126,7 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({ data }) => {
 
       {/* Health Score Card */}
       <div className="bg-white dark:bg-warm-800 rounded-lg shadow p-6 border-l-4 border-purple-600">
-        <p className="text-warm-600 text-sm font-semibold uppercase mb-2">Avg Health Score</p>
+        <p className="text-warm-600 dark:text-warm-400 text-sm font-semibold uppercase mb-2">Avg Health Score</p>
         <p className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-3">
           {data.itemMetrics.aggregateHealthScore.toFixed(0)}
         </p>
@@ -144,7 +144,7 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({ data }) => {
             }}
           />
         </div>
-        <p className="text-xs text-warm-600">
+        <p className="text-xs text-warm-600 dark:text-warm-400">
           {data.itemMetrics.aggregateHealthScore >= 80
             ? '✓ Excellent item quality'
             : data.itemMetrics.aggregateHealthScore >= 60
@@ -155,11 +155,11 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({ data }) => {
 
       {/* Sell-Through Rate Card */}
       <div className="bg-white dark:bg-warm-800 rounded-lg shadow p-6 border-l-4 border-amber-600">
-        <p className="text-warm-600 text-sm font-semibold uppercase mb-2">Sell-Through Rate</p>
+        <p className="text-warm-600 dark:text-warm-400 text-sm font-semibold uppercase mb-2">Sell-Through Rate</p>
         <p className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-3">
           {totalItems > 0 ? ((soldItems / totalItems) * 100).toFixed(0) : 0}%
         </p>
-        <p className="text-xs text-warm-600 mb-3">
+        <p className="text-xs text-warm-600 dark:text-warm-400 mb-3">
           {soldItems} of {totalItems} items sold
         </p>
         {totalItems > 0 && (
@@ -183,20 +183,20 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({ data }) => {
 
       {/* Total Items Card */}
       <div className="bg-white dark:bg-warm-800 rounded-lg shadow p-6 border-l-4 border-indigo-600">
-        <p className="text-warm-600 text-sm font-semibold uppercase mb-2">Total Items Listed</p>
+        <p className="text-warm-600 dark:text-warm-400 text-sm font-semibold uppercase mb-2">Total Items Listed</p>
         <p className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-3">{totalItems}</p>
-        <p className="text-xs text-warm-600 mb-3">
+        <p className="text-xs text-warm-600 dark:text-warm-400 mb-3">
           {soldItems} sold, {unsoldItems} remaining
         </p>
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div>
-            <p className="text-warm-600">Categories</p>
+            <p className="text-warm-600 dark:text-warm-400">Categories</p>
             <p className="font-bold text-warm-900 dark:text-warm-100">
               {data.itemMetrics.categoryBreakdown.length}
             </p>
           </div>
           <div>
-            <p className="text-warm-600">Top Item</p>
+            <p className="text-warm-600 dark:text-warm-400">Top Item</p>
             <p className="font-bold text-warm-900 dark:text-warm-100">
               {data.itemMetrics.topSellingItems.length > 0
                 ? data.itemMetrics.topSellingItems[0].unitsSold
@@ -209,7 +209,7 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({ data }) => {
 
       {/* Top-Selling Item Card */}
       <div className="bg-white dark:bg-warm-800 rounded-lg shadow p-6 border-l-4 border-pink-600">
-        <p className="text-warm-600 text-sm font-semibold uppercase mb-2">Top Item</p>
+        <p className="text-warm-600 dark:text-warm-400 text-sm font-semibold uppercase mb-2">Top Item</p>
         {data.itemMetrics.topSellingItems.length > 0 ? (
           <>
             <p className="text-lg font-bold text-warm-900 dark:text-warm-100 mb-2 truncate">
@@ -217,46 +217,46 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({ data }) => {
             </p>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <p className="text-warm-600">Units Sold</p>
+                <p className="text-warm-600 dark:text-warm-400">Units Sold</p>
                 <p className="font-bold text-warm-900 dark:text-warm-100">
                   {data.itemMetrics.topSellingItems[0].unitsSold}
                 </p>
               </div>
               <div>
-                <p className="text-warm-600">Revenue</p>
+                <p className="text-warm-600 dark:text-warm-400">Revenue</p>
                 <p className="font-bold text-warm-900 dark:text-warm-100">
                   ${data.itemMetrics.topSellingItems[0].totalRevenue.toFixed(2)}
                 </p>
               </div>
             </div>
-            <p className="text-xs text-warm-600 mt-2">
+            <p className="text-xs text-warm-600 dark:text-warm-400 mt-2">
               Category: {data.itemMetrics.topSellingItems[0].category}
             </p>
           </>
         ) : (
-          <p className="text-xs text-warm-600">No items sold yet</p>
+          <p className="text-xs text-warm-600 dark:text-warm-400">No items sold yet</p>
         )}
       </div>
 
       {/* Hold Conversion Card */}
       <div className="bg-white dark:bg-warm-800 rounded-lg shadow p-6 border-l-4 border-orange-600">
-        <p className="text-warm-600 text-sm font-semibold uppercase mb-2">Hold Conversion</p>
+        <p className="text-warm-600 dark:text-warm-400 text-sm font-semibold uppercase mb-2">Hold Conversion</p>
         <p className="text-3xl font-bold text-warm-900 dark:text-warm-100 mb-3">
           {data.holdMetrics.holdsCreated > 0
             ? ((data.holdMetrics.holdsConverted / data.holdMetrics.holdsCreated) * 100).toFixed(0)
             : 0}
           %
         </p>
-        <p className="text-xs text-warm-600 mb-3">
+        <p className="text-xs text-warm-600 dark:text-warm-400 mb-3">
           {data.holdMetrics.holdsConverted} of {data.holdMetrics.holdsCreated} holds converted
         </p>
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div>
-            <p className="text-warm-600">Expired</p>
+            <p className="text-warm-600 dark:text-warm-400">Expired</p>
             <p className="font-bold text-warm-900 dark:text-warm-100">{data.holdMetrics.holdsExpired}</p>
           </div>
           <div>
-            <p className="text-warm-600">Cancelled</p>
+            <p className="text-warm-600 dark:text-warm-400">Cancelled</p>
             <p className="font-bold text-warm-900 dark:text-warm-100">{data.holdMetrics.holdsCancelled}</p>
           </div>
         </div>
@@ -264,24 +264,24 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({ data }) => {
 
       {/* No-Show Rate Card */}
       <div className="bg-white dark:bg-warm-800 rounded-lg shadow p-6 border-l-4 border-red-600">
-        <p className="text-warm-600 text-sm font-semibold uppercase mb-2">No-Show Rate</p>
+        <p className="text-warm-600 dark:text-warm-400 text-sm font-semibold uppercase mb-2">No-Show Rate</p>
         <p className="text-3xl font-bold text-red-600 mb-3">
           {(data.holdMetrics.noShowRate * 100).toFixed(1)}%
         </p>
-        <p className="text-xs text-warm-600 mb-3">
+        <p className="text-xs text-warm-600 dark:text-warm-400 mb-3">
           {data.holdMetrics.noShowRate > 0.25
             ? '⚠️ Above 25% threshold'
             : '✓ Healthy rate'}
         </p>
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div>
-            <p className="text-warm-600">Repeat Buyers</p>
+            <p className="text-warm-600 dark:text-warm-400">Repeat Buyers</p>
             <p className="font-bold text-warm-900 dark:text-warm-100">
               {(data.purchasingMetrics.repeatBuyerRate * 100).toFixed(0)}%
             </p>
           </div>
           <div>
-            <p className="text-warm-600">Avg Price</p>
+            <p className="text-warm-600 dark:text-warm-400">Avg Price</p>
             <p className="font-bold text-warm-900 dark:text-warm-100">
               ${data.revenue.sourceCounts.online > 0 ? (data.revenue.total / (data.revenue.sourceCounts.online + data.revenue.sourceCounts.pos)).toFixed(2) : 'N/A'}
             </p>

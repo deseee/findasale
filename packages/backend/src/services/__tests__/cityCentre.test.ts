@@ -7,7 +7,7 @@ jest.mock('../geocodingService', () => ({
   geocodeCityStateWithStatus: (...a: unknown[]) => geocode(...a),
 }));
 
-import { pickCityHit, withApostrophe, CHECKED_PLACE_SOURCE } from '../geocodingService';
+import { pickCityHit, otherWaysToWrite, CHECKED_PLACE_SOURCE, checkedPlaceWhere } from '../geocodingService';
 import { recheckSavedCity, resolveCityCentre } from '../cityCentreService';
 
 const hit = (cls: string, name: string, state: string, cc = 'us', extra = {}) => ({
@@ -44,10 +44,29 @@ describe('pickCityHit', () => {
   });
 });
 
-it('puts back the apostrophe a slug loses, for the last look-up only', () => {
-  expect(withApostrophe('Ofallon')).toEqual(["O'Fallon"]);
-  expect(withApostrophe('Coeur Dalene')).toEqual(["Coeur D'Alene"]);
-  expect(withApostrophe('Troy')).toEqual([]);
+it.each([
+  ['Ofallon', ["O'Fallon"]],
+  ['Coeur Dalene', ["Coeur D'Alene", 'Coeurdalene']],
+  ['Mc Leansville', ['McLeansville']],
+  ['Mc Calla', ['McCalla']],
+  ['Beaver Creek', ['Beavercreek']],
+  ['Desplaines', ["D'Esplaines", 'Des Plaines']],
+  ['South Brunswick Township', ['South Brunswick']],
+  ['Township Of Edison', ['Edison']],
+  ['Charter Township Of Kalamazoo', ['Kalamazoo']], // what counts as a township is the rule of utils/geocodedTown.ts
+  ['Troy', []],
+])('asks for %s as %p when the geocoder does not know it', (city, spellings) => {
+  expect(otherWaysToWrite(city)).toEqual(spellings);
+});
+
+it.each([
+  ['Mc Donald', 'McDonald', 'TN', 'Tennessee'], ['Beaver Creek', 'Beavercreek', 'OH', 'Ohio'], ['Desplaines', 'Des Plaines', 'IL', 'Illinois'],
+  ['South Brunswick Township', 'South Brunswick', 'NJ', 'New Jersey'],
+])('takes %s for %s, and no other town', (asked, name, code, state) => {
+  expect(pickCityHit([hit('boundary', name, state)], asked, code, 'us')?.name).toBe(name);
+  for (const other of ['Beaver', 'Creek', 'Brunswick', 'North Brunswick', 'Plaines', 'Donald', 'Mc']) {
+    expect(pickCityHit([hit('boundary', other, state)], asked, code, 'us')).toBeNull();
+  }
 });
 
 describe('cityCentreService', () => {
@@ -60,7 +79,7 @@ describe('cityCentreService', () => {
   it('drops an unchecked row for a place that does not exist and has no listing', async () => {
     geocode.mockResolvedValue({ result: null, status: 'not_found' });
     expect(await recheckSavedCity('zaragoza-ar', 'Zaragoza', 'AR')).toBe('dropped');
-    expect(coord.deleteMany).toHaveBeenCalledWith({ where: { slug: 'zaragoza-ar', source: { not: CHECKED_PLACE_SOURCE } } });
+    expect(coord.deleteMany).toHaveBeenCalledWith({ where: { slug: 'zaragoza-ar', NOT: checkedPlaceWhere } });
   });
 
   it('keeps a row whose name has a listing of its own, without asking the geocoder', async () => {

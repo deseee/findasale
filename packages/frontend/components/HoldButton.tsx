@@ -257,14 +257,14 @@ const HoldButton: React.FC<HoldButtonProps> = ({
 
             {/* Note */}
             <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Note (optional)
               </label>
               <textarea
                 value={note}
                 onChange={(e) => { setNote(e.target.value); if (error) setError(null); }}
                 maxLength={200}
-                className="w-full p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full p-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="e.g., Hold for pickup tomorrow"
                 rows={2}
               />
@@ -293,7 +293,7 @@ const HoldButton: React.FC<HoldButtonProps> = ({
             <div className="flex gap-2">
               <button
                 onClick={() => setIsOpen(false)}
-                className="flex-1 py-2 px-4 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50 transition-colors"
+                className="flex-1 py-2 px-4 border border-gray-300 rounded-lg text-gray-700 dark:text-gray-300 font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
               >
                 Cancel
               </button>

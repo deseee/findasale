@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma';
+import { effectiveRank } from '../lib/explorerRank';
 
 // Extend Express Request type
 export interface AuthRequest extends Request {
@@ -94,6 +95,7 @@ export const optionalAuthenticate = async (req: AuthRequest, res: Response, next
     const blockedAccount = Boolean(user && (user.suspendedAt || user.deletedAt));
     if (user && !staleTokenVersion && !blockedAccount) {
       req.user = user;
+      req.user.explorerRank = effectiveRank(user); // the rank they hold, also when the stored one lags their XP
       // SECURITY FIX S692: Always use DB roles — never JWT roles.
       // JWT roles go stale immediately when an admin changes a user's role.
       // DB is the single source of truth for authorization.
@@ -296,6 +298,7 @@ export const authenticate = async (req: AuthRequest, res: Response, next: NextFu
 
     // Attach user to request
     req.user = user;
+    req.user.explorerRank = effectiveRank(user); // the rank they hold, also when the stored one lags their XP
     // SECURITY FIX S692: Always use DB roles — never JWT roles (same fix as optionalAuthenticate).
     req.user.roles = user.roles || [];
     // Attach organizer profile for tier checks

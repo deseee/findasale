@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { useAuth } from '../components/AuthContext';
 import EmptyState from '../components/EmptyState';
 import api from '../lib/api';
+import { loginPath } from '../lib/loginArrival';
 
 interface Notification {
   id: string;
@@ -117,7 +118,7 @@ const NotificationsPage = () => {
           Please log in to view your notifications.
         </p>
         <div className="text-center mt-4">
-          <Link href="/login" className="text-amber-600 hover:text-amber-700 font-medium">
+          <Link href={loginPath(router.asPath)} className="text-amber-600 hover:text-amber-700 font-medium">
             Go to login
           </Link>
         </div>
@@ -365,7 +366,7 @@ const NotificationsPage = () => {
                                 e.stopPropagation();
                                 handleDeleteNotification(notification.id);
                               }}
-                              className="flex-shrink-0 text-warm-300 hover:text-warm-500 dark:text-warm-400 p-1"
+                              className="flex-shrink-0 text-warm-500 hover:text-warm-500 dark:text-warm-400 p-1"
                               aria-label="Delete notification"
                             >
                               <svg

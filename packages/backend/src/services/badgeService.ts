@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { organizerIdsRunBy } from '../utils/saleStaffAccess';
 
 /**
  * Badge Service — handles Local Legend and OG Buyer badge awarding
@@ -33,6 +34,8 @@ async function getOrCreateLocalLegendBadge(zip: string) {
  * Called after a shopper checks in to a sale.
  * Counts how many distinct sales the shopper has checked in to that share the same ZIP.
  * If count >= 3 and they don't already have the badge for that ZIP, awards it.
+ * Checking in at a sale the shopper runs, or their team runs, is not a visit and never counts, like the Sale Passport
+ * (services/loyaltyService.ts) and the visit XP (services/saleVisitXpService.ts).
  *
  * Returns the badge name if newly awarded, null otherwise.
  */
@@ -44,10 +47,13 @@ export async function checkAndAwardLocalLegend(
     // Get the ZIP code for this sale
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { zip: true },
+      select: { zip: true, organizerId: true },
     });
 
     if (!sale?.zip) return null;
+
+    const ownOrganizers = await organizerIdsRunBy(userId);
+    if (ownOrganizers.has(sale.organizerId)) return null;
 
     const zip = sale.zip.trim();
 
@@ -56,7 +62,7 @@ export async function checkAndAwardLocalLegend(
     const visitCount = await prisma.saleCheckin.count({
       where: {
         userId,
-        sale: { zip },
+        sale: { zip, organizerId: { notIn: [...ownOrganizers] } },
       },
     });
 

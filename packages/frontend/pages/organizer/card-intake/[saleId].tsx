@@ -10,6 +10,7 @@ import { useRouter } from 'next/router';
 import { useAuth } from '../../../components/AuthContext';
 import CardIntakeFlow from '../../../components/cardIntake/CardIntakeFlow';
 import { INTAKE_COPY } from '../../../lib/cardIntakeCopy';
+import { loginPath } from '../../../lib/loginArrival';
 
 const CardIntakePage = () => {
   const router = useRouter();
@@ -21,7 +22,7 @@ const CardIntakePage = () => {
   useEffect(() => {
     if (!router.isReady || authLoading) return;
     if (!isOrganizer) {
-      router.push('/login');
+      router.push(loginPath());
     } else if (!saleId) {
       router.replace('/organizer/dashboard');
     }

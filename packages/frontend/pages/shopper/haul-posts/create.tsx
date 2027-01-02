@@ -281,7 +281,7 @@ function CreateHaulPostPage() {
 
             <div className="relative">
               <div className="relative">
-                <Search className="absolute left-3 top-2.5 text-gray-400 dark:text-gray-500" size={18} />
+                <Search className="absolute left-3 top-2.5 text-gray-400 dark:text-gray-400" size={18} />
                 <input
                   ref={searchInputRef}
                   id="itemSearch"

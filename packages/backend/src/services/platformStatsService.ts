@@ -529,24 +529,25 @@ export async function computePlatformGap(
     const where = { ...availableWhere, ebayOfferId: null };
     [totalNotListed, rawItems] = await Promise.all([
       prisma.item.count({ where }),
-      prisma.item.findMany({ where, select: itemSelect, skip, take: pageSize, orderBy: { createdAt: 'desc' } }),
+      prisma.item.findMany({ where, select: itemSelect, skip, take: pageSize, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
     ]);
   } else if (platform === 'shopify') {
     const where = { ...availableWhere, shopifyListing: { is: null } };
     [totalNotListed, rawItems] = await Promise.all([
       prisma.item.count({ where }),
-      prisma.item.findMany({ where, select: itemSelect, skip, take: pageSize, orderBy: { createdAt: 'desc' } }),
+      prisma.item.findMany({ where, select: itemSelect, skip, take: pageSize, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
     ]);
   } else if (platform === 'facebook') {
     const where = { ...availableWhere, fbExportedAt: null };
     [totalNotListed, rawItems] = await Promise.all([
       prisma.item.count({ where }),
-      prisma.item.findMany({ where, select: itemSelect, skip, take: pageSize, orderBy: { createdAt: 'desc' } }),
+      prisma.item.findMany({ where, select: itemSelect, skip, take: pageSize, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
     ]);
   } else if (platform === 'google') {
     // Google: find AVAILABLE items that fail at least one eligibility predicate
     const allAvailable = await prisma.item.findMany({
       where: availableWhere,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         ...itemSelect,
         draftStatus: true,

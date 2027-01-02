@@ -7,7 +7,7 @@
 const mockPrisma: any = { $queryRawUnsafe: jest.fn() };
 jest.mock('../lib/prisma', () => ({ __esModule: true, prisma: mockPrisma }));
 
-import { getItemCategories, newItemIdsFor, searchItemIds, searchItems } from '../services/itemSearchService';
+import { getItemCategories, newItemIdsFor, notEmbargoedSql, publicItemsSql, searchItemIds, searchItems } from '../services/itemSearchService';
 import { searchItemsHandler } from '../controllers/searchController';
 
 const sqlOf = (call: any[]) => String(call[0]);
@@ -219,7 +219,7 @@ describe('sale type, subtype and status', () => {
 });
 
 describe('one rule for which items match', () => {
-  const query = { q: 'oak chair', category: 'Furniture', condition: 'USED', priceMin: 12.5, priceMax: 99, saleType: 'YARD', saleStatus: 'active' as const, now: new Date('2026-12-01T10:00:00Z') };
+  const query = { q: 'oak chair', category: 'Furniture', condition: 'USED', rarity: 'RARE_OR_LEGENDARY' as const, priceMin: 12.5, priceMax: 99, saleType: 'YARD', saleStatus: 'active' as const, now: new Date('2026-12-01T10:00:00Z') };
   const GATES = [
     "i.status = 'AVAILABLE'", "s.status = 'PUBLISHED'", 's."deletedAt" IS NULL', 'i."deletedAt" IS NULL', 'i."isActive" = true',
     `i."draftStatus" = 'PUBLISHED'`, `i."listingType" IS DISTINCT FROM 'CONSIGNOR_TAG'`, 'i."inInventory" = false',
@@ -237,6 +237,33 @@ describe('one rule for which items match', () => {
       for (const gate of GATES) expect(sqlOf(call)).toContain(gate);
       for (const value of ['oak chair', 'Furniture', '12.5', 'YARD']) expect(sqlOf(call)).not.toContain(value);
       expectAllBound(call);
+    }
+  });
+
+  it('every query is about the items the member asking may see', async () => {
+    const viewer = { id: 'sage', explorerRank: 'SAGE' };
+    await searchItems({ ...query, viewer });
+    await searchItemIds({ ...query, viewer }, { items: true, sales: true });
+    await newItemIdsFor('oak chair', new Date(), viewer);
+    await withoutIndex(() => searchItems({ ...query, viewer }));
+    expect(new Set(kinds()).size).toBe(7);
+    expect(publicItemsSql(viewer)).not.toBe(publicItemsSql());
+    for (const call of calls()) {
+      expect(sqlOf(call)).toContain(publicItemsSql(viewer));
+      expect(sqlOf(call)).not.toContain('sage');
+      expectAllBound(call);
+    }
+  });
+
+  it('the rarity narrows the rows, the total, the filter counts and the sales, and Legendary includes what its organizer marked', async () => {
+    const parts = { LEGENDARY: `AND (i."isLegendary" = true OR i.rarity = 'LEGENDARY')`, RARE: `AND i.rarity = 'RARE' AND i."isLegendary" = false` };
+    for (const [rarity, part] of Object.entries(parts)) {
+      mockPrisma.$queryRawUnsafe.mockClear();
+      await searchItems({ q: 'chair', rarity: rarity as keyof typeof parts });
+      await searchItemIds({ q: 'chair', rarity: rarity as keyof typeof parts }, { sales: true });
+      expect(new Set(kinds())).toEqual(new Set(['category', 'condition', 'count', 'list', 'price', 'probe', 'sales']));
+      // The test for the words asks about the text alone, so a filter never changes which items the text means
+      for (const call of calls()) expect(sqlOf(call).includes(part)).toBe(kindOf(sqlOf(call)) !== 'probe');
     }
   });
 
@@ -468,7 +495,49 @@ describe('newItemIdsFor', () => {
     answers.list = [{ id: 'n' }];
     expect(await newItemIdsFor(' lamp ', since)).toEqual(['n']);
     const call = callOf('list');
-    expect(sqlOf(call)).toContain('AND i."createdAt" > $5 ORDER BY');
-    expect(paramsOf(call)).toEqual(['%lamp%', 'lamp', 'lamp', phrase('lamp'), since, 5000]);
+    expect(sqlOf(call)).toContain(`AND (i."createdAt" > $5::timestamp OR NOT (true${notEmbargoedSql(undefined, '$5::timestamp')})) ORDER BY`);
+    expect(paramsOf(call)).toEqual(['%lamp%', 'lamp', 'lamp', phrase('lamp'), since]);
+    expect(sqlOf(call)).not.toContain('LIMIT'); // one left out would never be announced
+  });
+
+  it('also what was first public after that time, by stamps younger than the backfill', async () => {
+    const since = new Date('2026-12-30T10:00:00Z');
+    const sqlFor = async (viewer: unknown, stampedSince: Date) => {
+      mockPrisma.$queryRawUnsafe.mockClear();
+      await newItemIdsFor('lamp', since, viewer, stampedSince);
+      expectAllBound(callOf('list'));
+      return { sql: sqlOf(callOf('list')), params: paramsOf(callOf('list')).slice(5) };
+    };
+    const later = new Date('2026-12-30T11:00:00Z');
+    const plain = (n: number) => `OR (NOT (i."isLegendary" = true OR i.rarity = 'LEGENDARY') AND i."legendaryVisibleAt" > $${n}::timestamp AND i."legendaryVisibleAt" <= NOW())`;
+    const visitor = await sqlFor(undefined, new Date('2026-12-29T00:00:00Z'));
+    expect(visitor.sql).toContain(plain(6));
+    expect(visitor.params).toEqual([since]);
+    const pass = await sqlFor({ explorerRank: 'GRANDMASTER' }, later);
+    expect(pass.sql).toContain(`${plain(6)} OR ((i."isLegendary" = true OR i.rarity = 'LEGENDARY') AND i."legendaryVisibleAt" > $7::timestamp)`);
+    expect(pass.params).toEqual([later, new Date('2026-12-30T23:00:00Z')]);
+  });
+
+  it('for a member: also what was held for them at that time, by their own rank, and nothing was with a pass', async () => {
+    const since = new Date('2026-12-01T10:00:00Z');
+    const added = async (viewer: unknown) => {
+      mockPrisma.$queryRawUnsafe.mockClear();
+      await newItemIdsFor('lamp', since, viewer);
+      expectAllBound(callOf('list'));
+      return sqlOf(callOf('list')).match(/ AND (\(i\."createdAt" > \$5[^]*\)) ORDER BY/)![1];
+    };
+    const sage = { explorerRank: 'SAGE' };
+    expect(await added(sage)).toBe(`(i."createdAt" > $5::timestamp OR NOT (true${notEmbargoedSql(sage, '$5::timestamp')}))`);
+    expect(await added({ explorerRank: 'GRANDMASTER' })).toBe('(i."createdAt" > $5::timestamp)');
+    // A pass that has run out since then: held now, but not at that time
+    expect(await added({ huntPassActive: true, huntPassExpiry: new Date('2026-12-01T11:00:00Z') })).toBe('(i."createdAt" > $5::timestamp)');
+  });
+
+  it('a pass or rank from after that time: what was held goes by what they had then', async () => {
+    const grandmaster = { explorerRank: 'GRANDMASTER' };
+    await newItemIdsFor('lamp', new Date('2026-12-01T10:00:00Z'), grandmaster, null, { everything: false, headStartHours: 4 });
+    const sql = sqlOf(callOf('list'));
+    expect(sql).toContain(publicItemsSql(grandmaster)); // what they may see today
+    expect(sql).toContain(`OR NOT (true${notEmbargoedSql({ explorerRank: 'SAGE' }, '$5::timestamp')})`);
   });
 });

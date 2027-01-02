@@ -11,7 +11,7 @@
 import { prisma } from '../lib/prisma';
 import { canonicalCitySlug, otherSlugSpellings } from '../utils/citySlug';
 import { storedStates } from './storedCityNames';
-import { geocodeCityStateWithStatus, CHECKED_PLACE_SOURCE, type GeocodeCityStateResult } from './geocodingService';
+import { geocodeCityStateWithStatus, checkedPlaceWhere, isCheckedPlace, KEPT_FOR_LISTING_SOURCE, type GeocodeCityStateResult } from './geocodingService';
 
 export interface CityCentre {
   centroid: { lat: number; lng: number } | null;
@@ -21,6 +21,8 @@ export interface CityCentre {
 /** Background lookups get 4 a minute, all jobs together, so a crawl of old pages must not build up a long queue. */
 const MAX_RECHECKS_AT_ONCE = 5;
 const rechecking = new Set<string>();
+
+const KEPT_DAYS = 7;
 
 /** Whether the site has, or had, a listing under this city's own name. Compared as slugs, so "O'Fallon" is found for "ofallon-mo". */
 export async function hasOwnListing(slug: string, stateCode: string): Promise<boolean> {
@@ -48,7 +50,7 @@ export async function recheckSavedCity(slug: string, city: string, state: string
   try {
     if (await hasOwnListing(slug, state)) {
       // A real listing carries this name, so its page stays whatever the geocoder thinks of the spelling.
-      await prisma.cityCoordinate.updateMany({ where: { slug }, data: { source: CHECKED_PLACE_SOURCE } });
+      await prisma.cityCoordinate.updateMany({ where: { slug }, data: { source: KEPT_FOR_LISTING_SOURCE, geocodedAt: new Date() } });
       return 'kept';
     }
     const { result, status } = await geocodeCityStateWithStatus(city, state, 'job');
@@ -57,7 +59,7 @@ export async function recheckSavedCity(slug: string, city: string, state: string
       return 'corrected';
     }
     if (status !== 'not_found') return 'skipped'; // the geocoder is having a bad day: ask again next time
-    await prisma.cityCoordinate.deleteMany({ where: { slug, source: { not: CHECKED_PLACE_SOURCE } } });
+    await prisma.cityCoordinate.deleteMany({ where: { slug, NOT: checkedPlaceWhere } });
     console.warn(`[cityCentre] dropped ${slug}: no such place, and no listing of its own`);
     return 'dropped';
   } catch (err) {
@@ -84,7 +86,9 @@ async function takeOverOtherSpelling(slug: string, city: string, state: string) 
 export async function resolveCityCentre(slug: string, cityName: string, stateCode: string): Promise<CityCentre> {
   const saved = (await prisma.cityCoordinate.findUnique({ where: { slug } })) ?? (await takeOverOtherSpelling(slug, cityName, stateCode));
   if (saved) {
-    if (saved.source !== CHECKED_PLACE_SOURCE) void recheckSavedCity(slug, cityName, stateCode);
+    // A name kept only for its listing is looked at again after a week: the listing may have ended or moved.
+    const kept = saved.source === KEPT_FOR_LISTING_SOURCE && saved.geocodedAt.getTime() > Date.now() - KEPT_DAYS * 86_400_000;
+    if (!kept && !isCheckedPlace(saved)) void recheckSavedCity(slug, cityName, stateCode);
     return { centroid: { lat: saved.lat, lng: saved.lng }, geocoderStatus: 'ok' };
   }
 

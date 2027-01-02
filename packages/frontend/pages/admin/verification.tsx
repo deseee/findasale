@@ -106,7 +106,7 @@ const AdminVerification = () => {
       </div>
 
       {error && (
-        <div className="bg-red-100 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
+        <div className="bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded mb-6">
           {error}
         </div>
       )}
@@ -145,7 +145,7 @@ const AdminVerification = () => {
                         <button
                           onClick={() => handleApprove(org.id)}
                           disabled={approvingId === org.id || rejectingId === org.id}
-                          className="px-3 py-1 bg-green-600 text-white text-xs rounded hover:bg-green-700 disabled:opacity-50 transition"
+                          className="px-3 py-1 bg-green-700 text-white text-xs rounded hover:bg-green-800 disabled:opacity-50 transition"
                         >
                           {approvingId === org.id ? 'Approving...' : 'Approve'}
                         </button>

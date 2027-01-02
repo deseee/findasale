@@ -145,7 +145,7 @@ export const getScrapedSales = async (req: AuthRequest, res: Response): Promise<
     const [sales, total] = await Promise.all([
       prisma.sale.findMany({
         where,
-        orderBy: { lastScrapedAt: 'desc' },
+        orderBy: [{ lastScrapedAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
         include: {

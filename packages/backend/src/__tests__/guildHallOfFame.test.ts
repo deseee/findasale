@@ -136,7 +136,7 @@ describe('getHallOfFame', () => {
 
     expect(res.body.seasonalTop100[0].userId).toBe(gm2.userId);
     // The seasonal score is the season XP (800), not the lifetime balance (13000).
-    expect(res.body.seasonalTop100[0]).toMatchObject({ rank: 1, guildXp: 800, seasonXp: 800, totalGuildXp: 13000, explorerRank: 'SAGE' });
+    expect(res.body.seasonalTop100[0]).toMatchObject({ rank: 1, guildXp: 800, seasonXp: 800, totalGuildXp: 13000, explorerRank: 'GRANDMASTER' }); // same rank on both boards
     const serialized = JSON.stringify(res.body);
     expect(serialized).not.toContain('Doe');
     expect(serialized).not.toContain('Roe');
@@ -148,7 +148,8 @@ describe('getHallOfFame', () => {
     mockUserFindMany.mockResolvedValue([]);
     await getHallOfFame({} as any, makeRes());
     const where = mockUserFindMany.mock.calls[0][0].where;
-    expect(where.OR).toEqual([{ explorerRank: 'GRANDMASTER' }, { guildXp: { gte: 12000 } }]);
+    expect(where.OR).toEqual([{ explorerRank: 'GRANDMASTER' }, { guildXp: { gte: 12000 } }, { lifetimeXpEarned: { gte: 12000 } }]);
+    expect(where).toMatchObject({ fraudSuspect: false, suspendedAt: null, deletedAt: null }); // as on the season board
     expect(mockPassportFindMany).not.toHaveBeenCalled(); // nobody to look up
   });
 
@@ -200,13 +201,14 @@ describe('getHallOfFame seasonal board (season XP earned)', () => {
     expect(board[0].userId.startsWith('hof_')).toBe(true);
   });
 
-  it('queries positive ledger rows since Jan 1 UTC for Sage+ non-suspect members, grouped and limited', async () => {
+  it('queries positive ledger rows since Jan 1 UTC for Sage+ members in good standing, grouped and limited', async () => {
     await getHallOfFame({} as any, makeRes());
     const q = mockGroupBy.mock.calls[0][0];
     expect(q.by).toEqual(['userId']);
     expect(q.where.points).toEqual({ gt: 0 });
     expect(q.where.createdAt.gte.toISOString()).toBe(seasonStartFor(new Date()).toISOString());
-    expect(q.where.user).toEqual({ explorerRank: { in: ['SAGE', 'GRANDMASTER'] }, fraudSuspect: false });
+    expect(q.where.type).toEqual({ not: 'BOOST_REFUND' }); // given back, not earned
+    expect(q.where.user).toEqual({ OR: [{ explorerRank: { in: ['SAGE', 'GRANDMASTER'] } }, { guildXp: { gte: 5000 } }, { lifetimeXpEarned: { gte: 5000 } }], fraudSuspect: false, suspendedAt: null, deletedAt: null });
     expect(q.orderBy).toEqual({ _sum: { points: 'desc' } });
     expect(q.take).toBeGreaterThanOrEqual(100);
   });
@@ -241,7 +243,7 @@ describe('getSeasonXpLeaders', () => {
       { userId: 'b', seasonXp: 500 },
       { userId: 'c', seasonXp: 450 },
     ]);
-    expect(mockGroupBy.mock.calls[1][0].where.type).toBe('CHARGEBACK_XP_CLAWBACK');
+    expect(mockGroupBy.mock.calls[1][0].where.type).toEqual({ in: ['CHARGEBACK_XP_CLAWBACK', 'REFUND_XP_CLAWBACK', 'PARTIAL_REFUND_XP_CLAWBACK'] });
     expect(mockGroupBy.mock.calls[1][0].where.userId).toEqual({ in: ['b', 'a', 'c', 'd'] });
   });
 

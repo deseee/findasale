@@ -72,10 +72,10 @@ export default function CommissionCalculator({
             className="w-20 text-sm border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1.5 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-right pr-6"
             aria-label="Commission rate percentage"
           />
-          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 text-sm">%</span>
+          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400 text-sm">%</span>
         </div>
         {updateMutation.isPending && (
-          <span className="text-xs text-gray-400">Saving...</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">Saving...</span>
         )}
       </div>
 

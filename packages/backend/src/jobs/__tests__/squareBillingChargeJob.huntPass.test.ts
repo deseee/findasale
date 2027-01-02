@@ -13,6 +13,7 @@ const mockClaim = jest.fn();
 const mockComplete = jest.fn();
 const mockFail = jest.fn();
 const mockNotify = jest.fn();
+const mockNotices = jest.fn();
 
 jest.mock('../../lib/prisma', () => ({
   prisma: {
@@ -21,6 +22,7 @@ jest.mock('../../lib/prisma', () => ({
       updateMany: (...a: any[]) => mockUserUpdateMany(...a),
       update: (...a: any[]) => mockUserUpdate(...a),
     },
+    notification: { findMany: (...a: any[]) => mockNotices(...a) },
   },
 }));
 jest.mock('node-cron', () => ({ __esModule: true, default: { schedule: jest.fn() } }));
@@ -71,6 +73,7 @@ beforeEach(() => {
   mockFail.mockResolvedValue(true);
   mockChargeStoredCard.mockResolvedValue({ ok: true, paymentId: 'pay_1', status: 'COMPLETED' });
   mockNotify.mockResolvedValue(undefined);
+  mockNotices.mockResolvedValue([]);
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -308,6 +311,61 @@ describe('cancel at period end', () => {
     await processHuntPassBilling();
     expect(mockUserUpdateMany).toHaveBeenCalledTimes(1);
     expect(mockChargeStoredCard).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Grandmaster who still pays', () => {
+  const told = (daysAgo: number) => mockNotices.mockResolvedValue([{ createdAt: new Date(Date.now() - daysAgo * DAY) }]);
+  beforeEach(() => told(5));
+
+  it.each([
+    ['nobody told them that the pass is free', () => mockNotices.mockResolvedValue([])],
+    ['they were told a moment ago', () => told(0)],
+    ['they were told two days ago', () => told(2)],
+    ['it cannot be checked', () => mockNotices.mockRejectedValue(new Error('down'))],
+  ])('is not charged while %s, and the period stays due', async (_when, notices) => {
+    notices();
+    mockUserFindMany.mockResolvedValueOnce([dueUser(new Date(Date.now() - DAY), { explorerRank: 'SAGE', guildXp: 12000 })]);
+    await processHuntPassBilling();
+    expect(mockClaim).not.toHaveBeenCalled();
+    expect(mockChargeStoredCard).not.toHaveBeenCalled();
+    expect(mockUserUpdateMany).not.toHaveBeenCalled();
+    expect(mockFail).not.toHaveBeenCalled();
+  });
+
+  it('the notice is looked for only for them: everyone else is charged without one', async () => {
+    mockUserFindMany.mockResolvedValueOnce([dueUser(new Date(Date.now() - DAY), { explorerRank: 'SAGE', guildXp: 11999 })]);
+    await processHuntPassBilling();
+    expect(mockNotices).not.toHaveBeenCalled();
+    expect(mockChargeStoredCard).toHaveBeenCalledTimes(1);
+  });
+
+  it('is charged exactly as anyone else: same amount, period key and idempotency parts', async () => {
+    const expiry = new Date(Date.now() - DAY);
+    mockUserFindMany.mockResolvedValueOnce([dueUser(expiry, { explorerRank: 'GRANDMASTER' })]);
+    await processHuntPassBilling();
+    expect(mockChargeStoredCard).toHaveBeenCalledTimes(1);
+    expect(mockChargeStoredCard.mock.calls[0][0]).toMatchObject({
+      amountCents: 499,
+      idempotencyParts: ['huntpass-billing', 'user_1', expiry.toISOString(), 'card_1', 'try0'],
+    });
+    expect(new Date(mockUserUpdateMany.mock.calls[0][0].data.huntPassExpiry).getTime()).toBe(plus30(expiry));
+  });
+
+  it('once they cancel, the period ends without a charge', async () => {
+    mockUserFindMany.mockResolvedValueOnce([dueUser(new Date(Date.now() - DAY), { explorerRank: 'GRANDMASTER', huntPassCancelAtPeriodEnd: true })]);
+    await processHuntPassBilling();
+    expect(mockChargeStoredCard).not.toHaveBeenCalled();
+    expect(mockUserUpdateMany.mock.calls[0][0].data.huntPassActive).toBe(false);
+  });
+
+  it('a decline notice does not claim they will lose the perks', async () => {
+    mockUserFindMany.mockResolvedValueOnce([dueUser(new Date(Date.now() - DAY), { explorerRank: 'GRANDMASTER' })]);
+    mockChargeStoredCard.mockResolvedValue({ ok: false, message: 'Card declined' });
+    await processHuntPassBilling();
+    const { body } = mockNotify.mock.calls[0][0];
+    expect(body).toMatch(/keep every perk/);
+    expect(body).not.toMatch(/to avoid losing it/);
   });
 });
 

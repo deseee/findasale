@@ -4,6 +4,7 @@
  */
 import type { SearchFilters } from '../components/SearchFilterPanel';
 import { conditionFilterLabel, normalizeConditionFilterValue } from './shopperCondition';
+import { parseRarityFilterValue, RARITY_FILTER_OPTIONS } from './rarityFilter';
 import { getSubtypesFor, SALE_TYPE_OPTIONS } from './sale-subtypes';
 
 // Mirrors the JSON in the SavedSearch model (packages/database/prisma/schema.prisma).
@@ -17,6 +18,7 @@ export interface SavedSearchFilters {
   priceMax?: number | string | null; // cents
   pricesIn?: 'cents';
   condition?: string;
+  rarity?: string;
   saleStatus?: string;
   saleType?: string;
   saleSubtype?: string;
@@ -31,6 +33,21 @@ export type AddressQuery = Record<string, string | string[] | undefined>;
 /** An address can hold a key more than once; the first value counts. '' when there is none. */
 export const firstValue = (value: string | string[] | undefined): string => (Array.isArray(value) ? value[0] : value) || '';
 
+export type SearchTab = 'all' | 'sales' | 'items';
+
+/** The open tab in a /search address. Without one, or with one we don't know, it is All. */
+export const tabFromQuery = (query: AddressQuery): SearchTab => {
+  const tab = firstValue(query.tab);
+  return tab === 'sales' || tab === 'items' ? tab : 'all';
+};
+
+/** Writes the open tab into an address. All is left out, so a plain search keeps its short address. */
+export function setTabParam(params: URLSearchParams, tab: SearchTab): URLSearchParams {
+  if (tab === 'all') params.delete('tab');
+  else params.set('tab', tab);
+  return params;
+}
+
 /** The filters of the All and Sales tabs in a /search address. */
 export function panelFiltersFromQuery(query: AddressQuery): SearchFilters {
   const cents = (key: string) => {
@@ -42,6 +59,7 @@ export function panelFiltersFromQuery(query: AddressQuery): SearchFilters {
     priceMax: cents('priceMax'),
     // Old bookmarked values (excellent, Very Good, poor ...) read as the condition they mean today.
     condition: normalizeConditionFilterValue(firstValue(query.condition)),
+    rarity: parseRarityFilterValue(firstValue(query.rarity)),
     category: firstValue(query.category),
     saleStatus: (firstValue(query.saleStatus) || 'all') as SearchFilters['saleStatus'],
     sortBy: (firstValue(query.sortBy) || 'recent') as SearchFilters['sortBy'],
@@ -69,6 +87,7 @@ export function savedFiltersFor(q: string, filters: SearchFilters): SavedSearchF
   const saved: SavedSearchFilters = { q };
   if (filters.category) saved.category = filters.category;
   if (filters.condition) saved.condition = filters.condition;
+  if (filters.rarity) saved.rarity = filters.rarity;
   if (filters.saleStatus && filters.saleStatus !== 'all') saved.saleStatus = filters.saleStatus;
   if (filters.saleType) saved.saleType = filters.saleType;
   if (filters.saleSubtype) saved.saleSubtype = filters.saleSubtype;
@@ -82,7 +101,7 @@ export function savedFiltersFor(q: string, filters: SearchFilters): SavedSearchF
 /**
  * Build a /search URL from stored filters. Maps the saved filter keys onto the
  * query params that the search page reads (q, priceMin, priceMax, condition,
- * category, saleStatus, saleType, saleSubtype). Unknown/empty keys are skipped so the link stays clean.
+ * category, rarity, saleStatus, saleType, saleSubtype). Unknown/empty keys are skipped so the link stays clean.
  */
 export const buildSearchHref = (filters: SavedSearchFilters): string => {
   const params = new URLSearchParams();
@@ -90,6 +109,8 @@ export const buildSearchHref = (filters: SavedSearchFilters): string => {
   if (q) params.set('q', q);
   if (filters.category) params.set('category', String(filters.category));
   if (filters.condition) params.set('condition', String(filters.condition));
+  const rarity = parseRarityFilterValue(filters.rarity);
+  if (rarity) params.set('rarity', rarity);
   if (filters.saleStatus && filters.saleStatus !== 'all') {
     params.set('saleStatus', String(filters.saleStatus));
   }
@@ -122,6 +143,9 @@ export const describeFilters = (filters: SavedSearchFilters): string => {
   if (filters.q) parts.push(`"${String(filters.q)}"`);
   if (filters.category) parts.push(String(filters.category));
   if (filters.condition) parts.push(conditionFilterLabel(filters.condition));
+  const rarity = parseRarityFilterValue(filters.rarity);
+  const rarityOption = RARITY_FILTER_OPTIONS.find((option) => option.value === rarity);
+  if (rarityOption) parts.push(rarityOption.label);
   if (filters.saleStatus && filters.saleStatus !== 'all') parts.push(String(filters.saleStatus));
   const type = saleTypeLabel(filters.saleType, filters.saleSubtype);
   if (type) parts.push(type);

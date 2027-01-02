@@ -106,9 +106,9 @@ const AdminDisputesPage = () => {
       case 'resolved':
         return 'bg-green-100 text-green-800';
       case 'closed':
-        return 'bg-gray-100 dark:bg-gray-700 text-gray-800';
+        return 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200';
       default:
-        return 'bg-gray-100 dark:bg-gray-700 text-gray-800';
+        return 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200';
     }
   };
 
@@ -249,7 +249,7 @@ const AdminDisputesPage = () => {
                           Submitted: {formatDate(dispute.createdAt)}
                         </div>
                       </div>
-                      <div className="text-warm-400 ml-4">
+                      <div className="text-warm-500 ml-4">
                         {expandedId === dispute.id ? '▼' : '▶'}
                       </div>
                     </div>

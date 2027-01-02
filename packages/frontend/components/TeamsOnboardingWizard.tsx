@@ -292,7 +292,7 @@ const TeamsOnboardingWizard: React.FC<TeamsOnboardingWizardProps> = ({ onComplet
           <button
             onClick={handleDismiss}
             disabled={isLoading}
-            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-50 cursor-pointer"
+            className="text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-50 cursor-pointer"
             title="Close and skip for now"
           >
             ✕
@@ -508,7 +508,7 @@ const TeamsOnboardingWizard: React.FC<TeamsOnboardingWizardProps> = ({ onComplet
               <button
                 onClick={handleComplete}
                 disabled={isLoading}
-                className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md font-medium transition disabled:opacity-50"
+                className="px-4 py-2 bg-green-700 hover:bg-green-800 text-white rounded-md font-medium transition disabled:opacity-50"
               >
                 {isLoading ? 'Setting up...' : 'Complete Setup'}
               </button>

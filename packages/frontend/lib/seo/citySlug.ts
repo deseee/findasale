@@ -23,7 +23,7 @@ export const CITY_SLUG_PATTERN = /^[a-z0-9-]+-[a-z]{2}$/;
  * full normalization for the overwhelming majority of URLs that need nothing.
  */
 export function isCitySlugSafe(slug: string): boolean {
-  return /^[a-z0-9-]+$/.test(slug) && !/(^|-)(saint|sainte|ft|mt)-/.test(slug);
+  return /^[a-z0-9-]+$/.test(slug) && !/(^|-)(saint|sainte|ft|mt|mc)-/.test(slug);
 }
 
 function normalizeSlugPart(input: string): string {
@@ -44,14 +44,15 @@ const MT_AS_MOUNT = new RegExp(`^mt(?=-(?!(?:${MOUNTAIN_NAMES})(?:-|$)))`);
  * One spelling per city (2026-12-29): "Saint Louis" and "St. Louis" were two pages, /city/saint-louis-mo and
  * /city/st-louis-mo. St, Ste, Fort and Mount are the spellings the curated pages and their rankings already use.
  * Only a word with more of the name behind it changes, so a town called just "Fort" or "Saint" keeps its name, and
- * "Saint" and "Sainte" (different towns in Quebec) stay apart. Input is the slug's city part, without the state.
+ * "Saint" and "Sainte" (different towns in Quebec) stay apart. "Mc Donald" is McDonald: no town has a Mc of its own. Input is the slug's city part, without the state.
  */
 function oneSpelling(cityPart: string): string {
   return cityPart
     .replace(/(^|-)saint(?=-)/g, '$1st')
     .replace(/(^|-)sainte(?=-)/g, '$1ste')
     .replace(/^ft(?=-)/, 'fort')
-    .replace(MT_AS_MOUNT, 'mount');
+    .replace(MT_AS_MOUNT, 'mount')
+    .replace(/(^|-)mc-(?=[a-z]{2})/g, '$1mc');
 }
 
 /** Build the canonical slug for a city + state pair. Null when impossible. */

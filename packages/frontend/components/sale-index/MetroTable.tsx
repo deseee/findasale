@@ -55,7 +55,7 @@ export default function MetroTable({ metros, embed = false, limit }: MetroTableP
               key={`${m.slug}`}
               className="border-b border-warm-100 dark:border-gray-800 hover:bg-warm-50 dark:hover:bg-gray-800/50 transition-colors"
             >
-              <td className="py-2.5 pr-3 text-warm-400 dark:text-warm-500 tabular-nums">
+              <td className="py-2.5 pr-3 text-warm-500 dark:text-warm-400 tabular-nums">
                 {i + 1}
               </td>
               <td className="py-2.5 pr-4 font-medium text-warm-900 dark:text-warm-100">

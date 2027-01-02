@@ -27,6 +27,8 @@ import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import Head from 'next/head';
 import Link from 'next/link';
 import { SHORT_DAY_AND_YEAR, formatSaleDateRange } from '../../../lib/saleDates';
+import { saleHasLineQueue } from '../../../lib/saleLineQueue';
+import { brandInkOnPaper, inkOnBrand } from '../../../lib/readableInk';
 
 interface Sale {
   id: string;
@@ -41,6 +43,8 @@ interface Sale {
   datesAreDayOnly?: boolean;
   saleType?: string;
   photoUrls?: string[];
+  purchaseModel?: string | null;
+  alaCarteFeePaid?: boolean | null;
 }
 
 interface Item {
@@ -56,12 +60,15 @@ interface Item {
 
 interface PrintKitPageProps {}
 
+// Previews of printed sheets look like paper in the dark theme too
+const PAPER = 'bg-white text-warm-900';
+
 // Print-friendly condition tag. Item.condition is NEW, USED, REFURBISHED or PARTS_OR_REPAIR (older rows may hold
 // LIKE_NEW, GOOD, FAIR, POOR); used goods add the grade in plain words, e.g. "Used - Excellent".
 const CONDITION_TAG_COLORS: Record<CanonicalCondition, string> = {
-  NEW: '#10b981',
-  USED: '#3b82f6',
-  REFURBISHED: '#8b5cf6',
+  NEW: '#047857',
+  USED: '#1d4ed8',
+  REFURBISHED: '#6d28d9',
   PARTS_OR_REPAIR: '#6b7280',
 };
 
@@ -118,7 +125,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
   const { data: clues } = useQuery<Array<{id: string; category: string | null; createdAt: string}>>({
     queryKey: ['print-kit-clues', saleId],
     queryFn: async () => {
-      const response = await api.get(`/sales/${saleId}/treasure-hunt-qr`);
+      const response = await api.get(`/sales/${saleId}/treasure-hunt-qr/progress`);
       return response.data.clues ?? [];
     },
     enabled: !!saleId && typeof saleId === 'string',
@@ -154,6 +161,8 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
   useRedirectWhen(needsLogin, '/login');
   if (needsLogin) return null;
 
+  const hasLineQueue = saleHasLineQueue(isPro, sale);
+
   const canRemoveWatermark =
     organizerProfile?.subscriptionTier === 'TEAMS' &&
     watermarkData?.removeWatermarkEnabled === true;
@@ -181,7 +190,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
         img { width: min(92vw, 80vh); height: min(92vw, 80vh); display: block; flex-shrink: 0; }
         .label { font-size: clamp(22px, 3.5vw, 40px); font-weight: 800; margin-top: 12px; text-align: center; line-height: 1.2; }
         .sublabel { font-size: clamp(13px, 1.8vw, 20px); color: #333; margin-top: 8px; text-align: center; max-width: 580px; line-height: 1.4; }
-        .footer { font-size: 13px; color: #999; margin-top: 10px; text-align: center; }
+        .footer { font-size: 13px; color: #666; margin-top: 10px; text-align: center; }
         @media print { body { padding: 0; } }
       </style></head><body>
       <img src="${qrSrc}" alt="${label}" />
@@ -516,7 +525,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
         }
       `}</style>
 
-      <div className="min-h-screen bg-warm-50 dark:bg-gray-900">
+      <div className="min-h-screen bg-warm-50 dark:bg-gray-900 print:bg-white">
         {/* Header - Hidden in print */}
         <div className="no-print bg-white dark:bg-gray-800 border-b border-warm-200 dark:border-gray-700 px-4 py-4 sticky top-0 z-50">
           <div className="max-w-7xl mx-auto flex items-center justify-between">
@@ -538,7 +547,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
               </button>
               <button
                 onClick={handleBack}
-                className="bg-warm-200 hover:bg-warm-300 text-warm-900 dark:text-warm-100 font-bold py-2 px-6 rounded-lg transition-colors"
+                className="bg-warm-200 hover:bg-warm-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-warm-900 dark:text-warm-100 font-bold py-2 px-6 rounded-lg transition-colors"
               >
                 ← Back
               </button>
@@ -628,7 +637,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                   <div className="text-center">
                     <button
                       onClick={() => downloadAuthenticatedFile(`${apiBase}/organizers/${saleId}/signs/full-kit`, 'full-kit.pdf')}
-                      className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
+                      className="w-full bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
                     >
                       📦 Full Kit
                     </button>
@@ -700,8 +709,8 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
               <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
                 <h2 className="text-xl font-bold text-warm-900 dark:text-warm-100 mb-4">Interactive QR Codes</h2>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {/* Check-In / Queue QR (PRO/TEAMS only) */}
-                  {isPro && (
+                  {/* Check-In / Queue QR (PRO/TEAMS, or a sale with the $9.99 upgrade) */}
+                  {hasLineQueue && (
                     <div className="text-center">
                       <button
                         onClick={() => printQRPage(`https://finda.sale/sales/${sale?.id}/checkin`, '🚶 Check In & Join the Line', 'Scan with your phone to check in, browse items, and join the virtual queue for entry.', canRemoveWatermark)}
@@ -723,7 +732,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                               <button
                                 key={clue.id}
                                 onClick={() => printQRPage(`https://finda.sale/sales/${sale?.id}/treasure-hunt-qr/${clue.id}?via=qr`, `🗺️ Clue #${idx + 1}`, `Scan at this location to unlock the clue and earn XP rewards.`, canRemoveWatermark)}
-                                className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded-lg transition-colors text-sm"
+                                className="w-full bg-teal-700 hover:bg-teal-800 text-white font-bold py-2 px-4 rounded-lg transition-colors text-sm"
                               >
                                 🗺️ Clue #{idx + 1}{clue.category ? `. ${clue.category}` : ''}
                               </button>
@@ -734,8 +743,8 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                       ) : (
                         <div className="text-center">
                           <button
-                            onClick={() => printQRPage(`https://finda.sale/sales/${sale?.id}/treasure-hunt-qr`, '🗺️ Treasure Hunt', 'Scan at this location to unlock the next clue and earn XP rewards.', canRemoveWatermark)}
-                            className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
+                            onClick={() => printQRPage(`https://finda.sale/sales/${sale?.id}/treasure-hunt-qr/progress`, '🗺️ Treasure Hunt', 'Scan at this location to unlock the next clue and earn XP rewards.', canRemoveWatermark)}
+                            className="w-full bg-teal-700 hover:bg-teal-800 text-white font-bold py-3 px-4 rounded-lg transition-colors mb-2"
                           >
                             🗺️ Treasure Hunt
                           </button>
@@ -764,14 +773,14 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
           {!isLoading && !saleError && !itemsError && sale && (
             <div className="print-container space-y-0">
               {/* Yard Sign */}
-              <div className="yard-sign bg-white dark:bg-gray-800 rounded-lg shadow-md print:shadow-none print:rounded-none overflow-hidden">
+              <div className={`yard-sign ${PAPER} rounded-lg shadow-md print:shadow-none print:rounded-none overflow-hidden`}>
                 {/* #31: Brand color header band */}
                 <div style={{ backgroundColor: brandPrimary, padding: '0.5in 0.4in 0.3in' }}>
                   {organizerProfile?.brandLogoUrl && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={organizerProfile.brandLogoUrl} alt="Organizer logo" style={{ height: 48, marginBottom: 8, objectFit: 'contain' }} />
                   )}
-                  <div className="yard-sign-title" style={{ color: '#ffffff' }}>{sale.title}</div>
+                  <div className="yard-sign-title" style={{ color: inkOnBrand(brandPrimary) }}>{sale.title}</div>
                 </div>
                 <div className="p-8">
                 {sale.saleType && (
@@ -811,7 +820,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
 
               {/* Item Tags Pages */}
               {itemPages.map((pageItems, pageIndex) => (
-                <div key={pageIndex} className="print-container bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 print:shadow-none print:rounded-none print:p-4">
+                <div key={pageIndex} className={`print-container ${PAPER} rounded-lg shadow-md p-8 print:shadow-none print:rounded-none print:p-4`}>
                   <div className="item-tags-grid">
                     {pageItems.map((item) => (
                       <div key={item.id} className="item-tag" style={{ borderTopColor: brandPrimary, borderTopWidth: 3 }}>
@@ -819,7 +828,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                           <Image key={item.photoUrl} src={item.photoUrl} alt={item.title} width={200} height={200} className="item-photo" unoptimized />
                         )}
                         <div className="item-title">{item.title}</div>
-                        <div className="item-price" style={{ color: brandPrimary }}>${item.price != null ? item.price.toFixed(2) : 'N/A'}</div>
+                        <div className="item-price" style={{ color: brandInkOnPaper(brandPrimary) }}>${item.price != null ? item.price.toFixed(2) : 'N/A'}</div>
                         {item.condition && (
                           <div className="item-condition">
                             <ConditionBadge condition={item.condition} grade={item.conditionGrade} />
@@ -858,9 +867,9 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
                 </div>
               )}
 
-              {/* Section 3: Check-In / Queue QR (PRO/TEAMS only) */}
-              {isPro && (
-                <div className="qr-full-page bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 print:shadow-none print:rounded-none">
+              {/* Section 3: Check-In / Queue QR (PRO/TEAMS, or a sale with the $9.99 upgrade) */}
+              {hasLineQueue && (
+                <div className={`qr-full-page ${PAPER} rounded-lg shadow-md p-8 print:shadow-none print:rounded-none`}>
                   <div className="flex-1 flex flex-col justify-center items-center">
                     <img
                       src={getQRUrl(`https://finda.sale/sales/${sale.id}/checkin`, 600)}
@@ -875,7 +884,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
 
               {/* Section 4 (Treasure Hunt Clues QR (PRO/TEAMS only))one full page per clue */}
               {isPro && clues && clues.length > 0 && clues.map((clue, idx) => (
-                <div key={clue.id} className="qr-full-page bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 print:shadow-none print:rounded-none">
+                <div key={clue.id} className={`qr-full-page ${PAPER} rounded-lg shadow-md p-8 print:shadow-none print:rounded-none`}>
                   <div className="flex-1 flex flex-col justify-center items-center">
                     <img
                       src={getQRUrl(`https://finda.sale/sales/${sale.id}/treasure-hunt-qr/${clue.id}?via=qr`, 600)}
@@ -889,7 +898,7 @@ const PrintKitPage: React.FC<PrintKitPageProps> = () => {
               ))}
 
               {/* Section 5: Photo Station QR (all tiers, last print page) */}
-              <div className="qr-full-page qr-full-page-last bg-white dark:bg-gray-800 rounded-lg shadow-md p-8 print:shadow-none print:rounded-none">
+              <div className={`qr-full-page qr-full-page-last ${PAPER} rounded-lg shadow-md p-8 print:shadow-none print:rounded-none`}>
                 <div className="flex-1 flex flex-col justify-center items-center">
                   <img
                     src={getQRUrl(`https://finda.sale/sales/${sale.id}/photo-station`, 600)}

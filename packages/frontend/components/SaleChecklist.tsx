@@ -230,7 +230,7 @@ const SaleChecklist: React.FC<SaleChecklistProps> = ({ saleId }) => {
                       {item.id.startsWith('custom_') && (
                         <button
                           onClick={() => handleDeleteItem(item.id)}
-                          className="text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                          className="text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors"
                           title="Delete custom task"
                         >
                           <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">

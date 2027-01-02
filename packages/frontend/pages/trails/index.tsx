@@ -13,7 +13,6 @@ import api from '../../lib/api';
 import { useAuth } from '../../components/AuthContext';
 import TrailCard from '../../components/TrailCard';
 import Skeleton from '../../components/Skeleton';
-import Layout from '../../components/Layout';
 
 interface Trail {
   id: string;
@@ -62,7 +61,7 @@ export default function TrailsDiscoveryPage() {
   }
 
   return (
-    <Layout>
+    <>
       <Head>
         <title>Treasure Trails | FindA.Sale</title>
         <meta
@@ -143,6 +142,6 @@ export default function TrailsDiscoveryPage() {
           </div>
         )}
       </div>
-    </Layout>
+    </>
   );
 }

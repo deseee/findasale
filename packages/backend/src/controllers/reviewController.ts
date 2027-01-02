@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { recalculateShopperRating } from '../services/reputationService';
-import { awardXp, XP_AWARDS } from '../services/xpService';
+import { awardCappedXp, XP_AWARDS } from '../services/xpService';
 import { awardStamp } from '../services/loyaltyService'; // Feature #29: Sale Passport (Storyteller stamp)
 
 // POST /api/reviews — authenticated shoppers only, one review per sale
@@ -110,10 +110,10 @@ export const createReview = async (req: AuthRequest, res: Response) => {
       console.error('[reviewController] Error updating shopperRating:', err);
     });
 
-    // Award XP to organizer if review is 5-star (after approval moderation clears)
+    // Award XP to organizer if review is 5-star, at most 100 a month (after approval moderation clears)
     // For APPROVED reviews, award immediately; for PENDING, we'd need async approval webhook
     if (ratingNum === 5 && moderationStatus === 'APPROVED') {
-      awardXp(sale.organizer.userId, 'ORG_FIVE_STAR_REVIEW', XP_AWARDS.ORG_FIVE_STAR_REVIEW, {
+      awardCappedXp(sale.organizer.userId, 'ORG_FIVE_STAR_REVIEW', XP_AWARDS.ORG_FIVE_STAR_REVIEW, {
         saleId,
         description: '5-star review received'
       }).catch((err) => {
@@ -164,7 +164,7 @@ export const getSaleReviews = async (req: Request, res: Response) => {
           createdAt: true,
           user: { select: { name: true } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
       }),
@@ -211,7 +211,7 @@ export const getOrganizerReviews = async (req: Request, res: Response) => {
           user: { select: { name: true } },
           sale: { select: { id: true, title: true } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
       }),
@@ -265,7 +265,7 @@ export const getOrganizerAllReviews = async (req: AuthRequest, res: Response) =>
           user: { select: { name: true, id: true } },
           sale: { select: { id: true, title: true } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
       }),
@@ -309,7 +309,7 @@ export const getMyOrganizerReviews = async (req: AuthRequest, res: Response) => 
           user: { select: { name: true, id: true } },
           sale: { select: { id: true, title: true } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
       }),

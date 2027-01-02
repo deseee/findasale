@@ -16,6 +16,7 @@ import EmptyState from '../../components/EmptyState';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { getThumbnailUrl, getItemImageUrl } from '../../lib/imageUtils';
 import { formatDistanceToNow, parseISO } from 'date-fns';
+import { loginPath } from '../../lib/loginArrival';
 
 interface HoldItem {
   id: string;
@@ -76,7 +77,7 @@ const ShopperHoldsPage = () => {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [user, authLoading, router]);
 
@@ -121,7 +122,7 @@ const ShopperHoldsPage = () => {
 
           {activeHolds.length > 0 && (
             <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 mb-6">
-              <p className="text-sm text-blue-900">
+              <p className="text-sm text-blue-900 dark:text-blue-100">
                 You have <span className="font-semibold">{activeHolds.length}</span> active{' '}
                 {activeHolds.length === 1 ? 'hold' : 'holds'}. Hold duration depends on your Explorer rank (30–90 minutes).
               </p>
@@ -204,7 +205,7 @@ const ShopperHoldsPage = () => {
                         <div className="mt-3">
                           <HoldTimer expiresAt={hold.expiresAt} onExpiry={() => handleHoldExpiry(hold.id)} />
                         </div>
-                        <p className="text-xs text-warm-400 mt-2">
+                        <p className="text-xs text-warm-500 mt-2">
                           Hold placed {formatDistanceToNow(parseISO(hold.createdAt), { addSuffix: true })}
                         </p>
                       </div>
@@ -212,7 +213,7 @@ const ShopperHoldsPage = () => {
                     <div className="flex flex-row sm:flex-col gap-2 flex-shrink-0 sm:justify-center w-full sm:w-auto">
                       <Link
                         href={`/items/${hold.item.id}`}
-                        className="flex-1 sm:flex-none inline-block text-center bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded transition-colors whitespace-nowrap"
+                        className="flex-1 sm:flex-none inline-block text-center bg-green-700 hover:bg-green-800 text-white font-semibold py-2 px-4 rounded transition-colors whitespace-nowrap"
                       >
                         View Item
                       </Link>

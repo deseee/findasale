@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../../lib/api';
 import { useAuth } from '../../../components/AuthContext';
+import { useRedirectWhen } from '../../../hooks/useRedirect';
 import { useToast } from '../../../components/ToastContext';
 import { useOrganizerTier } from '../../../hooks/useOrganizerTier';
 import { format } from 'date-fns';
@@ -59,7 +60,9 @@ const stageIcons: Record<string, React.ReactNode> = {
 const SalePlanPage = () => {
   const router = useRouter();
   const { saleId } = router.query;
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const needsLogin = !authLoading && !user;
+  useRedirectWhen(needsLogin, `/login?redirect=/organizer/plan/${saleId}`);
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [expandedStage, setExpandedStage] = useState<string | null>(null);
@@ -150,6 +153,7 @@ const SalePlanPage = () => {
     }
   }, [router.query.testCheckout, showToast, router, updateTask]);
 
+  if (needsLogin) return null;
   if (!saleId || typeof saleId !== 'string') return null;
 
   // Calculate overall progress
@@ -222,9 +226,9 @@ const SalePlanPage = () => {
                 <h3 className="text-sm font-semibold text-gray-600 dark:text-gray-400 mb-4 uppercase tracking-wide">
                   Progress Timeline
                 </h3>
-                <div className="flex items-center justify-between gap-1 mb-8">
+                <div className="flex items-start justify-between gap-1 mb-8">
                   {stageProgress.map((stage, idx) => (
-                    <div key={stage.stageId} className="flex flex-col items-center flex-1">
+                    <div key={stage.stageId} className="relative flex flex-col items-center flex-1 min-w-0">
                       {/* Dot */}
                       <button
                         onClick={() => setExpandedStage(stage.label)}
@@ -255,11 +259,11 @@ const SalePlanPage = () => {
                         {stage.completed}/{stage.total}
                       </p>
 
-                      {/* Connector */}
+                      {/* Connector: from this dot's edge to the next one's, across the gap */}
                       {idx < stageProgress.length - 1 && (
                         <div
                           className={`
-                            absolute w-12 h-0.5 -right-6 top-6
+                            absolute h-0.5 top-6 left-[calc(50%+1.5rem)] right-[calc(-50%+1.25rem)]
                             ${stage.isComplete
                               ? 'bg-green-600 dark:bg-green-400'
                               : currentStage?.label === stage.label || idx < stageProgress.findIndex((s) => !s.isComplete)
@@ -379,7 +383,7 @@ const SalePlanPage = () => {
                                   <label className={`
                                     text-sm transition-all block
                                     ${task.completed
-                                      ? 'line-through text-gray-500 dark:text-gray-500'
+                                      ? 'line-through text-gray-500 dark:text-gray-400'
                                       : 'text-gray-900 dark:text-gray-100'
                                     }
                                     cursor-not-allowed
@@ -392,7 +396,7 @@ const SalePlanPage = () => {
                                     className={`
                                       block text-sm transition-colors py-0.5 px-1
                                       ${task.completed
-                                        ? 'line-through text-gray-500 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-400'
+                                        ? 'line-through text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-400'
                                         : 'text-gray-900 dark:text-gray-100 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer'
                                       }
                                     `}
@@ -403,7 +407,7 @@ const SalePlanPage = () => {
                                   <label className={`
                                     text-sm transition-all block
                                     ${task.completed
-                                      ? 'line-through text-gray-500 dark:text-gray-500'
+                                      ? 'line-through text-gray-500 dark:text-gray-400'
                                       : 'text-gray-900 dark:text-gray-100'
                                     }
                                     cursor-pointer

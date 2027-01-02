@@ -154,7 +154,7 @@ const EmailPreview = ({
 
   return (
     <div className="h-full bg-[#E8E2D6] dark:bg-[#0F1118] p-5 overflow-auto">
-      <p className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-500 mb-3">
+      <p className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400 mb-3">
         Email preview · how it lands in their inbox
       </p>
 
@@ -167,22 +167,22 @@ const EmailPreview = ({
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-warm-900 dark:text-gray-100 truncate">{organizerName}</p>
-            <p className="text-xs text-warm-400 dark:text-gray-500">via FindA.Sale · to you · just now</p>
+            <p className="text-xs text-warm-500 dark:text-gray-400">via FindA.Sale · to you · just now</p>
           </div>
           <Icon name="star" size={14} />
         </div>
 
-        {/* Email body: always parchment per design */}
+        {/* Email body: always parchment per design, in the dark theme too, so nothing in it changes color with the theme */}
         <div className="bg-[#F4EFE7] text-[#1A1814] px-8 py-6">
           <h3
             className="font-display text-xl font-semibold leading-tight"
-            style={{ color: subject ? '#1A1814' : 'rgba(26,24,20,0.35)', fontStyle: subject ? 'normal' : 'italic' }}
+            style={{ color: subject ? '#1A1814' : 'rgba(26,24,20,0.65)', fontStyle: subject ? 'normal' : 'italic' }}
           >
             {subject || 'Your subject line shows up here'}
           </h3>
           <div
             className="mt-3 text-sm leading-relaxed whitespace-pre-wrap"
-            style={{ color: body ? '#1A1814' : 'rgba(26,24,20,0.35)', fontStyle: body ? 'normal' : 'italic' }}
+            style={{ color: body ? '#1A1814' : 'rgba(26,24,20,0.65)', fontStyle: body ? 'normal' : 'italic' }}
           >
             {body ||
               'Your message will appear here as you type. Keep it short, 3 to 5 sentences works best for follower opens.'}
@@ -190,28 +190,28 @@ const EmailPreview = ({
 
           {attachedSale && (
             <div className="mt-4 p-3 rounded-lg border border-black/10 bg-[#FBF8F2] flex gap-3">
-              <div className="w-20 h-16 bg-[#E8E2D6] rounded flex-shrink-0 flex items-center justify-center text-[10px] font-mono uppercase tracking-widest text-warm-400">
+              <div className="w-20 h-16 bg-[#E8E2D6] rounded flex-shrink-0 flex items-center justify-center text-[10px] font-mono uppercase tracking-widest text-[#1A1814]/70">
                 [cover]
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-mono text-[10px] uppercase tracking-widest text-[#C2410C] dark:text-[#E97C4D] mb-1">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-[#C2410C] mb-1">
                   {attachedSale.saleType?.replace('_', ' ') ?? 'Sale'}
                 </p>
                 <p className="font-display text-sm font-semibold leading-snug">{attachedSale.title}</p>
-                <p className="text-xs text-[#1A1814]/60 mt-0.5 truncate">{attachedSale.address}</p>
-                <p className="mt-2 text-xs font-semibold text-[#C2410C] dark:text-[#E97C4D]">See the listing →</p>
+                <p className="text-xs text-[#1A1814]/70 mt-0.5 truncate">{attachedSale.address}</p>
+                <p className="mt-2 text-xs font-semibold text-[#C2410C]">See the listing →</p>
               </div>
             </div>
           )}
 
           {attachedLink && (
-            <div className="mt-3 px-3 py-2 rounded-lg bg-[#C8552B]/8 text-[#C2410C] dark:text-[#E97C4D] text-sm flex items-center gap-2">
+            <div className="mt-3 px-3 py-2 rounded-lg bg-[#C8552B]/8 text-[#C2410C] text-sm flex items-center gap-2">
               <Icon name="web" size={13} />
               {attachedLink}
             </div>
           )}
 
-          <div className="mt-6 pt-4 border-t border-black/10 flex justify-between text-[11px] text-[#1A1814]/50">
+          <div className="mt-6 pt-4 border-t border-black/10 flex justify-between text-[11px] text-[#1A1814]/70">
             <span>Sent via FindA.Sale</span>
             <span className="underline">Unsubscribe</span>
           </div>
@@ -225,7 +225,7 @@ const EmailPreview = ({
 
 const PushPreview = ({ subject, body }: { subject: string; body: string }) => (
   <div className="h-full bg-[#E8E2D6] dark:bg-[#0F1118] p-6 flex flex-col items-center overflow-auto">
-    <p className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-500 mb-4">
+    <p className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400 mb-4">
       Push preview · phone notification
     </p>
 
@@ -262,7 +262,7 @@ const PushPreview = ({ subject, body }: { subject: string; body: string }) => (
       </div>
     </div>
 
-    <p className="mt-4 text-xs text-warm-400 dark:text-gray-500 text-center max-w-xs">
+    <p className="mt-4 text-xs text-warm-500 dark:text-gray-400 text-center max-w-xs">
       Subject becomes the notification title. First sentence becomes the preview body.
     </p>
   </div>
@@ -307,7 +307,7 @@ const SendConfirmModal = ({
           <div className="w-14 h-14 rounded-full mx-auto mb-4 bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 flex items-center justify-center">
             <Icon name="bell" size={26} />
           </div>
-          <p className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-500 mb-1">
+          <p className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400 mb-1">
             Confirm
           </p>
           <h2 className="font-display text-xl font-semibold text-warm-900 dark:text-gray-100">
@@ -389,7 +389,7 @@ const SentState = ({
 
       {/* Sent message echo */}
       <div className="text-left bg-white dark:bg-gray-800 border border-warm-200 dark:border-gray-700 rounded-xl p-5 mb-5">
-        <p className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-500 mb-2">
+        <p className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400 mb-2">
           What you sent
         </p>
         <h3 className="font-display text-base font-semibold text-warm-900 dark:text-gray-100 mb-1">
@@ -634,7 +634,7 @@ const BroadcastComposer: React.FC<BroadcastComposerProps> = ({
       <div>
         <div className="flex items-center justify-between mb-1.5">
           <label
-            className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-500"
+            className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400"
             htmlFor="bc-subject"
           >
             Subject
@@ -643,7 +643,7 @@ const BroadcastComposer: React.FC<BroadcastComposerProps> = ({
             className={`font-mono text-[10px] ${
               subject.length > 60
                 ? 'text-amber-600 dark:text-amber-400'
-                : 'text-warm-400 dark:text-gray-500'
+                : 'text-warm-500 dark:text-gray-400'
             }`}
           >
             {subject.length} / 60
@@ -664,12 +664,12 @@ const BroadcastComposer: React.FC<BroadcastComposerProps> = ({
       <div className="flex flex-col flex-1 min-h-0">
         <div className="flex items-center justify-between mb-1.5">
           <label
-            className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-500"
+            className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400"
             htmlFor="bc-body"
           >
             Message · 3–5 sentences works best
           </label>
-          <span className="font-mono text-[10px] text-warm-400 dark:text-gray-500">
+          <span className="font-mono text-[10px] text-warm-500 dark:text-gray-400">
             {body.length} chars
           </span>
         </div>
@@ -686,7 +686,7 @@ const BroadcastComposer: React.FC<BroadcastComposerProps> = ({
 
       {/* Attach */}
       <div>
-        <p className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-500 mb-2">
+        <p className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400 mb-2">
           Attach (optional)
         </p>
         <div className="flex gap-2">
@@ -718,12 +718,12 @@ const BroadcastComposer: React.FC<BroadcastComposerProps> = ({
                     setAttachedSale(null);
                     setShowSaleDropdown(false);
                   }}
-                  className="w-full px-3 py-2.5 text-sm text-left text-warm-400 dark:text-gray-500 hover:bg-warm-50 dark:hover:bg-gray-700 border-b border-warm-100 dark:border-gray-700"
+                  className="w-full px-3 py-2.5 text-sm text-left text-warm-500 dark:text-gray-400 hover:bg-warm-50 dark:hover:bg-gray-700 border-b border-warm-100 dark:border-gray-700"
                 >
                   No sale attached
                 </button>
                 {publishedSales.length === 0 && (
-                  <p className="px-3 py-2.5 text-sm text-warm-400 dark:text-gray-500 italic">
+                  <p className="px-3 py-2.5 text-sm text-warm-500 dark:text-gray-400 italic">
                     No published sales found
                   </p>
                 )}
@@ -805,7 +805,7 @@ const BroadcastComposer: React.FC<BroadcastComposerProps> = ({
                 Close
               </button>
             )}
-            <span className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-500">
+            <span className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400">
               Broadcasts / New
             </span>
           </div>
@@ -858,7 +858,7 @@ const BroadcastComposer: React.FC<BroadcastComposerProps> = ({
           <div className="flex-1 flex flex-col overflow-hidden">
             {/* Preview toggle */}
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-warm-200 dark:border-gray-700">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-500">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400">
                 Live preview
               </span>
               <div className="inline-flex bg-warm-100 dark:bg-gray-700 p-0.5 rounded-lg">
@@ -908,7 +908,7 @@ const BroadcastComposer: React.FC<BroadcastComposerProps> = ({
           ) : (
             <span />
           )}
-          <span className="font-mono text-[10px] uppercase tracking-widest text-warm-400 dark:text-gray-500">
+          <span className="font-mono text-[10px] uppercase tracking-widest text-warm-500 dark:text-gray-400">
             New broadcast
           </span>
           <button

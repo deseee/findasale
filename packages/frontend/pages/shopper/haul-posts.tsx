@@ -8,6 +8,7 @@ import { useRedirectWhen } from '../../hooks/useRedirect';
 import { useToast } from '@/components/ToastContext';
 import { useHaulPosts, useAddHaulReaction, useRemoveHaulReaction } from '@/hooks/useHaulPosts';
 import api from '../../lib/api';
+import { loginPath } from '../../lib/loginArrival';
 
 interface HaulPostWithReaction {
   id: number;
@@ -58,7 +59,7 @@ function HaulPostsFeedPage() {
 
   const handleLike = async (photoId: number, hasReacted: boolean) => {
     if (!user) {
-      router.push('/login');
+      router.push(loginPath());
       return;
     }
 
@@ -84,7 +85,7 @@ function HaulPostsFeedPage() {
   const { updateUser } = useAuth();
   const handleUnlockAnimation = async (photoId: number) => {
     if (!user) {
-      router.push('/login');
+      router.push(loginPath());
       return;
     }
 
@@ -114,7 +115,7 @@ function HaulPostsFeedPage() {
   // D-XP-006: Bump Post handler
   const handleBumpPost = async (photoId: number) => {
     if (!user) {
-      router.push('/login');
+      router.push(loginPath());
       return;
     }
 

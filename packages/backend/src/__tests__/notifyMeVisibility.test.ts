@@ -10,10 +10,11 @@ const mockSearch = { findMany: jest.fn(), updateMany: jest.fn() };
 const mockWait = { findMany: jest.fn(), updateMany: jest.fn() };
 const mockItem = { findMany: jest.fn() };
 const mockSale = { findMany: jest.fn() };
+const mockHold = { findUnique: jest.fn() };
 const mockSend = jest.fn();
 
 jest.mock('../lib/prisma', () => ({
-  prisma: { searchNotification: mockSearch, shopperWaitlistEntry: mockWait, item: mockItem, sale: mockSale },
+  prisma: { searchNotification: mockSearch, shopperWaitlistEntry: mockWait, item: mockItem, sale: mockSale, itemLegendaryHold: mockHold },
 }));
 jest.mock('../lib/transactionalEmailService', () => ({
   transactionalEmailService: { emails: { send: (...a: any[]) => mockSend(...a) } },
@@ -128,6 +129,7 @@ beforeEach(() => {
   mockWait.updateMany.mockResolvedValue({ count: 0 });
   mockItem.findMany.mockImplementation(async (a: any) => itemRows.filter((r) => matches(r, a.where)));
   mockSale.findMany.mockImplementation(async (a: any) => saleRows.filter((r) => matches(r, a.where)));
+  mockHold.findUnique.mockResolvedValue(null);
   itemRows = [];
   saleRows = [];
 });
@@ -192,6 +194,50 @@ describe('Notify Me matching respects public visibility (dry run)', () => {
     saleRows.push(saleMatch);
     r = await runNotifyMeSender(NOW);
     expect(r.wouldEmail).toBe(1);
+  });
+
+  describe('what is new to someone who asked on October 1', () => {
+    const found = async () => {
+      await runNotifyMeSender(NOW);
+      return (await mockItem.findMany.mock.results.at(-1)!.value).map((i: any) => i.id);
+    };
+    const BEFORE = new Date('2026-09-01T00:00:00Z'); // drafted long before that
+    const drafts = [
+      item('publishedLater', { createdAt: BEFORE, legendaryVisibleAt: hoursAgo(5) }),
+      item('publicAllAlong', { createdAt: BEFORE, legendaryVisibleAt: new Date('2026-09-20T00:00:00Z') }),
+      item('legendaryHoldOver', { createdAt: BEFORE, isLegendary: true, legendaryVisibleAt: hoursAgo(1) }),
+      item('legendaryHeld', { createdAt: BEFORE, isLegendary: true, legendaryVisibleAt: new Date(NOW.getTime() + 3600000) }),
+      item('rareHeldThen', { rarity: 'RARE', createdAt: new Date('2026-09-30T20:00:00Z') }),
+      item('rareOpenThen', { rarity: 'RARE', createdAt: new Date('2026-09-30T10:00:00Z') }),
+      item('waitedForDate', { createdAt: BEFORE, earlyAccessUntil: new Date('2026-10-05T00:00:00Z') }),
+    ];
+
+    it('an item drafted before and published after it, and one that was still held for the public', async () => {
+      itemRows = drafts;
+      mockHold.findUnique.mockResolvedValue({ heldAt: new Date('2026-09-10T00:00:00Z') });
+      expect(await found()).toEqual(['publishedLater', 'legendaryHoldOver', 'rareHeldThen', 'waitedForDate']);
+    });
+
+    it('not the older items that the backfill stamped with the time it ran, Legendary or not', async () => {
+      const ran = new Date('2026-10-03T00:00:00Z');
+      itemRows = [
+        item('old', { createdAt: BEFORE, legendaryVisibleAt: ran }),
+        item('oldLegendary', { createdAt: BEFORE, isLegendary: true, legendaryVisibleAt: ran }),
+        item('publishedAfterwards', { createdAt: BEFORE, legendaryVisibleAt: hoursAgo(5) }),
+      ];
+      mockHold.findUnique.mockResolvedValue({ heldAt: ran });
+      expect(await found()).toEqual(['publishedAfterwards']);
+      mockHold.findUnique.mockRejectedValue(new Error('The table does not exist'));
+      expect(await found()).toEqual([]);
+    });
+
+    it('a sale drafted before and published after it, once', async () => {
+      const draft = { ...publicSale, title: 'Brass lamp collection sale', createdAt: BEFORE };
+      saleRows = [{ ...draft, id: 'later' }, { ...draft, id: 'earlier', publishedAt: new Date('2026-09-15T00:00:00Z') }];
+      const r = await runNotifyMeSender(NOW);
+      expect(r.wouldEmail).toBe(1);
+      expect((await mockSale.findMany.mock.results[0].value).map((s: any) => s.id)).toEqual(['later']);
+    });
   });
 
   it('the item where clause embeds the shared public filter and the embargo filter', () => {

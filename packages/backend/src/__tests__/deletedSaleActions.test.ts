@@ -10,9 +10,12 @@ jest.mock('../lib/transactionalEmailService', () => ({ transactionalEmailService
 jest.mock('../services/achievementService', () => ({ checkAndAward: jest.fn(async () => []) }));
 
 import { PassThrough } from 'stream';
+import { LINE_OPEN_MARKER, writeLineMarker } from '../lib/lineQueue';
 import { prisma } from '../lib/prisma';
 import { createDonation, generateReceipt, getDonations } from '../controllers/donationController';
-import { broadcastPositionUpdates, callNext, getLineStatus, getMyPosition, joinLine, leaveLine, markAsEntered, startLine } from '../controllers/lineController';
+import {
+  broadcastPositionUpdates, callNext, closeLine, getLineStatus, getMyPosition, joinLine, leaveLine, markAsEntered, removeEntry, skipEntry, startLine,
+} from '../controllers/lineController';
 import { getSmsAudienceSummary, getUserSubscriptions, sendSMSUpdate, subscribeToSale, unsubscribeFromSale } from '../controllers/notificationController';
 import { awardShareXp, createStation, deleteStation, likeShare, listShares, listStations, photoStationScan, submitShare, updateStation } from '../controllers/photoOpController';
 import { bookSlot, cancelBooking, createSlot, createSlotsBatch, deleteSlot, getMyBookings, getSlots } from '../controllers/pickupController';
@@ -22,6 +25,7 @@ import {
 import { createRipple, getRippleSummaryHandler, getRippleTrendHandler } from '../controllers/rippleController';
 import { getMyRSVPStatus, getRSVPAttendees, getRSVPCount, removeRSVP, toggleSaleRSVP } from '../controllers/rsvpController';
 import { getSaleWaitlistStatus, joinSaleWaitlist, leaveSaleWaitlist, notifySaleWaitlist } from '../controllers/saleWaitlistController';
+import { cancelSale, deleteSale } from '../controllers/saleController';
 import { generateShareLink, getShareLink, recordShareClick } from '../controllers/shareLinksController';
 import { createTestimonial } from '../controllers/testimonialController';
 import { createClue, deleteClue, getClue, getProgress, listClues, markClueFound } from '../controllers/treasureHuntQRController';
@@ -45,7 +49,7 @@ async function call(handler: any, over: any = {}) {
   res.status = (c: number) => { res.statusCode = c; return res; };
   res.json = (b: any) => { res.body = JSON.parse(JSON.stringify(b)); return res; };
   res.redirect = (c: number) => { res.statusCode = c; return res; };
-  await handler({ params: { id: SALE, saleId: SALE, ...over.params }, headers: {}, query: {}, body: over.body ?? {}, user: over.user, get: () => undefined }, res, () => undefined);
+  await handler({ params: { id: SALE, saleId: SALE, ...over.params }, headers: {}, query: over.query ?? {}, body: over.body ?? {}, user: over.user, get: () => undefined }, res, () => undefined);
   return res;
 }
 const deleted = (yes: boolean) => prisma.sale.update({ where: { id: SALE }, data: { deletedAt: yes ? new Date() : null } });
@@ -73,7 +77,7 @@ beforeAll(async () => {
   await prisma.sale.create({
     data: {
       id: SALE, title: 'Yard sale', organizerId: ORG, status: 'PUBLISHED', saleType: 'YARD', address: '1 Main St', city: 'Paw Paw', state: 'MI', zip: '49079',
-      startDate: new Date(Date.now() - 3_600_000), endDate: new Date(Date.now() + 86_400_000), photoUrls: [],
+      startDate: new Date(Date.now() - 3_600_000), endDate: new Date(Date.now() + 43_200_000), photoUrls: [],
     } as any,
   });
 });
@@ -83,6 +87,7 @@ beforeEach(async () => {
   await prisma.saleRSVP.create({ data: { saleId, userId } });
   await prisma.saleWaitlist.create({ data: { saleId, userId } });
   await prisma.saleSubscriber.create({ data: { saleId, userId, phone: '+12695550100', email: 'a@deleted.test', smsConsentAt: new Date() } });
+  await writeLineMarker(prisma as any, ORG, SALE, LINE_OPEN_MARKER); // a line exists only once the organizer opened it
   await prisma.lineEntry.create({ data: { id: id('entry'), saleId, userId, position: 1 } });
   await prisma.saleShareLink.create({ data: { saleId, userId, code: id('code') } });
   await prisma.photoOpStation.create({ data: { id: id('station'), saleId, name: 'Porch', lat: 42.2, lng: -85.9, shares: { create: { id: id('share'), photoUrl: PHOTO, likesCount: 3 } } } });
@@ -100,7 +105,7 @@ beforeEach(async () => {
 const clear = async () => {
   const saleId = SALE;
   await prisma.donatedItem.deleteMany({ where: { donation: { saleId } } });
-  for (const table of ['saleDonation', 'purchase', 'item', 'saleRSVP', 'saleWaitlist', 'saleSubscriber', 'lineEntry', 'saleShareLink', 'photoOpStation', 'treasureHuntQRClue', 'pickupSlot', 'saleRipple', 'testimonial'] as const) {
+  for (const table of ['saleDonation', 'purchase', 'item', 'saleRSVP', 'saleWaitlist', 'saleSubscriber', 'lineEntry', 'smsSendLog', 'saleShareLink', 'photoOpStation', 'treasureHuntQRClue', 'pickupSlot', 'saleRipple', 'testimonial'] as const) {
     await (prisma[table] as any).deleteMany({ where: { saleId } });
   }
   await prisma.pointsTransaction.deleteMany({ where: { userId: { startsWith: RUN } } });
@@ -133,6 +138,9 @@ describe('a deleted sale starts nothing new', () => {
     ['calling the next in line', callNext, { user: organizer }],
     ['texting the line', broadcastPositionUpdates, { user: organizer }],
     ['letting someone in', markAsEntered, { user: organizer, params: { lineEntryId: id('entry') } }],
+    ['closing its line', closeLine, { user: organizer }],
+    ['moving someone back in its line', skipEntry, { user: organizer, params: { lineEntryId: id('entry') } }],
+    ['taking someone out of its line', removeEntry, { user: organizer, params: { lineEntryId: id('entry') } }],
     ['joining its line', joinLine, { user: stranger }],
     ['joining its waitlist', joinSaleWaitlist, { user: stranger }],
     ['mailing its waitlist', notifySaleWaitlist, { user: organizer }],
@@ -184,8 +192,10 @@ describe('a deleted sale starts nothing new', () => {
 describe('a deleted sale lets what was there end well', () => {
   it('lets a shopper look up and leave the line, the waitlist, the RSVP and the texts', async () => {
     const user = regular;
-    expect((await call(getMyPosition, { user })).body).toMatchObject({ position: 1, status: 'WAITING' });
+    expect((await call(getMyPosition, { user })).body).toMatchObject({ position: 1, status: 'WAITING', open: false, canJoin: false, saleDeleted: true, saleTitle: 'Yard sale' });
     expect((await call(leaveLine, { user })).statusCode).toBe(200);
+    const gone = await call(getMyPosition, { user: stranger }); // was never in it: told that the sale is gone, not what it was
+    expect([gone.statusCode, gone.body]).toEqual([404, { message: 'You are not in this line', canJoin: false, closed: false, saleDeleted: true }]);
     expect((await call(getSaleWaitlistStatus, { user })).body.onWaitlist).toBe(true);
     expect((await call(leaveSaleWaitlist, { user })).statusCode).toBe(200);
     expect((await call(getMyRSVPStatus, { user })).body.isGoing).toBe(true);
@@ -221,6 +231,7 @@ describe('a deleted sale lets what was there end well', () => {
   it('still reports to the organizer, and lets them clear up', async () => {
     const user = organizer;
     expect((await call(getLineStatus, { user })).body).toHaveLength(1);
+    expect((await call(getLineStatus, { user, query: { detail: '1' } })).body).toMatchObject({ saleDeleted: true, acceptingJoins: false, entries: [{ id: id('entry') }] });
     expect((await call(getRSVPAttendees, { user })).body).toMatchObject({ audience: 'organizer', count: 1 });
     expect((await call(getRippleSummaryHandler)).body.views).toBe(1);
     expect((await call(getRippleTrendHandler)).body.totalRipples).toBe(1);
@@ -230,5 +241,74 @@ describe('a deleted sale lets what was there end well', () => {
     expect((await call(likeShare, { params: { shareId: id('share') }, body: { isLike: false } })).body.likesCount).toBe(2);
     expect((await call(deleteStation, { user, params: { stationId: id('station') } })).statusCode).toBe(200);
     expect((await call(deleteClue, { user, params: { clueId: id('clue') } })).statusCode).toBe(200);
+  });
+});
+
+describe('people in line when the organizer calls the sale off', () => {
+  const told = async () => (await prisma.notification.findMany({ where: { userId: { startsWith: RUN }, type: 'sale_called_off_line' } })).map((n) => [n.userId, n.body, n.link]);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  beforeEach(async () => {
+    await deleted(false);
+    await prisma.lineEntry.create({ data: { saleId: SALE, userId: buyer.id, position: 2, status: 'ENTERED' } }); // already inside
+  });
+  afterEach(async () => {
+    await prisma.notification.deleteMany({ where: { userId: { startsWith: RUN } } });
+    await prisma.sale.update({ where: { id: SALE }, data: { status: 'PUBLISHED' } });
+  });
+
+  it('before that nothing says it was', async () => {
+    expect((await call(getMyPosition, { user: regular })).body).toMatchObject({ open: true, saleDeleted: false, saleTitle: 'Yard sale' });
+    expect((await call(getMyPosition, { user: stranger })).body).toMatchObject({ saleDeleted: false });
+    expect((await call(getLineStatus, { user: organizer, query: { detail: '1' } })).body.saleDeleted).toBe(false);
+  });
+
+  it.each([['deleted', deleteSale], ['cancelled', cancelSale]])('%s: everyone still waiting is told, once, and nobody else', async (what, handler) => {
+    const res = await call(handler, { user: organizer });
+    expect(res.statusCode).toBe(200);
+    if (what === 'deleted') expect(res.body.counts.waitingInLine).toBe(1);
+    await settle();
+    expect(await told()).toEqual([[regular.id, `The organizer ${what} "Yard sale", so nobody will be called from its line.`, `/sales/${SALE}`]]);
+  });
+
+  it.each([['deleted', deleteSale], ['cancelled', cancelSale]])('%s by two requests at the same moment: one does it, and nobody is told twice', async (_what, handler) => {
+    const codes = (await Promise.all([1, 2, 3].map(() => call(handler, { user: organizer })))).map((res) => res.statusCode).sort();
+    expect(codes[0]).toBe(200);
+    for (const code of codes.slice(1)) expect([400, 404, 409]).toContain(code); // depends on how far the first one was
+    await settle();
+    expect(await told()).toHaveLength(1);
+  });
+
+  it('cancelled and then deleted: they were told already', async () => {
+    await call(cancelSale, { user: organizer });
+    expect((await call(deleteSale, { user: organizer })).body.counts.waitingInLine).toBe(0);
+    await settle();
+    expect(await told()).toHaveLength(1);
+  });
+
+  it('cancelled: the line pages say the sale is off, nothing moves its line any more, and leaving still works', async () => {
+    await call(cancelSale, { user: organizer });
+    expect((await call(getMyPosition, { user: regular })).body).toMatchObject({ position: 1, status: 'WAITING', open: false, canJoin: false, saleDeleted: true, saleTitle: 'Yard sale' });
+    const gone = await call(getMyPosition, { user: stranger });
+    expect([gone.statusCode, gone.body.saleDeleted, gone.body.canJoin]).toEqual([404, true, false]);
+    const line = (await call(getLineStatus, { user: organizer, query: { detail: '1' } })).body;
+    expect(line).toMatchObject({ saleDeleted: true, acceptingJoins: false });
+    expect(line.entries.map((entry: any) => entry.id)).toContain(id('entry'));
+    const before = await rows();
+    const entry = { lineEntryId: id('entry') };
+    for (const [handler, over] of [
+      [startLine, { user: organizer }], [joinLine, { user: stranger }], [callNext, { user: organizer }], [closeLine, { user: organizer }],
+      [markAsEntered, { user: organizer, params: entry }], [skipEntry, { user: organizer, params: entry }], [removeEntry, { user: organizer, params: entry }],
+    ] as Array<[any, any]>) {
+      expect((await call(handler, over)).statusCode).toBeGreaterThanOrEqual(400);
+    }
+    expect(await rows()).toBe(before);
+    expect((await call(leaveLine, { user: regular })).statusCode).toBe(200);
+  });
+
+  it('a line of an earlier day is not told', async () => {
+    await prisma.lineEntry.updateMany({ where: { id: id('entry') }, data: { updatedAt: new Date(Date.now() - 86_400_000) } });
+    expect((await call(deleteSale, { user: organizer })).body.counts.waitingInLine).toBe(0);
+    await settle();
+    expect(await told()).toEqual([]);
   });
 });

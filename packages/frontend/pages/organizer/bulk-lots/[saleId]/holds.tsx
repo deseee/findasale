@@ -19,6 +19,7 @@ import { useAuth } from '../../../../components/AuthContext';
 import BulkLotFollowupPanel from '../../../../components/BulkLotFollowupPanel';
 import { BulkLot, BulkStatus, formatCardCount, readBulkStatus } from '../../../../lib/bulkLot';
 import { FOLLOWUP_COPY as C, isNoRegisterAccess } from '../../../../lib/bulkLotFollowup';
+import { loginPath } from '../../../../lib/loginArrival';
 
 const BulkLotHoldsPage = () => {
   const router = useRouter();
@@ -29,7 +30,7 @@ const BulkLotHoldsPage = () => {
 
   useEffect(() => {
     if (!router.isReady || authLoading) return;
-    if (!user) router.push('/login');
+    if (!user) router.push(loginPath());
   }, [router, authLoading, user]);
 
   const ready = router.isReady && !authLoading && !!user && !!saleId;

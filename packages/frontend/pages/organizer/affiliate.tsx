@@ -11,6 +11,7 @@ import { Copy, Gift, CheckCircle } from 'lucide-react';
 import { useAuth } from '../../components/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import EmptyState from '../../components/EmptyState';
+import { loginPath } from '../../lib/loginArrival';
 import {
   useAffiliateCode,
   useAffiliateEarnings,
@@ -30,7 +31,7 @@ const AffiliateOrganizer = () => {
   // Redirect if not authenticated/authorized
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 
@@ -227,7 +228,7 @@ const AffiliateOrganizer = () => {
                       </div>
                       <span className="text-4xl">💰</span>
                     </div>
-                    <p className="text-xs text-warm-500 dark:text-warm-500 mt-3">
+                    <p className="text-xs text-warm-500 dark:text-warm-400 mt-3">
                       Subscription credit from your referrals
                     </p>
                   </div>
@@ -243,7 +244,7 @@ const AffiliateOrganizer = () => {
                       </div>
                       <span className="text-4xl">⏳</span>
                     </div>
-                    <p className="text-xs text-warm-500 dark:text-warm-500 mt-3">
+                    <p className="text-xs text-warm-500 dark:text-warm-400 mt-3">
                       Applied automatically to your next PRO or TEAMS renewal. New credit is usable 7 days after the sale.
                     </p>
                   </div>
@@ -259,7 +260,7 @@ const AffiliateOrganizer = () => {
                       </div>
                       <span className="text-4xl">📅</span>
                     </div>
-                    <p className="text-xs text-warm-500 dark:text-warm-500 mt-3">
+                    <p className="text-xs text-warm-500 dark:text-warm-400 mt-3">
                       Current month earnings
                     </p>
                   </div>

@@ -16,7 +16,7 @@ module.exports = {
           200: '#F0EBE3',
           300: '#E2D9CC',
           400: '#C4B69E',
-          500: '#8B7355',  // secondary text / muted elements
+          500: '#7D674B',  // secondary text / muted elements (was #8B7355, 4.2:1 on warm-100; now 4.5:1 or more on warm-200 and up)
           600: '#6B5A42',
           700: '#4A3F2F',
           800: '#2D261C',
@@ -134,5 +134,12 @@ module.exports = {
     'ring-amber-500',
     'dark:ring-amber-500',
   ],
-  plugins: [],
+  plugins: [
+    // For controls that only show while the pointer is over something: hide them with can-hover:, or a phone never shows them.
+    // Some Android phones say that they can hover, so the pointer has to be a fine one too.
+    ({ addVariant }) => {
+      addVariant('can-hover', '@media (hover: hover) and (pointer: fine)');
+      addVariant('no-hover', '@media (hover: none), (pointer: coarse)');
+    },
+  ],
 }

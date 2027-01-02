@@ -2,13 +2,43 @@ import { Request, Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { toPublicUgcPhoto, UGC_AUTHOR_SELECT } from '../utils/publicUgcPhoto';
-import { awardXp, XP_AWARDS, checkMonthlyXpCap } from '../services/xpService';
+import { awardXp, awardCappedXp, XP_AWARDS, withUserXpLock } from '../services/xpService';
 
 // D-XP-008: HAUL_POST XP is capped at 4 posts/month. MONTHLY_XP_CAPS.HAUL_POST (60)
 // is an XP-total constant (4 posts x 15 XP), not a post-count ceiling — comparing a
 // raw post COUNT against it directly under-enforces the cap 15x over. This constant
 // is the correct post-count ceiling to compare monthlyCount against.
-const MAX_HAUL_POSTS_PER_MONTH = 4;
+const MAX_HAUL_POSTS_PER_MONTH = 4; // also the cap on posts that earn the like bonus
+
+/** Likes from other people that earn a post its one-time bonus. */
+const HAUL_LIKES_FOR_BONUS = 2;
+
+/**
+ * One-time XP for the author once a post has enough likes from OTHER people, on at most 4 posts a calendar month. Likes
+ * are counted per person across both like tables, so nobody counts twice and the author never does.
+ */
+async function awardHaulLikesBonus(photoId: number, authorId: string): Promise<void> {
+  const where = { photoId, userId: { not: authorId } };
+  const [reactions, likes] = await Promise.all([
+    prisma.uGCPhotoReaction.findMany({ where: { ...where, type: 'LIKE' }, select: { userId: true }, take: HAUL_LIKES_FOR_BONUS }),
+    prisma.uGCPhotoLike.findMany({ where, select: { userId: true }, take: HAUL_LIKES_FOR_BONUS }),
+  ]);
+  if (new Set([...reactions, ...likes].map((like) => like.userId)).size < HAUL_LIKES_FOR_BONUS) return;
+
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+  await withUserXpLock(authorId, async (tx) => {
+    const mine = { userId: authorId, type: 'HAUL_POST_LIKES' };
+    const alreadyAwarded = await tx.pointsTransaction.findFirst({ where: { ...mine, description: { contains: `(photoId: ${photoId})` } } });
+    if (alreadyAwarded) return;
+    const thisMonth = await tx.pointsTransaction.count({ where: { ...mine, createdAt: { gte: monthStart } } });
+    if (thisMonth >= MAX_HAUL_POSTS_PER_MONTH) return;
+    await awardXp(authorId, 'HAUL_POST_LIKES', XP_AWARDS.HAUL_POST_LIKES, {
+      description: `Haul post milestone: ${HAUL_LIKES_FOR_BONUS}+ likes on post (photoId: ${photoId})`,
+    }, tx);
+  });
+}
 
 /**
  * GET /api/haul-posts — public trending feed
@@ -25,7 +55,7 @@ export const listHaulPosts = async (req: Request, res: Response) => {
       orderBy: [
         { bumpedUntil: 'desc' },
         { likesCount: 'desc' },
-        { createdAt: 'desc' }
+        { createdAt: 'desc' }, { id: 'desc' }
       ],
       skip,
       take: limit,
@@ -75,19 +105,15 @@ export const createHaulPost = async (req: AuthRequest, res: Response) => {
     monthStart.setUTCDate(1);
     monthStart.setUTCHours(0, 0, 0, 0);
 
-    const monthlyCount = await prisma.pointsTransaction.count({
-      where: {
-        userId: (req as any).user.id,
-        type: 'HAUL_POST',
-        createdAt: { gte: monthStart },
-      },
-    });
-
-    if (monthlyCount < MAX_HAUL_POSTS_PER_MONTH) {
-      await awardXp((req as any).user.id, 'HAUL_POST', XP_AWARDS.HAUL_POST, {
-        description: `Haul post created (id: ${haul.id})`,
-      }).catch(err => console.error('[HaulPost] XP award failed:', err));
-    }
+    // Counted and paid under the member's XP lock, so posts sent at the same moment cannot pay a fifth time.
+    const authorId: string = (req as any).user.id;
+    await withUserXpLock(authorId, async (tx) => {
+      const monthlyCount = await tx.pointsTransaction.count({
+        where: { userId: authorId, type: 'HAUL_POST', createdAt: { gte: monthStart } },
+      });
+      if (monthlyCount >= MAX_HAUL_POSTS_PER_MONTH) return;
+      await awardXp(authorId, 'HAUL_POST', XP_AWARDS.HAUL_POST, { description: `Haul post created (id: ${haul.id})` }, tx);
+    }).catch((err) => console.error('[HaulPost] XP award failed:', err));
 
     // Award XP to organizer if haul is linked to their sale
     if (saleId) {
@@ -96,14 +122,11 @@ export const createHaulPost = async (req: AuthRequest, res: Response) => {
         select: { organizer: { select: { userId: true } } },
       });
       if (sale?.organizer?.userId) {
-        // MONTHLY_XP_CAPS.ORG_HAUL_FROM_SALE existed as a constant but was never enforced here — add the gate
-        const orgRemaining = await checkMonthlyXpCap(sale.organizer.userId, 'ORG_HAUL_FROM_SALE');
-        if (orgRemaining > 0) {
-          awardXp(sale.organizer.userId, 'ORG_HAUL_FROM_SALE', XP_AWARDS.ORG_HAUL_FROM_SALE, {
-            saleId,
-            description: 'Haul published from your sale'
-          }).catch(err => console.error('[HaulPost] Organizer XP award failed:', err));
-        }
+        // Up to MONTHLY_XP_CAPS.ORG_HAUL_FROM_SALE a month. Never throws.
+        await awardCappedXp(sale.organizer.userId, 'ORG_HAUL_FROM_SALE', XP_AWARDS.ORG_HAUL_FROM_SALE, {
+          saleId,
+          description: 'Haul published from your sale',
+        });
       }
     }
 
@@ -173,27 +196,9 @@ export const addReaction = async (req: AuthRequest, res: Response) => {
       }),
     ]);
 
-    // HAUL_POST_LIKES: Award 5 XP to post author when post hits 2+ likes (once per post)
-    const updatedPost = await prisma.uGCPhoto.findUnique({
-      where: { id: photoId },
-      select: { likesCount: true, userId: true },
-    });
-
-    if (updatedPost && updatedPost.likesCount >= 2 && updatedPost.userId) {
-      // Idempotency: only award once per post
-      const alreadyAwarded = await prisma.pointsTransaction.findFirst({
-        where: {
-          userId: updatedPost.userId,
-          type: 'HAUL_POST_LIKES',
-          description: { contains: `photoId: ${photoId}` },
-        },
-      });
-
-      if (!alreadyAwarded) {
-        awardXp(updatedPost.userId, 'HAUL_POST_LIKES', XP_AWARDS.HAUL_POST_LIKES, {
-          description: `Haul post milestone: 2+ likes on post (photoId: ${photoId})`,
-        }).catch(err => console.error('[HaulPost] HAUL_POST_LIKES XP award failed:', err));
-      }
+    const post = await prisma.uGCPhoto.findUnique({ where: { id: photoId }, select: { userId: true } });
+    if (post?.userId) {
+      awardHaulLikesBonus(photoId, post.userId).catch((err) => console.error('[HaulPost] HAUL_POST_LIKES XP award failed:', err));
     }
 
     res.status(201).json({ message: 'Reaction added' });

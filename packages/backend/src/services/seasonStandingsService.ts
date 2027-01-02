@@ -12,16 +12,21 @@
  * WHAT COUNTS: positive ledger rows created on or after the season start (Jan 1 00:00 UTC).
  * Spends are negative rows and are ignored (spending never lowers a season score), and so is XP given back for a
  * refunded boost (type BOOST_REFUND): it was spent, not earned. Chargeback
- * clawbacks (type CHARGEBACK_XP_CLAWBACK) ARE subtracted so a disputed purchase does not keep a
- * place. Members flagged fraudSuspect never appear.
+ * and refund clawbacks (CLAWBACK_TYPES) ARE subtracted so a disputed or refunded purchase does not keep a
+ * place. Flagged, suspended and deleted accounts never appear (lib/huntPass goodStandingWhere, as on every other board).
  *
  * QUERY SHAPE: one grouped query (GROUP BY userId, SUM(points), ORDER BY sum DESC, LIMIT) plus one
  * grouped query for clawbacks over that bounded candidate set. No full-table load.
  */
 import { prisma } from '../lib/prisma';
+import { rankAtLeastWhere, type ExplorerRankName } from '../lib/explorerRank';
+import { goodStandingWhere } from '../lib/huntPass';
 
 /** Members eligible for the seasonal board (documented as "Sage+" in ADR-EXPLORER_GUILD_RANK_ARCHITECTURE s8.2). */
-export const SEASON_BOARD_RANKS = ['SAGE', 'GRANDMASTER'] as const;
+export const SEASON_BOARD_MIN_RANK: ExplorerRankName = 'SAGE';
+
+/** Ledger types that take back XP of a purchase that did not stand. */
+export const CLAWBACK_TYPES = ['CHARGEBACK_XP_CLAWBACK', 'REFUND_XP_CLAWBACK', 'PARTIAL_REFUND_XP_CLAWBACK'];
 
 /** Extra candidates fetched so clawbacks can not push a full page below the cut. */
 const CLAWBACK_BUFFER = 50;
@@ -44,10 +49,9 @@ export async function getSeasonXpLeaders(opts: {
   start: Date;
   end?: Date;
   limit?: number;
-  ranks?: readonly string[];
+  minRank?: ExplorerRankName;
 }): Promise<SeasonLeader[]> {
   const limit = Math.max(1, Math.min(opts.limit ?? 100, 500));
-  const ranks = opts.ranks ?? SEASON_BOARD_RANKS;
   const createdAt = opts.end ? { gte: opts.start, lt: opts.end } : { gte: opts.start };
 
   const grouped: any[] = await (prisma.pointsTransaction as any).groupBy({
@@ -55,8 +59,8 @@ export async function getSeasonXpLeaders(opts: {
     where: {
       createdAt,
       points: { gt: 0 },
-      type: { not: 'BOOST_REFUND' },
-      user: { explorerRank: { in: [...ranks] }, fraudSuspect: false },
+      type: { not: 'BOOST_REFUND' }, // XP given back was not earned
+      user: { ...rankAtLeastWhere(opts.minRank ?? SEASON_BOARD_MIN_RANK), ...goodStandingWhere() },
     },
     _sum: { points: true },
     orderBy: { _sum: { points: 'desc' } },
@@ -67,7 +71,7 @@ export async function getSeasonXpLeaders(opts: {
   const ids: string[] = grouped.map((g) => g.userId);
   const clawGroups: any[] = await (prisma.pointsTransaction as any).groupBy({
     by: ['userId'],
-    where: { userId: { in: ids }, createdAt, type: 'CHARGEBACK_XP_CLAWBACK' },
+    where: { userId: { in: ids }, createdAt, type: { in: CLAWBACK_TYPES } },
     _sum: { points: true },
   });
   const clawed = new Map<string, number>(

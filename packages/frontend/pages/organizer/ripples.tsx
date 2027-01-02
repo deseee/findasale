@@ -225,8 +225,8 @@ export default function RipplesPage() {
                     onClick={() => setTrendHours(hours)}
                     className={`px-3 py-2 text-sm font-medium rounded-md transition ${
                       trendHours === hours
-                        ? 'bg-blue-100 text-blue-700'
-                        : 'bg-gray-100 text-gray-700 dark:text-gray-300 hover:bg-gray-200'
+                        ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-200'
+                        : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
                     }`}
                   >
                     {hours === 24 ? '24h' : hours === 72 ? '3d' : '7d'}
@@ -301,8 +301,8 @@ interface StatCardProps {
 
 function StatCard({ icon: Icon, label, value, color }: StatCardProps) {
   const colorClasses = {
-    blue: 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 border-blue-100',
-    green: 'bg-green-50 dark:bg-green-900/20 text-green-600 border-green-100',
+    blue: 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 border-blue-100 dark:border-blue-800',
+    green: 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border-green-100 dark:border-green-800',
     yellow: 'bg-yellow-50 text-yellow-600 border-yellow-100',
     purple: 'bg-purple-50 text-purple-600 border-purple-100',
   };

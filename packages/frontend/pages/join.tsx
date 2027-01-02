@@ -139,7 +139,7 @@ const JoinPage = () => {
             to join <strong>{inviteDetails.workspaceName}</strong>
           </p>
           {inviteDetails.role && (
-            <p className="text-sm text-warm-500 dark:text-warm-500 mt-2">
+            <p className="text-sm text-warm-500 dark:text-warm-400 mt-2">
               Role: <span className="font-semibold">{inviteDetails.role}</span>
             </p>
           )}
@@ -201,7 +201,7 @@ const JoinPage = () => {
         </div>
 
         <div className="text-center">
-          <Link href="/" className="text-sm text-warm-500 dark:text-warm-500 hover:text-warm-700">
+          <Link href="/" className="text-sm text-warm-500 dark:text-warm-400 hover:text-warm-700">
             Back to FindA.Sale
           </Link>
         </div>

@@ -39,6 +39,7 @@ interface VendorBooth {
   // carry a legacy Stripe connection and a Square connection independently -- this is
   // additive, not a replacement.
   squareOnboarded: boolean;
+  squareState?: 'CONNECTED' | 'RECONNECT' | 'NOT_CONNECTED';
   // Finix sandbox pilot (2026-09-18, ADR-127 SS5.3/SS5.4 step 4), scoped specifically to
   // Maple Lake Mall's booths -- not a platform-wide rollout. Added 2026-09-25 (Patrick
   // correction): this was already on the wire from listVendorBooths's select but never
@@ -115,6 +116,8 @@ const shareInForm = (booth: VendorBooth) => String(booth.pendingRevenueShare?.pe
 function resolveBoothProcessorStatus(booth: VendorBooth): { label: string; tone: 'ok' | 'warn' | 'none' } {
   if (booth.finixOnboarded) return { label: 'Finix (sandbox pilot)', tone: 'ok' };
   if (booth.squareOnboarded) return { label: 'Square', tone: 'ok' };
+  // Connected once, but no card payment would go through now. Only the vendor can sign in to Square again.
+  if (booth.squareState === 'RECONNECT') return { label: 'Square not connected. The vendor has to connect it again.', tone: 'warn' };
   if (booth.stripeOnboarded) {
     return { label: 'Stripe (legacy -- cannot process payments)', tone: 'warn' };
   }
@@ -320,7 +323,7 @@ const notifyRowTextClass = (state: NotifyState) => {
     case 'sent': return 'text-green-600 dark:text-green-400';
     case 'missing': return 'text-amber-600 dark:text-amber-400';
     case 'untracked': return 'text-warm-500 dark:text-warm-400';
-    default: return 'text-warm-400';
+    default: return 'text-warm-500';
   }
 };
 
@@ -373,11 +376,11 @@ const VendorNotifiedCell: React.FC<{
             Sent {new Date(booth.inviteSentAt).toLocaleDateString()}
           </span>
         ) : booth.userId ? (
-          <span className="text-warm-400">Not needed</span>
+          <span className="text-warm-500">Not needed</span>
         ) : booth.vendorEmail ? (
           <span className="text-amber-600 dark:text-amber-400 font-bold">Not sent</span>
         ) : (
-          <span className="text-warm-400">No email</span>
+          <span className="text-warm-500">No email</span>
         )}
         {booth.inviteSentAt && booth.inviteSentCount > 1 && (
           <span className="block text-warm-500 dark:text-warm-400">{booth.inviteSentCount} times</span>
@@ -975,7 +978,7 @@ const VendorBoothsPage: React.FC = () => {
                             <span className="text-green-600 dark:text-green-400 text-xs font-bold">Yes</span>
                           )
                         ) : (
-                          <span className="text-warm-400 text-xs">Not yet</span>
+                          <span className="text-warm-500 text-xs">Not yet</span>
                         )}
                         {/* Register access (2026-07-29, Patrick's decision) is a SEPARATE state
                             from claim/confirm above -- shown as its own line so it never reads
@@ -987,7 +990,7 @@ const VendorBoothsPage: React.FC = () => {
                             className={`mt-1 text-xs font-bold ${
                               booth.registerAccessGrantedAt
                                 ? 'text-green-600 dark:text-green-400'
-                                : 'text-warm-400'
+                                : 'text-warm-500'
                             }`}
                           >
                             Register: {booth.registerAccessGrantedAt ? 'On' : 'Off'}
@@ -1002,7 +1005,7 @@ const VendorBoothsPage: React.FC = () => {
                               ? 'text-green-600 dark:text-green-400'
                               : tone === 'warn'
                                 ? 'text-amber-700 dark:text-amber-400'
-                                : 'text-warm-400';
+                                : 'text-warm-500';
                           return <span className={`text-xs font-bold ${toneClass}`}>{label}</span>;
                         })()}
                       </td>
@@ -1030,7 +1033,7 @@ const VendorBoothsPage: React.FC = () => {
                               }
                               className={
                                 booth.userId
-                                  ? 'text-xs px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded font-bold'
+                                  ? 'text-xs px-3 py-1 bg-green-700 hover:bg-green-800 text-white rounded font-bold'
                                   : 'text-xs px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded font-bold'
                               }
                             >

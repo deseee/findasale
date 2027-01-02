@@ -1,15 +1,24 @@
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/router';
 import useNudges, { Nudge } from '../hooks/useNudges';
 import { useAuth } from './AuthContext';
 
+// Pages where a shopper stands at a sale with one button to press. The nudge waits for the next page.
+const MID_TASK_PAGES = [
+  '/sales/[id]/photo-station',
+  '/sales/[id]/checkin',
+  '/sales/[id]/treasure-hunt-qr/[clueId]',
+];
+
 const NudgeBar: React.FC = () => {
+  const midTask = MID_TASK_PAGES.includes(useRouter().pathname);
   const { user } = useAuth();
   const { topNudge, loading } = useNudges(!!user);
   const [dismissed, setDismissed] = useState(false);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    if (topNudge && !dismissed) {
+    if (topNudge && !dismissed && !midTask) {
       setVisible(true);
       const timer = setTimeout(() => {
         setVisible(false);
@@ -17,9 +26,9 @@ const NudgeBar: React.FC = () => {
 
       return () => clearTimeout(timer);
     }
-  }, [topNudge, dismissed]);
+  }, [topNudge, dismissed, midTask]);
 
-  if (!topNudge || dismissed || !visible || loading) {
+  if (!topNudge || dismissed || !visible || loading || midTask) {
     return null;
   }
 
@@ -57,13 +66,15 @@ const NudgeBar: React.FC = () => {
   };
 
   return (
+    <>
+    {/* Room at the end of the page while the bar is up, so whatever it lies over can be scrolled clear of it */}
+    <div className="h-32 md:hidden" aria-hidden="true" />
     <div
-      className={`fixed bottom-0 left-0 right-0 z-40 transform transition-transform duration-300 ease-out ${
+      className={`fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-20 left-0 right-0 z-40 transform transition-transform duration-300 ease-out ${
         visible ? 'translate-y-0' : 'translate-y-full'
       }`}
-      style={{ bottom: '80px' }} // Above BottomTabNav
     >
-      <div className="mx-4 mb-4 p-4 rounded-lg shadow-lg bg-gradient-to-r from-[#6B8F71] to-[#5a7a60] dark:from-[#5a7a60] dark:to-[#4a6a50] text-white dark:shadow-xl">
+      <div className="mx-4 mb-2 md:mb-4 px-4 py-3 md:p-4 rounded-lg shadow-lg bg-gradient-to-r from-[#4f6f55] to-[#45614a] text-white dark:shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1">
             <p className="text-sm font-semibold leading-snug">{topNudge.message}</p>
@@ -71,7 +82,7 @@ const NudgeBar: React.FC = () => {
           </div>
           <button
             onClick={handleDismiss}
-            className="flex-shrink-0 text-white/70 hover:text-white transition-colors p-1 -mr-1"
+            className="flex-shrink-0 text-white/90 hover:text-white transition-colors p-1 -mr-1"
             aria-label="Dismiss nudge"
           >
             <svg
@@ -91,6 +102,7 @@ const NudgeBar: React.FC = () => {
         </div>
       </div>
     </div>
+    </>
   );
 };
 

@@ -37,16 +37,16 @@ Bought something at a sale? Post a photo and caption showing what you found. One
 After visiting a sale (in person or online), leave a review. Rate the organizer and describe what the sale was like. XP awarded per published review.
 
 **7. Refer a friend.**
-Share your referral link. When the person signs up and completes their first interaction, XP is awarded to you. One of the highest single-action XP sources.
+Share your referral link. You get XP when someone signs up with it, and more once they have logged in on three different days or earned XP at three different sales. None of that needs a purchase. Each has a monthly limit.
 
 **8. Introduce an organizer.**
 Know someone running estate sales, yard sales, auctions, or flea markets who isn't on FindA.Sale yet? Introduce them using your organizer referral link. XP awarded when they list their first sale.
 
 **9. Share a sale.**
-Use the built-in share button on any sale page to post it to social media or send it to a contact. XP awarded per share.
+Use the built-in share button on any sale page to post it to social media or send it to a contact. XP awarded once per sale, within the limits listed in the Guild Primer.
 
 **10. RSVP to an upcoming sale.**
-Find a sale that hasn't started yet and tap RSVP. Lets the organizer know you're coming and earns you XP.
+Find a sale that hasn't started yet and tap RSVP. Lets the organizer know you're coming and earns you XP. Each sale pays once.
 
 **11. Complete a trade.**
 Trade an item with another shopper through the platform. XP awarded when the trade is marked complete by both parties.
@@ -70,7 +70,7 @@ XP amounts can change. The [Guild Primer](/shopper/guild-primer) always has the 
 Most earn XP every time (saves, shares, reviews, RSVPs). Some are one-time (completing your profile, first achievement). The Guild Primer notes which are repeatable.
 
 **Is there a daily XP cap?**
-Check the Guild Primer: this can vary and is subject to change.
+For sales, yes. Turning up (check-ins and Photo Station scans) earns XP at 2 sales a day. Looking at sale pages and sharing sales earns XP at 2 sales a day too, counted separately, so browsing never uses up the XP for being there. All of it together earns up to 100 XP a month. Treasure Hunts and item QR codes earn up to 60 XP a day, and Treasure Trails up to 150. The Guild Primer lists the monthly limits on these and other actions.
 
 **Does Hunt Pass affect free XP?**
 Yes. Hunt Pass members earn a multiplier on XP from actions they already take. The free actions above still earn XP without Hunt Pass. You just earn more of it with one.

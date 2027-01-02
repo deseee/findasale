@@ -17,6 +17,10 @@ export interface GuardInput {
   state?: string | null;
   lat?: number | null;
   lng?: number | null;
+  zip?: string | null;
+  /** What the source called the place, when it wasn't a street address ("Perth, WA, Australia"). */
+  placeText?: string | null;
+  title?: string | null;
 }
 
 // US (with territories) and Canada.
@@ -105,6 +109,16 @@ const BOXES: ReadonlyArray<readonly [number, number, number, number]> = [
   [-14.6, -11, -171.1, -168], // American Samoa
 ];
 
+// Western Australia shares WA with Washington, and Facebook writes "Perth, WA" for it (2026-12-30: two yard sales near Perth
+// had pages under Washington). Its postcodes have four digits and start with 6, ZIP codes have five. A number with a street
+// behind it is a house number. The other states' codes aren't ours, so any four digits do. The codes are capitals: "act 2027"
+// and "the sa 1950s" are words, not postcodes. In a title only Western Australia is looked for, the others are too like words
+// ("SA 2027 SPRING SALE" in San Antonio). A US ZIP code on the listing outweighs a postcode read out of text.
+const AUSTRALIAN_ADDRESS = /\b(?:WA[\s,]+6\d{3}|(?:NSW|VIC|QLD|SA|TAS|ACT)[\s,]+\d{4})(?![\dA-Za-z-])(?!\s+(?!Australia|AUSTRALIA|australia)[A-Za-z])/;
+const AUSTRALIAN_TITLE = /\bWA[\s,]+6\d{3}(?![\dA-Za-z-])(?!\s+(?!Australia|AUSTRALIA|australia)[A-Za-z])/;
+const AUSTRALIAN_NAMED = /\bwestern australia\b/i;
+const US_ZIP = /^\s*\d{5}(?:-\d{4})?\s*$/;
+
 /** Returns why the listing is outside the US/Canada, or null when it is acceptable. */
 export function nonUsCaReason(input: GuardInput): string | null {
   const code = (input.countryCode ?? '').trim().toUpperCase();
@@ -114,6 +128,18 @@ export function nonUsCaReason(input: GuardInput): string | null {
   if (state && !REGIONS.has(state)) return `state/province "${input.state}" is not in the US or Canada`;
 
   if (code) return null; // the source says US/CA
+
+  const usZip = US_ZIP.test(input.zip ?? '');
+  const australian =
+    [input.address, input.placeText, input.title].find((text) => text && AUSTRALIAN_NAMED.test(text)) ??
+    (usZip ? undefined : [input.address, input.placeText].find((text) => text && AUSTRALIAN_ADDRESS.test(text))) ??
+    (!usZip && input.title && AUSTRALIAN_TITLE.test(input.title) ? input.title : undefined);
+  if (australian) return `"${australian.slice(0, 100)}" is in Australia`;
+
+  const placeTail = addressTail(input.placeText ?? '');
+  if (FOREIGN_COUNTRY_NAMES.has(placeTail) && !Object.prototype.hasOwnProperty.call(US_TOWN_NAMES, placeTail)) {
+    return `place "${input.placeText}" is in another country`;
+  }
 
   const tail = addressTail(input.address ?? '');
   if (US_CA_COUNTRY_NAMES.has(tail)) return null;

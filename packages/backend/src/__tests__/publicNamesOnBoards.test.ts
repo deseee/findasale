@@ -30,7 +30,7 @@ import { listHaulPosts, getSaleHaulPosts } from '../controllers/haulPostControll
 import { getApprovedPhotosForSale } from '../controllers/ugcPhotoController';
 import { getLeaderboard as getXpLeaderboard } from '../services/xpService';
 import { CHALLENGE_CONFIG, getLeaderboard as getChallengeLeaderboard } from '../services/challengeService';
-import { getOpenRequests } from '../services/appraisalService';
+import { getOpenRequests, getRequestsBySubmitter } from '../services/appraisalService';
 
 const answer = async (handler: (req: any, res: any) => unknown, req: Record<string, unknown> = {}) => {
   const res: any = {};
@@ -113,12 +113,25 @@ it('challenge leaderboard', async () => {
 });
 
 it('open appraisal requests', async () => {
-  mockPrisma.appraisalRequest.findMany.mockResolvedValue([JANE, SAM].map((u) => ({ id: 'r-' + u.name[0], submittedByUserId: u.id, submittedBy: u })));
+  mockPrisma.appraisalRequest.findMany.mockResolvedValue([JANE, SAM].map((u) => ({
+    id: 'r-' + u.name[0], submittedByUserId: u.id, submittedBy: u, photos: [{ cloudinaryUrl: 'https://x/a.jpg' }], communityResponses: [{ id: 'a' }, { id: 'b' }],
+  })));
   mockPrisma.appraisalRequest.count.mockResolvedValue(2);
   const { requests, total } = await getOpenRequests();
   expect(total).toBe(2);
   expect(requests.map((r) => r.submittedBy)).toEqual([{ name: 'Jane D.' }, { name: 'Someone' }]);
+  expect(requests[0]).toMatchObject({ responseCount: 2, photoUrls: ['https://x/a.jpg'] }); // what the pages read
   expectNoPersonalData(requests);
+});
+
+it('my own appraisal requests say how many estimates there are, and the agreed range', async () => {
+  const row = { id: 'r1', photos: [], communityResponses: [{ id: 'a' }], consensus: null };
+  const agreed = { ...row, id: 'r2', consensus: { finalLow: 1000, finalHigh: 2500, confidenceScore: 40 } };
+  mockPrisma.appraisalRequest.findMany.mockResolvedValue([row, agreed]);
+  mockPrisma.appraisalRequest.count.mockResolvedValue(2);
+  const { requests } = await getRequestsBySubmitter(JANE.id);
+  expect(requests[0]).toMatchObject({ responseCount: 1, consensus: null });
+  expect(requests[1].consensus).toEqual({ finalLow: 1000, finalHigh: 2500, estimatedLow: 1000, estimatedHigh: 2500, confidenceScore: 40 });
 });
 
 it('buying pools: totals, and whether the viewer is in the pool', async () => {

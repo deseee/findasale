@@ -26,6 +26,7 @@ import api from '../lib/api';
 // Square status endpoints).
 interface HubOwnerSquareStatus {
   onboarded: boolean;
+  squareState?: 'CONNECTED' | 'RECONNECT' | 'NOT_CONNECTED';
   needsAccount: boolean;
   squareMerchantId: string | null;
 }
@@ -88,7 +89,7 @@ const HubOwnerSquareOnboarding: React.FC = () => {
       {showSquareBanner && (
         <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl p-4 mb-6">
           <p className="text-amber-800 dark:text-amber-300 font-semibold mb-1">
-            Connect Square to receive hub owner payouts
+            {squareStatus?.squareState === 'RECONNECT' ? 'Square is not connected any more' : 'Connect Square to receive hub owner payouts'}
           </p>
           <p className="text-amber-700 dark:text-amber-400 text-sm mb-3">
             Booths with a revenue-share agreement can't check out until you connect Square to
@@ -102,7 +103,7 @@ const HubOwnerSquareOnboarding: React.FC = () => {
             disabled={squareStarting}
             className="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded-lg transition-colors disabled:opacity-50"
           >
-            {squareStarting ? 'Starting...' : 'Connect Square'}
+            {squareStarting ? 'Starting...' : squareStatus?.squareState === 'RECONNECT' ? 'Connect Square again' : 'Connect Square'}
           </button>
         </div>
       )}

@@ -240,9 +240,9 @@ const FlashDealsPage: React.FC = () => {
                     Select Item
                   </label>
                   {itemsLoading ? (
-                    <div className="text-sm text-warm-400 dark:text-gray-500">Loading items...</div>
+                    <div className="text-sm text-warm-500 dark:text-gray-400">Loading items...</div>
                   ) : saleItems.length === 0 ? (
-                    <div className="text-sm text-warm-400 dark:text-gray-500 p-3 bg-warm-50 dark:bg-gray-700 rounded-lg">
+                    <div className="text-sm text-warm-500 dark:text-gray-400 p-3 bg-warm-50 dark:bg-gray-700 rounded-lg">
                       No available items found for this sale.
                     </div>
                   ) : (
@@ -344,7 +344,7 @@ const FlashDealsPage: React.FC = () => {
             <h2 className="text-base font-semibold text-warm-700 dark:text-gray-300">
               Active Flash Deals
               {saleDeals.length > 0 && (
-                <span className="ml-2 text-xs font-normal text-warm-400 dark:text-gray-500">
+                <span className="ml-2 text-xs font-normal text-warm-500 dark:text-gray-400">
                   ({saleDeals.length})
                 </span>
               )}
@@ -354,7 +354,7 @@ const FlashDealsPage: React.FC = () => {
               <div className="bg-white dark:bg-gray-800 rounded-xl border border-warm-200 dark:border-gray-700 p-10 text-center">
                 <div className="text-4xl mb-3">⚡</div>
                 <p className="text-warm-700 dark:text-gray-300 font-medium mb-1">No active flash deals</p>
-                <p className="text-sm text-warm-400 dark:text-gray-500 mb-5">
+                <p className="text-sm text-warm-500 dark:text-gray-400 mb-5">
                   Create a time-limited discount to notify subscribers and drive urgency.
                 </p>
                 {!showForm && (
@@ -404,7 +404,7 @@ const FlashDealsPage: React.FC = () => {
                               {deal.discountPct}% OFF
                             </span>
                             {originalPrice > 0 && (
-                              <span className="text-xs text-warm-400 dark:text-gray-500">
+                              <span className="text-xs text-warm-500 dark:text-gray-400">
                                 <span className="line-through">${originalPrice}</span>
                                 {salePrice !== null && (
                                   <span className="text-green-600 dark:text-green-400 ml-1 font-medium">

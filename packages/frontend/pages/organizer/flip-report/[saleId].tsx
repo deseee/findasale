@@ -255,7 +255,7 @@ export default function FlipReportPage() {
                   <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
                     {flipReport.topPerformers.map((item, idx) => (
                       <tr key={item.id} className="hover:bg-gray-50 dark:hover:bg-gray-700">
-                        <td className="px-4 py-3 text-2xl font-bold text-gray-400">#{idx + 1}</td>
+                        <td className="px-4 py-3 text-2xl font-bold text-gray-500 dark:text-gray-400">#{idx + 1}</td>
                         <td className="px-4 py-3">
                           <p className="font-semibold text-gray-900 dark:text-gray-100">{item.title}</p>
                           <p className="text-xs text-gray-500 dark:text-gray-400">{decodeHtml(item.category) || 'Uncategorized'}</p>
@@ -264,21 +264,21 @@ export default function FlipReportPage() {
                           {formatCurrency(item.finalPrice)}
                         </td>
                         <td className="px-4 py-3 text-right text-gray-500 dark:text-gray-400">
-                          {item.costBasis !== null ? formatCurrency(item.costBasis) : <span className="text-gray-300 dark:text-gray-600">N/A</span>}
+                          {item.costBasis !== null ? formatCurrency(item.costBasis) : <span className="text-gray-500 dark:text-gray-400">N/A</span>}
                         </td>
                         <td className="px-4 py-3 text-right font-semibold">
                           {item.profit !== null ? (
                             <span className={item.profit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>
                               {item.profit >= 0 ? '+' : ''}{formatCurrency(item.profit)}
                             </span>
-                          ) : <span className="text-gray-300 dark:text-gray-600">N/A</span>}
+                          ) : <span className="text-gray-500 dark:text-gray-400">N/A</span>}
                         </td>
                         <td className="px-4 py-3 text-right font-semibold">
                           {item.roi !== null ? (
                             <span className={item.roi >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>
                               {item.roi >= 0 ? '+' : ''}{item.roi.toFixed(1)}%
                             </span>
-                          ) : <span className="text-gray-300 dark:text-gray-600">N/A</span>}
+                          ) : <span className="text-gray-500 dark:text-gray-400">N/A</span>}
                         </td>
                       </tr>
                     ))}

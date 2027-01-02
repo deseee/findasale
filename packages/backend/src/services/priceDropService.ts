@@ -1,7 +1,9 @@
 // Price Drop Alert Service
 // When an item price is reduced, notify all users who favorited the item
 
+import { isItemEmbargoedForViewer } from '../lib/saleLocationPrivacy';
 import { prisma } from '../lib/prisma';
+import { HUNT_PASS_SELECT } from '../lib/huntPass';
 import { buildEmail } from './emailTemplateService';
 import { subscriberEmailService } from '../lib/subscriberEmailService';
 import { suppressionService } from './suppressionService';
@@ -152,7 +154,7 @@ export async function notifyPriceDropAlerts(
     // Fetch the item
     const item = await prisma.item.findUnique({
       where: { id: itemId },
-      select: { id: true, title: true },
+      select: { id: true, title: true, rarity: true, createdAt: true, earlyAccessUntil: true, isLegendary: true, legendaryVisibleAt: true },
     });
 
     if (!item) {
@@ -165,7 +167,7 @@ export async function notifyPriceDropAlerts(
       where: { itemId },
       include: {
         user: {
-          select: { id: true, email: true, name: true },
+          select: { id: true, email: true, name: true, ...HUNT_PASS_SELECT },
         },
       },
     });
@@ -179,6 +181,8 @@ export async function notifyPriceDropAlerts(
 
     // Send emails + in-app notifications to all favorers (fire-and-forget for each)
     for (const favorite of favorites) {
+      // No title or price to someone who cannot see the item yet.
+      if (isItemEmbargoedForViewer(item, favorite.user)) continue;
       setImmediate(async () => {
         await sendPriceDropEmail(favorite.user, item, oldPrice, newPrice);
       });

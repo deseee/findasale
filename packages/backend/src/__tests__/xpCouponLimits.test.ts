@@ -1,11 +1,11 @@
 /**
- * Coupons made with XP (services/xpCouponService.ts) and referral reward claims (services/referralService.ts):
- * parallel requests can't pass the monthly limit or claim a reward twice.
+ * Coupons made with XP (services/xpCouponService.ts): parallel requests can't pass the monthly limit. Referral reward
+ * claims are in referralReward.test.ts.
  *
  * The stand-in database runs transactions side by side. `SELECT ... FOR UPDATE` on the member's row waits for the
  * transaction that holds it, as Postgres does, so the test fails if the count ever moves in front of the lock.
  */
-const mockState = { coupons: [] as any[], xp: 0, redeemedAt: null as Date | null };
+const mockState = { coupons: [] as any[], xp: 0 };
 let mockLock: Promise<void> = Promise.resolve();
 const mockTick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -41,13 +41,6 @@ const mockDb: any = {
       return row;
     },
   },
-  referralReward: {
-    updateMany: async ({ where }: any) => {
-      if (where.redeemedAt !== null || mockState.redeemedAt) return { count: 0 };
-      mockState.redeemedAt = new Date();
-      return { count: 1 };
-    },
-  },
 };
 jest.mock('../lib/prisma', () => ({ prisma: mockDb }));
 jest.mock('../services/xpService', () => ({
@@ -61,7 +54,6 @@ jest.mock('../services/xpService', () => ({
 }));
 
 import { issueOrganizerXpCoupon, issueShopperXpCoupon, ORGANIZER_COUPON_MONTHLY_LIMIT, XpCouponError } from '../services/xpCouponService';
-import { claimReward } from '../services/referralService';
 
 const settle = async (calls: Array<Promise<unknown>>) => {
   const out = await Promise.allSettled(calls);
@@ -71,7 +63,6 @@ const settle = async (calls: Array<Promise<unknown>>) => {
 beforeEach(() => {
   mockState.coupons = [];
   mockState.xp = 10_000;
-  mockState.redeemedAt = null;
   mockLock = Promise.resolve();
 });
 
@@ -107,13 +98,5 @@ describe('XP coupons', () => {
     await expect(issueOrganizerXpCoupon('u1')).rejects.toMatchObject({ kind: 'INSUFFICIENT_XP', status: 400 });
     expect(mockState.coupons).toHaveLength(0);
     expect(mockState.xp).toBe(49);
-  });
-});
-
-describe('referral reward claim', () => {
-  it('succeeds for exactly one of several requests', async () => {
-    const results = await Promise.all([claimReward('rw_1'), claimReward('rw_1'), claimReward('rw_1')]);
-    expect(results.filter(Boolean)).toHaveLength(1);
-    expect(await claimReward('rw_1')).toBe(false);
   });
 });

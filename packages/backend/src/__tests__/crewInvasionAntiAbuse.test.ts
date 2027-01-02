@@ -22,10 +22,9 @@ var mockPrisma: any = {
 jest.mock('../lib/prisma', () => ({ prisma: mockPrisma }));
 
 var mockAwardXp = jest.fn();
-jest.mock('../services/xpService', () => ({
-  awardXp: (...args: any[]) => mockAwardXp(...args),
-  XP_AWARDS: { CREW_INVASION: 75 },
-}));
+jest.mock('../services/xpService', () => ({ awardCappedXp: (...args: any[]) => mockAwardXp(...args) }));
+var mockOwnSale = jest.fn();
+jest.mock('../services/saleVisitXpService', () => ({ isOwnSaleForXp: (...args: any[]) => mockOwnSale(...args) }));
 
 var mockEmit = jest.fn();
 var mockTo = jest.fn((_room: string) => ({ emit: mockEmit }));
@@ -98,6 +97,8 @@ beforeEach(() => {
   Object.values(mockPrisma).forEach((m: any) => Object.values(m).forEach((fn: any) => fn.mockReset()));
   mockAwardXp.mockReset();
   mockAwardXp.mockResolvedValue({ xpAwarded: 75 });
+  mockOwnSale.mockReset();
+  mockOwnSale.mockResolvedValue(false);
   mockEmit.mockReset();
 });
 
@@ -138,7 +139,8 @@ describe('checkCrewInvasion', () => {
     await checkCrewInvasion('sale-1', 'u1');
     expect(mockPrisma.crewInvasionCode.create).toHaveBeenCalledTimes(1);
     expect(mockAwardXp).toHaveBeenCalledTimes(4);
-    const [userId, type, amount, ctx] = mockAwardXp.mock.calls[0];
+    const [userId, type, amount, ctx, once] = mockAwardXp.mock.calls[0];
+    expect(once).toBe('sale');
     expect(['u1', 'u2', 'u3', 'u4']).toContain(userId);
     expect(type).toBe('CREW_INVASION');
     expect(amount).toBe(CREW_INVASION_XP);
@@ -252,6 +254,16 @@ describe('checkCrewInvasion', () => {
     const todayQuery = mockPrisma.pointsTransaction.findMany.mock.calls.find((c: any[]) => c[0].where.createdAt);
     expect(todayQuery).toBeDefined();
     expect(todayQuery![0].where.type).toBe('CREW_INVASION');
+  });
+
+  it("someone on the organizer's team, and a member who reached the monthly limit, get no XP and are told so", async () => {
+    setup({});
+    mockOwnSale.mockImplementation(async (userId: string) => userId === 'u2');
+    mockAwardXp.mockImplementation(async (userId: string) => (userId === 'u3' ? null : { xpAwarded: 75 }));
+    await checkCrewInvasion('sale-1', 'u1');
+    expect(mockAwardXp.mock.calls.map((c: any[]) => c[0])).toEqual(['u1', 'u3', 'u4']);
+    expect(mockEmit.mock.calls.filter((c: any[]) => c[1].xpAwarded)).toHaveLength(2);
+    expect(mockEmit).toHaveBeenCalledTimes(4);
   });
 
   it('an unqualified 5th holder still gets the notification (and the discount) but no XP', async () => {

@@ -681,7 +681,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
                         if (placeholder) placeholder.style.display = 'flex';
                       }}
                     />
-                    <div className="w-full h-32 bg-warm-100 dark:bg-gray-700 rounded flex items-center justify-center text-warm-400 dark:text-gray-500 text-sm" style={{ display: 'none' }}>
+                    <div className="w-full h-32 bg-warm-100 dark:bg-gray-700 rounded flex items-center justify-center text-warm-500 dark:text-gray-400 text-sm" style={{ display: 'none' }}>
                       📷 Preview unavailable
                     </div>
                   </>
@@ -847,7 +847,7 @@ const SmartInventoryUpload: React.FC<SmartInventoryUploadProps> = ({
           <button
             onClick={handleSaveAllItems}
             disabled={checkedCount === 0 || createItemsMutation.isPending}
-            className="flex-1 px-8 py-3 bg-green-600 hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-lg"
+            className="flex-1 px-8 py-3 bg-green-700 hover:bg-green-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-lg"
           >
             {createItemsMutation.isPending
               ? `Saving ${Math.round(saveProgress)}%...`

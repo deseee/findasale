@@ -54,7 +54,7 @@ You complete a Trail when you check in at all stops before the Trail expires. Yo
 When you complete a Trail, you earn:
 
 - **A completion badge**: appears on your shopper profile for that Trail.
-- **XP**: check [/shopper/guild-primer](/shopper/guild-primer) for the current completion reward.
+- **XP**: check [/shopper/guild-primer](/shopper/guild-primer) for the current completion reward. Trails earn up to 150 XP a day and 450 XP a month.
 
 Partial completion (some stops but not all) doesn't award the badge, but any XP you earned from individual stop check-ins and purchases still counts.
 

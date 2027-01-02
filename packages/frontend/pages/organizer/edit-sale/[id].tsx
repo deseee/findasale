@@ -29,6 +29,8 @@ import TreasureHuntQRManager from '../../../components/TreasureHuntQRManager'; /
 import SaleCoverPhotoManager from '../../../components/SaleCoverPhotoManager';
 import LocationSelector from '../../../components/LocationSelector';
 import ConfirmDialog from '../../../components/ConfirmDialog';
+import { nextPlanUp } from '../../../lib/salesLimit';
+import { deleteSaleQuestion, peopleInLine } from '../../../lib/deleteSaleQuestion';
 import { useGuardedPublish } from '../../../hooks/useGuardedPublish'; // shows PublishWithoutItemsDialog on the server's empty-sale 409 (2026-10-13)
 import { isTierLimitPublishError } from '../../../lib/publishSale';
 import SaleItemsNudgeBanner from '../../../components/SaleItemsNudgeBanner';
@@ -42,6 +44,7 @@ import StorefrontPlanNotice from '../../../components/StorefrontPlanNotice';
 import SaleDayHoursFields, { TIME_PAIR } from '../../../components/SaleDayHoursFields';
 import { useSaleItemStatus, getSaleItemState, isSecondSaleOrLater } from '../../../hooks/useSaleItemStatus';
 import { AUCTION_BUYER_PREMIUM_LABEL } from '../../../lib/platformFees'; // platform-set auction buyer premium — not organizer-configurable
+import { loginPath } from '../../../lib/loginArrival';
 
 // ADR vendor-booth-sale-onboarding-gate (2026-09-25): shape returned by
 // GET /api/vendor-booth/my-booths (vendorBoothController.ts listMyVendorBooths), narrowed to
@@ -79,6 +82,7 @@ const EditSalePage = () => {
   const [geocodingAttempted, setGeocodingAttempted] = useState(false); // Track whether geocoding has been attempted
   const [isAutoGeocodingOnLoad, setIsAutoGeocodingOnLoad] = useState(false); // Track auto-geocoding in progress
   const [tierLimitError, setTierLimitError] = useState<any>(null); // Feature #249: Concurrent Sales Gate
+  const planUp = nextPlanUp(tierLimitError?.tier);
   // The server says a storefront needs another plan: on Save or Duplicate.
   const [storefrontPlanError, setStorefrontPlanError] = useState<StorefrontRefusal | null>(null);
   const [suggestions, setSuggestions] = useState<Array<{lat: string, lng: string, displayName: string}>>([]);
@@ -165,7 +169,7 @@ const EditSalePage = () => {
   // Auth guard: must live in useEffect to avoid Rules of Hooks violation (early return before useQuery)
   useEffect(() => {
     if (!authLoading && (!user || !user.roles?.includes('ORGANIZER'))) {
-      router.push('/login');
+      router.push(loginPath());
     }
   }, [authLoading, user, router]);
 
@@ -696,7 +700,7 @@ const EditSalePage = () => {
     setConfirmState({
       open: true,
       title: 'Delete Sale',
-      message: `Delete "${sale.title}"? This can't be undone.`,
+      message: deleteSaleQuestion(sale.title),
       variant: 'danger',
       onConfirm: async () => {
         setIsDeleting(true);
@@ -728,6 +732,10 @@ const EditSalePage = () => {
           setConfirmState(s => ({ ...s, open: false }));
         }
       },
+    });
+    void peopleInLine({ id: sale.id, status: sale.status }).then((inLine) => {
+      const message = deleteSaleQuestion(sale.title, inLine);
+      if (inLine > 0) setConfirmState(s => (s.open && s.title === 'Delete Sale' ? { ...s, message } : s));
     });
   };
 
@@ -995,17 +1003,20 @@ const EditSalePage = () => {
               </h3>
               <p className="text-amber-800 dark:text-amber-200 mb-4">
                 You're currently running <strong>{tierLimitError.current}</strong> active sale{tierLimitError.current !== 1 ? 's' : ''}.
-                Your <strong>{tierLimitError.tier}</strong> tier allows <strong>{tierLimitError.limit}</strong> concurrent sale{tierLimitError.limit !== 1 ? 's' : ''} at a time.
+                Your <strong>{tierLimitError.tier}</strong> plan allows <strong>{tierLimitError.limit}</strong> at a time.
+                {planUp ? ` ${planUp.sales}` : ' End one to publish this one.'}
               </p>
-              <Link
-                href={tierLimitError.upgradeUrl}
-                className="inline-block bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg transition-colors"
-              >
-                Upgrade to PRO
-              </Link>
+              {planUp && (
+                <Link
+                  href={tierLimitError.upgradeUrl}
+                  className="inline-block mr-4 bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg transition-colors"
+                >
+                  Upgrade to {planUp.name}
+                </Link>
+              )}
               <button
                 onClick={() => setTierLimitError(null)}
-                className="ml-4 text-amber-700 dark:text-amber-300 font-semibold underline hover:no-underline"
+                className="text-amber-700 dark:text-amber-300 font-semibold underline hover:no-underline"
               >
                 Dismiss
               </button>
@@ -1035,6 +1046,11 @@ const EditSalePage = () => {
                     ◌ DRAFT
                   </span>
                 )}
+                {sale.status !== 'PUBLISHED' && sale.status !== 'ENDED' && (
+                  <Link href={`/organizer/preview-sale/${sale.id}`} className="inline-flex items-center min-h-[44px] px-3 rounded border border-warm-300 dark:border-gray-600 text-sm font-medium text-warm-900 dark:text-gray-100 hover:bg-warm-50 dark:hover:bg-gray-800 flex-shrink-0" title="See the saved draft as shoppers will">
+                    Preview
+                  </Link>
+                )}
                 <button
                   ref={headerStatusButtonRef}
                   type="button"
@@ -1049,7 +1065,7 @@ const EditSalePage = () => {
                 {sale.status === 'ENDED' && (
                   <a
                     href={`/organizer/settlement/${sale.id}`}
-                    className="text-sm bg-green-600 hover:bg-green-700 text-white py-1 px-3 rounded font-medium flex-shrink-0 whitespace-nowrap"
+                    className="text-sm bg-green-700 hover:bg-green-800 text-white py-1 px-3 rounded font-medium flex-shrink-0 whitespace-nowrap"
                   >
                     Settle This Sale
                   </a>

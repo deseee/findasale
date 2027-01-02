@@ -2,7 +2,7 @@
  * The shopper category rule (utils/categoryFilter.ts): the SQL patterns and the Prisma filter, against a table of stored
  * categories. packages/frontend/lib/__tests__/categoryMatch.test.ts holds the page's counts to the same patterns.
  */
-import { categoryPatterns, categoryWhere, distinctNames, escapeLike } from '../utils/categoryFilter';
+import { categoryPatterns, categoryWhere, distinctNames, escapeLike, nameCovers, shorterNames } from '../utils/categoryFilter';
 
 const STORED = [
   'Home', 'HOME', 'Home & Garden', 'Home & Garden:Lamps', 'Home:Lamps', 'Homewares', 'Homemade & Craft', 'Clothing',
@@ -46,6 +46,14 @@ describe('shopper category filter', () => {
   ])('%s', (name, stored) => {
     expect(bySql(name)).toEqual(stored);
     expect(byPrisma(name)).toEqual(stored);
+    expect(STORED.filter((category) => nameCovers(name, category))).toEqual(stored);
+  });
+
+  it('shorterNames gives every shorter name that covers a stored one', () => {
+    expect(shorterNames('Home & Garden:Lamps')).toEqual(['Home', 'Home & Garden']);
+    expect(shorterNames('Clothing, Shoes & Accessories')).toEqual(['Clothing', 'Clothing, Shoes']);
+    for (const plain of ['Furniture', 'Homewares', ':Lamps', ' & More', '']) expect(shorterNames(plain)).toEqual([]);
+    for (const stored of STORED) for (const name of shorterNames(stored)) expect(bySql(name)).toContain(stored);
   });
 
   it('distinctNames keeps each name once whatever its case, no blank ones, the first hundred', () => {

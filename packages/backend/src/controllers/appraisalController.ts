@@ -1,10 +1,12 @@
 import { Response } from 'express';
+import { shownXp } from '../lib/explorerRank';
 import { AuthRequest } from '../middleware/auth';
 import {
   createRequest,
   addPhotoUrl,
   submitResponse,
   calculateConsensus,
+  OwnAppraisalError,
   getRequest,
   getRequestsBySubmitter,
   getOpenRequests,
@@ -60,10 +62,10 @@ export const createAppraisalRequest = async (req: AuthRequest, res: Response) =>
 
     if (user.guildXp < appraisalXpCost) {
       return res.status(402).json({
-        message: `Insufficient XP. You offered ${appraisalXpCost} XP but only have ${user.guildXp} XP.`,
+        message: `Insufficient XP. You offered ${appraisalXpCost} XP but only have ${shownXp(user.guildXp)} XP.`,
         required: appraisalXpCost,
         minimum: MIN_APPRAISAL_XP,
-        current: user.guildXp,
+        current: shownXp(user.guildXp),
         cost: appraisalXpCost,
       });
     }
@@ -205,8 +207,8 @@ export const submitAppraisalResponse = async (
         reasoning,
       });
 
-      // Check if we should calculate consensus (5+ responses)
-      if (request.communityResponses.length + 1 >= 5) {
+      // Check if we should calculate consensus (5+ responses). There is one per request: a later answer is only added.
+      if (!request.consensus && request.communityResponses.length + 1 >= 5) {
         await calculateConsensus(requestId);
       }
 
@@ -217,6 +219,9 @@ export const submitAppraisalResponse = async (
         notHelpfulVotes: 0,
       });
     } catch (error: any) {
+      if (error instanceof OwnAppraisalError) {
+        return res.status(403).json({ message: error.message });
+      }
       if (
         error.message?.includes('Unique constraint failed') ||
         error.code === 'P2002'

@@ -10,7 +10,7 @@ import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import SaleCoverPhotoManager from '../../components/SaleCoverPhotoManager';
-import { changeCover, mergePhotos, NO_PHOTOS, parseStoredPhotos, photosChanged, savePhotoChanges, seenPhotos } from '../salePhotos';
+import { changeCover, mergePhotos, NO_PHOTOS, parseStoredPhotos, photosChanged, photosSentBefore, removePhoto, savePhotoChanges, seenPhotos } from '../salePhotos';
 
 const read = (name: string) => fs.readFileSync(path.join(__dirname, '../..', name), 'utf8');
 
@@ -90,6 +90,53 @@ test('and it says that they stay', () => {
   assert.match(html(['a', 'b']), /other photo stays when you change it/);
   assert.doesNotMatch(html(['a']), /other photo/);
   assert.match(html([]), /Click to upload a cover photo/);
+});
+
+test('every photo on edit-sale can be taken off, one at a time, and the others stay', async () => {
+  const api = server(['a', 'b', 'c']);
+  assert.deepEqual(await removePhoto(api, 's', 'b'), ['a', 'c']);
+  api.sale.photoUrls = ['a', 'c', 'd']; // added in another tab
+  assert.deepEqual(await removePhoto(api, 's', 'c'), ['a', 'd']);
+  assert.deepEqual(api.puts, [{ photoUrls: ['a', 'c'] }, { photoUrls: ['a', 'd'] }]);
+  const page = (photoUrls: string[]) =>
+    renderToStaticMarkup(React.createElement(SaleCoverPhotoManager, { saleId: 's', photoUrls, onPhotosChange: () => {} }));
+  const buttons = page(['a', 'b', 'c']).match(/aria-label="Remove [^"]+"/g);
+  assert.deepEqual(buttons, ['aria-label="Remove cover photo"', 'aria-label="Remove photo 2"', 'aria-label="Remove photo 3"']);
+  assert.match(page(['a', 'b']), /src="b"/);
+  assert.doesNotMatch(page(['a']), /Other photos/);
+  assert.match(read('pages/sales/[id].tsx'), /await removePhoto\(api, sale\.id, sale\.photoUrls\[indexToRemove\]\)/); // the thumbnails of the sale page
+});
+
+test('the remove buttons are there on a phone, which has no hover, and are 44px', () => {
+  const html = renderToStaticMarkup(React.createElement(SaleCoverPhotoManager, { saleId: 's', photoUrls: ['a', 'b'], onPhotosChange: () => {} }));
+  const buttons = html.match(/<button[^>]*aria-label="Remove[^>]*>/g)!;
+  assert.equal(buttons.length, 2);
+  for (const button of buttons) {
+    assert.match(button, / w-11 h-11 /);
+    assert.doesNotMatch(button, /[" ]opacity-0/);
+  }
+  const { plugins } = require('../../tailwind.config.js');
+  const variants: Record<string, string> = {};
+  for (const plugin of plugins) plugin({ addVariant: (name: string, rule: string) => { variants[name] = rule; } });
+  assert.equal(variants['can-hover'], '@media (hover: hover) and (pointer: fine)');
+  // The same mistake anywhere else: hidden until hover, for everybody.
+  const files = ['pages', 'components'].flatMap((dir) =>
+    (fs.readdirSync(path.join(__dirname, '../..', dir), { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx')).map((f) => `${dir}/${f}`));
+  assert.ok(files.length > 300, String(files.length));
+  assert.deepEqual(files.filter((f) => /["'` ]opacity-0 (?:[^"'`]* )?group-hover:opacity-100/.test(read(f))), []);
+});
+
+test('the first save worked but its answer got lost: a photo removed since is taken off', async () => {
+  const has = ['a', 'b'];
+  const again = async (urls: string[], sent: string[]) => {
+    const api = server(has);
+    await savePhotoChanges(api, 's', photosSentBefore({ urls, saved: [] }, sent, has), has);
+    return api.sale.photoUrls;
+  };
+  assert.deepEqual(await again(['a'], ['a', 'b']), ['a']); // b came back
+  assert.deepEqual(await again(['a', 'b'], ['a', 'b']), ['a', 'b']);
+  assert.deepEqual(await again(['a', 'b', 'c'], ['a', 'b', 'c']), ['a', 'b', 'c']); // c was added before the second try, which got lost too
+  assert.deepEqual(await again(['a'], []), ['a', 'b']); // not from here: stays
 });
 
 test('both pages save through this, and never send the whole list along with the sale', () => {

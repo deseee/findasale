@@ -8,18 +8,36 @@
 import { prisma } from '../lib/prisma';
 import { categoryPatterns, escapeLike } from '../utils/categoryFilter';
 import { conditionFilterValues, canonicalConditionCounts } from '../utils/conditionFilter';
+import { shownRarity, type RarityFilter } from '../utils/rarityFilter';
+import { LEGENDARY_EARLY_ACCESS_HOURS, RARE_EARLY_ACCESS_HOURS, viewerEarlyAccess, type EarlyAccess } from '../lib/saleLocationPrivacy';
 
-// 2026-10-13: public search never lists or counts an item still inside an early-access window (Hunt Pass
-// embargo, fresh RARE / LEGENDARY rarity delay, Legendary before legendaryVisibleAt). SQL mirror of
-// notEmbargoedForPublicWhere (lib/saleLocationPrivacy).
-const NOT_EMBARGOED_SQL = `
-      AND (i."earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= NOW())
-      AND NOT (i.rarity = 'LEGENDARY' AND i."createdAt" > NOW() - INTERVAL '12 hours')
-      AND NOT (i.rarity = 'RARE' AND i."createdAt" > NOW() - INTERVAL '6 hours')
-      AND NOT (i."isLegendary" = true AND i."legendaryVisibleAt" IS NOT NULL AND i."legendaryVisibleAt" > NOW())`;
+/**
+ * Early access: search never lists or counts an item this viewer still has to wait for (Hunt Pass embargo, fresh RARE /
+ * LEGENDARY rarity delay, Legendary before legendaryVisibleAt). SQL mirror of notEmbargoedForViewerWhere
+ * (lib/saleLocationPrivacy). No viewer: the public rule. A Hunt Pass: nothing is held, so nothing is added.
+ * `at` is the SQL of the time the holds are read at: the real time, or a bound value cast to timestamp.
+ */
+export function notEmbargoedSql(viewer?: unknown, at = 'NOW()'): string {
+  return notEmbargoedAccessSql(viewerEarlyAccess(viewer), at);
+}
 
-/** Every item the public may see, as i, with its sale s and its seller o. Every raw query on public items starts here. */
-export const PUBLIC_ITEMS_SQL = `
+function notEmbargoedAccessSql({ everything, headStartHours }: EarlyAccess, at: string): string {
+  if (everything) return '';
+  const hours = Math.trunc(headStartHours); // from utils/rankUtils, never from the request
+  const legendary = `(i."isLegendary" = true OR i.rarity = 'LEGENDARY')`;
+  const legendaryAt = hours > 0 ? `${at} + INTERVAL '${hours} hours'` : at; // a hold that ends by then is over for them
+  return `
+      AND (i."earlyAccessUntil" IS NULL OR i."earlyAccessUntil" <= ${at}${hours > 0 ? ` OR (${legendary} AND i."earlyAccessUntil" <= ${legendaryAt})` : ''})
+      AND NOT (i.rarity = 'LEGENDARY' AND i."legendaryVisibleAt" IS NULL AND i."createdAt" > ${at} - INTERVAL '${LEGENDARY_EARLY_ACCESS_HOURS - hours} hours')
+      AND NOT (i.rarity = 'RARE' AND i."createdAt" > ${at} - INTERVAL '${RARE_EARLY_ACCESS_HOURS} hours')
+      AND NOT (${legendary} AND i."legendaryVisibleAt" IS NOT NULL AND i."legendaryVisibleAt" > ${legendaryAt})`;
+}
+
+/**
+ * Every item this viewer may see (no viewer: the public), as i, with its sale s and its seller o. Every raw query on
+ * public items starts here. A member's answer is personal: never let a shared cache keep it.
+ */
+export const publicItemsSql = (viewer?: unknown): string => `
     FROM "Item" i
     JOIN "Sale" s ON i."saleId" = s.id
     JOIN "Organizer" o ON s."organizerId" = o.id
@@ -30,13 +48,20 @@ export const PUBLIC_ITEMS_SQL = `
       AND i."isActive" = true
       AND i."draftStatus" = 'PUBLISHED'
       AND i."listingType" IS DISTINCT FROM 'CONSIGNOR_TAG'
-      AND i."inInventory" = false${NOT_EMBARGOED_SQL}`;
+      AND i."inInventory" = false${notEmbargoedSql(viewer)}`;
+
+const RARITY_SQL: Record<RarityFilter, string> = {
+  LEGENDARY: `AND (i."isLegendary" = true OR i.rarity = 'LEGENDARY')`,
+  RARE: `AND i.rarity = 'RARE' AND i."isLegendary" = false`,
+  RARE_OR_LEGENDARY: `AND (i."isLegendary" = true OR i.rarity IN ('RARE', 'LEGENDARY'))`,
+};
 
 export interface SearchQuery {
   q?: string;
   /** A shopper's category name, or several: an item in any of them matches. */
   category?: string | string[];
   condition?: string;
+  rarity?: RarityFilter;
   saleId?: string;
   saleType?: string;
   saleSubtype?: string;
@@ -52,6 +77,8 @@ export interface SearchQuery {
   offset?: number;
   /** The time sale dates are held against. Early access is always held against the real time. */
   now?: Date;
+  /** The signed-in member asking (req.user). Their results are personal: never let a shared cache keep them. */
+  viewer?: unknown;
 }
 
 export interface ItemSearchResult {
@@ -63,6 +90,8 @@ export interface ItemSearchResult {
   condition: string | null;
   /** Grade letter for used goods (shown to shoppers as plain words); null when not graded. */
   conditionGrade: string | null;
+  /** The badge on the card. An item its organizer marked Legendary is LEGENDARY here. */
+  rarity: string | null;
   saleId: string;
   organizerId: string;
   businessName: string;
@@ -118,18 +147,19 @@ function hasWords(q: string, tsquery: string, bind: (value: string) => string): 
 }
 
 /**
- * How the index looks for q: whole words. When no public item has them, the last one counts as the start of a word, so
+ * How the index looks for q: whole words. When no item has them, the last one counts as the start of a word, so
  * "lampsh" finds a lampshade. The other filters have no say in this, so ticking one never changes which items the text
- * means.
+ * means. Only the items this viewer may see are asked: an item held for the public never changes what the public finds,
+ * and one a member still waits for never changes what that member finds.
  */
-async function indexMatch(q: string): Promise<TextMatch> {
+async function indexMatch(q: string, viewer: unknown): Promise<TextMatch> {
   const whole: TextMatch = { q, index: { fn: 'plainto_tsquery', words: q } };
   const words = q.match(/[\p{L}\p{N}]+/gu);
   if (!words) return whole;
   const { params, bind } = boundValues();
   const wordsMatch = hasWords(q, `plainto_tsquery('english', ${bind(q)})`, bind);
   const [row] = await prisma.$queryRawUnsafe<{ found: boolean }[]>(
-    `SELECT EXISTS (SELECT 1 ${PUBLIC_ITEMS_SQL}
+    `SELECT EXISTS (SELECT 1 ${publicItemsSql(viewer)}
       AND (${wordsMatch})) AS found`,
     ...params,
   );
@@ -137,11 +167,15 @@ async function indexMatch(q: string): Promise<TextMatch> {
 }
 
 /** Works out the text match once and runs the whole search with it. If the index fails, all of it runs on ILIKE. */
-async function withTextMatch<T>(q: string | undefined, run: (text: TextMatch | null) => Promise<T>): Promise<T> {
+async function withTextMatch<T>(
+  q: string | undefined,
+  viewer: unknown,
+  run: (text: TextMatch | null) => Promise<T>,
+): Promise<T> {
   const text = (q ?? '').trim();
   if (!text) return run(null);
   try {
-    return await run(await indexMatch(text));
+    return await run(await indexMatch(text, viewer));
   } catch (err) {
     // The index might not exist yet on this environment
     console.warn('[itemSearch] FTS failed, falling back to ILIKE:', (err as Error).message);
@@ -155,7 +189,7 @@ async function withTextMatch<T>(q: string | undefined, run: (text: TextMatch | n
 /** The items a search finds. `leaveOut` drops one filter, for the counts beside that filter's own choices. */
 function matching(query: SearchQuery, text: TextMatch | null, leaveOut?: 'category' | 'condition' | 'price') {
   const { params, bind } = boundValues();
-  const sql = [PUBLIC_ITEMS_SQL];
+  const sql = [publicItemsSql(query.viewer)];
   let score = 'NULL';
 
   if (text) {
@@ -173,7 +207,7 @@ function matching(query: SearchQuery, text: TextMatch | null, leaveOut?: 'catego
         OR s.tags @> ARRAY[${tag}])`);
   }
 
-  const { category, condition, saleId, saleType, saleSubtype, saleStatus, priceMin, priceMax, sort, now = new Date() } = query;
+  const { category, condition, rarity, saleId, saleType, saleSubtype, saleStatus, priceMin, priceMax, sort, now = new Date() } = query;
   const notOver = query.notOver || sort === 'ending_soon';
   const categories = [category ?? []].flat().filter((name) => name.trim());
   if (categories.length > 0 && leaveOut !== 'category') {
@@ -186,6 +220,7 @@ function matching(query: SearchQuery, text: TextMatch | null, leaveOut?: 'catego
   // old bookmarked links still resolve. Case-insensitive; see utils/conditionFilter.ts.
   const conditionValues = leaveOut === 'condition' ? null : conditionFilterValues(condition);
   if (conditionValues) sql.push(`AND UPPER(i.condition) IN (${conditionValues.map(bind).join(', ')})`);
+  if (rarity) sql.push(RARITY_SQL[rarity]);
   if (saleId) sql.push(`AND i."saleId" = ${bind(saleId)}`);
   if (saleType) sql.push(`AND s."saleType" = ${bind(saleType)}`);
   if (saleSubtype) sql.push(`AND s."saleSubtype" = ${bind(saleSubtype)}`);
@@ -279,11 +314,11 @@ async function findFacets(query: SearchQuery, text: TextMatch | null): Promise<S
 // ---------------------------------------------------------------------------
 export async function searchItems(query: SearchQuery): Promise<SearchResponse> {
   const search = { ...query, now: query.now ?? new Date() }; // one time for all of it
-  return withTextMatch(query.q, async (text) => {
+  return withTextMatch(query.q, query.viewer, async (text) => {
     const [rows, total, facets] = await Promise.all([
       findRows<any>(
-        `i.id, i.title, i.price, i."photoUrls", i.category, i.condition, i."conditionGrade", i."saleId",
-      s."organizerId", o."businessName"`,
+        `i.id, i.title, i.price, i."photoUrls", i.category, i.condition, i."conditionGrade", i.rarity::text AS rarity,
+      i."isLegendary", i."saleId", s."organizerId", o."businessName"`,
         search,
         text,
       ),
@@ -309,7 +344,7 @@ export interface ItemIds {
 /** Only what is asked for is looked up; the rest comes back empty. */
 export async function searchItemIds(query: SearchQuery, want: { items?: boolean; sales?: boolean }): Promise<ItemIds> {
   const search = { ...query, now: query.now ?? new Date() };
-  return withTextMatch(query.q, async (text) => {
+  return withTextMatch(query.q, query.viewer, async (text) => {
     const [rows, total, saleIds] = await Promise.all([
       want.items ? findRows<{ id: string }>('i.id', search, text) : [],
       want.items ? countMatches(search, text) : 0,
@@ -319,12 +354,49 @@ export async function searchItemIds(query: SearchQuery, want: { items?: boolean;
   });
 }
 
-/** The items listed after a time that a search text finds, newest first, for saved search alerts. */
-export async function newItemIdsFor(q: string, since: Date): Promise<string[]> {
-  return withTextMatch(q, async (text) => {
-    const { sql, params, bind } = matching({}, text);
+/**
+ * When an item was first public is in Item.legendaryVisibleAt: that moment itself, or for a Legendary item the end of its
+ * hold. These are the values above which it was first public after `since`. Items that were public before the column was
+ * filled in all carry the time of that backfill, which says nothing, so only stamps from after it (stampedSince) count.
+ */
+export function newlyPublicFrom(since: Date, stampedSince?: Date | null): { plain: Date; legendary: Date } | null {
+  if (!stampedSince) return null;
+  const plain = since > stampedSince ? since : stampedSince;
+  return { plain, legendary: new Date(plain.getTime() + LEGENDARY_EARLY_ACCESS_HOURS * 3600000) };
+}
+
+/**
+ * The items a search text finds that are new to this member since a time, newest first, for saved search alerts: listed
+ * after it, first public after it, or still held for them at that time and open to them now (see newForMemberWhere in
+ * savedSearchController). accessThen is what they could see early at that time.
+ * All of them: the alert is only sent once, so one left out here would never be announced.
+ */
+export async function newItemIdsFor(
+  q: string,
+  since: Date,
+  viewer?: unknown,
+  stampedSince?: Date | null,
+  accessThen: EarlyAccess = viewerEarlyAccess(viewer, since),
+): Promise<string[]> {
+  return withTextMatch(q, viewer, async (text) => {
+    const { sql, params, bind } = matching({ viewer }, text);
+    const at = `${bind(since)}::timestamp`;
+    const { everything } = accessThen;
+    const from = newlyPublicFrom(since, stampedSince);
+    const legendary = `(i."isLegendary" = true OR i.rarity = 'LEGENDARY')`;
+    let heldThen = '';
+    if (!everything) {
+      heldThen = `NOT (true${notEmbargoedAccessSql(accessThen, at)})`;
+      // The backfill gave every older Legendary item the time it ran, as if it had been held until then
+      if (stampedSince && stampedSince > since) {
+        heldThen = `(${heldThen} AND (NOT ${legendary} OR i."legendaryVisibleAt" IS NULL OR i."legendaryVisibleAt" > ${bind(stampedSince)}::timestamp))`;
+      }
+      heldThen = ` OR ${heldThen}`;
+    }
+    const published = from ? ` OR (NOT ${legendary} AND i."legendaryVisibleAt" > ${bind(from.plain)}::timestamp AND i."legendaryVisibleAt" <= NOW())` : '';
+    const publishedLegendary = from && everything ? ` OR (${legendary} AND i."legendaryVisibleAt" > ${bind(from.legendary)}::timestamp)` : '';
     const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
-      `SELECT i.id ${sql} AND i."createdAt" > ${bind(since)} ORDER BY i."createdAt" DESC, i.id LIMIT ${bind(MAX_IDS)}`,
+      `SELECT i.id ${sql} AND (i."createdAt" > ${at}${heldThen}${published}${publishedLegendary}) ORDER BY i."createdAt" DESC, i.id`,
       ...params,
     );
     return rows.map((row) => row.id);
@@ -363,6 +435,7 @@ function mapRow(row: any): ItemSearchResult {
     category: row.category ?? null,
     condition: row.condition ?? null,
     conditionGrade: row.conditionGrade ?? null,
+    rarity: shownRarity(row) ?? null,
     saleId: row.saleId,
     organizerId: row.organizerId,
     businessName: row.businessName,
@@ -371,7 +444,7 @@ function mapRow(row: any): ItemSearchResult {
 }
 
 // ---------------------------------------------------------------------------
-// getItemCategories: every stored category with its item count (GET /api/items/categories)
+// getItemCategories: every stored category with its item count, for everyone (GET /api/items/categories)
 // ---------------------------------------------------------------------------
 export async function getItemCategories(): Promise<Record<string, number>> {
   const rows = await countBy('category', {}, null);

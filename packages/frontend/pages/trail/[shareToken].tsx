@@ -5,6 +5,7 @@ import { usePublicTrail } from '../../hooks/useTrails';
 import { useAuth } from '../../components/AuthContext';
 import EmptyState from '../../components/EmptyState';
 import Skeleton from '../../components/Skeleton';
+import { loginPath } from '../../lib/loginArrival';
 
 export default function PublicTrailPage() {
   const { user } = useAuth();
@@ -133,7 +134,7 @@ export default function PublicTrailPage() {
                 Create your own treasure trails to plan your sale adventures!
               </p>
               <a
-                href="/login"
+                href={loginPath(router.asPath)}
                 className="inline-block px-4 py-2 bg-blue-600 dark:bg-blue-500 text-white rounded-lg hover:bg-blue-700 dark:hover:bg-blue-600 font-semibold transition"
               >
                 Sign In to Create Trails

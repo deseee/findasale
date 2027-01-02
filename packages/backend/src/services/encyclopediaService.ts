@@ -113,10 +113,12 @@ export async function listEntries(
     ];
   }
 
-  const orderBy =
+  const orderBy = [
     sort === 'popular' ? { helpfulVotes: { _count: 'desc' as const } } :
     sort === 'trending' ? { updatedAt: 'desc' as const } :
-    { createdAt: 'desc' as const };
+    { createdAt: 'desc' as const },
+    { id: 'desc' as const },
+  ];
 
   const [entries, total] = await Promise.all([
     prisma.encyclopediaEntry.findMany({

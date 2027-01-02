@@ -142,7 +142,7 @@ const OffPlatformSalesPage = () => {
                         {formatDate(entry.createdAt)}
                       </p>
                       {noteParts.length > 0 && (
-                        <p className="text-xs text-warm-500 dark:text-warm-500 mt-1 truncate">
+                        <p className="text-xs text-warm-500 dark:text-warm-400 mt-1 truncate">
                           {noteParts.join(' \u00b7 ')}
                         </p>
                       )}

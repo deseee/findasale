@@ -130,7 +130,7 @@ function ExplorerProfilePage() {
               <div className="flex items-center gap-3">
                 <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100">Explorer Profile 🗺️</h1>
                 {passport && (
-                  <div className="bg-[#8fb897] text-white rounded-full px-4 py-2 font-semibold">
+                  <div className="bg-sage-600 text-white rounded-full px-4 py-2 font-semibold">
                     {passport.totalFinds} finds
                   </div>
                 )}
@@ -183,7 +183,7 @@ function ExplorerProfilePage() {
                  aria-label="e.g., mid-century modern" />
                 <button
                   onClick={handleAddSpecialty}
-                  className="px-4 py-2 bg-[#8fb897] text-white rounded-lg hover:bg-[#7ba680] font-medium flex-shrink-0"
+                  className="px-4 py-2 bg-sage-600 text-white rounded-lg hover:bg-sage-700 font-medium flex-shrink-0"
                 >
                   Add
                 </button>
@@ -197,7 +197,7 @@ function ExplorerProfilePage() {
                     {specialty}
                     <button
                       onClick={() => handleRemoveSpecialty(specialty)}
-                      className="font-bold text-[#8fb897] hover:text-[#5a6f65]"
+                      className="font-bold text-sage-600 hover:text-sage-700"
                     >
                       ×
                     </button>
@@ -250,7 +250,7 @@ function ExplorerProfilePage() {
                  aria-label="e.g., eames, pyrex, walnut" />
                 <button
                   onClick={handleAddKeyword}
-                  className="px-4 py-2 bg-[#8fb897] text-white rounded-lg hover:bg-[#7ba680] font-medium"
+                  className="px-4 py-2 bg-sage-600 text-white rounded-lg hover:bg-sage-700 font-medium"
                 >
                   Add
                 </button>
@@ -264,7 +264,7 @@ function ExplorerProfilePage() {
                     {keyword}
                     <button
                       onClick={() => handleRemoveKeyword(keyword)}
-                      className="font-bold text-[#8fb897] hover:text-[#5a6f65]"
+                      className="font-bold text-sage-600 hover:text-sage-700"
                     >
                       ×
                     </button>
@@ -277,7 +277,7 @@ function ExplorerProfilePage() {
             <button
               onClick={handleSavePassport}
               disabled={isUpdating}
-              className="w-full md:w-auto px-8 py-3 bg-[#8fb897] text-white rounded-lg hover:bg-[#7ba680] font-medium disabled:opacity-50"
+              className="w-full md:w-auto px-8 py-3 bg-sage-600 text-white rounded-lg hover:bg-sage-700 font-medium disabled:opacity-50"
             >
               {isUpdating ? 'Saving...' : 'Save Profile'}
             </button>
@@ -296,7 +296,7 @@ function ExplorerProfilePage() {
                 <p className="text-gray-600 dark:text-gray-400 mb-2">
                   No matches yet
                 </p>
-                <p className="text-sm text-gray-500 dark:text-gray-500 max-w-md mx-auto">
+                <p className="text-sm text-gray-500 dark:text-gray-400 max-w-md mx-auto">
                   Matches are sales featuring items that match your Explorer Profile interests. Complete your profile to start seeing recommendations.
                 </p>
               </div>
@@ -317,7 +317,7 @@ function ExplorerProfilePage() {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-gray-400">
+                        <div className="w-full h-full flex items-center justify-center text-gray-500 dark:text-gray-400">
                           No image
                         </div>
                       )}
@@ -327,7 +327,7 @@ function ExplorerProfilePage() {
                         {item.title}
                       </h3>
                       {item.price && (
-                        <p className="text-[#8fb897] font-bold mt-1">${item.price.toFixed(2)}</p>
+                        <p className="text-sage-600 dark:text-sage-300 font-bold mt-1">${item.price.toFixed(2)}</p>
                       )}
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">{item.sale.title}</p>
                     </div>

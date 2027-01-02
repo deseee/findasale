@@ -148,7 +148,7 @@ const InventoryItemCard: React.FC<InventoryItemCardProps> = ({
             {/* 2026-10-29: only a live markdown shows was/now (a manual price or a "Keep out of automatic markdowns" save clears it) */}
             {markdownApplied !== false && priceBeforeMarkdown && priceBeforeMarkdown > price ? (
               <>
-                <span className="text-sm line-through text-gray-400 dark:text-gray-500">
+                <span className="text-sm line-through text-gray-500 dark:text-gray-400">
                   ${priceBeforeMarkdown.toFixed(2)}
                 </span>
                 <span className="text-lg font-bold text-green-600 dark:text-green-400">
@@ -169,7 +169,7 @@ const InventoryItemCard: React.FC<InventoryItemCardProps> = ({
             <button
               onClick={(e) => { e.stopPropagation(); onPull?.(); }}
               disabled={isLoading}
-              className="flex-1 flex items-center justify-center gap-1 bg-[#8FB897] hover:bg-[#7BA380] text-white text-xs font-semibold py-2 rounded transition-colors disabled:opacity-50"
+              className="flex-1 flex items-center justify-center gap-1 bg-sage-600 hover:bg-sage-700 text-white text-xs font-semibold py-2 rounded transition-colors disabled:opacity-50"
             >
               <Copy size={14} />
               Pull to Sale

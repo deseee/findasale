@@ -85,14 +85,14 @@ const SalesNearYou: React.FC = () => {
                   Upcoming
                 </span>
               </div>
-              <p className="text-xs text-warm-600 mb-2 line-clamp-1">
+              <p className="text-xs text-warm-600 dark:text-warm-400 mb-2 line-clamp-1">
                 {sale.organizer?.businessName || sale.organizerName || sale.saleType || 'Sale'}
               </p>
               <p className="text-xs text-warm-500 mb-2">
                 Starts {formatDistanceToNow(parseISO(sale.startDate), { addSuffix: true })}
               </p>
               {formatPublicLocation(sale) && (
-                <p className="text-xs text-warm-600 truncate">
+                <p className="text-xs text-warm-600 dark:text-warm-400 truncate">
                   📍 {formatPublicLocation(sale)}
                 </p>
               )}

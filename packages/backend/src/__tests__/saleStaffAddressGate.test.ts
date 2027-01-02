@@ -97,6 +97,13 @@ describe('GET /sales/:id: staff address + approach notes', () => {
     expect(res.body.safetyNotes).toBe('No strollers upstairs'); // safety disclosure stays public
   });
 
+  it('staff see an item inside its early-access window like the owner does; a shopper does not', async () => {
+    const held = { id: 'held', title: 'Held lamp', createdAt: new Date(), rarity: 'LEGENDARY', isLegendary: false, legendaryVisibleAt: null, earlyAccessUntil: null };
+    expect((await run(STAFF, { items: [{ ...held }] })).body.items.map((i: any) => i.id)).toEqual(['held']);
+    expect((await run(SHOPPER, { items: [{ ...held }] })).body.items).toEqual([]);
+    expect((await run(undefined, { items: [{ ...held }] })).body.items).toEqual([]);
+  });
+
   it('anonymous viewer: notes removed', async () => {
     const res = await run(undefined);
     expect(res.body.notes).toBeNull();

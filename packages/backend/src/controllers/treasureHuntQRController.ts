@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
-import { awardXp, XP_AWARDS, checkDailyXpCap, computeTreasureHuntScanXp } from '../services/xpService';
+import { awardCappedXp, XP_AWARDS, computeTreasureHuntScanXp, xpLimitMessage } from '../services/xpService';
+import { isOwnSaleForXp, noSaleVisitXpMessage } from '../services/saleVisitXpService';
 import { checkQrScan, qrScanRejectionBody } from '../services/qrScanGuardService'; // sale window, rate limits, radius and impossible-speed guard (2026-09-29)
 import { parseBodyLatitude, parseBodyLongitude, parseBodyAccuracyMeters } from '../utils/qrScanGuards';
 
@@ -237,7 +238,7 @@ export async function markClueFound(req: AuthRequest, res: Response) {
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
       select: {
-        id: true, lat: true, lng: true, status: true, deletedAt: true, startDate: true, endDate: true,
+        id: true, organizerId: true, lat: true, lng: true, status: true, deletedAt: true, startDate: true, endDate: true,
         organizer: { select: { timezone: true } },
       },
     });
@@ -324,25 +325,29 @@ export async function markClueFound(req: AuthRequest, res: Response) {
       },
     });
 
-    // Award XP for the clue (respecting daily cap: 100 XP/day, 150 with Hunt Pass)
-    // Uses shared computeTreasureHuntScanXp helper: rank multiplier + Hunt Pass +10% bonus
+    // Award XP for the clue, inside the daily and monthly limit that clues and item scans share (TREASURE_HUNT_SCAN in
+    // DAILY_XP_CAPS and MONTHLY_XP_CAPS). Uses shared computeTreasureHuntScanXp helper: rank multiplier + Hunt Pass +10% bonus
+    // A sale you run yourself: the find counts, the XP does not.
+    const ownSale = await isOwnSaleForXp(req.user.id, sale);
     let xpEarned = 0;
     let rankIncreased = false;
     let newRank: string | undefined;
+    let limitMessage: string | null = null;
     try {
-      const dailyRemaining = await checkDailyXpCap(req.user.id, 'TREASURE_HUNT_SCAN');
-      const multipliedXp = await computeTreasureHuntScanXp(req.user.id, req.user.explorerRank ?? 'INITIATE');
-      const xpToAward = Math.min(multipliedXp, dailyRemaining);
-      if (xpToAward > 0) {
-        const xpResult = await awardXp(req.user.id, 'TREASURE_HUNT_SCAN', xpToAward, {
+      if (!ownSale) {
+        const userId = req.user.id;
+        const multipliedXp = await computeTreasureHuntScanXp(userId, req.user.explorerRank ?? 'INITIATE');
+        const xpResult = await awardCappedXp(userId, 'TREASURE_HUNT_SCAN', multipliedXp, {
           saleId,
           description: `Treasure Hunt QR Clue found: ${clueId}`,
           preMultipliedHuntPassXp: true,
         });
-        xpEarned = xpToAward;
         if (xpResult) {
+          xpEarned = xpResult.xpAwarded;
           rankIncreased = xpResult.rankIncreased;
           newRank = xpResult.newRank;
+        } else {
+          limitMessage = await xpLimitMessage(userId, 'TREASURE_HUNT_SCAN');
         }
       }
     } catch (err) {
@@ -366,35 +371,21 @@ export async function markClueFound(req: AuthRequest, res: Response) {
     let bonusNewRank: string | undefined;
     const completed = userScans >= totalClues;
 
-    if (completed) {
-      // Check if user has already received completion bonus for this sale
-      const alreadyCompleted = await prisma.pointsTransaction.findFirst({
-        where: {
-          userId: req.user.id,
-          type: 'TREASURE_HUNT_COMPLETION',
+    if (completed && !ownSale) {
+      // Completion bonus: once per hunt, up to MONTHLY_XP_CAPS.TREASURE_HUNT_COMPLETION a month. Checked and paid under the
+      // member's XP lock, so two last clues at once cannot pay it twice
+      try {
+        const bonusResult = await awardCappedXp(req.user.id, 'TREASURE_HUNT_COMPLETION', XP_AWARDS.TREASURE_HUNT_COMPLETION, {
           saleId,
-        },
-      });
-
-      if (!alreadyCompleted) {
-        // Award completion bonus XP (one-time per hunt, subject to daily cap)
-        try {
-          const dailyRemaining = await checkDailyXpCap(req.user.id, 'TREASURE_HUNT_COMPLETION');
-          const bonusToAward = Math.min(XP_AWARDS.TREASURE_HUNT_COMPLETION, dailyRemaining);
-          if (bonusToAward > 0) {
-            bonusXp = bonusToAward;
-            const bonusResult = await awardXp(req.user.id, 'TREASURE_HUNT_COMPLETION', bonusToAward, {
-              saleId,
-              description: `Treasure Hunt QR completed: ${saleId}`,
-            });
-            if (bonusResult) {
-              bonusRankIncreased = bonusResult.rankIncreased;
-              bonusNewRank = bonusResult.newRank;
-            }
-          }
-        } catch (err) {
-          console.warn('[treasureHuntQR] Failed to award completion bonus XP:', err);
+          description: `Treasure Hunt QR completed: ${saleId}`,
+        }, 'sale');
+        if (bonusResult) {
+          bonusXp = bonusResult.xpAwarded;
+          bonusRankIncreased = bonusResult.rankIncreased;
+          bonusNewRank = bonusResult.newRank;
         }
+      } catch (err) {
+        console.warn('[treasureHuntQR] Failed to award completion bonus XP:', err);
       }
     }
 
@@ -409,6 +400,7 @@ export async function markClueFound(req: AuthRequest, res: Response) {
       totalProgress: `${userScans}/${totalClues}`,
       rankIncreased: finalRankIncreased,
       newRank: finalNewRank,
+      ...(ownSale ? { noXpMessage: noSaleVisitXpMessage('OWN_SALE') } : limitMessage ? { noXpMessage: limitMessage } : {}),
     });
   } catch (err) {
     console.error('POST /sales/:saleId/treasure-hunt-qr/:clueId/found error:', err);

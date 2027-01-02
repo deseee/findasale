@@ -32,7 +32,7 @@ export const getClearanceItems = async (req: Request, res: Response) => {
         where,
         skip,
         take: limit,
-        orderBy: { price: 'asc' },
+        orderBy: [{ price: 'asc' }, { id: 'asc' }],
         select: {
           id: true,
           title: true,

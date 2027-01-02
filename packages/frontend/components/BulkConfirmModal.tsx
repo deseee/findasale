@@ -85,11 +85,11 @@ const BulkConfirmModal: React.FC<BulkConfirmModalProps> = ({
         </h3>
 
         {/* Summary */}
-        <p className="text-warm-700 mb-4 text-sm">
+        <p className="text-warm-700 dark:text-warm-300 mb-4 text-sm">
           This will affect <span className="font-semibold">{affectedCount}</span>{' '}
           item{affectedCount !== 1 ? 's' : ''}.
           {isDestructive && (
-            <span className="block mt-2 text-red-700 font-medium">
+            <span className="block mt-2 text-red-700 dark:text-red-300 font-medium">
               ⚠️ This action cannot be undone.
             </span>
           )}
@@ -121,7 +121,7 @@ const BulkConfirmModal: React.FC<BulkConfirmModalProps> = ({
           <button
             onClick={onCancel}
             disabled={loading || previewLoading}
-            className="px-4 py-2 border border-warm-300 text-warm-700 rounded hover:bg-warm-50 disabled:opacity-50 transition-colors"
+            className="px-4 py-2 border border-warm-300 text-warm-700 dark:text-warm-300 rounded hover:bg-warm-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
           >
             Cancel
           </button>
@@ -130,7 +130,7 @@ const BulkConfirmModal: React.FC<BulkConfirmModalProps> = ({
             <button
               onClick={handlePreview}
               disabled={loading || previewLoading}
-              className="px-4 py-2 border border-amber-300 text-amber-700 rounded hover:bg-amber-50 disabled:opacity-50 transition-colors"
+              className="px-4 py-2 border border-amber-300 text-amber-700 dark:text-amber-300 rounded hover:bg-amber-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
             >
               {previewLoading ? 'Loading...' : 'Preview'}
             </button>

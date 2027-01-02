@@ -74,6 +74,7 @@ export const discoverHubs = async (req: Request, res: Response) => {
       // P1-C: Cap at 500 hubs to prevent unbounded memory consumption
       const allHubs = await prisma.saleHub.findMany({
         where: { isActive: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         take: 500,
         include: {
           _count: { select: { vendorBooths: { where: { deletedAt: null, isHubOwnerBooth: false } } } },
@@ -114,6 +115,7 @@ export const discoverHubs = async (req: Request, res: Response) => {
     // Mirrors the pattern the lat/lng branch above already uses (take: 500 + in-memory slice).
     const allActiveHubs = await prisma.saleHub.findMany({
       where: { isActive: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 500,
       include: {
         _count: { select: { vendorBooths: { where: { deletedAt: null, isHubOwnerBooth: false } } } },

@@ -80,9 +80,16 @@ export async function recordUnansweredHuntPassSignup(userId: string, charge: Cha
   }
 }
 
+/** Hunt Pass sign-up charges Square never answered. */
+export const UNANSWERED_SIGNUP_WHERE = {
+  kind: 'HUNT_PASS_SIGNUP',
+  status: 'PENDING',
+  failureReason: { startsWith: UNANSWERED_PREFIX },
+} as const;
+
 export async function findUnansweredHuntPassSignup(userId: string): Promise<{ id: string; charge: ChargeStoredCardParams } | null> {
   const row = await prisma.organizerBillingCharge.findFirst({
-    where: { organizerId: userId, kind: 'HUNT_PASS_SIGNUP', status: 'PENDING', failureReason: { startsWith: UNANSWERED_PREFIX } },
+    where: { organizerId: userId, ...UNANSWERED_SIGNUP_WHERE },
     select: { id: true, tier: true, failureReason: true },
   });
   const unanswered = row && readUnansweredCharge(row);

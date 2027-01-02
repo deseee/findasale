@@ -38,6 +38,7 @@ interface Sale {
   zip: string;
   startDate: string;
   endDate: string;
+  isOngoing?: boolean; // a storefront: always open
   saleTimeZone?: string;
   datesAreDayOnly?: boolean;
   photoUrls: string[];
@@ -190,7 +191,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer, endedSaleIds = [] }:
   );
 
   const isPastSale = (s: Sale): boolean =>
-    clientNow ? new Date(s.endDate) < clientNow : endedSaleIds.includes(s.id);
+    !s.isOngoing && (clientNow ? new Date(s.endDate) < clientNow : endedSaleIds.includes(s.id));
   const upcomingSales = organizer.sales.filter(s => !isPastSale(s));
   const pastSales = organizer.sales.filter(isPastSale);
 
@@ -340,7 +341,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer, endedSaleIds = [] }:
                       </svg>
                       <span className="absolute text-sm font-bold text-orange-500">28%</span>
                     </div>
-                    <span className="text-xs text-gray-400 text-center leading-tight">Profile<br/>complete</span>
+                    <span className="text-xs text-gray-500 dark:text-gray-400 text-center leading-tight">Profile<br/>complete</span>
                   </div>
                 )}
               </div>
@@ -615,7 +616,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer, endedSaleIds = [] }:
               <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-24 bg-gradient-to-r from-transparent to-white dark:to-gray-800" />
               <div className="absolute right-3 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1">
                 <span className="text-lg">🔒</span>
-                <span className="text-xs text-gray-400 text-center leading-tight">Claim to<br/>unlock</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400 text-center leading-tight">Claim to<br/>unlock</span>
               </div>
             </div>
           </section>
@@ -648,7 +649,7 @@ const OrganizerProfilePage = ({ organizer: staticOrganizer, endedSaleIds = [] }:
         {organizer.sales.length === 0 && (
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 sm:p-8 text-center">
             <p className="text-warm-500 dark:text-warm-400">No sales listed yet.</p>
-            <p className="text-sm text-warm-400 dark:text-warm-500 mt-2">Check back soon for upcoming sales.</p>
+            <p className="text-sm text-warm-500 dark:text-warm-400 mt-2">Check back soon for upcoming sales.</p>
           </div>
         )}
 
@@ -753,7 +754,7 @@ const UnclaimedReviewsSection = () => (
         </div>
         <div>
           <div className="text-yellow-400 text-sm tracking-wide">★★★★☆</div>
-          <div className="text-xs text-gray-400 mt-0.5">2 weeks ago</div>
+          <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">2 weeks ago</div>
         </div>
       </div>
       <p
@@ -857,7 +858,7 @@ const SaleCard = ({ sale }: { sale: Sale }) => {
             <span className="px-2 py-0.5 rounded text-xs font-bold bg-amber-600 text-white shadow">AUCTION</span>
           )}
           {isToday() && (
-            <span className="px-2 py-0.5 rounded text-xs font-bold bg-green-600 text-white shadow">TODAY</span>
+            <span className="px-2 py-0.5 rounded text-xs font-bold bg-green-700 text-white shadow">TODAY</span>
           )}
         </div>
       </Link>
@@ -985,7 +986,7 @@ export const getStaticProps: GetStaticProps<OrganizerPageProps> = async ({ param
   return {
     props: {
       endedSaleIds: Array.isArray(organizer.sales)
-        ? (organizer.sales as Sale[]).filter((s) => new Date(s.endDate) < generatedAt).map((s) => s.id)
+        ? (organizer.sales as Sale[]).filter((s) => !s.isOngoing && new Date(s.endDate) < generatedAt).map((s) => s.id)
         : [],
       // isFollowing is per-viewer -- ship a safe static default, corrected client-side.
       // Location privacy (2026-10-13): this page is ISR cached for anonymous visitors, so the

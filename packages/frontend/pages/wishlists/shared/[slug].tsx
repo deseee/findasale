@@ -137,7 +137,7 @@ const SharedWishlistPage = () => {
                         loading="lazy"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-warm-400">
+                      <div className="w-full h-full flex items-center justify-center text-warm-500">
                         No photo
                       </div>
                     )}

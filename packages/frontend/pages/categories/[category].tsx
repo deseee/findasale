@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { GetStaticProps, GetStaticPaths } from 'next';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
+import { useAuth } from '../../components/AuthContext';
 import { formatCategoryLabel } from '../../lib/itemConstants';
 import { SkeletonCard } from '../../components/SkeletonCards';
 import { getItemImageUrl } from '../../lib/imageUtils';
@@ -75,7 +76,7 @@ const TrendingSection: React.FC<{ categorySlug: string; categoryLabel: string }>
         <h2 className="text-lg font-semibold text-warm-900 dark:text-warm-100">
           Trending in {categoryLabel}
         </h2>
-        <span className="text-xs text-gray-400">via eBay</span>
+        <span className="text-xs text-gray-500 dark:text-gray-400">via eBay</span>
       </div>
 
       {/* Horizontally scrollable cards */}
@@ -132,13 +133,16 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
   const router = useRouter();
   const { category } = router.query as { category: string };
 
+  const { user, isLoading: sessionLoading } = useAuth();
+
   // More stored categories a card on /categories stands for, see categoryHref
   const also = firstValue(router.query.also);
 
   // Made on the server for the category alone
   const fromServer = initialData && category ? { pages: [initialData], pageParams: [1] } : undefined;
-  const { data, isLoading, isPlaceholderData, isError, isFetchNextPageError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
-    queryKey: ['category-items', category, also],
+  const { data, isPending, isPlaceholderData, isError, isFetchNextPageError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+    // Per person: a pass or a rank opens items early, so one member's list is never shown to the next.
+    queryKey: ['category-items', category, also, user?.id ?? null],
     queryFn: async ({ pageParam }) => {
       const res = await api.get(`/search/categories/${encodeURIComponent(category)}`, {
         params: { ...(also ? { also } : {}), ...(pageParam > 1 ? { page: pageParam } : {}) },
@@ -147,14 +151,15 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
     },
     initialPageParam: 1,
     getNextPageParam: ({ pagination }: CategoryItems) => (pagination.page < pagination.pages ? pagination.page + 1 : undefined),
-    enabled: router.isReady && !!category,
+    enabled: router.isReady && !!category && !sessionLoading, // until then a member's list would be kept as the signed-out one
     staleTime: 60_000,
-    initialData: also ? undefined : fromServer,
+    // It holds the public list. A member sees that only while their own loads.
+    initialData: also || user ? undefined : fromServer,
     placeholderData: fromServer,
   });
   // The first render doesn't know the ?also= of the address yet. Until then, and while the rest loads, the items of the
   // category alone may be on the page (search engines read them there), but not the word that there are none.
-  const waiting = isLoading || !router.isReady || isPlaceholderData;
+  const waiting = isPending || !router.isReady || isPlaceholderData;
   const total = data?.pages[0].pagination.total ?? 0;
   // An item listed between two loads moves the pages along, so the next one can repeat an item already shown
   const loaded = data?.pages.flatMap((page) => page.items) ?? [];
@@ -239,7 +244,7 @@ const CategoryPage = ({ initialData }: CategoryPageProps) => {
 
       <main className="container mx-auto px-4 py-8">
         {/* Breadcrumb */}
-        <nav className="text-sm text-warm-400 mb-6 flex items-center gap-2">
+        <nav className="text-sm text-warm-500 mb-6 flex items-center gap-2">
           <Link href="/" className="hover:text-amber-600">Home</Link>
           <span>›</span>
           <span className="text-warm-900 dark:text-warm-100 font-medium">{label}</span>
@@ -389,9 +394,10 @@ export const getStaticProps: GetStaticProps = async ({ params }) => {
     const res = await serverFetch(`${apiBaseUrl}/search/categories/${encodeURIComponent(category)}`);
 
     if (res.status === 400 || res.status === 404) {
-      return { notFound: true };
+      return { notFound: true, revalidate: 3600 };
     }
-    if (!res.ok) throw new Error(`/search/categories returned ${res.status}`); // busy or down, not a missing category
+    // Busy or down is ours, not a missing category: the catch below retries it instead of saving a 404.
+    if (!res.ok) throw new Error(`/search/categories returned ${res.status}`);
 
     const data = await res.json() as CategoryItems;
 
