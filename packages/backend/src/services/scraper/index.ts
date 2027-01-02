@@ -1970,9 +1970,10 @@ async function syncScrapedSaleDays(saleId: string, listing: ScrapedItem, existin
     if (existingSale) {
       const sale = await prisma.sale.findUnique({
         where: { id: saleId },
-        select: { sourceName: true, startDate: true, endDate: true, organizer: { select: { isClaimed: true } } },
+        select: { sourceName: true, startDate: true, endDate: true, scrapedMetadata: true, organizer: { select: { isClaimed: true } } },
       });
       if (!sale || sale.sourceName !== listing.sourceName || sale.organizer?.isClaimed) return;
+      if (hasCheckedDates(sale.scrapedMetadata)) return;
       current = { startDate: sale.startDate, endDate: sale.endDate };
     }
     const result = await replaceSaleDays(saleId, days);
@@ -1988,13 +1989,19 @@ async function syncScrapedSaleDays(saleId: string, listing: ScrapedItem, existin
   }
 }
 
+/** True when someone checked this sale's dates against a better source (scrapedMetadata.dateCheck). */
+function hasCheckedDates(scrapedMetadata: unknown): boolean {
+  return !!(scrapedMetadata as { dateCheck?: unknown } | null | undefined)?.dateCheck;
+}
+
 /** True when the sale is on a claimed organizer's account (or can't be read), so a rescrape must not rewrite it. */
 async function saleBelongsToClaimedOrganizer(saleId: string): Promise<boolean> {
   const sale = await prisma.sale.findUnique({
     where: { id: saleId },
-    select: { organizer: { select: { isClaimed: true } } },
+    select: { scrapedMetadata: true, organizer: { select: { isClaimed: true } } },
   });
-  return !sale || sale.organizer?.isClaimed === true;
+  // Checked dates are locked the same way: a rescrape must not put a bad date back over a corrected one.
+  return !sale || sale.organizer?.isClaimed === true || hasCheckedDates(sale.scrapedMetadata);
 }
 
 /**
@@ -2111,6 +2118,7 @@ export async function ingestScrapedListing(
       if (
         dupeResult.action === 'rollForward' &&
         dupeResult.existingSaleId &&
+        endDate.getTime() >= startDate.getTime() &&
         !(await saleBelongsToClaimedOrganizer(dupeResult.existingSaleId))
       ) {
         try {
@@ -2160,6 +2168,14 @@ export async function ingestScrapedListing(
         status: 'failed',
         reason: 'Missing required fields (title, city, state, startDate, endDate)',
       };
+    }
+
+    // A sale cannot end before it starts. Checked after dedup, so a listing we already hold is still touched
+    // (and not pruned as gone) while nothing new is ever stored backwards.
+    if (endDate.getTime() < startDate.getTime()) {
+      const reason = `End before start (${startDate.toISOString()} -> ${endDate.toISOString()}), not ingested`;
+      console.warn(`[scraper] INGEST DATE ORDER REJECT source=${listing.sourceName} url=${listing.sourceUrl} :: ${reason}`);
+      return { status: 'failed', reason };
     }
 
     // Sanity-check the scraped date window (C-2 fix, weekly-audit-2026-07-18.md).

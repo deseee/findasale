@@ -1621,6 +1621,16 @@ const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ ogData, initialData, ev
                       <div className="font-semibold text-base mb-2" style={{ fontFamily: '"Inter Tight", "Inter", sans-serif' }}>
                         {formatSaleDateRange(sale, { start: { weekday: 'short', month: 'short', day: 'numeric' }, end: { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }, separator: ' → ' })}
                       </div>
+                      {(sale.scrapedMetadata as any)?.dateUnconfirmed === true && (
+                        <p role="note" className="text-sm mb-2 px-2.5 py-1.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-900/30 dark:text-amber-100 dark:border-amber-700">
+                          Please check the date with the organizer before you go. We could not confirm it, and it may be wrong.
+                        </p>
+                      )}
+                      {(sale.scrapedMetadata as any)?.dateChecked === true && (
+                        <p className="text-xs mb-2 text-[rgba(26,24,20,0.62)] dark:text-[rgba(242,240,234,0.62)]">
+                          We checked these dates against another listing of this sale. Dates written in the description may be wrong.
+                        </p>
+                      )}
                       {(sale.scrapedMetadata as any)?.dateApproximate === true && (
                         <p className="text-xs mb-2 text-[rgba(26,24,20,0.5)] dark:text-[rgba(242,240,234,0.5)]">
                           Dates approximate

@@ -265,6 +265,11 @@ const SaleCard: React.FC<SaleCardProps> = ({ sale, priority = false }) => {
               : formatSaleDateRange(sale, { missing: 'TBA' })}
             &nbsp;·&nbsp;{sale.city}, {sale.state}
           </p>
+          {(sale.scrapedMetadata as { dateUnconfirmed?: boolean } | null | undefined)?.dateUnconfirmed === true && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
+              Check date with organizer
+            </p>
+          )}
           {(sale.scrapedMetadata as { dateApproximate?: boolean } | null | undefined)?.dateApproximate === true && (
             <p className="text-[11px] text-warm-500 dark:text-gray-500 mt-0.5">
               Dates approximate
