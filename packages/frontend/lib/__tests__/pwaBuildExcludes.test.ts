@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const excludes: RegExp[] = require('../../pwaBuildExcludes');
 
 const excluded = (name: string) => excludes.some((re) => re.test(name));
