@@ -12,7 +12,7 @@ export const postAP: BlogPost = {
     "A Reddit thread about a $5 paid spot on a sign-up list had more than 30 comments when we read it in December 2026, about overnight camping, rock-and-bag line markers, and owners who override the list at the door. Here's the pattern, and the fix.",
   body: `## "They charge MONEY for a place on the LIST?"
 
-A post in r/estatesales started small: a buyer showed up to an in-person sale and found a sign-up sheet at the door, with a $5 charge just to put their name on it. They weren't even sure their own child would be let in without a separate spot. The top reply, which had 14 upvotes when we read it in December 2026, summed up the reaction: "Wait. They charge MONEY for a place on the LIST? Girl, BYE."
+A post in r/estatesales started small: a buyer showed up to an in-person sale and found a sign-up sheet at the door, with a $5 charge just to put their name on it. They weren't even sure their own child would be let in without a separate spot. The top reply, which had 14 upvotes when we read it in December 2026, was blunt: "Wait. They charge MONEY for a place on the LIST? Girl, BYE."
 
 What followed, more than 30 comments when we read it in December 2026, described just how inconsistent in-person queue systems actually are, company by company, block by block. Some sales run on overnight camping with a sheet taped to the door. Some use bags, boxes, or rocks to mark a spot in line, which blow away in the wind and start arguments. Some hand out numbered tickets. Some have no system at all. And at least one buyer described a company where the owner simply ignores the sign-up list entirely and waves in "the regulars who actually spend money" ahead of everyone else who showed up and waited.
 
@@ -50,7 +50,7 @@ When the organizer wants no one else added, Close Line stops new people from joi
 
 The organizer still runs the door, and people still show up in person. What changes is that, once the line is running, the order is recorded instead of living on a clipboard or under a rock, which takes away much of what turns one bad morning into a permanent blacklist.
 
-One more thing to know when browsing: Legendary items (marked by the organizer, or automatically from a price of $500) open to everyone 12 hours after they're published, with Hunt Pass members seeing them right away and higher shopper ranks getting in 1 to 6 hours early, while Rare items (from $75 up to $500) are held for their first 6 hours in the catalog from anyone without Hunt Pass.
+One more thing to know when browsing: Legendary items (marked by the organizer, or automatically from a price of $500) open to everyone 12 hours after they're published, with Hunt Pass members (including every Grandmaster) seeing them right away and Scout, Ranger and Sage getting in 1 to 4 hours early, while Rare items (from $75 up to $500) are held for their first 6 hours in the catalog from anyone without Hunt Pass.
 
 ## Beyond estate sales
 

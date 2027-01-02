@@ -26,7 +26,7 @@ The cost isn't really the misread item itself. It's what happens next: a stopped
 
 This is a narrower, more specific problem than theft or dishonesty, and it calls for a narrower fix. A price typed once, when an item is cataloged, is the same price every time it's displayed afterward: same digits, same font, no version of it that depends on whose handwriting is doing the work or how tired they were when they wrote it. When FindA.Sale generates a price tag for an item, it's printing the exact number stored in that item's record, not re-transcribing a number from memory or a notepad.
 
-That matters because the price a buyer sees online, the price printed on the tag, and the price that shows up at checkout all start from the same record. Nobody rewrites the number by hand anywhere along the way. The one thing that can fall behind is a sticker already on an item when its price changes, which is covered below. A buyer and an organizer can still disagree about whether something's worth the price. They're much less likely to disagree about what the price actually says.
+That matters because the price a buyer sees online, the price printed on the tag, and the price that shows up at checkout all start from the same record. Nobody rewrites the number by hand anywhere along the way. The one thing that can fall behind is a sticker already on an item when its price changes, so reprint it. For automatic markdowns there's help below. A buyer and an organizer can still disagree about whether something's worth the price. They're much less likely to disagree about what the price actually says.
 
 ## It's bigger than one dispute
 

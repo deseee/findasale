@@ -32,13 +32,13 @@ The fix isn't "be fairer" or "try harder." Most organizers already think they're
 
 On FindA.Sale, you can put a price on each item as you catalog it: an actual number, attached to that item, visible to every buyer who looks at the listing, so there's no separate pile of "ask us" items sitting next to the priced ones.
 
-Where you'd rather not fix a price, you can run the item as an auction, and the listing shows that it is one. Offers work differently: FindA.Sale's item and sale pages have no make-an-offer button, but you can turn offers on for an item's eBay or Discogs listing.
+Where you'd rather not fix a price, you can run the item as an auction, and the listing shows that it is one. Offers work differently: FindA.Sale's item and sale pages have no make-an-offer button, but you can turn offers on for an item's Discogs listing, or for its eBay listing on PRO and TEAMS.
 
-Sale dates, items and active discounts appear on the sale's pages, not relayed differently to different people depending on who's asking. Once an item is open to everyone, a buyer scrolling the listing at midnight sees the same listed prices a dealer sees walking in at 9 a.m.
+Sale dates, items, markdowns and flash deals appear on the sale's pages, not relayed differently to different people depending on who's asking. Once an item is open to everyone, a buyer scrolling the listing at midnight sees the same listed prices a dealer sees walking in at 9 a.m.
 
 Early access exists here too, and we'd rather say so. Items marked Legendary, by the organizer or automatically from a price of $500, stay hidden from shoppers without early access for 12 hours after they're published.
 
-Hunt Pass, a $4.99 monthly membership for shoppers, includes a 12-hour head start on items marked Legendary. Higher shopper ranks get early access as well, waiting 1 to 6 hours less.
+Hunt Pass, a $4.99 monthly membership for shoppers, includes a 12-hour head start on items marked Legendary. Higher shopper ranks get early access too: Scout, Ranger and Sage wait 1 to 4 hours less on Legendary items, and Grandmaster includes Hunt Pass.
 
 Rare items, priced from $75 up to $500, are held for their first 6 hours in the catalog from anyone without Hunt Pass.
 
